@@ -2012,9 +2012,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(capped).toHaveLength(100);
       expect(capped.every(({ currency }) => currency === "GBP")).toBe(true);
 
-      for (const community of [true, false]) {
+      const cards = Array.from({ length: GAMES_INDEX_PAGE_SIZE + 2 }, (_, i) => i + 1);
+      // Price order: free, the unlinkable and capped offers, then games with no USD price.
+      const byPrice = [25, 1, 2, ...cards.slice(2, 24), 26];
+      for (const [sort, community, order] of [
+        ["popular", true, cards],
+        ["popular", false, cards],
+        ["price", true, byPrice],
+        ["price", false, byPrice],
+      ] as const) {
         for (const page of [1, 2]) {
-          const options = { sort: "popular", page, community, deals: true } as const;
+          const options = { sort, page, community, deals: true };
           statements.length = 0;
           const baseline = await listGamesIndex(db, options);
           const prices = await db.execute<{ slug: string; card_offers: CardOffer[] | null }>(query`
@@ -2044,7 +2052,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
             statement.lastIndexOf(") page"),
           );
           expect(paged).toContain("OFFSET");
-          expect(paged).not.toContain("game_deals");
+          expect(paged).not.toContain("json_agg(offer)");
+          expect(paged.includes("game_deals"), "only the price sort reads offers to page").toBe(
+            sort === "price",
+          );
           expect(statement).toContain("g.igdb_id = page.igdb_id");
           expect(result).toEqual({
             games: baseline.games.map((game) => ({
@@ -2053,23 +2064,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
             })),
             hasNext: page === 1,
           });
-          if (page === 1) {
-            expect(result.games).toHaveLength(GAMES_INDEX_PAGE_SIZE);
-            expect(result.games[0]).toMatchObject({
-              slug: "card-01",
-              priceUsdCents: 399,
-              community: community ? { owned: 10 } : null,
-            });
-            expect(result.games.slice(1).map(({ priceUsdCents }) => priceUsdCents)).toEqual(
-              Array(GAMES_INDEX_PAGE_SIZE - 1).fill(null),
-            );
-            expect(result.games[1]?.community).toBeNull();
-          } else {
-            expect(result.games.map(({ slug, priceUsdCents }) => [slug, priceUsdCents])).toEqual([
-              ["card-25", 0],
-              ["card-26", null],
-            ]);
-          }
+          expect(
+            result.games.map((game) => [game.slug, game.priceUsdCents, game.community]),
+          ).toEqual(
+            order
+              .slice((page - 1) * GAMES_INDEX_PAGE_SIZE, page * GAMES_INDEX_PAGE_SIZE)
+              .map((n) => [
+                `card-${String(n).padStart(2, "0")}`,
+                n === 1 ? 399 : n === 25 ? 0 : null,
+                community && n === 1 ? { owned: 10 } : null,
+              ]),
+          );
         }
       }
       statements.length = 0;

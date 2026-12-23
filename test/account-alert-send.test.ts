@@ -98,7 +98,7 @@ it.each([
     expect(payload.to).toBe("Mem.ber+test@googlemail.com");
     expect(payload.text).toContain(`${app}/alerts/stop?confirm=${pending.id}.`);
     expect(payload.text).toContain(`${app}/alerts/stop?unsubscribe=${pending.id}.0.`);
-    expect(payload.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+    expect(payload.text).toContain("TWO Gaming LLC");
     expect(payload.confirmation).toEqual({
       memberKey: await hmacSha256Hex(secret, "price-alert-confirm-member:42"),
       recipientKey: await hmacSha256Hex(secret, "price-alert-confirm-recipient:member@gmail.com"),

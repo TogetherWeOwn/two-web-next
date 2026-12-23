@@ -59,6 +59,7 @@ const PRIVACY_HELP_ID = "profile-leaderboard-privacy-help";
 
 let {
   member,
+  profileVersion,
   stats = null,
   isOwner,
   isModerator = false,
@@ -72,6 +73,7 @@ let {
   ownerSettings,
 }: {
   member: MemberView;
+  profileVersion?: string;
   stats?: MemberStats | null;
   isOwner: boolean;
   isModerator?: boolean;
@@ -88,8 +90,10 @@ let {
 const img = $derived(profileAvatarSrcset(member.id, member.avatar));
 const joined = $derived(profileJoinedMonth(member.joinedAt ?? null));
 const isNewMember = $derived(profileIsNewMember(member));
-const canonical = $derived(canonicalUrl(appUrl, `/members/${member.id}`));
-const title = $derived(`${member.username} — Member profile`);
+const canonical = $derived(
+  canonicalUrl(appUrl, profileVersion ? "/profile" : `/members/${member.id}`),
+);
+const title = $derived(profileVersion ? "Your profile" : `${member.username} — Member profile`);
 const form: ProfileFormValues = $derived(
   values ?? {
     bio: member.bio ?? "",
@@ -136,6 +140,11 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   <link rel="stylesheet" href="/profile-theme.css" />
 </svelte:head>
 <div class="base-theme profile-theme" data-theme="profile">
+  {#snippet moderatorLink()}
+    <a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">
+      Moderator admin
+    </a>
+  {/snippet}
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="bar profile-header-bar">
     <a class="brand" href="/">TWO</a>
@@ -143,10 +152,8 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       <nav aria-label="Primary">
         <a class="btn" href="/profile">Your profile</a>
         <a class="btn profile-secondary" href="/events">Events</a>
-        {#if isModerator}
-          <a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">
-            Moderator admin
-          </a>
+        {#if isModerator && !profileVersion}
+          {@render moderatorLink()}
         {/if}
       </nav>
       <form method="post" action="/logout" data-testid="profile-signout">
@@ -157,7 +164,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       </form>
     </div>
   </header>
-  <main id="main" tabindex="-1">
+  {#snippet profileDetails()}
     {#if restoredWrite}
       <div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>
     {/if}
@@ -501,11 +508,34 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       </section>
       {@render ownerSettings?.()}
     {/if}
+  {/snippet}
+  <main id="main" tabindex="-1">
+    {#if profileVersion}
+      <!-- Only the latest matching profile check may reveal this response. -->
+      <div data-profile-version={profileVersion} hidden>
+        {#if isModerator}{@render moderatorLink()}{/if}
+        {@render profileDetails()}
+      </div>
+      <div class="profile-check">
+        <h1>Your profile is hidden</h1>
+        <p role="status">To protect your privacy, we need to check which account is signed in before showing your profile and saved games.</p>
+        <p>Enable JavaScript and reload this page. If it’s already enabled, check your connection and try again.</p>
+        <div class="actions">
+          <a class="btn" href="/profile">Reload profile</a>
+          <a class="btn profile-secondary" href="/auth/discord?next=/profile">Sign in</a>
+        </div>
+      </div>
+    {:else}
+      {@render profileDetails()}
+    {/if}
   </main>
   <SiteFooter theme="profile" />
 </div>
 
 <style>
+  [data-profile-version]:not([hidden]) + .profile-check { display: none; }
+  .profile-check { max-width: 60ch; margin-block: var(--space-6); }
+  .profile-check .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .profile-theme .profile-player {
     background: transparent; border: 0; padding-inline: 0;
   }

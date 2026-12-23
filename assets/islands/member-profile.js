@@ -1,6 +1,58 @@
 (function () {
   var root = document.querySelector('[data-island="member-profile"]');
   if (!root) return;
+  const profile = root.closest?.("[data-profile-version]");
+  if (profile) {
+    // A profile response can predate a deletion or a different member signing in.
+    // Keep it covered until a fresh request confirms both the owner and the games.
+    let current;
+    let first = true;
+    let signedOut = false;
+    function cover() {
+      current?.abort();
+      profile.hidden = true;
+    }
+    async function verify() {
+      cover();
+      if (signedOut || document.hidden) return;
+      current = new AbortController();
+      const { signal } = current;
+      try {
+        const response = await fetch("/profile", {
+          method: "HEAD",
+          cache: "no-store",
+          redirect: "manual",
+          signal,
+        });
+        if (signal.aborted || !response.ok) return;
+        const version = response.headers.get("x-two-profile-version");
+        if (!version) return;
+        if (version !== profile.dataset.profileVersion) {
+          location.reload();
+          return;
+        }
+        profile.hidden = false;
+        // The browser cannot scroll to a section that was still hidden when it loaded.
+        if (first && location.hash) {
+          document.getElementById(location.hash.slice(1))?.scrollIntoView();
+        }
+        first = false;
+      } catch {
+        // The server-rendered reload link stays available while offline.
+      }
+    }
+    window.addEventListener("pagehide", cover);
+    window.addEventListener("two:signed-out", () => {
+      // Even if the same member signs back in, only a new document can show their profile.
+      signedOut = true;
+      cover();
+    });
+    window.addEventListener("two:session-expired", cover);
+    window.addEventListener("two:auth-recheck", verify);
+    window.addEventListener("pageshow", verify);
+    window.addEventListener("focus", verify);
+    document.addEventListener("visibilitychange", verify);
+  }
   var form = root.querySelector("form");
   if (!form) return;
   var id = root.getAttribute("data-member-id");

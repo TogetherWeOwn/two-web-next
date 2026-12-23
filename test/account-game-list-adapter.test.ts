@@ -86,7 +86,9 @@ beforeEach(() => {
       session: { member: false, userId: "1234567890" },
     })),
     ipGuard: vi.fn(async () => undefined),
-    steamApps: vi.fn(async (slugs: string[]) => new Map(slugs.map((slug) => [slug, "10"]))),
+    steamApps: vi.fn(
+      async (_memberId: string, slugs: string[]) => new Map(slugs.map((slug) => [slug, "10"])),
+    ),
     alertTracked: vi.fn(async () => true),
   };
 });
@@ -168,7 +170,7 @@ it("saves no alert on a Steam app Game Data API does not track, and clears one w
   expect((await submit("game=alpha&alert=5&channel=discord")).headers.get("location")).toContain(
     "games=not-saved",
   );
-  expect(s.steamApps).toHaveBeenCalledWith(["alpha"]);
+  expect(s.steamApps).toHaveBeenCalledWith("1234567890", ["alpha"]);
   expect(s.alertTracked).toHaveBeenCalledWith(null, "10");
   expect(s.setAlert).not.toHaveBeenCalled();
   expect((await submit("game=alpha&alert=off")).headers.get("location")).toBe(

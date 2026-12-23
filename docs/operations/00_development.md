@@ -30,4 +30,4 @@ Database suites skip unless `DATABASE_URL` is set, and `test/global-test-db-guar
 
 ## Product checks outside `make check`
 
-`package.json` keeps the product's own gates (`npm run a11y`, `npm run lighthouse`, `npm run budget`, `npm run kit-parity`, the Playwright configs and more). CI does not run them yet; run the one that covers your change and say so in the PR.
+`package.json` keeps the product's own gates (`npm run a11y`, `npm run lighthouse`, `npm run budget`, `npm run kit-parity`, the Playwright configs and more). CI does not run them yet; run the one that covers your change.

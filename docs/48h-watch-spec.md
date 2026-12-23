@@ -195,7 +195,7 @@ before owner-sensitive actions. These recipes are read-only.
    `node bin/smoke.mjs https://next.togetherweown.com`.
 6. **Lighthouse artifact.** The `lighthouse-<sha>` GitHub artifact (14 days)
    with assertion results; thresholds live in `ci/lighthouserc.cjs`.
-7. **GitHub Actions.** Required `ci-ok`, `gitleaks`, `e2e-ok`, `pr-lint` on
+7. **GitHub Actions.** `ci-ok`, `gitleaks`, `e2e-ok` on
    the exact head; the `/up` smoke in `scripts/deploy.sh production` (stable
    `release.yml`). The `e2e-staging` journeys and the one-click rollback workflow
    were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); production rollback is
