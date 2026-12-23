@@ -65,8 +65,11 @@ const routes = new Map(routeIds.map((id) => [examplePath(id), id]));
 for (const entry of ROUTE_MANIFEST)
   if (!entry.path.includes(":")) routes.set(entry.path, routeIdOf(entry));
 
-// Read-only by policy: HEAD goes to Hono, which refuses it.
-const GET_ONLY = ["/admin/attendance", "/admin/queue/failed/[id]/preview"];
+// Kit renders these for GET only. HEAD goes to Hono, which refuses each actor with its own status.
+const GET_ONLY = {
+  "/admin/attendance": { guest: 302, member: 403, moderator: 404 },
+  "/admin/queue/failed/[id]/preview": { guest: 404, member: 404, moderator: 404 },
+};
 const CATALOG = routeIds.filter((id) => /^\/(?:games|deals)/.test(id));
 
 const sessions = createMemorySessionStore();
@@ -148,15 +151,16 @@ describe("HEAD on every owned route", () => {
     for (const [path, id] of routes) {
       if (!owned.includes(id) && !CATALOG.includes(id)) continue;
       const { outcome } = await send("HEAD", path, id, { actor: MODERATOR });
-      if (outcome.headers["x-two-renderer"] !== "kit" || outcome.status !== 200)
-        missed.push(`${path} ${outcome.status}`);
+      const renderer = outcome.headers["x-two-renderer"];
+      if (renderer !== "kit" || outcome.status !== 200)
+        missed.push(`${path} ${outcome.status} ${renderer}`);
     }
     // Kit owns the refusal of a signal that does not exist.
-    expect(missed).toEqual(["/hotzones/unknown-signal 404"]);
+    expect(missed).toEqual(["/hotzones/unknown-signal 404 kit"]);
   });
 
   describe.each(modes)("%s", (_mode, mode) => {
-    it.each(actors)("answers a %s like GET, without a body", async (_name, actor) => {
+    it.each(actors)("answers a %s like GET, without a body", async (name, actor) => {
       configure(mode);
       for (const [path, id] of routes)
         for (const data of [false, true]) {
@@ -164,7 +168,8 @@ describe("HEAD on every owned route", () => {
           const head = await send("HEAD", path, id, { actor, data });
           const label = `${path}${data ? "/__data.json" : ""}`;
           expect(head.body, label).toBe("");
-          if (GET_ONLY.includes(id)) expect(head.outcome.rendered, label).toBe(0);
+          const refusal = GET_ONLY[id]?.[name];
+          if (refusal) expect(head.outcome, label).toMatchObject({ status: refusal, rendered: 0 });
           else expect(head.outcome, label).toEqual(get.outcome);
         }
     });
