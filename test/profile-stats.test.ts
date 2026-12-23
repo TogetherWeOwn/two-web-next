@@ -33,7 +33,7 @@ const fullMember = {
   member_id: MEMBER,
   joined_at: "2025-01-01T00:00:00Z",
   tenure_days: "637",
-  rank_key: "community_regular",
+  rank_key: "member",
   is_current_member: true,
 };
 const milestones = [
@@ -76,7 +76,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     expect(await readMemberStats(db, MEMBER)).toEqual({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestonesTruncated: false,
       milestones: milestones.map((row) => ({
@@ -122,7 +122,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const stats = await readMemberStats(db, MEMBER, undefined, undefined, readKitVoiceSeeding);
-    expect(stats?.rankKey).toBe("community_regular");
+    expect(stats?.rankKey).toBe("member");
     expect(stats?.milestones).toHaveLength(2);
     expect(stats).not.toHaveProperty("voiceSeeding");
     expect(warn).toHaveBeenCalledExactlyOnceWith(
@@ -192,7 +192,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestones: [],
       milestonesTruncated: false,
@@ -257,7 +257,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestones: [],
       milestonesTruncated: false,
@@ -292,7 +292,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
         });
       else
         expect(await pending).toEqual(
-          outcome === "success" ? expect.objectContaining({ rankKey: "community_regular" }) : null,
+          outcome === "success" ? expect.objectContaining({ rankKey: "member" }) : null,
         );
       expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
       if (outcome === "already aborted") expect(execute).not.toHaveBeenCalled();
@@ -392,7 +392,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('data-testid="profile-stats"');
-    expect(html).toContain("Community Regular");
+    expect(html).toContain('data-testid="profile-rank">Member</dd>');
     expect(html).toContain("637 days");
     expect(html).toContain("1 Jan 2025");
     expect(html).toContain("Current member");
@@ -505,12 +505,14 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
 
   it.each([
     { rank: null, joined: null },
-    { rank: "community_regular", joined: null },
+    { rank: "member", joined: null },
+    { rank: "soldier", joined: null, hidden: true },
     { rank: null, joined: fullMember.joined_at },
   ])(
     "keeps rank stats-only and preserves the joined fallback for partial stats ($rank / $joined)",
-    async ({ rank, joined }) => {
-      const { db } = fixture([{ ...fullMember, rank_key: rank, joined_at: joined }], []);
+    async ({ rank: key, joined, hidden }) => {
+      const rank = hidden ? null : key;
+      const { db } = fixture([{ ...fullMember, rank_key: key, joined_at: joined }], []);
       const { app, cookieFor, bindings } = await harness(db);
       const res = await app.request(
         `/members/${MEMBER}`,
@@ -520,7 +522,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       const html = await res.text();
       expect(res.status).toBe(200);
       expect(html).toContain('data-testid="profile-stats"');
-      if (rank) expect(html).toContain("Community Regular");
+      if (rank) expect(html).toContain('data-testid="profile-rank">Member</dd>');
       else expect(html).not.toContain('data-testid="profile-rank"');
       expect(html).toContain(joined ? "1 Jan 2025" : "Joined June 2024");
       expect(html.match(/data-testid="profile-rank"/g) ?? []).toHaveLength(rank ? 1 : 0);
@@ -677,10 +679,10 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       expect(html).toContain('data-testid="profile-stats"');
       expect(html).toMatch(/unavailable/i);
       if (failure === "missing milestones") {
-        expect(html).toContain("Community Regular");
+        expect(html).toContain('data-testid="profile-rank">Member</dd>');
         expect(html).toContain("1 Jan 2025");
       } else {
-        expect(html).not.toContain("Community Regular");
+        expect(html).not.toContain('data-testid="profile-rank">Member</dd>');
       }
       expect(log).toHaveLength(1);
     },
@@ -692,7 +694,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     for (const path of ["/profile", `/members/${MEMBER}`]) {
       const guest = await app.request(path, {}, bindings);
       expect(guest.status).toBe(302);
-      expect(await guest.text()).not.toContain("Community Regular");
+      expect(await guest.text()).not.toContain('data-testid="profile-rank">Member</dd>');
       expect(
         (await app.request(path, { headers: { cookie: await cookieFor(VIEWER, false) } }, bindings))
           .status,
@@ -743,6 +745,6 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       { ...env, ADMIN_DB: db },
     );
     expect(res.status).toBe(503);
-    expect(await res.text()).not.toContain("Community Regular");
+    expect(await res.text()).not.toContain('data-testid="profile-rank">Member</dd>');
   });
 });

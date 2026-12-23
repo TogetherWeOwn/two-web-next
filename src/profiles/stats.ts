@@ -4,6 +4,7 @@ import { closeClient } from "../db/connection";
 import type { Db } from "../db/index";
 import { abortableQuery, keyedMemberRead } from "../member-reads";
 import { memberReadDb } from "../db/member-reads";
+import { FALLBACK_RANKS } from "../home-copy";
 import { safeRequestId } from "../request-log";
 import { MEMBER_MILESTONES_CAP, MEMBER_STATS_BUDGET_MS } from "./stats-limits";
 
@@ -201,7 +202,8 @@ async function readStatsWithinBudget(
     const membership = {
       joinedAt: dateOrNull(member.joined_at),
       tenureDays: daysOrNull(member.tenure_days),
-      rankKey: stringOrNull(member.rank_key),
+      // A retired rank shows as no rank, as it will once the bot stops sending them.
+      rankKey: FALLBACK_RANKS.find(({ key }) => key === member.rank_key)?.key ?? null,
       isCurrentMember: member.is_current_member !== false,
     };
     signal.throwIfAborted();

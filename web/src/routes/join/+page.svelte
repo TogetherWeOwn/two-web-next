@@ -77,8 +77,8 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
       <h2 class="join-visually-hidden" id="join-steps-heading">What happens when you join</h2>
       <ol role="list">
         <li><span aria-hidden="true">01</span><div><h3>Discord asks you to say yes</h3><p>We ask for your name, your avatar and permission to add you to our server. Nothing else.</p></div></li>
-        <li><span aria-hidden="true">02</span><div><h3>The bot lets you in and makes you a Prospect</h3><p>It takes a few seconds. Then finish Discord's rules screening and you can post.</p></div></li>
-        <li><span aria-hidden="true">03</span><div><h3>You land back here, signed in</h3><p>Pick an event and say you're in. Show up a few times and you become a Member.</p></div></li>
+        <li><span aria-hidden="true">02</span><div><h3>The bot lets you in</h3><p>It takes a few seconds. Then finish Discord's rules screening and you can post.</p></div></li>
+        <li><span aria-hidden="true">03</span><div><h3>You land back here, signed in</h3><p>Pick an event and say you're in.</p></div></li>
       </ol>
     </section>
     <section class="join-norms" aria-labelledby="join-norms-heading">

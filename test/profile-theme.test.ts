@@ -16,7 +16,7 @@ const member: MemberView = {
   joinedAt: new Date("2024-06-15T00:00:00Z"),
 };
 const stats: MemberStats = {
-  rankKey: "community_regular",
+  rankKey: "member",
   joinedAt: new Date("2025-01-01T00:00:00Z"),
   tenureDays: 0,
   isCurrentMember: true,
@@ -149,7 +149,7 @@ describe("member profile base theme", () => {
     expect(html).toContain("No milestones yet.");
     expect(html.match(/data-testid="profile-rank"/g)).toHaveLength(1);
     expect(html.match(/data-testid="profile-joined"/g)).toHaveLength(1);
-    expect(html).toContain("Community Regular");
+    expect(html).toContain('data-testid="profile-rank">Member</dd>');
   });
 
   it("shows the @handle, an always-on From Discord chip and a two-character fallback", () => {

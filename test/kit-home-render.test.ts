@@ -257,8 +257,8 @@ describe("Kit home SSR render: guest intro", () => {
     expect(Array.from(intro.matchAll(/<li>.*?<h3>(.*?)<\/h3>/gs), ([, title]) => title)).toEqual([
       "Grown-ups, mostly evenings",
       "Turn up, say hello",
-      "Trust and time, not grind",
-      "Ranks from playing",
+      "No tryout, no skill bar",
+      "XP for hanging out",
     ]);
     expect(intro).toContain('<h3 id="discord-heading">In the Discord</h3>');
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);
@@ -429,10 +429,10 @@ describe("Kit home SSR render: independently degraded panels", () => {
     expect(html).not.toContain("Last seen");
     expect(html).toContain('data-testid="rank-stack"');
     expect(html).toContain("Prospect");
-    expect(html).toContain("Legend");
+    expect(html).not.toMatch(/Soldier|Veteran|Legend/);
   });
 
-  it("reads a zero rank as unclaimed", () => {
+  it("shows a real zero rank count as 0", () => {
     const html = renderPage(
       baseData({
         counts: {
@@ -442,7 +442,7 @@ describe("Kit home SSR render: independently degraded panels", () => {
         },
       }),
     );
-    expect(html).toContain("unclaimed");
+    expect(html).toMatch(/<dt>Prospect<\/dt>\s*<dd>0<\/dd>/);
   });
 
   it("names the empty schedule and keeps the join entry point", () => {
