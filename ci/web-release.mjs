@@ -47,8 +47,8 @@ const CLOCKS_MS = 60_000;
  * What a release knows about itself, in a file, because each step is a process
  * of its own. `id` names the release and is the claim of its way back, `from`
  * the new version, `to` the one before. `way` says what became of that claim:
- * "open" (recorded, never sent), "sent" or "given up". Without the file no step
- * was sent, or the release has finished.
+ * "open" (recorded, never sent), "sent", "withdrawn" (never sent, never will be) or
+ * "given up". Without the file no step was sent, or the release has finished.
  */
 const readRelease = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
 const writeRelease = (file, release) => writeFileSync(file, JSON.stringify(release));
@@ -163,13 +163,16 @@ const reopen = (environment, { id, to }) =>
  * Closes a way back that will not be needed, unless a step without an answer may
  * still land. The record stays, because it says that the release never finished.
  */
-const withdraw = (environment, { id }) =>
-  withDatabase(
-    databaseConfig(environment),
-    (sql) => sql`UPDATE drizzle.worker_switches SET deployment = 'never sent'
-      WHERE claim = ${id} AND NOT EXISTS (
-        SELECT 1 FROM drizzle.worker_switches WHERE release = ${id} AND claim <> ${id} AND deployment IS NULL)`,
-  );
+const withdraw = (environment, file, release) =>
+  withDatabase(databaseConfig(environment), async (sql) => {
+    const [step] = await sql`SELECT 1 FROM drizzle.worker_switches
+      WHERE release = ${release.id} AND claim <> ${release.id} AND deployment IS NULL LIMIT 1`;
+    if (step) return;
+    // First: once it is recorded as never sent, nobody expects it to land.
+    writeRelease(file, { ...release, way: "withdrawn" });
+    await sql`UPDATE drizzle.worker_switches SET deployment = 'never sent' WHERE claim = ${release.id}`;
+    console.log("The release does not need its way back any more. It is closed.");
+  });
 
 /** Takes a failed release back. Safe to run again. */
 async function back(environment, file) {
@@ -183,12 +186,14 @@ async function back(environment, file) {
         writeRelease(file, { ...release, way: "open" });
         continue;
       }
+      // The write may have failed the last time.
+      if (release.way === "withdrawn") return await withdraw(environment, file, release);
       const [current] = await webDeployments(environment);
       const mine = isStep(release, current);
       const open = release.way === "open";
       if (!mine && !serves(current, release.to)) {
         console.log(MOVED);
-        return open ? await withdraw(environment, release) : undefined;
+        return open ? await withdraw(environment, file, release) : undefined;
       }
       // An open way back is used even if web already serves the old version: a step may not be listed yet.
       if (!mine && !open) return console.log(`web serves ${release.to}.`);

@@ -1308,10 +1308,10 @@ echo "node $1 $2" >> "$STUB_LOG"
   );
 
   /**
-   * A network in front of the database that breaks when the delete of `finish` is on its way.
-   * Nobody tells the client. The database gets the statement when `arrives` is called.
+   * A network in front of the database that breaks when `text` is on its way, by default the
+   * delete of `finish`. Nobody tells the client. The database gets it when `arrives` is called.
    */
-  const breakingNetwork = async () => {
+  const breakingNetwork = async (text = "DELETE FROM drizzle.worker_switches") => {
     let late: { server: Socket; statement: Buffer } | undefined;
     const network = createNetwork((client) => {
       const server = connect(Number(database.port || 5432), database.hostname);
@@ -1325,7 +1325,7 @@ echo "node $1 $2" >> "$STUB_LOG"
           link.leaves();
           client.destroy();
         } else server.write(bytes);
-        next = bytes.includes("DELETE FROM drizzle.worker_switches");
+        next = bytes.includes(text);
       });
       client.on("close", () => late?.server !== server && server.end());
     });
@@ -1390,6 +1390,61 @@ echo "node $1 $2" >> "$STUB_LOG"
     },
     60_000,
   );
+
+  it.each([
+    ["is recorded", "at once"],
+    ["reaches the database before the next step of the job", "before"],
+    ["reaches the database after that step", "after"],
+  ])(
+    "never sends a way back that is not needed when its end %s",
+    async (_, when) => {
+      const network = when === "at once" ? undefined : await breakingNetwork("'never sent'");
+      watch();
+      healthy = async () => {
+        await operatorMovesTo(2);
+        return false;
+      };
+      const r = await release({ RUNNER_TEMP: temp, ...network?.through });
+      expect(r.output).toContain("Another command has moved web since");
+      link.returns();
+      if (when === "before") await network!.arrives();
+      // Web serves the version before again, by a decision of its own.
+      await operatorMovesTo(3);
+      watch(() => 502);
+      const back = await afterScript();
+      expect(back.status, back.output).toBe(0);
+      expect(switches).toEqual([]);
+      expect(await openSwitches(fixture.client)).toEqual([]);
+      if (when === "after") await network!.arrives();
+      watch();
+      await operatorMovesTo(2);
+      await minutesPass(16);
+      await looksEndAt(2, []);
+    },
+    60_000,
+  );
+
+  it("keeps the way back while a step may land after another command's move", async () => {
+    switches.length = 0;
+    onSwitch = async (versions) => {
+      switches.push(versions);
+      if (versions !== STEPS[1]) return;
+      await operatorMovesTo(2);
+      return 502;
+    };
+    expect((await release({ RUNNER_TEMP: temp })).output).toContain("moved web since");
+    expect(served()).toBe("2@100");
+    lands(lost);
+    link.leaves();
+    // Without the database only the recorded way back can take web off the failed release.
+    const back = await afterScript();
+    expect(back.status, back.output).toBe(0);
+    expect(switches).toEqual([STEPS[0], STEPS[1], "2@100", "3@100"]);
+    link.returns();
+    await minutesPass(16);
+    await looksEndAt(2);
+    expect(await openSwitches(fixture.client)).toEqual([]);
+  }, 60_000);
 
   /** Releases of version 7 that failed at 5 percent and went back, as scripts/deploy.sh leaves them. */
   const failedReleases = async (count: number) => {
