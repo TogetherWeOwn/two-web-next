@@ -165,7 +165,7 @@ Worker logs as well as the pages.
    runs. They are queued ahead of the 1,000 games from migration `1051`, which
    take about 8.5 hours.
    Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
-   `cutover_profile=catalog`. After the [release gate](../CONTRIBUTING.md#production-release-gate),
+   `cutover_profile=catalog`. After the [release gate](operations/03_release.md#production-release-gate),
    dispatch `deploy-production` in `catalog` mode with the candidate SHA,
    isolated proof pin, serving Auth-on rollback UUID and manifest digest.
 4. Confirm the live privacy policy covers affiliate links and that pages with

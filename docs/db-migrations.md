@@ -310,7 +310,7 @@ owners or role memberships itself.
 ## Install or remove the readiness projection
 
 The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
-steps as a separately authorized operator action after the [production release gate](../CONTRIBUTING.md#production-release-gate).
+steps as a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
 It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
 journal, and accepts only `1033_session-roles-checked-at` or `1037_waitlist-offers`
 as the exact ledger end. Keep `1038` deferred.

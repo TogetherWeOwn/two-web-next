@@ -4,6 +4,44 @@ How TWO web ships. **Every merge to `main` deploys production**, with no approva
 
 `.github/workflows/release.yml` deploys nothing. It tags what is already live and publishes the GitHub release record.
 
+## Production release gate
+
+What has to be true before production changes. It depends on how the change gets there.
+
+| Change | Before it | Evidence | Undo |
+| --- | --- | --- | --- |
+| **Merge to `main`**: code, migrations and every setting in the deployed configs | Review and a green `Check` on the PR. GitHub also blocks the merge on a CodeQL error, a high-severity CodeQL alert or an open review thread. Nobody approves the deploy after the merge | The PR, its `Check` run, and the `deploy / production` status on the merge commit | [Roll back a merge](#roll-back-a-merge) |
+| **Feature setting the live web Worker owns**: `KIT_ROUTE_*`, `DEALS_*`, `GAME_REVIEWS_ENABLED` and the others matched in [`ci/production-kit-config.mjs`](../../ci/production-kit-config.mjs) | A merge never changes these on the web Worker. An authorized operator changes them in Cloudflare, as a separate decision, once the setting's own requirements in the [configuration reference](../config.md) are met | What the setting's entry asks for, and the [Worker version to go back to](../runbook.md#deploy-and-record-the-rollback-pointer) | Put the old value back in Cloudflare. Cached pages can outlast it where the reference says so |
+| **Protected operation**: `privacy-edge-attach` or `privacy-edge-detach` in `deploy-production.yml` | Run it from `main`. Attach checks its [own conditions](../runbook.md#privacy-document-edge-route) and stops if one is missing | The workflow run | A failed attach detaches itself. Otherwise run `privacy-edge-detach` |
+| **Operation with no workflow today**: secret rotation, database permission repair, the readiness projection | Separate authorization, then the checks in that operation's procedure | What that procedure records | The undo in that procedure |
+
+- **A setting in a deployed config goes live on the merge.** That covers `wrangler.jobs.jsonc`
+  and every setting in `web/wrangler.production.jsonc` that the live web Worker does not own.
+  A PR that turns one on needs its evidence before the merge.
+- **Game reviews, account game lists, price alerts and the alert mailer** need the
+  [member-data release evidence](../config.md#member-data-release-evidence) in the release
+  PR first. The live web Worker owns `GAME_REVIEWS_ENABLED`, so for reviews that means before
+  the change in Cloudflare.
+- **A step that changes the shared database**, including a migration a merge applies, also
+  holds the [shared production window](../runbook.md#shared-production-window-with-two-bot).
+- **A procedure can ask for more**, such as a staging run or a 30-minute watch. Those
+  steps apply to that procedure only, not to every merge.
+
+### Roll back a merge
+
+1. If a smoke or error-rate check fails during the promotion, the deploy puts the previous
+   web version back by itself. The Tail and Jobs Workers deploy after the promotion, so a
+   failure there leaves the new web version live.
+2. To take a bad web version out at once, run
+   `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the version
+   [recorded before the deploy](../runbook.md#deploy-and-record-the-rollback-pointer).
+   This also brings back the settings that version had.
+3. Merge a fix or a revert. It deploys all three Workers. To turn off a setting that a config
+   owns, merge `"false"`. If you delete the line, the live value stays.
+
+None of these undoes a migration, a data change or a sent message. See
+[migration rollback and recovery](../runbook.md#migration-rollback-and-recovery).
+
 ## The deploy
 
 | Part | Where |
