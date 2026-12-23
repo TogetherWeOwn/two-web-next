@@ -10,8 +10,10 @@ import {
   deploymentHistory,
   dropSwitch,
   endProven,
+  endProvenBy,
   explain,
   judge,
+  landedAs,
   lockSwitches,
   sameIds,
   servedBy,
@@ -56,9 +58,9 @@ const serves = (deployment, ...ids) => servedBy(deployment.versions).join() === 
 /** The release whose step this deployment is, by its message, or undefined. */
 const releaseOf = (deployment) => /^\S+ release (\S+)/.exec(messageOf(deployment) ?? "")?.[1];
 
-/** Whether web still serves what this release put there. Cloudflare may leave out the message. */
+/** Whether web still serves what this release put there. Cloudflare may list no message, or an empty one. */
 function isStep({ id, from }, deployment) {
-  const known = messageOf(deployment) === undefined || releaseOf(deployment) === id;
+  const known = !messageOf(deployment) || releaseOf(deployment) === id;
   return known && servedBy(deployment.versions).includes(from);
 }
 
@@ -131,7 +133,14 @@ async function finish(environment, file) {
   const release = readRelease(file);
   // First: if the answer gets lost, nobody knows whether the claim is still recorded.
   writeRelease(file, { ...release, way: "given up" });
-  await withDatabase(databaseConfig(environment), (sql) => dropSwitch(sql, release.id));
+  // Only a way back from before the last step. When the connection breaks, this can still
+  // arrive after `reopen`, and what that recorded has to stay.
+  await withDatabase(
+    databaseConfig(environment),
+    (sql) => sql`DELETE FROM drizzle.worker_switches back
+      WHERE claim = ${release.id} AND EXISTS (SELECT 1 FROM drizzle.worker_switches step
+        WHERE step.release = back.claim AND step.claimed_at > back.claimed_at)`,
+  );
   rmSync(file);
 }
 
@@ -215,7 +224,9 @@ const unclear = (why) =>
  * ones too. A claim with `back` decided nothing: it is a way back, or a step of a
  * release that did not finish.
  *
- * Undefined if the list is too short to tell. That it ends proves nothing.
+ * Undefined if the list is too short to tell. That it ends proves nothing. `decided`
+ * says when this was decided at the earliest, so that a caller can look for a later
+ * decision that Cloudflare does not list.
  */
 function rightful([deployment, ...older], claims) {
   if (!deployment) return undefined;
@@ -234,6 +245,7 @@ function rightful([deployment, ...older], claims) {
       throw unclear(`${about} It landed late, over a move that was made without these scripts.`);
   }
   if (ids.length > 1) throw unclear(`${about} No release is known that did this.`);
+  let decided = claim?.claimed_at ?? new Date(Date.parse(deployment.created_on) - CLOCKS_MS);
   // Cloudflare may leave the message out or list it empty.
   if (!claim && !messageOf(deployment))
     for (const open of claims) {
@@ -245,8 +257,9 @@ function rightful([deployment, ...older], claims) {
         throw unclear(
           `${about} It has no message, so it may be a new move or an old one that landed late.`,
         );
+      if (other.decided < decided) decided = other.decided;
     }
-  return deployment;
+  return { ...deployment, decided };
 }
 
 /**
@@ -267,18 +280,21 @@ async function survey(environment, sql, commit) {
   const running = steps.find((step) => step.commit !== commit)?.release;
   if (running) return { running, late };
   const deployments = [];
+  let missing;
   for await (const part of deploymentHistory(WORKERS[environment].web)) {
-    // Once, after the first read. What a later read lists landed before that.
+    // Once. It may end early, so what this look decides on is proven from its own reads.
     if (!deployments.length) await endProven(environment, sql);
+    await endProvenBy(sql, { web: part });
     deployments.push(...part);
     const ids = deployments.map(({ id }) => id);
+    const reached = Date.parse(part.at(-1).created_on);
     const claims = await sql`
       SELECT made.claim, made.release, made.answer, made.deployment, back.version AS back,
         min(made.claimed_at) AS claimed_at, array_agg(made.version::text) AS versions
       FROM drizzle.worker_switches made
       LEFT JOIN drizzle.worker_switches back ON back.claim = made.release
       WHERE made.worker = 'web' AND (made.deployment IS NULL OR made.deployment IN ${sql(ids)}
-        OR made.claimed_at > ${part.at(-1).created_on})
+        OR made.claimed_at > ${new Date(reached - CLOCKS_MS).toISOString()})
       GROUP BY made.claim, made.release, made.answer, made.deployment, back.version`;
     const explained = deployments.map((deployment) => ({
       ...deployment,
@@ -287,20 +303,25 @@ async function survey(environment, sql, commit) {
     const [current] = explained;
     const right = rightful(explained, claims);
     if (!right) continue;
-    const since = Date.parse(part.at(-1).created_on) + CLOCKS_MS;
-    const hidden = claims.find(
-      ({ deployment, back, claimed_at }) =>
-        deployment && !back && claimed_at.getTime() > since && !ids.includes(deployment),
+    missing = claims.find(
+      (claim) =>
+        !claim.back &&
+        claim.claimed_at > right.decided &&
+        landedAs(claim) &&
+        !ids.includes(landedAs(claim)),
     );
-    // If what serves decides it alone, the rest of the list does not matter.
-    if (hidden && deployments.length > 1)
-      throw unclear(`Cloudflare does not list deployment ${hidden.deployment}, a later decision.`);
-    const [wanted] = servedBy(right.versions);
-    const open = claims.filter((claim) => !claim.deployment).length;
-    return { late, current, wanted, open, moved: !serves(current, wanted) };
+    if (!missing) {
+      const [wanted] = servedBy(right.versions);
+      const open = claims.filter((claim) => !claim.deployment).length;
+      return { late, current, wanted, open, moved: !serves(current, wanted) };
+    }
+    // The next read may show it: two commands at the same moment can land in the other order.
+    if (missing.claimed_at.getTime() - CLOCKS_MS > reached) break;
   }
   throw unclear(
-    `Cloudflare's list does not reach back far enough: ${deployments.length} deployments were read.`,
+    missing
+      ? `Cloudflare does not list deployment ${landedAs(missing)}, a later decision.`
+      : `Cloudflare's list does not reach back far enough: ${deployments.length} deployments were read.`,
   );
 }
 

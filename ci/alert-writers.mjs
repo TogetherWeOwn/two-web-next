@@ -438,6 +438,13 @@ export async function recordLanded(sql, landed) {
     await sql`UPDATE drizzle.worker_switches SET deployment = ${deployment} WHERE claim = ${claim}`;
 }
 
+/**
+ * The deployment that a switch became, by the list or by Cloudflare's answer. Undefined
+ * while nobody knows: the gate then wrote no answer, `nothing` or `HTTP <status>`.
+ */
+export const landedAs = ({ deployment, answer }) =>
+  deployment ?? (/^(?:HTTP |nothing$)/.test(answer ?? "nothing") ? undefined : answer);
+
 export async function anySwitches(sql) {
   const [{ exists }] =
     await sql`SELECT to_regclass('drizzle.worker_switches') IS NOT NULL AS exists`;
@@ -582,50 +589,53 @@ export async function* deploymentHistory(name) {
   for (let reads = 1; ; reads++) {
     const at = list.findIndex(({ id }) => id === last.id);
     const older = list.slice(at + 1);
+    const skipped = at < 0 || list.slice(0, at).some(({ id }) => !seen.has(id));
     const known = seen.size;
-    for (const { id } of list) seen.add(id);
+    for (const { id } of older) seen.add(id);
     const times = [last, ...older].map(({ created_on }) => Date.parse(created_on));
     const sorted = times.every((time, i) => time <= (times[i - 1] ?? time));
-    if (at < 0 || seen.size !== known + older.length || !sorted)
+    if (skipped || seen.size !== known + older.length || !sorted)
       throw new Refusal(
         `Cloudflare's list of the deployments of ${name} contradicts itself, so it decides nothing. Run this again.`,
       );
     if (older.length) yield older;
     if (!older.length || reads === HISTORY_READS) return;
     last = older.at(-1);
-    list = await listDeployments(name, { per_page: "100", until: last.created_on });
+    // A second more: Cloudflare may cut the time short or leave that moment out.
+    const until = new Date(Date.parse(last.created_on) + 1000).toISOString();
+    list = await listDeployments(name, { per_page: "100", until });
   }
 }
 
-/** The deployments of a Worker since `since`, as far as Cloudflare lists them. */
-async function deploymentsSince(name, since) {
-  const found = [];
-  for await (const part of deploymentHistory(name)) {
-    found.push(...part);
-    if (Date.parse(part.at(-1).created_on) < since.getTime()) break;
-  }
-  return found;
-}
-
-/**
- * Ends the unanswered switches that a deployment proves, and returns the others.
- * It never ends one because nothing was found: a request can still be carried
- * out, and a deployment can be deleted or listed without its message.
- */
-export async function endProven(environment, sql, log = console.log) {
-  const claims = await openSwitches(sql);
-  const deployments = {};
-  for (const worker of new Set(claims.map((claim) => claim.worker)))
-    deployments[worker] = await deploymentsSince(
-      WORKERS[environment][worker],
-      // The database and Cloudflare each have their own clock.
-      new Date(claims[0].claimed_at.getTime() - 60 * 60_000),
-    );
-  const landed = landedClaims(claims, deployments);
+/** Ends the unanswered switches that these deployments prove. */
+export async function endProvenBy(sql, deployments, log = console.log) {
+  const landed = landedClaims(await openSwitches(sql), deployments);
   await recordLanded(sql, landed);
   for (const [claim, deployment] of landed)
     log(`Claim ${claim} landed as deployment ${deployment}.`);
-  return claims.filter(({ claim }) => !landed.has(claim));
+}
+
+/**
+ * Looks for proof of every unanswered switch, and returns those that stay open. It
+ * never ends one because nothing was found: a request can still be carried out, and a
+ * deployment can be deleted or listed without its message. A list that cannot be read
+ * to its end is no failure here, because a deployment proves its switch by itself.
+ */
+export async function endProven(environment, sql, log = console.log) {
+  const claims = await openSwitches(sql);
+  // The database and Cloudflare each have their own clock.
+  const since = claims[0]?.claimed_at.getTime() - 60 * 60_000;
+  for (const worker of new Set(claims.map((claim) => claim.worker)))
+    try {
+      for await (const part of deploymentHistory(WORKERS[environment][worker])) {
+        await endProvenBy(sql, { [worker]: part }, log);
+        if (Date.parse(part.at(-1).created_on) < since) break;
+      }
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      log(`The search for unanswered switches of ${worker} ended early. ${error.message}`);
+    }
+  return openSwitches(sql);
 }
 
 /** `endProven` for an operator: names every switch that stays open, and fails if there is one. */
