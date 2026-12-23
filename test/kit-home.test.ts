@@ -229,10 +229,7 @@ describe("home-copy: notice validation and flash precedence", () => {
   });
 
   it("keeps the ladder fallback and banner copy byte-identical to Hono", () => {
-    expect(FALLBACK_RANKS.map((r) => r.label)).toEqual([
-      "Prospect",
-      "Member",
-    ]);
+    expect(FALLBACK_RANKS.map((r) => r.label)).toEqual(["Prospect", "Member"]);
     for (const rank of FALLBACK_RANKS) {
       expect(rank.key).toBe(rank.label.toLowerCase());
       expect(rank.memberCount).toBeNull();

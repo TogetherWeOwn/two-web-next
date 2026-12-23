@@ -204,7 +204,11 @@ describe("readCounts contract", () => {
     ["the new two rows", [row("prospect", "1"), row("member", "2")], [1, 2]],
     ["rows out of order", [row("member", "2"), row("prospect", "1")], [1, 2]],
     ["zero counts", [row("prospect", "0"), row("member", "0")], [0, 0]],
-    ["null counts", [row("prospect", null), row("member", "9007199254740991")], [null, 2 ** 53 - 1]],
+    [
+      "null counts",
+      [row("prospect", null), row("member", "9007199254740991")],
+      [null, 2 ** 53 - 1],
+    ],
     ["a missing row", [row("member", "2")], [null, 2]],
     ["only retired rows", [row("soldier", "20"), row("legend", "0")], [null, null]],
     ["no rows", [], [null, null]],
@@ -247,7 +251,11 @@ describe("readCounts contract", () => {
       rank_label: `Rung ${i}`,
       member_count: "123456789",
     }));
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: FALLBACK_RANKS });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     await counts.readCounts(env);
     expect(state.queries).toHaveLength(2);
     expect(warn).toHaveBeenCalledExactlyOnceWith("Counts read unavailable", {
@@ -265,13 +273,21 @@ describe("readCounts contract", () => {
     { rank_label: "🦊".repeat(65) },
   ])("refuses the entire malformed ladder: %j", async (row) => {
     state.ranks.push({ ...state.ranks[0], ...row });
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: FALLBACK_RANKS });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("retains empty rank-view behavior without treating it as an error", async () => {
     state.ranks = [];
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: FALLBACK_RANKS });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -341,7 +357,11 @@ describe("readCounts contract", () => {
 
   it("a rank failure does not hide fresh live counts", async () => {
     state.ranksError = new Error("missing rank view");
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: FALLBACK_RANKS });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     expect(warn).toHaveBeenCalledExactlyOnceWith("Counts read unavailable", {
       key: "counts.ranks",
       exception: "Error",

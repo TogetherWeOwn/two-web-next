@@ -150,9 +150,7 @@ export const Home: FC<{
         <div class="community-grid">
           <section class="community-intro" aria-labelledby="community-heading">
             <h2 id="community-heading">No application. No interview.</h2>
-            <p>
-              Come along and say hello. Staff can make you a Member, no game required.
-            </p>
+            <p>Come along and say hello. Staff can make you a Member, no game required.</p>
             <p>Small enough that people notice when you come back.</p>
             <h3>Not a crowd. A place that knows your name.</h3>
             <p>The community is voice-first. Game nights get posted in the Discord first.</p>

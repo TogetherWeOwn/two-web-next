@@ -56,10 +56,7 @@ export const FAQS: Array<{
         "How does XP work?",
         "Hanging out earns XP: messages earn 15 XP (at most once a minute), voice time earns 5 XP per minute.",
       ],
-      [
-        "What are the ranks?",
-        "Two, in order: Prospect → Member.",
-      ],
+      ["What are the ranks?", "Two, in order: Prospect → Member."],
       [
         "How do I become a Member?",
         "Staff can make you a Member by hand. You don't have to play a game, and that includes anyone who has opted out of activity tracking.",

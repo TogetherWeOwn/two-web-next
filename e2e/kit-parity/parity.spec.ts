@@ -1325,9 +1325,7 @@ for (const target of targets) {
           await expect(page.locator("#join-steps-heading")).toHaveText(
             "What happens when you join",
           );
-          await expect(
-            page.getByRole("heading", { name: "The bot lets you in" }),
-          ).toBeVisible();
+          await expect(page.getByRole("heading", { name: "The bot lets you in" })).toBeVisible();
           await expect(
             page.getByRole("heading", { name: "You land back here, signed in" }),
           ).toBeVisible();
