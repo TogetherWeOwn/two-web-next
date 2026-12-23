@@ -1198,6 +1198,18 @@ echo "node $1 $2" >> "$STUB_LOG"
     await looksEndAt(2, []);
   }, 60_000);
 
+  it("keeps the move that Cloudflare made last when two commands ran side by side", async () => {
+    expect((await rollback("web", 2)).status).toBe(0);
+    await operatorMovesTo(3);
+    // The second one decided first. Cloudflare confirmed both, so neither was late.
+    await fixture.client`UPDATE drizzle.worker_switches SET claimed_at = claimed_at - interval '1 hour'
+      WHERE version = ${uuid(3)}`;
+    await looksEndAt(3, []);
+    await died(current());
+    await minutesPass(16);
+    await looksEndAt(3);
+  }, 60_000);
+
   it("never goes to a release that failed after it had all traffic", async () => {
     watch((versions) => (versions === "2@100" ? 502 : undefined));
     expect((await rollback("web", 2)).status).not.toBe(0);
