@@ -57,6 +57,10 @@
       "plugins": ["./ci/biome/no-default-test-database.grit"]
     },
     {
+      "includes": ["**", "!src/**", "!test/helpers/alert-emails.ts"],
+      "plugins": ["./ci/biome/seed-both-alert-address-kinds.grit"]
+    },
+    {
       "includes": ["src/**", "web/src/**", "!src/db/connection.ts"],
       "plugins": ["./ci/biome/close-client-through-helper.grit"]
     },

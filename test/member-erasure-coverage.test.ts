@@ -24,6 +24,7 @@ import { webSessionGrace, webSessions } from "../src/db/schema";
 import { ERASURE_TABLES, eraseMember } from "../src/member-erasure";
 import { keyedMemberRead, MemberReadRefused, memberReadResponse } from "../src/member-reads";
 import { migrate } from "../src/sessions";
+import { seedAlertEmails } from "./helpers/alert-emails";
 import { useEventReadFixture } from "./helpers/event-read-fixture";
 import type { MemberDataFixture } from "./helpers/member-data-db";
 
@@ -442,10 +443,16 @@ describe("member-erasure coverage (migrated Postgres)", () => {
       await sql`insert into member_game_lists (member_id, igdb_id, list) values (${id}, 1, 'wishlist')`;
       await sql`insert into member_game_editions (member_id, igdb_id, store, product_id, region)
         values (${id}, 1, 'steam', '440', 'GB')`;
-      await sql`insert into member_alert_emails (member_id, address, expires_at)
-        values (${id}, ${`${id}@example.test`}, '2099-01-01T00:00:00Z')`;
       await sql`insert into game_reviews (member_id, igdb_id, rating) values (${id}, 1, 5)`;
     }
+    const expiresAt = "2099-01-01T00:00:00Z";
+    await seedAlertEmails(sql, {
+      confirmed: [{ memberId: KEPT, confirmedAt: "2026-01-01T00:00:00Z", expiresAt }],
+      unconfirmed: [
+        { memberId: ERASED, expiresAt },
+        { memberId: REPORTER, expiresAt },
+      ],
+    });
     for (const [reporter, author] of [
       [ERASED, KEPT],
       [KEPT, REPORTER],
