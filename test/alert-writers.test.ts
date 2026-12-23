@@ -1467,6 +1467,10 @@ echo "node $1 $2" >> "$STUB_LOG"
   it("leaves a move by hand alone that follows a rollback at once", async () => {
     expect((await rollback("web", 2)).status).toBe(0);
     lands(serves(6, 0));
+    const state = current();
+    const [before, byHand] = state.deployments[WEB]!.slice(-2);
+    byHand!.created_on = before!.created_on;
+    writeFileSync(join(temp, "world.json"), JSON.stringify(state));
     await looksEndAt(6, []);
     // By the clocks either of the two can be the last one.
     lists = (all, query) => asAsked(all, query).filter(({ id }) => id !== "new");
@@ -1614,6 +1618,33 @@ echo "node $1 $2" >> "$STUB_LOG"
     lists = asAsked;
     await looksEndAt(2, []);
   }, 60_000);
+
+  it.each([
+    ["goes to the later one", "one read", 0, () => operatorMovesTo(3), undefined],
+    ["goes to the later one", "two reads", 49, () => operatorMovesTo(3), undefined],
+    ["refuses", "one read", 0, async () => lands(serves(3, 0)), "at the same moment"],
+    ["refuses", "two reads", 49, async () => lands(serves(3, 0)), "at the same moment"],
+  ] as const)(
+    "%s when Cloudflare gives two moves one time and the wrong order, in %s",
+    async (_, __, count, move, why) => {
+      expect((await rollback("web", 2)).status).toBe(0);
+      await move();
+      await failedReleases(count);
+      await died(current());
+      await minutesPass(16);
+      const state = current();
+      const [, first, second] = state.deployments[WEB]!;
+      first!.created_on = second!.created_on;
+      state.deployments[WEB]!.splice(1, 2, second!, first!);
+      writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+      if (why) {
+        await refuses(why);
+        await operatorMovesTo(3);
+      }
+      await looksEndAt(3, why ? [] : undefined);
+    },
+    60_000,
+  );
 
   it("refuses when Cloudflare does not list a later decision that it answered", async () => {
     const landsLate = await lostRollback();
