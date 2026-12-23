@@ -13,9 +13,11 @@ import {
   lockSwitches,
   recordAnswer,
   recordLanded,
+  recordReplaced,
   servedBy,
   silentAlerts,
   taggedCommit,
+  webDeployments,
   withDatabase,
 } from "./alert-writers.mjs";
 import { checkoutProblem } from "./clean-checkout.mjs";
@@ -82,10 +84,8 @@ export function requestedSwitch(body, fallback) {
   return { ids, target: targets[0] ?? fallback };
 }
 
-const claimByHand = (tx, worker, versions) => claimSwitch(tx, worker, versions);
-
 /** Decides on a switch under the lock and lets `claim` record it. Returns what `claim` returns. */
-export async function admit(environment, worker, body, fallback, claim = claimByHand) {
+export async function admit(environment, worker, body, fallback, claim) {
   const { ids, target } = requestedSwitch(body, fallback);
   const back = target === fallback ? undefined : fallback;
   return withDatabase(databaseConfig(environment), (sql) =>
@@ -109,7 +109,11 @@ export const reject = (environment, claim) => record(environment, (sql) => dropS
 
 /** A move by hand: every switch is a decision of its own. */
 const byHand = (environment) => ({
-  admit: async (worker, body) => ({ claim: await admit(environment, worker, body) }),
+  admit: (worker, body) =>
+    admit(environment, worker, body, undefined, async (tx, _, versions) => {
+      const [current] = worker === "web" ? await webDeployments(environment) : [];
+      return { claim: await claimSwitch(tx, worker, versions), replaces: current?.id };
+    }),
   rejected: (claim) => reject(environment, claim),
 });
 
@@ -136,7 +140,8 @@ export function withClaim(body, claim) {
  * Runs `command` behind the gate. `move.admit` decides on a switch and returns
  * its recorded claim, `move.rejected` hears that Cloudflare did not make it.
  * With `after`, the id of the deployment the decision was based on, it fails if
- * another one came in between: Cloudflare has no switch on a condition.
+ * another one came in between: Cloudflare has no switch on a condition. `replaces`
+ * is that id for a move that does not fail then. It is recorded if none came between.
  */
 export async function runGated(environment, move, command) {
   const upstream = process.env.CLOUDFLARE_API_BASE_URL ?? "https://api.cloudflare.com/client/v4";
@@ -170,7 +175,7 @@ export async function runGated(environment, move, command) {
   };
 
   const passSwitch = async (request, body, worker) => {
-    const { claim, label = claim, after } = await move.admit(worker, body);
+    const { claim, label = claim, after, replaces = after } = await move.admit(worker, body);
     let response;
     let text;
     try {
@@ -188,7 +193,12 @@ export async function runGated(environment, move, command) {
         // At once: the id proves the switch even if this process dies or the message is not listed.
         await record(environment, (sql) => recordAnswer(sql, claim, id));
         const listed = await confirmed(request.url.split("?")[0], id);
-        if (listed) await record(environment, (sql) => recordLanded(sql, [[claim, id]]));
+        if (listed)
+          await record(environment, async (sql) => {
+            await recordLanded(sql, [[claim, id]]);
+            if (replaces && listed.before?.id === replaces)
+              await recordReplaced(sql, claim, replaces);
+          });
         if (after && listed?.before && listed.before.id !== after) {
           failed = true;
           console.error(

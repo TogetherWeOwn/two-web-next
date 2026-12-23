@@ -108,7 +108,8 @@ function timeline(deployments) {
   if (!Array.isArray(deployments) || deployments.length === 0)
     throw new Refusal("Cloudflare returned no deployments.");
   return deployments
-    .map(({ created_on, versions }) => ({
+    .map(({ id, created_on, versions }) => ({
+      id,
       from: Date.parse(orderedDeploymentTime(created_on, "alert")),
       ids: servedBy(versions),
     }))
@@ -131,17 +132,21 @@ export function servingSince(deployments, since) {
  * null. Code with price alerts empties that time when an alert ends. Older code
  * moves a game and leaves it, and a move that waited behind the save even keeps
  * the older list date (#3256). `endsAlerts` tells the two apart.
+ *
+ * Cloudflare promises only that the first deployment serves now, so its list does not
+ * show that nothing is missing. `replaced` does: it has the id of the deployment that
+ * each recorded switch replaced. The proof ends where that is not the next one.
  */
-export async function savesProvenSince(deployments, endsAlerts) {
-  const steps = timeline(deployments);
-  // What served before the oldest listed deployment is unknown.
-  let since = steps.length < HISTORY_LIMIT ? 0 : steps.at(-1).from;
-  for (const { ids, until } of steps)
-    if (!(await Promise.all(ids.map(endsAlerts))).every(Boolean)) {
-      if (until === null) return null;
-      since = Math.max(since, until);
-    }
-  return new Date(since + DRAIN_MS);
+export async function savesProvenSince(deployments, replaced, endsAlerts) {
+  let since = null;
+  let newer;
+  for (const { id, ids, from } of timeline(deployments)) {
+    if (newer && replaced.get(newer) !== id) break;
+    if (!(await Promise.all(ids.map(endsAlerts))).every(Boolean)) break;
+    since = from;
+    newer = id;
+  }
+  return since === null ? null : new Date(since + DRAIN_MS);
 }
 
 const named = (version) =>
@@ -408,14 +413,14 @@ export async function lockSwitches(tx, waitMs = CLAIM_WAIT_MS) {
  * deployment. A claim never expires, because an accepted request can be carried
  * out at any later time. `release` ties the steps of one release to its way back,
  * which is the claim with the same id (ci/web-release.mjs). A way back that repairs
- * something else has no steps.
+ * something else has no steps. `replaced` is for `savesProvenSince`.
  */
 export async function claimSwitch(tx, worker, versions, release = null, claim = randomUUID()) {
   await tx`CREATE TABLE IF NOT EXISTS drizzle.worker_switches (
     claim uuid NOT NULL, worker text NOT NULL, version uuid NOT NULL,
     claimed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     commit text, alerts boolean NOT NULL, cancel boolean NOT NULL,
-    release uuid, answer text, deployment text)`;
+    release uuid, answer text, deployment text, replaced text)`;
   for (const { id, commit, alerts, cancel } of versions)
     await tx`INSERT INTO drizzle.worker_switches (claim, worker, version, commit, alerts, cancel, release)
       VALUES (${claim}, ${worker}, ${id}, ${commit}, ${alerts}, ${cancel}, ${release})`;
@@ -436,6 +441,19 @@ export async function recordAnswer(sql, claim, answer) {
 export async function recordLanded(sql, landed) {
   for (const [claim, deployment] of landed)
     await sql`UPDATE drizzle.worker_switches SET deployment = ${deployment} WHERE claim = ${claim}`;
+}
+
+/** Keeps which deployment a switch replaced. Only if nothing came in between. */
+export async function recordReplaced(sql, claim, replaced) {
+  await sql`UPDATE drizzle.worker_switches SET replaced = ${replaced} WHERE claim = ${claim}`;
+}
+
+/** The deployment that each switch replaced, by the id of the deployment it became. */
+async function replacedDeployments(sql) {
+  if (!(await anySwitches(sql))) return new Map();
+  const switches = await sql`SELECT DISTINCT deployment, replaced
+    FROM drizzle.worker_switches WHERE replaced IS NOT NULL`;
+  return new Map(switches.map(({ deployment, replaced }) => [deployment, replaced]));
 }
 
 /**
@@ -711,12 +729,16 @@ export async function settle(environment, worker, id, log = console.log) {
     }
     if (!(await silentAlerts(sql))) return;
     const { deployments } = await cloudflare.serving();
-    const since = await savesProvenSince(deployments.web, cloudflare.endsAlerts);
+    const since = await savesProvenSince(
+      deployments.web,
+      await replacedDeployments(sql),
+      cloudflare.endsAlerts,
+    );
     log(`Alerts saved by older code, active again: ${since ? await reviveAlerts(sql, since) : 0}`);
     const silent = await silentAlerts(sql);
     if (silent)
       log(
-        `${silent} stored alerts stay silent: code from before price alerts, or an unknown version, may have ended them. A member who still wants one has to save it again.`,
+        `${silent} stored alerts stay silent: nothing proves that only code with price alerts served since they were saved, so they may have ended. A member who still wants one has to save it again.`,
       );
   });
 }

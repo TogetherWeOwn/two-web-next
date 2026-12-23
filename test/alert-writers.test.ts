@@ -639,34 +639,6 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(posts).toEqual([]);
   });
 
-  it.each([
-    ["code that empties the save time", MAIN, true],
-    ["code from before price alerts", OLD, false],
-    ["an unknown version", "", false],
-  ])("decides on alerts saved while web served %s", async (_, tag, wanted) => {
-    await fixture.client`INSERT INTO users (id, username, member) VALUES ('1', 'a', true)`;
-    await fixture.client`INSERT INTO games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
-      VALUES (1, 'g', 'G', true, now(), now() + interval '1 day')`;
-    await fixture.client`INSERT INTO member_game_lists
-        (member_id, igdb_id, list, added_at, alert_below_cents, alert_discord, alert_set_at)
-      VALUES ('1', 1, 'wishlist', now() - interval '3 hours', 500, true, now() - interval '2 hours')`;
-    const state = world();
-    state.versions[WEB]!.push(version(8, tag));
-    state.deployments[WEB]!.unshift(serves(8, 180));
-    const command = [
-      ...[process.execPath, "--import", join(temp, "offline.mjs")],
-      ...["ci/alert-writers.mjs", "settle", "production"],
-    ];
-    const r = await run(command, state);
-    const [row] = await fixture.client`SELECT alert_below_cents AS cents,
-      alert_added_at IS NOT DISTINCT FROM added_at AS active FROM member_game_lists`;
-    await fixture.reset();
-    await fixture.client`DELETE FROM games`;
-    expect(r.status, r.output).toBe(0);
-    expect(row).toEqual({ cents: 500, active: wanted });
-    expect(r.output).toContain(wanted ? "active again: 1" : "1 stored alerts stay silent");
-  });
-
   /** The real wrangler behind the gate, with a small Worker under the name and domain of staging. */
   const realWrangler = async (name: string, command: string[], extra = {}) => {
     const project = join(temp, "project");
@@ -1208,6 +1180,80 @@ echo "node $1 $2" >> "$STUB_LOG"
     await died(current());
     await minutesPass(16);
     await looksEndAt(3);
+  }, 60_000);
+
+  /** What the settle step makes of an alert that older code saved, one hour before the last three. */
+  const settlesSavedAlert = async (hidden: number[] = []) => {
+    await minutesPass(180);
+    await fixture.client`INSERT INTO users (id, username, member) VALUES ('1', 'a', true)`;
+    await fixture.client`INSERT INTO games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
+      VALUES (1, 'g', 'G', true, now(), now() + interval '1 day')`;
+    await fixture.client`INSERT INTO member_game_lists
+        (member_id, igdb_id, list, added_at, alert_below_cents, alert_discord, alert_set_at)
+      VALUES ('1', 1, 'wishlist', now() - interval '5 hours', 500, true, now() - interval '4 hours')`;
+    const state = current();
+    state.deployments[WEB] = state.deployments[WEB]!.filter(
+      ({ versions }) => !hidden.some((n) => shown(versions) === `${n}@100`),
+    );
+    const command = [
+      ...[process.execPath, "--import", join(temp, "offline.mjs")],
+      ...["ci/alert-writers.mjs", "settle", "production"],
+    ];
+    const r = await run(command, state);
+    const [row] = await fixture.client`SELECT alert_below_cents AS cents,
+      alert_added_at IS NOT DISTINCT FROM added_at AS active FROM member_game_lists`;
+    await fixture.reset();
+    await fixture.client`DELETE FROM games`;
+    expect(r.status, r.output).toBe(0);
+    expect(row!.cents).toBe(500);
+    expect(r.output).toContain(row!.active ? "active again: 1" : "1 stored alerts stay silent");
+    return row!.active;
+  };
+  /** Web served version 8 with this tag, then maybe other versions. No script recorded that. */
+  const servedBefore = (tag: string, ...later: number[]) => {
+    const state = world();
+    state.versions[WEB]!.push(version(8, tag));
+    state.deployments[WEB] = [serves(8, 90), ...later.map((n) => serves(n, 30))];
+    return state;
+  };
+
+  it.each([
+    ["code that empties the save time", MAIN, [], [], true],
+    ["code from before price alerts", OLD, [], [], false],
+    ["an unknown version", "", [], [], false],
+    ["such code, which Cloudflare no longer lists", OLD, [], [8], false],
+    ["code before such code, which Cloudflare no longer lists", MAIN, [1], [1], false],
+  ])(
+    "decides on alerts saved while web served %s",
+    async (_, tag, later, hidden, wanted) => {
+      expect((await rollback("web", 3, servedBefore(tag, ...later))).status).toBe(0);
+      expect(await settlesSavedAlert(hidden)).toBe(wanted);
+    },
+    60_000,
+  );
+
+  it("still knows a saved alert is wanted after a failed release", async () => {
+    expect((await rollback("web", 3, servedBefore(MAIN))).status).toBe(0);
+    watch();
+    failsAt(50, false);
+    await release({}, current());
+    expect(switches).toEqual([...STEPS.slice(0, 2), "3@100"]);
+    expect(await settlesSavedAlert()).toBe(true);
+  }, 60_000);
+
+  it("leaves saved alerts silent when another move came right before the recorded one", async () => {
+    onSwitch = () => {
+      onSwitch = () => {};
+      lands(serves(1, 0));
+    };
+    expect((await rollback("web", 3, servedBefore(MAIN))).status).toBe(0);
+    expect(await settlesSavedAlert([1])).toBe(false);
+  }, 60_000);
+
+  it("leaves saved alerts silent after a move that no script recorded", async () => {
+    writeFileSync(join(temp, "world.json"), JSON.stringify(servedBefore(MAIN, 3)));
+    await fixture.client.begin((tx) => claimSwitch(tx, "web", []));
+    expect(await settlesSavedAlert()).toBe(false);
   }, 60_000);
 
   it("never goes to a release that failed after it had all traffic", async () => {
@@ -2118,18 +2164,24 @@ describe("the takeover rules", () => {
     expect(() => servingSince([], since)).toThrow("no deployments");
   });
 
-  it("trusts a save time only after code that leaves it behind has finished", async () => {
-    const proven = (list: object[], ...blind: number[]) =>
-      savesProvenSince(list, async (id: string) => !blind.map(uuid).includes(id));
-    const list = [serves(1, 90), serves(2, 40), serves(3, 10)];
+  it("trusts a save time only after code that may leave it behind has finished", async () => {
+    const [first, second, third] = [serves(1, 90), serves(2, 40), serves(3, 10)];
+    const all = new Map([
+      [third.id, second.id],
+      [second.id, first.id],
+    ]);
+    const proven = (list: object[], replaced = all, ...blind: number[]) =>
+      savesProvenSince(list, replaced, async (id: string) => !blind.map(uuid).includes(id));
     const at = (minutes: number) => new Date(NOW - minutes * 60_000);
-    expect(await proven(list)).toEqual(new Date(15 * 60_000));
-    expect(await proven(list, 1)).toEqual(at(40 - 15));
-    expect(await proven(list, 2)).toEqual(at(10 - 15));
-    expect(await proven(list, 3)).toBeNull();
-    // Of ten deployments nobody knows what came before the oldest.
-    const busy = Array.from({ length: 10 }, (_, i) => serves(i + 1, i + 1));
-    expect(await proven(busy)).toEqual(at(10 - 15));
+    const list = [first, second, third];
+    // Nobody knows what came before the oldest.
+    expect(await proven(list)).toEqual(at(90 - 15));
+    expect(await proven(list, all, 1)).toEqual(at(40 - 15));
+    expect(await proven(list, all, 2)).toEqual(at(10 - 15));
+    expect(await proven(list, all, 3)).toBeNull();
+    // Something else may have served in between, whether or not it is listed.
+    expect(await proven([first, third])).toEqual(at(10 - 15));
+    expect(await proven(list, new Map([[second.id, first.id]]))).toEqual(at(10 - 15));
   });
 });
 
