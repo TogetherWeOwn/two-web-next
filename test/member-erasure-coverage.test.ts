@@ -32,6 +32,7 @@ const root = fileURLToPath(new URL("..", import.meta.url).href);
 const drizzleDir = join(root, "drizzle");
 const srcDir = join(root, "src");
 const docsPath = join(root, "docs", "member-erasure.md");
+const ledgerPath = join(root, "docs", "retention-ledger.md");
 
 type LocatedColumn = { table: string; column: string; source: string };
 type ForeignKey = {
@@ -203,6 +204,8 @@ function collectMigrationForeignKeys(): ForeignKey[] {
 
 function auditCoverage(columns: LocatedColumn[], foreignKeys: ForeignKey[]) {
   const docs = readFileSync(docsPath, "utf8");
+  const ledger = readFileSync(ledgerPath, "utf8");
+  const published = new Set([...ledger.matchAll(/^\| `(\w+)`/gm)].map((match) => match[1]!));
   const erased = new Set([...erasureDeleteKeys()].map(([table, column]) => `${table}.${column}`));
   const keyed = new Set(
     columns
@@ -230,6 +233,9 @@ function auditCoverage(columns: LocatedColumn[], foreignKeys: ForeignKey[]) {
         if (cascaded.has(key)) return !docs.includes(`| \`${table}\` | \`${column}\``);
         return RETAINED.has(key) && !docs.includes(table!);
       })
+      .sort(),
+    unpublished: [...new Set([...keyed].map((key) => key.split(".")[0]!))]
+      .filter((table) => !published.has(table))
       .sort(),
   };
 }
@@ -319,7 +325,7 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
       expect(deleteKeys.has(table), `eraseMember has no delete for "${table}"`).toBe(true);
     }
     const columns = collectMigrationColumns();
-    const { cascaded, uncovered, undocumented } = auditCoverage(
+    const { cascaded, uncovered, undocumented, unpublished } = auditCoverage(
       columns,
       collectMigrationForeignKeys(),
     );
@@ -333,6 +339,11 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
         "docs/member-erasure.md with a deletion proof.",
     ).toEqual([]);
     expect(undocumented, "columns missing from docs/member-erasure.md").toEqual([]);
+    expect(
+      unpublished,
+      "Member tables with no retention row. Add a row for each to docs/retention-ledger.md " +
+        "with how long its rows live, what deletes them, and the files that prove it.",
+    ).toEqual([]);
     expect(cascaded).toEqual(CASCADED_COLUMNS);
     const tables = new Set(columns.map((c) => c.table));
     for (const table of ERASURE_TABLES) {
@@ -499,6 +510,7 @@ describe("member-erasure coverage (migrated Postgres)", () => {
       cascaded: CASCADED_COLUMNS,
       uncovered: [],
       undocumented: [],
+      unpublished: [],
     });
   });
 
