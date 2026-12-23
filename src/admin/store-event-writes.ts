@@ -1,6 +1,7 @@
 import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { activityLog, events } from "../db/admin-schema";
+import { DEFAULT_EVENT_TIMEZONE } from "./event-timezone";
 import { occurrences, type RecurrenceInput } from "./recurrence";
 import type { EventFormInput, EventStatus } from "./validation";
 import {
@@ -336,8 +337,8 @@ export function mergePatchInput(base: PatchBase, patch: Record<string, unknown>)
   } as Record<string, unknown>;
   const tz =
     typeof merged.timezone === "string"
-      ? merged.timezone.trim() || "Europe/London"
-      : "Europe/London";
+      ? merged.timezone.trim() || DEFAULT_EVENT_TIMEZONE
+      : DEFAULT_EVENT_TIMEZONE;
   if (!isKnownTimezone(tz)) throw new ValidationError({ timezone: `Unknown timezone: ${tz}.` });
   // A stored instant a JS Date cannot represent has no wall text and no UTC
   // carrier: an omitted field refuses as a field error (same copy as the

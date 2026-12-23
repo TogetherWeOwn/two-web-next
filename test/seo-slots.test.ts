@@ -276,6 +276,20 @@ describe("Terms of Use", () => {
     expect(await cached.text()).toBe("");
   });
 
+  it("publishes the approved sections and keeps the rest of the paragraphs around them", async () => {
+    const markdown = await (await requestApp("/terms.md", {}, termsEnv)).text();
+    for (const text of [
+      "**Together We Own Terms of Use** — Effective 2026-12-23",
+      "\nTWO Gaming LLC runs Together We Own (TWO), an adult gaming community at togetherweown.com. These Terms cover the website, go.two.gg short links and TWO Bot on Discord. By joining TWO or signing in, you agree to these Terms and our [Privacy Policy](/privacy). If you don't agree, don't join or sign in.\n",
+      "\nTWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. You also need a Discord account in good standing,",
+      "in the 12 months before the claim. If you are a consumer, you keep every right your local law gives you, and these limits apply only as far as that law allows.\n",
+      "### 12. Changes\nWe post each version here with its effective date and give any notice the law requires.\n\n### 13.",
+    ])
+      expect(markdown).toContain(text);
+    expect(markdown).not.toContain("14 days");
+    expect(markdown).not.toContain("consumer in the EU or UK");
+  });
+
   it("lists Terms in the sitemap and links both representations from llms.txt", async () => {
     const sitemap = await requestApp("/sitemap_index.xml", {}, { APP_URL } as Env);
     expect(sitemap.status).toBe(200);

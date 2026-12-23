@@ -1,5 +1,6 @@
 <script lang="ts">
 import Button from "./Button.svelte";
+import JoinNotice from "./JoinNotice.svelte";
 import {
   freshnessLabel,
   liveSentence,
@@ -33,6 +34,7 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
   {/if}
   <h1 id={headingId}>{sentence.lead}{#if sentence.accent}{" "}<em>{sentence.accent}</em>{/if}</h1>
   {#if showActions}
+    {#if view.audience === "guest"}<JoinNotice />{/if}
     <div class="action">
       {#if view.audience === "guest"}
         <Button size="lg" variant="primary" href="/join/discord">Join with Discord</Button>

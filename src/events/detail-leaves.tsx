@@ -1,6 +1,7 @@
 import type { FC } from "hono/jsx";
 import { renderGoingCount, type RsvpClosedReason } from "../islands/contracts";
 import { listedSignUpCountText } from "../islands/contracts-going-count";
+import { JoinNotice } from "../join-notice-view";
 import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 import { kitOpenSeat } from "./kit-seat-actions";
 import type { EventAttendee, ViewerRsvp } from "./reads";
@@ -22,6 +23,7 @@ export interface DetailMetadataModel {
   goingCount: number;
   goingOccupancy: number;
   capacity: number | null;
+  viewerMember: boolean;
 }
 
 export interface DetailRosterModel {
@@ -239,9 +241,12 @@ export const EventMetadata: FC<{
             ) : null}
           </>
         ) : (
-          <p data-testid="event-venue-tbd">
-            Venue TBD — check <a href="/discord">Discord</a> for updates.
-          </p>
+          <>
+            {model.viewerMember ? null : <JoinNotice />}
+            <p data-testid="event-venue-tbd">
+              Venue TBD — check <a href="/discord">Discord</a> for updates.
+            </p>
+          </>
         )}
       </dd>
     </div>
@@ -292,7 +297,7 @@ export const EventMetadata: FC<{
           autocomplete="off"
           spellcheck={false}
         />
-        <p data-testid="event-chosen-timezone-examples">e.g. Europe/London, Asia/Tokyo</p>
+        <p data-testid="event-chosen-timezone-examples">e.g. America/Chicago, Asia/Tokyo</p>
         <button type="button" hidden data-testid="event-chosen-timezone-button">
           Compare times
         </button>
@@ -377,6 +382,7 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
         {ended ? "Signed up" : "Who's going"}
         {model.viewerMember ? " (0)" : ""}
       </h2>
+      {model.viewerMember ? null : <JoinNotice />}
       <p>
         {model.viewerMember ? (
           ended ? (

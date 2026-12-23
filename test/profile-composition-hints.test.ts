@@ -208,7 +208,7 @@ describe("Hono profile editor: composition hints and counts", () => {
       {
         bio: "Keep your bio to 1000 characters or fewer.",
         games: "Add no more than 20 games.",
-        timezone: "Choose a valid IANA timezone, e.g. Europe/London.",
+        timezone: "Choose a valid IANA timezone, e.g. America/Chicago.",
       },
       { bio: "hi 🎮", games_text: "Go\nGo\n\nChess", timezone: "Mars/Olympus" },
     );
@@ -273,7 +273,7 @@ describe("Hono profile editor: composition hints and counts", () => {
   it("timezone control and new-member CTA are unchanged", () => {
     const html = renderHono();
     expect(describedBy(html, "profile-timezone")).toBe("profile-timezone-help");
-    expect(openingTag(html, "profile-timezone")).toContain('placeholder="Europe/London"');
+    expect(openingTag(html, "profile-timezone")).toContain('placeholder="America/Chicago"');
     expect(html).not.toContain("profile-timezone-hint");
     expect(html).not.toContain("profile-timezone-count");
 
@@ -440,7 +440,7 @@ describe("Kit profile editor: composition hints and counts", () => {
         errors: {
           bio: "Keep your bio to 1000 characters or fewer.",
           games: "Add no more than 20 games.",
-          timezone: "Choose a valid IANA timezone, e.g. Europe/London.",
+          timezone: "Choose a valid IANA timezone, e.g. America/Chicago.",
         },
         values: {
           bio: "hi 🎮",
@@ -516,7 +516,7 @@ describe("Kit profile editor: composition hints and counts", () => {
   it("timezone control and new-member CTA are unchanged", () => {
     const html = renderView(kitProps());
     expect(describedBy(html, "profile-timezone")).toBe("profile-timezone-help");
-    expect(openingTag(html, "profile-timezone")).toContain('placeholder="Europe/London"');
+    expect(openingTag(html, "profile-timezone")).toContain('placeholder="America/Chicago"');
     expect(html).not.toContain("profile-timezone-hint");
     expect(html).not.toContain("profile-timezone-count");
 

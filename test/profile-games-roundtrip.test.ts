@@ -239,7 +239,7 @@ describe("profile save Accept media-range selection", () => {
   const jsonAck = { saved: true, message: "Profile saved." };
   const jsonError = {
     error: "invalid",
-    fields: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." },
+    fields: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." },
   };
 
   const jsonAccepts = [

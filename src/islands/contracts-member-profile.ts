@@ -39,7 +39,7 @@ export const PROFILE_COPY = {
   edit: "Edit profile",
   save: "Save",
   cancel: "Cancel",
-  timezoneHelp: "Use an IANA timezone, such as Europe/London. Leave blank if you prefer.",
+  timezoneHelp: "Use an IANA timezone, such as America/Chicago. Leave blank if you prefer.",
   deviceTimezone: "Use this device's timezone",
   deviceTimezoneHelp: "Fills this field from your device setting. Save to apply the change.",
 } as const;
@@ -129,7 +129,7 @@ export function profileClientErrors(input: {
     try {
       new Intl.DateTimeFormat("en", { timeZone: input.timezone });
     } catch {
-      errors.timezone = "Choose a valid IANA timezone, e.g. Europe/London.";
+      errors.timezone = "Choose a valid IANA timezone, e.g. America/Chicago.";
     }
   }
   return errors;

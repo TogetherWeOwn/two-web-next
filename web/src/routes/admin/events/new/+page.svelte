@@ -1,6 +1,7 @@
 <script lang="ts">
 import AdminShell from "#lib/AdminShell.svelte";
 import { eventTextHasLineBreak, textareaInitialText } from "../../../../../../src/admin/event-text";
+import { DEFAULT_EVENT_TIMEZONE } from "../../../../../../src/admin/event-timezone";
 import { eventValidationSummary } from "../../../../../../src/admin/form-errors";
 import type { PageProps } from "./$types";
 
@@ -9,7 +10,7 @@ const values = $derived(data.values ?? {});
 const errors = $derived(data.errors ?? {});
 const hasErrors = $derived(data.hasErrors ?? Object.keys(errors).length > 0);
 const val = (name: string) => values[name] ?? "";
-const timezoneVal = $derived(val("timezone") || "Europe/London");
+const timezoneVal = $derived(val("timezone") || DEFAULT_EVENT_TIMEZONE);
 // A component-level <script> is Svelte's own; the island tags ride {@html}.
 const textLimitsIsland =
   '<script type="module" src="/islands/admin-event-text-limits.js"></' + "script>";

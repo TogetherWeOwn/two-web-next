@@ -14,7 +14,9 @@
     sheet.toggleAttribute("data-open", open);
     trigger.setAttribute("aria-expanded", String(open));
     if (open)
-      background = header.parentElement.querySelectorAll(":scope > :is(main, footer):not([inert])");
+      background = header.parentElement.querySelectorAll(
+        ":scope > :is(.join-notice-bar, main, footer):not([inert])",
+      );
     for (const region of background) region.inert = open;
     if (open) items()[0]?.focus();
     else if (restore) trigger.focus();

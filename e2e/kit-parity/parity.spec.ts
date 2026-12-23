@@ -4406,9 +4406,9 @@ test("Kit SSR timezone planner preserves a shared start and enhances it under CS
   expect(JSON.parse(jsonLd ?? "null")).toMatchObject({ "@type": "WebApplication" });
   expect(renderedText(document)).toContain("Sat, 3:00 PM EST");
   await expect(page.getByRole("button", { name: "Copy short time" })).toBeVisible();
-  await page.getByLabel("Player 2").selectOption("uk");
+  await page.getByLabel("Player 2").selectOption("india");
   await expect(page.getByText("No shared evening on this date.", { exact: false })).toBeVisible();
-  await expect(page).toHaveURL(/region=uk/);
+  await expect(page).toHaveURL(/region=india/);
   for (const [width, height] of [
     [1280, 800],
     [390, 844],
@@ -4496,7 +4496,7 @@ test("Hono planner shares four regions and copies Discord timestamps without a n
     } }
   })`);
   const response = await page.goto(
-    `${HONO_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=uk`,
+    `${HONO_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=india`,
   );
   expect(response?.status()).toBe(200);
   expect(await response?.headerValue("set-cookie")).toBeNull();

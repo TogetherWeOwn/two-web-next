@@ -376,7 +376,7 @@ Before publishing, use the [event page content readiness checklist](https://gith
    | Description | Optional, at most 1000 characters. |
    | Accessibility notes | Optional, at most 1000 characters. Confirmed access details only; shown on the event page under Accessibility. |
    | Starts / Ends | Required local wall time, `YYYY-MM-DD HH:mm`; end must be after start. |
-   | Timezone | Recognized timezone; defaults to `Europe/London`. Local form times are interpreted in this zone and stored as UTC. |
+   | Timezone | Recognized timezone; defaults to `America/Chicago`. Local form times are interpreted in this zone and stored as UTC. |
    | Location | Optional for drafts; required to publish, at most 255 characters. |
    | Organizer name | Optional, at most 500 characters. Shown on the event page as Hosted by; name only a host who has agreed to be listed. |
    | Public joining link | Optional, at most 2048 characters. Must be a public http(s) URL without sign-in credentials; shown on published pages as the joining link. |

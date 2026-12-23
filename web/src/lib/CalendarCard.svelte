@@ -21,6 +21,7 @@ import {
 import { effectiveZone } from "../../../src/events/date-format";
 import { ONGOING_COPY } from "../../../src/events/ongoing";
 import type { CalendarListCard, CalendarViewer } from "./calendar-list";
+import JoinNotice from "./JoinNotice.svelte";
 
 const DESCRIPTION_LIMIT = 240;
 
@@ -100,6 +101,7 @@ const full = $derived(
         <span class="schedule-attendance" data-testid={SCHEDULE_AVAILABILITY_TESTID}>{availability.text}</span>
       {/if}{" "}
       {#if !isPast}
+        {#if !member && !cancelled}<JoinNotice />{/if}
         {#if transient}
           <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
         {:else if !member && !cancelled}

@@ -2,6 +2,7 @@
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import DealCard from "#lib/DealCard.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
+import JoinNotice from "#lib/JoinNotice.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
 import { DEALS_BUDGET_PATTERN } from "../../../../src/games/deals-budget";
@@ -103,6 +104,7 @@ function dealsHref(store: string | null, price: Price) {
     {:else if !data.budget?.invalid}
       <p>There are no verified {data.store ? `${data.store} ` : ""}deals available right now.</p>
     {/if}
+    <JoinNotice />
     <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
     <IgdbAttribution />
     {#snippet footerCredit()}<IgdbAttribution />{/snippet}

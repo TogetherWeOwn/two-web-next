@@ -32,6 +32,12 @@
 .base-theme .main-nav a[aria-current], .base-theme .main-nav a:hover { color: var(--brand); }
 .base-theme .header-account { justify-self: end; text-align: right; min-width: 0; }
 .base-theme .header-account form { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: center; }
+.base-theme .join-notice { max-width: 65ch; margin: 0 0 .75rem; color: var(--ink); font-size: .8125rem; text-align: start; }
+.base-theme .join-notice:has(+ .recovery-actions) { margin-inline: auto; text-align: center; }
+.base-theme .event-meta dd .join-notice { margin-bottom: .5rem; }
+.base-theme .join-notice a[href] { display: inline; min-height: 0; color: inherit; font: inherit; text-decoration: underline; }
+.join-notice-bar { padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
+.base-theme .join-notice-bar p { max-width: none; margin: 0; text-align: center; }
 .base-theme .account-caption { display: block; font-size: .8rem; color: var(--muted); line-height: 1.2; }
 .base-theme .header-account form .account-caption { grid-column: 1; text-align: left; }
 .base-theme .who { grid-column: 1; color: var(--ink); margin: 0; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OPEN_LOBBY_EXAMPLE, planSquad, plannerPath } from "../src/timezone-planner";
+import { OPEN_LOBBY_EXAMPLE, planSquad, plannerPath, REGIONS } from "../src/timezone-planner";
 
 import { TimezonePlanner } from "../src/timezone-planner-view";
 
@@ -44,8 +44,32 @@ describe("squad timezone calculations", () => {
     );
     const plan = planSquad(junk, Date.UTC(2027, 0, 5, 12));
     expect(plan.date).toBe("2027-01-09");
-    expect(plan.regions).toEqual(["uk", "us-west"]);
+    expect(plan.regions).toEqual(["us-west", "us-east"]);
     expect(plan.slots.some(({ at }) => at === plan.at)).toBe(true);
+  });
+
+  it("drops the UK and Central Europe presets but still opens links that name them", async () => {
+    expect(Object.keys(REGIONS)).toEqual([
+      "us-central",
+      "us-east",
+      "us-west",
+      "us-mountain",
+      "india",
+      "japan",
+      "au-east",
+      "nz",
+    ]);
+    for (const [query, regions] of [
+      ["region=uk&region=eu-central", ["us-central", "us-east"]],
+      ["region=us-central&region=uk", ["us-central", "us-east"]],
+      ["region=eu-central&region=japan", ["japan", "us-east"]],
+    ] as const) {
+      const plan = planSquad(params(`date=2027-01-09&at=1799524800&${query}`));
+      expect(plan.regions).toEqual(regions);
+      const html = await TimezonePlanner({ plan }).toString();
+      expect(html).toContain("&lt;t:");
+      expect(html).not.toMatch(/value="(?:uk|eu-central)"/);
+    }
   });
 
   it("formats one winter lobby instant as all three Discord codes", () => {

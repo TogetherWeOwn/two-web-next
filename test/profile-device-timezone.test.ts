@@ -186,7 +186,7 @@ async function openProfileFor(editor: Editor, options: OpenOptions = {}) {
         joinResult: null,
         ...(options.rejectedKitDraft
           ? {
-              errors: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." },
+              errors: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." },
               values: {
                 bio: SAVED.bio,
                 games_text: SAVED.games[0],

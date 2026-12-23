@@ -1,4 +1,5 @@
 <script lang="ts">
+import JoinNotice from "#lib/JoinNotice.svelte";
 import Shell from "#lib/Shell.svelte";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import { PREVIOUS_PUBLISHED_POLICIES } from "../../../../src/privacy-history";
@@ -52,6 +53,7 @@ const canonical = $derived(canonicalUrl(appUrl, "/privacy"));
           </li>
         {/each}
       </ul>
+      <JoinNotice />
       <p>
         <a class="btn" href="/join" data-testid="privacy-join">Join with Discord</a>
         {" "}<a href="/">Back to the homepage</a>

@@ -1,4 +1,5 @@
 <script lang="ts">
+import JoinNotice from "#lib/JoinNotice.svelte";
 import Shell from "#lib/Shell.svelte";
 import type { EventMissingModel } from "../../../src/kit-event-states";
 
@@ -23,6 +24,7 @@ let { model }: { model: EventMissingModel } = $props();
       The link may be old or mistyped, or the page may have moved. The lobby is still open — come in
       and say hello.
     </p>
+    <JoinNotice />
     <p class="recovery-actions">
       <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
       <a href="/" data-testid="error-home">Back to the homepage</a>

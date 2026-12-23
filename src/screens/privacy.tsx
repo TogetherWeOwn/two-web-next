@@ -1,5 +1,6 @@
 import type { FC } from "hono/jsx";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../seo";
+import { JoinNotice } from "../join-notice-view";
 import { JOIN_HREF, Leaf } from "../page-shell";
 import { PREVIOUS_PUBLISHED_POLICIES } from "../privacy-history";
 
@@ -30,6 +31,7 @@ export const Privacy: FC<{ appUrl: string; version: number; html: string }> = ({
         </li>
       ))}
     </ul>
+    <JoinNotice />
     <p>
       <a class="btn" href={JOIN_HREF} data-testid="privacy-join">
         Join with Discord

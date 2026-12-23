@@ -19,13 +19,15 @@ import {
   eventsSearchGameMissCopy,
   type CalendarState,
 } from "../islands/contracts";
+import { JoinNotice } from "../join-notice-view";
 import type { PublicEvent } from "./reads";
 import { rowZone } from "./pages-calendar-row";
 
-export const EmptyNever: FC<{ inviteUrl: string }> = ({ inviteUrl }) => (
+export const EmptyNever: FC<{ inviteUrl: string; member: boolean }> = ({ inviteUrl, member }) => (
   <div data-testid={EVENTS_EMPTY_NEVER_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.neverTitle}</h2>
     <p>{EVENTS_EMPTY_COPY.neverBody}</p>
+    {member ? null : <JoinNotice />}
     <p>
       <a href={inviteUrl} data-testid={DISCORD_JOIN_TESTID}>
         {EVENTS_EMPTY_COPY.join}
@@ -58,10 +60,15 @@ export const EmptyGap: FC<{ past: PublicEvent[]; zone: string }> = ({ past, zone
   </div>
 );
 
-export const EmptyError: FC<{ url: string; inviteUrl: string }> = ({ url, inviteUrl }) => (
+export const EmptyError: FC<{ url: string; inviteUrl: string; member: boolean }> = ({
+  url,
+  inviteUrl,
+  member,
+}) => (
   <div data-testid={EVENTS_EMPTY_ERROR_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.errorTitle}</h2>
     <p>{EVENTS_EMPTY_COPY.errorBody}</p>
+    {member ? null : <JoinNotice />}
     <div class="schedule-recovery-actions">
       <a href={url} data-testid={EVENTS_RETRY_TESTID}>
         {EVENTS_EMPTY_COPY.retry}
@@ -73,9 +80,14 @@ export const EmptyError: FC<{ url: string; inviteUrl: string }> = ({ url, invite
   </div>
 );
 
-export const PartialSourceNotice: FC<{ url: string; inviteUrl: string }> = ({ url, inviteUrl }) => (
+export const PartialSourceNotice: FC<{ url: string; inviteUrl: string; member: boolean }> = ({
+  url,
+  inviteUrl,
+  member,
+}) => (
   <div data-testid={EVENTS_PARTIAL_TESTID}>
     <p>{EVENTS_PARTIAL_COPY.notice}</p>
+    {member ? null : <JoinNotice />}
     <div class="schedule-recovery-actions">
       <a href={url} data-testid={EVENTS_RETRY_TESTID}>
         {EVENTS_EMPTY_COPY.retry}
