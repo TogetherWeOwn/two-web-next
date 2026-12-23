@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
 import { releaseFields } from "../release-tag";
@@ -65,6 +65,6 @@ export async function handleDealsScheduled(controller: ScheduledController, env:
     if (failed.length)
       throw new Error(`Deals sync failed for ${failed.map(({ store }) => store).join(", ")}`);
   } finally {
-    await db.end({ timeout: 1 });
+    await closeClientOrThrow(db, 1);
   }
 }

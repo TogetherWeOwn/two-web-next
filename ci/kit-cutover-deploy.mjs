@@ -28,6 +28,7 @@ import {
   verifySecretSuccessor,
   versionBindings,
 } from "./worker-version-equivalence.mjs";
+import { readResponseJson } from "../lib/response-body.mjs";
 
 export const STAGING_WORKFLOW = ".github/workflows/xfs-qualification.yml";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -428,7 +429,7 @@ export async function restoreCutoverSecretSource(
     },
   );
   assert.ok(response.ok, `Secret source update failed (HTTP ${response.status})`);
-  const { success, result } = await response.json();
+  const { success, result } = await readResponseJson(response);
   assert.equal(success, true, "Secret source update failed");
   const restored = result?.id;
   assertRollbackVersionId(restored);

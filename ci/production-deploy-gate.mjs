@@ -15,6 +15,7 @@ import {
 import { requireSuccessfulCi, requireSuccessfulMainPushCi } from "./staging-deploy-gate.mjs";
 import { validateStagingIdentityPair } from "./staging-provenance.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
+import { readResponseJson } from "../lib/response-body.mjs";
 
 export const AUTOMATIC_PROMOTION_EVENTS = new Set([
   "workflow_dispatch",
@@ -543,7 +544,7 @@ export async function requireStagingEvidence(
     if (!response.ok) {
       throw new Error(`Staging evidence request failed (HTTP ${response.status})`);
     }
-    return response.json();
+    return readResponseJson(response);
   }
   const titles = { "deploy.yml": deployTitle(sha), "e2e-staging.yml": e2eTitle(sha) };
   const evidence = [];
@@ -661,7 +662,7 @@ export async function requireStagingSoakIfEvident(
     if (!response.ok) {
       throw new Error(`Staging soak lookup failed (HTTP ${response.status})`);
     }
-    return response.json();
+    return readResponseJson(response);
   }
   const title = e2eTitle(sha);
   const named = [];
@@ -1034,7 +1035,7 @@ export async function fetchPassiveLedgers(
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`Passive ledger lookup failed (HTTP ${response.status})`);
-    return response.json();
+    return readResponseJson(response);
   }
   const runs = [];
   if (expectedRunId !== undefined) {

@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import { upsertRosterUser } from "../db/roster";
 import type { Env } from "../env";
 import { SESSION_COOKIE } from "../session-cookie";
@@ -33,7 +33,7 @@ function rosterSqlFor(env: Env): { sql: Sql | null; close?: () => Promise<void> 
   const client = postgres(url, databaseOptions);
   return {
     sql: client as unknown as Sql,
-    close: () => client.end({ timeout: 0 }),
+    close: () => closeClientOrThrow(client, 0),
   };
 }
 

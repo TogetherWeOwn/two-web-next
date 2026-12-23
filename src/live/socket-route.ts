@@ -1,4 +1,9 @@
-import { databaseOptions, databaseUrl, withPerRequestStatementBound } from "../db/connection";
+import {
+  closeClientOrThrow,
+  databaseOptions,
+  databaseUrl,
+  withPerRequestStatementBound,
+} from "../db/connection";
 import type { Env } from "../env";
 import { isTrustedHost } from "../http/trust-hosts";
 import { createPostgresSessionStore, type SessionStore, type Sql } from "../sessions";
@@ -31,7 +36,7 @@ export async function readLiveSocketSession(env: LiveSocketEnv, ref: string) {
     return await Promise.race([store.getLive(ref), deadline]);
   } finally {
     clearTimeout(timer);
-    await sql.end({ timeout: 0 });
+    await closeClientOrThrow(sql, 0);
   }
 }
 

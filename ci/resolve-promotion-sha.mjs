@@ -1,6 +1,7 @@
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { stagingQualityJob, stagingQualitySteps } from "./production-deploy-gate.mjs";
+import { readResponseJson } from "../lib/response-body.mjs";
 
 const shaPattern = /^[0-9a-f]{40}$/;
 const titleSha = /^e2e-staging deploy ([0-9a-f]{40})$/;
@@ -93,7 +94,7 @@ export async function resolvePromotionSha({
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`Promotion lookup failed (HTTP ${response.status})`);
-    return response.json();
+    return readResponseJson(response);
   }
   const runs = [];
   for (let page = 1; page <= pages; page += 1) {

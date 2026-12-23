@@ -1,7 +1,7 @@
 import postgres from "postgres";
 import { twoMotionPollStaleAfter } from "../vendor/design-kit/tokens";
 import { exceptionClass } from "./alerts";
-import { botDatabaseUrl, databaseOptions } from "./db/connection";
+import { botDatabaseUrl, closeClientOrThrow, databaseOptions } from "./db/connection";
 import type { Env } from "./env";
 import { safeRequestId } from "./http/request-log";
 import { releaseFields } from "./release-tag";
@@ -78,7 +78,7 @@ function cachedRead<T, Context = undefined>(
         if (timer) clearTimeout(timer);
         // Explicit closure matters at the edge; Hyperdrive owns the upstream
         // pool. Force shutdown after a second if a query/connection is stuck.
-        await sql?.end({ timeout: 1 });
+        await closeClientOrThrow(sql, 1);
       }
     })().catch((err: unknown) => {
       console.warn("Counts read unavailable", { key, exception: exceptionClass(err) });
