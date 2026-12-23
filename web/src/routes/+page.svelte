@@ -233,13 +233,13 @@ const nextVoiceEvent = $derived.by(() => {
 
 {#snippet homeLadder()}
   <section aria-label="Community ladder" class="community-ladder">
-    <h2>Prospect → Member → Soldier → Veteran → Legend</h2>
-    <p>Ranks stack — a Veteran still holds everything below.</p>
+    <h2>Prospect → Member</h2>
+    <p>Staff can make you a Member, no game required.</p>
     <dl class="facts rank-stack" data-testid="rank-stack">
       {#each ranks as rank (rank.key)}
         <div class="card" data-rank={rank.key}>
           <dt>{rank.label}</dt>
-          <dd>{rank.memberCount === 0 ? "unclaimed" : rank.memberCount}</dd>
+          <dd>{rank.memberCount}</dd>
         </div>
       {/each}
     </dl>

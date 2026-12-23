@@ -1326,7 +1326,7 @@ for (const target of targets) {
             "What happens when you join",
           );
           await expect(
-            page.getByRole("heading", { name: "The bot lets you in and makes you a Prospect" }),
+            page.getByRole("heading", { name: "The bot lets you in" }),
           ).toBeVisible();
           await expect(
             page.getByRole("heading", { name: "You land back here, signed in" }),

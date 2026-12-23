@@ -25,7 +25,7 @@ export const FAQS: Array<{
       ],
       [
         "Is there an application, interview, or skill requirement?",
-        "No application, no interview, no tryout. Everyone starts as a Prospect: show up a few times, play, become a Member. The ladder records trust and time, not grind.",
+        "No application, no interview, no tryout. There are two ranks, Prospect then Member, and you don't need to play a game to become a Member.",
       ],
       [
         "Can friends on PS5, Xbox and PC play with us?",
@@ -49,16 +49,20 @@ export const FAQS: Array<{
     ],
   },
   {
-    section: "Ranks and rewards",
+    section: "Ranks and XP",
     sectionId: "faq-ranks",
     items: [
       [
-        "How do ranks, XP, and role rewards work?",
-        "Hanging out earns XP: messages earn 15 XP (at most once a minute), voice time earns 5 XP per minute. At certain levels the bot grants you a role reward automatically — it never takes an earned reward away.",
+        "How does XP work?",
+        "Hanging out earns XP: messages earn 15 XP (at most once a minute), voice time earns 5 XP per minute.",
       ],
       [
-        "What are the rank rungs?",
-        "Five, in order: Prospect → Member → Soldier → Veteran → Legend. Ranks stack — a Veteran still holds everything below. Legend is still unclaimed.",
+        "What are the ranks?",
+        "Two, in order: Prospect → Member.",
+      ],
+      [
+        "How do I become a Member?",
+        "Staff can make you a Member by hand. You don't have to play a game, and that includes anyone who has opted out of activity tracking.",
       ],
     ],
   },

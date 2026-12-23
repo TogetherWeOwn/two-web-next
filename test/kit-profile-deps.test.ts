@@ -19,7 +19,7 @@ const fullMember = {
   member_id: MEMBER,
   joined_at: "2025-01-01T00:00:00Z",
   tenure_days: "637",
-  rank_key: "community_regular",
+  rank_key: "member",
   is_current_member: true,
 };
 const milestones = [
@@ -91,7 +91,7 @@ describe("kitProfileDeps stats wiring", () => {
     expect(stats).toEqual({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestonesTruncated: false,
       milestones: milestones.map((row) => ({

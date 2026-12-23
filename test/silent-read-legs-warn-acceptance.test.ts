@@ -68,7 +68,7 @@ const classifiedOutage = (name: string, code: string, message: string) => {
 const healthyStats: MemberStats = {
   joinedAt: new Date("2025-01-01T00:00:00Z"),
   tenureDays: 637,
-  rankKey: "community_regular",
+  rankKey: "member",
   isCurrentMember: true,
   milestones: [],
   milestonesTruncated: false,
@@ -295,7 +295,7 @@ describe("member-stats warn carries class plus aborted flag", () => {
       member_id: MEMBER,
       joined_at: "2025-01-01T00:00:00Z",
       tenure_days: 637,
-      rank_key: "community_regular",
+      rank_key: "member",
       is_current_member: true,
     };
     const execute = vi
@@ -311,7 +311,7 @@ describe("member-stats warn carries class plus aborted flag", () => {
     ).resolves.toEqual({
       joinedAt: new Date("2025-01-01T00:00:00Z"),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestones: [],
       milestonesTruncated: false,
@@ -425,7 +425,10 @@ describe("counts warn carries the exception class", () => {
     await expect(counts.readCounts(countsEnv)).resolves.toEqual({
       memberCount: null,
       onlineCount: null,
-      ranks: [{ key: "prospect", label: "Prospect", memberCount: 24 }],
+      ranks: [
+        { key: "prospect", label: "Prospect", memberCount: 24 },
+        { key: "member", label: "Member", memberCount: null },
+      ],
     });
     const line = recordsFor(logs, COUNTS_READ);
     expect(line).toHaveLength(1);
@@ -466,7 +469,10 @@ describe("counts warn carries the exception class", () => {
     await expect(counts.readCounts(countsEnv)).resolves.toEqual({
       memberCount: 84,
       onlineCount: 12,
-      ranks: [{ key: "prospect", label: "Prospect", memberCount: 24 }],
+      ranks: [
+        { key: "prospect", label: "Prospect", memberCount: 24 },
+        { key: "member", label: "Member", memberCount: null },
+      ],
     });
     expect(channelCounts(logs)).toMatchObject({ warn: 0, error: 0 });
   });

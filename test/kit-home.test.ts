@@ -166,7 +166,7 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     const page = read(pagePath);
     expect(page).toContain("{#if countsSnapshot}");
     expect(page).toContain("countsSnapshot.observedAt");
-    expect(page).toContain("unclaimed");
+    expect(page).not.toMatch(/unclaimed|Ranks stack|Soldier|Veteran|Legend/);
     expect(page).toContain("featured.length > 0");
     expect(page).toContain("upcomingEvents.length > 0");
     expect(page).toContain('"unavailable"');
@@ -232,9 +232,6 @@ describe("home-copy: notice validation and flash precedence", () => {
     expect(FALLBACK_RANKS.map((r) => r.label)).toEqual([
       "Prospect",
       "Member",
-      "Soldier",
-      "Veteran",
-      "Legend",
     ]);
     for (const rank of FALLBACK_RANKS) {
       expect(rank.key).toBe(rank.label.toLowerCase());

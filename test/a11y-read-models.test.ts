@@ -27,7 +27,7 @@ describe("isolated accessibility bot read models", () => {
     const counts = await readCounts({} as Env);
     expect(counts.memberCount).toBe(84);
     expect(counts.onlineCount).toBe(12);
-    expect(counts.ranks.map((rank) => rank.memberCount)).toEqual([4, 50, 20, 10, 0]);
+    expect(counts.ranks.map((rank) => rank.memberCount)).toEqual([4, 50]);
     counts.ranks[0]!.memberCount = 999;
     expect((await readCounts({} as Env)).ranks[0]!.memberCount).toBe(4);
     expect(
@@ -43,7 +43,7 @@ describe("isolated accessibility bot read models", () => {
     expect(stats).toEqual({
       joinedAt: new Date("2025-01-01T00:00:00Z"),
       tenureDays: 637,
-      rankKey: "veteran",
+      rankKey: "member",
       isCurrentMember: true,
       milestonesTruncated: false,
       milestones: [

@@ -138,7 +138,7 @@ describe("homepage theme", () => {
       counts: {
         memberCount: 57,
         onlineCount: 8,
-        ranks: [{ key: "legend", label: "Legend", memberCount: 0 }],
+        ranks: [{ key: "member", label: "Member", memberCount: 0 }],
       },
       featured: [
         {
@@ -170,7 +170,7 @@ describe("homepage theme", () => {
     expect(html).toContain("2 going");
     expect(html).toContain('aria-label="Community ladder"');
     expect(html).toContain('data-testid="rank-stack"');
-    expect(html).toContain('data-rank="legend"><dt>Legend</dt><dd>unclaimed</dd>');
+    expect(html).toContain('data-rank="member"><dt>Member</dt><dd>0</dd>');
   });
 
   it.each([null, session, { ...session, member: true }])(

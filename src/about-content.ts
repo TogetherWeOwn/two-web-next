@@ -10,7 +10,7 @@ export const ABOUT_FACTS: Array<[string, string]> = [
   ],
   [
     "No application, no interview",
-    "You start as a Prospect. Show up a few times, play, become a Member. The ladder records trust and time, not grind.",
+    "There are two ranks, Prospect then Member. Staff can make you a Member, no game required.",
   ],
   [
     "From forum threads to voice rooms",

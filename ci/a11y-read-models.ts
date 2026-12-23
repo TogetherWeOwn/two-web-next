@@ -22,9 +22,6 @@ export async function readCounts(
     ranks: [
       { key: "prospect", label: "Prospect", memberCount: 4 },
       { key: "member", label: "Member", memberCount: 50 },
-      { key: "soldier", label: "Soldier", memberCount: 20 },
-      { key: "veteran", label: "Veteran", memberCount: 10 },
-      { key: "legend", label: "Legend", memberCount: 0 },
     ],
   };
 }
@@ -33,7 +30,7 @@ const members: Record<string, Record<string, unknown>> = {
   "100000000000000101": {
     joined_at: "2025-01-01T00:00:00Z",
     tenure_days: 637,
-    rank_key: "veteran",
+    rank_key: "member",
     is_current_member: true,
   },
   "100000000000000102": {

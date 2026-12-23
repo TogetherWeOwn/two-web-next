@@ -5,6 +5,7 @@ import { recordQueueRedispatchAccess, respondQueueRedispatch } from "../src/admi
 import { fetchSourceEvidence } from "../src/admin/source-evidence";
 import { handleAgentEvents } from "../src/agent-events/route";
 import { readKitHomeCounts } from "../src/counts";
+import { FALLBACK_RANKS } from "../src/home-copy";
 import type { Db } from "../src/db/index";
 import type { Env, JobsEnv } from "../src/env";
 import { pgDiscordSnapshotStore } from "../src/events/discord-snapshot-postgres";
@@ -169,7 +170,7 @@ describe("work that must fail when its connection does not close", () => {
     );
     expect(warnings.filter(([message]) => message === "roster upsert failed")).toHaveLength(1);
     const { counts } = await readKitHomeCounts(env, undefined);
-    expect(counts).toEqual({ memberCount: null, onlineCount: null, ranks: [] });
+    expect(counts).toEqual({ memberCount: null, onlineCount: null, ranks: FALLBACK_RANKS });
     expect(warnings.filter(([message]) => message === "Counts read unavailable")).toHaveLength(2);
   });
 });
