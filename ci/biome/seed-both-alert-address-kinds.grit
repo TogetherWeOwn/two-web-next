@@ -1,12 +1,15 @@
 language js
 
 or {
-  `$db.insert(memberAlertEmails)` as $seed,
-  JsTemplateExpression() as $seed where {
-    $seed <: r"[\s\S]*(?i:insert\s+into\s+(?:\"?public\"?\.)?\"?member_alert_emails)[\s\S]*"
-  },
-  JsStringLiteralExpression() as $seed where {
-    $seed <: r"[\s\S]*(?i:insert\s+into\s+(?:\"?public\"?\.)?\"?member_alert_emails)[\s\S]*"
+  or {
+    `$db.insert($table)`,
+    `$db?.insert($table)`
+  } as $seed where { $table <: r"[\s\S]*\bmemberAlertEmails\b[\s\S]*" },
+  or {
+    JsTemplateExpression(),
+    JsStringLiteralExpression()
+  } as $seed where {
+    $seed <: r"[\s\S]*(?i:insert\s+into\s+(?:\$\{[^}]*)?(?:\"?public\"?\.)?\"?member_?alert_?emails)\b[\s\S]*"
   }
 } where {
   register_diagnostic(span=$seed, message="Test data with only confirmed or only unconfirmed alert addresses hides what happens to the other kind. Seed them with seedAlertEmails from test/helpers/alert-emails.ts, which requires both.", severity="error")
