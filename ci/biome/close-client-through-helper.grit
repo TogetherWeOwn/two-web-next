@@ -1,10 +1,8 @@
 language js
 
 or {
-  `$client.end()`,
-  `$client?.end()`,
-  `$client.end($options)` where { $options <: r"\{[\s\S]*timeout[\s\S]*\}" },
-  `$client?.end($options)` where { $options <: r"\{[\s\S]*timeout[\s\S]*\}" }
+  `$client.end($...)`,
+  `$client?.end($...)`
 } where {
   register_diagnostic(span=$client, message="A failed close can replace the result of finished work, such as reporting a stored job as failed. Call closeClient(client, seconds) from src/db/connection.ts instead. closeClientOrThrow is only for the callers listed in biome.json.", severity="error")
 }

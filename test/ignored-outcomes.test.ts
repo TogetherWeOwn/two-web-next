@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   isAwaitExpression,
   isCallExpression,
@@ -6,8 +8,10 @@ import {
   isExpressionStatement,
   isFunctionDeclaration,
   isMethodDeclaration,
+  isParenthesizedExpression,
   isPropertyAccessExpression,
   isVariableDeclaration,
+  isVoidExpression,
 } from "typescript/unstable/ast/is";
 import { type Node, SyntaxKind } from "typescript/unstable/ast";
 import { createScanner } from "typescript/unstable/ast/scanner";
@@ -15,7 +19,6 @@ import { API, SymbolFlags } from "typescript/unstable/sync";
 import { expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
-const config = resolve(root, "tsconfig.json");
 
 /**
  * The only calls that may drop an answer, each checked against what its callee returns.
@@ -80,11 +83,15 @@ function tokensOf(call: string): string {
   return tokens.join(" ");
 }
 
+const unwrap = (node: Node): Node =>
+  isParenthesizedExpression(node) || isVoidExpression(node) ? unwrap(node.expression) : node;
+
 /**
  * Calls whose answer says whether data was stored or accepted: an awaited boolean, or a value
  * with a `persisted` flag. Dropping the answer reports success for a write that did not happen.
  */
-function ignoredOutcomes() {
+function ignoredOutcomes(root: string) {
+  const config = join(root, "tsconfig.json");
   const api = new API({ cwd: root });
   try {
     const snapshot = api.updateSnapshot({ openProjects: [config] });
@@ -96,8 +103,8 @@ function ignoredOutcomes() {
       const calls: { value: Node; call: Node; target: Node; owner: string }[] = [];
       const visit = (node: Node, owners: string[]): void => {
         if (isExpressionStatement(node)) {
-          const value = node.expression;
-          const call = isAwaitExpression(value) ? value.expression : value;
+          const value = unwrap(node.expression);
+          const call = isAwaitExpression(value) ? unwrap(value.expression) : value;
           if (isCallExpression(call)) {
             const { expression } = call;
             const target = isPropertyAccessExpression(expression) ? expression.name : expression;
@@ -116,9 +123,10 @@ function ignoredOutcomes() {
       const types = checker.getTypeAtLocation(calls.map(({ value }) => value));
       calls.forEach(({ value, call, target, owner }, index) => {
         const type = types[index];
+        const variants = type?.isUnionType() ? type.getTypes() : type ? [type] : [];
         const outcome =
           type &&
-          (checker.getPropertyOfType(type, "persisted") !== undefined ||
+          (variants.some((variant) => checker.getPropertyOfType(variant, "persisted")) ||
             (isAwaitExpression(value) && /\bboolean\b/.test(checker.typeToString(type))));
         if (!outcome) return;
         let symbol = checker.getSymbolAtLocation(target);
@@ -140,7 +148,7 @@ function ignoredOutcomes() {
 
 it("reads every answer that says whether data was stored", { timeout: 120_000 }, () => {
   const unused = [...REVIEWED];
-  const ignored = ignoredOutcomes().filter(({ caller, callee, call }) => {
+  const ignored = ignoredOutcomes(root).filter(({ caller, callee, call }) => {
     const index = unused.findIndex(
       (entry) =>
         entry.caller === caller &&
@@ -155,4 +163,47 @@ it("reads every answer that says whether data was stored", { timeout: 120_000 },
     "ignored: the call reports whether the write happened and nothing reads it. Branch on the answer " +
       "before you report success. unused: no call matches this entry of REVIEWED any more, so delete it",
   ).toEqual({ ignored: [], unused: [] });
+});
+
+it("finds an unread answer in every form, and leaves read ones alone", () => {
+  const ignored = [
+    ["save", "await save()"],
+    ["save", "await (save())"],
+    ["save", "(await save())"],
+    ["save", "void await save()"],
+    ["maybe", "await maybe()"],
+    ["flagged", "await flagged()"],
+    ["either", "await either()"],
+    ["flaggedNow", "flaggedNow()"],
+  ];
+  const read = ["if (!(await save())) throw new Error()", "await nothing()", "await count()"];
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "ignored-outcomes-")));
+  try {
+    mkdirSync(join(cwd, "src"));
+    writeFileSync(
+      join(cwd, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, target: "ES2022", module: "ESNext", types: [] },
+        include: ["src"],
+      }),
+    );
+    writeFileSync(
+      join(cwd, "src/fixture.ts"),
+      `declare function save(): Promise<boolean>;
+      declare function maybe(): Promise<boolean | undefined>;
+      declare function flagged(): Promise<{ persisted: boolean }>;
+      declare function either(): Promise<{ persisted: true } | { error: string }>;
+      declare function flaggedNow(): { persisted: boolean };
+      declare function nothing(): Promise<void>;
+      declare function count(): Promise<number>;
+      export async function caller() {
+        ${[...ignored.map(([, line]) => line), ...read].join(";\n        ")};
+      }\n`,
+    );
+    expect(ignoredOutcomes(cwd).map(({ caller, callee, call }) => [caller, callee, call])).toEqual(
+      ignored.map(([name]) => ["src/fixture.ts caller", `src/fixture.ts ${name}`, `${name}()`]),
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
