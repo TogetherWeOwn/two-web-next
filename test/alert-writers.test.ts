@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect, createServer as createNetwork, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -185,7 +185,7 @@ describe("the scripts that move a Worker version", () => {
   /** What Cloudflare makes of a read of the deployment list, newest first. */
   let lists: (all: Deployment[], query: URLSearchParams) => Deployment[];
   /** Runs before Cloudflare makes a switch. Its answer, if any, replaces the switch. */
-  let onSwitch: (versions: string) => number | void = () => {};
+  let onSwitch: (versions: string) => number | void | Promise<number | void> = () => {};
   /** The last switch that got such an answer. Cloudflare may still make it: `lands`. */
   let lost: Deployment;
   /** The smoke checks of a release: whether they pass while this deployment serves, or kill it. */
@@ -212,7 +212,7 @@ describe("the scripts that move a Worker version", () => {
       const file = join(temp, "world.json");
       if (request.url === "/smoke") return response.end(String(await healthy(served())));
       const sent = request.method === "POST" && JSON.parse(Buffer.concat(chunks).toString());
-      const instead = sent.versions && onSwitch(shown(sent.versions));
+      const instead = sent.versions && (await onSwitch(shown(sent.versions)));
       if (instead) {
         lost = { ...sent, id: `late ${sent.annotations["workers/message"]}` };
         return response.writeHead(instead).end("{}");
@@ -758,7 +758,7 @@ echo "node $1 $2" >> "$STUB_LOG"
   };
   const switches: string[] = [];
   /** Records every switch that Cloudflare makes, and lets `then` act on it first. */
-  const watch = (then: typeof onSwitch = () => {}) => {
+  const watch = (then: (versions: string) => number | void = () => {}) => {
     switches.length = 0;
     onSwitch = (versions) => {
       const instead = then(versions);
@@ -857,6 +857,25 @@ echo "node $1 $2" >> "$STUB_LOG"
     await release();
     expect(served()).toBe("3@100");
   }, 60_000);
+
+  it.each([
+    ["no messages", {}],
+    ["empty messages", { "workers/message": "" }],
+  ])(
+    "takes a failed release back and finishes the next one when Cloudflare lists %s",
+    async (_, annotations) => {
+      lists = (all, query) => asAsked(all, query).map((made) => ({ ...made, annotations }));
+      watch();
+      failsAt(50);
+      await release();
+      expect(switches).toEqual([...STEPS.slice(0, 2), "3@100"]);
+      link.returns();
+      healthy = () => true;
+      await nextRelease();
+      expect(served()).toBe("8@100");
+    },
+    60_000,
+  );
 
   it("leaves a newer move alone when an older release fails", async () => {
     watch();
@@ -1276,6 +1295,90 @@ echo "node $1 $2" >> "$STUB_LOG"
     60_000,
   );
 
+  /**
+   * A network in front of the database that breaks when the delete of `finish` is on its way.
+   * Nobody tells the client. The database gets the statement when `arrives` is called.
+   */
+  const breakingNetwork = async () => {
+    let late: { server: Socket; statement: Buffer } | undefined;
+    const network = createNetwork((client) => {
+      const server = connect(Number(database.port || 5432), database.hostname);
+      for (const socket of [client, server]) socket.on("error", () => {});
+      server.pipe(client);
+      let next = false;
+      client.on("data", (bytes: Buffer) => {
+        // The driver has the text described first. What it sends next runs it.
+        if (next && !late) {
+          late = { server, statement: bytes };
+          link.leaves();
+          client.destroy();
+        } else server.write(bytes);
+        next = bytes.includes("DELETE FROM drizzle.worker_switches");
+      });
+      client.on("close", () => late?.server !== server && server.end());
+    });
+    await new Promise<void>((resolve) => network.listen(0, "127.0.0.1", resolve));
+    const through = new URL(database);
+    through.host = `127.0.0.1:${(network.address() as AddressInfo).port}`;
+    return {
+      through: { STUB_DATABASE: through.href },
+      async arrives() {
+        const { server, statement } = late!;
+        const done = new Promise((resolve) => server.once("close", resolve));
+        server.unpipe().resume().end(statement);
+        await done;
+        network.close();
+      },
+    };
+  };
+
+  it.each([
+    ["keeps", "was recorded, but nobody heard it", 7, []],
+    ["takes back", "was not recorded", 3, ["3@100"]],
+  ])(
+    "%s a release whose end %s, when the database returns after the deploy job",
+    async (_, end, last, moves) => {
+      const network = end === "was not recorded" ? undefined : await breakingNetwork();
+      watch();
+      healthy = (versions) => {
+        if (!network && versions === "7@100") link.leaves();
+        return true;
+      };
+      expect((await release({ RUNNER_TEMP: temp, ...network?.through })).status).toBe(1);
+      await network?.arrives();
+      expect((await afterScript()).status).toBe(1);
+      expect(switches).toEqual(STEPS);
+      link.returns();
+      await minutesPass(16);
+      await looksEndAt(last, moves);
+    },
+    60_000,
+  );
+
+  it.each(["before Cloudflare answers the way back", "after the way back"])(
+    "remembers a failed release when the delete of its record arrives %s",
+    async (when) => {
+      const landsLate = await lostRollback();
+      const { through, arrives } = await breakingNetwork();
+      expect((await release({ RUNNER_TEMP: temp, ...through }, current())).status).toBe(1);
+      expect(served()).toBe("7@100");
+      link.returns();
+      const makes = onSwitch;
+      onSwitch = async (versions) => {
+        if (when.startsWith("before")) await arrives();
+        return makes(versions);
+      };
+      expect((await afterScript()).status).toBe(0);
+      if (when.startsWith("after")) await arrives();
+      expect(switches).toEqual([...STEPS, "3@100"]);
+      // Only the failed release came after the rollback was decided.
+      await minutesPass(16);
+      landsLate();
+      await looksEndAt(2, []);
+    },
+    60_000,
+  );
+
   /** Releases of version 7 that failed at 5 percent and went back, as scripts/deploy.sh leaves them. */
   const failedReleases = async (count: number) => {
     await minutesPass(60);
@@ -1361,6 +1464,15 @@ echo "node $1 $2" >> "$STUB_LOG"
     await looksEndAt(3, []);
   }, 60_000);
 
+  it("leaves a move by hand alone that follows a rollback at once", async () => {
+    expect((await rollback("web", 2)).status).toBe(0);
+    lands(serves(6, 0));
+    await looksEndAt(6, []);
+    // By the clocks either of the two can be the last one.
+    lists = (all, query) => asAsked(all, query).filter(({ id }) => id !== "new");
+    await refuses("does not list deployment new, a later decision");
+  }, 60_000);
+
   it("reads on where it was when another command moves web meanwhile", async () => {
     const landsLate = await lostRollback();
     await nextRelease();
@@ -1378,6 +1490,24 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect([served(), switches]).toEqual(["3@100", []]);
   }, 60_000);
 
+  /** Cloudflare lists the second and the third deployment in the wrong order. */
+  const swapped: typeof lists = (all, query) => {
+    const [first, second, third, ...older] = asAsked(all, query);
+    return [first!, third!, second!, ...older];
+  };
+
+  it("does not go back to the older of two decisions that changed places", async () => {
+    const landsLate = await lostRollback();
+    await operatorMovesTo(2);
+    await operatorMovesTo(3);
+    await minutesPass(16);
+    landsLate();
+    lists = swapped;
+    await refuses("contradicts itself");
+    lists = asAsked;
+    await looksEndAt(3);
+  }, 60_000);
+
   it("moves nothing when the list of deployments cannot be trusted", async () => {
     const landsLate = await lostRollback();
     await nextRelease();
@@ -1390,17 +1520,11 @@ echo "node $1 $2" >> "$STUB_LOG"
       [(all, query) => asAsked(all.slice(0, 100), query), "does not reach back far enough"],
       // It skips what comes after the first read.
       [
-        (all, query) => asAsked(query.has("until") ? all.slice(110) : all, query),
+        (all, query) => asAsked(query.has("until") ? all.slice(110, 111) : all, query),
         "contradicts itself",
       ],
       // Two deployments have changed places, or one is there twice.
-      [
-        (all, query) => {
-          const [first, second, third, ...older] = asAsked(all, query);
-          return [first!, third!, second!, ...older];
-        },
-        "contradicts itself",
-      ],
+      [swapped, "contradicts itself"],
       [
         (all, query) => asAsked(all, query).flatMap((made, i) => (i === 2 ? [made, made] : made)),
         "contradicts itself",
@@ -1419,9 +1543,118 @@ echo "node $1 $2" >> "$STUB_LOG"
     await looksEndAt(8);
     // After a new decision the rest of the list does not matter.
     await operatorMovesTo(8);
-    lists = unreliable[3]![0];
+    lists = swapped;
     await looksEndAt(8, []);
   }, 120_000);
+
+  /** Cloudflare cannot be read, except for the newest deployments. */
+  const unreadable: typeof lists = (all, query) =>
+    query.has("until") ? (null as unknown as Deployment[]) : asAsked(all, query);
+
+  it("goes on beside a way back that stays open for good, however Cloudflare lists the past", async () => {
+    // The machine died. Web is back, and nothing will ever prove what became of the first way back.
+    await died();
+    healthy = () => true;
+    expect((await recover(NEW, "--wait")).status).toBe(0);
+    await nextRelease();
+    await failedReleases(60);
+    await operatorMovesTo(8);
+    watch();
+    for (const unreliably of [swapped, unreadable]) {
+      lists = unreliably;
+      const look = await scheduledLook();
+      expect(look.status, look.output).toBe(0);
+      // Every release starts with this.
+      expect((await recover(NEXT)).status).toBe(0);
+    }
+    expect(switches).toEqual([]);
+    // It stays open, and an operator sees which one it is.
+    expect((await resolve(current())).output).toContain(`web to ${uuid(3)}`);
+    expect(await openSwitches(fixture.client)).toHaveLength(1);
+  }, 60_000);
+
+  it("does not take a late rollback for a decision when the search for its proof fails", async () => {
+    const landsLate = await lostRollback();
+    await nextRelease();
+    landsLate();
+    await failedReleases(60);
+    let reads = 0;
+    lists = (all, query) => (query.has("until") && !reads++ ? unreadable : asAsked)(all, query);
+    await looksEndAt(8);
+  }, 60_000);
+
+  it("reads on when Cloudflare leaves out what was made at the moment asked for", async () => {
+    const landsLate = await lostRollback();
+    await nextRelease();
+    await failedReleases(60);
+    landsLate();
+    lists = (all, query) => {
+      const until = Date.parse(query.get("until") ?? "");
+      return all.filter(({ created_on }) => !(Date.parse(created_on) >= until)).slice(0, 100);
+    };
+    await looksEndAt(8);
+  }, 60_000);
+
+  it("moves nothing when deployments of one moment change places between two reads", async () => {
+    // A move by hand is number 101, the first one that the second read has to show.
+    expect((await rollback("web", 3)).status).toBe(0);
+    lands(serves(2, 0));
+    await failedReleases(50);
+    const state = current();
+    const [hand, step, back] = state.deployments[WEB]!.slice(2);
+    step!.created_on = back!.created_on = hand!.created_on;
+    writeFileSync(join(temp, "world.json"), JSON.stringify(state));
+    lists = (all, query) => {
+      const list = asAsked(all, query);
+      if (!query.has("until")) return list;
+      const [back, step, move, ...older] = list;
+      return [move!, step!, back!, ...older];
+    };
+    await refuses("contradicts itself");
+    lists = asAsked;
+    await looksEndAt(2, []);
+  }, 60_000);
+
+  it("refuses when Cloudflare does not list a later decision that it answered", async () => {
+    const landsLate = await lostRollback();
+    const listed = (all: Deployment[]) => all.filter(({ id }) => id !== "new");
+    lists = (all, query) => unreadable(listed(all), query);
+    await operatorMovesTo(3);
+    await minutesPass(16);
+    // Also when nothing speaks against the one that it lists as the newest.
+    await refuses("does not list deployment new, a later decision");
+    expect((await release({}, current())).status).toBe(1);
+    expect(switches).toEqual([]);
+    landsLate();
+    await refuses("does not list deployment new, a later decision");
+    await operatorMovesTo(3);
+    await looksEndAt(3, []);
+  }, 60_000);
+
+  it("does not take a deployment without a message for the last decision when a later one is missing", async () => {
+    // It may be the rollback that was decided first and landed late.
+    const landsLate = await lostRollback();
+    await operatorMovesTo(3);
+    await minutesPass(16);
+    landsLate();
+    lists = (all, query) =>
+      asAsked(all, query).flatMap((made) =>
+        made.id === "new" ? [] : { ...made, annotations: { "workers/message": "" } },
+      );
+    await refuses("does not list deployment new, a later decision");
+    await operatorMovesTo(3);
+    await looksEndAt(3, []);
+  }, 60_000);
+
+  it("does not need an older decision that Cloudflare no longer lists", async () => {
+    expect((await rollback("web", 2)).status).toBe(0);
+    await operatorMovesTo(3);
+    healthy = (versions) => (versions === STEPS[0] ? "killed" : true);
+    await release({}, current());
+    lists = (all, query) => asAsked(all, query).filter(({ id }) => id !== "new");
+    await minutesPass(16);
+    await looksEndAt(3);
+  }, 60_000);
 
   it("stops after 10 reads of the list", async () => {
     const landsLate = await lostRollback();
