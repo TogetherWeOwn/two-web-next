@@ -9,6 +9,7 @@ import {
   migrationConnectionConfig,
   safeMigrationError,
 } from "./db-migrate.mjs";
+import { readResponseJson } from "../lib/response-body.mjs";
 import { assertRollbackVersionId } from "./gradual-promote/gradual-promote.mjs";
 import { orderedDeploymentTime } from "./rollback-target.mjs";
 
@@ -576,7 +577,7 @@ async function listDeployments(name, query = {}) {
       signal: AbortSignal.timeout(30_000),
     },
   )
-    .then(async (response) => response.ok && (await response.json()).result.deployments)
+    .then(async (response) => response.ok && (await readResponseJson(response)).result.deployments)
     .catch(() => null);
   if (!Array.isArray(list)) throw new Refusal(`Could not read the deployments of ${name}.`);
   return list;

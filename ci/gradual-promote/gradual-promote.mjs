@@ -69,7 +69,10 @@ export function latestDeployment(deployments) {
 }
 
 export function rollbackTarget(deployments) {
-  const { versions } = latestDeployment(deployments);
+  // A version at 0 percent serves nobody. A release or an operator can leave one behind.
+  const versions = latestDeployment(deployments).versions.filter(
+    (version) => version?.percentage !== 0,
+  );
   if (
     versions.length !== 1 ||
     versions[0]?.percentage !== 100 ||

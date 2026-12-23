@@ -1,7 +1,7 @@
 name: Scheduled production recovery
 
-# Looks whether production web serves what was decided last, and takes it back if
-# not (docs/jobs-handoff.md, "When a release fails"). A switch that Cloudflare did
+# Looks whether production web and Jobs serve what was decided last, and takes them back
+# if not (docs/jobs-handoff.md, "When a release fails"). A switch that Cloudflare did
 # not answer can land hours later, and a release can die together with the
 # database. The job that a failed deploy starts for this ends with its own run.
 on:
@@ -46,7 +46,7 @@ jobs:
       - name: Install dependencies
         run: make deps
 
-      - name: Take web back if it does not serve what was decided last
+      - name: Take web and Jobs back if they do not serve what was decided last
         run: node ci/web-release.mjs recover production
         env:
           WRANGLER_SEND_METRICS: "false"

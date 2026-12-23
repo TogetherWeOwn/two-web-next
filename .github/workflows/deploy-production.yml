@@ -53,6 +53,20 @@ jobs:
       - name: Install dependencies
         run: make deps
 
+      # A rollback stops the releases that were requested before it. This run may have waited
+      # since, and a re-run starts even later, but created_at stays the time of the request.
+      - name: Read when this release was requested
+        if: github.event_name == 'push' || inputs.operation == 'deploy'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          retries: 3
+          script: |
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              ...context.repo,
+              run_id: context.runId,
+            });
+            core.exportVariable("RELEASE_REQUESTED_AT", run.created_at);
+
       - name: Deploy production
         if: github.event_name == 'push' || inputs.operation == 'deploy'
         # exec: a canceled job signals the script itself, and kills it before the next step.

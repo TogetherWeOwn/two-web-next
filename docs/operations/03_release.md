@@ -47,7 +47,7 @@ Versions are calendar based (`YYYY.MMDD.N`). Package manifests get the same vers
 
 ## Recovering
 
-- A failed deploy leaves the previous version live (the script rolls back after the first traffic change). Fix the cause and merge, or re-run the failed run.
+- A failed deploy leaves the previous version live (the script rolls back after the first traffic change). Fix the cause and merge, or re-run the failed run. If somebody used `scripts/rollback.sh` since that run was requested, a re-run stops: start "Deploy production" anew ([why](../jobs-handoff.md#moving-web-or-jobs-while-a-release-runs)).
 - A failed publisher is never cancelled by a newer run. Fix the cause and re-run the failed jobs.
 - A release stuck as a draft holds no tag. Delete it and start again.
 - If the finalize push fails five times, make the version bump by hand with `node .github/scripts/set-release-version.cjs X.Y.Z`.

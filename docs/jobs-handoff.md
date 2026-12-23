@@ -255,7 +255,9 @@ To recover:
 
 #### When nothing proves a switch
 
-Keep alerts off. Releases and rollbacks between compatible versions go on.
+Keep alerts off. Later releases and rollbacks between compatible versions go on. A
+release that was requested before you made a move
+[stops](#moving-web-or-jobs-while-a-release-runs).
 `resolve` prints the claim, the version, the time and Cloudflare's answer with
 its Ray ID, if there was an answer. None of these is proof that the request is
 gone:
@@ -281,6 +283,71 @@ moved traffic can still go back.
 no compatible version exists, there is no safe rollback. Fix forward, or upload a
 compatible build with `--tag <commit>` and move to it.
 
+#### Moving web or Jobs while a release runs
+
+A move with `scripts/rollback.sh`, of web or of Jobs, stops every release that somebody
+requested before it, until that release has moved the traffic of Jobs. The request is the
+push to `main` or the start of the
+[Deploy production](../.github/workflows/deploy-production.yml) workflow. So your move also
+stops a release that still waits behind another one, one that is being set up, and a later
+re-run of an old one. The release looks for the record of your move, not at what web serves.
+So it also stops if Cloudflare did not confirm the move, does not list it yet, or already
+served that version. The release moves no more traffic, and its deploy job fails with
+"Another command has moved web since" or "Somebody moved web or Jobs by hand after this
+release was requested". Only a move that Cloudflare rejected, or that the script refused,
+changes nothing.
+
+What web serves then depends on how far the release was:
+
+- **Not yet moving web** nothing changes.
+- **Below 100%** web goes back to the version from before the release, unless your move
+  already serves.
+- **At 100%** web keeps the new version until your move serves. Going back could replace
+  your move.
+
+A move of Jobs stops the release in the same way, so below 100% web goes back then too.
+Jobs keeps the version that it serves, or your move of it.
+
+If the script says that Cloudflare did not confirm the switch:
+
+1. Run it again. A move that is confirmed settles what web serves.
+2. If your move lands later, it stays, also after more looks. It does not have to land
+   for the next release.
+3. When the `Recover production` job has ended, check what web serves. Cloudflare cannot
+   make a switch depend on what serves, so the way back of the release can replace a move
+   that lands at the same moment. That job or the next scheduled look then moves web to
+   your version again. The same can happen if a release fails that cannot reach the
+   database, while Cloudflare does not list your move yet.
+
+The automatic way back of a failed release is not a move by hand. A release that waits
+behind the failed one and its `Recover production` job goes on, unless you moved web or
+Jobs since it was requested.
+
+A stopped release does not go on, and a re-run of it stops again. **A release that is
+requested after your move is the newer decision and goes over it.** Every merge to `main`
+requests one. Cancel it if web should stay where you moved it. To release `main` after all,
+start "Deploy production" as a new run. If a release was requested less than a minute after
+your move, the clocks of GitHub and the database cannot tell which came first, and it stops
+too.
+
+The workflow asks GitHub when its run was created. If GitHub does not answer, nothing is
+released. Re-run it then. `scripts/deploy.sh` outside the workflow counts as requested when
+it starts.
+
+A move without these scripts, in the dashboard or with wrangler, leaves no record. The
+release stops at it only if Cloudflare lists it before the next step.
+
+The Jobs deploy comes after the web part, and your move stops it until Jobs gets the
+traffic, also a move that Cloudflare did not confirm. The Tail Worker comes before it and
+may already be the new one. A new Jobs version may be uploaded, but it gets no traffic.
+
+After Jobs got the traffic your move serves, but the release still sets the log settings,
+crons and queue consumers of its own commit, and passes. If you move Jobs while the switch
+of the release is on its way, Cloudflare can make that one last, and Jobs then serves the
+version of the release although your move succeeded. The release takes Jobs back to your
+version and fails. If it did not get an answer, the `Recover production` job or the next
+scheduled look does that.
+
 #### When a release fails
 
 A production release moves web in steps of 5%, 50% and 100%. When a step or a
@@ -293,8 +360,23 @@ with "a release may still go back to it" if the two do not fit together.
 The release uses that record once and never after another command has moved web. It
 then closes the record for good, first in its own file and then in the database, so
 the next step of the job cannot use it either. While a step of the release has no
-answer, the record stays usable, because that step may still land. What follows
-depends on what went wrong:
+answer, the record stays usable, because that step may still land.
+
+The release knows its own steps by the ID that Cloudflare answered. Before each step
+the last one still has to be the newest deployment in Cloudflare's list, and nobody may
+have [moved web or Jobs with the script](#moving-web-or-jobs-while-a-release-runs) since
+the release was requested.
+
+A step can get no answer and be listed without a message:
+
+- **At 5% or 50%** web serves two versions. Only a release may do that, so the release or
+  the next look takes the split for that step and goes back. A look cannot see the shares,
+  so it also ends a split of the same two versions that somebody made in the dashboard
+  after that step.
+- **At 100%** it may be the step or a move by somebody else. The release fails, web stays
+  as it is, and looks fail until you move web with `scripts/rollback.sh`.
+
+What follows depends on what went wrong:
 
 - **The deploy job was canceled or ran out of time.** GitHub kills the script.
   The next step of the job goes back with the same record.
@@ -307,8 +389,8 @@ depends on what went wrong:
 - **Something happens after that job.** The database can stay away for longer, and
   Cloudflare can still make a switch that it never answered. The
   [Scheduled production recovery](../.github/workflows/recover-production.yml)
-  workflow looks every 15 minutes and takes web back without a new release. Every
-  release also looks before it starts.
+  workflow looks every 15 minutes and takes web and Jobs back without a new release.
+  Every release also looks at web before it starts.
 
 To look now, start that workflow by hand, or use this with the same secrets as the
 script:
@@ -330,19 +412,22 @@ What to know about a look:
   should serve is refused, web stays as it is and the look fails.
 - It leaves a release alone that made a step in the last 15 minutes, because that
   may still be running. If you know that the release of a commit is over, add
-  `<commit> --wait`.
+  `<commit> --wait`. Once a look has counted a release as failed, that is final. If the
+  release was still running, it fails at its end. If the record of its end reaches the
+  database later, that changes nothing.
 - **It fails and moves nothing when nobody can tell what should serve.** Every look
   then fails and no release starts. Move web to the right version with
   `scripts/rollback.sh`, which also records that decision. This happens when:
   - a switch without an answer landed over a move that was made without these
     scripts
-  - web serves two versions and no release is known that did it
+  - web serves two versions, and no step of a failed release explains it
   - web has to go back to one of two moves that Cloudflare lists with the same time,
     and one of them was made without these scripts
   - a deployment is listed without a message, or with an empty one, and may be a new
     move or an old one
   - Cloudflare's list of deployments contradicts itself or cannot be read as far as
-    this needs, or it lacks a later decision that Cloudflare had confirmed
+    this needs, or it lacks a later switch that Cloudflare had confirmed, also one of a
+    release that failed
   - the list does not reach back far enough. After a late switch it has to show a
     deployment from before that switch was decided. After failed releases it has to
     show the one before them. A look reads about 1000 deployments at most.
@@ -355,9 +440,12 @@ What to know about a look:
 - After a release died, web is right again about half an hour later, or at the first
   look after the database returned. GitHub can start a look late or skip one. It
   tells the person who last changed the schedule about a failed look.
-- **It looks at web only.** Nothing notices or repairs a Jobs switch without an answer
-  that lands late over a newer one. If `resolve` names such a switch, check what Jobs
-  serves, and move Jobs again with `scripts/rollback.sh` if it is the wrong version.
+- **It then looks at Jobs.** If an older switch landed over a newer one, Jobs goes back to
+  the newest one that Cloudflare made. A move of Jobs without these scripts stays. The look
+  fails and leaves Jobs as it is if it cannot tell, because such a move and an older switch
+  both came later, a deployment has no message and may be either, or Cloudflare does not
+  list the newest one. Move Jobs to the right version with `scripts/rollback.sh` then. A
+  release does not wait for that, because its own Jobs deploy is a newer decision.
 
 What else to know about a failed release:
 

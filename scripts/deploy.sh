@@ -57,6 +57,11 @@ deploy_production() {
   : "${PRODUCTION_DATABASE_URL:?PRODUCTION_DATABASE_URL is required}"
   : "${PRODUCTION_MIGRATION_IDENTITY_SHA256:?PRODUCTION_MIGRATION_IDENTITY_SHA256 is required}"
 
+  # Where the deploy workflow finds it if this script is killed. A move by hand since
+  # the release was requested stops it, also one that Cloudflare never confirms.
+  release="${RUNNER_TEMP:-$(mktemp -d)}/web-release.json"
+  node ci/web-release.mjs start production "$release"
+
   npm run generate:first-party
   npm run build:assets:check
   npm run build --prefix web
@@ -89,9 +94,6 @@ deploy_production() {
   node ci/db-migrate.mjs verify
 
   echo "promoting $new over $prev"
-  # Where the deploy workflow finds it if this script is killed.
-  release="${RUNNER_TEMP:-$(mktemp -d)}/web-release.json"
-
   trap rollback EXIT
   trap 'exit 130' INT TERM
 
@@ -121,7 +123,7 @@ deploy_production() {
   echo "$worker serves $new at 100%"
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
-  node ci/traffic-gate.mjs production -- \
+  node ci/web-release.mjs jobs production "$release" -- \
     npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
   node ci/alert-writers.mjs settle production
 }

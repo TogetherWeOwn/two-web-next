@@ -102,6 +102,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
     return job.steps.filter((step) => step.if && allows(step.if)).map((step) => step.name);
   };
   const deploy = [
+    "Read when this release was requested",
     "Deploy production",
     "Smoke test production",
     "Publish production deploy commit status",

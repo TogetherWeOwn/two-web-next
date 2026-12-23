@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
+import { readResponseJson, readResponseText } from "../lib/response-body.mjs";
 import {
   Refusal,
   WORKERS,
@@ -65,8 +66,13 @@ export function allowedWrite(environment, method, url) {
 
 /** Refuses an upload whose tag does not name exactly the code it was built from. */
 async function assertUpload(contentType, body) {
-  const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
-  const metadata = JSON.parse(await new Response(form.get("metadata")).text());
+  const request = new Request("http://localhost", {
+    method: "POST",
+    headers: { "content-type": contentType },
+    body,
+  });
+  const form = await request.formData();
+  const metadata = await readResponseJson(new Response(form.get("metadata")));
   const commit = taggedCommit(metadata.annotations?.["workers/tag"]);
   if (!commit) throw new Refusal('Name the commit: --tag "$(git rev-parse HEAD)"');
   const problem = checkoutProblem(commit);
@@ -138,7 +144,8 @@ export function withClaim(body, claim) {
 
 /**
  * Runs `command` behind the gate. `move.admit` decides on a switch and returns
- * its recorded claim, `move.rejected` hears that Cloudflare did not make it.
+ * its recorded claim, `move.accepted` hears which deployment Cloudflare made of it,
+ * `move.rejected` that Cloudflare did not make it.
  * With `after`, the id of the deployment the decision was based on, it fails if
  * another one came in between: Cloudflare has no switch on a condition. `replaces`
  * is that id for a move that does not fail then. It is recorded if none came between.
@@ -165,7 +172,7 @@ export async function runGated(environment, move, command) {
   const confirmed = async (path, id) => {
     for (let i = 0; i < CONFIRM_TRIES; i++) {
       const list = await fetch(upstream + path, { headers: { authorization: `Bearer ${token}` } })
-        .then((response) => response.json())
+        .then((response) => readResponseJson(response))
         .catch(() => null);
       const at = list?.result?.deployments?.findIndex((deployment) => deployment.id === id) ?? -1;
       if (at >= 0) return { before: list.result.deployments[at + 1] };
@@ -181,7 +188,7 @@ export async function runGated(environment, move, command) {
     try {
       const signal = AbortSignal.timeout(ANSWER_MS);
       response = await forward(request, withClaim(body, label), signal);
-      text = await response.text();
+      text = await readResponseText(response);
     } catch {
       response = null;
     }
@@ -191,6 +198,7 @@ export async function runGated(environment, move, command) {
       else {
         const { id } = JSON.parse(text).result;
         // At once: the id proves the switch even if this process dies or the message is not listed.
+        move.accepted?.(id);
         await record(environment, (sql) => recordAnswer(sql, claim, id));
         const listed = await confirmed(request.url.split("?")[0], id);
         if (listed)
@@ -223,7 +231,7 @@ export async function runGated(environment, move, command) {
     if (write?.part === "deployments") return passSwitch(request, body, write.worker);
     if (write?.part === "versions") await assertUpload(request.headers["content-type"], body);
     const response = await forward(request, body);
-    return { status: response.status, text: await response.text() };
+    return { status: response.status, text: await readResponseText(response) };
   };
 
   const server = createServer(async (request, response) => {
