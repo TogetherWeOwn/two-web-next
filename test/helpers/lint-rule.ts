@@ -30,6 +30,8 @@ export function rejected(files: Record<string, string[]>) {
     expect(stdout, stderr).toContain('"diagnostics"');
     const { diagnostics } = JSON.parse(stdout) as { diagnostics: Diagnostic[] };
     const found: Record<string, string[]> = {};
+    // Biome lints in parallel and reports in no fixed order.
+    diagnostics.sort((a, b) => a.location.start.line - b.location.start.line);
     for (const { category, location } of diagnostics) {
       if (category !== "plugin") continue;
       (found[location.path] ??= []).push(files[location.path]![location.start.line - 1]!);

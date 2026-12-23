@@ -1,0 +1,39 @@
+language js
+
+// no-unbounded-response-read.grit for files that also read a page this app rendered, one local buffer
+// or a reply with no body stream. biome.json runs this on those files alone, by path from the
+// repository root, so the names below cannot match another file. Add nothing else.
+or {
+  `$body.json()`,
+  `$body?.json()`,
+  `$body.json<$_>()`,
+  `$body?.json<$_>()`,
+  `$body.text()`,
+  `$body?.text()`,
+  `$body.arrayBuffer()`,
+  `$body?.arrayBuffer()`,
+  `$body.bytes()`,
+  `$body?.bytes()`,
+  `$body.blob()`,
+  `$body?.blob()`,
+  `$body.formData()`,
+  `$body?.formData()`
+} as $read where {
+  ! $body <: r"(?i)[\s\S]*\breq(?:uest)?(?:\.raw)?(?:\??\.clone\(\))?(?:[?!]?\.body)?!?",
+  ! or {
+    and { $filename <: r".*/(?:auth-status|webmcp-pilot)\.ts", $read <: `c.res.clone().text()` },
+    and { $filename <: r".*/kit-(?:past-)?events\.ts", $read <: `cleanResponse.clone().text()` },
+    and { $filename <: r".*/routes-calendar\.tsx", $read <: `pastResponse.clone().text()` },
+    and {
+      $filename <: r".*/(?:routes-calendar\.tsx|freeze-banner\.ts|kit-worker-response\.ts|route-ownership\.ts|write-recovery\.tsx)",
+      $read <: `response.clone().text()`
+    },
+    and {
+      $filename <: r".*/check-worker-startup\.mjs",
+      $read <: `new Response(bytes, $_).formData()`
+    },
+    and { $filename <: r".*/client-transport\.ts", $read <: `res.text()` },
+    and { $filename <: r".*/event-read\.ts", $read <: `response.text()` }
+  },
+  register_diagnostic(span=$body, message="This reads a whole response into memory, however large it is. Use readResponseText or readResponseJson from lib/response-body.mjs, which stop at a byte limit.", severity="error")
+}

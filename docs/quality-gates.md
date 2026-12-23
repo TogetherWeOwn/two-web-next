@@ -10,7 +10,7 @@ a row when you add a check.
 
 | Rule | Check | Command |
 | --- | --- | --- |
-| Read a response body with a byte limit, through `lib/response-body.mjs`. | [`no-unbounded-response-read.grit`](../ci/biome/no-unbounded-response-read.grit) | `make lint` |
+| Read a response body with a byte limit, through `lib/response-body.mjs`. | [`no-unbounded-response-read.grit`](../ci/biome/no-unbounded-response-read.grit), [`only-named-response-reads.grit`](../ci/biome/only-named-response-reads.grit) and [`no-own-response-reader.grit`](../ci/biome/no-own-response-reader.grit) | `make lint` |
 | Close a database client with `closeClient`, so a failed close cannot replace finished work. | [`close-client-through-helper.grit`](../ci/biome/close-client-through-helper.grit) and `noRestrictedImports` in [`biome.json`](../biome.json) | `make lint` |
 | Use the answer of a call that says whether a write was stored. | [`ignored-outcomes.test.ts`](../test/ignored-outcomes.test.ts) | `make test-unit` |
 | Say what the daily prune does with each account table after a member goes inactive. | `AFTER_INACTIVITY` in [`retention.ts`](../src/jobs/retention.ts) | `make typecheck` |
@@ -27,22 +27,24 @@ a row when you add a check.
 CI runs all of these on every pull request, except that a change to docs alone
 skips `make test-unit` and `make typecheck`.
 
-### What the response read rule misses
+### What the response read rules miss
 
-The rule matches how a call is written, not its type. These reads still pass:
+The rules match how a call is written, not its type. [`biome.json`](../biome.json)
+lists every exempt file by its path from the repository root, so a file elsewhere
+with the same name gets no exemption. These reads still pass:
 
-- A read of the kind that a file is listed for at the end of the rule. 27 files
-  already read whole bodies when the rule was added, and 26 already had a bounded
-  reader of their own. Take a file off a list once it uses the shared reader.
-- An exact expression that the rule names for one file, such as
-  `response.clone().text()` in `src/freeze-banner.ts`. A second read written the
-  same way in the same file also passes.
+- A read of the kind that `biome.json` exempts a file for. 27 files already read
+  whole bodies when the rules were added, and 26 already had a bounded reader of
+  their own. Take a file off a list once it uses the shared reader.
+- One of the 13 exact expressions that `only-named-response-reads.grit` allows in
+  12 files, such as `response.clone().text()` in `src/freeze-banner.ts`. A second
+  read written the same way in the same file also passes.
 - A response in a variable or property named `req` or `request`.
 - A read written another way, such as `res["json"]()`, a method taken off the
   response, `for await (const chunk of res.body)`, or `res.body.pipeTo()`.
 - A read through the shared reader with a limit that is too high.
 
-The rule doesn't cover tests or fixtures.
+The rules don't cover tests or fixtures.
 [`unbounded-response-read-rule.test.ts`](../test/unbounded-response-read-rule.test.ts)
 holds examples of what passes and what fails.
 

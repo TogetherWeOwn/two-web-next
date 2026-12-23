@@ -876,7 +876,7 @@ async function readStagingVersionPage(response) {
     try {
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) return await new Response(buffer.subarray(0, bytes)).json();
+        if (done) return JSON.parse(new TextDecoder().decode(buffer.subarray(0, bytes)));
         if (value.byteLength > buffer.length - bytes) {
           void reader.cancel().catch(() => undefined);
           break;

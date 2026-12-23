@@ -1,5 +1,21 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, it } from "vitest";
+import biome from "../biome.json";
 import { rejected, rejectedIn } from "./helpers/lint-rule";
+
+/** The files that biome.json names one by one for a rule: those it runs on, or those it exempts. */
+const named = (rule: string, prefix: "" | "!") =>
+  biome.overrides
+    .filter(({ plugins }) => plugins?.includes(`./ci/biome/${rule}.grit`))
+    .flatMap(({ includes }) => includes)
+    .filter((path) => path.startsWith("!") === (prefix === "!") && !path.includes("*"))
+    .map((path) => path.slice(prefix.length).replaceAll("\\", ""));
+const ownExpression = named("only-named-response-reads", "");
+const wholeBody = named("no-unbounded-response-read", "!").filter(
+  (path) => !ownExpression.includes(path),
+);
+const ownReader = named("no-own-response-reader", "!");
 
 it("rejects reads with no limit in a new file, cloned or not", () => {
   const reads = [
@@ -11,6 +27,10 @@ it("rejects reads with no limit in a new file, cloned or not", () => {
     "await res?.clone().text();",
     "await res.clone().arrayBuffer();",
     "await new Response(res.body).json();",
+    "await new Response(bytes).json();",
+    "new Response(bytes.subarray(0)).json();",
+    "new Response(bytes.subarray()).text();",
+    "await new Response(bytes.subarray(0, size)).json();",
     "await (await fetch(request)).clone().text();",
     "await fetch(request).then((reply) => reply.clone().json());",
     "res.clone().body!.getReader();",
@@ -64,7 +84,7 @@ it("allows bounded reads, request bodies and clones that nothing reads", () => {
       'import { readResponseJson, readResponseText } from "../../lib/response-body.mjs";',
       "await readResponseJson(res, 64 * 1024);",
       "await readResponseText(res.clone(), 64 * 1024);",
-      "await new Response(bytes.subarray(0, size)).json();",
+      "JSON.parse(new TextDecoder().decode(bytes.subarray(0, size)));",
       "await request.json();",
       "await request.clone().json();",
       "await request.clone().formData();",
@@ -87,4 +107,63 @@ it("allows a rendered page only by its exact expression in its own file", () => 
   ];
   expect(rejectedIn("src/freeze-banner.ts", [page, ...others])).toEqual(others);
   expect(rejectedIn("src/games/new-client.ts", [page])).toEqual([page]);
+});
+
+it("exempts a file by its whole path, not by how the path ends", () => {
+  const read = ["await (await fetch(url)).json();"];
+  const reader = ["res.body.getReader();"];
+  const rendered = [
+    "await c.res.clone().text();",
+    "await cleanResponse.clone().text();",
+    "await pastResponse.clone().text();",
+    "await response.clone().text();",
+    "await new Response(bytes, init).formData();",
+    "await res.text();",
+    "await response.text();",
+  ];
+  const files = (paths: string[], lines: string[]) =>
+    Object.fromEntries(paths.map((path) => [path, lines]));
+  // The same path one level deeper, such as web/src/discord.ts for src/discord.ts.
+  const nested = (paths: string[]) => [
+    ...paths.flatMap((path) => [`src/${path}`, `ci/${path}`, `web/src/${path}`]),
+    ...paths.filter((path) => path.startsWith("src/")).map((path) => `web/${path}`),
+    ...paths.filter((path) => path.startsWith("web/src/")).map((path) => path.slice(4)),
+  ];
+
+  expect(nested(wholeBody)).toContain("web/src/discord.ts");
+  for (const [paths, lines] of [
+    [wholeBody, read],
+    [ownReader, reader],
+    [ownExpression, rendered],
+  ] as const) {
+    expect(paths.filter((path) => !existsSync(resolve(import.meta.dirname, "..", path)))).toEqual(
+      [],
+    );
+    const elsewhere = files([...nested(paths), "src/new.ts", "web/src/new.ts"], [...lines]);
+    expect(rejected(elsewhere)).toEqual(elsewhere);
+  }
+
+  // The listed files keep only their own kind of exemption.
+  expect(rejected(files(wholeBody, read))).toEqual({});
+  expect(rejected(files(ownReader, reader))).toEqual({});
+  const allowed = Object.entries(rejected(files(ownExpression, [...rendered, ...read]))).map(
+    ([path, lines]) => [path, rendered.filter((line) => !lines.includes(line))],
+  );
+  expect(Object.fromEntries(allowed)).toEqual({
+    "ci/check-worker-startup.mjs": ["await new Response(bytes, init).formData();"],
+    "src/auth-status.ts": ["await c.res.clone().text();"],
+    "src/bot/client-transport.ts": ["await res.text();"],
+    "src/bot/event-read.ts": ["await response.text();"],
+    "src/events/routes-calendar.tsx": [
+      "await pastResponse.clone().text();",
+      "await response.clone().text();",
+    ],
+    "src/freeze-banner.ts": ["await response.clone().text();"],
+    "src/kit-events.ts": ["await cleanResponse.clone().text();"],
+    "src/kit-past-events.ts": ["await cleanResponse.clone().text();"],
+    "src/kit-worker-response.ts": ["await response.clone().text();"],
+    "src/route-ownership.ts": ["await response.clone().text();"],
+    "src/webmcp-pilot.ts": ["await c.res.clone().text();"],
+    "src/write-recovery.tsx": ["await response.clone().text();"],
+  });
 });

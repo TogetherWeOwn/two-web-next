@@ -47,7 +47,7 @@ async function readDeployJobs(body) {
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return new Response(bytes.subarray(0, size)).json();
+      if (done) return JSON.parse(new TextDecoder().decode(bytes.subarray(0, size)));
       if (value.byteLength > bytes.length - size) {
         void reader.cancel().catch(() => undefined);
         return null;

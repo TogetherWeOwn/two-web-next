@@ -1,0 +1,11 @@
+language js
+
+// biome.json lists the exempt files by path from the repository root: the shared reader, and those
+// that already had their own bounded one when this rule was added.
+or {
+  `$body.getReader($...)`,
+  `$body?.getReader($...)`
+} where {
+  ! $body <: r"(?i)[\s\S]*\breq(?:uest)?(?:\.raw)?(?:\??\.clone\(\))?(?:[?!]?\.body)?!?",
+  register_diagnostic(span=$body, message="A hand-written reader can leave out its byte limit. Use readResponseText or readResponseJson from lib/response-body.mjs, which stop at one.", severity="error")
+}
