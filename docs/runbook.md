@@ -255,7 +255,7 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
 4. Follow [the PR contract](../CONTRIBUTING.md). Run the fixture-only test, the
    smoke suite, and the link check below; record the results and verify the two
    dates above against the source pin and `expiry - 90 × 24 hours` in UTC.
-   The [required checks](../CONTRIBUTING.md#branch-protection-and-required-checks)
+   The [required checks](operations/03_release.md#production-release-gate)
    must pass on the exact head before the PR merges. No database is needed:
 
    ```sh
@@ -419,7 +419,7 @@ A Worker-only release deploys independently. This covers a web Worker version
 upload, promotion, rollback, or a Worker config, flag or secret change that
 does not touch the database. It needs no shared window and does not wait for a
 bot release. It still follows the
-[production release gate](../CONTRIBUTING.md#production-release-gate), keeps
+[production release gate](operations/03_release.md#production-release-gate), keeps
 its own 30-minute health and error watch, and records one log line in the web
 release log and one in the bot release log. A release that also applies a
 migration holds the shared window for the migration step only.
@@ -880,9 +880,8 @@ also refuses promotion; it never falls back to the first proof.
 
 Only `workflow_dispatch` with a nonblank, full SHA matching the resolved
 candidate selects the separate explicit redeploy/recovery route. Apply the
-[production release gate](../CONTRIBUTING.md#production-release-gate), including
-independent exact-candidate approval, tier review, exact-SHA CI and incident and
-rollback requirements. `migrations_applied=true` does not bypass
+[production release gate](operations/03_release.md#production-release-gate).
+`migrations_applied=true` does not bypass
 default ancestry admission, and neither does an empty-SHA manual dispatch.
 Ordinary mode also checks the production homepage in preflight and again under
 the production mutation lock. A Kit response or an inconclusive renderer check
@@ -2392,7 +2391,7 @@ protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
 
-For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
+For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
 For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
 A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
