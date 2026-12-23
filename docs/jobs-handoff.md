@@ -118,7 +118,7 @@ verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Production activation requires the published v13 alert retention text,
 [member-data release evidence](config.md#member-data-release-evidence) in the
 release PR for wishlist and saved edition retention and delivery logging, and
-the [production release gate](../CONTRIBUTING.md#production-release-gate).
+the production release gate.
 Record the exact candidate, staging results, verified backup and restore
 rehearsal before the first production prune. Use the protected workflow for
 the current production cron owner. The [production handoff](production-jobs-handoff.md)

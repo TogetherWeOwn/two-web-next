@@ -201,8 +201,7 @@ Reviewer checks it. No separate Privacy & Legal sign-off is needed.
   uses, such as Discord, Steam or IGDB, and show how the feature complies.
 
 Missing or contradicted proof, or a real defect, blocks the affected feature. The
-other requirements for each setting and the
-[production release gate](../CONTRIBUTING.md#production-release-gate) still apply.
+other requirements for each setting and the production release gate still apply.
 
 ### Games title search
 
