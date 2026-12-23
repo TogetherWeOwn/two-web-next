@@ -110,9 +110,7 @@ synchronization.
   run. Do not upload `.dev.vars` or publish control captures manually; even
   disposable CI sessions can appear in traces. This exception does not change
   staging's derived-ledger-only artifact policy.
-- Require a green `e2e-ok` result on the exact PR head, together with
-  `ci-ok`, `gitleaks`, `pr-lint`, and independent Code Reviewer approval before
-  squash merge. A green static check does not prove the browser journeys.
+- `e2e-ok` reports the browser journeys. A green static check does not prove them.
 
 Scope excludes visual regression, real Discord writes and any tests against
 production or staging databases. Source parity context: `docs/parity.md` and
