@@ -170,16 +170,11 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     for (const [rank, value] of [
       ["Prospect", "24"],
       ["Member", "40"],
-      ["Soldier", "20"],
-      ["Veteran", ""],
-      ["Legend", "unclaimed"],
     ]) {
       expect(html).toContain(`<dt>${rank}</dt><dd>${value}</dd>`);
     }
-    const ordered = ["prospect", "member", "soldier", "veteran", "legend"].map((key) =>
-      html.indexOf(`data-rank="${key}"`),
-    );
-    expect(ordered).toEqual([...ordered].sort((a, b) => a - b));
+    const ordered = Array.from(html.matchAll(/data-rank="([^"]+)"/g), ([, key]) => key);
+    expect(ordered).toEqual(["prospect", "member"]);
     expect(state.queries).toHaveLength(2);
     expect(warn).not.toHaveBeenCalled();
   });
@@ -217,11 +212,10 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     expect(rows).toHaveLength(21);
     expect(rows.slice(5).every((row) => row.rank_label === null)).toBe(true);
     expect(JSON.stringify(rows).length).toBeLessThan(4096);
-    for (const rank of ["Prospect", "Member", "Soldier", "Veteran", "Legend"]) {
+    for (const rank of ["Prospect", "Member"]) {
       expect(html).toContain(`<dt>${rank}</dt><dd></dd>`);
     }
     expect(html).not.toContain("123456789");
-    expect(html).not.toContain("unclaimed");
     expect(html).toContain("<strong>84</strong> members");
     expect(warn).toHaveBeenCalledExactlyOnceWith("Counts read unavailable", {
       key: "counts.ranks",
@@ -249,8 +243,8 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     await fixture.sql`UPDATE web_v1.rank_counts SET rank_label = repeat('🦊', 64) WHERE rank_key = 'member'`;
     const html = await home();
     expect(html).toContain(`<dt>${"🦊".repeat(64)}</dt><dd>40</dd>`);
-    expect(html).toContain("<dt>Legend</dt><dd>unclaimed</dd>");
-    expect(html).not.toContain("<dt>Prospect</dt>");
+    expect(html).toContain("<dt>Prospect</dt><dd></dd>");
+    expect(html).not.toContain("Legend");
     expect(state.rankTransfers[0]!.map((row) => row.rank_key)).toEqual(["member", "legend"]);
     expect(warn).not.toHaveBeenCalled();
   });
@@ -260,7 +254,6 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     const html = await home();
     expect(state.rankTransfers).toEqual([[]]);
     expect(html).toContain("<dt>Member</dt><dd></dd>");
-    expect(html).not.toContain("unclaimed");
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -279,6 +272,14 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     const html = await home();
     expect(html).not.toContain('data-testid="member-count"');
     expect(html).toContain("The lobby is open.");
+  });
+
+  it("shows a real zero rank count as 0 from the new two-row view", async () => {
+    await fixture.sql`DELETE FROM web_v1.rank_counts WHERE rank_key NOT IN ('prospect', 'member')`;
+    await fixture.sql`UPDATE web_v1.rank_counts SET member_count = 0 WHERE rank_key = 'prospect'`;
+    const html = await home();
+    expect(html).toContain("<dt>Prospect</dt><dd>0</dd>");
+    expect(html).toContain("<dt>Member</dt><dd>40</dd>");
   });
 
   it("keeps a genuine zero member count, and omits zero online", async () => {
@@ -324,14 +325,13 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     emptyCounts(await home());
   });
 
-  it("degrades a missing schema to the five label-only fallback rungs with HTTP 200", async () => {
+  it("degrades a missing schema to the two label-only fallback ranks with HTTP 200", async () => {
     await fixture.sql`DROP SCHEMA web_v1 CASCADE`;
     const html = await home();
     emptyCounts(html);
-    for (const rank of ["Prospect", "Member", "Soldier", "Veteran", "Legend"]) {
+    for (const rank of ["Prospect", "Member"]) {
       expect(html).toContain(`<dt>${rank}</dt><dd></dd>`);
     }
-    expect(html).not.toContain("unclaimed");
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
