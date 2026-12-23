@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { exceptionClass } from "../alerts";
+import { closeClient } from "../db/connection";
 import type { Db } from "../db/index";
 import { abortableQuery, keyedMemberRead } from "../member-reads";
 import { memberReadDb } from "../db/member-reads";
@@ -94,7 +95,7 @@ export async function readOwnedMemberStats(
 ): Promise<MemberStats | null> {
   let closing: Promise<void> | undefined;
   const close = () => {
-    closing ??= db.$client.end({ timeout: 0 }).catch(() => {});
+    closing ??= closeClient(db.$client, 0);
   };
   signal.addEventListener("abort", close, { once: true });
   try {

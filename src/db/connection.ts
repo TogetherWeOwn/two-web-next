@@ -20,6 +20,24 @@ export const databaseOptions = {
   fetch_types: false,
 };
 
+type Closable = { end: (options: { timeout: number }) => Promise<unknown> };
+
+/** Closes a client whose work is done. A failed close never replaces the work's result. */
+export async function closeClient(client: Closable | undefined, timeout: number): Promise<void> {
+  await closeClientOrThrow(client, timeout).catch(() => undefined);
+}
+
+/**
+ * Closes a client and throws if that fails, even after the work succeeded.
+ * biome.json lists the callers that already depended on this. New code calls closeClient.
+ */
+export async function closeClientOrThrow(
+  client: Closable | undefined,
+  timeout: number,
+): Promise<void> {
+  await client?.end({ timeout });
+}
+
 // Per-request statement bound: 5 seconds, installed as `SET LOCAL
 // statement_timeout` as the first statement of a short explicit transaction
 // around each request-path operation (session reads/writes, throttle

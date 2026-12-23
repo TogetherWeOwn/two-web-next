@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 import { eventKeyAllowed } from "../events/keys";
 import { pgEventStore, type SourceReadReport } from "./events";
@@ -152,7 +152,7 @@ export async function previewFailedJob(
   try {
     return await previewFailedJobWithSql(sql, failureId, env.APP_URL);
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 
@@ -170,6 +170,6 @@ export async function loadRedispatchCandidate(
   try {
     return await loadReplayCandidateWithSql(sql, failureId, env.APP_URL);
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }

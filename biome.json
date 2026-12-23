@@ -57,6 +57,50 @@
       "plugins": ["./ci/biome/no-default-test-database.grit"]
     },
     {
+      "includes": ["src/**", "web/src/**", "!src/db/connection.ts"],
+      "plugins": ["./ci/biome/close-client-through-helper.grit"]
+    },
+    {
+      "includes": [
+        "src/**",
+        "web/src/**",
+        "!src/admin/queue-preview.ts",
+        "!src/admin/queue-redispatch.ts",
+        "!src/admin/source-evidence.ts",
+        "!src/counts.ts",
+        "!src/events/discord-snapshot-postgres.ts",
+        "!src/games/community-ranks.ts",
+        "!src/games/deals-job.ts",
+        "!src/games/game-stats-job.ts",
+        "!src/games/global-ranks.ts",
+        "!src/games/igdb-job.ts",
+        "!src/games/steam-popularity-job.ts",
+        "!src/games/store-extras-job.ts",
+        "!src/http/login-session.ts",
+        "!src/jobs/preview.ts",
+        "!src/leaderboards/sparks.ts",
+        "!src/live/socket-route.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/db/connection"],
+                    "importNamePattern": "closeClientOrThrow",
+                    "message": "A failed close would replace the result of finished work. Call closeClient instead. A caller that must fail with its connection needs a reviewed entry in this list in biome.json."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/kit-session.ts"],
       "linter": {
         "rules": {
