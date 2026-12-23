@@ -244,7 +244,9 @@ To recover:
 
    It reads every deployment since the oldest open request, not only the 10 that
    wrangler lists. It ends each claim that a deployment proves and prints that
-   deployment. It fails while another claim is open, and names it.
+   deployment. It fails while another claim is open, and names it. If it could not
+   read the list to the end, it says so. The claims that it names may then have
+   landed.
 3. If an older version had landed, move forward and wait 15 minutes. Then turn
    alerts on.
 
@@ -328,13 +330,17 @@ What to know about a look:
   - web serves two versions and no release is known that did it
   - a deployment is listed without a message, or with an empty one, and may be a new
     move or an old one
-  - Cloudflare's list of deployments contradicts itself, or lacks a later decision
-    that the database knows
+  - Cloudflare's list of deployments contradicts itself or cannot be read as far as
+    this needs, or it lacks a later decision that Cloudflare had confirmed
   - the list does not reach back far enough. After a late switch it has to show a
     deployment from before that switch was decided. After failed releases it has to
     show the one before them. A look reads about 1000 deployments at most.
+- If Cloudflare does not list the move of `scripts/rollback.sh` either, web has moved,
+  but the script and every look fail until Cloudflare lists it. The gate has recorded
+  what Cloudflare answered, and `node ci/alert-writers.mjs resolve production` prints it.
 - It also fails while the database is down or Cloudflare cannot be read. The next
-  look tries again.
+  look tries again. It does not fail because an old switch without an answer cannot
+  be looked up. It says so and goes on, because that switch stays open anyway.
 - After a release died, web is right again about half an hour later, or at the first
   look after the database returned. GitHub can start a look late or skip one. It
   tells the person who last changed the schedule about a failed look.
@@ -343,9 +349,15 @@ What to know about a look:
 
 What else to know about a failed release:
 
-- A release that passed every check but could not record its end counts as
-  failed. Web goes back when the database returns, and no later look returns to that
-  release. Deploy again.
+- The deploy job fails when a release passed every check but could not confirm that its
+  end was recorded. What web serves then depends on the database:
+  - If it answers again while the deploy script or the next step of the job still tries,
+    web goes back, and no later look returns to that release.
+  - If it answers only later and the end was not recorded, the first look takes web back.
+  - If it answers only later and the end was recorded, only the answer was lost. The
+    release counts as finished, so web keeps it and later looks return to it.
+
+  Deploy again in each case. The Jobs deploy of that release did not run.
 - Cloudflare cannot make a switch depend on what serves. If someone moves web at
   the same moment, the later request wins. The release then fails and names the
   deployment that it replaced.
