@@ -11,6 +11,7 @@ let {
   accountChrome,
   authenticated = false,
   hideAccount = false,
+  joinNotice,
   menuFallbackOnly = false,
   children,
 }: {
@@ -20,6 +21,7 @@ let {
   accountChrome?: Snippet;
   authenticated?: boolean;
   hideAccount?: boolean;
+  joinNotice?: boolean;
   menuFallbackOnly?: boolean;
   children: Snippet;
 } = $props();
@@ -27,7 +29,7 @@ let {
 
 <svelte:head><link rel="stylesheet" href={headerCss} /></svelte:head>
 <div class="base-theme">
-  <SiteHeader ember {activeNav} {member} {loginReturnTo} {accountChrome} {authenticated} {hideAccount} {menuFallbackOnly} />
+  <SiteHeader ember {activeNav} {member} {loginReturnTo} {accountChrome} {authenticated} {hideAccount} {joinNotice} {menuFallbackOnly} />
   <main id="main" tabindex="-1">{@render children()}</main>
   <EmberFooter />
 </div>

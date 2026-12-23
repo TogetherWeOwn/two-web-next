@@ -13,6 +13,7 @@ import {
   isValidZone,
   spotsLeftText,
 } from "../islands/contracts";
+import { JoinNotice } from "../join-notice-view";
 import type { JoinResult } from "../return-journey";
 import { canonicalUrl } from "../seo";
 import { siteJsonLd } from "../seo-json-ld";
@@ -73,11 +74,14 @@ export const Home: FC<{
             {(notice === "signin_failed" ||
               notice === "signin_denied" ||
               notice === "signin_unavailable") && (
-              <p>
-                <a href="/auth/discord" data-testid="notice-retry">
-                  Try signing in again
-                </a>
-              </p>
+              <>
+                <JoinNotice />
+                <p>
+                  <a href="/auth/discord" data-testid="notice-retry">
+                    Try signing in again
+                  </a>
+                </p>
+              </>
             )}
           </>
         ) : null}
@@ -95,6 +99,7 @@ export const Home: FC<{
           <p class="strap">A close-knit gaming clan / mostly evenings / 18+</p>
           <h1 id="home-heading">The lobby is open.</h1>
           <p class="lead">We spent most of our life private. Now you can just turn up.</p>
+          {session?.member && !sessionUnavailable ? null : <JoinNotice />}
           {sessionUnavailable ? (
             <a class="btn" href="/discord" data-testid="discord-join">
               Join with an invite link
@@ -158,6 +163,7 @@ export const Home: FC<{
           <section class="discord-preview" aria-labelledby="discord-heading">
             <h2 id="discord-heading">In the Discord</h2>
             <p>Visit the join page for the server preview and ways to join.</p>
+            {session?.member ? null : <JoinNotice />}
             <p>
               <a href="/join#join-heading" data-testid="home-widget-link">
                 View the Discord lobby
@@ -199,6 +205,7 @@ export const Home: FC<{
                   ...group.events.map((event) =>
                     event.source === "discord" ? (
                       <li class="card" data-source="discord" key={`discord-${event.discordId}`}>
+                        {session?.member ? null : <JoinNotice />}
                         <a
                           class="home-event-link"
                           href={inviteUrl}
@@ -267,6 +274,7 @@ export const Home: FC<{
                   ? "Game nights are unavailable right now."
                   : "Nothing scheduled yet."}
               </h3>
+              {session?.member ? null : <JoinNotice />}
               <p>
                 {eventsUnavailable ? (
                   <>
@@ -289,11 +297,14 @@ export const Home: FC<{
             </div>
           )}
           {!session ? (
-            <p>
-              <a class="btn" href="/join" data-testid="home-events-join">
-                Join the Discord <span aria-hidden="true">→</span>
-              </a>
-            </p>
+            <>
+              <JoinNotice />
+              <p>
+                <a class="btn" href="/join" data-testid="home-events-join">
+                  Join the Discord <span aria-hidden="true">→</span>
+                </a>
+              </p>
+            </>
           ) : null}
         </section>
       </main>

@@ -277,7 +277,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON 422 request_id (agent-tes
 
 const PROFILE_ID = "100000000000000001";
 const PROFILE_URL = "https://next.example.test";
-const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. Europe/London.";
+const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. America/Chicago.";
 
 async function profileSetup(logged: boolean) {
   const sessions = createMemorySessionStore();

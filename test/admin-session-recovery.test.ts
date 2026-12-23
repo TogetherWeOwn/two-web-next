@@ -20,6 +20,7 @@ import {
   type SessionStore,
 } from "../src/sessions";
 import { eventEditorBrowser } from "./helpers/admin-event-editor";
+import { NOTICE_TEXT } from "./helpers/join-notice";
 import { fixtureDiscord, MEMBER, mergeCookies, recoveryFixture } from "./fixtures/session-recovery";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -314,10 +315,16 @@ describe("admin editor session-expiry island", () => {
     expect(notice).toBeDefined();
     expect(notice!.attrs.role).toBe("alert");
     expect(notice!.textContent).toContain(ADMIN_SESSION_EXPIRED_COPY);
-    expect(notice!.children).toHaveLength(1);
-    expect(notice!.children[0]!.tag).toBe("a");
-    expect(notice!.children[0]!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
-    expect(notice!.children[0]!.textContent).toBe("Sign in again");
+    expect(notice!.children).toHaveLength(2);
+    const [joinNotice, link] = notice!.children;
+    expect(joinNotice!.children.map((part) => part.textContent).join("")).toBe(NOTICE_TEXT);
+    expect(joinNotice!.children.filter((part) => part.tag === "a").map((a) => a.href)).toEqual([
+      "/terms",
+      "/privacy",
+    ]);
+    expect(link!.tag).toBe("a");
+    expect(link!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
+    expect(link!.textContent).toBe("Sign in again");
     expect(notice!.focused).toBe(true);
     expect(b.inserted).toHaveLength(1);
     expect(b.inserted[0]!.before).toBe(b.editor);
@@ -341,8 +348,7 @@ describe("admin editor session-expiry island", () => {
     expect(safeNext(hostile)).toBeNull();
     const b = eventEditorBrowser({});
     b.expireSession(hostile);
-    const notice = b.created.find((el) => el.attrs["data-testid"] === ADMIN_SESSION_EXPIRED_TESTID);
-    expect(notice!.children[0]!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
+    expect(b.recoveryLink()!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
   });
 
   it("accepts any detail safeNext accepts, unchanged", () => {
@@ -350,8 +356,7 @@ describe("admin editor session-expiry island", () => {
     expect(safeNext(safe)).toBe(safe);
     const b = eventEditorBrowser({});
     b.expireSession(safe);
-    const notice = b.created.find((el) => el.attrs["data-testid"] === ADMIN_SESSION_EXPIRED_TESTID);
-    expect(notice!.children[0]!.href).toBe(safe);
+    expect(b.recoveryLink()!.href).toBe(safe);
   });
 
   it("keeps prompting a dirty expired editor on unrelated navigation; only the recovery trip is exempt", () => {

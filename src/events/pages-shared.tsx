@@ -38,6 +38,7 @@ const ScheduleShell: FC<
       active="events"
       loginReturnTo={loginReturnTo}
       session={member ? undefined : session}
+      joinNotice={!member && !session}
     >
       {member ? (
         <a class="btn" href="/discord">

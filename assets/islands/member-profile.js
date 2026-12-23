@@ -177,8 +177,7 @@
       "Your session expired. Your changes are still here." + reference,
       true,
     );
-    var recoveryNotice = root.querySelector('[data-testid="profile-session-expired"]');
-    var recoveryLink = recoveryNotice && recoveryNotice.querySelector("a");
+    var recoveryLink = root.querySelector('[data-testid="profile-recovery-link"]');
     if (recoveryLink)
       recoveryLink.addEventListener("click", function (event) {
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
@@ -349,7 +348,7 @@
       try {
         new Intl.DateTimeFormat("en", { timeZone: tz });
       } catch {
-        e.push({ key: "timezone", text: "Choose a valid IANA timezone, e.g. Europe/London." });
+        e.push({ key: "timezone", text: "Choose a valid IANA timezone, e.g. America/Chicago." });
       }
     }
     return e;
@@ -360,6 +359,28 @@
     if (old) old.remove();
   }
 
+  // The approved join notice (src/join-notice.ts). test/join-notice.test.ts keeps the wording in step.
+  function joinNotice() {
+    var p = document.createElement("p");
+    p.className = "join-notice";
+    [
+      "TWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. By joining or signing in, you agree to our ",
+      ["Terms of Use", "/terms"],
+      " and ",
+      ["Privacy Policy", "/privacy"],
+      ".",
+    ].forEach(function (part) {
+      var node = document.createTextNode(part);
+      if (typeof part !== "string") {
+        node = document.createElement("a");
+        node.textContent = part[0];
+        node.href = part[1];
+      }
+      p.appendChild(node);
+    });
+    return p;
+  }
+
   function notice(testid, role, text, loginLink, noFocus, afterForm) {
     drop(testid);
     var el = document.createElement("div");
@@ -368,10 +389,11 @@
     el.setAttribute("tabindex", "-1");
     el.textContent = text;
     if (loginLink) {
-      el.appendChild(document.createTextNode(" "));
+      el.appendChild(joinNotice());
       var a = document.createElement("a");
       a.href =
         "/auth/recover?next=" + encodeURIComponent(location.pathname + (location.search || ""));
+      a.setAttribute("data-testid", "profile-recovery-link");
       a.textContent = "Log in with Discord";
       el.appendChild(a);
     }

@@ -5,7 +5,7 @@ import { PRODUCTION_APEX } from "../src/http/robots";
 
 const root = new URL("../", import.meta.url);
 const THIS_FILE = "test/source-hostnames.test.ts";
-const policyMarkdown = readFileSync(new URL("content/privacy-policy-v15.md", root), "utf8");
+const policyMarkdown = readFileSync(new URL("content/privacy-policy-v16.md", root), "utf8");
 
 const HOSTNAME_PATTERNS = [/togetherweown\\?\.com/i, /discord\\?\.gg\\?\//i];
 
@@ -121,11 +121,8 @@ describe("hard-coded hostnames under src/", () => {
     expect(auditPins(hits, REVIEWED_PINS)).toEqual([]);
   });
 
-  it("pins the active policy's opening domain to the production apex", () => {
-    const opening = policyMarkdown.split("\n\n", 2)[1];
-    expect(opening).toContain(
-      `Together We Own is an adult gaming community at ${PRODUCTION_APEX} (`,
-    );
+  it("pins the active policy's scope to the production apex", () => {
+    expect(policyMarkdown).toContain(`This policy covers ${PRODUCTION_APEX}, the two.gg redirects`);
   });
 });
 

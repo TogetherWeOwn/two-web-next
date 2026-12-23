@@ -191,6 +191,11 @@ export function eventEditorBrowser({
         return found ?? null;
       },
       createElement: makeElement,
+      createTextNode: (text: string) => {
+        const node = makeElement("#text");
+        node.textContent = text;
+        return node;
+      },
     },
     window: {
       addEventListener: (

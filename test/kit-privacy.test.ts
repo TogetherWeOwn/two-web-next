@@ -20,7 +20,7 @@ describe("Kit privacy port: single policy source", () => {
     expect(server).toContain("POLICY_MARKDOWN");
     expect(server).toContain("POLICY_VERSION");
     expect(server).toContain("renderPolicyMarkdown");
-    const needle = "Together We Own is an adult gaming community";
+    const needle = "decides how we use your information";
     const webHits: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -33,8 +33,8 @@ describe("Kit privacy port: single policy source", () => {
     };
     walk(join(root, "web/src/routes/privacy"));
     expect(webHits).toEqual([]);
-    expect(POLICY_VERSION).toBe(15);
-    expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
+    expect(POLICY_VERSION).toBe(16);
+    expect(POLICY_MARKDOWN.startsWith("**Effective 2026-12-23**")).toBe(true);
   });
 
   it("performs no DB/session reads on the request path", () => {

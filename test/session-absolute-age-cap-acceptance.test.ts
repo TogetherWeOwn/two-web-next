@@ -146,21 +146,10 @@ describe("absolute cap contract pins", () => {
     expect(existsSync(join(root, POLICY_FILE))).toBe(true);
   });
 
-  it("documents the absolute cap in the session paragraph", () => {
-    const paragraph = POLICY_MARKDOWN.split(/\n\s*\n/).find((block) =>
-      block.includes("`__Host-two_session` keeps you signed in"),
+  it("documents the idle window and the absolute cap", () => {
+    expect(POLICY_MARKDOWN).toContain(
+      "A session expires after two hours idle or 24 hours from sign-in, whichever comes first.",
     );
-    expect(paragraph).toBeDefined();
-    expect(paragraph!.toLowerCase()).toContain("absolute");
-  });
-
-  it("keeps the idle-window promise in the session paragraph", () => {
-    const paragraph = POLICY_MARKDOWN.split(/\n\s*\n/).find((block) =>
-      block.includes("`__Host-two_session` keeps you signed in"),
-    );
-    expect(paragraph).toBeDefined();
-    expect(paragraph!).toContain("120 minutes");
-    expect(paragraph!).toContain("two hours");
   });
 });
 

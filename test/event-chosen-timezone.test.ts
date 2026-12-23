@@ -1191,7 +1191,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           const body = await page.locator("body").innerText();
           expect(body).not.toContain("Compare in another timezone");
           expect(body).not.toContain("Timezone (IANA identifier)");
-          expect(body).not.toContain("e.g. Europe/London");
+          expect(body).not.toContain("e.g. America/Chicago");
           expect(body).not.toContain("Compare times");
           expect(
             await page.locator(`.event-meta time[datetime="${range.start}"]`).isVisible(),

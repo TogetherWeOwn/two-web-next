@@ -10,6 +10,13 @@ export type PublishedPolicyVersion = {
 
 export const PREVIOUS_PUBLISHED_POLICIES: readonly PublishedPolicyVersion[] = [
   {
+    id: "v15",
+    version: 15,
+    sourcePath: "content/privacy-policy-v15.md",
+    sourceCommit: "d57a21492351ef4e531b3c71d4218c37859b9414",
+    href: "https://github.com/TogetherWeOwn/two-web-next/blob/d57a21492351ef4e531b3c71d4218c37859b9414/content/privacy-policy-v15.md",
+  },
+  {
     id: "v14",
     version: 14,
     sourcePath: "content/privacy-policy-v14.md",

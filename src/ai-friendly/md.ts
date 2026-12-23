@@ -26,6 +26,7 @@ import {
   PLANNER_PATH,
   PLANNER_TITLE,
 } from "../timezone-planner";
+import { joinNoticeMarkdown } from "../join-notice";
 
 export const MARKDOWN_MIME = "text/markdown; charset=utf-8";
 
@@ -126,8 +127,11 @@ const joinLine = (e: Pick<MdEvent, "join_url" | "join_instructions">): string | 
 const sourceLine = (appUrl: string, path: string): string =>
   `> Canonical page: ${canonicalUrl(appUrl, path)} · Markdown alternate: ${canonicalUrl(appUrl, `${path}.md`)}`;
 
+const joinNotice = (appUrl: string): string =>
+  joinNoticeMarkdown((path) => canonicalUrl(appUrl, path));
+
 const leafFooter = (appUrl: string): string =>
-  `[Join with Discord](${canonicalUrl(appUrl, "/join")}) · [Back to the homepage](${canonicalUrl(appUrl, "/")})`;
+  `${joinNotice(appUrl)}\n\n[Join with Discord](${canonicalUrl(appUrl, "/join")}) · [Back to the homepage](${canonicalUrl(appUrl, "/")})`;
 
 export function mdCrossplay(): string {
   return [
@@ -143,6 +147,8 @@ export function mdCrossplay(): string {
       (game) =>
         `- [${mdInlineText(game.title)}](${canonicalUrl(CROSSPLAY_ORIGIN, CROSSPLAY_PATH)}?game=${encodeURIComponent(game.slug)}) — ${mdInlineText(game.activity)}, up to ${game.maxSquad} players. Party pools: ${game.pools.map(formatPool).join(" / ")}. ${mdInlineText(game.note)}`,
     ),
+    "",
+    joinNotice(CROSSPLAY_ORIGIN),
     "",
     `[Join TWO Discord](${canonicalUrl(CROSSPLAY_ORIGIN, CROSSPLAY_JOIN)}) · [Browse events](${canonicalUrl(CROSSPLAY_ORIGIN, "/events")})`,
     "",
@@ -181,7 +187,9 @@ export function mdFaq(appUrl: string): string {
     out.push(`## ${mdText(group.section)}`, "");
     for (const [q, a, link] of group.items) {
       const answer = mdText(a) + (link ? ` [${mdInlineText(link.label)}](${link.href})` : "");
-      out.push(`### ${mdText(q)}`, "", answer, "");
+      out.push(`### ${mdText(q)}`, "");
+      if (link?.href === "/join") out.push(joinNotice(appUrl), "");
+      out.push(answer, "");
     }
   }
   out.push(leafFooter(appUrl), "");
@@ -232,6 +240,8 @@ export function mdJoin(appUrl: string, inviteUrl: string): string {
     "One click with Discord and we'll add you to the server — no invite link, no waiting.",
     "",
     "## How it works",
+    "",
+    joinNotice(appUrl),
     "",
     `1. Open [the one-click join](${canonicalUrl(appUrl, "/join/discord")}) and approve with Discord.`,
     "2. The bot adds you to the server; accept the rules on Discord's membership screen and you're in.",
@@ -340,6 +350,8 @@ export function mdTimezonePlanner(appUrl: string): string {
     "Copy a Discord timestamp as `<t:UNIX:F>` for the full date and time, `<t:UNIX:R>` for relative time or `<t:UNIX:t>` for short time.",
     "",
     `TWO Open Lobby winter example: ${OPEN_LOBBY_EXAMPLE.summary}.`,
+    "",
+    joinNotice(appUrl),
     "",
     `[Open the planner](${canonicalUrl(appUrl, PLANNER_PATH)}) · [Join TWO Discord](${canonicalUrl(appUrl, PLANNER_JOIN)}) · [Browse events](${canonicalUrl(appUrl, "/events")})`,
     "",

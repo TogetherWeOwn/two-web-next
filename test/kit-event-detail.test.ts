@@ -2036,6 +2036,7 @@ describe("Kit event facts list (C6)", () => {
       goingCount: 0,
       goingOccupancy: 0,
       capacity: null,
+      viewerMember: false,
     };
     const props = { model, showTimeFromNow: true, showSpotsLeft: true };
     const hono = jsx(EventMetadata, props).toString();

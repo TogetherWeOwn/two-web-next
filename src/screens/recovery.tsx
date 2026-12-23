@@ -1,4 +1,5 @@
 import type { FC } from "hono/jsx";
+import { JoinNotice } from "../join-notice-view";
 import { RecoveryShell } from "../page-shell";
 
 export const Recovery: FC<{
@@ -15,6 +16,7 @@ export const Recovery: FC<{
     headerCta={{ href: "/join", label: "Join with Discord" }}
   >
     <p class="lead">{message}</p>
+    <JoinNotice />
     <p class="recovery-actions">
       <a class="btn" href={retryUrl} data-testid="recovery-retry">
         {retryLabel}

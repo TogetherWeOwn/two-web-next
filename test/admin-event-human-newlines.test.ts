@@ -206,7 +206,7 @@ describe("parseHumanEventForm newline normalization", () => {
       ]) {
         expect(outcome(() => human({ timezone }))).toEqual(outcome(() => raw({ timezone })));
       }
-      expect(human({ timezone: undefined }).timezone).toBe("Europe/London");
+      expect(human({ timezone: undefined }).timezone).toBe("America/Chicago");
       expect(errorsOf(() => human({ timezone: "Mars/Base" })).timezone).toBe(
         "Unknown timezone: Mars/Base.",
       );

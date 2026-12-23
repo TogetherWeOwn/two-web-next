@@ -20,6 +20,7 @@ import {
   eventsSearchMissCopy,
   type CalendarState,
 } from "../../../src/islands/contracts";
+import JoinNotice from "./JoinNotice.svelte";
 
 type GapEvent = {
   eventKey: string;
@@ -33,12 +34,14 @@ let {
   state,
   gameFilter,
   past,
+  member,
   inviteUrl,
 }: {
   kind: "never" | "gap" | "error" | "partial" | "miss";
   state: CalendarState;
   gameFilter: string | null;
   past: GapEvent[];
+  member: boolean;
   inviteUrl: string;
 } = $props();
 </script>
@@ -47,6 +50,7 @@ let {
   <div data-testid={EVENTS_EMPTY_NEVER_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.neverTitle}</h2>
     <p>{EVENTS_EMPTY_COPY.neverBody}</p>
+    {#if !member}<JoinNotice />{/if}
     <p><a href={inviteUrl} data-testid={DISCORD_JOIN_TESTID}>{EVENTS_EMPTY_COPY.join}</a></p>
   </div>
 {:else if kind === "gap"}
@@ -68,6 +72,7 @@ let {
 {:else if kind === "error" || kind === "partial"}
   <div data-testid={kind === "error" ? EVENTS_EMPTY_ERROR_TESTID : EVENTS_PARTIAL_TESTID}>
     {#if kind === "error"}<h2>{EVENTS_EMPTY_COPY.errorTitle}</h2><p>{EVENTS_EMPTY_COPY.errorBody}</p>{:else}<p>{EVENTS_PARTIAL_COPY.notice}</p>{/if}
+    {#if !member}<JoinNotice />{/if}
     <div class="schedule-recovery-actions"><a href={calendarUrl(state)} data-testid={EVENTS_RETRY_TESTID}>{EVENTS_EMPTY_COPY.retry}</a><a href={inviteUrl} data-testid={DISCORD_JOIN_TESTID}>{EVENTS_EMPTY_COPY.join}</a></div>
   </div>
 {:else}

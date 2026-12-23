@@ -1,5 +1,6 @@
 <script lang="ts">
 import JsonLd from "#lib/JsonLd.svelte";
+import JoinNotice from "#lib/JoinNotice.svelte";
 import Shell from "#lib/Shell.svelte";
 import {
   CROSSPLAY_JOIN,
@@ -75,6 +76,7 @@ let { data }: PageProps = $props();
     <section class="crossplay-cta" aria-labelledby="crossplay-squad">
       <h2 id="crossplay-squad">Find your next squad</h2>
       <p>Meet players in voice or find a game on the community calendar.</p>
+      <JoinNotice />
       <div class="crossplay-actions">
         <a class="btn" href={CROSSPLAY_JOIN}>Join TWO Discord</a>
         <a href="/events">Browse events</a>
