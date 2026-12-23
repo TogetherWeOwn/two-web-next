@@ -1,6 +1,6 @@
 # Critical browser journeys
 
-The browser smoke suite runs **only in GitHub Actions on Linux**.
+The browser smoke suite runs in GitHub Actions on Linux.
 The organization opts `browser-smoke` into Blacksmith Ubuntu 24.04 at 2 vCPUs
 when `CI_BLACKSMITH_2VCPU` names `blacksmith-2vcpu-ubuntu-2404`. This also
 applies to the existing main, scheduled and manual runs. Fork pull requests
