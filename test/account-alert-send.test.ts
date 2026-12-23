@@ -248,6 +248,22 @@ describe("price alert delivery", () => {
     expect(await dm(lost)).toBe("unknown");
   });
 
+  it("stops reading an oversized Discord reply and keeps the alert", async () => {
+    const cancel = vi.fn();
+    const chunks = ['{"id":"123","pad":"', ...Array<string>(8).fill("x".repeat(65_536)), '"}'];
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = chunks.shift();
+        if (chunk === undefined) controller.close();
+        else controller.enqueue(new TextEncoder().encode(chunk));
+      },
+      cancel,
+    });
+    const transport = (async () => new Response(body)) as unknown as typeof fetch;
+    expect(await discordDm("tok", "7", transport)("42")).toBe("retry");
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("sends one DM per member, clears only what it sent and stops at the first retry", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = storeWith({ a: [1, 2], b: [1], e: [2], c: [3], d: [1] });

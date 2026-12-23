@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readResponseText, ResponseTooLargeError } from "../../lib/response-body.mjs";
 import {
   detailExtras,
   detailFields,
@@ -106,30 +107,12 @@ export function createIgdbClient(
   }
 
   async function json(response: Response, maxBytes: number): Promise<unknown> {
-    if (!response.body) throw new Error("IGDB returned invalid JSON");
-    const reader = response.body.getReader();
-    let complete = false;
-    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-    let text = "";
-    let size = 0;
+    let text: string;
     try {
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) {
-          complete = true;
-          text += decoder.decode();
-          break;
-        }
-        size += chunk.value.byteLength;
-        if (size > maxBytes) throw new ResponseTooLarge();
-        text += decoder.decode(chunk.value, { stream: true });
-      }
+      text = await readResponseText(response, maxBytes, { fatal: true });
     } catch (error) {
-      if (error instanceof ResponseTooLarge) throw error;
+      if (error instanceof ResponseTooLargeError) throw new ResponseTooLarge();
       throw new Error("IGDB returned invalid JSON");
-    } finally {
-      if (!complete) void reader.cancel().catch(() => {});
-      reader.releaseLock();
     }
     if (!boundedJsonShape(text)) throw new Error("IGDB returned invalid JSON");
     try {

@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { assertProductionCredentials } from "./production-deploy-gate.mjs";
+import { readResponseText } from "../lib/response-body.mjs";
 
 const worker = "two-web-privacy-edge-production";
 
@@ -21,7 +22,7 @@ export async function detachPrivacy(env, fetchImpl) {
   const failure = new Error(`Privacy Worker deletion failed (HTTP ${response.status})`);
   if (!response.ok && response.status !== 404) throw failure;
 
-  const body = await response.text();
+  const body = await readResponseText(response);
   if (response.ok && !body) return "Privacy Worker deleted.";
   let payload;
   try {

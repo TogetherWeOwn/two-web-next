@@ -1,3 +1,5 @@
+import { readResponseJson } from "../../lib/response-body.mjs";
+import { DISCORD_HTTP_MAX_RESPONSE_BYTES } from "../discord-http";
 import type { Env } from "../env";
 import { currentReleaseFields } from "../release-tag";
 import { accountPriceAlertsEnabled } from "./account-list-route";
@@ -79,7 +81,10 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     return response;
   };
   const json = (res: Response) =>
-    res.json().catch(() => null) as Promise<Record<string, unknown> | null>;
+    readResponseJson(res, DISCORD_HTTP_MAX_RESPONSE_BYTES).catch(() => null) as Promise<Record<
+      string,
+      unknown
+    > | null>;
   const failed = async (res: Response): Promise<DmOutcome> => {
     const code = [400, 403, 404].includes(res.status) ? (await json(res))?.code : null;
     if (code === 50007) return "refused";

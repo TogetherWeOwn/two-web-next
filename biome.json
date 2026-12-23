@@ -57,6 +57,16 @@
       "plugins": ["./ci/biome/no-default-test-database.grit"]
     },
     {
+      "includes": [
+        "{bin,ci,edge,integrations,lib,scripts,src,tail}/**",
+        "web/{scripts,src}/**",
+        "!**/*.css",
+        "!**/*.test.*",
+        "!**/fixtures/**"
+      ],
+      "plugins": ["./ci/biome/no-unbounded-response-read.grit"]
+    },
+    {
       "includes": ["**", "!src/**", "!test/helpers/alert-emails.ts"],
       "plugins": ["./ci/biome/seed-both-alert-address-kinds.grit"]
     },
