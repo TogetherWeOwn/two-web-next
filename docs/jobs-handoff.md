@@ -214,7 +214,9 @@ What the check allows:
 version that the first may still switch to as already serving. It is refused with
 "an unanswered request may still switch to it" if the two do not fit together.
 Run it again when the first has finished. If another command is checking at that
-moment, it waits up to a minute and then stops by itself.
+moment, it waits up to a minute and then stops by itself. If Cloudflare confirms both,
+the switch that it made last stays, also if its command decided first. Nothing takes
+that one back, so check what serves and move again if it is the wrong one.
 
 **When a command is killed or Cloudflare does not answer**, its switch may still
 happen, however much later. The version counts as serving until a deployment
@@ -287,8 +289,11 @@ the step, and is refused if the version before could not safely return. From the
 on every other command counts that version as one that may return, and is refused
 with "a release may still go back to it" if the two do not fit together.
 
-The release uses that record once and never after another command has moved web.
-What follows depends on what went wrong:
+The release uses that record once and never after another command has moved web. It
+then closes the record for good, first in its own file and then in the database, so
+the next step of the job cannot use it either. While a step of the release has no
+answer, the record stays usable, because that step may still land. What follows
+depends on what went wrong:
 
 - **The deploy job was canceled or ran out of time.** GitHub kills the script.
   The next step of the job goes back with the same record.
@@ -313,10 +318,13 @@ node ci/web-release.mjs recover production
 
 What to know about a look:
 
-- **The newest decision counts**, in the order in which the commands decided and
-  not in the order in which Cloudflare made the switches. A release that did not
-  finish never counts. So if a step, a way back or a rollback without an answer
-  lands late over a newer release, web goes back to that newer release.
+- **A switch without an answer never beats a newer decision.** If a step, a way back
+  or a rollback without an answer lands late over a newer release, web goes back to
+  that newer release. A release that did not finish never counts.
+- **A switch that Cloudflare confirmed at once stays.** If two commands moved web at
+  the same time and Cloudflare confirmed both, no look changes what landed last, also
+  if that command decided first. A release fails when it replaced another move this
+  way. `scripts/rollback.sh` does not.
 - It moves web only through the gate, with the checks above. If the version that
   should serve is refused, web stays as it is and the look fails.
 - It leaves a release alone that made a step in the last 15 minutes, because that
@@ -346,8 +354,9 @@ What to know about a look:
 - After a release died, web is right again about half an hour later, or at the first
   look after the database returned. GitHub can start a look late or skip one. It
   tells the person who last changed the schedule about a failed look.
-- It looks at web only. If a Jobs switch without an answer lands late over a newer
-  one, move Jobs again with `scripts/rollback.sh`.
+- **It looks at web only.** Nothing notices or repairs a Jobs switch without an answer
+  that lands late over a newer one. If `resolve` names such a switch, check what Jobs
+  serves, and move Jobs again with `scripts/rollback.sh` if it is the wrong version.
 
 What else to know about a failed release:
 
@@ -364,8 +373,9 @@ What else to know about a failed release:
   the same moment, the later request wins. The release then fails and names the
   deployment that it replaced.
 - If the machine died, the way back stays open, because nobody can know whether it
-  was sent. That changes nothing between compatible versions. If the version
-  before was an older one, alerts stay off
+  was sent. The same happens if the database stays away until the deploy job has
+  ended. That changes nothing between compatible versions. If the version before was
+  an older one, alerts stay off
   ([When nothing proves a switch](#when-nothing-proves-a-switch)).
 
 #### What the script does after a move
@@ -379,14 +389,26 @@ interrupted, run the same command again.
   after the save.
 - **Alerts saved through older code send nothing at first**, because that code
   does not copy the list date. The gate prints how many there are before it
-  moves traffic. After the wait, the script makes each one active again if every
-  web version that served since the save removes the save time when an alert
-  ends. It reads that from the deployment list and the code of each version.
-- **The rest stay stored and silent.** Code from before price alerts, or an
-  unknown version, may have ended them without a trace. The script prints how
-  many. A member who still wants one has to save it again.
+  moves traffic. After the wait, the script makes each one active again if it can
+  prove that every web version that served since the save removes the save time when
+  an alert ends. The deployment list alone is no proof, because one can be missing
+  from it. So the gate records which deployment each confirmed switch of web
+  replaced, and the proof reaches back only as far as these records and the list
+  agree, within the last 10 deployments.
+- **The rest stay stored and silent.** Code from before price alerts, an unknown
+  version or a deployment that is not listed may have ended them without a trace.
+  The same goes for everything saved before a move that was made without these
+  scripts, or that got no answer. The script prints how many. A member who still
+  wants one has to save it again.
 - Active alerts, second channels and alerts saved again meanwhile stay as they
   are.
+
+The scripts cannot see a move that was made without them and that Cloudflare never
+lists. The gate then does not wait 15 minutes for that version to finish. If the move
+fell into the seconds between a command's decision and its switch, the proof above
+misses it too. So do not move web or Jobs in the dashboard or with wrangler alone. If
+someone did, keep alerts off, wait 15 minutes, and then move to the right version with
+`scripts/rollback.sh`.
 
 A revert merged to `main` is a deploy and passes the same check. A revert that
 drops migration 1060 is also refused by `ci/db-migrate.mjs`. Never revert the
@@ -462,6 +484,11 @@ already running keeps the token it read and may send DMs for up to its
 10-minute budget:
 `npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
 Keep the flag on for web once members can save alerts, so they can still cancel.
+
+An older Jobs switch that Cloudflare never answered can still land and turn delivery on
+again, because each version brings its own variables. No scheduled look repairs Jobs.
+If `node ci/alert-writers.mjs resolve <production|staging>` names a Jobs switch, check
+again later that Jobs still serves the version with delivery off.
 
 ## Readiness (jobs has no fetch handler)
 
