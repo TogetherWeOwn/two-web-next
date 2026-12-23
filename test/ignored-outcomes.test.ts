@@ -22,8 +22,8 @@ const root = resolve(import.meta.dirname, "..");
 
 /**
  * The only calls that may drop an answer, each checked against what its callee returns.
- * An entry covers one call in one caller, with every argument. It fails once that call moves,
- * changes or goes away. Whitespace and trailing commas do not count as a change.
+ * An entry covers one call in one caller, with every argument. It fails once that call changes or
+ * goes away. Its position in the caller, whitespace and trailing commas do not count as a change.
  */
 const REVIEWED = [
   {

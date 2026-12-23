@@ -42,7 +42,6 @@ function client() {
     if (database.workFails) throw new Error("synthetic work failure");
     return Object.assign([], { count: 0 });
   };
-  // postgres.js starts a query only when something awaits it.
   const lazy = () => ({
     then: (...args: Parameters<Promise<unknown>["then"]>) => query().then(...args),
     values: query,
