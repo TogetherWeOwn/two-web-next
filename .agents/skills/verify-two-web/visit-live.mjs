@@ -84,8 +84,8 @@ try {
       BOT_SHARED_SECRET: KEY.secret,
     },
     posts: [`/e/${EVENT_KEY}/rsvp`, `/events/${EVENT_KEY}/rsvp`],
-    // The restart and the offline spell break requests on purpose.
-    expected: (problem) => /ERR_(CONNECTION|INTERNET|EMPTY)|discord\.com/.test(problem),
+    // The restart and the offline spell break requests on purpose, and avatars come from Discord.
+    expected: (problem) => /ERR_(CONNECTION|INTERNET|EMPTY)|discord(app)?\.com/.test(problem),
     async drive({ origin, open, capture, restart }) {
       /** Do something, then time how long the open page takes to show it. */
       async function measure(name, act, shown) {
