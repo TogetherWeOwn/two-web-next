@@ -67,6 +67,8 @@ const database = await createMemberDataFixture(process.env.DATABASE_URL);
 const url = new URL(process.env.DATABASE_URL);
 url.searchParams.set("search_path", database.schemaName);
 const client = postgres(url.href, { max: 1 });
+// An open event page updates at most every 8 seconds.
+const PACED = { timeout: 12_000 };
 const delays = {};
 let addresses = 0;
 try {
@@ -183,8 +185,9 @@ try {
         const roster = visitor.getByTestId("event-roster-guest-nudge");
         /** Both counts on the visitor's page. A warning would add its text to the first one. */
         const visitorSees = async (going) => {
-          await expect(lineup).toHaveText(`${going} of 10 going · ${10 - going} of 10 spots left`);
-          await expect(roster).toContainText(`${going} going —`);
+          const counts = `${going} of 10 going · ${10 - going} of 10 spots left`;
+          await expect(lineup).toHaveText(counts, PACED);
+          await expect(roster).toContainText(`${going} going —`, PACED);
         };
         await visitorSees(1);
         await measure(
@@ -192,8 +195,8 @@ try {
           () => bot.change(setVoice([...others, "1", "2", "3", "4", "5"])),
           () => expect(visitor.locator('[data-live="event-voice"]')).toContainText("8 in voice"),
         );
-        // Anything the update started has finished by now.
-        await delay(1_000);
+        // Anything the update started has finished by now, and the next change shows at once.
+        await delay(8_000);
         await roster.scrollIntoViewIfNeeded();
         await capture(visitor, "visitor-voice");
         await visitorSees(1);
@@ -207,18 +210,31 @@ try {
           () => visitorSees(2),
         );
         await capture(visitor, "visitor-rsvp");
-        await expect(signedInCount).toContainText("2 of 10 going");
+        await expect(signedInCount).toContainText("2 of 10 going", PACED);
         await expect(rsvp.getByTestId("event-going-count")).toContainText("2 of 10 going");
 
         // A page that outlives its sign-in is a visitor's page from the next update on.
         await eventPage.context().clearCookies();
+        const reads = [];
+        visitor.on("request", (request) => reads.push(request.url()));
         await measure(
-          "they withdraw -> visitor's event page",
+          "they withdraw at once -> visitor's event page, which waits its turn",
           () => rsvp.getByTestId("rsvp-withdraw").click(),
           () => visitorSees(1),
         );
         await capture(visitor, "visitor-withdrawal");
-        await expect(signedInCount).toContainText("1 of 10 going");
+        // A rush of changes right after an update is one more update, not one for each.
+        for (const people of [6, 7, 8, 9, 10, 11])
+          await bot.change(setVoice(Array.from({ length: people }, (_, index) => `${index + 1}`)));
+        const panel = visitor.locator('[data-live="event-voice"]');
+        await delay(2_000);
+        await expect(panel).not.toContainText("11 in voice");
+        await expect(panel).toContainText(/Updated [2-8] s ago/);
+        await expect(panel).toContainText("11 in voice", PACED);
+        await expect(panel).toContainText(/Updated [0-2] s ago/);
+        await delay(1_000);
+        assert.equal(reads.length, 4, "Two updates, each with the page and the attendee list");
+        await expect(signedInCount).toContainText("1 of 10 going", PACED);
         await expect(signedInCount).not.toContainText("could not refresh");
 
         const join = await (await open()).newPage();

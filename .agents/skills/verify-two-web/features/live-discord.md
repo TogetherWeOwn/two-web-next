@@ -8,6 +8,7 @@ An open page shows who is in voice, how many members are online and Discord's ev
 - `live-member` shows a member the people in each room they can see.
 - `live-event` shows the event's voice room on its page and keeps the member signed in.
 - `live-visitor` keeps both going counts on a visitor's event page current.
+- `live-pace` turns a rush of changes into one event page update every 8 seconds, and keeps the page's "Updated" age true while it waits.
 - `live-join` shows who is online on `/join`.
 - `live-recovery` catches up after a site restart and a lost connection.
 - `live-limit` stops one address at 50 connections, so it cannot use up everyone's.
@@ -35,5 +36,6 @@ The log ends with the delay of each change in milliseconds.
 
 ## Gotchas
 
+- **they withdraw at once** takes up to 8 seconds, because the page updated a moment before. The other delays start from a quiet page.
 - The delays leave out Discord, the bot and the network. They cover the signed post, the hub, the socket, the page's own request and the update on screen.
 - The Discord widget and the scheduled events fallback cannot be reached here, so the log shows them failing.

@@ -13,6 +13,10 @@ const FETCH_TIMEOUT_MS = 10_000;
 // Without a socket the page checks for itself, at the slowest retry pace.
 const POLL_AFTER_FAILURES = 3;
 
+// One address may make 60 event reads a minute, and an event page spends up to three on each
+// update. At this pace two open pages leave room to browse. Other pages spend none.
+const REFRESH_GAP_MS = document.querySelector('[data-island="going-count"]') ? 8_000 : 0;
+
 const feed = document.querySelector("[data-live-rev]");
 let shownRev = feed.dataset.liveRev;
 let socket;
@@ -21,6 +25,7 @@ let retry;
 let silence;
 let fetching = false;
 let wanted;
+let nextRefreshAt = 0;
 let ageMs = Number(feed.dataset.liveAge || NaN);
 let agedAt = performance.now();
 
@@ -47,6 +52,11 @@ function morph(from, to) {
   for (const node of old.slice(next.length)) node.remove();
 }
 
+function setAge(value) {
+  ageMs = Number(value ?? NaN);
+  agedAt = performance.now();
+}
+
 function showAge() {
   if (Number.isNaN(ageMs)) return;
   const text = ageLabel(ageMs + performance.now() - agedAt);
@@ -60,6 +70,9 @@ async function refresh(rev) {
   fetching = true;
   try {
     while (wanted !== shownRev) {
+      const wait = nextRefreshAt - performance.now();
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      nextRefreshAt = performance.now() + REFRESH_GAP_MS;
       const target = wanted;
       const response = await fetch(location.href, {
         cache: "no-store",
@@ -82,6 +95,7 @@ async function refresh(rev) {
           );
       }
       shownRev = target;
+      setAge(latest?.dataset.liveAge);
       showAge();
     }
   } catch {
@@ -124,8 +138,8 @@ function connect() {
     failures = 0;
     expectFrame();
     const frame = JSON.parse(data);
-    ageMs = frame.ageMs ?? NaN;
-    agedAt = performance.now();
+    // A waiting change must not make the numbers on the page look new.
+    if (frame.rev === shownRev) setAge(frame.ageMs);
     void refresh(frame.rev);
   });
   opened.addEventListener("close", () => lost(opened));
