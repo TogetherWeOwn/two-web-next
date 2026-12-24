@@ -27,6 +27,8 @@ import { refusedEventEditorView } from ${JSON.stringify(join(admin, "kit-event-e
 
 const template = ${JSON.stringify(readFileSync(join(web, "app.html"), "utf8"))};
 
+export { renderEventsDocument, renderEventsFragment } from ${JSON.stringify(join(lib, "server/render-events-html.ts"))};
+
 const document = (component, props) => {
   const { head, body } = render(component, { props });
   return template

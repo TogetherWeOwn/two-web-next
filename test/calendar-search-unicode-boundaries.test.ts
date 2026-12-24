@@ -31,7 +31,7 @@ import {
   normalizeEventSearch,
 } from "../src/islands/contracts-calendar";
 import { MAX_QUERY_LENGTH, matchQuery, normalizeQuery } from "../src/events/search-log";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { cancellationData } from "./helpers/calendar-cancellation";
 
 vi.mock("../src/events/reads", async (original) => ({

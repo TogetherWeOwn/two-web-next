@@ -19,7 +19,7 @@ import {
   EVENT_CARD_TESTID,
 } from "../src/islands/contracts-calendar";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   KIT_RENDERER_HEADER,
   KIT_RENDERER_VALUE,

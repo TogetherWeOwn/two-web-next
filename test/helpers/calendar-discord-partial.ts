@@ -1,6 +1,6 @@
 import type { CalendarPageModel } from "../../src/events/page-models.server";
 import type { PublicEvent } from "../../src/events/reads";
-import { renderEventsHtml } from "../../src/kit-events-html";
+import { renderEventsHtml } from "./kit-events-html";
 
 export const PARTIAL_ORIGIN = "https://localhost:8787";
 export const PARTIAL_INVITE = "https://discord.gg/example";

@@ -15,7 +15,7 @@ import { kitSeatCard } from "../src/events/kit-detail";
 import { loginUrl } from "../src/islands/contracts";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import type { EventGoneModel } from "../src/kit-event-states";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import app from "./app";
 import { EVENT_KEY, pageShellFixture } from "./helpers/page-shells";
 
@@ -808,7 +808,7 @@ describe("kit member board: own item current with member chrome", () => {
   });
 });
 
-describe("kit schedule: ordinary sign-in, page semantics, no invented link", () => {
+describe("kit schedule: ordinary sign-in, page semantics, board link", () => {
   it.each([[SIMPLE_NEXT], [UNICODE_NEXT], [PAST_NEXT]] as const)(
     "signs %s through the ordinary round trip",
     async (loginReturnTo) => {
@@ -816,7 +816,8 @@ describe("kit schedule: ordinary sign-in, page semantics, no invented link", () 
         { ...baseScheduleData({ loginReturnTo }) } as never,
         scheduleHeaders,
       );
-      expect(rendered.body).toContain(`href="${ordinaryUrl(loginReturnTo)}" data-testid="signin"`);
+      const signIn = headerOf(rendered.body).match(/<a\b[^>]*data-testid="signin"[^>]*>/)?.[0];
+      expect(signIn).toContain(`href="${ordinaryUrl(loginReturnTo)}"`);
     },
   );
 
@@ -827,12 +828,12 @@ describe("kit schedule: ordinary sign-in, page semantics, no invented link", () 
     );
   });
 
-  it.each([[false], [true]] as const)("carries no board link (member=%s)", async (member) => {
+  it.each([[false], [true]] as const)("links the board for members only (%s)", async (member) => {
     const rendered = await renderEventsHtml(
       { ...baseScheduleData({ member }) } as never,
       scheduleHeaders,
     );
-    expect(primaryNavOf(rendered.body)).not.toContain('href="/leaderboards/members"');
+    expect(primaryNavOf(rendered.body).includes('href="/leaderboards/members"')).toBe(member);
   });
 
   it("keeps the guest join CTA on the join funnel and member chrome intact", async () => {
