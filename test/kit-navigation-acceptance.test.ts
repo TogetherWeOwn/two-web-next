@@ -280,6 +280,8 @@ const baseScheduleData = (overrides: Record<string, unknown> = {}): Record<strin
   ...overrides,
 });
 
+const scheduleSession = (member: boolean) => ({ session: { username: "Vic", member }, member });
+
 const scheduleHeaders = {
   "cache-control": "public, max-age=60",
   vary: "Cookie, X-Two-Island",
@@ -813,7 +815,7 @@ describe("kit schedule: ordinary sign-in, page semantics, board link", () => {
 
   it.each([[false], [true]] as const)("links the board for members only (%s)", async (member) => {
     const rendered = await renderEventsHtml(
-      { ...baseScheduleData({ member }) } as never,
+      { ...baseScheduleData(scheduleSession(member)) } as never,
       scheduleHeaders,
     );
     expect(primaryNavOf(rendered.body).includes('href="/leaderboards/members"')).toBe(member);
@@ -828,10 +830,10 @@ describe("kit schedule: ordinary sign-in, page semantics, board link", () => {
       `href="/join?next=${encodeURIComponent(UNICODE_NEXT)}">Join the Discord</a>`,
     );
     const member = await renderEventsHtml(
-      { ...baseScheduleData({ member: true }) } as never,
+      { ...baseScheduleData(scheduleSession(true)) } as never,
       scheduleHeaders,
     );
-    expect(headerOf(member.body)).toContain('<a class="btn" href="/discord">Open Discord</a>');
+    expect(headerOf(member.body)).toContain('<a class="ember-who" href="/profile">Vic</a>');
     expect(headerOf(member.body)).not.toContain('data-testid="signin"');
   });
 });
