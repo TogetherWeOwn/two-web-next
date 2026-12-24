@@ -27,7 +27,7 @@ import { resolveKitProfile } from "../src/profiles/kit";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import type { KitRequestSession } from "../src/kit-session";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
-import { POLICY_VERSION, renderPolicyMarkdown } from "../src/privacy";
+import { POLICY_VERSION, renderPolicyPage } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { rulesPageData } from "../src/rules-content";
 import { canonicalUrl } from "../src/seo";
@@ -469,7 +469,7 @@ function kitLeafData(): Record<string, Record<string, unknown>> {
     faq: { ...faqPageData(APP_URL), leafCss: LEAF_CRITICAL_CSS },
     rules: { ...rulesPageData(APP_URL, undefined), leafCss: LEAF_CRITICAL_CSS },
     privacy: {
-      html: renderPolicyMarkdown(POLICY_MARKDOWN),
+      html: renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
       version: POLICY_VERSION,
       appUrl: APP_URL,
       leafCss: LEAF_CRITICAL_CSS,

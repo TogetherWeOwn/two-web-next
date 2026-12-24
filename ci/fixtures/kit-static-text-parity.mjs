@@ -76,7 +76,7 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/about.md", "Voice-first"],
     ["/faq.md", "How do I join?"],
     ["/rules.md", "1 September 2026"],
-    ["/privacy.md", "\n<!-- two-policy-version: 17 -->\n"],
+    ["/privacy.md", "\n<!-- two-policy-version: 18 -->\n"],
     ["/terms.md", "# Terms of Use"],
     ["/join.md", invite],
     ["/tools/crossplay-checker.md", "Party pools:"],

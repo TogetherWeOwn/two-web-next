@@ -95,7 +95,7 @@ function sourceFiles(dir: string): string[] {
 
 type Claim = { label: string; anchor: string; phrase: string; pin: string };
 
-const COOKIES = "We use secure cookies to keep you signed in";
+const COOKIES = "Secure cookies protect sign-in";
 const CLAIMS: Claim[] = [
   {
     label: "Rate-limit counters",

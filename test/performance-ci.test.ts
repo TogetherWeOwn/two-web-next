@@ -55,7 +55,7 @@ describe("performance CI", () => {
         expect(response.headers.get("location"), path).toBeNull();
         expect(response.headers.get("content-type"), path).toContain("text/html");
         const html = await response.text();
-        if (["/", "/about", "/faq", "/rules", "/privacy"].includes(path)) {
+        if (["/", "/about", "/faq", "/rules"].includes(path)) {
           expect(html, path).toContain("<style>");
           expect(html, path).toContain(path === "/" ? ".hero h1" : ".content-page");
           expect(html, path).not.toContain('rel="stylesheet"');

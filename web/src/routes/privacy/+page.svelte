@@ -1,45 +1,28 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
+import SiteMetadata from "#lib/SiteMetadata.svelte";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-const { html, version, appUrl, leafCss } = $derived(data);
-const canonical = $derived(canonicalUrl(appUrl, "/privacy"));
+const { html, version, appUrl } = $derived(data);
 </script>
 
 <svelte:head>
   <meta name="two-policy-version" content={String(version)} />
   <link rel="alternate" type="text/markdown" title="Markdown version" href="/privacy.md" />
+  <link rel="stylesheet" href="/policy.css" />
 </svelte:head>
 
-{#snippet joinChrome()}
-  <div>
-    <span class="account-caption">Welcome, guest</span>
-    <a class="btn" href="/join">Join with Discord</a>
-  </div>
-{/snippet}
-
-<Shell
-  restoredWrite={data.restoredWrite}
+<SiteMetadata
   title="Privacy Policy"
-  {canonical}
+  canonical={canonicalUrl(appUrl, "/privacy")}
   description={PAGE_DESCRIPTIONS.privacy}
-  theme="content"
-  {leafCss}
-  accountChrome={joinChrome}
->
-  <div class="content-layout">
-    <nav class="content-nav" aria-label="Community information">
-      <a href="/about">About</a>
-      <a href="/faq">FAQ</a>
-      <a href="/rules">House rules</a>
-      <a href="/privacy" aria-current="page">Privacy</a>
-    </nav>
-    <section class="content-page" aria-labelledby="privacy-heading">
-      <h1 id="privacy-heading">Privacy Policy</h1>
-      <div data-testid="privacy-policy">{@html html}</div>
-      <p><a href="/">Back to the homepage</a></p>
-    </section>
-  </div>
-</Shell>
+  theme="policy"
+/>
+<EmberShell menuFallbackOnly>
+  {#if data.restoredWrite}
+    <div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>
+  {/if}
+  <article class="policy" aria-labelledby="privacy-heading" data-testid="privacy-policy">{@html html}</article>
+</EmberShell>

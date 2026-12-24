@@ -123,8 +123,8 @@ describe("md builders (pure, DB-free)", () => {
 
   it("privacy serves the policy source with its version, never member data", () => {
     const body = mdPrivacy(APP_URL);
-    expect(body).toContain("\n<!-- two-policy-version: 17 -->\n");
-    expect(body).toContain("Last updated: December 23, 2026\n\n## How activity counts");
+    expect(body).toContain("\n<!-- two-policy-version: 18 -->\n");
+    expect(body).toContain("Last updated: December 23, 2026\n\n## 1. Who we are");
     expect(body).toContain("TWO Gaming LLC in Texas, USA, decides how we use your information.");
     expect(body).toContain(`${APP_URL}/privacy`);
     for (const leak of ["@example.com", "user_id", "discord_event_id", "web_session"])
@@ -354,7 +354,7 @@ describe("static .md routes (DB-free)", () => {
         "Last updated: December 23, 2026",
         "legal@two.gg",
         "our network status page",
-        "## Music in voice channels",
+        "## 8. Deleting your data",
       ],
     ],
     ["/join.md", ["Approve once with Discord"]],
@@ -387,7 +387,7 @@ describe("static .md routes (DB-free)", () => {
       ["/about", "/about.md", ["Voice-first", "No application, no interview"]],
       ["/faq", "/faq.md", ["How do I join?", "no invite code"]],
       ["/rules", "/rules.md", ["Play fair", "Moderators have the last word"]],
-      ["/privacy", "/privacy.md", ["counts toward XP and leaderboards"]],
+      ["/privacy", "/privacy.md", ["that can count toward Rooms Sparked"]],
       ["/join", "/join.md", ["Approve once with Discord"]],
     ];
     for (const [html, md, phrases] of pairs) {
