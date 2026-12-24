@@ -12,7 +12,7 @@ import { __resetAnonEventCacheForTests } from "../../src/events/anon-cache";
 import { listPast } from "../../src/events/reads";
 import { faqPageData } from "../../src/faq-content";
 import { loadEventsPage } from "../../src/kit-events";
-import { renderEventsHtml } from "../../src/kit-events-html";
+import { renderEventsHtml } from "./kit-events-html";
 import { loadPastArchivePage } from "../../src/kit-past-events";
 import { dispatchHookRequest } from "../../src/route-ownership";
 

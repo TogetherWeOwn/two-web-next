@@ -10,7 +10,7 @@ import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import type { DiscordEventsSource } from "../src/events/discord-transients";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   EVENTS_CALENDAR_GRID_TESTID,
   EVENTS_EMPTY_COPY,

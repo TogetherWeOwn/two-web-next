@@ -10,11 +10,10 @@ import type { Session } from "../src/env";
 import type { Env } from "../src/env";
 import { aboutPageData } from "../src/about-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
-import { withEventDetailHtml, type DetailLeavesModel } from "../src/events/detail-leaves";
-import { kitSeatCard } from "../src/events/kit-detail";
+import { kitSeatCard, type KitEventDetailModel } from "../src/events/kit-detail";
 import { loginUrl } from "../src/islands/contracts";
 import type { EventGoneModel } from "../src/kit-event-states";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import app from "./app";
 import { EVENT_KEY, pageShellFixture } from "./helpers/page-shells";
 
@@ -164,7 +163,8 @@ const kitNonMemberSession = {
 
 const rawDetailModel = (
   overrides: Record<string, unknown> = {},
-): DetailLeavesModel & Record<string, unknown> => ({
+): Record<string, unknown> &
+  Pick<KitEventDetailModel, "rsvpClosed" | "viewerMember" | "rsvpOpen"> => ({
   eventKey: EVENT_KEY,
   title: "Fixture game night",
   game: "Chess",
@@ -215,7 +215,7 @@ const rawDetailModel = (
 const baseDetailModel = (overrides: Record<string, unknown> = {}): Record<string, unknown> => {
   const model = rawDetailModel(overrides);
   return {
-    ...withEventDetailHtml(model),
+    ...model,
     seatCard: kitSeatCard(model.rsvpClosed, model.viewerMember, model.rsvpOpen, false),
   };
 };
@@ -791,7 +791,7 @@ describe("kit member board: own item current with member chrome", () => {
   });
 });
 
-describe("kit schedule: ordinary sign-in, page semantics, no invented link", () => {
+describe("kit schedule: ordinary sign-in, page semantics, board link", () => {
   it.each([[SIMPLE_NEXT], [UNICODE_NEXT], [PAST_NEXT]] as const)(
     "signs %s through the ordinary round trip",
     async (loginReturnTo) => {
@@ -799,7 +799,8 @@ describe("kit schedule: ordinary sign-in, page semantics, no invented link", () 
         { ...baseScheduleData({ loginReturnTo }) } as never,
         scheduleHeaders,
       );
-      expect(rendered.body).toContain(`href="${ordinaryUrl(loginReturnTo)}" data-testid="signin"`);
+      const signIn = headerOf(rendered.body).match(/<a\b[^>]*data-testid="signin"[^>]*>/)?.[0];
+      expect(signIn).toContain(`href="${ordinaryUrl(loginReturnTo)}"`);
     },
   );
 
@@ -810,12 +811,12 @@ describe("kit schedule: ordinary sign-in, page semantics, no invented link", () 
     );
   });
 
-  it.each([[false], [true]] as const)("carries no board link (member=%s)", async (member) => {
+  it.each([[false], [true]] as const)("links the board for members only (%s)", async (member) => {
     const rendered = await renderEventsHtml(
       { ...baseScheduleData({ member }) } as never,
       scheduleHeaders,
     );
-    expect(primaryNavOf(rendered.body)).not.toContain('href="/leaderboards/members"');
+    expect(primaryNavOf(rendered.body).includes('href="/leaderboards/members"')).toBe(member);
   });
 
   it("keeps the guest join CTA on the join funnel and member chrome intact", async () => {

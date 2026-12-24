@@ -34,8 +34,15 @@ let {
   title,
   restoredWrite = false,
   watchAuth = true,
+  audience = "moderators only",
   children,
-}: { title: string; restoredWrite?: boolean; watchAuth?: boolean; children: Snippet } = $props();
+}: {
+  title: string;
+  restoredWrite?: boolean;
+  watchAuth?: boolean;
+  audience?: string;
+  children: Snippet;
+} = $props();
 
 const routeId = getContext<string | null | undefined>(adminRouteIdContext);
 </script>
@@ -66,7 +73,7 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
 </header>
 <main id="main" tabindex="-1">{#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}{@render children()}</main>
 <footer>
-  Together We Own · moderators only · © TWO Gaming LLC ·
+  Together We Own · {audience} · © TWO Gaming LLC ·
   <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
 </footer>
 </div>
