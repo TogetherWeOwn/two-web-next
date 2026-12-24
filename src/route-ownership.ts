@@ -15,6 +15,8 @@ import {
 import type { AccessSink } from "./access-log";
 import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
+import { isLiveRefresh } from "./discord-live/page";
+import { liveViewer } from "./discord-live/reader";
 import {
   isContentLeafPath,
   isKitFallbackDocument,
@@ -424,7 +426,7 @@ export interface HookDispatchDeps {
   fixtureAdminDashboard?: boolean;
   fixtureAdminAttendance?: boolean;
   sessionFor?: (event: HookEventLike) => Promise<KitLocals>;
-  homePanelsFor?: (request: Request) => Promise<KitHomePanels>;
+  homePanelsFor?: (request: Request, viewer: Promise<string | null>) => Promise<KitHomePanels>;
   homeRenewalFor?: (event: HookEventLike) => Promise<string | null>;
   authStatusCookieFor?: (
     event: HookEventLike,
@@ -575,9 +577,9 @@ function renderMemberRead(
   );
 }
 
-// The page asks for this fragment in the background and can abort it, which would lose a new session cookie.
-const isAttendeesRefresh = (request: Request): boolean =>
-  request.headers.get("x-two-island") === "attendees-live";
+// An open page asks for these in the background and can abort them, which would lose a new session cookie.
+const isBackgroundRefresh = (request: Request): boolean =>
+  isLiveRefresh(request) || request.headers.get("x-two-island") === "attendees-live";
 
 function releasedProfileConsumesJoinFlash(
   route: OwnedRoute,
@@ -601,7 +603,7 @@ function releasedEventDetailRenewsSession(
   if (event.request.method !== "GET") return false;
   if (response.status !== 200 && response.status !== 403) return false;
   if (!response.headers.get("content-type")?.includes("text/html")) return false;
-  if (isAttendeesRefresh(event.request)) return false;
+  if (isBackgroundRefresh(event.request)) return false;
   const locals = event.locals as Partial<KitLocals> | undefined;
   return locals?.status === "authenticated";
 }
@@ -970,9 +972,11 @@ async function dispatchKitRequest(
         requestId,
       );
     } else {
+      const session = bridgeSession();
+      const viewer = () => session.then(() => liveViewer(event.locals));
       const [, homePanels] = await Promise.all([
-        bridgeSession(),
-        route.path === "/" ? deps.homePanelsFor?.(event.request) : undefined,
+        session,
+        route.path === "/" ? deps.homePanelsFor?.(event.request, viewer()) : undefined,
       ]);
       if (homePanels) event.locals = { ...(event.locals as object), homePanels };
       response = await renderMemberRead(event, reads, deps, (released) => {
@@ -999,6 +1003,7 @@ async function dispatchKitRequest(
     response === releasedMemberResponse &&
     event.request.method === "GET" &&
     !event.isDataRequest &&
+    !isBackgroundRefresh(event.request) &&
     response.status === 200 &&
     response.headers.get("content-type")?.includes("text/html") &&
     locals?.status === "authenticated";
@@ -1014,7 +1019,7 @@ async function dispatchKitRequest(
     if (
       renewHome ||
       (response === releasedMemberResponse &&
-        !isAttendeesRefresh(event.request) &&
+        !isBackgroundRefresh(event.request) &&
         ["/e/:key", "/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
     ) {
       const html = await response.clone().text();

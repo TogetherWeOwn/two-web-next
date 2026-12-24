@@ -103,10 +103,8 @@ or {
       r".*/src/bot/attendance-read\.ts",
       r".*/src/bot/client-transport\.ts",
       r".*/src/bot/event-read\.ts",
-      r".*/src/bot/voice-read\.ts",
       r".*/src/discord-http\.ts",
       r".*/src/events/discord-transients-live\.ts",
-      r".*/src/live/transport\.ts",
       r".*/src/steam/provider\.ts",
       r".*/tail/worker\.ts"
     }

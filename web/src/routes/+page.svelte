@@ -5,10 +5,10 @@ import Button from "#lib/Button.svelte";
 import { dealsLink } from "#lib/catalog-nav.ts";
 import EmberFooter from "#lib/EmberFooter.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
+import LiveFeed from "#lib/LiveFeed.svelte";
 import LiveSentence from "#lib/LiveSentence.svelte";
 import SiteMetadata from "#lib/SiteMetadata.svelte";
 import VoicePanel from "#lib/VoicePanel.svelte";
-import type { VoiceView } from "#lib/voice-view.ts";
 import { seatAvailability } from "../../../src/events/pages-calendar-row";
 import type { HomeUpcomingRow } from "../../../src/events/reads";
 import { groupTeaserEvents } from "../../../src/events/teaser-groups";
@@ -27,9 +27,7 @@ import type { PageProps } from "./$types";
 import HomeGuestIntro from "./HomeGuestIntro.svelte";
 import "./home-join-band.css";
 
-const publicVoiceIsland = '<script src="/islands/kit-public-voice.js" defer></' + "script>";
-
-let { data, voice }: PageProps & { voice?: VoiceView } = $props();
+let { data }: PageProps = $props();
 const dealsLinked = dealsLink();
 const {
   session,
@@ -44,6 +42,7 @@ const {
   eventsUnavailable,
   featured,
   imageHosts,
+  voice,
 } = $derived(data);
 const { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO } = $derived(data.homeCopy);
 const canonical = $derived(canonicalUrl(appUrl, "/"));
@@ -84,7 +83,13 @@ const nextPublicEvent = $derived(
 const heroEvent = $derived(eventsUnavailable ? undefined : (heroRsvp?.event ?? nextPublicEvent));
 const voiceAudience = $derived(session?.member ? "member" : "guest");
 const homeVoice = $derived(
-  !sessionUnavailable && voice?.snapshot && voice.audience === voiceAudience ? voice : undefined,
+  !sessionUnavailable &&
+    voice?.snapshot &&
+    voice.audience === voiceAudience &&
+    // Too few people in voice to say how many, so the next event leads.
+    !(voice.audience === "guest" && voice.snapshot.count === null)
+    ? voice
+    : undefined,
 );
 const nextVoiceEvent = $derived.by(() => {
   if (eventsUnavailable) return undefined;
@@ -144,7 +149,7 @@ const nextVoiceEvent = $derived.by(() => {
       </p>
     {/if}
   {/if}
-  <section class="hero kit-home" aria-labelledby="home-heading">
+  <section class="hero kit-home" aria-labelledby="home-heading" data-live="home-hero">
     <div>
       <p class="strap">A close-knit gaming clan / mostly evenings / 18+</p>
       {#if homeVoice}
@@ -185,9 +190,8 @@ const nextVoiceEvent = $derived.by(() => {
           {/if}
         </p>
       {/if}
-      {#if data.publicVoiceEnabled}
-        <p class="counts" id="home-public-voice">Voice numbers are not available right now.</p>
-        {@html publicVoiceIsland}
+      {#if voice && !voice.snapshot}
+        <p class="counts" data-testid="voice-down">Voice numbers are not available right now.</p>
       {/if}
     </div>
     {#if homeVoice}
@@ -232,7 +236,7 @@ const nextVoiceEvent = $derived.by(() => {
 {/snippet}
 
 {#snippet homeLadder()}
-  <section aria-label="Community ladder" class="community-ladder">
+  <section aria-label="Community ladder" class="community-ladder" data-live="home-ladder">
     <h2>Prospect → Member</h2>
     <p>Staff can make you a Member, no game required.</p>
     <dl class="facts rank-stack" data-testid="rank-stack">
@@ -248,7 +252,7 @@ const nextVoiceEvent = $derived.by(() => {
 
 {#snippet homeBelowHero()}
   {#if !session?.member}<HomeGuestIntro />{/if}
-  <section class="week-band" aria-labelledby="home-week-heading">
+  <section class="week-band" aria-labelledby="home-week-heading" data-live="home-week">
     <div class="band-head">
       <h2 id="home-week-heading">{showMemberDetails ? "Your week," : "This week,"} <span>when we play.</span></h2>
       <p>
@@ -277,7 +281,7 @@ const nextVoiceEvent = $derived.by(() => {
       {/if}
     </div>
   </section>
-  <section class="event-band" aria-labelledby="home-events-heading">
+  <section class="event-band" aria-labelledby="home-events-heading" data-live="home-events">
     <div class="band-head">
       <h2 id="home-events-heading">What’s on. <span>{showMemberDetails ? "Plan your next game." : "Come along."}</span></h2>
       <p>Browse upcoming game nights. Open an event for the details or head to Discord for events hosted there.</p>
@@ -460,6 +464,7 @@ const nextVoiceEvent = $derived.by(() => {
   </main>
   <EmberFooter />
 </div>
+<LiveFeed live={data.live} />
 
 <style>
   @font-face {
