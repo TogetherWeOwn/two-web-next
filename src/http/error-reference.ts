@@ -76,19 +76,27 @@ export async function withErrorReference(
         { html: true },
       );
     });
-  return new HTMLRewriter()
-    .on('[data-testid="event-cancelled"]', {
-      element() {
-        if (status === 410) found = true;
-      },
-    })
-    .on('[data-testid="error-support-reference"]', {
-      element(element) {
-        found = true;
-        element.setInnerContent(id);
-      },
-    })
-    .on("main", { element: insert })
-    .on("body", { element: insert })
-    .transform(output);
+  return (
+    new HTMLRewriter()
+      // Kit ignores a page's `csr = false` when its load throws, then the CSP blocks the start script.
+      .on('link[rel="modulepreload"], script:not([src]):not([type])', {
+        element(element) {
+          element.remove();
+        },
+      })
+      .on('[data-testid="event-cancelled"]', {
+        element() {
+          if (status === 410) found = true;
+        },
+      })
+      .on('[data-testid="error-support-reference"]', {
+        element(element) {
+          found = true;
+          element.setInnerContent(id);
+        },
+      })
+      .on("main", { element: insert })
+      .on("body", { element: insert })
+      .transform(output)
+  );
 }

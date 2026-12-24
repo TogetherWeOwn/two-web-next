@@ -323,14 +323,16 @@ describe("Kit error surfaces", () => {
   });
 });
 
-// HTMLRewriter exists only in workerd, so these run the dispatcher in a local Worker.
-describe("client code on Kit game pages", () => {
-  const kitPage = (preloads: string, start: string) =>
-    `<html><head>${preloads}<link rel="preload" href="/site.woff2" as="font"/><link href="/0.css" rel="stylesheet"></head><body><a href="/">Home</a>${start}</body></html>`;
-  const withClient = kitPage(
-    '<link href="/start.js" rel="modulepreload"><link href="/1.js" rel="modulepreload">',
-    '<script>{ import("/start.js"); }</script>',
-  );
+// HTMLRewriter exists only in workerd, so these run in a local Worker.
+describe("client code on Kit error pages", () => {
+  const client =
+    '<link href="/start.js" rel="modulepreload"><script>{ import("/start.js"); }</script>';
+  const kept = [
+    '<link rel="preload" href="/site.woff2" as="font"/>',
+    '<script src="/islands/auth-status.js" defer></script>',
+    '<script type="application/ld+json">{}</script>',
+  ];
+  const kitPage = `<html><head>${client}${kept.join("")}</head><body><a href="/">Home</a></body></html>`;
   let worker: Miniflare;
   beforeAll(async () => {
     const bundle = await build({
@@ -338,23 +340,15 @@ describe("client code on Kit game pages", () => {
         resolveDir: process.cwd(),
         loader: "ts",
         contents: `
-          import { dispatchHookRequest } from "./src/route-ownership";
+          import { withErrorReference } from "./src/http/error-reference";
           export default {
-            fetch(incoming) {
-              const request = new Request(incoming.url);
-              return dispatchHookRequest(
-                { request, url: new URL(request.url), route: { id: incoming.headers.get("x-route") }, locals: {} },
-                {
-                  appUrl: "${env.APP_URL}",
-                  catalog: { games: "true", deals: "true", index: "true" },
-                  honoFetch: () => new Response("wrong renderer", { status: 599 }),
-                  resolve: async () =>
-                    new Response(${JSON.stringify(withClient)}, {
-                      status: Number(incoming.headers.get("x-status")),
-                      headers: { "content-type": "text/html" },
-                    }),
-                },
-              );
+            fetch(request) {
+              const status = Number(request.headers.get("x-status"));
+              const page = new Response(${JSON.stringify(kitPage)}, {
+                status,
+                headers: { "content-type": "text/html" },
+              });
+              return withErrorReference(request, page, "01ARZ3NDEKTSV4RRFFQ69G5FAV");
             },
           };`,
       },
@@ -382,19 +376,19 @@ describe("client code on Kit game pages", () => {
   });
   afterAll(() => worker?.dispose());
 
-  it.each([
-    ["removes", "/games/no-such-game", "/games/[slug]", 404],
-    ["keeps", "/games/known-game", "/games/[slug]", 200],
-    ["keeps", "/games/known-game", "/games/[slug]", 500],
-    ["keeps", "/games/known-game", "/games/[slug]", 503],
-    ["keeps", "/games", "/games", 404],
-    ["keeps", "/deals", "/deals", 404],
-  ])("%s it on %s (%s) with status %i", async (outcome, path, route, status) => {
-    const response = await worker.dispatchFetch(`${env.APP_URL}${path}`, {
-      headers: { "x-route": route, "x-status": String(status) },
+  it.each([400, 403, 404, 500, 503])("removes it from a page with status %i", async (status) => {
+    const response = await worker.dispatchFetch(env.APP_URL, {
+      headers: { "x-status": String(status) },
     });
     expect(response.status).toBe(status);
-    expect(await response.text()).toBe(outcome === "removes" ? kitPage("", "") : withClient);
+    const html = await response.text();
+    expect(html).not.toContain("/start.js");
+    for (const part of kept) expect(html).toContain(part);
+  });
+
+  it("leaves a page that rendered alone", async () => {
+    const response = await worker.dispatchFetch(env.APP_URL, { headers: { "x-status": "200" } });
+    expect(await response.text()).toBe(kitPage);
   });
 });
 

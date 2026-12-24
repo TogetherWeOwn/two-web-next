@@ -436,11 +436,11 @@ describe("resolver admission and ownership", () => {
     expect(attr(firstForm(render(outcome.view)), "action")).toBe("/admin/events/EVTOTHER1");
   });
 
-  it("keeps edit routes Hono-owned: the GET is disabled and no POST edit entry exists", () => {
+  it("keeps the edit POST out of the page manifest", () => {
     const entry = ROUTE_MANIFEST.find(
       (route) => route.method === "GET" && route.path === "/admin/events/:key",
     );
-    expect(entry?.enabled).toBe(false);
+    expect(entry?.enabled).toBe(true);
     expect(
       ROUTE_MANIFEST.filter(
         (route) => route.method === "POST" && route.path.startsWith("/admin/events/"),

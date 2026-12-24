@@ -310,12 +310,12 @@ describe("acceptance: companion gate order through the shared seams", () => {
 describe("acceptance: disclosure and audit subjects match the Hono declarations", () => {
   const DECLARATION = { resource: "member", action: "list", route: "events.page" } as const;
 
-  it("the shipped manifest entry carries the Hono handler's declaration, disabled", () => {
+  it("the shipped manifest entry carries the Hono handler's declaration", () => {
     expect(read("src/events/routes-detail.tsx")).toContain(
       'resource: "member", action: "list", route: "events.page"',
     );
     const entry = ROUTE_MANIFEST.find((r) => r.method === "GET" && r.path === "/e/:key");
-    expect(entry).toEqual({ method: "GET", path: "/e/:key", enabled: false, reads: DECLARATION });
+    expect(entry).toEqual({ method: "GET", path: "/e/:key", enabled: true, reads: DECLARATION });
   });
 
   async function releaseAs(
