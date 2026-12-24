@@ -4170,12 +4170,13 @@ describe("Kit static-leaf anonymous payloads", () => {
       "content-security-policy": "script-src 'self'",
       vary: PLANNER_VARY,
     };
+    const render = vi.fn(async () => new Response("planner", { headers }));
     const send = (version: number) =>
       renderPlannerWithEdgeCache(
         new Request(`https://togetherweown.com${PLANNER_PATH}`),
         { id: `${version}1111111-2222-4333-8444-555555555555` },
         () => {},
-        async () => new Response("planner", { headers }),
+        render,
         async () => ({
           match: async (key) => entries.get(new Request(key).url)?.clone(),
           put: async (key, response) => void entries.set(new Request(key).url, response),
@@ -4183,13 +4184,19 @@ describe("Kit static-leaf anonymous payloads", () => {
         () => now,
       );
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(1);
     const hit = await send(1);
     expect(hit.headers.get("x-two-planner-cache")).toBe("hit");
     expect(hit.headers.get("cache-control")).toBe("private, no-store");
+    expect(await hit.text()).toBe("planner");
+    expect(render).toHaveBeenCalledTimes(1);
     now += 2000;
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(2);
     expect((await send(1)).headers.get("cache-control")).toBe("private, max-age=300");
+    expect(render).toHaveBeenCalledTimes(2);
     expect((await send(2)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(3);
   });
 
   it("GET /tools/crossplay-checker omits identity locals and unmatched search text", async () => {
