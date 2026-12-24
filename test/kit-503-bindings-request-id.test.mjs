@@ -262,7 +262,7 @@ describe("the /e/:key binding forwards the served id", () => {
       cookies: {},
       setHeaders: () => {},
     });
-    expect(out).toEqual({ model: { sentinel: "detail-ok" } });
+    expect(out).toEqual({ live: null, model: { sentinel: "detail-ok" } });
     expect(globalThis.__kit503Bindings.detailCalls).toHaveLength(1);
     expect(globalThis.__kit503Bindings.detailCalls[0].requestId).toBe(MINTED);
   });

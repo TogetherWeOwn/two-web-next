@@ -185,14 +185,10 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     expect(page).toContain("RSVP in Discord");
   });
 
-  it("allows only the flag-gated public voice island as page JavaScript", () => {
+  it("allows only the live feed as page JavaScript", () => {
     const page = read(pagePath);
-    const island = 'src="/islands/kit-public-voice.js"';
-    expect(page.match(/<script[^>]+\bsrc="[^"]+"/g)).toEqual([`<script ${island}`]);
-    expect(page.match(/src="\/islands\/[^"]+"/g)).toEqual([island]);
-    expect(page).toMatch(
-      /\{#if data\.publicVoiceEnabled\}[^{}]+\{@html publicVoiceIsland\}\s*\{\/if\}/,
-    );
+    expect(page.match(/<script[^>]+\bsrc="[^"]+"/g)).toBeNull();
+    expect(page.match(/<LiveFeed\b[^>]*>/g)).toEqual(["<LiveFeed live={data.live} />"]);
     expect(page).not.toContain("unsafe-inline");
   });
 
