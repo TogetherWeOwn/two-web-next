@@ -22,6 +22,7 @@ export const load: PageServerLoad = async ({ url, request, cookies, setHeaders }
     request,
     sessionSecret: env.SESSION_SECRET,
     snapshot: widgetSnapshot,
+    live: live !== null,
     cookies,
     setHeaders,
   });
