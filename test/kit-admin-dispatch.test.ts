@@ -29,8 +29,7 @@ afterEach(() => vi.restoreAllMocks());
 function adminManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin");
   if (!shipped) throw new Error("shipped GET /admin manifest entry missing");
-  expect(shipped.enabled).toBe(false);
-  return [{ ...shipped, enabled: true }];
+  return [shipped];
 }
 
 const localsFor = (status: KitLocals["status"], userId?: string): KitLocals => ({
@@ -258,7 +257,7 @@ describe("Kit admin dispatch: privileged boundary releases and refusals", () => 
     const res = await dispatchHookRequest(
       event,
       depsFor({
-        manifest: [{ ...shipped, enabled: true }],
+        manifest: [shipped],
         resolve,
         accessSink: async () => failingSink,
       }),

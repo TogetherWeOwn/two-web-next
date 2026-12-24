@@ -342,12 +342,6 @@ describe("passing controls: gate order and callback safety are unchanged", () =>
       expect(journey.returnTo).toBeNull();
     },
   );
-
-  it("both profile route-ownership flags stay disabled (pre-enablement only)", () => {
-    const get = (path: string) => decideRoute(new Request(`${APP}${path}`));
-    expect(get("/profile")).toBeUndefined();
-    expect(get(`/members/${ALICE}`)).toBeUndefined();
-  });
 });
 
 describe("bindings thread the request through (source pins)", () => {

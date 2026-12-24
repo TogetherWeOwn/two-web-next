@@ -180,17 +180,17 @@ async function resolve(
 }
 
 describe("event-detail route ownership", () => {
-  it("declares the disabled member-read entry so Hono keeps serving", () => {
+  it("declares the audited member-read entry", () => {
     const entry = ROUTE_MANIFEST.find(
       (candidate) => candidate.method === "GET" && candidate.path === "/e/:key",
     );
     expect(entry).toMatchObject({
-      enabled: false,
+      enabled: true,
       reads: { resource: "member", action: "list", route: "events.page" },
     });
-    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY}` })).toBe("hono");
-    expect(resolveRouteOwner({ method: "HEAD", path: `/e/${KEY}` })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY.toLowerCase()}` })).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY}` })).toBe("kit");
+    expect(resolveRouteOwner({ method: "HEAD", path: `/e/${KEY}` })).toBe("kit");
+    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY.toLowerCase()}` })).toBe("kit");
   });
 
   it("disables hydration at the layout so the 410/404 error pages ship no script", () => {

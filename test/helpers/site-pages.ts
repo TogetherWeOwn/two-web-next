@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { svelteServerBundle } from "./kit-ssr-render";
 
-const lib = resolve(import.meta.dirname, "../../web/src/lib");
+const web = resolve(import.meta.dirname, "../../web/src");
+const lib = join(web, "lib");
 
 const entry = `
 import { render } from "svelte/server";
@@ -13,9 +14,13 @@ import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
 import HotzoneRefusal from ${JSON.stringify(join(lib, "HotzoneRefusal.svelte"))};
 import Recovery from ${JSON.stringify(join(lib, "Recovery.svelte"))};
 
+const template = ${JSON.stringify(readFileSync(join(web, "app.html"), "utf8"))};
+
 const document = (component, props) => {
   const { head, body } = render(component, { props });
-  return '<!DOCTYPE html><html lang="en"><head>' + head + "</head><body>" + body + "</body></html>";
+  return template
+    .replace("%sveltekit.head%", () => head)
+    .replace("%sveltekit.body%", () => body);
 };
 
 const pages = {

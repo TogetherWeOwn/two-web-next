@@ -313,24 +313,16 @@ describe("dispatchHookRequest member reads (Kit branch)", () => {
     expect(entries.map((entry) => entry.subjectUserIds)).toEqual([[SUBJECT]]);
   });
 
-  it("a data request follows its page into the boundary and audits the JSON", async () => {
+  it("a data request never reaches the page", async () => {
     const { entries, sink } = recording();
-    const deps = depsFor({
-      accessSink: async () => sink,
-      resolve: vi.fn(async () => {
-        const data = await readOwners([SUBJECT], { id: SUBJECT });
-        return new Response(JSON.stringify(data), {
-          headers: { "content-type": "application/json" },
-        });
-      }),
-    });
+    const deps = depsFor({ accessSink: async () => sink, resolve: vi.fn() });
     const res = await dispatchHookRequest(
       eventFor(`/members/${SUBJECT}/__data.json?x-sveltekit-invalidated=011`),
       deps,
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ id: SUBJECT });
-    expect(entries.map((entry) => entry.subjectUserIds)).toEqual([[SUBJECT]]);
+    expect(await res.text()).toBe("hono");
+    expect(deps.resolve).not.toHaveBeenCalled();
+    expect(entries).toEqual([]);
   });
 
   it("a refused request leaves no state for the next sequential request", async () => {
@@ -513,7 +505,7 @@ describe("decideRoute", () => {
     expect(decideRoute(head, [{ ...home, enabled: false }])).toBeUndefined();
   });
 
-  it("ships the reviewed native route entries and keeps other reads on Hono", () => {
+  it("pins the reads each page declares", () => {
     const get = new Request(new URL("/events/past", APP_URL));
     expect(ROUTE_MANIFEST).toEqual([
       {
@@ -525,68 +517,69 @@ describe("decideRoute", () => {
       { method: "GET", path: "/events/past", enabled: true, reads: "public" },
       { method: "GET", path: "/events", enabled: true, reads: "public" },
       { method: "GET", path: "/about", enabled: true, reads: "public" },
-      { method: "GET", path: "/privacy", enabled: false, reads: "public" },
-      { method: "GET", path: "/rules", enabled: false, reads: "public" },
+      { method: "GET", path: "/privacy", enabled: true, reads: "public" },
+      { method: "GET", path: "/rules", enabled: true, reads: "public" },
+      { method: "GET", path: "/terms", enabled: true, reads: "public" },
       { method: "GET", path: "/faq", enabled: true, reads: "public" },
       { method: "GET", path: "/join", enabled: true, reads: "public" },
       {
         method: "GET",
         path: "/admin",
-        enabled: false,
+        enabled: true,
         reads: { resource: "dashboard", action: "view", route: "admin.dashboard" },
       },
       {
         method: "GET",
         path: "/admin/featured",
-        enabled: false,
+        enabled: true,
         reads: { resource: "featured_contents", action: "list", route: "admin.featured.index" },
       },
       {
         method: "GET",
         path: "/admin/featured/new",
-        enabled: false,
+        enabled: true,
         reads: { resource: "featured_contents", action: "view", route: "admin.featured.create" },
       },
       {
         method: "GET",
         path: "/admin/featured/:id",
-        enabled: false,
+        enabled: true,
         reads: { resource: "featured_contents", action: "view", route: "admin.featured.edit" },
       },
       {
         method: "GET",
         path: "/admin/activity-log",
-        enabled: false,
+        enabled: true,
         reads: { resource: "activity_log", action: "list", route: "admin.activity-log.index" },
       },
       {
         method: "GET",
         path: "/admin/events",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "list", route: "admin.events.index" },
       },
       {
         method: "GET",
         path: "/admin/events/new",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.create" },
       },
       {
         method: "GET",
         path: "/admin/events/create",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.legacy-create" },
       },
       {
         method: "GET",
         path: "/admin/events/:key",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.edit" },
       },
       {
         method: "GET",
         path: "/admin/events/:key/edit",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.legacy-edit" },
       },
       {
@@ -605,13 +598,13 @@ describe("decideRoute", () => {
       {
         method: "GET",
         path: "/profile",
-        enabled: false,
+        enabled: true,
         reads: { resource: "profile", action: "view", route: "profile" },
       },
       {
         method: "GET",
         path: "/members/:user",
-        enabled: false,
+        enabled: true,
         reads: { resource: "profile", action: "view", route: "profiles.show" },
       },
       { method: "GET", path: "/hotzones", enabled: true, reads: "public" },
@@ -627,7 +620,7 @@ describe("decideRoute", () => {
       {
         method: "GET",
         path: "/e/:key",
-        enabled: false,
+        enabled: true,
         reads: { resource: "member", action: "list", route: "events.page" },
       },
     ]);
@@ -645,19 +638,6 @@ describe("decideRoute", () => {
     for (const path of ["/join/discord", "/join/callback"]) {
       expect(decideRoute(new Request(new URL(path, APP_URL)))).toBeUndefined();
     }
-    expect(decideRoute(new Request(new URL("/admin", APP_URL)), ROUTE_MANIFEST)).toBeUndefined();
-    expect(
-      decideRoute(new Request(new URL("/admin/featured", APP_URL)), ROUTE_MANIFEST),
-    ).toBeUndefined();
-    expect(
-      decideRoute(new Request(new URL("/admin/featured/new", APP_URL)), ROUTE_MANIFEST),
-    ).toBeUndefined();
-    expect(
-      decideRoute(new Request(new URL("/admin/featured/7", APP_URL)), ROUTE_MANIFEST),
-    ).toBeUndefined();
-    expect(
-      decideRoute(new Request(new URL("/admin/activity-log", APP_URL)), ROUTE_MANIFEST),
-    ).toBeUndefined();
     const attemptsList = ROUTE_MANIFEST.find((entry) => entry.path === "/admin/join-attempts");
     const attemptsDetail = ROUTE_MANIFEST.find(
       (entry) => entry.path === "/admin/join-attempts/:id",
@@ -678,8 +658,6 @@ describe("decideRoute", () => {
         { ...attemptsDetail!, enabled: false },
       ]),
     ).toBeUndefined();
-    expect(decideRoute(new Request(new URL("/profile", APP_URL)), ROUTE_MANIFEST)).toBeUndefined();
-    expect(decideRoute(new Request(new URL("/e/abc123", APP_URL)), ROUTE_MANIFEST)).toBeUndefined();
   });
 });
 

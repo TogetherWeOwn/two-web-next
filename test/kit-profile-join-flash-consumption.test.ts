@@ -384,11 +384,6 @@ describe("peek stays read-only and the surrounding posture is unchanged", () => 
     expect((await readReturnJourney(request, SECRET)).joinResult).toBe("added");
   });
 
-  it("shipped route ownership stays disabled for both profile reads", () => {
-    expect(decideRoute(new Request(new URL("/profile", APP_URL).href))).toBeUndefined();
-    expect(decideRoute(new Request(new URL(`/members/${ALICE}`, APP_URL).href))).toBeUndefined();
-  });
-
   it("neither Kit profile load consumes in the loader (no cookie delete before the audit decision)", () => {
     for (const server of [
       read("web/src/routes/profile/+page.server.ts"),

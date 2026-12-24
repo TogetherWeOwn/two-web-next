@@ -274,20 +274,18 @@ describe("Kit profile model: audit precedes output inside the boundary", () => {
 });
 
 describe("Kit profile routes: ownership stays Hono until edit parity", () => {
-  it("registers both reads as member-read, Hono-owned entries", () => {
+  it("registers both reads as member-read entries", () => {
     const manifest = manifestSource();
     expect(manifest).toMatch(/path:\s*"\/profile"[^}]*reads:\s*\{[^}]*resource:\s*"profile"/);
-    expect(manifest).toMatch(/path:\s*"\/profile"[^}]*enabled:\s*false/);
     expect(manifest).toMatch(/path:\s*"\/members\/:user"[^}]*route:\s*"profiles\.show"/);
-    expect(manifest).toMatch(/path:\s*"\/members\/:user"[^}]*enabled:\s*false/);
   });
 
-  it("keeps every read on Hono: profile, member, retired directory and sibling writes", () => {
+  it("owns both documents and leaves the retired directory and sibling writes out", () => {
     const app = "https://next.example.test";
     const get = (path: string, method = "GET") =>
       decideRoute(new Request(new URL(path, app).href, { method }));
-    expect(get("/profile")).toBeUndefined();
-    expect(get(`/members/${ALICE}`)).toBeUndefined();
+    expect(get("/profile")?.path).toBe("/profile");
+    expect(get(`/members/${ALICE}`)?.path).toBe("/members/:user");
     expect(get("/members")).toBeUndefined();
     expect(get("/members/")).toBeUndefined();
     expect(get(`/members/${ALICE}`, "POST")).toBeUndefined();

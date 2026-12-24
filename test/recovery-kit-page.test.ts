@@ -195,7 +195,7 @@ function expectRecoveryShell(html: string) {
   expect(html).toContain('id="recovery-heading"');
   expect(html).toContain('data-testid="recovery-retry"');
   expect(html).toContain('data-testid="recovery-invite"');
-  expect(html).toContain('class="recovery-actions"');
+  expect(html).toMatch(/class="recovery-actions\b/);
   expect(html).not.toContain("<script");
   expect(html).not.toContain("<iframe");
 }
@@ -490,7 +490,7 @@ describe("recovery outcomes through the injected renderer", () => {
     expect(res.headers.get("cache-control")).toBe("no-store, private");
     const html = await res.text();
     expectRecoveryShell(html);
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).toContain('href="/join/discord?next=%2Fevents&amp;source=web-homepage"');
     expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).not.toContain(TOKEN);

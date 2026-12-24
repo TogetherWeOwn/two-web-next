@@ -1,6 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { renderWithPrivacyCache } from "./privacy-edge-cache";
-import { renderPrivacyAtEdge } from "./privacy-edge-render";
 import { isCleanPrivacyDocument } from "./privacy-edge-request";
 import type { VersionMetadata } from "./release-tag";
 
@@ -18,7 +17,7 @@ export function createPrivacyEntrypoint<Env extends PrivacyEnv>(worker: {
         request,
         this.env.CF_VERSION_METADATA,
         (work) => this.ctx.waitUntil(work),
-        () => renderPrivacyAtEdge(request, () => worker.fetch(request, this.env, this.ctx)),
+        () => worker.fetch(request, this.env, this.ctx),
       );
     }
   };

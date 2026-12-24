@@ -617,28 +617,8 @@ describe("route ownership", () => {
     });
   });
 
-  it("a shipped Hono-owned admin path never rotates", async () => {
-    const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin");
-    expect(shipped?.enabled).toBe(false);
-    const h = harness({ path: "/admin", routeId: "/admin", renewal: false });
-    const { cookie, token } = await mint(h.store, MODERATOR);
-    const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
-    expect(h.honoFetch).toHaveBeenCalledTimes(1);
-    expect(await res.text()).toBe("hono");
-    expect(sessionSets(res)).toEqual([]);
-    expectNoRotation(h);
-    expect(await h.store.get(await hashToken(token))).not.toBeNull();
-  });
-
-  it("a manifest-enabled future admin path rotates", async () => {
-    const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events");
-    expect(shipped?.enabled).toBe(false);
-    if (!shipped) throw new Error("shipped GET /admin/events manifest entry missing");
-    const h = harness({
-      path: "/admin/events",
-      routeId: "/admin/events",
-      manifest: [{ ...shipped, enabled: true }],
-    });
+  it("the admin event list rotates", async () => {
+    const h = harness({ path: "/admin/events", routeId: "/admin/events" });
     const { cookie, token } = await mint(h.store, MODERATOR);
     const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
     expect(res.status).toBe(200);

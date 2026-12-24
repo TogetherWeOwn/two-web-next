@@ -24,6 +24,7 @@ export async function svelteServerBundle(
     outfile,
     loader: { ".css": "file" },
     logLevel: "warning",
+    logOverride: { "ignored-bare-import": "silent" },
     absWorkingDir: root,
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib/") },

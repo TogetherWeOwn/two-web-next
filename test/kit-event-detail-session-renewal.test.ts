@@ -542,11 +542,6 @@ describe("rotation helper guards", () => {
 });
 
 describe("route ownership", () => {
-  it("the shipped manifest keeps GET /e/:key Hono-owned", () => {
-    const entry = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/e/:key");
-    expect(entry?.enabled).toBe(false);
-  });
-
   it("a released non-detail member page never rotates (route-scoped renewal)", async () => {
     const store = createMemorySessionStore();
     const env = { ...baseEnv, SESSION_SECRET: SECRET, SESSION_STORE: store } as Env;
@@ -576,25 +571,21 @@ describe("route ownership", () => {
 });
 
 describe("Kit home document session renewal", () => {
-  it.each(["member", "nonmember", "audit refusal", "HEAD", "data", "guest"] as const)(
+  it.each(["member", "nonmember", "audit refusal", "HEAD", "guest"] as const)(
     "renews the session and attaches tab sync only to released authenticated GETs (%s)",
     async (result) => {
       const { deps, env, store } = harness();
       const { cookie, token } = await mint(store, { ...MEMBER, member: result !== "nonmember" });
       const event = eventFor(
-        result === "data" ? "/__data.json" : "/",
+        "/",
         result === "guest" ? null : cookie,
         result === "HEAD" ? "HEAD" : "GET",
       );
       event.route = { id: "/" };
-      event.isDataRequest = result === "data";
-      if (event.isDataRequest) event.url.pathname = "/";
       const renew = vi.fn(kitDocumentRotationFor(env));
       const response = await dispatchHookRequest(event, {
         ...deps,
-        manifest: ROUTE_MANIFEST.map((entry) =>
-          entry.path === "/" ? { ...entry, enabled: true } : entry,
-        ),
+        manifest: ROUTE_MANIFEST,
         homeRenewalFor: renew,
         authStatusCookieFor: kitAuthStatusCookieFor(env),
         accessSink: async () => null,
