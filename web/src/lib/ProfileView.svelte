@@ -53,6 +53,7 @@ import type { JoinResult } from "../../../src/return-journey";
 import { canonicalUrl } from "../../../src/seo";
 import EmberShell from "./EmberShell.svelte";
 import Tag from "./Tag.svelte";
+import "./facts.css";
 import "./profile.css";
 
 const PRIVACY_HELP_ID = "profile-leaderboard-privacy-help";
