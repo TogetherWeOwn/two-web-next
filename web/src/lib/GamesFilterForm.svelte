@@ -13,7 +13,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
     </ul>
   </nav>
 {/if}
-<details class="filter-panel" open={form.removals.length > 0}>
+<details class="filter-panel" open={form.filtered}>
 <summary>Filters</summary>
 <form class="filters" method="get" action="/games" aria-label="Filter games">
   {#if form.sort}<input type="hidden" name="sort" value={form.sort} />{/if}
