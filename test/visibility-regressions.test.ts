@@ -184,10 +184,13 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "__site/admin-event-edit/+page.server.ts",
     "__site/admin-event-new/+page.server.ts",
     "__site/error/+page.server.ts",
+    "__site/events-search-too-long/+page.server.ts",
     "__site/featured-form/+page.server.ts",
     "__site/hotzone-refusal/+page.server.ts",
     "__site/ops-overrides/+page.server.ts",
+    "__site/profile-draft/+page.server.ts",
     "__site/recovery/+page.server.ts",
+    "__site/rsvp-refusal/+page.server.ts",
   ],
   "hono-fallback": ["[...path]/+server.ts"],
 };
