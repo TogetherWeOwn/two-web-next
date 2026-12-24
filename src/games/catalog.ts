@@ -354,6 +354,8 @@ export async function loadSponsoredDeal(db: Db, id: string) {
 export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number] & {
   regularPrice?: string | null;
   percentOff?: number | null;
+  /** When a discount added from an older quote expires, at or before `validUntil`. */
+  discountUntil?: string;
 };
 
 const publishedGames = sql`allowlisted AND fetched_at IS NOT NULL`;

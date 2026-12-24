@@ -235,7 +235,14 @@ describe("GDA read path", () => {
     const { gda } = client(() => priced({}, hoursAgo(4)));
 
     expect(await gdaDeals(gda, [offer], "/deals")).toEqual({
-      deals: [{ ...offer, regularPrice: "USD\u00a024.99", percentOff: 50 }],
+      deals: [
+        {
+          ...offer,
+          regularPrice: "USD\u00a024.99",
+          percentOff: 50,
+          discountUntil: offer.validUntil,
+        },
+      ],
       outcome: "upstream_success",
     });
     expect(await discoveryDealCards(gda, [offer])).toMatchObject([

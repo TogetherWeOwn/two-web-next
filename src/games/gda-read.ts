@@ -37,7 +37,8 @@ type DealClaim =
   | "observedAt"
   | "validUntil"
   | "regularPrice"
-  | "percentOff";
+  | "percentOff"
+  | "discountUntil";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
 type Served<T, Base> = Omit<T, keyof Base> & Base;
 export type GdaDealsRoute = "/deals" | "/deals.md";
@@ -99,13 +100,13 @@ function quote<D extends Deal>(
     regularPrice: sale ? format.format(initialMinor / 10 ** exponent) : null,
     percentOff: sale ? percentOff : null,
   };
+  const validUntil = new Date(expires).toISOString();
   // The jobs Worker checks stores more often than GDA does. An older quote at the same price only
   // adds its discount to the newer store check.
-  if (!newer) return [parity, { ...deal, ...discount }];
+  if (!newer) return [parity, { ...deal, ...discount, ...(sale && { discountUntil: validUntil }) }];
   const amount = finalMinor / 10 ** exponent;
   const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
   const observedAt = new Date(checked).toISOString();
-  const validUntil = new Date(expires).toISOString();
   const claims = { historicalLow, isHistoricalLow, observedAt, validUntil, ...discount };
   return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
 }
