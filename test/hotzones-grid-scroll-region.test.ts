@@ -1,16 +1,22 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
-import { describe, expect, it } from "vitest";
-import { emptyGrid } from "../src/hotzones/aggregates";
-import { HotzoneSignalPage, HotzonesIndexPage, renderHotzoneGrid } from "../src/hotzones/pages";
+import { afterAll, describe, expect, it } from "vitest";
+import { emptyGrid, type HeatGrid } from "../src/hotzones/aggregates";
+import { HotzoneSignalPage, HotzonesIndexPage } from "../src/hotzones/pages";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+
+const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/HotzoneGrid.svelte");
+afterAll(cleanup);
+const renderKitGrid = (cells: HeatGrid, caption: string) =>
+  renderPage({}, { cells, caption }).replace(/<!--.*?-->|\n\s*/gs, "");
 
 const REGION = /<div\b[^>]*\bdata-hotzone-scroll\b[^>]*>/g;
 
 const regionsOf = (html: string) => html.match(REGION) ?? [];
 
-const expectContainedGrid = (html: string, caption: string) => {
+const expectContainedGrid = (html: string, caption: string, hook = "true") => {
   const labelled = `${caption} (hours in UTC)`;
-  const region = `<div data-hotzone-scroll="true" role="region" aria-label="${labelled}" tabindex="0">`;
+  const region = `<div data-hotzone-scroll="${hook}" role="region" aria-label="${labelled}" tabindex="0">`;
   const start = html.indexOf(region);
   expect(start, `region for "${caption}"`).toBeGreaterThanOrEqual(0);
   const inner = html.slice(start + region.length);
@@ -22,10 +28,10 @@ const expectContainedGrid = (html: string, caption: string) => {
 };
 
 describe("hot-zone grid scroll region", () => {
-  it("shared grid renderer wraps one bare table in a labelled, focusable region", () => {
-    const html = renderHotzoneGrid(emptyGrid(), "Join activity for season all");
+  it("Kit grid wraps one bare table in a labelled, focusable region", () => {
+    const html = renderKitGrid(emptyGrid(), "Join activity for season all");
     expect(regionsOf(html)).toHaveLength(1);
-    expectContainedGrid(html, "Join activity for season all");
+    expectContainedGrid(html, "Join activity for season all", "");
     expect(html).not.toMatch(/<table\s/);
   });
 

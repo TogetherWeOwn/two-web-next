@@ -1,13 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { CalendarHead } from "../src/events/pages-calendar-controls";
-import { emptyGrid } from "../src/hotzones/aggregates";
-import { HotzoneSignalPage, HotzonesIndexPage, renderHotzoneGrid } from "../src/hotzones/pages";
+import { emptyGrid, type HeatGrid } from "../src/hotzones/aggregates";
+import { HotzoneSignalPage, HotzonesIndexPage } from "../src/hotzones/pages";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+
+const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/HotzoneGrid.svelte");
+afterAll(cleanup);
+const renderKitGrid = (cells: HeatGrid, caption: string) =>
+  renderPage({}, { cells, caption }).replace(/<!--.*?-->|\n\s*/gs, "");
 
 const UTC_SUFFIX = " (hours in UTC)";
 
 describe("hot-zone grid UTC labelling", () => {
-  it("shared grid renderer labels the caption and the region name as UTC", () => {
-    const html = renderHotzoneGrid(emptyGrid(), "Join activity for season all");
+  it("Kit grid labels the caption and the region name as UTC", () => {
+    const html = renderKitGrid(emptyGrid(), "Join activity for season all");
     expect(html).toContain(`<caption>Join activity for season all${UTC_SUFFIX}</caption>`);
     expect(html).toContain(`aria-label="Join activity for season all${UTC_SUFFIX}"`);
     expect(html).toContain('<th scope="col">Day (UTC)</th>');
@@ -37,7 +43,7 @@ describe("hot-zone grid UTC labelling", () => {
     const cells = emptyGrid();
     cells[1]![20] = 7;
     cells[6]![0] = 3;
-    const html = renderHotzoneGrid(cells, "Join activity for season all");
+    const html = renderKitGrid(cells, "Join activity for season all");
     const tds = [...html.matchAll(/<td>(\d+)<\/td>/g)].map((m) => Number(m[1]));
     expect(tds).toHaveLength(168);
     expect(tds.reduce((a, b) => a + b, 0)).toBe(10);

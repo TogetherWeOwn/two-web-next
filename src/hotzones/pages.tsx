@@ -40,9 +40,6 @@ const Grid: FC<{ cells: HeatGrid; caption: string }> = ({ cells, caption }) => {
   );
 };
 
-export const renderHotzoneGrid = (cells: HeatGrid, caption: string) =>
-  (<Grid cells={cells} caption={caption} />).toString();
-
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
 
 const Voice: FC<{ hours: VoiceHours }> = ({ hours }) => {
@@ -59,8 +56,6 @@ const Voice: FC<{ hours: VoiceHours }> = ({ hours }) => {
     </>
   );
 };
-
-export const renderVoiceHours = (hours: VoiceHours) => (<Voice hours={hours} />).toString();
 
 const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }) => {
   const { month, quarter } = utcPeriodShortcuts();
@@ -90,9 +85,6 @@ const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }
     </section>
   );
 };
-
-export const renderPeriodPicker = (action: string, season: string) =>
-  (<PeriodPicker action={action} season={season} />).toString();
 
 export const HotzonesIndexPage: FC<{
   appUrl: string;
