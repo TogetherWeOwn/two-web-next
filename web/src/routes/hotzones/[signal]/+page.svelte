@@ -3,13 +3,14 @@ import EmberShell from "#lib/EmberShell.svelte";
 import HotzoneGrid from "#lib/HotzoneGrid.svelte";
 import HotzonePeriodPicker from "#lib/HotzonePeriodPicker.svelte";
 import HotzoneSignals from "#lib/HotzoneSignals.svelte";
+import HotzoneVoice from "#lib/HotzoneVoice.svelte";
+import { GAMES_NOT_MEASURED } from "../../../../../src/hotzones/games";
 import { canonicalUrl } from "../../../../../src/seo";
 import "../hotzones.css";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-const { signal, season, cells, total, eventCount, retentionNote, estimated, appUrl, shortcuts } =
-  $derived(data);
+const { signal, season, appUrl, shortcuts } = $derived(data);
 const destination = $derived(
   season === "all" ? `/hotzones/${signal}` : `/hotzones/${signal}?season=${season}`,
 );
@@ -30,21 +31,18 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
 >
   <p class="strap">Activity rhythms</p>
   <h1>Hot zones <span>· {signal}</span></h1>
-  {#if estimated}
-    <p class="lead">Season-independent seeded estimates of {signal} activity (estimates until bot event-store calibration). Total estimate: {total}.</p>
-  {:else}
-    <p class="lead">Join activity for season {season}: {total} joins across {eventCount} scheduled gatherings.</p>
+  {#if data.signal === "joins"}
+    <p class="lead">Join activity for season {season}: {data.total} joins across {data.eventCount} scheduled gatherings.</p>
   {/if}
   <HotzoneSignals current={signal} query={qs} />
   <HotzonePeriodPicker action={`/hotzones/${signal}`} {season} {shortcuts} />
-  <HotzoneGrid
-    {cells}
-    caption={estimated
-      ? `Season-independent seeded estimate of ${signal} activity`
-      : `Join activity for season ${season}`}
-  />
-  {#if !estimated}
+  {#if data.signal === "joins"}
+    <HotzoneGrid cells={data.cells} caption={`Join activity for season ${season}`} />
     <p class="muted">Successful joins only (added or already a member); denied, error and degraded attempts never count.</p>
-    {#if retentionNote}<p class="muted">{retentionNote}</p>{/if}
+    {#if data.retentionNote}<p class="muted">{data.retentionNote}</p>{/if}
+  {:else if data.signal === "voice"}
+    <HotzoneVoice hours={data.voice} />
+  {:else}
+    <p>{GAMES_NOT_MEASURED}</p>
   {/if}
 </EmberShell>

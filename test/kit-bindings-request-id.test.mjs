@@ -104,7 +104,6 @@ beforeAll(async () => {
         total: 0,
         eventCount: 0,
         retentionNote: null,
-        estimated: false,
         appUrl: "https://example.test",
       };
     }`,
