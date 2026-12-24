@@ -7,7 +7,7 @@ import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { dispatchEventsRequest, loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import app from "./app";
 import { NOW, ORIGIN, TWO_LEFT, event } from "./fixtures/schedule-availability";
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+import AdminRsvpPauseReview from "#lib/AdminRsvpPauseReview.svelte";
 import AdminShell from "#lib/AdminShell.svelte";
 import type { PageProps } from "./$types";
 import {
@@ -14,7 +15,7 @@ import { goingCountText } from "../../../../../src/islands/contracts-going-count
 import type { KitEventListRow } from "../../../../../src/admin/kit-events";
 
 let { data }: PageProps = $props();
-const { query, rows, hasNext, emptyText, pauseReviews } = $derived(data);
+const { query, rows, hasNext, emptyText } = $derived(data);
 const duplicates = $derived(pageTitleDuplicates(rows));
 const rowIso = (r: (typeof rows)[number]): string | null => r.startsAt || null;
 const now = new Date();
@@ -179,7 +180,11 @@ const now = new Date();
                 {/if}
                 {#if r.status === "published" && new Date(r.endsAt) > now}
                   {#if r.rsvpOpen}
-                    {@html pauseReviews[r.eventKey] ?? ""}
+                    <AdminRsvpPauseReview
+                      title={r.title}
+                      eventKey={r.eventKey}
+                      titleSuffix={sameTitleSuffix(r.title, rowIso(r), duplicates)}
+                    />
                   {:else}
                     <form method="post" action={`/admin/events/${r.eventKey}/rsvp-reopen`}>
                       <button

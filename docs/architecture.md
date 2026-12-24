@@ -384,7 +384,6 @@ exactly once.
 | `src/kit-csp-reports-fetch.ts` | http-guard |
 | `src/kit-errors.ts` | entry |
 | `src/kit-event-states.ts` | events |
-| `src/kit-events-html.tsx` | events |
 | `src/kit-events.ts` | events |
 | `src/kit-home-panels.ts` | content |
 | `src/kit-hotzones.ts` | events |

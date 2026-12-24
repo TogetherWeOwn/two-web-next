@@ -4,7 +4,6 @@ import type { Env } from "../src/env";
 import { discordEventsSource } from "../src/events/discord-transients";
 import { registerEventRoutes } from "../src/events/routes";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml as renderKitFallback } from "../src/kit-events-html";
 import {
   GAME_ORIGIN,
   gameRecoveryFixture,
@@ -61,10 +60,10 @@ describe("calendar SSR Discord read marker", () => {
         journeyForFn: async () => null,
         discordForFn: discordEventsSource,
       });
-      const fallback = await renderKitFallback(data, {});
-      const kit = await renderKitEvents(data, {}, false, true);
+      const page = await renderKitEvents(data, {});
+      const fragment = await renderKitEvents(data, {}, false, true);
 
-      for (const body of [await hono.text(), fallback.body, kit.body]) {
+      for (const body of [await hono.text(), page.body, fragment.body]) {
         const root = /<section\b[^>]*data-island="events-calendar"[^>]*>/.exec(body)?.[0];
         expect(root).toContain(`data-discord-read="${marker}"`);
       }
