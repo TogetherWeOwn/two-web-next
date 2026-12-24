@@ -43,6 +43,7 @@ function rosterFixture(mode: "held" | "healthy" | "reject") {
         },
       });
     }
+    if (text.startsWith("SELECT id FROM users")) return Promise.resolve([{ id: "known" }]);
     if (
       /^(\s*)(set\b|select\s+(set_config|current_setting)\b|begin\b|commit\b|rollback\b)/i.test(
         text,

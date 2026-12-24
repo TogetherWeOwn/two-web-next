@@ -81,7 +81,7 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
       'data-testid="join-result"',
       'data-testid="reinvite-link"',
       'data-testid="signin"',
-      "/auth/discord",
+      "href={signInHref}",
       "/discord",
       "/join.md",
       "data-join-widget",

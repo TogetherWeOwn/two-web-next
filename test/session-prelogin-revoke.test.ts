@@ -15,6 +15,7 @@ import {
   type Sql,
 } from "../src/sessions";
 import type { JoinRouteDeps } from "../src/join/route";
+import { knownRoster } from "./helpers/known-roster";
 
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const SESSION_COOKIE = "__Host-two_session";
@@ -46,7 +47,7 @@ const bearerOf = (res: Response) =>
 
 function isolated() {
   const store = createMemorySessionStore();
-  return { store, env: { ...env, SESSION_STORE: store } as Env };
+  return { store, env: { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env };
 }
 
 async function mintPreLogin(store: SessionStore, userId = "42") {
@@ -142,6 +143,7 @@ function isolatedJoin(deps: Partial<JoinRouteDeps> = {}) {
   const store = createMemorySessionStore();
   const e = {
     ...env,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fake.sql, ...deps },
   } as unknown as Env;

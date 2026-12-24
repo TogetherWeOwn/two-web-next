@@ -4,7 +4,7 @@ import { expiredRsvpBrowser } from "./helpers/expired-rsvp-browser";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const NEXT = `/e/${KEY}?attendees=2`;
 const RECOVERY = "/auth/recover?next=" + encodeURIComponent(NEXT);
-const JOIN = "/join/discord?next=" + encodeURIComponent(NEXT);
+const JOIN = "/auth/discord?next=" + encodeURIComponent(NEXT);
 
 describe("shipped RSVP island expired-session destinations (local fixtures)", () => {
   for (const answer of [null, "going"] as const) {

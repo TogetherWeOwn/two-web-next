@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { requireTestDatabase } from "../ci-only.mjs";
-import { expect, localOrigin, test } from "../fixtures";
+import { expect, test } from "../fixtures";
+import { joinFromHome } from "../join-flow";
 import {
   captureWithGeometry,
   captureWithoutFontWait,
@@ -263,21 +264,7 @@ test.describe("event member states", () => {
   }
 
   test("paused as a signed-in member @ desktop and mobile", async ({ page, context }) => {
-    await context.route(`${localOrigin}/auth/discord`, async (route) => {
-      const response = await route.fetch({ maxRedirects: 0 });
-      expect(response.status()).toBe(302);
-      const state = new URL(response.headers().location!).searchParams.get("state");
-      expect(state).toBeTruthy();
-      await route.fulfill({
-        response,
-        headers: {
-          ...response.headers(),
-          location: `${localOrigin}/auth/discord/callback?code=e2e-code&state=${encodeURIComponent(state!)}`,
-        },
-      });
-    });
-    await page.goto("/auth/discord");
-    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await joinFromHome(page, context);
     for (const [viewport, size] of VIEWPORTS) {
       await page.setViewportSize(size);
       const response = await page.goto(`/e/${STATE_FIXTURES.paused.key}`);

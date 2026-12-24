@@ -347,7 +347,7 @@ describe("CONTROL: preserved calendar + archive contract", () => {
     expect(stripTags(card)).toContain(UPCOMING_LOCATION);
     expect(card).toContain('data-testid="event-going-count"');
     expect(card).toContain('data-testid="signin"');
-    expect(card).toContain(`/join/discord?next=${encodeURIComponent("/events")}`);
+    expect(card).toContain(`/auth/discord?next=${encodeURIComponent("/events")}`);
     expect(card).toContain(EVENTS_EMPTY_COPY.signIn);
     expect(html).toContain(`<link rel="canonical" href="${CALENDAR_ORIGIN}/events"`);
   });

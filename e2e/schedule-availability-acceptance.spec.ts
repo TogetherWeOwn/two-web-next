@@ -212,7 +212,7 @@ for (const target of ["Hono", "Kit"] as const) {
         expect(committed.searchParams.get("game")).toBe("Deep Rock Galactic");
         const signin = card.getByRole("link", { name: "Sign in with Discord", exact: true });
         const href = new URL((await signin.getAttribute("href"))!, ORIGIN);
-        expect(href.pathname).toBe("/join/discord");
+        expect(href.pathname).toBe("/auth/discord");
         expect(href.searchParams.get("next")).toBe(committed.pathname + committed.search);
         expect(fixture.served).toHaveLength(2);
         expect(fixture.served[1]!.island).toBe(javaScriptEnabled);

@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
-import { upsertRosterUser } from "../db/roster";
+import { rosterUserExists, upsertRosterUser } from "../db/roster";
 import type { Env } from "../env";
 import { SESSION_COOKIE } from "../session-cookie";
 import {
@@ -35,6 +35,16 @@ function rosterSqlFor(env: Env): { sql: Sql | null; close?: () => Promise<void> 
     sql: client as unknown as Sql,
     close: () => closeClientOrThrow(client, 0),
   };
+}
+
+/** Whether this Discord user has signed in before. The answer decides if they see /join first. */
+export async function hasAccount(env: Env, userId: string): Promise<boolean> {
+  const roster = rosterSqlFor(env);
+  try {
+    return await rosterUserExists(roster.sql, userId);
+  } finally {
+    await roster.close?.().catch(() => undefined);
+  }
 }
 
 export async function issueLoginSession(

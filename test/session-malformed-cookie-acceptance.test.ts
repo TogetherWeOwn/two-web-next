@@ -19,6 +19,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 
@@ -99,7 +100,7 @@ async function seedLive(
 }
 
 function envWith(store: SessionStore): Env {
-  return { ...baseEnv, SESSION_STORE: store } as Env;
+  return { ...baseEnv, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
 }
 
 function mockDiscord() {

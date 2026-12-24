@@ -243,7 +243,7 @@ describe("rsvp-button clock-ended + pause + focus + return path", () => {
   it("returns the member to the page after login, never to the update endpoint", () => {
     expect(loginUrl("/events")).toContain("next=%2Fevents");
     expect(loginUrl("/events")).not.toContain("rsvp");
-    expect(loginUrl(null)).toBe("/join/discord");
+    expect(loginUrl(null)).toBe("/auth/discord");
   });
 });
 
@@ -381,7 +381,7 @@ describe("rsvp-button SSR/server drift", () => {
     expect(controller).not.toBeNull();
     const href = new URL(anchor![1]!, "https://next.example.test");
     const dataLoginUrl = new URL(controller![1]!, "https://next.example.test");
-    expect([href.pathname, dataLoginUrl.pathname]).toEqual(["/join/discord", "/join/discord"]);
+    expect([href.pathname, dataLoginUrl.pathname]).toEqual(["/auth/discord", "/auth/discord"]);
     const expectedNext = `/e/${KEY}?attendees=2&archivePage=2&archiveQuery=raid`;
     expect({
       href: href.searchParams.get("next"),

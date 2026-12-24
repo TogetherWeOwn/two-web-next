@@ -167,7 +167,7 @@ describe("POST /e/:key/rsvp refusal contract (preserved through the refactor)", 
   it("redirects a guest POST to login without rendering the refusal", async () => {
     const res = await guestPost("01ARZ3NDEKTSV4RRFFQ69G5FAA", "going", baseEnv);
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toContain("/join/discord?next=");
+    expect(res.headers.get("location")).toContain("/auth/discord?next=");
   });
 
   it("renders the 503 refusal as branded HTML when the database is unavailable", async () => {

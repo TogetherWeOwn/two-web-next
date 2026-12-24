@@ -116,7 +116,7 @@ describe("cancelled CalCard acceptance", () => {
       expect(published.includes("Sign in")).toBe(!member);
       if (!member) {
         expect(published).toContain(
-          "/join/discord?next=%2Fevents%3Fview%3Dcalendar%26month%3D2099-01%26past%3D1",
+          "/auth/discord?next=%2Fevents%3Fview%3Dcalendar%26month%3D2099-01%26past%3D1",
         );
       }
       const transient = await card(discordScheduleEvent(), member, false);
@@ -283,7 +283,7 @@ describe.each(viewers)("Hono/Kit mixed schedule cancellation (member=%s)", (view
           expect(published.includes("Sign in")).toBe(!viewer);
           if (!viewer)
             expect(published).toContain(
-              "/join/discord?next=%2Fevents%3Fview%3Dlist%26month%3D2099-01%26past%3D1",
+              "/auth/discord?next=%2Fevents%3Fview%3Dlist%26month%3D2099-01%26past%3D1",
             );
           expect(renderedText(renderedCard(html, keys[1]!))).toContain("RSVP in Discord");
         } else {

@@ -158,7 +158,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const res = await submitWithdraw(ev.key, null);
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(
-        `/join/discord?next=${encodeURIComponent(`/e/${ev.key}`)}`,
+        `/auth/discord?next=${encodeURIComponent(`/e/${ev.key}`)}`,
       );
     });
 
@@ -338,7 +338,7 @@ function browser() {
   const html = String(RsvpButton(props));
   const page = parse(html);
   const root = page.querySelector('[data-island="rsvp-button"]')!;
-  root.setAttribute("data-login-url", "/join/discord?next=%2Fe%2Fraid%2Fone");
+  root.setAttribute("data-login-url", "/auth/discord?next=%2Fe%2Fraid%2Fone");
   const requests: {
     url: string;
     init: RequestInit;

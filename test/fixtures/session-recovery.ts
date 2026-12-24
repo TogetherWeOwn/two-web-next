@@ -6,8 +6,9 @@ import { expiredWriteBanner } from "../../src/write-recovery";
 import { sameOrigin } from "../../src/same-origin";
 import { profilesApp } from "../../src/profiles/routes";
 import { createMemoryProfileStore } from "../../src/profiles/store";
-import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
+import { createMemorySessionStore, hashToken, newSessionToken, type Sql } from "../../src/sessions";
 import type { Env } from "../../src/env";
+import { knownRoster } from "../helpers/known-roster";
 
 export const MEMBER = "100000000000000001";
 export const SECRET = "local-fixture-secret-at-least-32-bytes-long";
@@ -36,10 +37,11 @@ export function recoveryFixture(
     },
   ]);
   const state = { logDown: false, writes: 0 };
-  const env: Env & { SESSION_STORE: typeof sessions } = {
+  const env: Env & { SESSION_STORE: typeof sessions; ROSTER_STORE: Sql } = {
     APP_URL: origin,
     SESSION_SECRET: SECRET,
     SESSION_STORE: sessions,
+    ROSTER_STORE: knownRoster,
     DISCORD_CLIENT_ID: "fixture-client",
     DISCORD_CLIENT_SECRET: "fixture-secret",
     DISCORD_BOT_TOKEN: "fixture-bot",

@@ -92,7 +92,10 @@ for (const target of targets) {
         const signIn = header.getByRole("link", { name: "Sign in with Discord", exact: true });
         const join = header.locator('a[href="/join"]');
         await expect(signIn).toBeVisible();
-        await expect(signIn).toHaveAttribute("href", "/auth/discord");
+        await expect(signIn).toHaveAttribute(
+          "href",
+          `/auth/discord?next=${encodeURIComponent(returnTo)}`,
+        );
         await expect(join).toHaveCount(0);
         await page.setViewportSize({ width: 390, height: 844 });
         await header.getByRole("link", { name: "Menu", exact: true }).click();

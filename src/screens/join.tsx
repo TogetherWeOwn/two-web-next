@@ -35,7 +35,7 @@ export const Join: FC<{
       theme="join"
       markdownAlternate="/join.md"
     >
-      <SiteHeader />
+      <SiteHeader loginReturnTo={next} />
       <main id="main" tabindex={-1}>
         {joinResult ? <JoinResultBanner result={joinResult} /> : null}
         {notice ? (

@@ -190,7 +190,7 @@ it("CONTROL: guest sign-in keeps its exact committed return path and paging keep
   const html = await render(data, "Hono");
   const row = entry(html, KEY, "list");
   expect(row).toContain(
-    "/join/discord?next=%2Fevents%3Fq%3Dcooperative%26game%3DDeep%2BRock%2BGalactic%26page%3D2",
+    "/auth/discord?next=%2Fevents%3Fq%3Dcooperative%26game%3DDeep%2BRock%2BGalactic%26page%3D2",
   );
   const next = html.match(/<a[^>]*data-testid="events-pager-next"[^>]*>/)?.[0];
   expect(next).toBeDefined();
