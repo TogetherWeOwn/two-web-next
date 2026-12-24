@@ -126,6 +126,18 @@ function connect() {
   opened.addEventListener("close", () => lost(opened));
 }
 
+// These pages run no Svelte, so nothing else hides a picture Discord no longer has.
+const AVATARS = ".directory-avatar img";
+document.addEventListener(
+  "error",
+  ({ target }) => {
+    if (target instanceof Element && target.matches(AVATARS)) target.remove();
+  },
+  true,
+);
+for (const image of document.querySelectorAll(AVATARS))
+  if (image.complete && !image.naturalWidth) image.remove();
+
 connect();
 setInterval(showAge, 1_000);
 window.addEventListener("online", connect);

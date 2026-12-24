@@ -130,6 +130,9 @@ try {
         );
         await expect(hero).toContainText("7 of us are in voice right now.");
         await expect(hero).not.toContainText(SUBJECT.username);
+        // Discord's pictures cannot load here, so each one gives way to its plain circle.
+        await expect(rooms.locator(".directory-avatar").first()).toBeVisible();
+        await expect(rooms.locator(".directory-avatar img")).toHaveCount(0);
         await capture(member, "member-live");
 
         await measure(
@@ -179,6 +182,20 @@ try {
           () => expect(presence).toContainText("23"),
         );
         await capture(join, "join-live");
+
+        const extra = await join.evaluate(async (path) => {
+          const sockets = [];
+          const open = () =>
+            new Promise((resolve) => {
+              const socket = new WebSocket(new URL(path, location.href.replace("http", "ws")));
+              socket.onopen = () => resolve(sockets.push(socket));
+              socket.onerror = () => resolve(0);
+            });
+          while (sockets.length < 60 && (await open()));
+          for (const socket of sockets) socket.close();
+          return sockets.length;
+        }, "/api/discord-live/v1");
+        assert.equal(extra + 4, 50, "One address holds 50 sockets, with the four open pages");
 
         // The hub's memory and every socket are lost, and the bot posts again on its own.
         await measure(

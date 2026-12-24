@@ -2,7 +2,8 @@ import type { Env } from "../env";
 import { storeForEnv } from "../http/session";
 import { resolveRequestSession } from "../kit-session";
 import { SESSION_COOKIE } from "../session-cookie";
-import { FEED_PATH, VIEWER_HEADER } from "./feed";
+import { requestClientKey } from "../throttle";
+import { CLIENT_HEADER, FEED_PATH, VIEWER_HEADER } from "./feed";
 import { SOCKET_PATH } from "./page";
 import { liveHub, liveViewer } from "./reader";
 
@@ -22,7 +23,10 @@ export async function handleLiveRequest(request: Request, env: Env): Promise<Res
       return refuse(426, { Upgrade: "websocket" });
     // Another site could otherwise open a socket with this visitor's cookie.
     if (request.headers.get("Origin") !== new URL(env.APP_URL).origin) return refuse(403);
-    const headers = new Headers({ Upgrade: "websocket" });
+    const headers = new Headers({
+      Upgrade: "websocket",
+      [CLIENT_HEADER]: requestClientKey(request.headers),
+    });
     if (request.headers.get("Cookie")?.includes(SESSION_COOKIE)) {
       const session = await resolveRequestSession(request, {
         sessionSecret: env.SESSION_SECRET,

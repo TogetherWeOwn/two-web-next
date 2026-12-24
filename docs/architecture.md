@@ -188,6 +188,9 @@ and sends it a new revision when that viewer's part changes. The browser script
 [`live.js`](../assets/islands/live.js) then fetches the same page again and
 updates its `data-live` parts, so the server alone decides what each person
 sees. RSVP and event writes on the site send a new revision the same way.
+The hub accepts 2,000 sockets in all and 50 from one
+[client address](throttling.md#address-selection). A page it refuses checks for
+itself every 15 to 30 seconds instead.
 
 To make a page live: call `readLive` before the page's other reads, return
 `live: livePage(live)` from its load, render `<LiveFeed live={data.live} />`,

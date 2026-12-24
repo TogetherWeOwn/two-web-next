@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 it("shows each viewer only what they may see and tells every open page", async () => {
@@ -127,6 +128,32 @@ it("tells open pages about a change on the site", async () => {
   const after = await hub.read(null);
   expect(after.eventsRev).not.toBe(before.eventsRev);
   expect(pages[0]!.heard.at(-1)?.rev).toBe(after.rev);
+});
+
+it("refuses an address that already holds its share of the sockets", async () => {
+  const held = { "192.0.2.1": 50, "192.0.2.2": 49 } as Record<string, number>;
+  const getWebSockets = (client?: string) => Array(client ? (held[client] ?? 0) : 99);
+  const acceptWebSocket = vi.fn();
+  vi.stubGlobal("WebSocketPair", function () {
+    return [{}, { serializeAttachment() {}, deserializeAttachment: () => null, send() {} }];
+  });
+  // Node cannot build the 101 response that Workers can.
+  vi.stubGlobal("Response", function (_: null, init: ResponseInit) {
+    return init;
+  });
+  const hub = new LiveHub({ getWebSockets, acceptWebSocket } as never, env);
+  const open = async (client: string) =>
+    (
+      await hub.fetch(
+        new Request("https://site.example/api/discord-live/v1", {
+          headers: { "X-Live-Client": client },
+        }),
+      )
+    ).status;
+  expect(await open("192.0.2.1")).toBe(429);
+  expect(acceptWebSocket).not.toHaveBeenCalled();
+  expect(await open("192.0.2.2")).toBe(101);
+  expect(acceptWebSocket.mock.calls[0]![1]).toEqual(["192.0.2.2"]);
 });
 
 it("closes a page it cannot reach and still tells the others", async () => {
