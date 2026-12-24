@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { Ctx } from "../events/routes-shared";
 import { safeRequestId } from "../request-log";
-import { HotzoneBadSeasonPage, HotzoneSignalNotFoundPage } from "./pages";
+import { renderSitePage } from "../site-page";
 
 export function refuseHotzone(
   c: Ctx,
@@ -12,13 +12,12 @@ export function refuseHotzone(
   if (c.req.method === "HEAD") {
     return c.body(null, status, { "content-type": "text/html; charset=UTF-8" });
   }
-  const supportReference = safeRequestId(requestId);
   return c.html(
-    status === 400 ? (
-      <HotzoneBadSeasonPage supportReference={supportReference} />
-    ) : (
-      <HotzoneSignalNotFoundPage supportReference={supportReference} />
-    ),
+    renderSitePage({
+      kind: "hotzone-refusal",
+      code: status,
+      supportReference: safeRequestId(requestId),
+    }),
     status,
   );
 }

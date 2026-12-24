@@ -4,6 +4,9 @@ import type { AccessEntry } from "../../src/access-log";
 import { profilesApp } from "../../src/profiles/routes";
 import { createMemoryProfileStore } from "../../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
+import { installSitePageRenderer } from "../../src/site-page";
+
+installSitePageRenderer(async (page) => `<!doctype html>${JSON.stringify(page)}`);
 
 const subject = "100000000000000101";
 const viewer = "100000000000000102";

@@ -163,8 +163,8 @@ export async function resolveKitEventEdit(
   try {
     row = await deps.get(deps.db, rawKey);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     alertRequestError(err, { method: "GET", route: "/admin/events/:key" });
+    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     throw err;
   }
   if (!row) return { kind: "notFound" };
@@ -173,8 +173,8 @@ export async function resolveKitEventEdit(
   try {
     roster = await deps.list(deps.db, row.eventKey, query);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     alertRequestError(err, { method: "GET", route: "/admin/events/:key" });
+    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     throw err;
   }
   const now = deps.now ?? new Date();

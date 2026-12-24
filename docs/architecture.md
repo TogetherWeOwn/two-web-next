@@ -231,18 +231,13 @@ Read from: [web/package.json](../web/package.json),
 [bin/smoke.mjs](../bin/smoke.mjs), [bin/json-smoke.mjs](../bin/json-smoke.mjs).
 
 - [web/](../web/) (`two-web-next-kit` in
-  [web/package.json](../web/package.json)) is the SvelteKit strangler and
-  the accepted single page renderer
-  ([ADR 0001](adr/0001-sveltekit-page-renderer.md)), not yet the production
-  Worker: the hook
-  ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) picks exactly one
-  renderer per request from the method-aware manifest in
-  [src/route-ownership.ts](../src/route-ownership.ts) before Kit resolve,
-  and Hono-owned paths (the default, including disabled native routes and the
-  reserved APIs) go to the unchanged in-process Hono app
-  ([web/src/lib/server/hono.ts](../web/src/lib/server/hono.ts)). Status:
-  preview and staging only, not serving production traffic; page families
-  move per the ADR's retirement register.
+  [web/package.json](../web/package.json)) is the SvelteKit app and the
+  production Worker. It renders every page
+  ([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The hook
+  ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) matches the request
+  against [src/route-ownership.ts](../src/route-ownership.ts). A path that is
+  neither a page nor an enabled endpoint family goes to the in-process Hono app
+  ([web/src/lib/server/hono.ts](../web/src/lib/server/hono.ts)).
 - [spike/](../spike/) holds the Hyperdrive-semantics probe only. Status:
   the live Hyperdrive-to-Neon staging run on 2026-10-01 passed 3/3 after an
   earlier pre-SQL refusal was fixed, per the "Live Hyperdrive → Neon staging
@@ -315,8 +310,8 @@ exactly once.
 | `src/env.ts` | entry |
 | `src/error-pages.tsx` | entry |
 | `src/error-registration.ts` | entry |
-| `src/error-responses.tsx` | entry |
-| `src/errors.tsx` | entry |
+| `src/error-responses.ts` | entry |
+| `src/errors.ts` | entry |
 | `src/events/` | events |
 | `src/events-critical-css.ts` | events |
 | `src/exception-class.ts` | observability |
@@ -391,7 +386,6 @@ exactly once.
 | `src/privacy-content.ts` | content |
 | `src/privacy-edge-cache.ts` | http-guard |
 | `src/privacy-edge-entrypoint.ts` | entry |
-| `src/privacy-edge-render.ts` | entry |
 | `src/privacy-edge-request.ts` | http-guard |
 | `src/privacy-edge-router.ts` | entry |
 | `src/privacy.ts` | content |
@@ -423,6 +417,8 @@ exactly once.
 | `src/session-revocation.ts` | auth |
 | `src/session-role-refresh.ts` | auth |
 | `src/sessions.ts` | auth |
+| `src/site-page-hono.tsx` | entry |
+| `src/site-page.ts` | entry |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
 | `src/status-worker/` | observability |

@@ -1,8 +1,8 @@
-import { error } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import type { RequestHandler } from "./$types";
 import { dbFor } from "../../../../src/admin/db";
 import { discordEventsSource } from "../../../../src/events/discord-transients";
+import { endpointFailure } from "../../../../src/error-responses";
 import { loadEventsPage } from "../../../../src/kit-events";
 import { renderEventsHtml } from "../../lib/server/render-events-html";
 import { kitEventsJourneyFor, kitEventsSessionFor } from "../../../../src/kit-session";
@@ -12,7 +12,7 @@ import { serveEventWrite } from "#lib/server/event-write.ts";
 export const trailingSlash = "ignore";
 export const POST = serveEventWrite;
 
-export const GET: RequestHandler = async ({ request, cookies, url, locals, setHeaders }) => {
+export const GET: RequestHandler = async ({ request, cookies, url, locals }) => {
   const collected: Record<string, string> = {};
   const island = request.headers.has("x-two-island");
   let consumeJoinFlash = false;
@@ -56,7 +56,7 @@ export const GET: RequestHandler = async ({ request, cookies, url, locals, setHe
     }
     return response;
   } catch {
-    setHeaders({ "cache-control": "private, no-store", vary: "Cookie, X-Two-Island" });
-    error(503, "Events temporarily unavailable");
+    const headers = new Headers({ vary: "Cookie, X-Two-Island" });
+    return endpointFailure(request, locals.requestId, headers, true);
   }
 };

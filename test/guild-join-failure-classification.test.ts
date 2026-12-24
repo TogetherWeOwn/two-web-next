@@ -358,7 +358,7 @@ describe("join callback handling: every classified failure degrades exactly like
       const { fake, env: e } = isolated();
       const { logs, calls, res, html } = await joinRoundTrip(e, putAnswer);
       expect(res.status).toBe(200);
-      expect(html).toContain("We couldn&#39;t add you automatically");
+      expect(html).toContain("We couldn't add you automatically");
       expect(html).toContain('data-testid="recovery-invite"');
       expect(html).toContain('href="/join" data-testid="recovery-invite"');
       expect(html).not.toContain("Discord is unreachable");
@@ -380,7 +380,7 @@ describe("join callback handling: every classified failure degrades exactly like
     expect(html).toContain("rate-limiting automatic adds");
     expect(html).toContain('data-testid="recovery-invite"');
     expect(html).not.toContain("Discord is unreachable");
-    expect(html).not.toContain("We couldn&#39;t add you automatically");
+    expect(html).not.toContain("We couldn't add you automatically");
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     expect(res.headers.get("retry-after")).toBeNull();
     expect(fake.attempts).toEqual([

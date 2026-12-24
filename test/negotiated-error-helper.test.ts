@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { jsx } from "hono/jsx/jsx-runtime";
-import { BadRequestPage } from "../src/errors";
+import { BadRequestPage } from "../src/error-pages";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
 import type { Env } from "../src/env";
