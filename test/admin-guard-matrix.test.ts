@@ -112,7 +112,7 @@ describe("admin guard matrix (override seams, no DB)", () => {
     expect(res.headers.get("vary")).toContain("Accept");
     const body = await res.text();
     expect(body).toContain("We will be right back");
-    expect(body).toContain('<a class="brand" href="/"');
+    expect(body).toContain('<a class="ember-logo" href="/"');
   });
 
   it("moderator passes with private, no-store", async () => {

@@ -1,8 +1,8 @@
 import type { Context } from "hono";
 import { isDatabaseUnavailable } from "../db/errors";
-import { bufferedMemberHtml, bufferedMemberText } from "../member-reads";
+import { bufferedMemberText } from "../member-reads";
 import { dbFor } from "./db";
-import { ErrorPage } from "./pages/shell";
+import { errorPage } from "./error-pages";
 import type { QueuePreviewVars } from "./queue-preview";
 import { getFeaturedIdByLegacyId } from "./store-featured";
 
@@ -18,8 +18,7 @@ export function legacyRedirect(
 }
 
 export function featuredNotFound(c: Context<QueuePreviewVars>) {
-  c.status(404);
-  return bufferedMemberHtml(c, <ErrorPage heading="Featured content not found" />, 404);
+  return errorPage(c, 404, { heading: "Featured content not found" });
 }
 
 export function featuredLegacyIndex(c: Context<QueuePreviewVars>) {

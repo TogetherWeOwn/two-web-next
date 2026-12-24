@@ -272,7 +272,7 @@ describe("loadActivityLogPage: load failures classify and alert (acceptance)", (
     expectExactlyOneAlert();
   });
 
-  it("listFn classifies: TypeError alerts, unavailable failures add no alert", async () => {
+  it("listFn classifies: TypeError alerts, unavailable failures alert once", async () => {
     const bug = loadWith({
       listFn: async () => {
         throw codeBug();
@@ -288,11 +288,14 @@ describe("loadActivityLogPage: load failures classify and alert (acceptance)", (
         },
       });
       await expectBranded503(down.promise, down.setHeaders);
-      expect(alertLines(), "unavailable failure must not over-alert").toHaveLength(1);
+      const classes = alertLines().map(
+        (line) => (JSON.parse(line) as { exception: string }).exception,
+      );
+      expect(classes).toEqual(["TypeError", "Error"]);
     }
   });
 
-  it("dbForFn classifies: TypeError alerts, unavailable failures add no alert", async () => {
+  it("dbForFn classifies: TypeError alerts, unavailable failures alert once", async () => {
     const bug = loadWith({
       dbForFn: async () => {
         throw codeBug();
@@ -308,19 +311,21 @@ describe("loadActivityLogPage: load failures classify and alert (acceptance)", (
         },
       });
       await expectBranded503(down.promise, down.setHeaders);
-      expect(alertLines(), "unavailable failure must not over-alert").toHaveLength(1);
+      const classes = alertLines().map(
+        (line) => (JSON.parse(line) as { exception: string }).exception,
+      );
+      expect(classes).toEqual(["TypeError", "Error"]);
     }
   });
 });
 
 describe("Kit activity-log manifest: Hono-owned until the enablement review", () => {
-  it("registers GET /admin/activity-log as an audited member read, still Hono-served", () => {
+  it("registers GET /admin/activity-log as an audited member read", () => {
     const manifest = read("src/route-ownership.ts");
     expect(manifest).toMatch(/path:\s*"\/admin\/activity-log"/);
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*resource:\s*"activity_log"/);
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*action:\s*"list"/);
     expect(manifest).toMatch(/\/admin\/activity-log"[^}]*route:\s*"admin\.activity-log\.index"/);
-    expect(manifest).toMatch(/\/admin\/activity-log"[^}]*enabled:\s*false/);
   });
 });
 
@@ -432,10 +437,9 @@ describe("Kit activity-log page: Hono markup contract, no island, no payload", (
 });
 
 describe("Kit parity gates record the activity-log slice as Hono-owned", () => {
-  it("inventories the route with its reads class and enablement state", () => {
+  it("inventories the route with its reads class", () => {
     const gates = read("docs/kit-parity-gates.md");
     expect(gates).toContain("GET /admin/activity-log");
     expect(gates).toContain("admin.activity-log.index");
-    expect(gates).toContain("`enabled: false`");
   });
 });

@@ -68,7 +68,7 @@ describe("Kit featured-new page contract", () => {
 });
 
 describe("Kit featured-new route ownership", () => {
-  it("registers a disabled GET entry with the Hono create reads", async () => {
+  it("registers a GET entry with the Hono create reads", async () => {
     const { ROUTE_MANIFEST } = await import("../src/route-ownership");
     const entry = ROUTE_MANIFEST.find(
       (r) => r.method === "GET" && r.path === "/admin/featured/new",
@@ -76,7 +76,7 @@ describe("Kit featured-new route ownership", () => {
     expect(entry).toMatchObject({
       method: "GET",
       path: "/admin/featured/new",
-      enabled: false,
+      enabled: true,
       reads: {
         resource: "featured_contents",
         action: "view",

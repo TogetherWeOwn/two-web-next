@@ -1,14 +1,3 @@
-export {
-  BadRequestPage,
-  ForbiddenPage,
-  GonePage,
-  InternalErrorPage,
-  MaintenancePage,
-  NotFoundPage,
-  OwnProfileOnlyPage,
-  PayloadTooLargePage,
-  RateLimitedPage,
-} from "./error-pages";
 export { registerErrorHandlers } from "./error-registration";
 export {
   badRequest,

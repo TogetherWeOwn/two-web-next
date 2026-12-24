@@ -11,10 +11,8 @@ import { gathering } from "./helpers/calendar-multiday-acceptance";
 const modelModule = fileURLToPath(new URL("../src/events/page-models.server.ts", import.meta.url));
 const virtualModules = new Map([
   [
-    "sveltekit",
-    `export function error(status, message) {
-      throw new globalThis.__kitEventsEndpoint.HttpError(status, message);
-    }`,
+    "site-page",
+    "export const renderSitePage = async ({ kind, code }) => `<!doctype html>${kind} ${code}`;",
   ],
   [
     "workers",
@@ -50,14 +48,6 @@ const virtualModules = new Map([
 let GET;
 let seams;
 
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-    this.body = { message };
-  }
-}
-
 beforeAll(async () => {
   const { outputFiles } = await build({
     entryPoints: [fileURLToPath(new URL("../web/src/routes/events/+server.ts", import.meta.url))],
@@ -71,7 +61,7 @@ beforeAll(async () => {
         name: "kit-events-endpoint-test",
         setup(build) {
           const replacements = [
-            [/^@sveltejs\/kit$/, "sveltekit"],
+            [/\/site-page$/, "site-page"],
             [/^cloudflare:workers$/, "workers"],
             [/src\/admin\/db$/, "db"],
             [/src\/kit-session$/, "session"],
@@ -98,7 +88,6 @@ beforeAll(async () => {
 
 beforeEach(() => {
   seams = {
-    HttpError,
     model: vi.fn(async ({ input: { q, page } }) => ({
       state: { view: "list", month: "2026-10", q, past: false, page },
       upcoming: page === 2 ? [] : [gathering({ title: "<drill>", proofMarker: "not-public" })],
@@ -134,30 +123,23 @@ function requestEvent(options = {}) {
       ...(island ? { "x-two-island": "events-calendar" } : {}),
     },
   });
-  const headers = new Headers();
   const deleteCookie = vi.fn();
   const event = {
     request,
     url: new URL(request.url),
     locals: { restoredWrite },
     cookies: { delete: deleteCookie },
-    setHeaders(values) {
-      for (const [name, value] of Object.entries(values)) headers.set(name, value);
-    },
   };
-  return { event, headers, deleteCookie };
+  return { event, deleteCookie };
 }
 
 async function expectUnavailable(event) {
-  const failure = await GET(event).then(
-    () => null,
-    (error) => error,
-  );
-  expect(failure).toBeInstanceOf(HttpError);
-  expect(failure).toMatchObject({
-    status: 503,
-    body: { message: "Events temporarily unavailable" },
-  });
+  const response = await GET(event);
+  expect(response.status).toBe(503);
+  expect(await response.text()).toBe("<!doctype html>error 503");
+  expect(response.headers.get("retry-after")).toBe("60");
+  expect(response.headers.get("cache-control")).toBe("no-store, private");
+  expect(response.headers.get("vary")).toBe("Cookie, X-Two-Island, Accept");
   expect(seams.model).toHaveBeenCalledOnce();
   expect(seams.render).toHaveBeenCalledOnce();
 }
@@ -232,40 +214,36 @@ describe("Kit events selected-game catalog link", () => {
 });
 
 describe("Kit events endpoint late-failure contract", () => {
-  it("replaces anonymous success-cache headers with private no-store on render failure", async () => {
-    const { event, headers, deleteCookie } = requestEvent();
+  it("answers a render failure with an uncached outage page", async () => {
+    const { event, deleteCookie } = requestEvent();
     failRendering();
 
     await expectUnavailable(event);
-
-    expectPrivate(headers);
     expect(deleteCookie).not.toHaveBeenCalled();
   });
 
   it("does not queue a join-flash deletion when rendering fails", async () => {
-    const { event, headers, deleteCookie } = requestEvent({ flash: true });
+    const { event, deleteCookie } = requestEvent({ flash: true });
     failRendering();
 
     await expectUnavailable(event);
 
     expect(seams.render.mock.calls[0][0]).toMatchObject({ joinResult: "added" });
-    expectPrivate(headers);
     expect(deleteCookie).not.toHaveBeenCalled();
   });
 
   it("does not queue a join-flash deletion when Response construction fails", async () => {
-    const { event, headers, deleteCookie } = requestEvent({ flash: true });
-    const construct = vi.fn(() => {
+    const { event, deleteCookie } = requestEvent({ flash: true });
+    const construct = vi.fn(Reflect.construct).mockImplementationOnce(() => {
       throw new Error("response construction failed after rendering");
     });
     vi.stubGlobal("Response", new Proxy(Response, { construct }));
 
     await expectUnavailable(event);
 
-    expect(construct).toHaveBeenCalledOnce();
+    expect(construct).toHaveBeenCalledTimes(2);
     const rendered = await seams.render.mock.results[0].value;
     expect(rendered.body).toContain('data-testid="join-result"');
-    expectPrivate(headers);
     expect(deleteCookie).not.toHaveBeenCalled();
   });
 });

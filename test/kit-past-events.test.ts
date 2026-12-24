@@ -411,7 +411,7 @@ describe("hook archive dispatch", () => {
     expect(guard).toHaveBeenCalledOnce();
   });
 
-  it("keeps the archive guard in front of an opted-in production render", async () => {
+  it("keeps the archive guard in front of the production render", async () => {
     const appUrl = "https://togetherweown.com";
     const req = request(`${appUrl}/events/past?page=2`);
     const resolve = vi.fn(async () => cachedResponse());
@@ -421,7 +421,6 @@ describe("hook archive dispatch", () => {
       { request: req, url: new URL(req.url), route: { id: "/events/past" } },
       {
         appUrl,
-        kitRouteArchive: "true",
         honoFetch,
         resolve,
         pastArchive: (request, render, id) =>
