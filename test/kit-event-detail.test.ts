@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { jsx } from "hono/jsx";
@@ -475,7 +476,9 @@ describe("event-detail gate order", () => {
     expect(outcome.model.suggestions).toEqual([]);
   });
 
-  it("refuses an indeterminate session as unavailable after the public lookup", async () => {
+  it("refuses an indeterminate session as unavailable and alerts after the public lookup", async () => {
+    __resetAlertRateLimitForTests();
+    const alert = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = fakeStore();
     const getEventFn = vi.fn(store.getEventFn);
     const attendeesFn = vi.fn(store.attendeesFn);
@@ -485,6 +488,7 @@ describe("event-detail gate order", () => {
     expect(outcome.status).toBe(503);
     expect(getEventFn).toHaveBeenCalled();
     expect(attendeesFn).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('"route":"/e/:key"'));
   });
 
   it("answers cancelled 410 before any session-gated read", async () => {

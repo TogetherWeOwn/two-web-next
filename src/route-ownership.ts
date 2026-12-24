@@ -631,17 +631,6 @@ export async function dispatchHookRequest(
   return applySingleValidator(event.request, await dispatchOwnedRequest(event, deps));
 }
 
-// Kit ignores a page's `csr = false` when its load throws, then the CSP blocks the start script.
-function withoutKitClient(response: Response): Response {
-  return new HTMLRewriter()
-    .on('link[rel="modulepreload"], script:not([src])', {
-      element(element) {
-        element.remove();
-      },
-    })
-    .transform(response);
-}
-
 async function dispatchOwnedRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
@@ -669,9 +658,7 @@ async function dispatchOwnedRequest(
     }
     event.locals = { ...(event.locals as object), requestId };
     const rendered = await deps.resolve(event);
-    const missingGame = rendered.status === 404 && event.route?.id === "/games/[slug]";
-    const page = missingGame ? withoutKitClient(rendered) : rendered;
-    const response = await finishKitResponse(page, event, deps, requestId);
+    const response = await finishKitResponse(rendered, event, deps, requestId);
     response.headers.set("Cache-Control", "no-store");
     if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
