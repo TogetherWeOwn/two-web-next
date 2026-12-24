@@ -10,13 +10,13 @@ import type { Db } from "../../src/db/index";
 import { events } from "../../src/db/admin-schema";
 import type { Env } from "../../src/env";
 import { registerEventRoutes } from "../../src/events/routes";
-import { loadEventsPage } from "../../src/kit-events";
+import { type KitEventsLoadData, loadEventsPage } from "../../src/kit-events";
 import { partialEvent } from "./calendar-discord-partial";
 
-type KitRender = typeof import("../../web/src/lib/server/render-events-html").renderEventsHtml;
+type KitRenderers = typeof import("../../web/src/lib/server/render-events-html");
 const root = fileURLToPath(new URL("../../", import.meta.url).href);
 const webRequire = createRequire(new URL("../../web/package.json", import.meta.url).href);
-let loaded: Promise<KitRender> | undefined;
+let loaded: Promise<KitRenderers> | undefined;
 export const kitCalendarStyles = new Map<string, string>();
 
 export function retainKitCalendarStyles(outputFiles: OutputFile[]) {
@@ -35,18 +35,17 @@ export const kitCalendarCss: Plugin = {
   },
 };
 
-export function renderKitEvents(...args: Parameters<KitRender>): ReturnType<KitRender> {
+function loadKitRenderers(): Promise<KitRenderers> {
   loaded ??= (async () => {
     const { compile } = webRequire("svelte/compiler");
     const { outputFiles } = await build({
-      entryPoints: [join(root, "web/src/lib/server/render-events-html.tsx")],
+      entryPoints: [join(root, "web/src/lib/server/render-events-html.ts")],
       nodePaths: [join(root, "web/node_modules")],
       bundle: true,
       format: "esm",
       platform: "node",
       write: false,
       outdir: ".",
-      tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
       plugins: [
         kitCalendarCss,
         {
@@ -64,9 +63,27 @@ export function renderKitEvents(...args: Parameters<KitRender>): ReturnType<KitR
     });
     retainKitCalendarStyles(outputFiles);
     const bundleUrl = `data:text/javascript;base64,${Buffer.from(outputFiles.find((file) => file.path.endsWith(".js"))!.text).toString("base64")}`;
-    return ((await import(bundleUrl)) as { renderEventsHtml: KitRender }).renderEventsHtml;
+    return (await import(bundleUrl)) as KitRenderers;
   })();
-  return loaded.then((render) => render(...args));
+  return loaded;
+}
+
+export async function renderKitEvents(
+  data: KitEventsLoadData | { queryTooLong: true; appUrl: string },
+  headers: Record<string, string>,
+  restoredWrite = false,
+  island = false,
+  dealsLinked = false,
+) {
+  if (data.queryTooLong) throw new Error("The too-long refusal is a site page");
+  const { renderEventsDocument, renderEventsFragment } = await loadKitRenderers();
+  return {
+    status: 200,
+    headers: { ...headers, "content-type": "text/html; charset=UTF-8" } as Record<string, string>,
+    body: island
+      ? await renderEventsFragment(data)
+      : await renderEventsDocument(data, { restoredWrite, dealsLinked }),
+  };
 }
 
 export const GAME_ORIGIN = "https://calendar.example.test";

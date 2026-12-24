@@ -16,7 +16,7 @@ import type { Db } from "../src/db/index";
 import { dealsMarkdown } from "../src/games/deals-hub";
 import type { observeHttpRequest } from "../src/http/request-observation";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
@@ -867,7 +867,7 @@ describe("Kit GET /events anonymous payload", () => {
       new NodeURL("../web/src/routes/events/+server.ts", import.meta.url),
       "utf8",
     );
-    expect(source).toContain("new Response(rendered.body");
+    expect(source).toContain("new Response(body, {");
   });
 });
 
@@ -4156,7 +4156,7 @@ describe("Kit static-leaf anonymous payloads", () => {
         setHeaders: vi.fn(),
       }),
     );
-    expect(payload).toContain("data-timezone-planner");
+    expect(payload).toContain('"regions":["us-central","us-east"]');
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
   });
 
@@ -4314,7 +4314,7 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("voice");
-    expect(data["voiceHtml"]).toBe("<p>Voice activity is unavailable right now.</p>");
+    expect(data["voice"]).toEqual({ state: "unavailable" });
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/voice");
   });
@@ -4327,7 +4327,7 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("games");
-    expect(Object.keys(data).sort()).toEqual(["appUrl", "periodPickerHtml", "season", "signal"]);
+    expect(Object.keys(data).sort()).toEqual(["appUrl", "season", "shortcuts", "signal"]);
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/games");
   });

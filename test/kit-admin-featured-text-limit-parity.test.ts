@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +8,8 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { clearAuditRows } from "./helpers/audit-rows";
+import { savedFeatured } from "./helpers/featured-saved-content-cases";
+import { renderNewKit, renderSavedKit } from "./helpers/featured-saved-content-render";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -26,12 +26,8 @@ const envBase: Env = {
   SESSION_SECRET,
 };
 
-function kitSource(rel: string): string {
-  return readFileSync(fileURLToPath(new URL(rel, import.meta.url).href), "utf8");
-}
-
-const newSource = kitSource("../web/src/routes/admin/featured/new/+page.svelte");
-const editSource = kitSource("../web/src/routes/admin/featured/[id]/+page.svelte");
+const newSource = await renderNewKit();
+const editSource = await renderSavedKit(savedFeatured({ id: 7 }));
 
 function* liveSpans(source: string): Generator<string> {
   let index = 0;
@@ -57,20 +53,17 @@ function matchLive(source: string, pattern: RegExp): RegExpMatchArray | null {
 }
 
 function saveFormAction(source: string): string {
-  const plain = matchLive(source, /<form method="post" action="([^"]+)"/)?.[1];
-  if (plain) return plain;
-  const templated = matchLive(source, /<form method="post" action=\{`([^`]+)`\}/)?.[1];
-  if (templated) return templated;
+  const action = matchLive(source, /<form method="post" action="([^"]+)"/)?.[1];
+  if (action) return action;
   throw new Error("Kit featured page has no plain-POST save form action");
 }
 
 const KIT_NEW_ACTION = saveFormAction(newSource);
-const KIT_EDIT_ACTION_TEMPLATE = saveFormAction(editSource);
+const KIT_EDIT_ACTION = saveFormAction(editSource);
 
 function kitEditAction(id: number): string {
-  const resolved = KIT_EDIT_ACTION_TEMPLATE.replace(/\$\{[^}]+\}/, String(id));
-  expect(resolved, "Kit edit action must embed the record id exactly once").not.toContain("${");
-  return resolved;
+  expect(KIT_EDIT_ACTION, "Kit edit action must end with the record id").toMatch(/\/7$/);
+  return KIT_EDIT_ACTION.replace(/7$/, String(id));
 }
 
 function appPath(publicPath: string): string {

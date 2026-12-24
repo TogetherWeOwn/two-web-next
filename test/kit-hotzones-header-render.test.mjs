@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-import { renderHotzoneGrid } from "../src/hotzones/pages";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(join(root, "web/package.json"));
@@ -66,20 +65,18 @@ const cases = ["all", "2026-10"].flatMap((season) =>
 );
 
 function fixture(signal, season) {
-  const gridHtml = renderHotzoneGrid(cells, `Activity for season ${season}`);
   return {
     appUrl: "https://example.test",
     season,
     signal,
     joins: cells,
+    cells,
     voice: { state: "counting" },
+    shortcuts: { month: "2026-10", quarter: "2026-Q4" },
     total: 0,
     joinsTotal: 0,
     eventCount: 0,
     retentionNote: null,
-    gridHtml,
-    joinsHtml: gridHtml,
-    voiceHtml: gridHtml,
     data: { signal, cells, voice: { state: "counting" }, total: 0, eventCount: 0 },
   };
 }

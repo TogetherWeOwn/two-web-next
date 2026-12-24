@@ -1,21 +1,16 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
+import HotzoneGrid from "#lib/HotzoneGrid.svelte";
+import HotzonePeriodPicker from "#lib/HotzonePeriodPicker.svelte";
+import HotzoneVoice from "#lib/HotzoneVoice.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import { GAMES_NOT_MEASURED } from "../../../../src/hotzones/games";
 import type { PageProps } from "./$types";
 import "./hotzones.css";
 
 let { data }: PageProps = $props();
-const {
-  season,
-  joinsHtml,
-  joinsTotal,
-  eventCount,
-  voiceHtml,
-  retentionNote,
-  appUrl,
-  periodPickerHtml,
-} = $derived(data);
+const { season, joins, joinsTotal, eventCount, voice, retentionNote, appUrl, shortcuts } =
+  $derived(data);
 const destination = $derived(season === "all" ? "/hotzones" : `/hotzones?season=${season}`);
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
 </script>
@@ -36,7 +31,7 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   <p>Aggregate activity by hour and weekday for season {season}: {joinsTotal} joins across {eventCount} scheduled gatherings.</p>
   <p>Successful joins only (added or already a member); denied, error and degraded attempts never count.</p>
   {#if retentionNote}<p>{retentionNote}</p>{/if}
-  {@html periodPickerHtml}
+  <HotzonePeriodPicker action="/hotzones" {season} {shortcuts} />
   <nav class="hotzone-signals" aria-label="Hot zones">
     <ul>
       <li><a href={destination} aria-current="page">All hot zones</a></li>
@@ -47,11 +42,11 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   </nav>
   <section aria-labelledby="hotzones-joins-heading">
     <h2 id="hotzones-joins-heading"><a href="/hotzones/joins{qs}">Joins</a></h2>
-    {@html joinsHtml}
+    <HotzoneGrid cells={joins} caption={`Join activity for season ${season}`} />
   </section>
   <section aria-labelledby="hotzones-voice-heading">
     <h2 id="hotzones-voice-heading"><a href="/hotzones/voice{qs}">Voice</a></h2>
-    {@html voiceHtml}
+    <HotzoneVoice hours={voice} />
   </section>
   <section aria-labelledby="hotzones-games-heading">
     <h2 id="hotzones-games-heading"><a href="/hotzones/games{qs}">Games</a></h2>
