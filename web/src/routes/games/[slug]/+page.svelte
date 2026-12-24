@@ -1,4 +1,5 @@
 <script lang="ts">
+import "#lib/facts.css";
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
