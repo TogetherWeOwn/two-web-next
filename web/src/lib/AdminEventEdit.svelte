@@ -1,9 +1,9 @@
 <script lang="ts">
 import type { EventEditorView } from "../../../src/admin/kit-event-edit";
 import AdminEventFields from "./AdminEventFields.svelte";
-import AdminEventProblems from "./AdminEventProblems.svelte";
 import AdminEventRoster from "./AdminEventRoster.svelte";
 import AdminEventStatus from "./AdminEventStatus.svelte";
+import AdminFormNotice from "./AdminFormNotice.svelte";
 import AdminShell from "./AdminShell.svelte";
 
 let { view, restoredWrite = false }: { view: EventEditorView; restoredWrite?: boolean } = $props();
@@ -30,10 +30,11 @@ const islands =
       Saved. <a class="link" href={`/e/${encodeURIComponent(view.key)}?review=1`}>Review the saved event before publishing</a>
     </p>
   {/if}
-  <AdminEventProblems
+  <AdminFormNotice
     errors={view.errors}
+    kind="event"
     mode="edit"
-    stale={view.saveRefused && { ...view.saveRefused, action }}
+    refused={view.saveRefused && { ...view.saveRefused, latestHref: action }}
   />
   <form method="post" {action} data-event-editor="" data-event-draft={view.isDraft ? "" : undefined}>
     <input type="hidden" name="saved_baseline" value={view.values.saved_baseline ?? ""} />

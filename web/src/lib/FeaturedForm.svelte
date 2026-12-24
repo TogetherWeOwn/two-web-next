@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { FeaturedSavedView } from "../../../src/admin/kit-featured-edit";
+import AdminFormNotice from "./AdminFormNotice.svelte";
 import AdminShell from "./AdminShell.svelte";
-import FeaturedFormNotice from "./FeaturedFormNotice.svelte";
 
 let {
   saved,
@@ -121,7 +121,12 @@ function described(name: string, id: string, hint = false) {
       </div>
     </section>
   {/if}
-  <FeaturedFormNotice {errors} {saveRefused} {saved} />
+  <AdminFormNotice
+    {errors}
+    kind="featured"
+    mode={saved ? "edit" : "new"}
+    refused={saveRefused && saved && { reason: saveRefused, savedAt: saved.updatedAt || null, latestHref: action }}
+  />
   <form
     method="post"
     {action}

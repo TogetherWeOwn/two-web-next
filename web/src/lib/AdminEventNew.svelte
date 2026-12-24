@@ -1,7 +1,7 @@
 <script lang="ts">
 import AdminEventField from "./AdminEventField.svelte";
 import AdminEventFields from "./AdminEventFields.svelte";
-import AdminEventProblems from "./AdminEventProblems.svelte";
+import AdminFormNotice from "./AdminFormNotice.svelte";
 import AdminShell from "./AdminShell.svelte";
 
 let {
@@ -27,7 +27,7 @@ const islands =
 <AdminShell {restoredWrite} title="New event" watchAuth={!refused}>
 <section>
   <h1>New event</h1>
-  <AdminEventProblems {errors} mode="new" />
+  <AdminFormNotice {errors} kind="event" mode="new" />
   <form
     method="post"
     action="/admin/events"
