@@ -115,6 +115,10 @@
   display: grid;
   gap: 16px;
 }
+/* The live voice slot stays on the page while it has nothing to show */
+.event-theme .event-layout-rail > [data-live]:not(:has(*)) {
+  display: none;
+}
 .event-theme :is(.seat-card, .event-facts, .event-meta, .event-share) {
   margin: 0;
   border: 1px solid var(--ember-hair-2);

@@ -2,6 +2,9 @@ import { renderDate } from "../../../../../src/render-clock";
 import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import type { PageServerLoad } from "./$types";
+import { dbFor } from "../../../../../src/admin/db";
+import { livePage, liveViewer, readLive } from "../../../../../src/discord-live/reader";
+import { voiceView } from "../../../../../src/discord-live/view";
 import {
   eventDetailConsumesFlash,
   eventDetailErrorPayload,
@@ -25,6 +28,7 @@ export const load: PageServerLoad = async ({
     typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
       ? renderDate(request, env)
       : new Date();
+  const live = await readLive(env, liveViewer(locals));
   const outcome = await resolveKitEventDetail({
     key: params.key ?? "",
     now,
@@ -53,25 +57,33 @@ export const load: PageServerLoad = async ({
     });
   }
   const { model } = outcome;
-  if (
-    env.DISCORD_LIVE_SOCKET_ENABLED === "true" &&
-    (locals.status === "guest" || locals.status === "authenticated") &&
-    !model.viewerMember &&
-    !model.review &&
-    !model.isEnded &&
-    model.status === "published"
-  ) {
-    return { model, publicVoiceEnabled: true };
-  }
+  const page = {
+    model,
+    live: livePage(
+      live,
+      // A visitor's open page cannot read /events.json, so its new counts come with the page.
+      model.viewerAuthenticated
+        ? undefined
+        : {
+            event_key: model.eventKey,
+            going_count: model.goingCount,
+            going_occupancy: model.goingOccupancy,
+            capacity: model.capacity,
+          },
+    ),
+    ...(model.status === "published" &&
+      !model.isEnded &&
+      !model.review && { voice: await voiceView(live, model.viewerMember, () => dbFor({ env })) }),
+  };
   if (!model.viewerMember || model.review || (model.status !== "published" && !model.isEnded)) {
-    return { model };
+    return page;
   }
   const startsAt = Date.parse(model.timeDatetime);
   const endsAt = Date.parse(model.endsAt);
-  if (!(startsAt < endsAt)) return { model };
+  if (!(startsAt < endsAt)) return page;
 
   return {
-    model,
+    ...page,
     lifeline: composeLifeline({ eventKey: model.eventKey, startsAt, endsAt }, {}, now.getTime(), [
       "counting",
     ]),
