@@ -47,6 +47,7 @@ type VisibilityClass =
   | "member-session"
   | "moderator-admin"
   | "auth-or-probe"
+  | "internal"
   | "hono-fallback";
 
 const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
@@ -94,6 +95,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "rules/+page.server.ts",
     "sitemap_index.xml/+server.ts",
     "terms.md/+server.ts",
+    "terms/+page.server.ts",
     "tools/crossplay-checker.md/+server.ts",
     "tools/crossplay-checker/+page.server.ts",
     "tools/game-picker/+page.server.ts",
@@ -176,6 +178,12 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "login/+server.ts",
     "logout/+server.ts",
     "logout/everywhere/+server.ts",
+  ],
+  internal: [
+    "__site/admin-error/+page.server.ts",
+    "__site/error/+page.server.ts",
+    "__site/hotzone-refusal/+page.server.ts",
+    "__site/recovery/+page.server.ts",
   ],
   "hono-fallback": ["[...path]/+server.ts"],
 };
@@ -330,6 +338,19 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
           }));
           plugin.onResolve({ filter: /^#lib\// }, (args) => ({
             path: resolve(webLibRoot, args.path.slice("#lib/".length)),
+          }));
+          plugin.onResolve({ filter: /^\$app\/server$/ }, () => ({
+            path: "app-server",
+            namespace: "kit-test",
+          }));
+          plugin.onLoad({ filter: /^app-server$/, namespace: "kit-test" }, () => ({
+            contents: "export const getRequestEvent = undefined;",
+          }));
+          plugin.onLoad({ filter: /\/src\/site-page\.ts$/ }, () => ({
+            contents: `
+              export const installSitePageRenderer = () => {};
+              export const renderSitePage = async () => "<!doctype html>";
+            `,
           }));
           plugin.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
             path: "workers",
@@ -497,7 +518,7 @@ describe("Kit server-route visibility completeness (M03: #1647/#3520)", () => {
 
 describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => {
   beforeEach(() => {
-    setRuntimeEnv(baseEnv({ KIT_ROUTE_MEMBERS_NOT_FOUND: "true" }));
+    setRuntimeEnv(baseEnv({}));
   });
 
   const emptyCookies: CookieJar = { get: () => undefined, set: () => {}, delete: () => {} };
@@ -541,17 +562,13 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
     expect(resolveCalls).toBe(0);
   });
 
-  it("keeps /members/:user routed past the retired /members 404 and preserves flag-off delegation", async () => {
-    let honoPaths: string[] = [];
-    globalState[HONO_KEY] = (req: Request) => {
-      honoPaths.push(new URL(req.url).pathname);
-      return new Response("delegated-member-route", {
-        status: 302,
-        headers: { location: "/auth/discord", "cache-control": "no-store, private" },
-      });
+  it("keeps /members/:user routed past the retired /members 404", async () => {
+    let honoCalls = 0;
+    globalState[HONO_KEY] = () => {
+      honoCalls += 1;
+      return new Response("unexpected-hono");
     };
-
-    const memberResponse = await hooksMod.handle({
+    const response = await hooksMod.handle({
       event: {
         request: new Request(`${APP}/members/${OWNER_ID}`),
         url: new URL(`${APP}/members/${OWNER_ID}`),
@@ -560,27 +577,10 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
         isDataRequest: false,
         cookies: emptyCookies,
       },
-      resolve: async () => new Response("kit-member-route", { status: 200 }),
+      resolve: async () => new Response("kit-member-route"),
     });
-    expect(memberResponse.status).toBe(302);
-    expect(memberResponse.headers.get("location")).toBe("/auth/discord");
-    expect(honoPaths).toEqual([`/members/${OWNER_ID}`]);
-
-    honoPaths = [];
-    setRuntimeEnv(baseEnv({ KIT_ROUTE_MEMBERS_NOT_FOUND: "false" }));
-    const flagOffResponse = await hooksMod.handle({
-      event: {
-        request: new Request(`${APP}/members`),
-        url: new URL(`${APP}/members`),
-        locals: {},
-        route: { id: null },
-        isDataRequest: false,
-        cookies: emptyCookies,
-      },
-      resolve: async () => new Response("unexpected-kit-resolve", { status: 200 }),
-    });
-    expect(flagOffResponse.status).toBe(302);
-    expect(honoPaths).toEqual(["/members"]);
+    expect(await response.text()).toBe("kit-member-route");
+    expect(honoCalls).toBe(0);
   });
 });
 

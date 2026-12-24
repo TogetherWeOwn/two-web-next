@@ -74,8 +74,8 @@ export async function resolveKitFeaturedEdit(
   try {
     row = await deps.get(deps.db, id);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     alertRequestError(err, { method: "GET", route: "/admin/featured/:id" });
+    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     throw err;
   }
   if (!row) return { kind: "notFound" };

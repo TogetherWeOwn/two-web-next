@@ -80,8 +80,8 @@ differs by call site:
   except a classified transport/server outage (see
   [`isDatabaseUnavailable`](../src/db/errors.ts)), which it rethrows so the
   global handler renders the shared 503 envelope (see
-  [`internalErrorHandler`](../src/error-responses.tsx), or
-  [`unhandledEndpointError`](../src/error-responses.tsx) for Kit's join start). The outage matrix pins
+  [`internalErrorHandler`](../src/error-responses.ts), or
+  [`unhandledEndpointError`](../src/error-responses.ts) for Kit's join start). The outage matrix pins
   the classified case: `GET /join/discord` and `GET /join/callback` answer 503
   on a refused Postgres socket (see
   [`test/db-outage-matrix.test.ts`](../test/db-outage-matrix.test.ts)). Non-error

@@ -241,14 +241,11 @@ describe("Kit admin tab-sync probe port (fails until the enablement slice lands 
     expect(bodies).toMatch(/Max-Age|SESSION_TTL_SECONDS|maxAge/);
   });
 
-  it("the Kit probe adds no wider writes and the admin stays Hono-owned until enablement", () => {
+  it("the Kit probe adds no wider writes", () => {
     const layout = read("web/src/routes/admin/+layout.server.ts");
     expect(layout).not.toMatch(/__Host-two_session=/);
     expect(layout).not.toMatch(/issueSession|\.revoke\(|\.rotate\(|revokeLineage/);
     expect(layout).toContain("csr = false");
-    const manifest = read("src/route-ownership.ts");
-    expect(manifest).toMatch(/path:\s*"\/admin"/);
-    expect(manifest).toMatch(/\/admin"[^}]*enabled:\s*false/);
     for (const f of ["web/src/lib/AdminShell.svelte", "web/src/routes/admin/+page.svelte"]) {
       expect(read(f)).not.toContain("window.TwoAuth =");
     }

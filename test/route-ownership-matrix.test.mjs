@@ -97,7 +97,7 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
 
   it.each([
     ["event-writes", "/events", "kit"],
-    ["admin", "/admin/events", "hono"],
+    ["admin", "/admin/events", "kit"],
   ])(
     "selects the %s POST while preserving the current GET and HEAD owners",
     (family, path, reader) => {

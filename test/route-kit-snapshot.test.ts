@@ -164,7 +164,7 @@ describe("completion declarations", () => {
       for (const sourceName of [
         source,
         "src/index.tsx admin middleware chain; API-0b",
-        "docs/adr/0001-sveltekit-page-renderer.md#page-families-move-to-kit-before-m0",
+        "docs/adr/0001-sveltekit-page-renderer.md#page-families",
       ]) {
         expect(() =>
           assertCompletionDeclarations(
