@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { priorGrid } from "../../src/hotzones/aggregates";
 
 export const CAPTURE_SEED = "ember-capture-v1";
 export const CAPTURE_INSTANT = "2098-12-31T20:00:00.000Z";
@@ -211,10 +210,10 @@ export function captureRoutes(): RouteState[] {
     "profiles:900000000000009802",
   ]);
   add("leaderboard-member", "/leaderboards/members", "member", ["leaderboard"]);
-  add("hotzones-guest", "/hotzones", "guest", ["joins", "voice", "games"]);
+  add("hotzones-guest", "/hotzones", "guest", ["joins"]);
   add("hotzones-joins-guest", "/hotzones/joins", "guest", ["joins"]);
-  add("voice-guest", "/voice", "guest", ["voice"]);
-  add("games-guest", "/games", "guest", ["games"]);
+  add("voice-guest", "/voice");
+  add("games-guest", "/games");
   add("admin-moderator", "/admin", "moderator", ["events", "join_attempts"]);
   add("admin-events-moderator", "/admin/events", "moderator", ["events"]);
   add("admin-events-new-moderator", "/admin/events/new", "moderator");
@@ -252,15 +251,14 @@ export const captureHash = (value: unknown) =>
 export function captureManifest() {
   const tables = captureTables();
   const routeStates = captureRoutes();
-  const data = { tables, voice: priorGrid("voice"), games: priorGrid("games") };
   return {
     version: 1,
     seedId: CAPTURE_SEED,
     renderInstant: CAPTURE_INSTANT,
-    dataHash: captureHash(data),
+    dataHash: captureHash(tables),
     bindingsHash: captureHash(routeStates),
     hashProvenance:
-      "SHA-256 of canonical UTF-8 JSON: sorted object keys, declared array order, ISO UTC timestamps; seed-owned table columns plus shipped voice/game priors. Excludes session material, schema names and runtime audit writes.",
+      "SHA-256 of canonical UTF-8 JSON: sorted object keys, declared array order, ISO UTC timestamps; seed-owned table columns. Excludes session material, schema names and runtime audit writes.",
     ids: {
       events: CAPTURE_KEYS,
       member: CAPTURE_IDENTITIES.member.userId,
@@ -291,14 +289,6 @@ export function captureManifest() {
         source: "join_attempts + profiles + events",
         successfulAttempts: 2,
         allTimeEventCount: 5,
-      },
-      voice: {
-        source: "shipped priorGrid(voice), estimate, not live Discord",
-        hash: captureHash(data.voice),
-      },
-      games: {
-        source: "shipped priorGrid(games), estimate, not live Discord",
-        hash: captureHash(data.games),
       },
       leaderboard: {
         source: "users + profiles + rsvps + events",
