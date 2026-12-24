@@ -1261,7 +1261,7 @@ const KIT_BINDING_KEYS = (
 const KIT_CONFIG_KEYS = new Set(
   (
     "$schema name main compatibility_date compatibility_flags observability workers_dev " +
-    "preview_urls placement tail_consumers version_metadata keep_vars triggers queues assets hyperdrive vars"
+    "preview_urls placement tail_consumers version_metadata keep_vars triggers queues assets hyperdrive durable_objects vars"
   ).split(" "),
 );
 
