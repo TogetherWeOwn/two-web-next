@@ -12,7 +12,8 @@ function renderInline(src: string): string {
         ? `<code>${escapeHtml(segment)}</code>`
         : escapeHtml(segment)
             .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-            .replace(/\[([^\]]+)\]\((\/[a-z-]+)\)/g, '<a href="$2">$1</a>'),
+            .replace(/\[([^\]]+)\]\((\/[a-z-]+)\)/g, '<a href="$2">$1</a>')
+            .replace(/\blegal@two\.gg\b/g, '<a href="mailto:$&">$&</a>'),
     )
     .join("");
 }

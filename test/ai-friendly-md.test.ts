@@ -256,7 +256,8 @@ describe("md builders (pure, DB-free)", () => {
     expect(body).not.toMatch(/training/i);
     expect(body).not.toMatch(/member directory/i);
     expect(body).toContain("profiles are members-only and never appear here");
-    expect(body).toContain("website RSVPs, Discord reminders");
+    expect(body).toContain("website RSVPs, calendar reminders");
+    expect(body).not.toContain("Discord reminders");
     expect(body).not.toMatch(/Steam|\/u\/|waitlist/i);
   });
 
@@ -385,7 +386,11 @@ describe("static .md routes (DB-free)", () => {
   it("matches HTML copy on every static leaf (content parity)", async () => {
     const pairs: Array<[string, string, string[]]> = [
       ["/about", "/about.md", ["Voice-first", "No application, no interview"]],
-      ["/faq", "/faq.md", ["How do I join?", "no invite code"]],
+      [
+        "/faq",
+        "/faq.md",
+        ["How do I join?", "You can join without a personal invite or a referral."],
+      ],
       ["/rules", "/rules.md", ["Play fair", "Moderators have the last word"]],
       ["/privacy", "/privacy.md", ["that can count toward Rooms Sparked"]],
       ["/join", "/join.md", ["Approve once with Discord"]],
