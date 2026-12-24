@@ -47,7 +47,7 @@ function sourceFor(entry) {
   return entry.replace(/^public\//, "assets/");
 }
 
-function minifyBytes(entry, root) {
+export function minifyBytes(entry, root = repoRoot) {
   const source = join(root, sourceFor(entry));
   if (!existsSync(source)) {
     throw new Error(

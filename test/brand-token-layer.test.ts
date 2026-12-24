@@ -17,7 +17,7 @@ const RAMP = {
 } as const;
 const RAMP_HEX = new Set(Object.values(RAMP).map((hex) => hex.slice(1).toLowerCase()));
 
-const SCAN_ROOTS = ["src", "web/src", "public"] as const;
+const SCAN_ROOTS = ["src", "web/src", "assets", "public"] as const;
 const SCAN_EXTENSIONS = new Set([".ts", ".tsx", ".svelte", ".html", ".css", ".mjs", ".js"]);
 const ALLOWLISTED = new Set(["public/theme-tokens.css", "src/leaf-critical-css.ts"]);
 
@@ -56,7 +56,7 @@ describe("brand token layer (Logo/Icon 1 ramp)", () => {
         [
           "--input-type=module",
           "-e",
-          'import { generate } from "./ci/build-ember-tokens.mjs"; import { generate as events } from "./ci/build-events-css.mjs"; console.log(JSON.stringify({ ...Object.fromEntries(generate()), "src/events-critical-css.ts": events() }));',
+          'import { generate } from "./ci/build-ember-tokens.mjs"; import { generate as events } from "./ci/build-events-css.mjs"; import { minifyBytes } from "./ci/minify-assets.mjs"; console.log(JSON.stringify({ ...Object.fromEntries(generate()), "src/events-critical-css.ts": events(), "public/policy.css": minifyBytes("public/policy.css").toString() }));',
         ],
         { cwd: repoRoot, encoding: "utf8" },
       ),
