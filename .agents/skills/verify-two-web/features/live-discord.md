@@ -6,7 +6,7 @@ An open page shows who is in voice, how many members are online and Discord's ev
 
 - `live-guest` shows a visitor the total in voice, never a name.
 - `live-member` shows a member the people in each room they can see.
-- `live-event` shows the event's voice room on its page.
+- `live-event` shows the event's voice room on its page and keeps the member signed in.
 - `live-join` shows who is online on `/join`.
 - `live-recovery` catches up after a site restart and a lost connection.
 - `live-down` says the numbers are not available when the bot stops.

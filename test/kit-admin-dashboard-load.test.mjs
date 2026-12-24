@@ -2,7 +2,7 @@
 // resolve the route's generated `$app/tsconfig`. Bundle the real route with
 // esbuild instead, stubbing only its framework and database-binding imports.
 import { build } from "esbuild";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 
 const virtualModules = new Map([
@@ -57,7 +57,18 @@ beforeAll(async () => {
   ({ load } = await import(bundled));
 });
 
+const alerts = () =>
+  vi
+    .mocked(console.error)
+    .mock.calls.map(([line]) => JSON.parse(line))
+    .filter(({ event }) => event === "error.alert");
+
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -68,7 +79,7 @@ const refused = () =>
   Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" });
 
 describe("Kit admin dashboard load: outage wiring", () => {
-  it("a refused database makes the load throw 503, never page data", async () => {
+  it("a refused database alerts once and makes the load throw 503", async () => {
     const fakeDb = {
       transaction: async () => {
         throw refused();
@@ -77,6 +88,9 @@ describe("Kit admin dashboard load: outage wiring", () => {
     vi.stubGlobal("__kitAdminDashboardDb", fakeDb);
     const err = await load({ parent }, {}).catch((e) => e);
     expect(err?.status).toBe(503);
+    expect(alerts()).toEqual([
+      expect.objectContaining({ route: "/admin", method: "GET", fingerprint: "Error@/admin" }),
+    ]);
   });
 
   it.each([false, true])(
@@ -116,6 +130,7 @@ describe("Kit admin dashboard load: outage wiring", () => {
     const data = await load({ parent }, {});
     expect(data.funnel).toEqual({ added: 3 });
     expect(data.zeroSearches).toBeUndefined();
+    expect(alerts()).toEqual([]);
   });
 
   it("a zero-search deadline omits only that section", async () => {
