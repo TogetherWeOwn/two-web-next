@@ -62,7 +62,7 @@
 .event-theme .event-tag {
   white-space: nowrap;
 }
-.event-theme .event-kicker {
+.event-theme .event-hero .event-kicker {
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
