@@ -200,6 +200,9 @@
   .ember-menu + .ember-join {
     margin-left: calc(12px - clamp(14px, 2.5vw, 36px));
   }
+  .ember-menu:not(:has(.ember-account)) + .ember-join {
+    margin-left: auto;
+  }
 }
 
 @media (width <= 980px) {
