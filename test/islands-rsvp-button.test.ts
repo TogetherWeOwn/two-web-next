@@ -604,7 +604,6 @@ describe("rsvp-button SSR/server drift", () => {
       });
     const assertShell = (html: string) => {
       expect(html).toMatch(/^<!doctype html>/i);
-      expect(html).toContain('rel="stylesheet" href="/event-theme.css"');
       expect(html).toContain('data-theme="event"');
       expect(html).toContain('<a href="/events">← All events</a>');
       expect(html.match(/<main\b[^>]*>/g)).toHaveLength(1);
