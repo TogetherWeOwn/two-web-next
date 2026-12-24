@@ -2,6 +2,7 @@
 import AccentFont from "#lib/AccentFont.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
 import JoinNotice from "#lib/JoinNotice.svelte";
+import LiveFeed from "#lib/LiveFeed.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 
@@ -71,7 +72,7 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
       </div>
       <div class="join-preview">
         {#if widgetSnapshot}
-          <section aria-labelledby="discord-presence-heading" data-testid="join-widget-presence">
+          <section aria-labelledby="discord-presence-heading" data-testid="join-widget-presence" data-live="join-presence">
             <h2 id="discord-presence-heading">
               In {widgetSnapshot.name} {widgetStale ? "as of the last update" : "now"}
             </h2>
@@ -135,6 +136,7 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
     </section>
   </div>
 </EmberShell>
+<LiveFeed live={data.live} />
 
 <style>
   .ember-join {

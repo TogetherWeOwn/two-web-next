@@ -61,7 +61,7 @@ export function minifyBytes(entry, root = repoRoot) {
     ? [...(entry === policyAsset ? ["--bundle"] : []), "--loader:.css=css", "--minify", source]
     : entry === "public/islands/event-device-timezone.js" ||
         entry === "public/islands/kit-live-event-time.js" ||
-        entry === "public/islands/kit-public-voice.js" ||
+        entry === "public/islands/live.js" ||
         entry === "public/islands/timezone-planner.js"
       ? ["--bundle", "--format=iife", "--minify", source]
       : ["--minify", source];
@@ -193,10 +193,11 @@ function selftest() {
     cpSync(join(repoRoot, "public"), join(scratch, "public"), { recursive: true });
     cpSync(join(repoRoot, "vendor"), join(scratch, "vendor"), { recursive: true });
     cpSync(join(repoRoot, "lib"), join(scratch, "lib"), { recursive: true });
-    for (const path of ["src/live/browser-topic.ts", "src/live/client-topic.ts"]) {
-      mkdirSync(dirname(join(scratch, path)), { recursive: true });
-      copyFileSync(join(repoRoot, path), join(scratch, path));
-    }
+    mkdirSync(join(scratch, "src/discord-live"), { recursive: true });
+    copyFileSync(
+      join(repoRoot, "src/discord-live/page.ts"),
+      join(scratch, "src/discord-live/page.ts"),
+    );
     cpSync(join(repoRoot, "src/timezone-planner.ts"), join(scratch, "src/timezone-planner.ts"));
     for (const path of [
       ...HONO_CONSUMERS,

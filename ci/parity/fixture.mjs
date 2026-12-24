@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { generateSignedCookie } from "hono/cookie";
 import { EVENT_KEY, MEMBER_ID } from "./vectors.mjs";
 
@@ -156,4 +157,12 @@ export async function refreshClone(sql) {
 export async function resetState(sql) {
   await sql`select parity_seed.reset()`;
   await refreshClone(sql);
+}
+
+/** A new session: `ref` is what the database stores and `cookie` what the browser sends. */
+export async function fixtureSession(secret) {
+  const token = `two_${randomBytes(32).toString("base64url")}`;
+  const ref = createHash("sha256").update(token).digest("hex");
+  const signed = await generateSignedCookie(SESSION_COOKIE, token, secret, { secure: true });
+  return { ref, cookie: signed.split(";", 1)[0] };
 }

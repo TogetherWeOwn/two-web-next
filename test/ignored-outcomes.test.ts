@@ -57,12 +57,6 @@ const REVIEWED = [
     why: "A null Steam ID only spends the request. false means none was live, and the member is told the link was cancelled either way.",
   },
   {
-    caller: "src/live/guild-hub.ts LiveGuildHub.webSocketMessage",
-    callee: "src/live/sockets.ts message",
-    call: "this.#sockets.message(socket, message, () => this.#refreshPublic())",
-    why: "The answer is whether voice was handled. It is false for an open socket that did not ask for voice or whose voice is unavailable, and for a closed one. message() has already sent the notice or closed the socket, and webSocketMessage has no reply to give.",
-  },
-  {
     caller: "src/events/sync.ts enqueueEventSync",
     callee: "src/jobs/worker.ts enqueueSyncEvent",
     call: "enqueueSyncEvent(env, message)",
