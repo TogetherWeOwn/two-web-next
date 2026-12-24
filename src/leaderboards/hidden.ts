@@ -1,7 +1,12 @@
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { botDatabaseUrl, databaseOptions, installPerRequestStatementBound } from "../db/connection";
+import {
+  botDatabaseUrl,
+  closeClient,
+  databaseOptions,
+  installPerRequestStatementBound,
+} from "../db/connection";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import type { Env } from "../env";
@@ -63,6 +68,6 @@ export async function loadEventsRanking(
   try {
     return await rank(memberReadDb(drizzle(client) as unknown as Db));
   } finally {
-    await client.end({ timeout: 0 });
+    await closeClient(client, 0);
   }
 }

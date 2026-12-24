@@ -417,7 +417,7 @@ that names nobody and keeps the viewer signed in. There is one exception, until 
 bot's migration 0511: after each older answer the gate reads the bot's database, and
 passes that answer on only while 0511 has not run there. So the commit of 0511 closes
 the older boards of both services at once, and nothing in this site's database changes.
-If that read fails, or the database is another server's, the answer is withheld. It does not look at which
+It reads the whole answer first, so nothing looked up after that commit gets out. An answer over 2 MiB, or one that breaks off is withheld, and so is one whose database read fails or names another server. It does not look at which
 version is deployed, so an automatic rollback, `wrangler rollback`, a merged
 revert and a split between two versions need no extra step. The board returns by
 itself when a version that applies every hide answers.

@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { exceptionClass } from "../alerts";
 import {
   botDatabaseUrl,
+  closeClient,
   databaseOptions,
   databaseUrl,
   installPerRequestStatementBound,
@@ -82,6 +83,6 @@ export async function discordSyncResponse(
     });
     return answer(null, 503);
   } finally {
-    await Promise.allSettled(clients.map((client) => client.end({ timeout: 0 })));
+    await Promise.all(clients.map((client) => closeClient(client, 0)));
   }
 }

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
 import gate from "../edge/leaderboard-gate-worker";
+import { GATE_MAX_BODY_BYTES } from "../src/leaderboards/gate";
 import { activityLog, boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
 import { createMemorySessionStore } from "../src/sessions";
@@ -466,6 +467,80 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await ask()).toEqual(withheld);
         await bot.unsafe("drop view member_leaderboard_opt_outs");
         expect(await ask()).toEqual(withheld);
+      } finally {
+        await bot.end({ timeout: 1 });
+        await fixture.client.unsafe(`drop database ${name} with (force)`);
+      }
+    });
+
+    it("passes an older board's exact bytes only once read whole, and withholds one too large or broken to read", async () => {
+      const name = `leaderboard_gate_${crypto.randomUUID().replaceAll("-", "")}`;
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
+      await fixture.client.unsafe(`create database ${name}`);
+      url.pathname = `/${name}`;
+      const bot = postgres(url.href, { max: 1, onnotice: () => {} });
+      const cookie = "session=renewed; Path=/; HttpOnly";
+      const stream = (chunks: Uint8Array[], last?: () => Promise<void>, fail = false) =>
+        new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const chunk = chunks.shift();
+            if (chunk) return controller.enqueue(chunk);
+            await last?.();
+            if (fail) controller.error(new Error("origin reset"));
+            else controller.close();
+          },
+        });
+      const ask = async (body: ReadableStream<Uint8Array>) => {
+        const response = await gate.fetch(
+          new Request("https://togetherweown.com/leaderboards/members"),
+          {
+            ORIGIN: {
+              fetch: async () => new Response(body, { headers: { "set-cookie": cookie } }),
+            },
+            BOT_DB: { connectionString: url.href },
+            DISCORD_GUILD_ID: "1",
+          } as never,
+        );
+        return {
+          gate: response.headers.get("x-leaderboard-gate"),
+          cookie: response.headers.get("set-cookie"),
+          bytes: new Uint8Array(await response.arrayBuffer()),
+        };
+      };
+      const board = [new Uint8Array([0xef, 0xbb, 0xbf, 0x3c]), new Uint8Array([0xff, 0x00, 0x80])];
+      try {
+        await bot.unsafe(`
+          create schema web_v1;
+          create table web_v1.contract_meta (guild_id text);
+          insert into web_v1.contract_meta values ('1');
+          create table member_leaderboard_opt_outs (member_id text)`);
+        const exact = await ask(stream(board.map((chunk) => chunk.slice())));
+        expect(exact).toMatchObject({ gate: "waiting", cookie });
+        expect([...exact.bytes]).toEqual([0xef, 0xbb, 0xbf, 0x3c, 0xff, 0x00, 0x80]);
+        const atLimit = await ask(stream([new Uint8Array(GATE_MAX_BODY_BYTES)]));
+        expect([atLimit.gate, atLimit.bytes.byteLength]).toEqual(["waiting", GATE_MAX_BODY_BYTES]);
+        for (const body of [
+          stream([new Uint8Array(GATE_MAX_BODY_BYTES), new Uint8Array(1)]),
+          stream(
+            board.map((chunk) => chunk.slice()),
+            undefined,
+            true,
+          ),
+        ]) {
+          expect(await ask(body)).toMatchObject({ gate: "withheld", cookie });
+        }
+        // 0511 commits while the last bytes are on their way: the check comes after them.
+        await bot.unsafe(`
+          begin;
+          alter table member_leaderboard_opt_outs rename to leaderboard_hides;
+          create view member_leaderboard_opt_outs as table leaderboard_hides`);
+        const late = await ask(
+          stream(
+            board.map((chunk) => chunk.slice()),
+            async () => void (await bot.unsafe("commit")),
+          ),
+        );
+        expect(late).toMatchObject({ gate: "withheld", cookie });
       } finally {
         await bot.end({ timeout: 1 });
         await fixture.client.unsafe(`drop database ${name} with (force)`);

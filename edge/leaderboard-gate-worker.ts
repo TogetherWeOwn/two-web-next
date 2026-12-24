@@ -1,6 +1,11 @@
 import postgres from "postgres";
-import { databaseOptions, installPerRequestStatementBound } from "../src/db/connection";
-import { GATE_HEADER, HIDES_APPLIED } from "../src/leaderboards/gate";
+import { readResponseBytes } from "../lib/response-body.mjs";
+import {
+  closeClient,
+  databaseOptions,
+  installPerRequestStatementBound,
+} from "../src/db/connection";
+import { GATE_HEADER, GATE_MAX_BODY_BYTES, HIDES_APPLIED } from "../src/leaderboards/gate";
 
 type GateEnv = {
   ORIGIN: Fetcher;
@@ -38,7 +43,7 @@ async function before0511(env: GateEnv): Promise<boolean> {
     );
     return row?.waiting === true;
   } finally {
-    await bot.end({ timeout: 0 });
+    await closeClient(bot, 0);
   }
 }
 
@@ -47,7 +52,8 @@ async function before0511(env: GateEnv): Promise<boolean> {
  * answers, a response without proof that every hide was applied is withheld, so
  * a rollback or a revert needs no extra step. Only until the bot's migration 0511
  * do older answers pass as before. Each is read to its end before that is asked, so
- * nothing the app looked up after that commit gets out. See docs/runbook.md, "Leaderboard gate".
+ * nothing the app looked up after that commit gets out. One too large or broken to read
+ * is withheld. See docs/runbook.md, "Leaderboard gate".
  */
 export default {
   async fetch(request: Request, env: GateEnv) {
@@ -57,7 +63,8 @@ export default {
       passed.headers.set(GATE_HEADER, "passed");
       return passed;
     }
-    const body = await response?.arrayBuffer().catch(() => null);
+    const body =
+      response && (await readResponseBytes(response, GATE_MAX_BODY_BYTES).catch(() => null));
     if (response && body && (await before0511(env).catch(() => false))) {
       const waiting = new Response(body.byteLength ? body : null, response);
       waiting.headers.set(GATE_HEADER, "waiting");
