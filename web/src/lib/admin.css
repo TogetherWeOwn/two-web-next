@@ -254,6 +254,7 @@
 /* The title sits right above its Unpublish button, so it needs a full 24 px target of its own. */
 .kit-admin .featured-table td > a {
   display: inline-block;
+  padding-block: 3px;
 }
 .kit-admin :where(button).link {
   min-height: 28px;
