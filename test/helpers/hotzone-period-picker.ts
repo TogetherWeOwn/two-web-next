@@ -119,6 +119,9 @@ export function renderKitHotzoneStyleFixture(kit: PeriodKit, path: string, popul
   const cells = emptyGrid();
   const total = populated ? 12 : 0;
   cells[1]![9] = total;
+  const voice = populated
+    ? { state: "measured", cells, through: "2026-09-29T23:55:00.000Z" }
+    : { state: "counting" };
   const common = {
     appUrl: periodOrigin,
     season,
@@ -130,15 +133,14 @@ export function renderKitHotzoneStyleFixture(kit: PeriodKit, path: string, popul
         ...common,
         signal,
         cells,
+        voice,
         total,
-        estimated: signal !== "joins",
       })
     : kit.index({
         ...common,
         joins: cells,
         joinsTotal: total,
-        voice: cells,
-        games: cells,
+        voice,
       });
   return { status: 200, html: documentHtml(rendered) };
 }

@@ -31,6 +31,9 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
+  /* Without this the browser anchors scrolling to these layers, which never move,
+   * and a link to a section lands wrong while the sections above it still load. */
+  overflow-anchor: none;
 }
 .ember-shell::before {
   background:

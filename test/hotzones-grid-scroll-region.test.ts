@@ -36,7 +36,7 @@ describe("hot-zone grid scroll region", () => {
     expect(html).not.toMatch(/<table\s/);
   });
 
-  it("index wraps all three grids, each labelled by its own caption", () => {
+  it("index wraps both grids, each labelled by its own caption", () => {
     const html = String(
       HotzonesIndexPage({
         appUrl: "https://example.test",
@@ -44,31 +44,29 @@ describe("hot-zone grid scroll region", () => {
         joins: emptyGrid(),
         joinsTotal: 0,
         eventCount: 0,
-        voice: emptyGrid(),
-        games: emptyGrid(),
+        voice: { state: "measured", cells: emptyGrid(), through: "2026-09-29T23:55:00.000Z" },
       }),
     );
-    expect(regionsOf(html)).toHaveLength(3);
-    expect(html.match(/<table>/g)).toHaveLength(3);
+    expect(regionsOf(html)).toHaveLength(2);
+    expect(html.match(/<table>/g)).toHaveLength(2);
     expectContainedGrid(html, "Join activity for season all");
-    expectContainedGrid(html, "Season-independent seeded estimate of voice activity");
-    expectContainedGrid(html, "Season-independent seeded estimate of games activity");
+    expectContainedGrid(html, "Average number of people in voice");
   });
 
   it.each([
-    ["joins", "Join activity for season all"],
-    ["voice", "Season-independent seeded estimate of voice activity"],
-    ["games", "Season-independent seeded estimate of games activity"],
-  ] as const)("%s signal page wraps its grid", (signal, caption) => {
-    const html = String(
-      HotzoneSignalPage({
-        appUrl: "https://example.test",
-        signal,
-        season: "all",
-        cells: emptyGrid(),
-        total: 0,
-      }),
-    );
+    [
+      { signal: "joins", total: 0, eventCount: 0, retentionNote: null },
+      "Join activity for season all",
+    ],
+    [
+      { signal: "voice", voice: { state: "measured", through: "2026-09-29T23:55:00.000Z" } },
+      "Average number of people in voice",
+    ],
+  ] as const)("$signal signal page wraps its grid", (page, caption) => {
+    const cells = emptyGrid();
+    const data =
+      page.signal === "joins" ? { ...page, cells } : { ...page, voice: { ...page.voice, cells } };
+    const html = String(HotzoneSignalPage({ appUrl: "https://example.test", season: "all", data }));
     expect(regionsOf(html)).toHaveLength(1);
     expectContainedGrid(html, caption);
   });
