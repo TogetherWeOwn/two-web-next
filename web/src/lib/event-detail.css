@@ -88,7 +88,7 @@
   padding-top: 28px;
   border-top: 1px solid var(--ember-hair-2);
 }
-.event-theme .event-when > time {
+.event-theme .event-when > :is(time, .event-when-clock) {
   font-size: var(--two-font-size-figure);
   font-stretch: var(--two-font-width-display);
   font-variant-numeric: tabular-nums;

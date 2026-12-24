@@ -13,6 +13,7 @@ import { serializeSigned } from "hono/utils/cookie";
 import { parse } from "parse5";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import app from "./app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -1147,7 +1148,7 @@ describe("Kit detail presentation", () => {
     if (outcome.kind !== "ok") throw new Error("unreachable");
     const { renderDetail } = await buildKitEventDetailBundle();
     const html = renderDetail(outcome.model as unknown as Record<string, unknown>);
-    expect(html.replace(/<!--.*?-->/g, "")).toMatch(new RegExp(`<h1[^>]*>${heading}</h1>`));
+    expect(withoutSvelteMarkers(html)).toMatch(new RegExp(`<h1[^>]*>${heading}</h1>`));
   });
 
   it.each([

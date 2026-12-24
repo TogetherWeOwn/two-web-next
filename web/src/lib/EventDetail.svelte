@@ -44,6 +44,7 @@ let {
 const facts = $derived(kitEventFacts(model));
 const lifecycle = $derived(model.lifecycle);
 const when = $derived(structuredTime(model.timeDatetime, model.zoneLabel));
+const ends = $derived(structuredTime(model.endsAt, model.zoneLabel));
 const live = $derived(model.liveTime);
 const savedLive = $derived(
   live && !model.review && model.viewerMember && model.answer?.status === "going",
@@ -183,9 +184,9 @@ const detailIslands = $derived([
     </div>
   {:else if when}
     <div class="event-when">
-      <time datetime={when.datetime}>{when.localTime}</time>
+      <span class="event-when-clock">{when.localTime}</span>
       <div>
-        <p>{when.localDate}</p>
+        <p>{when.localDate}{ends ? ` · ends ${ends.localDate === when.localDate ? "" : `${ends.localDate}, `}${ends.localTime}` : ""}</p>
         <p class="event-when-zone">{when.zone}{when.zone === "UTC" ? "" : ` · ${when.utcTime} UTC`}</p>
       </div>
     </div>

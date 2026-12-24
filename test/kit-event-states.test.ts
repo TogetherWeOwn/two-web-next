@@ -19,6 +19,7 @@ import type { SuggestedEvent } from "../src/events/suggestions";
 import { resolveEventState, type EventStateStore } from "../src/kit-event-states";
 import { ROUTE_MANIFEST, resolveRouteOwner } from "../src/route-ownership";
 import app from "./app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -455,7 +456,7 @@ export function renderMissing(model) {
 function heroSectionOf(html: string): string {
   const match = html.match(/<section[^>]*aria-label="Cancelled event"[\s\S]*?<\/section>/);
   if (!match) throw new Error("cancelled hero section is missing");
-  return normalizeSection(match[0].replace(/<!--.*?-->/g, ""));
+  return normalizeSection(withoutSvelteMarkers(match[0]));
 }
 
 function suggestionsSectionOf(html: string): string {
@@ -463,7 +464,7 @@ function suggestionsSectionOf(html: string): string {
     /<section[^>]*aria-labelledby="error-events-heading"[\s\S]*?<\/section>/,
   );
   if (!match) throw new Error("suggestions section is missing");
-  return normalizeSection(match[0].replace(/<!--.*?-->/g, ""));
+  return normalizeSection(withoutSvelteMarkers(match[0]));
 }
 
 describe("Kit cancelled presentation", () => {
@@ -490,7 +491,7 @@ describe("Kit cancelled presentation", () => {
     const { renderGone } = await buildKitEventStatesBundle();
     const html = renderGone(outcome.model as unknown as Record<string, unknown>);
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
-    expect(html.replace(/<!--.*?-->/g, "")).toContain("<h1>Chess night</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Chess night</h1>");
     expect(html).toContain(`href="/events/${KEY}.ics"`);
     expect(html).toContain('data-testid="event-cancelled-ics"');
     expect(html).toContain("Chess finals");
