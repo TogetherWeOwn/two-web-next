@@ -1,5 +1,6 @@
 import { inject } from "vitest";
 import type { KitEventsLoadData } from "../../src/kit-events";
+import type {} from "./site-pages-context";
 
 type EventsRenderers = typeof import("../../web/src/lib/server/render-events-html") & {
   renderSitePage: (page: { kind: string; appUrl: string }) => string;

@@ -81,12 +81,6 @@ export function renderEventLeaves(model) {
 }
 `;
 
-declare module "vitest" {
-  export interface ProvidedContext {
-    sitePages: string;
-  }
-}
-
 /** Builds the Svelte pages behind web/src/routes/__site once for a test run. */
 export async function buildSitePages(): Promise<{ url: string; cleanup: () => void }> {
   const scratch = mkdtempSync(join(tmpdir(), "site-pages-"));
