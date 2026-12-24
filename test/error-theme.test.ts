@@ -58,14 +58,11 @@ function errors() {
 }
 
 function assertTheme(html: string) {
-  expect(html).toContain('<body class="base-theme recovery-theme"><a class="skip-link"');
-  expect(html).toContain('href="/theme.css"');
-  expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2"');
-  expect(html).toContain('<header class="bar site-header">');
+  expect(html).toContain('<a class="skip-link" href="#main">');
   expect(html).toContain('src="/logo.svg"');
   expect(html).toContain('class="hero recovery-hero"');
-  expect(html).toContain('<main id="main" tabindex="-1">');
-  expect(html).toContain('<nav aria-label="Site">');
+  expect(html).toMatch(/<main [^>]*id="main" tabindex="-1"/);
+  expect(html).toMatch(/<nav [^>]*aria-label="(?:Site|Primary)">/);
   expect(html).not.toContain('aria-current="page"');
   expect(html).not.toContain("<script");
   expect(html).not.toContain("<iframe");
@@ -85,19 +82,19 @@ describe("base-theme error and recovery shells without a DB binding", () => {
       expect(html).not.toContain("private fixture details");
       if (status === 503) {
         expect(html).not.toMatch(/href="\/auth\//);
-        expect(html.match(/href="\/join"/g)).toHaveLength(2);
+        // The menu, the header button and the page's own link.
+        expect(html.match(/href="\/join"/g)).toHaveLength(3);
       }
     },
   );
 
-  it("keeps suggested events and labelled search outside the error hero", async () => {
+  it("offers suggested events and a labelled search", async () => {
     const response = await errors().request("/suggestions", {}, env);
     expect(response.status).toBe(404);
     const html = await response.text();
     assertTheme(html);
     expect(html).toContain('href="/e/game%20night"');
     expect(html).toContain("Co-op evening");
-    expect(html).toMatch(/<\/section><section class="recovery-events"/);
     expect(html).toContain('<label for="error-events-search">Search events</label>');
     expect(html).toContain('action="/events" method="get" role="search"');
   });

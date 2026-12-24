@@ -7,21 +7,13 @@ import { env as baseEnv, MODERATOR } from "./helpers/member-data";
 
 const loopback = "http://127.0.0.1:8787";
 const apex = "https://togetherweown.com";
-const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
 const path = "/admin/featured/42/delete";
 const deleteRoute = "/admin/featured/[id]/delete";
 
 it.each([
-  { name: "Admin on at HTTP loopback", owned: true },
-  { name: "Admin on at canonical staging", appUrl: STAGING_APP_URL, owned: true },
-  { name: "Admin unset at staging", appUrl: STAGING_APP_URL, adminFlag: null },
-  { name: "Admin off at loopback", adminFlag: "false" },
-  { name: "nonliteral Admin flag", adminFlag: "True" },
-  { name: "production before Ember cutover", appUrl: apex },
-  { name: "production during Admin cutover", appUrl: apex, ember: "true", owned: true },
-  { name: "isolated proof before Ember cutover", appUrl: cutover },
-  { name: "isolated proof during Admin cutover", appUrl: cutover, ember: "true", owned: true },
-  { name: "foreign origin", appUrl: "https://foreign.invalid", ember: "true" },
+  { name: "HTTP loopback", owned: true },
+  { name: "canonical staging", appUrl: STAGING_APP_URL, owned: true },
+  { name: "production", appUrl: apex, owned: true },
   { name: "mismatched Host", host: "foreign.invalid" },
   { name: "wrong HTTP method", method: "DELETE" },
   { name: "old Admin action route id", routeId: "/admin/[...action]" },
@@ -37,7 +29,7 @@ it.each([
     routeId: "/admin/featured/[id]",
     owned: true,
   },
-])("routes featured forms with $name", async ({ adminFlag = "true", ...test }) => {
+])("routes featured forms with $name", async (test) => {
   const appUrl = test.appUrl ?? loopback;
   const url = new URL(test.routePath ?? path, appUrl);
   const request = new Request(url, {
@@ -64,13 +56,8 @@ it.each([
     },
     {
       appUrl,
-      kitRouteEmberPages: test.ember,
       admin: {
-        env: {
-          ...baseEnv,
-          APP_URL: appUrl,
-          KIT_ROUTE_ADMIN: adminFlag ?? undefined,
-        },
+        env: { ...baseEnv, APP_URL: appUrl },
         completeForm: () => {
           throw new Error("a non-moderator reached the form");
         },
@@ -104,7 +91,6 @@ it.each([
   const env = {
     ...baseEnv,
     APP_URL: loopback,
-    KIT_ROUTE_ADMIN: "true",
     THROTTLE_STORE: throttleStore,
   };
   const url = loopback + path;
