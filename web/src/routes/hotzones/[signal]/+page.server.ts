@@ -27,17 +27,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders }) 
       dbForFn: dbFor,
       requestId: locals.requestId,
     });
-    return {
-      signal: data.signal,
-      season: data.season,
-      cells: data.cells,
-      total: data.total,
-      eventCount: data.eventCount,
-      retentionNote: data.retentionNote,
-      estimated: data.estimated,
-      appUrl: data.appUrl,
-      shortcuts: utcPeriodShortcuts(),
-    };
+    return { ...data, shortcuts: utcPeriodShortcuts() };
   } catch (err) {
     const status = (err as { status?: number })?.status;
     if (status === 400) error(400, "Unknown season");

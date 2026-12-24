@@ -832,12 +832,11 @@ test("Kit browser fixture renders SSR and loads its CSS offline", async () => {
     {
       page: `<script>
 import JsonLd from '#lib/JsonLd.svelte';
-import SiteFooter from '#lib/SiteFooter.svelte';
 </script>
 <JsonLd testid="site-jsonld" json={'{"fixture":true}'} />
-<SiteFooter />
 <p class="proof">Fixture rendered</p>
 <span class="theme-pill">Theme token proof</span>
+<div class="raised">Theme color proof</div>
 <style>
   .proof { color: rgb(12, 34, 56); }
   .theme-pill {
@@ -845,6 +844,7 @@ import SiteFooter from '#lib/SiteFooter.svelte';
     padding-inline: var(--space-inset-tag-x);
     font-family: var(--font-data);
   }
+  .raised { background-color: var(--color-lobby-raised); }
 </style>`,
     },
     async ({ page, html, unexpected }) => {
@@ -867,9 +867,9 @@ import SiteFooter from '#lib/SiteFooter.svelte';
       assert.equal(pill.radius, "999px");
       assert.equal(pill.padding, "7px");
       assert.equal(pill.font, '"Fragment Mono", ui-monospace, monospace');
-      const footer = page.locator("footer");
-      const assertFooterTheme = async () => {
-        const resolved = await footer.evaluate((el) => {
+      const raised = page.locator(".raised");
+      const assertRaisedTheme = async () => {
+        const resolved = await raised.evaluate((el) => {
           const value = getComputedStyle(el).getPropertyValue("--color-lobby-raised").trim();
           const probe = document.createElement("div");
           probe.style.backgroundColor = value;
@@ -883,7 +883,7 @@ import SiteFooter from '#lib/SiteFooter.svelte';
         assert.equal(resolved.actual, resolved.color);
         return resolved.actual;
       };
-      const originalBackground = await assertFooterTheme();
+      const originalBackground = await assertRaisedTheme();
       const removed = await page.evaluate(() => {
         let count = 0;
         function remove(rules) {
@@ -899,11 +899,11 @@ import SiteFooter from '#lib/SiteFooter.svelte';
         return count;
       });
       assert.ok(removed > 0, "negative control removed a compiled declaration");
-      await assert.rejects(assertFooterTheme(), assert.AssertionError);
+      await assert.rejects(assertRaisedTheme(), assert.AssertionError);
       assert.notEqual(
-        await footer.evaluate((el) => getComputedStyle(el).backgroundColor),
+        await raised.evaluate((el) => getComputedStyle(el).backgroundColor),
         originalBackground,
-        "footer background changes when its theme declaration is removed",
+        "background changes when its theme declaration is removed",
       );
       assert.deepEqual(unexpected, []);
     },

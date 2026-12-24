@@ -3,12 +3,14 @@ import EmberShell from "#lib/EmberShell.svelte";
 import HotzoneGrid from "#lib/HotzoneGrid.svelte";
 import HotzonePeriodPicker from "#lib/HotzonePeriodPicker.svelte";
 import HotzoneSignals from "#lib/HotzoneSignals.svelte";
+import HotzoneVoice from "#lib/HotzoneVoice.svelte";
+import { GAMES_NOT_MEASURED } from "../../../../src/hotzones/games";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 import "./hotzones.css";
 
 let { data }: PageProps = $props();
-const { season, joins, joinsTotal, eventCount, voice, games, retentionNote, appUrl, shortcuts } =
+const { season, joins, joinsTotal, eventCount, voice, retentionNote, appUrl, shortcuts } =
   $derived(data);
 const destination = $derived(season === "all" ? "/hotzones" : `/hotzones?season=${season}`);
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
@@ -39,12 +41,10 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   </section>
   <section aria-labelledby="hotzones-voice-heading">
     <h2 id="hotzones-voice-heading"><a href="/hotzones/voice{qs}">Voice</a></h2>
-    <p>Season-independent seeded estimates of voice activity (estimates until calibration).</p>
-    <HotzoneGrid cells={voice} caption="Season-independent seeded estimate of voice activity" />
+    <HotzoneVoice hours={voice} />
   </section>
   <section aria-labelledby="hotzones-games-heading">
     <h2 id="hotzones-games-heading"><a href="/hotzones/games{qs}">Games</a></h2>
-    <p>Season-independent seeded estimates of games activity (estimates until calibration).</p>
-    <HotzoneGrid cells={games} caption="Season-independent seeded estimate of games activity" />
+    <p>{GAMES_NOT_MEASURED}</p>
   </section>
 </EmberShell>
