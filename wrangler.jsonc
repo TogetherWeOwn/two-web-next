@@ -105,6 +105,12 @@
         { "binding": "DB", "id": "7489f6ad630042148cdef83602f27b8a" },
         { "binding": "BOT_DB", "id": "14c00d84d1d446c1b117861f3b49473f" }
       ],
+      // Kept equal to web/wrangler.production.jsonc, which production uploads.
+      "durable_objects": {
+        "bindings": [
+          { "name": "LIVE_HUB", "class_name": "LiveHub", "script_name": "two-web-jobs-production" }
+        ]
+      },
       // Vars/bindings do not inherit across environments. No QA_AUTH_TOKEN in prod.
       // env.production.vars must repeat every var the worker reads: Wrangler
       // never inherits top-level vars into a named environment. The moderator
