@@ -72,20 +72,27 @@ Set the repository variable `PAUSE_NIGHTLY=true` to stop scheduled nightlies. Ma
 
 ## How a version is decided
 
-The version comes from the tag. After a stable release, the `finalize` job commits `chore(release): prepare vX.Y.Z` to `main` as the Release App, retrying a rebase up to five times, because `main` moves while the job runs. That commit deploys like any other.
+The version comes from the tag. After a stable release, the `finalize` job pushes the version to the branch `release/record-<tag>` and opens the pull request `chore(release): prepare <tag>`. `main` records the version once that pull request merges. That merge deploys like any other.
 
 Versions are calendar based (`YYYY.MMDD.N`). Package manifests get the same version with the month's leading zero dropped (`2026.0105.0` becomes `2026.105.0`), because semver forbids leading zeros. Keep this format: the existing tags use it.
 
 ## One-time setup
 
-1. Create a GitHub App with contents write on this repository. Store `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as secrets.
+1. Keep **Allow GitHub Actions to create and approve pull requests** on under Settings > Actions > General. `finalize` opens the version pull request with the workflow's own token, so it needs no app or key.
 2. Create an environment named `production` whose only protection is a deployment branch policy admitting `main`. Give it `PRODUCTION_CLOUDFLARE_ACCOUNT_ID`, `PRODUCTION_CLOUDFLARE_API_TOKEN`, `PRODUCTION_DATABASE_URL` and `PRODUCTION_MIGRATION_IDENTITY_SHA256`.
 3. The `staging` environment holds the staging Cloudflare credentials the previews use. Its deployment branch policy admits `main` and `refs/pull/*/merge`.
 4. Optional: add `DISCORD_RELEASE_WEBHOOK_URL` for announcements.
+
+## Merging the version pull request
+
+After a stable release, open the pull request that `finalize` prints.
+
+1. Select **Approve workflows to run**. GitHub holds CI because a workflow opened the pull request, and drops the held runs after 30 days.
+2. Review and merge it like any other change. If `main` already records a later version, close it instead.
 
 ## Recovering
 
 - A failed deploy leaves the previous version live (the script rolls back after the first traffic change). Fix the cause and merge, or re-run the failed run.
 - A failed publisher is never cancelled by a newer run. Fix the cause and re-run the failed jobs.
 - A release stuck as a draft holds no tag. Delete it and start again.
-- If the finalize push fails five times, make the version bump by hand with `node .github/scripts/set-release-version.cjs X.Y.Z`.
+- If `finalize` fails, re-run the failed jobs. It picks up the branch and pull request it already made. If it reports that the branch holds other changes, delete or rename that branch first.
