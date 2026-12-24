@@ -309,7 +309,7 @@ async function surveyJobs(environment, sql) {
   const since = wanted.claimed_at.getTime() - CLOCKS_MS;
   const needed = claims.filter((claim) => landedAs(claim) && claim.claimed_at.getTime() > since);
   const deployments = [];
-  let missing;
+  let missing = wanted; // An empty list does not show it either.
   for await (const part of deploymentHistory(WORKERS[environment].jobs)) {
     deployments.push(...part);
     missing = needed.find((claim) => !deployments.some(({ id }) => id === landedAs(claim)));

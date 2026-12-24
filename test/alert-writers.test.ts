@@ -2399,6 +2399,53 @@ echo "node $1 $2" >> "$STUB_LOG"
     await looksLeaveJobsAt(12, []);
   }, 60_000);
 
+  /** Cloudflare answers the next `reads` looks at Jobs with an empty list, once `serving` was made. */
+  const listsNoJobs = (reads: number, serving = "7@100") => {
+    lists = (all, query) => {
+      const isLook = query.get("per_page") === "100";
+      const made = all.some(({ versions }) => shown(versions) === serving);
+      return made && isLook && reads-- > 0 ? [] : asAsked(all, query);
+    };
+  };
+
+  it("takes Jobs back once also when Cloudflare lists no deployments at first", async () => {
+    listsNoJobs(1);
+    const r = await deploysJobsAgainst(12);
+    expect(r.status, r.output).toBe(1);
+    expect(r.output.match(/Looking again in/g)).toHaveLength(1);
+    expect(current().deployments[JOBS]!.map(({ versions }) => shown(versions))).toEqual(
+      [13, 12, 7, 12].map((n) => `${n}@100`),
+    );
+    await looksLeaveJobsAt(12, []);
+  }, 60_000);
+
+  it("fails and moves nothing while Cloudflare lists no deployments of Jobs", async () => {
+    listsNoJobs(Infinity);
+    const r = await deploysJobsAgainst(12);
+    expect(r.status, r.output).toBe(1);
+    expect(r.output.match(/Looking again in/g)).toHaveLength(5);
+    expect(jobsServed()).toBe("7@100");
+    watch();
+    const look = await scheduledLook();
+    expect(look.status, look.output).toBe(1);
+    expect(look.output.match(/Looking again in/g)).toHaveLength(5);
+    expect(look.output).toContain("Nobody can tell which version Jobs should serve");
+    expect(switches).toEqual([]);
+    lists = asAsked;
+    await looksLeaveJobsAt(12, ["12@100"]);
+  }, 60_000);
+
+  it("needs no list of Jobs while no move of Jobs is confirmed", async () => {
+    onSwitch = (versions) => (versions === "7@100" ? 502 : undefined);
+    expect((await deploysJobs()).status).toBe(1);
+    listsNoJobs(Infinity, "13@100");
+    watch();
+    const look = await scheduledLook();
+    expect(look.status, look.output).toBe(0);
+    expect(look.output).toContain("Switches of Jobs without an answer: 1");
+    expect([jobsServed(), switches]).toEqual(["13@100", []]);
+  }, 60_000);
+
   it("takes Jobs back also when nobody can tell what web should serve", async () => {
     expect((await deploysJobsAgainst(12, 502)).status).toBe(1);
     await operatorMovesJobsTo(12);
