@@ -506,7 +506,7 @@ export const ProfilePage: FC<{
                   id={PROFILE_FIELD_IDS.timezone}
                   name="timezone"
                   value={form.timezone}
-                  placeholder="Europe/London"
+                  placeholder="America/Chicago"
                   aria-invalid={errors?.timezone ? "true" : undefined}
                   aria-describedby={
                     errors?.timezone

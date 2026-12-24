@@ -17,6 +17,7 @@ import type { Env } from "../src/env";
 import type { EnvWithJoin } from "../src/join/route";
 import { finishJoin, liveBotAdd, type BotAdd } from "../src/join/service";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const TOK = "***synthetic-access-7f3a***";
 const BOT = "***synthetic-bot-9k2m***";
@@ -359,7 +360,7 @@ describe("join callback handling: every classified failure degrades exactly like
       expect(res.status).toBe(200);
       expect(html).toContain("We couldn&#39;t add you automatically");
       expect(html).toContain('data-testid="recovery-invite"');
-      expect(html).toContain("https://discord.gg/invite");
+      expect(html).toContain('href="/join" data-testid="recovery-invite"');
       expect(html).not.toContain("Discord is unreachable");
       expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
       expect(fake.attempts).toEqual([
@@ -415,7 +416,7 @@ describe("join callback handling: every classified failure degrades exactly like
 describe("login callback handling: classified auto-join failures sign in as non-member and log the kind", () => {
   async function loginRoundTrip(putAnswer: PutAnswer) {
     const store = createMemorySessionStore();
-    const e = { ...env, SESSION_STORE: store } as Env;
+    const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     const logs = captureDiagnosticStream();
     const calls = stubDiscord(putAnswer);
     const start = await app.request("/auth/discord", {}, e);

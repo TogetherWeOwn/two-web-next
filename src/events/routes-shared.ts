@@ -55,13 +55,7 @@ export async function fetchPublicReadGuard(
 ): Promise<Response | null> {
   const verdict = await checkPublicReadBudget(request, env);
   if (!verdict.limited) return null;
-  const refused = await publicRateLimitResponse(
-    request,
-    env.DISCORD_INVITE_URL,
-    requestId,
-    verdict.retryAfter,
-    format,
-  );
+  const refused = await publicRateLimitResponse(request, requestId, verdict.retryAfter, format);
   return request.method === "HEAD" ? new Response(null, refused) : refused;
 }
 

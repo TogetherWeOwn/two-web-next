@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClient, closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 import {
   DISCORD_CACHE_FRESH_MS,
@@ -73,7 +73,7 @@ export function pgDiscordSnapshotStore(connect: () => Sql): DiscordSnapshotStore
       timer = setTimeout(() => {
         expired = true;
         // Force termination cancels pending I/O and rolls back the short transaction.
-        void client.end({ timeout: 0 }).catch(() => {});
+        void closeClient(client, 0);
         reject(new DiscordSnapshotError());
       }, DISCORD_STORE_DEADLINE_MS);
     });
@@ -94,7 +94,7 @@ export function pgDiscordSnapshotStore(connect: () => Sql): DiscordSnapshotStore
     } finally {
       expired = true;
       clearTimeout(timer);
-      await client.end({ timeout: 0 });
+      await closeClientOrThrow(client, 0);
     }
   };
   return {

@@ -1,5 +1,6 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
+import JoinNotice from "#lib/JoinNotice.svelte";
 import SiteMetadata from "#lib/SiteMetadata.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
@@ -12,6 +13,7 @@ const {
   widgetSnapshot,
   widgetStale,
   oneClickHref,
+  signInHref,
   appUrl,
   joinResult,
   notice,
@@ -26,7 +28,7 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
 
 {#snippet accountChrome()}
   <div>
-    <a class="ember-header-action" href="/auth/discord" aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
+    <a class="ember-header-action" href={signInHref} aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
   </div>
 {/snippet}
 
@@ -65,6 +67,7 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
     <p class="join-lede">{JOIN_INTRO}</p>
     <aside class="join-card" aria-labelledby="join-card-heading">
       <h2 id="join-card-heading">Join with one sign-in</h2>
+      <JoinNotice />
       <a class="btn join-primary" href={oneClickHref} data-testid="join-oneclick"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.6 5.3A17 17 0 0 0 15.4 4l-.5 1.1a15.7 15.7 0 0 0-5.8 0L8.6 4a17 17 0 0 0-4.2 1.3C1.7 9.3 1 13.2 1.3 17a17 17 0 0 0 5.2 2.6l1.1-1.8a11 11 0 0 1-1.7-.8l.4-.3a12.2 12.2 0 0 0 11.4 0l.4.3-1.7.8 1.1 1.8a17 17 0 0 0 5.2-2.6c.4-4.4-.7-8.3-3.1-11.7ZM8.7 14.7c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Zm6.6 0c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Z"/></svg>Join with Discord</a>
       <p>Already in our server? The same button signs you in.</p>
       <a href={inviteUrl} data-testid="join-invite">Join with an invite link instead</a>
@@ -77,8 +80,8 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
       <h2 class="join-visually-hidden" id="join-steps-heading">What happens when you join</h2>
       <ol role="list">
         <li><span aria-hidden="true">01</span><div><h3>Discord asks you to say yes</h3><p>We ask for your name, your avatar and permission to add you to our server. Nothing else.</p></div></li>
-        <li><span aria-hidden="true">02</span><div><h3>The bot lets you in and makes you a Prospect</h3><p>It takes a few seconds. Then finish Discord's rules screening and you can post.</p></div></li>
-        <li><span aria-hidden="true">03</span><div><h3>You land back here, signed in</h3><p>Pick an event and say you're in. Show up a few times and you become a Member.</p></div></li>
+        <li><span aria-hidden="true">02</span><div><h3>The bot lets you in</h3><p>It takes a few seconds. Then finish Discord's rules screening and you can post.</p></div></li>
+        <li><span aria-hidden="true">03</span><div><h3>You land back here, signed in</h3><p>Pick an event and say you're in.</p></div></li>
       </ol>
     </section>
     <section class="join-norms" aria-labelledby="join-norms-heading">

@@ -13,6 +13,7 @@ import {
 } from "../src/sessions";
 import { QA_HEADER } from "../src/qa";
 import usersMigration from "../drizzle/0000_init-users.sql?raw";
+import { withKnownAccount } from "./helpers/known-roster";
 
 const MOD_ROLE = "1546777856984481792";
 
@@ -56,7 +57,12 @@ function fakeRoster() {
 function isolated(extra: Record<string, unknown> = {}) {
   const store = createMemorySessionStore();
   const roster = fakeRoster();
-  const e = { ...env, SESSION_STORE: store, ROSTER_STORE: roster.sql, ...extra } as unknown as Env;
+  const e = {
+    ...env,
+    SESSION_STORE: store,
+    ROSTER_STORE: withKnownAccount(roster.sql),
+    ...extra,
+  } as unknown as Env;
   return { store, roster, env: e };
 }
 
@@ -170,7 +176,11 @@ describe("sign-in writes the roster", () => {
     const failing = (async () => {
       throw new Error("db down");
     }) as unknown as Sql;
-    const e = { ...env, SESSION_STORE: store, ROSTER_STORE: failing } as unknown as Env;
+    const e = {
+      ...env,
+      SESSION_STORE: store,
+      ROSTER_STORE: withKnownAccount(failing),
+    } as unknown as Env;
     mockDiscord();
     const { state, cookie } = await startSignIn(e);
     const res = await signIn(e, state, cookie);
@@ -273,7 +283,7 @@ describe.skipIf(!process.env.DATABASE_URL)("roster upsert (agent-testdb)", () =>
     const e = {
       ...env,
       SESSION_STORE: store,
-      ROSTER_STORE: sql as unknown as Sql,
+      ROSTER_STORE: withKnownAccount(sql as unknown as Sql),
     } as unknown as Env;
     mockDiscord(
       { id: "7", username: "morty", global_name: "Morty", avatar: "ava-m" },

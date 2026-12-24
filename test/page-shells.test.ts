@@ -21,7 +21,7 @@ function assertShell(html: string, inlineContentCss = true) {
   expect(main).toContain('tabindex="-1"');
   expect(html.match(/<a\b[^>]*href="#main"[^>]*>/g)).toHaveLength(1);
   expect(html).toMatch(
-    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event|recovery)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event|recovery|policy)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
   );
   const svgIcon = html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml"');
   const pngIcon = html.indexOf(
@@ -270,7 +270,7 @@ it.each([429, 500, 503])(
       status === 429
         ? rateLimitExceeded(c)
         : status === 503
-          ? maintenanceHandler("https://discord.gg/fixture")(c)
+          ? maintenanceHandler()(c)
           : internalErrorHandler(new Error("fixture failure"), c),
     );
     const response = await errors.request("/");

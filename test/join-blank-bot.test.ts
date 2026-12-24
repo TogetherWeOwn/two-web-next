@@ -8,7 +8,7 @@ import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
 import type { EnvWithJoin } from "../src/join/route";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
-import { FALLBACK_INVITE } from "../src/invite";
+import { knownRoster } from "./helpers/known-roster";
 
 const MOD_ROLE = "1546777856984481792";
 
@@ -48,6 +48,7 @@ function isolated(botToken: string, inviteUrl?: string) {
     ...baseEnv,
     DISCORD_BOT_TOKEN: botToken,
     ...(inviteUrl !== undefined ? { DISCORD_INVITE_URL: inviteUrl } : {}),
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fakeSql() },
   } as unknown as Env;
@@ -132,7 +133,7 @@ describe("blank bot token on the join callback (TOG-12680)", () => {
       expect(res.status).toBe(200);
       const html = await res.text();
       expect(html).toContain("We couldn&#39;t add you automatically");
-      expect(html).toContain(`href="${FALLBACK_INVITE}"`);
+      expect(html).toContain('href="/join" data-testid="recovery-invite"');
       expect(html).toContain('data-testid="recovery-retry"');
       const set = res.headers.getSetCookie().join("\n");
       expect(set).not.toContain("__Host-two_session=");

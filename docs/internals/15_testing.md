@@ -1,10 +1,8 @@
 # Testing
 
-> For maintainers. What to test and how.
-
 ## What to test
 
-Keep a test when it pins a trust boundary (sign-in, sessions, moderator rights, reads of another member's data), member data safety (migrations, erasure, imports), an RSVP or event invariant, a public API or URL contract, or a performance budget. Proof that a one-off bug is fixed does not need a permanent test.
+"Assert what the code's users can observe, so that the test fails when that behavior breaks and keeps passing when only the internals change." ([pstack](https://github.com/backnotprop/pstack/blob/main/skills/principle-test-behavior-not-implementation/SKILL.md))
 
 ## Where tests live
 

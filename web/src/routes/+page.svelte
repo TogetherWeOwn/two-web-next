@@ -117,11 +117,11 @@ const nextVoiceEvent = $derived.by(() => {
       <p><strong>{heroEvent.title}</strong></p>
       <p><time datetime={heroEvent.startsAt.toISOString()}>{cardTimeLabel(heroEvent.startsAt, heroEvent.timezone)} ({isValidZone(heroEvent.timezone) ? heroEvent.timezone : "UTC"})</time></p>
       {#if heroRsvp}<p>{goingAnnouncementText(heroRsvp.status)}</p>{/if}
-      {#if heroEvent.source === "discord"}<a href={inviteUrl}>Open Discord</a>
+      {#if heroEvent.source === "discord"}<a href={session?.member ? inviteUrl : "/join"}>Open Discord</a>
       {:else}<a href={`/e/${encodeURIComponent(heroEvent.eventKey)}`}>View event details</a>{/if}
     {:else}
       <p><strong>{eventsUnavailable ? "Schedule unavailable" : "No upcoming game nights"}</strong></p>
-      <a href="/discord">Find us on Discord</a>
+      <a href={session?.member ? "/discord" : "/join"}>Find us on Discord</a>
     {/if}
   </aside>
 {/snippet}
@@ -160,21 +160,21 @@ const nextVoiceEvent = $derived.by(() => {
       {/if}
       <div class="hero-action">
         {#if sessionUnavailable}
-          <a class="btn" href="/discord" data-testid="discord-join">Join with an invite link</a>
+          <a class="btn" href="/join" data-testid="discord-join">Join with an invite link</a>
           <p class="lead">Sign-in is unavailable right now. The invite still works.</p>
         {:else if session?.member}
           <a id="discord-heading" class="btn" href={inviteUrl}>Open Discord</a>
           <p class="lead">Catch up with the clan in Discord.</p>
         {:else}
-          <a class="btn" href="/auth/discord" data-testid="join">Join with Discord</a>
+          <a class="btn" href="/join" data-testid="join">Join with Discord</a>
           <p class="lead">{session ? "You're signed in. Join the server to play with us." : "We spent most of our life private. Now you can just turn up."}</p>
         {/if}
       </div>
       {#if !session && !sessionUnavailable && eventsUnavailable}
-        <p><a href="/discord" data-testid="discord-join">Join with an invite link instead</a></p>
+        <p><a href="/join" data-testid="discord-join">Join with an invite link instead</a></p>
       {/if}
       {#if notice === "join_failed"}
-        <p><a href={inviteUrl}>Join with an invite link instead</a></p>
+        <p><a href="/join">Join with an invite link instead</a></p>
       {/if}
       {#if countsSnapshot}
         <p class="counts" data-testid="member-count" data-stale={countsSnapshot.stale}>
@@ -233,13 +233,13 @@ const nextVoiceEvent = $derived.by(() => {
 
 {#snippet homeLadder()}
   <section aria-label="Community ladder" class="community-ladder">
-    <h2>Prospect → Member → Soldier → Veteran → Legend</h2>
-    <p>Ranks stack — a Veteran still holds everything below.</p>
+    <h2>Prospect → Member</h2>
+    <p>Staff can make you a Member, no game required.</p>
     <dl class="facts rank-stack" data-testid="rank-stack">
       {#each ranks as rank (rank.key)}
         <div class="card" data-rank={rank.key}>
           <dt>{rank.label}</dt>
-          <dd>{rank.memberCount === 0 ? "unclaimed" : rank.memberCount}</dd>
+          <dd>{rank.memberCount}</dd>
         </div>
       {/each}
     </dl>
@@ -294,7 +294,7 @@ const nextVoiceEvent = $derived.by(() => {
                   <li class="card" data-source={event.source}>
                     <a
                       class="home-event-link"
-                      href={event.source === "discord" ? inviteUrl : `/e/${encodeURIComponent(event.eventKey)}`}
+                      href={event.source === "discord" ? (session?.member ? inviteUrl : "/join") : `/e/${encodeURIComponent(event.eventKey)}`}
                       data-testid={event.source === "discord" ? "home-event-discord" : undefined}
                     >
                       {@render teaserTime(event)}
@@ -348,7 +348,7 @@ const nextVoiceEvent = $derived.by(() => {
         <p>
           {#if eventsUnavailable}
             We couldn’t load the schedule.
-            <a href="/discord" data-testid="home-events-empty-link">The Discord</a>
+            <a href={session?.member ? "/discord" : "/join"} data-testid="home-events-empty-link">The Discord</a>
             is still open — check there for the next game night.
           {:else}
             Game nights get posted here.
@@ -357,7 +357,7 @@ const nextVoiceEvent = $derived.by(() => {
           {/if}
         </p>
         {#if !eventsUnavailable}
-          <p><a href="/discord" data-testid="home-suggest-event">Suggest an event in Discord</a></p>
+          <p><a href={session?.member ? "/discord" : "/join"} data-testid="home-suggest-event">Suggest an event in Discord</a></p>
         {/if}
       </div>
     {/if}
@@ -413,9 +413,9 @@ const nextVoiceEvent = $derived.by(() => {
         {/if}
       </div>
       {#if sessionUnavailable || notice === "join_failed"}
-        <a class="join-band-btn" href={sessionUnavailable ? "/discord" : inviteUrl} data-testid="join-band-invite">Join with an invite link</a>
+        <a class="join-band-btn" href="/join" data-testid="join-band-invite">Join with an invite link</a>
       {:else}
-        <a class="join-band-btn" href="/auth/discord" data-testid="join-band-join">Join with Discord</a>
+        <a class="join-band-btn" href="/join" data-testid="join-band-join">Join with Discord</a>
       {/if}
     </section>
   {/if}
@@ -445,7 +445,7 @@ const nextVoiceEvent = $derived.by(() => {
         {:else}
           <span class="sr-only">Welcome, guest</span>
           <a href="/auth/discord" aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
-          <Button size="sm" variant="primary" href={sessionUnavailable ? "/discord" : "/join"}>Join</Button>
+          <Button size="sm" variant="primary" href="/join">Join</Button>
         {/if}
       </nav>
       <details class="ember-home-menu">

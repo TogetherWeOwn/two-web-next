@@ -151,7 +151,10 @@ describe("Event detail share matrix (fixture-only)", () => {
       await source.request(undefined, `${PATH}?source=fb_page_event&next=https://example.com`)
     ).text();
     expect(html).toContain(`href="/join?next=${next}&amp;source=fb_page_event"`);
-    expect(html).toContain(`href="/join/discord?next=${next}&amp;source=fb_page_event"`);
+    expect(html).toMatch(
+      new RegExp(`href="/join\\?next=${next}&amp;source=fb_page_event"[^>]*>sign in to see`),
+    );
+    expect(html).not.toContain(`href="/join/discord`);
     const other = await (await source.request(undefined, `${PATH}?source=calendar`)).text();
     expect(other).toContain(`href="/join?next=${next}"`);
     expect(other).not.toContain("source=calendar");
@@ -185,7 +188,7 @@ describe("Event detail share matrix (fixture-only)", () => {
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
     expect(html).toContain("Who&#39;s going");
     expect(html).toContain("sign in to see who&#39;s in");
-    expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(PATH)}"`);
+    expect(html).toContain(`href="/auth/discord?next=${encodeURIComponent(PATH)}"`);
     expect(html).not.toContain("/members/");
     expect(html).not.toContain(">member</a>");
     expect(
@@ -200,7 +203,7 @@ describe("Event detail share matrix (fixture-only)", () => {
     expect(html).toContain("No one is listed as going yet.");
     expect(html).not.toMatch(/No RSVPs(\.| yet)/);
     expect(html).not.toContain("sign in to be the first");
-    expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(PATH)}"`);
+    expect(html).toContain(`href="/auth/discord?next=${encodeURIComponent(PATH)}"`);
     expect(html).not.toContain("0 going —");
   });
 

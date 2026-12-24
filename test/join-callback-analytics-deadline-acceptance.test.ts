@@ -652,7 +652,7 @@ describe("join callback with a never-settling analytics INSERT", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Join cancelled");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(sessionCookies(res)).toEqual([]);
     expect(calls).toHaveLength(0);
     expect(fake.attemptInsertTries).toBe(1);
@@ -807,7 +807,7 @@ describe("join callback with a never-settling analytics INSERT", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("We couldn&#39;t add you automatically");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(res.headers.get("retry-after")).toBeNull();
     expect(sessionCookies(res)).toEqual([]);
     expect(botAdds(calls)).toBe(1);

@@ -145,7 +145,7 @@ describe("content-leaf inlined CSS", () => {
     expect(plain).not.toContain("<style>");
   });
 
-  it.each(["/about", "/faq", "/rules", "/privacy"])(
+  it.each(["/about", "/faq", "/rules"])(
     "%s serves the inlined block under a hash-allowlisted CSP",
     async (path) => {
       const response = await app.request(path, {}, env);

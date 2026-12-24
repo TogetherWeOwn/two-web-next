@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import {
+  closeClientOrThrow,
   databaseOptions,
   databaseUrl,
   PER_REQUEST_STATEMENT_TIMEOUT_LOCAL,
@@ -64,7 +65,7 @@ export async function handleGameStatsScheduled(controller: ScheduledController, 
       outcome = (await refreshGameStats(sql)) ? "committed" : "empty";
       failurePhase = "cleanup";
     } finally {
-      await sql.end({ timeout: 1 });
+      await closeClientOrThrow(sql, 1);
     }
     failurePhase = null;
   } finally {

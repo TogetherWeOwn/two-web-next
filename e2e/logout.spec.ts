@@ -1,33 +1,12 @@
 import { test, expect, localOrigin } from "./fixtures";
+import { joinFromHome } from "./join-flow";
 import { homeArrivalHeading, signOutToHome } from "./staging/home-arrival";
 
 test("sign out answers 303 to / as guest and the old session cannot replay", async ({
   page,
   context,
 }) => {
-  let authorizations = 0;
-  await context.route(`${localOrigin}/auth/discord`, async (route) => {
-    const response = await route.fetch({ maxRedirects: 0 });
-    expect(response.status()).toBe(302);
-    authorizations++;
-    const url = new URL(response.headers().location!);
-    expect(url.origin).toBe("https://discord.com");
-    const state = url.searchParams.get("state");
-    expect(state).toBeTruthy();
-    await route.fulfill({
-      response,
-      headers: {
-        ...response.headers(),
-        location: `${localOrigin}/auth/discord/callback?code=e2e-code&state=${encodeURIComponent(state!)}`,
-      },
-    });
-  });
-
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "The lobby is open." })).toBeVisible();
-  await page.getByTestId("join").click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-  expect(authorizations).toBe(1);
+  expect(await joinFromHome(page, context)).toBe(1);
 
   await page.goto("/profile");
   await expect(

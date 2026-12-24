@@ -6,9 +6,8 @@ export const Recovery: FC<{
   message: string;
   retryUrl: string;
   retryLabel: string;
-  inviteUrl: string;
   supportReference?: string;
-}> = ({ title, message, retryUrl, retryLabel, inviteUrl, supportReference }) => (
+}> = ({ title, message, retryUrl, retryLabel, supportReference }) => (
   <RecoveryShell
     title={title}
     headingId="recovery-heading"
@@ -19,7 +18,7 @@ export const Recovery: FC<{
       <a class="btn" href={retryUrl} data-testid="recovery-retry">
         {retryLabel}
       </a>{" "}
-      <a href={inviteUrl} data-testid="recovery-invite">
+      <a href="/join" data-testid="recovery-invite">
         Join with an invite link instead
       </a>
     </p>

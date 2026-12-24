@@ -64,7 +64,6 @@ describe("static content server chunking", () => {
     const pattern = groupPattern("content");
     for (const module of [
       "src/screens/home.tsx",
-      "src/privacy-history.ts",
       "src/index.tsx",
       "src/admin/routes.tsx",
       "web/src/routes/about/+page.server.ts",

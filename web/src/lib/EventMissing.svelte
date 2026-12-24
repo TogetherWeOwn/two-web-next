@@ -24,7 +24,7 @@ let { model }: { model: EventMissingModel } = $props();
       and say hello.
     </p>
     <p class="recovery-actions">
-      <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
+      <a class="btn" href="/join" data-testid="error-join">Join with Discord</a>
       <a href="/" data-testid="error-home">Back to the homepage</a>
     </p>
   </section>

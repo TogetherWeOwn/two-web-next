@@ -6,6 +6,7 @@ import { QA_HEADER, QA_IDENTITIES, STAGING_APP_URL } from "../src/qa";
 import { AUTH_STATUS_COOKIE } from "../src/auth-status";
 import { createMemorySessionStore, hashToken, type SessionStore } from "../src/sessions";
 import { isModerator, parseModeratorRoleIds } from "../src/roles";
+import { knownRoster } from "./helpers/known-roster";
 
 const env: Env = {
   APP_URL: STAGING_APP_URL,
@@ -36,7 +37,7 @@ const bearer = (res: Response) =>
 
 function isolated() {
   const store = createMemorySessionStore(() => Date.now());
-  return { store, env: { ...env, SESSION_STORE: store } as Env };
+  return { store, env: { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env };
 }
 const qaLogin = (e: Env, identity = "qa-member", headers: Record<string, string> = {}) =>
   fetchApp(
@@ -223,7 +224,7 @@ describe("W15 session lifetime, rotation and logout", () => {
         return store.rotate(old, s);
       },
     };
-    const testEnv = { ...e, SESSION_STORE: instrumented } as Env;
+    const testEnv = { ...e, ROSTER_STORE: knownRoster, SESSION_STORE: instrumented } as Env;
     const login = await qaLogin(testEnv);
     expect(writes[0]!.getTime()).toBe(now + TTL * 1000);
     now += TTL * 1000 - 60_000;
@@ -251,6 +252,7 @@ describe("W15 session lifetime, rotation and logout", () => {
     };
     const res = await app.request("/", { headers: { cookie: cookies(login) } }, {
       ...e,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: failing,
     } as Env);
     expect(await res.text()).toContain("Sign in with Discord");
@@ -362,7 +364,7 @@ describe("W15 session lifetime, rotation and logout", () => {
     const post = await app.request(
       "/logout",
       { method: "POST", headers: { cookie: cookies(login), origin: e.APP_URL } },
-      { ...e, SESSION_STORE: failing } as Env,
+      { ...e, ROSTER_STORE: knownRoster, SESSION_STORE: failing } as Env,
     );
 
     expect(post.status).toBe(503);

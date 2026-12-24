@@ -620,7 +620,7 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
   assert.equal(home.headers.get("cache-control"), "private, no-store");
   if (homeMarker === "kit") assert.equal(kitHomeHeadingText(homeHtml), "The lobby is open.");
   else assert.match(homeHtml, /<h1 id="home-heading">The lobby is open\.<\/h1>/);
-  assert.match(homeHtml, /href="\/discord"[^>]*data-testid="discord-join"/);
+  assert.match(homeHtml, /href="\/join"[^>]*data-testid="discord-join"/);
   assert.doesNotMatch(homeHtml, /data-testid="join"/);
   assert.doesNotMatch(homeHtml, /data-testid="(?:home-standing|home-event-own-rsvp)"/);
   const headHome = await fetch(`${origin}/`, { method: "HEAD" });
@@ -699,14 +699,22 @@ export default {
       assert.ok((await page.text()).includes(marker), `${leaf} retains its content on Hono`);
       continue;
     }
-    const html = await assertContentLeaf(page, leaf);
+    const policy = leaf === "/privacy";
+    const html = policy ? await page.text() : await assertContentLeaf(page, leaf);
+    if (policy) {
+      assert.equal(page.headers.get("x-two-renderer"), "kit", `${leaf} is Kit-owned`);
+      assert.equal(page.headers.get("cache-control"), "public, max-age=3600");
+      assert.ok(html.includes('href="/policy.css"'), `${leaf} loads the policy styles`);
+    }
     assert.ok(html.includes(marker), `${leaf} has server-rendered content`);
     assert.doesNotMatch(html, /<script\b/i, `${leaf} ships no JavaScript`);
     assert.equal(page.headers.get("set-cookie"), null, `${leaf} does not set a session cookie`);
     const csp = page.headers.get("content-security-policy")?.split("; ") ?? [];
     assert.ok(csp.includes("script-src 'self'"), `${leaf} retains strict script CSP`);
     assert.ok(
-      csp.includes(`style-src 'self' 'sha256-${leafHash}'`),
+      policy
+        ? csp.some((rule) => rule.startsWith("style-src 'self'") && !rule.includes("unsafe-inline"))
+        : csp.includes(`style-src 'self' 'sha256-${leafHash}'`),
       `${leaf} retains strict style CSP`,
     );
   }

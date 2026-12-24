@@ -732,6 +732,8 @@ export default {
     console.log("PASS mixed cutover Admin enabled on Kit while Auth stays on Hono");
 
     await enter("Auth enabled", "both", true, true);
+    // A returning member: without this row, Sign in goes to /join first.
+    await sql`insert into users (id, username) values (${memberId}, 'Synthetic mixed member')`;
     const signedIn = await visitPhase(returnPath, 302, { headers: { cookie: oauth } });
     assert.equal(signedIn.headers.get("location"), editor);
     assert.equal(signedIn.headers.get("x-fixture-exchanges"), "1");

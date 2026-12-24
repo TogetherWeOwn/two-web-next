@@ -19,8 +19,8 @@ describe("Kit privacy port: single policy source", () => {
     const server = read(serverPath);
     expect(server).toContain("POLICY_MARKDOWN");
     expect(server).toContain("POLICY_VERSION");
-    expect(server).toContain("renderPolicyMarkdown");
-    const needle = "Together We Own is an adult gaming community";
+    expect(server).toContain("renderPolicyPage");
+    const needle = "decides how we use your information";
     const webHits: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -33,8 +33,10 @@ describe("Kit privacy port: single policy source", () => {
     };
     walk(join(root, "web/src/routes/privacy"));
     expect(webHits).toEqual([]);
-    expect(POLICY_VERSION).toBe(15);
-    expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
+    expect(POLICY_VERSION).toBe(18);
+    expect(POLICY_MARKDOWN.startsWith("# Privacy Policy\n\nLast updated: December 23, 2026")).toBe(
+      true,
+    );
   });
 
   it("performs no DB/session reads on the request path", () => {
@@ -42,7 +44,6 @@ describe("Kit privacy port: single policy source", () => {
     expect(server).not.toMatch(/dbFor|ADMIN_DB|SESSION_STORE|kitSessionBridge|memberRead/);
     expect(server).toContain("public, max-age=3600");
     expect(server).toContain("csr = false");
-    expect(server).toContain("leafCss: LEAF_CRITICAL_CSS");
   });
 
   it("registers a public, Hono-owned manifest entry", () => {
@@ -54,24 +55,14 @@ describe("Kit privacy port: single policy source", () => {
 });
 
 describe("Kit privacy port: safe rendering and chrome", () => {
-  it("renders version, policy testids, join/back links and content nav", () => {
+  it("renders the version marker and the policy in the home page shell", () => {
     const page = read(pagePath);
-    expect(page).toContain('data-testid="privacy-version"');
+    expect(page).toContain('<meta name="two-policy-version" content={String(version)} />');
     expect(page).toContain('data-testid="privacy-policy"');
-    expect(page).toContain('data-testid="privacy-join"');
-    expect(page).toContain('href="/join"');
-    expect(page).toContain('href="/"');
-    expect(page).toContain('href="/about"');
-    expect(page).toContain('href="/faq"');
-    expect(page).toContain('href="/rules"');
-    expect(page).toContain('href="/privacy"');
-    expect(page).toContain('aria-current="page"');
-    expect(page).toContain('id="privacy-heading"');
-    expect(page).toContain('theme="content"');
-    expect(page).toContain("<h1");
-    expect(page).toContain("{@html");
-    expect(page).toContain("Welcome, guest");
-    expect(page).toContain('class="account-caption"');
+    expect(page).toContain("<EmberShell menuFallbackOnly>");
+    expect(page).toContain('href="/policy.css"');
+    expect(page).toContain('theme="policy"');
+    expect(page).toContain("{@html html}");
   });
 
   it("keeps canonical + markdown alternate metadata, no index change", () => {
@@ -97,7 +88,7 @@ describe("Kit privacy port: safe rendering and chrome", () => {
     expect(hostile).not.toContain("<h1>");
     expect(hostile).not.toContain("<a ");
     const rich = renderPolicyMarkdown("## Title\n\nHello **bold** and `code`.\n");
-    expect(rich).toContain("<h2>Title</h2>");
+    expect(rich).toContain('<h2 id="title">Title</h2>');
     expect(rich).toContain("<strong>bold</strong>");
     expect(rich).toContain("<code>code</code>");
   });

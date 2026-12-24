@@ -321,7 +321,7 @@ describe("auth return boundary byte table", () => {
 });
 
 describe.each([
-  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },
+  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/auth/discord" },
   { audience: "non-member join", testid: "event-roster-members-only", joinPath: "/join" },
 ])("Hono boundary: $audience", ({ testid, joinPath }) => {
   it.each(BOUNDARY_CASES)("$label lands on the expected destination", async (item) => {
@@ -339,7 +339,7 @@ describe.each([
 });
 
 describe.each([
-  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },
+  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/auth/discord" },
   { audience: "non-member join", testid: "event-roster-members-only", joinPath: "/join" },
 ])("Kit boundary: $audience", ({ testid, joinPath }) => {
   it.each(BOUNDARY_CASES)("$label lands on the expected destination", async (item) => {

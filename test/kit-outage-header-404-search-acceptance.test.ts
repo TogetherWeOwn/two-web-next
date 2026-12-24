@@ -16,15 +16,11 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-const INVITE = "https://discord.gg/fixture-invite";
 const OUTAGE: KitErrorStatus[] = [403, 429, 500, 503];
 const SIGNIN: KitErrorStatus[] = [400, 404, 410, 422];
 const ALL: KitErrorStatus[] = [400, 404, 403, 410, 422, 429, 500, 503];
 
-type RenderErrorShell = (
-  code: KitErrorStatus,
-  inviteUrl: string,
-) => {
+type RenderErrorShell = (code: KitErrorStatus) => {
   head: string;
   body: string;
 };
@@ -42,8 +38,8 @@ beforeAll(async () => {
       `
 import { render } from "svelte/server";
 import ErrorShell from ${JSON.stringify(join(worktree, "web/src/lib/ErrorShell.svelte"))};
-export function renderErrorShell(code, inviteUrl) {
-  const { head, body } = render(ErrorShell, { props: { code, inviteUrl } });
+export function renderErrorShell(code) {
+  const { head, body } = render(ErrorShell, { props: { code } });
   return { head, body };
 }
 `,
@@ -97,7 +93,7 @@ function renderShell(code: KitErrorStatus): { head: string; body: string } {
   });
   vi.stubGlobal("fetch", fetchSpy);
   try {
-    const rendered = requireRender()(code, INVITE);
+    const rendered = requireRender()(code);
     expect(fetchSpy, `${code} renders without a network read`).not.toHaveBeenCalled();
     return rendered;
   } finally {
@@ -132,13 +128,13 @@ function mainHtml(body: string, label: string): string {
   return match![1]!;
 }
 
-describe("acceptance: outage headers point at Discord, never the OAuth start", () => {
+describe("acceptance: outage headers point at the join page, never the OAuth start", () => {
   it.each(OUTAGE)("%d header renders the invite Open Discord CTA", (code) => {
     const { body } = renderShell(code);
     const header = headerAccount(body, `${code}`);
     expect(header).toContain("Welcome, guest");
     const cta = signinCta(header, `${code}`);
-    expect(cta.href).toBe(INVITE);
+    expect(cta.href).toBe("/join");
     expect(cta.text).toBe("Open Discord");
   });
 
@@ -274,13 +270,13 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
     expect(shell).not.toContain("<script src");
   });
 
-  it("the root boundary contract is unchanged: fallback, invite, noindex, no echo", () => {
+  it("the root boundary contract is unchanged: fallback, noindex, no echo", () => {
     const page = readFileSync(join(root, "web/src/routes/+error.svelte"), "utf8");
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
     expect(page).toMatch(
-      /<ErrorShell code=\{status\} inviteUrl=\{FALLBACK_INVITE\}(?: supportReference=\{page\.data\.requestId\})? adminBack=\{adminBack\} \/>/,
+      /<ErrorShell code=\{status\}(?: supportReference=\{page\.data\.requestId\})? adminBack=\{adminBack\} \/>/,
     );
     expect(page).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(page).not.toMatch(/page\.error/);
@@ -289,6 +285,6 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
   it.each(OUTAGE)("%d body keeps its invite recovery links", (code) => {
     const { body } = renderShell(code);
     expect(body).toContain('data-testid="error-invite"');
-    expect(body).toContain(`href="${INVITE}"`);
+    expect(body).toContain('href="/join"');
   });
 });

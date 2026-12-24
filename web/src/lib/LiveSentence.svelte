@@ -35,7 +35,7 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
   {#if showActions}
     <div class="action">
       {#if view.audience === "guest"}
-        <Button size="lg" variant="primary" href="/join/discord">Join with Discord</Button>
+        <Button size="lg" variant="primary" href="/join">Join with Discord</Button>
         <p>One tap. The bot adds you to the server, gives you your first rank and brings you back here.</p>
       {:else if frozen}
         <Button size="lg" href="/discord">Open Discord</Button>

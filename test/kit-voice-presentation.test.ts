@@ -22,7 +22,7 @@ it("renders the guest projection floor as an aggregate even during a live event"
   expect(html).toContain("Thursday Co-op is on right now.");
   expect(html).toContain("5 of us are in voice.");
   expect(html).toContain("Updated 12 s ago");
-  expect(linkHref(html, "Join with Discord")).toBe("/join/discord");
+  expect(linkHref(html, "Join with Discord")).toBe("/join");
   expect(html).not.toMatch(/Raid 1|Squad 2|Mika|Robin|Ari|visible rooms|<h3|<img|Pull me in/);
 });
 

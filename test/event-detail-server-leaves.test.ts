@@ -155,7 +155,7 @@ describe("shared event detail server leaves", () => {
     expect(model.detailHtml.roster).toContain("event-attendees-current-page");
     expect(model.detailHtml.roster).not.toContain("Who&#39;s going (");
     expect(model.detailHtml.rsvp).toContain(`action="/e/${KEY}/rsvp?attendees=2"`);
-    expect(model.detailHtml.rsvp).toContain('data-login-url="/join/discord?next=%2Fe%2F');
+    expect(model.detailHtml.rsvp).toContain('data-login-url="/auth/discord?next=%2Fe%2F');
     expect(model.detailHtml.rsvp).not.toContain("secret");
     const fallback = await resolve({}, member, "?attendees=2junk");
     expect(fallback.model.detailHtml.rsvp).toContain(`action="/e/${KEY}/rsvp"`);

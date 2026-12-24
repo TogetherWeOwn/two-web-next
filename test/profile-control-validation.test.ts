@@ -182,7 +182,7 @@ describe("profile control-character validation", () => {
     });
     expect(validateProfile({ ...valid, timezone: "Mars/Base" })).toEqual({
       ok: false,
-      errors: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." },
+      errors: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." },
     });
   });
 });

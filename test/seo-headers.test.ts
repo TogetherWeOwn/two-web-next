@@ -270,15 +270,13 @@ describe("static leaves (DB-free floor)", () => {
     }
   });
 
-  it("/privacy renders the versioned policy with a join CTA and no scripts", async () => {
+  it("/privacy renders the versioned policy with no scripts", async () => {
     const html = await (await app.request("/privacy", {}, env)).text();
-    expect(html).toContain("Privacy policy");
-    expect(html).toContain("Version 15");
+    expect(html).toContain("Privacy Policy");
     expect(html).toContain('data-testid="privacy-policy"');
-    expect(html).toContain('data-testid="privacy-join"');
-    expect(html).toContain("<h2>How we use it</h2>");
-    expect(html).toContain("We never ask Discord for your email address");
-    expect(html).toContain("Ask anytime to be removed");
+    expect(html).toContain('<h2 id="information-we-collect">2. Information we collect</h2>');
+    expect(html).toContain('<h2 id="deleting-your-data">8. Deleting your data</h2>');
+    expect(html).toContain("legal@two.gg");
     expect(html).not.toContain("<script");
   });
 

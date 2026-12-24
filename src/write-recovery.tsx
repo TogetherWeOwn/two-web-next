@@ -97,7 +97,6 @@ export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryMo
       "Your earlier changes were not saved. Sign in again, then review and submit them when you are ready.",
     retryUrl: `/auth/discord?next=${encodeURIComponent(next)}`,
     retryLabel: "Log in with Discord",
-    inviteUrl: "/discord",
   };
 }
 

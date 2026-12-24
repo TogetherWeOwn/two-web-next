@@ -3,6 +3,7 @@ import { withThrottleTx } from "./helpers/throttle-tx-double";
 import app from "./app";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, type SessionStore, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -41,6 +42,7 @@ function isolated(mode: BotTokenMode) {
   const store = createMemorySessionStore();
   const raw: Record<string, unknown> = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fakeSql() },
   };
@@ -192,7 +194,7 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
         const html = await landing.text();
         expect(html).toContain("couldn&#39;t add you to the Discord automatically");
         expect(html).toContain("Join with an invite link instead");
-        expect(html).toContain("https://discord.gg/invite");
+        expect(html).toMatch(/href="\/join">Join with an invite link instead/);
         expect(html).not.toContain(BOT_TOKEN_SENTINEL);
         expect(html).not.toContain(ACCESS_TOKEN_SENTINEL);
         expect(html).not.toContain("DISCORD_BOT_TOKEN");

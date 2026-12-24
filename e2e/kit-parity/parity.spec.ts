@@ -529,7 +529,7 @@ for (const target of targets) {
       expect(body).toContain('data-testid="recovery-retry"');
       expect(body).toContain('data-testid="recovery-invite"');
       expect(body).toContain('href="/auth/discord?next=%2Fprofile%3Fedit%3D1"');
-      expect(body).toContain('href="/discord"');
+      expect(body).toContain('href="/join" data-testid="recovery-invite"');
       expect(body).toContain("Welcome, guest");
       expect(body).not.toContain("Sign out");
       expect(body).not.toContain("<script");
@@ -597,7 +597,7 @@ for (const target of targets) {
           expect(body).toContain("<table>");
           expect(body).toContain('<meta name="robots" content="noindex, follow"');
           const header = body.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
-          expect(header).toContain('href="/discord"');
+          expect(header).toContain('href="/join"');
           expect(header).toContain("Open Discord");
           expect(header).not.toContain("Sign in with Discord");
           expect(header).not.toContain("/join/discord");
@@ -1325,9 +1325,7 @@ for (const target of targets) {
           await expect(page.locator("#join-steps-heading")).toHaveText(
             "What happens when you join",
           );
-          await expect(
-            page.getByRole("heading", { name: "The bot lets you in and makes you a Prospect" }),
-          ).toBeVisible();
+          await expect(page.getByRole("heading", { name: "The bot lets you in" })).toBeVisible();
           await expect(
             page.getByRole("heading", { name: "You land back here, signed in" }),
           ).toBeVisible();
@@ -1525,7 +1523,7 @@ for (const target of targets) {
           await menu?.click();
           const discord = page.getByRole("link", { name: "Open Discord" });
           await expect(discord).toBeVisible();
-          await expect(discord).toHaveAttribute("href", "/discord");
+          await expect(discord).toHaveAttribute("href", "/join");
           await expect(page.getByText("Sign in with Discord")).toHaveCount(0);
           await expect(page.getByText("Sign out")).toHaveCount(0);
           await closeCompactMenu(page, menu);
@@ -1582,7 +1580,7 @@ test("Kit guest seat card keeps its no-JS action at desktop and mobile widths", 
       await expect(card.getByRole("heading", { name: "Log in to RSVP" })).toBeVisible();
       await expect(card.getByRole("link", { name: "Log in with Discord" })).toHaveAttribute(
         "href",
-        `/join/discord?next=${encodeURIComponent(eventPath)}`,
+        `/auth/discord?next=${encodeURIComponent(eventPath)}`,
       );
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         viewport.width,
@@ -1592,7 +1590,7 @@ test("Kit guest seat card keeps its no-JS action at desktop and mobile widths", 
       if (viewport.width === 390) {
         await expect(bar.getByRole("link", { name: "Log in with Discord" })).toHaveAttribute(
           "href",
-          `/join/discord?next=${encodeURIComponent(eventPath)}`,
+          `/auth/discord?next=${encodeURIComponent(eventPath)}`,
         );
         await expect(bar.getByRole("link", { name: "Add to calendar" })).toBeVisible();
       }
@@ -4406,9 +4404,9 @@ test("Kit SSR timezone planner preserves a shared start and enhances it under CS
   expect(JSON.parse(jsonLd ?? "null")).toMatchObject({ "@type": "WebApplication" });
   expect(renderedText(document)).toContain("Sat, 3:00 PM EST");
   await expect(page.getByRole("button", { name: "Copy short time" })).toBeVisible();
-  await page.getByLabel("Player 2").selectOption("uk");
+  await page.getByLabel("Player 2").selectOption("india");
   await expect(page.getByText("No shared evening on this date.", { exact: false })).toBeVisible();
-  await expect(page).toHaveURL(/region=uk/);
+  await expect(page).toHaveURL(/region=india/);
   for (const [width, height] of [
     [1280, 800],
     [390, 844],
@@ -4496,7 +4494,7 @@ test("Hono planner shares four regions and copies Discord timestamps without a n
     } }
   })`);
   const response = await page.goto(
-    `${HONO_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=uk`,
+    `${HONO_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=india`,
   );
   expect(response?.status()).toBe(200);
   expect(await response?.headerValue("set-cookie")).toBeNull();

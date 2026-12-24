@@ -7,6 +7,7 @@ import { completeDiscordLogin } from "../src/auth/routes";
 import { STATE_COOKIE } from "../src/auth/state";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const USER_ID = "420000000000000042";
 const env = {
@@ -17,6 +18,7 @@ const env = {
   DISCORD_INVITE_URL: "https://discord.gg/invite",
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
+  ROSTER_STORE: knownRoster,
 } as Env;
 
 afterEach(() => {

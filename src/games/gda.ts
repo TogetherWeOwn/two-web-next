@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readResponseText, ResponseTooLargeError } from "../../lib/response-body.mjs";
 import type { Env } from "../env";
 import { parseHttpDateMs } from "../http-date";
 import type { SubscriptionService } from "./subscription-services";
@@ -309,28 +310,6 @@ function cooldownDelayMs(header: string | null, now: number): number {
   return delay > 0 ? Math.min(delay, MAX_COOLDOWN_MS) : DEFAULT_COOLDOWN_MS;
 }
 
-async function readCapped(response: Response): Promise<string | null> {
-  const reader = response.body?.getReader();
-  if (!reader) return null;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(chunk.value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
-
 /**
  * Returns null, and so makes no request, unless `GDA_ENABLED` is exactly `true`
  * and both `GDA_API_URL` (https) and the `GDA_API_KEY` secret are set. Results
@@ -352,7 +331,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
     valid: (value: unknown) => value is T,
     field?: string,
   ): Promise<GdaResult<T>> {
-    let text: string | null;
+    let text: string;
     try {
       const response = await fetcher(url, {
         headers: { authorization, accept: "application/json" },
@@ -368,12 +347,13 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
         response.body?.cancel().catch(() => {});
         return { ok: false, reason: failure(response.status), status: response.status };
       }
-      text = await readCapped(response);
-    } catch {
-      return { ok: false, reason: "network" };
+      text = await readResponseText(response, MAX_BODY_BYTES);
+    } catch (error) {
+      const reason = error instanceof ResponseTooLargeError ? "invalid" : "network";
+      return { ok: false, reason };
     }
     try {
-      const body: unknown = JSON.parse(text ?? "");
+      const body: unknown = JSON.parse(text);
       const data = field ? (isObject(body) ? body[field] : null) : body;
       return valid(data) ? { ok: true, data } : { ok: false, reason: "invalid" };
     } catch {

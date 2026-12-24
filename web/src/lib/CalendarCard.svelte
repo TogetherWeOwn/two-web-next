@@ -101,7 +101,7 @@ const full = $derived(
       {/if}{" "}
       {#if !isPast}
         {#if transient}
-          <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
+          <a href={member ? inviteUrl : "/join"} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
         {:else if !member && !cancelled}
           <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
         {/if}

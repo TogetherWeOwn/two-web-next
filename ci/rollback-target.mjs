@@ -7,6 +7,7 @@ import {
   pendingMigrationTags,
   productionJournalEntries,
 } from "./production-deploy-gate.mjs";
+import { readResponseJson } from "../lib/response-body.mjs";
 
 export const ROLLBACK_ENVIRONMENTS = {
   production: { worker: "two-web-next-production", origin: APEX_ORIGIN, indexable: true },
@@ -338,7 +339,7 @@ export async function assertRollbackDrillGreen({ repository, token, fetchImpl = 
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Rollback drill lookup failed (HTTP ${response.status})`);
-  const history = (await response.json())?.workflow_runs;
+  const history = (await readResponseJson(response))?.workflow_runs;
   if (!Array.isArray(history)) {
     throw new Error("Malformed rollback drill response: expected workflow_runs array");
   }
@@ -381,7 +382,7 @@ export async function stagingBusyRuns({ repository, token, fetchImpl = fetch }) 
       if (!response.ok) throw new Error(`Staging lane lookup failed (HTTP ${response.status})`);
       let runs;
       try {
-        runs = (await response.json())?.workflow_runs;
+        runs = (await readResponseJson(response))?.workflow_runs;
       } catch {
         throw new Error(invalidListing);
       }

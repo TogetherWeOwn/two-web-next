@@ -180,7 +180,7 @@ export const CalCard: FC<{
             </span>
           ) : null}{" "}
           {isPast ? null : transient ? (
-            <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>
+            <a href={member ? inviteUrl : "/join"} data-testid={EVENT_DISCORD_RSVP_TESTID}>
               {EVENTS_EMPTY_COPY.discordRsvp}
             </a>
           ) : member || cancelled ? null : (

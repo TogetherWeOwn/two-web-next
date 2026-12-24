@@ -22,6 +22,7 @@ export interface DetailMetadataModel {
   goingCount: number;
   goingOccupancy: number;
   capacity: number | null;
+  viewerMember: boolean;
 }
 
 export interface DetailRosterModel {
@@ -240,7 +241,8 @@ export const EventMetadata: FC<{
           </>
         ) : (
           <p data-testid="event-venue-tbd">
-            Venue TBD — check <a href="/discord">Discord</a> for updates.
+            Venue TBD — check <a href={model.viewerMember ? "/discord" : "/join"}>Discord</a> for
+            updates.
           </p>
         )}
       </dd>
@@ -292,7 +294,7 @@ export const EventMetadata: FC<{
           autocomplete="off"
           spellcheck={false}
         />
-        <p data-testid="event-chosen-timezone-examples">e.g. Europe/London, Asia/Tokyo</p>
+        <p data-testid="event-chosen-timezone-examples">e.g. America/Chicago, Asia/Tokyo</p>
         <button type="button" hidden data-testid="event-chosen-timezone-button">
           Compare times
         </button>
@@ -391,7 +393,7 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
               : ended
                 ? "No sign-ups are listed."
                 : "No one is listed as going yet."}{" "}
-            <a href={eventJoinHref("/join/discord", model.joinReturnTo, model.joinSource)}>
+            <a href={eventJoinHref("/auth/discord", model.joinReturnTo, model.joinSource)}>
               sign in to {ended ? "see who signed up" : "see who's in"}
             </a>
             .

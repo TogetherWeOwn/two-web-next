@@ -76,8 +76,8 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/about.md", "Voice-first"],
     ["/faq.md", "How do I join?"],
     ["/rules.md", "1 September 2026"],
-    ["/privacy.md", "\nVersion 15\n"],
-    ["/terms.md", "**Together We Own Terms of Use**"],
+    ["/privacy.md", "\n<!-- two-policy-version: 18 -->\n"],
+    ["/terms.md", "# Terms of Use"],
     ["/join.md", invite],
     ["/tools/crossplay-checker.md", "Party pools:"],
     ["/tools/timezone-planner.md", `[Open the planner](${appUrl}/tools/timezone-planner)`],
@@ -102,7 +102,7 @@ export async function assertStaticTextParity(fetchWorker) {
   }
   const apexText = await pair("/about.md", 200, { origin: apex });
   const terms = await pair("/terms.md", 200, { origin: apex });
-  assert.ok(terms.body.startsWith("**Together We Own Terms of Use**"));
+  assert.ok(terms.body.startsWith("# Terms of Use\n"));
   assert.ok(terms.body.includes(`Canonical page: ${apex}/terms`));
   assert.equal(terms.headers["x-robots-tag"], null);
   assert.ok(apexText.body.includes(`${apex}/about`));

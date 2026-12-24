@@ -1,6 +1,6 @@
 # Critical browser journeys
 
-The browser smoke suite runs **only in GitHub Actions on Linux**.
+The browser smoke suite runs in GitHub Actions on Linux.
 The organization opts `browser-smoke` into Blacksmith Ubuntu 24.04 at 2 vCPUs
 when `CI_BLACKSMITH_2VCPU` names `blacksmith-2vcpu-ubuntu-2404`. This also
 applies to the existing main, scheduled and manual runs. Fork pull requests
@@ -110,9 +110,7 @@ synchronization.
   run. Do not upload `.dev.vars` or publish control captures manually; even
   disposable CI sessions can appear in traces. This exception does not change
   staging's derived-ledger-only artifact policy.
-- Require a green `e2e-ok` result on the exact PR head, together with
-  `ci-ok`, `gitleaks`, `pr-lint`, and independent Code Reviewer approval before
-  squash merge. A green static check does not prove the browser journeys.
+- `e2e-ok` reports the browser journeys. A green static check does not prove them.
 
 Scope excludes visual regression, real Discord writes and any tests against
 production or staging databases. Source parity context: `docs/parity.md` and
@@ -202,7 +200,7 @@ Coverage reuses the CI journey logic with staging-safe setup:
 | QA member keyboard profile edit | `e2e/staging/profile.spec.ts` | Same 1000 ms floor and Tab flow as CI; PATCH 200; `Profile saved.` focused; unique bio and games survive reload |
 | Moderator draft create and cancel | `e2e/staging/admin.spec.ts` | `Create draft` → `Status: draft`; guest draft 403; `Cancel event` → `Status: cancelled`; guest cancelled 410. Never publishes |
 | Moderator featured slot create, homepage render, edit, delete | `e2e/featured.spec.ts` (local CI proves the same journey before merge against wrangler dev) + `e2e/staging/featured.spec.ts` (post-deploy proves it on staging with a bounded homepage poll) | `/admin/featured/new` form (published, UTC window, last position, no image) → `/admin/featured/<id>`; guest `/` shows a `featured-item` under `featured-content` ("From the community team") with the headline and body (bounded poll); edited headline replaces the old one; `delete-featured` → guest `/` drops it and `/admin/featured/<id>` answers 404; the fixture is deleted by id in `finally` through the request API, so a red run leaves no live card on the homepage |
-| Join funnel CTA, entries, QA profile | `e2e/staging/join.spec.ts` | Guest: homepage `join` CTA href `/auth/discord`, `/join` one-click href `/join/discord`, both entries 302 to Discord authorize with no follow; QA member session opens `/profile` (`QA Member`) with the tested staging revision recorded as a report annotation |
+| Join funnel CTA, entries, QA profile | `e2e/staging/join.spec.ts` | Guest: homepage `join` CTA href `/join`, `/join` one-click href `/join/discord`, both entries 302 to Discord authorize with no follow; QA member session opens `/profile` (`QA Member`) with the tested staging revision recorded as a report annotation |
 | QA member sign-out, revoked replay | `e2e/staging/logout.spec.ts` | Sign out returns to guest `/`; session cookie cleared; old cookie replays to guest home and `/profile` bounces to OAuth |
 | Public collection feeds and SEO | `e2e/staging/feeds.spec.ts` | Guest GETs only, no QA token, no fixtures: sitemap/robots/RSS/ICS collections 200 with contract content-types and exact cache headers, no `set-cookie`; empty feeds are valid |
 | Published owned-event RSS and calendar download | `e2e/staging/event-rsvp.spec.ts` | During the existing RSVP fixture's published window, an isolated empty-storage request context finds that exact key's RSS GUID and downloads its ICS: 200, calendar content-type, private cache, attachment filename, no cookies, VCALENDAR envelope, matching UID and CONFIRMED status; logs record the staging revision, owned key, RSS item count and cancel response; the existing `finally` cancels the fixture even if a feed assertion fails |

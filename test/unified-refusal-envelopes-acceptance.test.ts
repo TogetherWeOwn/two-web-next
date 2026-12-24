@@ -23,7 +23,7 @@ const RAY = "0123456789abcdef-LHR";
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const ULID_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. Europe/London.";
+const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. America/Chicago.";
 const NON_OWNER_MESSAGE = "You can only edit your own profile.";
 
 function loggedRequestIds(log: { mock: { calls: unknown[][] } }): string[] {

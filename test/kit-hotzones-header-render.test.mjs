@@ -98,7 +98,7 @@ function fixture(signal, season) {
 
 for (const renderer of ["Hono", "Kit"]) {
   describe(`${renderer} hotzone header action`, () => {
-    it.each(cases)("opens Discord directly on $path", async ({ signal, season }) => {
+    it.each(cases)("leads to the join page on $path", async ({ signal, season }) => {
       const data = fixture(signal, season);
       const html =
         renderer === "Kit"
@@ -109,7 +109,7 @@ for (const renderer of ["Hono", "Kit"]) {
       expect(header).toBeDefined();
       expect(header).toContain('aria-label="Account"');
       expect(
-        header?.match(/<a\b[^>]*href="\/discord"[^>]*>\s*Open Discord\s*<\/a>/g) ?? [],
+        header?.match(/<a\b[^>]*href="\/join"[^>]*>\s*Open Discord\s*<\/a>/g) ?? [],
       ).toHaveLength(1);
       expect(header).not.toContain("Sign in with Discord");
       expect(header).not.toContain("/join/discord");

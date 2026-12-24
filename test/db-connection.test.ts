@@ -1,6 +1,8 @@
 import type postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import {
+  closeClient,
+  closeClientOrThrow,
   databaseOptions,
   databaseUrl,
   installPerRequestStatementBound,
@@ -489,5 +491,25 @@ describe("per-request statement bound adapters (offline)", () => {
       "begin",
       `unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL}`,
     ]);
+  });
+});
+
+describe("closing a finished client", () => {
+  const broken = { end: async () => Promise.reject(new Error("close failed")) };
+  const finish = async (close: typeof closeClient) => {
+    try {
+      return "stored";
+    } finally {
+      await close(broken, 1);
+    }
+  };
+
+  it("keeps the finished result when the close fails", async () => {
+    await expect(finish(closeClient)).resolves.toBe("stored");
+    await expect(closeClient(undefined, 1)).resolves.toBeUndefined();
+  });
+
+  it("refuses the result only when the caller asks for a clean close", async () => {
+    await expect(finish(closeClientOrThrow)).rejects.toThrow("close failed");
   });
 });

@@ -120,7 +120,7 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain('data-testid="recovery-invite"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).toContain("Join with an invite link instead");
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });

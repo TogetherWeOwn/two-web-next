@@ -109,10 +109,11 @@ describe("member-profile requests fired", () => {
     });
   });
   it("no polling", () => expect(POLLING[MEMBER_PROFILE_ISLAND].pollMs).toBeNull());
-  it("binder sends a single PATCH and none on cancel", () => {
+  it("limits the binder to a profile freshness check and a single PATCH path", () => {
     const js = readFileSync("public/islands/member-profile.js", "utf8");
-    expect(js.match(/fetch\(/g)?.length).toBe(1);
-    expect(js).toMatch(/method:\s*"PATCH"/);
+    expect(js.match(/fetch\(/g)?.length).toBe(2);
+    expect(js.match(/method:\s*"PATCH"/g)?.length).toBe(1);
+    expect(js).toMatch(/fetch\("\/profile",\{method:"HEAD"/);
     expect(js).toContain('addEventListener("reset"');
   });
 });

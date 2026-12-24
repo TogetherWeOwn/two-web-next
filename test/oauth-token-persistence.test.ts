@@ -15,6 +15,7 @@ import joinMigration from "../drizzle/1000_join-attempts-throttle.sql?raw";
 import sessionsMigration from "../drizzle/1022_web-sessions-oauth-journeys.sql?raw";
 import graceMigration from "../drizzle/1030_session-predecessor-grace.sql?raw";
 import rolesCheckedMigration from "../drizzle/1033_session-roles-checked-at.sql?raw";
+import { withKnownAccount } from "./helpers/known-roster";
 
 const MOD_ROLE = "1546777856984481792";
 const SESSION_COOKIE = "__Host-two_session";
@@ -103,7 +104,7 @@ function injected(writes: Write[], plant?: string): Env {
       ...session,
       journeys: observe(writes, "journeys", session.journeys),
     }),
-    ROSTER_STORE: recordingSql(writes, "roster", plant),
+    ROSTER_STORE: withKnownAccount(recordingSql(writes, "roster", plant)),
     JOIN_DEPS: { store: async () => recordingSql(writes, "join") },
   } as unknown as Env;
 }
@@ -333,7 +334,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ({
         ...env,
         SESSION_STORE: createPostgresSessionStore(sql as unknown as Sql),
-        ROSTER_STORE: sql as unknown as Sql,
+        ROSTER_STORE: withKnownAccount(sql as unknown as Sql),
         JOIN_DEPS: { store: async () => sql as unknown as Sql },
       }) as unknown as Env;
 

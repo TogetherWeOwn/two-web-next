@@ -4,13 +4,11 @@ import { kitErrorCopy, type KitErrorStatus } from "../../../src/kit-errors";
 
 let {
   code,
-  inviteUrl,
   supportReference,
   adminBack,
   offerUnavailable = false,
 }: {
   code: KitErrorStatus;
-  inviteUrl: string;
   supportReference?: string;
   adminBack?: { href: string; label: string } | null;
   offerUnavailable?: boolean;
@@ -34,7 +32,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
 {#snippet outageAccount()}
   <div>
     <span class="account-caption">Welcome, guest</span>
-    <a class="btn" href={inviteUrl} data-testid="signin">Open Discord</a>
+    <a class="btn" href="/join" data-testid="signin">Open Discord</a>
   </div>
 {/snippet}
 
@@ -83,7 +81,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       </p>
     {:else if code === 404}
       <p class="recovery-actions">
-        <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
+        <a class="btn" href="/join" data-testid="error-join">Join with Discord</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
       <p><a href="/events" data-testid="error-all-events">Browse all events</a></p>
@@ -102,7 +100,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
     {:else if code === 403}
       <p class="recovery-actions">
         <a class="btn" href="/join" data-testid="error-join-unlock">Join to unlock member pages</a>
-        <a href={inviteUrl} data-testid="error-invite" rel="noopener">
+        <a href="/join" data-testid="error-invite">
           Use the Discord invite instead
         </a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
@@ -115,14 +113,14 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         {#if adminBack}
           <a href={adminBack.href} data-testid="error-admin-back">{adminBack.label}</a>
         {/if}
-        <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
+        <a class="btn" href="/join" data-testid="error-invite">
           Use the Discord invite instead
         </a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else}
       <p class="recovery-actions">
-        <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
+        <a class="btn" href="/join" data-testid="error-invite">
           Use the Discord invite instead
         </a>
         <a href="/" data-testid="error-retry">Back to the homepage</a>

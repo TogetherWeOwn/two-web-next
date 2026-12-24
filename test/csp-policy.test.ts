@@ -44,7 +44,7 @@ describe("route CSP (local fixtures, no DB)", () => {
   it.each(["GET", "HEAD"])(
     "%s content leaf allowlists only the inlined style hash",
     async (method) => {
-      for (const path of ["/about", "/faq", "/rules", "/privacy"]) {
+      for (const path of ["/about", "/faq", "/rules"]) {
         const res = await app.request(path, { method }, env);
         expect(res.status).toBe(200);
         const csp = directives(res);

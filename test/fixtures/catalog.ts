@@ -51,11 +51,11 @@ export const catalogRefusals = [
   ["/games/known.md/__data.json", bothFlags, "GET"],
   [`/games/${"a".repeat(56)}.md`, bothFlags, "GET"],
   ["/games", bothFlags, "GET"],
+  ["/games", bothFlags, "HEAD"],
   ["/games", { index: "true" }, "GET"],
   ["/games/", { ...bothFlags, index: "true" }, "GET"],
   ["/%67ames", { ...bothFlags, index: "true" }, "GET"],
   ["/games", { ...bothFlags, index: "true" }, "POST"],
-  ["/games", { ...bothFlags, index: "true" }, "HEAD"],
   ["/games", { ...bothFlags, index: "true" }, "OPTIONS"],
 ] as const;
 

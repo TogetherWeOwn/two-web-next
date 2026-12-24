@@ -96,7 +96,7 @@ export const Home: FC<{
           <h1 id="home-heading">The lobby is open.</h1>
           <p class="lead">We spent most of our life private. Now you can just turn up.</p>
           {sessionUnavailable ? (
-            <a class="btn" href="/discord" data-testid="discord-join">
+            <a class="btn" href="/join" data-testid="discord-join">
               Join with an invite link
             </a>
           ) : session?.member ? (
@@ -104,20 +104,20 @@ export const Home: FC<{
               Open Discord
             </a>
           ) : (
-            <a class="btn" href="/auth/discord" data-testid="join">
+            <a class="btn" href="/join" data-testid="join">
               Join with Discord
             </a>
           )}
           {!session && !sessionUnavailable && eventsUnavailable && (
             <p>
-              <a href="/discord" data-testid="discord-join">
+              <a href="/join" data-testid="discord-join">
                 Join with an invite link instead
               </a>
             </p>
           )}
           {notice === "join_failed" && (
             <p>
-              <a href={inviteUrl}>Join with an invite link instead</a>
+              <a href="/join">Join with an invite link instead</a>
             </p>
           )}
           {counts.memberCount != null && (
@@ -150,10 +150,7 @@ export const Home: FC<{
         <div class="community-grid">
           <section class="community-intro" aria-labelledby="community-heading">
             <h2 id="community-heading">No application. No interview.</h2>
-            <p>
-              Show up a few times. Play. Become a Member. The ladder records trust and time, not
-              grind.
-            </p>
+            <p>Come along and say hello. Staff can make you a Member, no game required.</p>
             <p>Small enough that people notice when you come back.</p>
             <h3>Not a crowd. A place that knows your name.</h3>
             <p>The community is voice-first. Game nights get posted in the Discord first.</p>
@@ -167,20 +164,20 @@ export const Home: FC<{
               </a>
             </p>
             <p>
-              <a href="/discord" data-testid="home-discord-invite">
+              <a href={session?.member ? "/discord" : "/join"} data-testid="home-discord-invite">
                 Open Discord
               </a>
             </p>
           </section>
         </div>
         <section aria-label="Community ladder" class="community-ladder">
-          <h2>Prospect → Member → Soldier → Veteran → Legend</h2>
-          <p>Ranks stack — a Veteran still holds everything below.</p>
+          <h2>Prospect → Member</h2>
+          <p>Staff can make you a Member, no game required.</p>
           <dl class="facts rank-stack" data-testid="rank-stack">
             {(counts.ranks.length ? counts.ranks : FALLBACK_RANKS).map((rank) => (
               <div class="card" key={rank.key} data-rank={rank.key}>
                 <dt>{rank.label}</dt>
-                <dd>{rank.memberCount === 0 ? "unclaimed" : rank.memberCount}</dd>
+                <dd>{rank.memberCount}</dd>
               </div>
             ))}
           </dl>
@@ -204,7 +201,7 @@ export const Home: FC<{
                       <li class="card" data-source="discord" key={`discord-${event.discordId}`}>
                         <a
                           class="home-event-link"
-                          href={inviteUrl}
+                          href={session?.member ? inviteUrl : "/join"}
                           data-testid="home-event-discord"
                         >
                           <p>
@@ -274,7 +271,10 @@ export const Home: FC<{
                 {eventsUnavailable ? (
                   <>
                     We couldn’t load the schedule.{" "}
-                    <a href="/discord" data-testid="home-events-empty-link">
+                    <a
+                      href={session?.member ? "/discord" : "/join"}
+                      data-testid="home-events-empty-link"
+                    >
                       The Discord
                     </a>{" "}
                     is still open — check there for the next game night.

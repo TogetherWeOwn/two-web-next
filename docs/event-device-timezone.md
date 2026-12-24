@@ -22,7 +22,7 @@ one you intended.
 ## Compare the range in a chosen timezone
 
 Planning with friends elsewhere? Under **Compare in another timezone**, type an
-IANA timezone identifier (for example `Europe/London`) and select **Compare
+IANA timezone identifier (for example `America/Chicago`) and select **Compare
 times**. The comparison shows BOTH the start and the end instants as full dates
 and times in that zone, with the UTC/GMT offset that applies to each instant,
 so a range that crosses midnight or a daylight-saving change reads correctly.

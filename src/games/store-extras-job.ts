@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import {
+  closeClientOrThrow,
   databaseOptions,
   databaseUrl,
   PER_REQUEST_STATEMENT_TIMEOUT_LOCAL,
@@ -107,7 +108,7 @@ export async function handleSteamStoreExtrasScheduled(
     try {
       await refreshDueSteamStoreExtras(sql, fetch, pause, summary);
     } finally {
-      await sql.end({ timeout: 1 });
+      await closeClientOrThrow(sql, 1);
     }
   } catch (error) {
     summary.status = "failed";

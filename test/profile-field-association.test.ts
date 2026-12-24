@@ -49,7 +49,7 @@ describe("profile SSR field association", () => {
   });
 
   it("timezone error links the summary to the timezone control", () => {
-    const html = render({ timezone: "Choose a valid IANA timezone, e.g. Europe/London." });
+    const html = render({ timezone: "Choose a valid IANA timezone, e.g. America/Chicago." });
     expect(html).toContain('id="profile-timezone"');
     expect(html).toContain('id="profile-timezone-error"');
     expect(html).toContain('href="#profile-timezone"');
@@ -59,7 +59,7 @@ describe("profile SSR field association", () => {
     const html = render({
       bio: "Keep your bio to 1000 characters or fewer.",
       games: "Keep each game name to 80 characters or fewer.",
-      timezone: "Choose a valid IANA timezone, e.g. Europe/London.",
+      timezone: "Choose a valid IANA timezone, e.g. America/Chicago.",
     });
     for (const id of ["profile-bio-error", "profile-games-text-error", "profile-timezone-error"]) {
       expect(html).toMatch(new RegExp(`</label><p id="${id}"`));
@@ -272,7 +272,7 @@ describe("profile island field association", () => {
         errors: {
           bio: "Keep your bio to 1000 characters or fewer.",
           games: "Keep each game name to 80 characters or fewer.",
-          timezone: "Choose a valid IANA timezone, e.g. Europe/London.",
+          timezone: "Choose a valid IANA timezone, e.g. America/Chicago.",
         },
       }),
     });

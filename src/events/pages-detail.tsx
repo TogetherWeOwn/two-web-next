@@ -185,6 +185,7 @@ export const EventPage: FC<{
           goingCount: e.goingCount,
           goingOccupancy: e.goingOccupancy,
           capacity: e.capacity,
+          viewerMember: member,
         }}
         showTimeFromNow={e.status !== "draft" && e.status !== "cancelled"}
         showSpotsLeft={e.status === "draft" || (e.status === "published" && e.endsAt > now)}

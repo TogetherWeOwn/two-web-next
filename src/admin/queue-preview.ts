@@ -1,6 +1,6 @@
 import type { Context, Next } from "hono";
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 import { parseFailureId, previewFailedJob, type FailedJobPreview } from "../jobs/preview";
 import { bufferedMemberJson, declareMemberResult } from "../member-reads";
@@ -44,7 +44,7 @@ export async function recordQueuePreviewAccess(
           observedAt: { before: null, after: preview.observedAt },
         })})`;
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 

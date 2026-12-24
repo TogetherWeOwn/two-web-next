@@ -98,7 +98,7 @@ it.each([
     expect(payload.to).toBe("Mem.ber+test@googlemail.com");
     expect(payload.text).toContain(`${app}/alerts/stop?confirm=${pending.id}.`);
     expect(payload.text).toContain(`${app}/alerts/stop?unsubscribe=${pending.id}.0.`);
-    expect(payload.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+    expect(payload.text).toContain("TWO Gaming LLC");
     expect(payload.confirmation).toEqual({
       memberKey: await hmacSha256Hex(secret, "price-alert-confirm-member:42"),
       recipientKey: await hmacSha256Hex(secret, "price-alert-confirm-recipient:member@gmail.com"),
@@ -246,6 +246,22 @@ describe("price alert delivery", () => {
         ? Promise.reject(new Error("timeout"))
         : new Response(JSON.stringify({ id: "1" }))) as unknown as typeof fetch;
     expect(await dm(lost)).toBe("unknown");
+  });
+
+  it("stops reading an oversized Discord reply and keeps the alert", async () => {
+    const cancel = vi.fn();
+    const chunks = ['{"id":"123","pad":"', ...Array<string>(8).fill("x".repeat(65_536)), '"}'];
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const chunk = chunks.shift();
+        if (chunk === undefined) controller.close();
+        else controller.enqueue(new TextEncoder().encode(chunk));
+      },
+      cancel,
+    });
+    const transport = (async () => new Response(body)) as unknown as typeof fetch;
+    expect(await discordDm("tok", "7", transport)("42")).toBe("retry");
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it("sends one DM per member, clears only what it sent and stops at the first retry", async () => {

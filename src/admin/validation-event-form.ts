@@ -1,5 +1,6 @@
 import { isPublicJoinUrl } from "../events/public-join-url";
 import { exceedsCodePointLimit } from "../http/length-limit";
+import { DEFAULT_EVENT_TIMEZONE } from "./event-timezone";
 import {
   containsControlCharacters,
   fail,
@@ -85,7 +86,7 @@ function parseEventInput(
   const accessibilityNotes = text(data.accessibility_notes);
   if (accessibilityNotes && exceedsCodePointLimit(accessibilityNotes, 1000))
     fields.accessibility_notes = "Keep accessibility notes to 1000 characters.";
-  const timezone = str(data.timezone) ?? "Europe/London";
+  const timezone = str(data.timezone) ?? DEFAULT_EVENT_TIMEZONE;
   if (!isKnownTimezone(timezone)) fields.timezone = `Unknown timezone: ${timezone}.`;
   const location = text(data.location);
   if (location && exceedsCodePointLimit(location, 255))

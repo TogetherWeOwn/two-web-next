@@ -131,7 +131,7 @@ test("games and member profile consume the shared Ember palette and control stat
 test("Kit recovery uses Ember actions with visible keyboard focus and no scripts", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const retryUrl = "/auth/discord?next=%2Fprofile%3Fedit%3D1";
-  const inviteUrl = "/discord";
+  const inviteUrl = "/join";
   const reference = "0123456789abcdef";
   const withReference = "?reference=fixture";
   const amber = "rgb(255, 156, 54)";
@@ -142,7 +142,6 @@ test("Kit recovery uses Ember actions with visible keyboard focus and no scripts
       "Your earlier changes were not saved. Sign in again, then review and submit them when you are ready.",
     retryUrl,
     retryLabel: "Log in with Discord",
-    inviteUrl,
   };
   await withKitOfflineBrowser(
     {

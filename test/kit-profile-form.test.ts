@@ -104,7 +104,7 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
         errors: {
           bio: "Keep your bio to 1000 characters or fewer.",
           games: "Add no more than 20 games.",
-          timezone: "Choose a valid IANA timezone, e.g. Europe/London.",
+          timezone: "Choose a valid IANA timezone, e.g. America/Chicago.",
         },
         values: { bio: "x", games_text: "a", timezone: "y", leaderboard_opt_out: false },
       }),
@@ -146,7 +146,7 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
   it("preserves the submitted values instead of the stored member record", () => {
     const html = renderView(
       baseProps({
-        errors: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." },
+        errors: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." },
         values: {
           bio: "draft bio",
           games_text: "draft game",

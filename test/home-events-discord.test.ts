@@ -228,7 +228,7 @@ describe("homepage Discord rendering", () => {
     expect(html).toContain('data-source="discord"');
     expect(html).toContain("Friday community games");
     expect(html).toContain('data-testid="home-event-discord"');
-    expect(html).toContain('href="https://discord.gg/invite"');
+    expect(html).toContain('href="/join"');
     expect(html).toContain("RSVP in Discord");
     expect(html).not.toContain("going");
     expect(html).not.toContain("/e/discord-");

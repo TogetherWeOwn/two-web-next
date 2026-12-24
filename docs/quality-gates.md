@@ -3,6 +3,55 @@
 See [the CI workflow](../.github/workflows/ci.yml) for required checks and
 [development](operations/00_development.md#product-checks-outside-make-check) for manual checks.
 
+## Rules and what enforces them
+
+This table pairs each rule with the check that fails when a change breaks it. Add
+a row when you add a check.
+
+| Rule | Check | Command |
+| --- | --- | --- |
+| Read a response body with a byte limit, through `lib/response-body.mjs`. | [`no-unbounded-response-read.grit`](../ci/biome/no-unbounded-response-read.grit) | `make lint` |
+| Close a database client with `closeClient`, so a failed close cannot replace finished work. | [`close-client-through-helper.grit`](../ci/biome/close-client-through-helper.grit) and `noRestrictedImports` in [`biome.json`](../biome.json) | `make lint` |
+| Use the answer of a call that says whether a write was stored. | [`ignored-outcomes.test.ts`](../test/ignored-outcomes.test.ts) | `make test-unit` |
+| Say what the daily prune does with each account table after a member goes inactive. | `AFTER_INACTIVITY` in [`retention.ts`](../src/jobs/retention.ts) | `make typecheck` |
+| Delete what `AFTER_INACTIVITY` marks as deleted. | [`member-inactivity.test.ts`](../test/member-inactivity.test.ts) | `make test-unit` |
+| Give every member table a row in the [retention ledger](retention-ledger.md). | [`member-erasure-coverage.test.ts`](../test/member-erasure-coverage.test.ts) | `make test-unit` |
+| Erase every member column, or document why it stays. | [`member-erasure-coverage.test.ts`](../test/member-erasure-coverage.test.ts) | `make test-unit` |
+| Seed confirmed and unconfirmed alert addresses together. | [`seed-both-alert-address-kinds.grit`](../ci/biome/seed-both-alert-address-kinds.grit) | `make lint` |
+| Don't give a database test a fallback database. | [`no-default-test-database.grit`](../ci/biome/no-default-test-database.grit) | `make lint` |
+| Point script paths and doc links at files that exist. | [`check-script-paths.mjs`](../ci/check-script-paths.mjs) | `make lint` |
+| Keep generated critical CSS out of git. | [`leaf-css-build-time.test.ts`](../test/leaf-css-build-time.test.ts) | `make test-unit` |
+| Keep [`config.md`](config.md) in step with the code. | [`check-config-docs.mjs`](../ci/check-config-docs.mjs) | `npm run config:check` |
+| Write migrations that the previous release can run on. | [`check-migration-safety.cjs`](../.github/scripts/check-migration-safety.cjs) | `node .github/scripts/check-migration-safety.cjs` |
+
+CI runs all of these on every pull request, except that a change to docs alone
+skips `make test-unit` and `make typecheck`.
+
+### What the response read rule misses
+
+The rule matches how a call is written, not its type. These reads still pass:
+
+- A read of the kind that a file is listed for at the end of the rule. 27 files
+  already read whole bodies when the rule was added, and 26 already had a bounded
+  reader of their own. Take a file off a list once it uses the shared reader.
+- An exact expression that the rule names for one file, such as
+  `response.clone().text()` in `src/freeze-banner.ts`. A second read written the
+  same way in the same file also passes.
+- A response in a variable or property named `req` or `request`.
+- A read written another way, such as `res["json"]()`, a method taken off the
+  response, `for await (const chunk of res.body)`, or `res.body.pipeTo()`.
+- A read through the shared reader with a limit that is too high.
+
+The rule doesn't cover tests or fixtures.
+[`unbounded-response-read-rule.test.ts`](../test/unbounded-response-read-rule.test.ts)
+holds examples of what passes and what fails.
+
+### What the ignored answer test misses
+
+The test reads `src/`, not `web/src/`. It finds an awaited boolean, or a value with
+a `persisted` flag. A promise that nothing awaits passes, such as
+`save().catch(log)`.
+
 ## Patch coverage CLI
 
 `ci/patch-coverage.mjs` is the single patch-coverage authority. It reads the

@@ -139,7 +139,7 @@ export function authFixtureWorker(inner) {
               qaCalls.push("roster");
               return [];
             }
-          : undefined,
+          : async () => [{ id: member }],
         JOIN_DEPS: {
           store:
             startFault === "throttle-outage"

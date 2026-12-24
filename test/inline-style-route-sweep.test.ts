@@ -16,13 +16,7 @@ const env: Env = {
 };
 
 const TRUSTED = "next.example.test";
-const INLINE_CRITICAL_PATHS: ReadonlySet<string> = new Set([
-  "/",
-  "/about",
-  "/faq",
-  "/rules",
-  "/privacy",
-]);
+const INLINE_CRITICAL_PATHS: ReadonlySet<string> = new Set(["/", "/about", "/faq", "/rules"]);
 const EXPECTED_BLOCK = `<style>${LEAF_CRITICAL_CSS}</style>`;
 const INLINE_STYLE_OPEN = /<style[\s>]/i;
 

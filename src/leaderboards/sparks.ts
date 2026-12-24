@@ -1,7 +1,12 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { botDatabaseUrl, databaseOptions, installPerRequestStatementBound } from "../db/connection";
+import {
+  botDatabaseUrl,
+  closeClientOrThrow,
+  databaseOptions,
+  installPerRequestStatementBound,
+} from "../db/connection";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { profiles, users } from "../db/schema";
@@ -72,6 +77,6 @@ export async function loadSparksRanking(env: Env, web: Db | null): Promise<Ranke
       env.DISCORD_GUILD_ID,
     );
   } finally {
-    await client.end({ timeout: 0 });
+    await closeClientOrThrow(client, 0);
   }
 }

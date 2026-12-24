@@ -101,7 +101,7 @@ describe("Kit home SSR render: offline voice composition", () => {
     });
     expect(html).toContain("5 of us are in voice right now.");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('href="/auth/discord" data-testid="join"');
+    expect(html).toContain('href="/join" data-testid="join"');
     expect(html).not.toContain(allowedRoom);
     expect(html).not.toContain("Mika");
   });
@@ -257,13 +257,13 @@ describe("Kit home SSR render: guest intro", () => {
     expect(Array.from(intro.matchAll(/<li>.*?<h3>(.*?)<\/h3>/gs), ([, title]) => title)).toEqual([
       "Grown-ups, mostly evenings",
       "Turn up, say hello",
-      "Trust and time, not grind",
-      "Ranks from playing",
+      "No tryout, no skill bar",
+      "XP for hanging out",
     ]);
     expect(intro).toContain('<h3 id="discord-heading">In the Discord</h3>');
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);
     expect(intro).toContain('href="/join#join-heading" data-testid="home-widget-link"');
-    expect(intro).toContain('href="/discord" data-testid="home-discord-invite"');
+    expect(intro).toContain('href="/join" data-testid="home-discord-invite"');
     for (const unsupported of ["Raid Night", "Grand Prix", "resets each month", "public log"]) {
       expect(html).not.toContain(unsupported);
     }
@@ -372,7 +372,7 @@ describe("Kit home SSR render: join band", () => {
       const content = band(renderPage(baseData({ session })));
       expect(content).toContain("Pull up a");
       expect(content).toContain(JOIN_INTRO);
-      expect(content).toContain('href="/auth/discord" data-testid="join-band-join"');
+      expect(content).toContain('href="/join" data-testid="join-band-join"');
     }
   });
 
@@ -385,17 +385,17 @@ describe("Kit home SSR render: join band", () => {
   it("prioritizes the outage invite over a join failure", () => {
     const content = band(renderPage(baseData({ sessionUnavailable: true, notice: "join_failed" })));
     expect(content).toContain("Sign-in isn't answering right now.");
-    expect(content).toContain('href="/discord" data-testid="join-band-invite"');
+    expect(content).toContain('href="/join" data-testid="join-band-invite"');
     expect(content).not.toContain('data-testid="join-band-join"');
     expect(content).not.toContain("The bot couldn't add you");
   });
 
-  it("offers the configured invite after a healthy non-member join failure", () => {
+  it("offers the invite path after a healthy non-member join failure", () => {
     const content = band(
       renderPage(baseData({ session: nonMemberSession, notice: "join_failed" })),
     );
     expect(content).toContain("The bot couldn't add you just now.");
-    expect(content).toContain(`href="${INVITE_URL}" data-testid="join-band-invite"`);
+    expect(content).toContain('href="/join" data-testid="join-band-invite"');
     expect(content).not.toContain('data-testid="join-band-join"');
   });
 });
@@ -429,10 +429,10 @@ describe("Kit home SSR render: independently degraded panels", () => {
     expect(html).not.toContain("Last seen");
     expect(html).toContain('data-testid="rank-stack"');
     expect(html).toContain("Prospect");
-    expect(html).toContain("Legend");
+    expect(html).not.toMatch(/Soldier|Veteran|Legend/);
   });
 
-  it("reads a zero rank as unclaimed", () => {
+  it("shows a real zero rank count as 0", () => {
     const html = renderPage(
       baseData({
         counts: {
@@ -442,7 +442,7 @@ describe("Kit home SSR render: independently degraded panels", () => {
         },
       }),
     );
-    expect(html).toContain("unclaimed");
+    expect(html).toMatch(/<dt>Prospect<\/dt>\s*<dd>0<\/dd>/);
   });
 
   it("names the empty schedule and keeps the join entry point", () => {
@@ -454,7 +454,8 @@ describe("Kit home SSR render: independently degraded panels", () => {
     expect(html).toContain('data-testid="home-events-join"');
     for (const session of [null, memberSession]) {
       const empty = renderPage(baseData({ session }));
-      expect(empty).toContain('href="/discord" data-testid="home-suggest-event"');
+      const discord = session ? "/discord" : "/join";
+      expect(empty).toContain(`href="${discord}" data-testid="home-suggest-event"`);
       expect(empty).toContain("Suggest an event in Discord");
     }
   });
@@ -468,7 +469,7 @@ describe("Kit home SSR render: independently degraded panels", () => {
     expect(html).toContain("<strong>Schedule unavailable</strong>");
     expect(html).toContain("We couldn’t load this week’s schedule.");
     expect(html).not.toContain('data-testid="home-events-list"');
-    expect(html).toContain('href="/discord" data-testid="home-events-empty-link"');
+    expect(html).toContain('href="/join" data-testid="home-events-empty-link"');
     expect(html).not.toContain('data-testid="home-suggest-event"');
     expect(html).toContain('data-testid="member-count"');
   });
@@ -516,8 +517,9 @@ describe("Kit home SSR render: independently degraded panels", () => {
       expect(html).toContain(session?.member ? "Plan your next game." : "Come along.");
       expect(html).toContain("Community night");
       const panel = html.split('<aside class="ember-home-panel"')[1]!.split("</aside>")[0]!;
-      expect(panel).toContain(`<a href="${INVITE_URL}">Open Discord</a>`);
-      expect(html).toContain(`href="${INVITE_URL}" data-testid="home-event-discord"`);
+      const discord = session ? INVITE_URL : "/join";
+      expect(panel).toContain(`<a href="${discord}">Open Discord</a>`);
+      expect(html).toContain(`href="${discord}" data-testid="home-event-discord"`);
       expect(html).toContain("RSVP in Discord");
       expect(html).not.toContain("You’re in");
       expect(html).not.toContain("Pull me in");

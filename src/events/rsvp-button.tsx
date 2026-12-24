@@ -113,7 +113,7 @@ export const RsvpControl: FC<{
           {rsvpClosedCopy(closed)}
         </p>
       ) : !member ? (
-        <a href={eventJoinHref("/join/discord", returnTo, joinSource)}>{RSVP_COPY.guestCta}</a>
+        <a href={eventJoinHref("/auth/discord", returnTo, joinSource)}>{RSVP_COPY.guestCta}</a>
       ) : (
         <form method="post" action={rsvpActionHref(e.eventKey, attendeePage)} data-rsvp-form>
           {!e.rsvpOpen ? (

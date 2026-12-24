@@ -39,7 +39,7 @@ const fullMember = {
   member_id: MEMBER,
   joined_at: "2025-01-01T00:00:00Z",
   tenure_days: "637",
-  rank_key: "community_regular",
+  rank_key: "member",
   is_current_member: true,
 };
 const milestoneRows = [
@@ -126,14 +126,14 @@ const statsSection = (html: string): string | null =>
   html.match(/<section\b[^>]*data-testid="profile-stats"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? null;
 
 function expectMembershipFacts(block: string): void {
-  expect(block).toContain("Community Regular");
+  expect(block).toContain('data-testid="profile-rank">Member</dd>');
   expect(block).toContain("1 Jan 2025");
   expect(block).toContain("637 days");
   expect(block).toContain("Current member");
 }
 
 function expectNoStatsFacts(html: string): void {
-  expect(html).not.toContain("Community Regular");
+  expect(html).not.toContain('data-testid="profile-rank">Member</dd>');
   expect(html).not.toContain("1 Jan 2025");
   expect(html).not.toContain("637 days");
 }
@@ -250,7 +250,7 @@ describe("readMemberStats preserves membership when milestones fail", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
     });
     expect(stats?.milestones ?? []).toEqual([]);
@@ -262,7 +262,7 @@ describe("readMemberStats preserves membership when milestones fail", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestonesTruncated: false,
       milestones: [],
@@ -362,7 +362,7 @@ describe("stats budget, cancellation, and late settlement", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
     });
     expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });

@@ -21,6 +21,7 @@ import {
 import type { EnvWithJoin } from "../src/join/route";
 import type { Sql } from "../src/sessions";
 import type { Env } from "../src/env";
+import { knownRoster, withKnownAccount } from "./helpers/known-roster";
 
 const TOK = "***synthetic-access-7f3a***";
 const SECRET = "***synthetic-secret-4t8z***";
@@ -143,6 +144,7 @@ function isolatedJoin(attemptError?: unknown) {
   const store = createMemorySessionStore();
   const e = {
     ...env,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fake.sql },
   } as unknown as EnvWithJoin;
@@ -632,7 +634,7 @@ describe("join callback: expired recovery versus outage 503", () => {
     expect(html).toContain("Join approval expired");
     expect(html).toContain("That Discord approval expired. Try again or use the invite below.");
     expect(html).toContain('href="/join/discord"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).not.toContain("Discord is unreachable");
 
     const exchangeLine = recordsFor(logs, JOIN_LOG);
@@ -850,7 +852,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     expect(html).toContain("use the invite link below");
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain("Try again");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
     ).toBe(false);
@@ -875,7 +877,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     expect(html).toContain("use the invite link below");
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain("Try again");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
     ).toBe(false);
@@ -1128,7 +1130,7 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
     const throwingRoster = (async () => {
       throw new Error(`roster insert ${TOK}`, { cause: new Error(`nested ${SECRET}`) });
     }) as unknown as Sql;
-    const e = { ...baseEnv, ROSTER_STORE: throwingRoster } as Env;
+    const e = { ...baseEnv, ROSTER_STORE: withKnownAccount(throwingRoster) } as Env;
     const created = captureIssuedSessions(e);
     const { logs, calls, res } = await postBotRoundTrip(e, () =>
       Response.json({ roles: [], joined_at: "2024-01-01T00:00:00Z" }),
@@ -1488,7 +1490,11 @@ describe("adjacent auth log paths stay bounded", () => {
     const throwingRoster = (async () => {
       throw new Error(`insert failed: ${TOK}`);
     }) as unknown as Sql;
-    const e = { ...env, SESSION_STORE: store, ROSTER_STORE: throwingRoster } as Env;
+    const e = {
+      ...env,
+      SESSION_STORE: store,
+      ROSTER_STORE: withKnownAccount(throwingRoster),
+    } as Env;
     const logs = captureDiagnosticStream();
     const calls = stubSignInDiscord(TOK, 201);
     const start = await app.request("/auth/discord", {}, e);
@@ -1518,7 +1524,7 @@ describe("adjacent auth log paths stay bounded", () => {
       async () => {
         throw new Error(`sweep failed ${TOK}`);
       };
-    const e = { ...env, SESSION_STORE: store } as Env;
+    const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     const logs = captureDiagnosticStream();
     stubSignInDiscord();
     const start = await app.request("/auth/discord", {}, e);
@@ -1542,7 +1548,7 @@ describe("adjacent auth log paths stay bounded", () => {
 
   it("guild auto-join failure: sign-in completes and the log carries request_id, never the Discord ID", async () => {
     const store = createMemorySessionStore();
-    const e = { ...env, SESSION_STORE: store } as Env;
+    const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     const logs = captureDiagnosticStream();
     stubSignInDiscord(TOK, 500);
     const start = await app.request("/auth/discord", {}, e);
@@ -1566,7 +1572,7 @@ describe("adjacent auth log paths stay bounded", () => {
 
   it("profiles session gate: a store failure answers 503 and logs the class only", async () => {
     const good = createMemorySessionStore();
-    const signedIn = { ...env, SESSION_STORE: good } as Env;
+    const signedIn = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: good } as Env;
     stubSignInDiscord();
     const start = await app.request("/auth/discord", {}, signedIn);
     const state = new URL(start.headers.get("location")!).searchParams.get("state")!;

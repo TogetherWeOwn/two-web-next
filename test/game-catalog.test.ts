@@ -62,13 +62,12 @@ describe("catalog route and affiliate boundaries", () => {
     expect(sessionFor).not.toHaveBeenCalled();
   });
 
-  it("admits HEAD for game and deal documents and allows IGDB covers on catalog pages", async () => {
+  it("admits HEAD for every catalog document and allows IGDB covers on catalog pages", async () => {
     resolve.mockClear().mockImplementation(() => new Response(null));
     const flags = { games: "true", deals: "true", index: "true" };
-    for (const path of ["/games/known-game", "/games/known-game.md", "/deals", "/deals.md"]) {
-      expect((await request(path, flags, "HEAD")).status).toBe(200);
-    }
-    expect(resolve).toHaveBeenCalledTimes(4);
+    const paths = ["/games", "/games/known-game", "/games/known-game.md", "/deals", "/deals.md"];
+    for (const path of paths) expect((await request(path, flags, "HEAD")).status).toBe(200);
+    expect(resolve).toHaveBeenCalledTimes(paths.length);
     const csp = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy");
     for (const path of ["/games", "/games/known-game", "/deals"]) {

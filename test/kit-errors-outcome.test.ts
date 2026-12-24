@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
 import { memberReadResponse } from "../src/member-reads";
 import { dispatchHookRequest, resolveRouteOwner } from "../src/route-ownership";
 import { trustHosts } from "../src/trust-hosts";
@@ -320,6 +323,81 @@ describe("Kit error surfaces", () => {
   });
 });
 
+// HTMLRewriter exists only in workerd, so these run the dispatcher in a local Worker.
+describe("client code on Kit game pages", () => {
+  const kitPage = (preloads: string, start: string) =>
+    `<html><head>${preloads}<link rel="preload" href="/site.woff2" as="font"/><link href="/0.css" rel="stylesheet"></head><body><a href="/">Home</a>${start}</body></html>`;
+  const withClient = kitPage(
+    '<link href="/start.js" rel="modulepreload"><link href="/1.js" rel="modulepreload">',
+    '<script>{ import("/start.js"); }</script>',
+  );
+  let worker: Miniflare;
+  beforeAll(async () => {
+    const bundle = await build({
+      stdin: {
+        resolveDir: process.cwd(),
+        loader: "ts",
+        contents: `
+          import { dispatchHookRequest } from "./src/route-ownership";
+          export default {
+            fetch(incoming) {
+              const request = new Request(incoming.url);
+              return dispatchHookRequest(
+                { request, url: new URL(request.url), route: { id: incoming.headers.get("x-route") }, locals: {} },
+                {
+                  appUrl: "${env.APP_URL}",
+                  catalog: { games: "true", deals: "true", index: "true" },
+                  honoFetch: () => new Response("wrong renderer", { status: 599 }),
+                  resolve: async () =>
+                    new Response(${JSON.stringify(withClient)}, {
+                      status: Number(incoming.headers.get("x-status")),
+                      headers: { "content-type": "text/html" },
+                    }),
+                },
+              );
+            },
+          };`,
+      },
+      bundle: true,
+      write: false,
+      format: "esm",
+      platform: "browser",
+      target: "es2022",
+      conditions: ["workerd", "worker", "browser"],
+      external: ["node:*", "cloudflare:*"],
+      plugins: [workerNodeBuiltins],
+    });
+    worker = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script: bundle.outputFiles[0]!.text,
+        compatibilityDate: "2026-09-29",
+        compatibilityFlags: ["nodejs_compat"],
+        outboundService: () => {
+          throw new Error("External network forbidden");
+        },
+      }),
+    );
+    await worker.ready;
+  });
+  afterAll(() => worker?.dispose());
+
+  it.each([
+    ["removes", "/games/no-such-game", "/games/[slug]", 404],
+    ["keeps", "/games/known-game", "/games/[slug]", 200],
+    ["keeps", "/games/known-game", "/games/[slug]", 500],
+    ["keeps", "/games/known-game", "/games/[slug]", 503],
+    ["keeps", "/games", "/games", 404],
+    ["keeps", "/deals", "/deals", 404],
+  ])("%s it on %s (%s) with status %i", async (outcome, path, route, status) => {
+    const response = await worker.dispatchFetch(`${env.APP_URL}${path}`, {
+      headers: { "x-route": route, "x-status": String(status) },
+    });
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe(outcome === "removes" ? kitPage("", "") : withClient);
+  });
+});
+
 describe("shared HTML outcome renderer", () => {
   it("one recovery adapter renders through the injected renderer exactly once", async () => {
     const { renderHtmlOutcome } = await import("../src/html-outcome");
@@ -332,11 +410,10 @@ describe("shared HTML outcome renderer", () => {
         message: "Sign in again, then review and submit them when you are ready.",
         retryUrl: "/auth/discord?next=%2Fprofile",
         retryLabel: "Log in with Discord",
-        inviteUrl: "/discord",
       },
       async (model) => {
         calls.push(model);
-        return `<main><h1 id="recovery-heading">${model.title}</h1><a href="${model.retryUrl}" data-testid="recovery-retry">${model.retryLabel}</a><a href="${model.inviteUrl}" data-testid="recovery-invite">invite</a></main>`;
+        return `<main><h1 id="recovery-heading">${model.title}</h1><a href="${model.retryUrl}" data-testid="recovery-retry">${model.retryLabel}</a><a href="/join" data-testid="recovery-invite">invite</a></main>`;
       },
     );
     const f = new Hono<{ Bindings: Env }>();
@@ -364,7 +441,6 @@ describe("shared HTML outcome renderer", () => {
       message: "idem",
       retryUrl: "/auth/discord?next=%2Fprofile",
       retryLabel: "Log in with Discord",
-      inviteUrl: "/discord",
     };
     const direct = new Hono<{ Bindings: Env }>();
     direct.get("/direct", (c) => {
@@ -414,7 +490,6 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
     const page = read("web/src/routes/+error.svelte");
     expect(page).toContain("ErrorShell");
     expect(page).toContain("isKitErrorStatus");
-    expect(page).toContain("FALLBACK_INVITE");
     expect(page).not.toMatch(/page\.error/);
     expect(page).not.toMatch(/dbFor|getSignedCookie|readSession|fetch\(/);
     expect(page).toContain("noindex");
@@ -427,7 +502,7 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
     expect(page).toContain(
-      "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
+      "<ErrorShell code={status} supportReference={page.data.requestId} adminBack={adminBack} />",
     );
     expect(page).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(page).not.toMatch(/page\.error/);
