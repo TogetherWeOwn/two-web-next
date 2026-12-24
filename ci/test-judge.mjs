@@ -592,7 +592,52 @@ export function extractCuratedMutants(repoRoot = DEFAULT_ROOT) {
   return specimens;
 }
 
-function extractScriptBlocks(file, source) {
+function isAsciiWhitespace(ch) {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+}
+
+function isTagNameDelimiter(ch) {
+  return ch === undefined || ch === ">" || ch === "/" || isAsciiWhitespace(ch);
+}
+
+function findTagEnd(source, start) {
+  let quote = null;
+  for (let i = start; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ">") return i;
+  }
+  return -1;
+}
+
+function findScriptClose(source, lower, from) {
+  let pos = from;
+  while (pos < source.length) {
+    const closeStart = lower.indexOf("</script", pos);
+    if (closeStart === -1) return null;
+    let cursor = closeStart + "</script".length;
+    if (cursor >= source.length) return null;
+    if (source[cursor] !== ">" && !isAsciiWhitespace(source[cursor])) {
+      pos = cursor;
+      continue;
+    }
+    while (cursor < source.length && isAsciiWhitespace(source[cursor])) cursor += 1;
+    if (source[cursor] === ">") {
+      return { closeStart, closeEnd: cursor + 1 };
+    }
+    pos = cursor;
+  }
+  return null;
+}
+
+export function extractScriptBlocks(file, source) {
   if (!file.endsWith(".svelte")) {
     return [
       {
@@ -604,12 +649,42 @@ function extractScriptBlocks(file, source) {
     ];
   }
   const blocks = [];
-  const scriptRe = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
-  for (const m of source.matchAll(scriptRe)) {
-    const tagEnd = m[0].indexOf(">") + 1;
-    const offset = m.index + tagEnd;
+  const lower = source.toLowerCase();
+  let pos = 0;
+  while (pos < source.length) {
+    const openStart = lower.indexOf("<script", pos);
+    if (openStart === -1) break;
+    const commentStart = source.indexOf("<!--", pos);
+    if (commentStart !== -1 && commentStart < openStart) {
+      const commentEnd = source.indexOf("-->", commentStart + 4);
+      if (commentEnd === -1) break;
+      pos = commentEnd + 3;
+      continue;
+    }
+    const afterName = openStart + "<script".length;
+    if (!isTagNameDelimiter(source[afterName])) {
+      pos = afterName;
+      continue;
+    }
+    const tagEnd = findTagEnd(source, afterName);
+    if (tagEnd === -1) break;
+    let prev = tagEnd - 1;
+    while (prev >= afterName && isAsciiWhitespace(source[prev])) prev -= 1;
+    if (source[prev] === "/") {
+      pos = tagEnd + 1;
+      continue;
+    }
+    const offset = tagEnd + 1;
+    const close = findScriptClose(source, lower, offset);
+    if (!close) break;
     const lineOffset = source.slice(0, offset).split("\n").length - 1;
-    blocks.push({ code: m[1], offset, lineOffset, plugins: ["typescript"] });
+    blocks.push({
+      code: source.slice(offset, close.closeStart),
+      offset,
+      lineOffset,
+      plugins: ["typescript"],
+    });
+    pos = close.closeEnd;
   }
   return blocks;
 }

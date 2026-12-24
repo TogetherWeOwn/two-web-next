@@ -171,3 +171,78 @@ test("listRepoFiles includes tracked and untracked non-ignored files", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("generateAstMutantsForFile extracts Svelte script blocks with closing-tag whitespace, ordinary tags, and multiple blocks", () => {
+  const spacedClose = [
+    '<script lang="ts">',
+    "  export function isReady(count: number) {",
+    "    if (count > 0) return true;",
+    "    return false;",
+    "  }",
+    "</script >",
+    "<p>hello</p>",
+    "",
+  ].join("\n");
+  const spacedEdits = generateAstMutantsForFile("web/src/lib/Sample.svelte", spacedClose, 10);
+  assert.ok(spacedEdits.length >= 2, `expected mutants for </script >, got ${spacedEdits.length}`);
+  for (const edit of spacedEdits) {
+    assert.equal(spacedClose.slice(edit.start, edit.end), edit.original);
+    const expectedLine = spacedClose.slice(0, edit.start).split("\n").length;
+    assert.equal(edit.line, expectedLine);
+  }
+  const dir = mkdtempSync(join(tmpdir(), "two-judge-svelte-"));
+  const repo = join(dir, "repo");
+  const worker = join(dir, "worker");
+  mkdirSync(join(repo, "web/src/lib"), { recursive: true });
+  mkdirSync(join(worker, "web/src/lib"), { recursive: true });
+  try {
+    writeFileSync(join(repo, "web/src/lib/Sample.svelte"), spacedClose);
+    writeFileSync(join(worker, "web/src/lib/Sample.svelte"), spacedClose);
+    const applied = applySpecimenInDir(repo, worker, {
+      id: "AST-svelte-spaced-close",
+      kind: "ast-mutant",
+      files: ["web/src/lib/Sample.svelte"],
+      file: "web/src/lib/Sample.svelte",
+      edits: [spacedEdits[0]],
+    });
+    assert.equal(applied.ok, true);
+    const mutated = readFileSync(join(worker, "web/src/lib/Sample.svelte"), "utf8");
+    assert.equal(
+      mutated,
+      spacedClose.slice(0, spacedEdits[0].start) +
+        spacedEdits[0].replacement +
+        spacedClose.slice(spacedEdits[0].end),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const multiBlock = [
+    "<!-- <script>const ignored = a > b;</script> -->",
+    '<script module lang="ts">',
+    "  export const firstCheck = (n: number) => n >= 2;",
+    "</script>",
+    '<script lang="ts" data-hint="a>b">',
+    '  const marker = "<!-- not an html comment";',
+    "  export const secondCheck = (flag: boolean) => {",
+    "    if (!flag) return 403;",
+    "    return 200;",
+    "  };",
+    "</script\n\t>",
+    "<div>{marker}</div>",
+    "",
+  ].join("\n");
+  const multiEdits = generateAstMutantsForFile("web/src/lib/Multi.svelte", multiBlock, 10);
+  const lines = new Set(multiEdits.map((e) => e.line));
+  assert.ok(!lines.has(1), "must not mutate commented-out script tag");
+  assert.ok(lines.has(3), `expected mutant on line 3 (first ordinary block), got ${[...lines]}`);
+  assert.ok(
+    lines.has(8),
+    `expected mutant on line 8 (second block with </script\\n\\t>), got ${[...lines]}`,
+  );
+  for (const edit of multiEdits) {
+    assert.equal(multiBlock.slice(edit.start, edit.end), edit.original);
+    const expectedLine = multiBlock.slice(0, edit.start).split("\n").length;
+    assert.equal(edit.line, expectedLine);
+  }
+});
