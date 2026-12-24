@@ -14,7 +14,12 @@ import { safeRequestId } from "./request-log";
 
 export const HOME_GUEST_CACHE_TTL_MS = 60_000;
 
-type UpcomingEntry = { value: HomeUpcomingMerged; expiresAt: number; gen: number };
+type UpcomingEntry = {
+  value: HomeUpcomingMerged;
+  expiresAt: number;
+  gen: number;
+  eventsRev: string | undefined;
+};
 type FeaturedEntry = { value: PublishedFeatured[]; expiresAt: number; gen: number };
 
 const upcomingByUrl = new Map<string, UpcomingEntry>();
@@ -40,26 +45,45 @@ function clearMemory(): void {
   generation++;
 }
 
+let announceChange = async (): Promise<void> => {};
+
+/** The Worker sets how a committed change reaches open pages. */
+export function onCommittedChange(announce: () => Promise<void>): void {
+  announceChange = announce;
+}
+
 /**
- * Retire every homepage guest entry. Called after a committed featured or
- * event mutation (never on a refusal or a rollback), so the next homepage
- * fetch in this isolate re-reads the new rows. Other isolates converge when
- * their in-memory TTL (at most HOME_GUEST_CACHE_TTL_MS) lapses, the same
- * bound `src/events/anon-cache.ts` accepts. Callers must await this so the
+ * Retire every homepage guest entry. Called after a committed featured, event
+ * or RSVP mutation (never on a refusal or a rollback), so the next homepage
+ * fetch in this isolate re-reads the new rows. Other isolates follow when the
+ * live hub gives them a new `eventsRev`, or at the latest when their in-memory
+ * TTL (at most HOME_GUEST_CACHE_TTL_MS) lapses, the same bound
+ * `src/events/anon-cache.ts` accepts. Callers must await this so the
  * generation bump lands before the write's redirect goes out.
  */
 export async function retireHomeGuestCache(): Promise<void> {
   clearMemory();
+  await announceChange();
 }
 
 export function __resetHomeGuestCacheForTests(): void {
   clearMemory();
 }
 
-function readUpcomingMemory(key: string, injected: Db | undefined): HomeUpcomingMerged | undefined {
+function readUpcomingMemory(
+  key: string,
+  injected: Db | undefined,
+  eventsRev: string | undefined,
+): HomeUpcomingMerged | undefined {
   const now = Date.now();
   const memory = injected ? upcomingByDb.get(injected) : upcomingByUrl.get(key);
-  if (memory && memory.gen === generation && now < memory.expiresAt) return memory.value;
+  if (
+    memory &&
+    memory.gen === generation &&
+    memory.eventsRev === eventsRev &&
+    now < memory.expiresAt
+  )
+    return memory.value;
   return undefined;
 }
 
@@ -67,11 +91,13 @@ function storeUpcomingMemory(
   key: string,
   injected: Db | undefined,
   value: HomeUpcomingMerged,
+  eventsRev: string | undefined,
   genAtStart?: number,
 ): void {
   if (value.unavailable || value.discordFailed) return;
   if (genAtStart !== undefined && genAtStart !== generation) return;
-  const entry = { value, expiresAt: Date.now() + HOME_GUEST_CACHE_TTL_MS, gen: generation };
+  const expiresAt = Date.now() + HOME_GUEST_CACHE_TTL_MS;
+  const entry = { value, expiresAt, gen: generation, eventsRev };
   if (injected) upcomingByDb.set(injected, entry);
   else upcomingByUrl.set(key, entry);
 }
@@ -102,7 +128,8 @@ function storeFeaturedMemory(
 /**
  * Guest-invariant homepage teaser with a short-TTL isolate-local layer. The
  * merged read keeps its own deadline/degrade contract; this wrapper only adds
- * cross-request reuse and never throws.
+ * cross-request reuse and never throws. A new `eventsRev` means events changed in
+ * Discord or on the site, so an entry read under an older one is not reused.
  */
 export async function cachedHomeUpcoming(
   env: Env,
@@ -110,11 +137,12 @@ export async function cachedHomeUpcoming(
   getDiscordSource: () => DiscordEventsSource,
   now = new Date(),
   requestId?: string,
+  eventsRev?: string,
 ): Promise<HomeUpcomingMerged> {
   const injected = injectedDb(env);
   const key = urlKey(env);
   try {
-    const hit = readUpcomingMemory(key, injected);
+    const hit = readUpcomingMemory(key, injected, eventsRev);
     if (hit) return hit;
   } catch {}
   const genAtStart = generation;
@@ -125,7 +153,7 @@ export async function cachedHomeUpcoming(
     return { items: [], unavailable: true, discordFailed: false };
   }
   try {
-    storeUpcomingMemory(key, injected, value, genAtStart);
+    storeUpcomingMemory(key, injected, value, eventsRev, genAtStart);
   } catch {}
   return value;
 }

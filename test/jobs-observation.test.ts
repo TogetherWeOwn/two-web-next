@@ -5,6 +5,7 @@ import { PRUNE_CRON } from "../src/jobs/constants";
 import { observeJobsHandler } from "../src/jobs/observation";
 import { handleQueue, handleScheduled } from "../src/jobs/worker";
 
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 vi.mock("../src/jobs/worker", () => ({
   handleQueue: vi.fn(async () => {}),
   handleScheduled: vi.fn(async () => {}),

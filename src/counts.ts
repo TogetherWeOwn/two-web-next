@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { twoMotionPollStaleAfter } from "../vendor/design-kit/tokens";
 import { exceptionClass } from "./alerts";
+import type { LiveReading } from "./discord-live/hub";
 import { botDatabaseUrl, closeClientOrThrow, databaseOptions } from "./db/connection";
 import type { Env } from "./env";
 import { FALLBACK_RANKS } from "./home-copy";
@@ -207,4 +208,28 @@ export async function readKitHomeCounts(env: Env, requestId: string | undefined)
     readRanks(url),
   ]);
   return { counts: { ...live.legacy, ranks }, countsSnapshot: live.countsSnapshot };
+}
+
+type HomeCounts = Awaited<ReturnType<typeof readKitHomeCounts>>;
+
+/** Prefer the live numbers. One that the bot does not know now keeps its stored value. */
+export function withLiveCounts(stored: HomeCounts, live: LiveReading | null): HomeCounts {
+  const counts = live?.facts?.counts;
+  if (!live?.facts || !counts || counts.members === null) return stored;
+  return {
+    counts: {
+      memberCount: counts.members,
+      onlineCount: counts.online,
+      ranks: stored.counts.ranks.map((rank) => ({
+        ...rank,
+        memberCount: counts.ranks?.[rank.key] ?? rank.memberCount,
+      })),
+    },
+    countsSnapshot: {
+      memberCount: counts.members,
+      onlineCount: counts.online,
+      observedAt: new Date(Date.now() - live.ageMs).toISOString(),
+      stale: live.freshness === "frozen",
+    },
+  };
 }

@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import type { PageServerLoad } from "./$types";
 import { dbFor } from "../../../src/admin/db";
+import { livePage } from "../../../src/discord-live/reader";
+import { voiceView } from "../../../src/discord-live/view";
 import { getMemberHomeRsvps } from "../../../src/events/member-home-rsvps";
 import {
   FALLBACK_RANKS,
@@ -18,7 +20,8 @@ export const csr = false;
 export const load: PageServerLoad = async ({ url, request, locals, cookies, setHeaders }) => {
   const session = homeSessionFor(locals);
   if (!locals.homePanels) throw new Error("Home panels were not prepared");
-  const { counts, countsSnapshot, homeUpcoming, featured } = locals.homePanels;
+  const { counts, countsSnapshot, homeUpcoming, featured, live } = locals.homePanels;
+  const voice = await voiceView(live, session?.member === true, () => dbFor({ env }));
   const eventKeys = homeUpcoming.items.flatMap((event) =>
     event.source === "canonical" ? [event.eventKey] : [],
   );
@@ -47,9 +50,8 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
     appUrl: env.APP_URL,
     counts,
     countsSnapshot,
-    ...(!sessionUnavailable && env.DISCORD_LIVE_SOCKET_ENABLED === "true"
-      ? { publicVoiceEnabled: true }
-      : {}),
+    live: livePage(live),
+    voice,
     upcomingEvents: session?.member
       ? homeUpcoming.items
       : homeUpcoming.items.map((event) =>

@@ -197,7 +197,6 @@ export function stagingConfig(profile, inputs, worker, origin, mode, gameReviews
         Object.entries(config.vars).filter(
           ([name]) =>
             name.startsWith("KIT_ROUTE_") ||
-            name === "DISCORD_LIVE_SOCKET_ENABLED" ||
             name === "DEALS_PRODUCT_MAP" ||
             name === "GAME_RANKS_ENABLED" ||
             name === GAME_REVIEWS_BINDING ||

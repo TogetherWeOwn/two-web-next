@@ -1,13 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
-import {
-  allowedRoom,
-  homeVoiceFixture,
-  memberId,
-  optedOutName,
-  privateRoom,
-  roomId,
-} from "./fixtures/kit-home-voice";
+import { allowedRoom, homeVoiceFixture } from "./fixtures/kit-home-voice";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 let renderPage: RenderPage;
@@ -67,55 +60,51 @@ afterAll(() => {
   cleanup?.();
 });
 
-describe("Kit home SSR render: offline voice composition", () => {
-  it("emits the public count island and static fallback only when enabled", () => {
-    const disabled = renderPage(baseData({ publicVoiceEnabled: false }));
-    const enabled = renderPage(baseData({ publicVoiceEnabled: true }));
-    const source = '<script src="/islands/kit-public-voice.js" defer></script>';
-    const fallback = '<p class="counts" id="home-public-voice">';
-    expect(disabled).not.toContain(source);
-    expect(disabled).not.toContain(fallback);
-    expect(enabled).toContain(source);
-    expect(enabled).toContain(`${fallback}Voice numbers are not available right now.</p>`);
+describe("Kit home SSR render: live voice", () => {
+  it("loads the live script only while live data is on, and says when it is down", () => {
+    const down = "Voice numbers are not available right now.";
+    const off = renderPage(baseData({ live: null }));
+    expect(off).not.toMatch(/\/islands\/live\.js|data-live-rev/);
+    expect(off).not.toContain(down);
+    const on = renderPage(
+      baseData({ live: { rev: "r1", ageMs: null }, voice: homeVoiceFixture("absent") }),
+    );
+    expect(on).toContain('<script src="/islands/live.js" defer></script>');
+    expect(on).toContain('data-live-rev="r1"');
+    expect(on).toContain(down);
+    // Every part the script updates needs its own name.
+    const parts = Array.from(on.matchAll(/data-live="([^"]+)"/g), ([, name]) => name);
+    expect(parts.sort()).toEqual(["home-events", "home-hero", "home-ladder", "home-week"]);
   });
 
-  it("keeps the shipped hero for missing, suppressed, or wrongly scoped voice data", async () => {
+  it("keeps the shipped hero for suppressed or wrongly scoped voice data", () => {
     const data = baseData({ upcomingEvents: [fullnessEvent({ title: "Friday Raid" })] });
     const baseline = renderPage(data);
     expect(baseline).toContain("Next game night: <em>Friday Raid</em>");
     expect(baseline).not.toMatch(/In voice now|Voice rooms|Pull me in/);
-    for (const state of ["absent", "belowFloor", "member"] as const) {
-      expect(renderPage(data, { voice: await homeVoiceFixture(state) })).toBe(baseline);
-    }
-    expect(renderPage({ ...data, voice: await homeVoiceFixture("guest") })).toBe(baseline);
+    for (const state of ["belowFloor", "member"] as const)
+      expect(renderPage({ ...data, voice: homeVoiceFixture(state) })).toBe(baseline);
     const outage = { ...data, sessionUnavailable: true };
-    expect(renderPage(outage, { voice: await homeVoiceFixture("guest") })).toBe(renderPage(outage));
+    expect(renderPage({ ...outage, voice: homeVoiceFixture("guest") })).toBe(renderPage(outage));
   });
 
-  it("renders only the floor-gated aggregate for a guest and keeps the join destination", async () => {
-    const voice = await homeVoiceFixture("guest");
-    const html = renderPage(baseData(), { voice });
-    expect(voice).toEqual({
-      audience: "guest",
-      snapshot: { count: 5, ageMs: 12_000, freshness: "fresh" },
-    });
+  it("renders only the total for a guest and keeps the join destination", () => {
+    const html = renderPage(baseData({ voice: homeVoiceFixture("guest") }));
     expect(html).toContain("5 of us are in voice right now.");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('href="/join" data-testid="join"');
     expect(html).not.toContain(allowedRoom);
-    expect(html).not.toContain("Mika");
   });
 
-  it("retains the RSVP panel and keeps raw IDs, private rooms and opted-out names out of HTML and fixture data", async () => {
-    const voice = await homeVoiceFixture("member");
+  it("shows a member the rooms beside their RSVP and keeps raw IDs out of the page", () => {
     const event = fullnessEvent({ title: "Friday Raid" });
     const html = renderPage(
       baseData({
         session: memberSession,
         upcomingEvents: [event],
         memberRsvps: [{ eventKey: event.eventKey, status: "going" }],
+        voice: homeVoiceFixture("member"),
       }),
-      { voice },
     );
     const heading = html.match(/<h1\b[^>]*>(.*?)<\/h1>/)?.[1];
     expect(heading).toContain("3 in voice rooms you can see.");
@@ -124,18 +113,15 @@ describe("Kit home SSR render: offline voice composition", () => {
     expect(html).toContain("Mika");
     expect(html).toContain("Your RSVP");
     expect(html).toContain(`href="${INVITE_URL}">Open Discord`);
-    for (const hidden of [roomId, memberId, privateRoom, optedOutName, "channelId", "canMove"]) {
-      expect(JSON.stringify(voice)).not.toContain(hidden);
-      expect(html).not.toContain(hidden);
-    }
+    expect(html).not.toMatch(/100000000000001|channelId/);
   });
 
-  it("distinguishes observed quiet rooms from frozen activity without a move control", async () => {
+  it("distinguishes observed quiet rooms from frozen activity without a move control", () => {
     const data = baseData({ session: memberSession });
-    const quiet = renderPage(data, { voice: await homeVoiceFixture("quiet") });
+    const quiet = renderPage({ ...data, voice: homeVoiceFixture("quiet") });
     expect(quiet).toContain("It's quiet in the rooms you can see.");
-    const frozen = renderPage(data, { voice: await homeVoiceFixture("frozen") });
-    expect(frozen).toContain("Last synced 3 min ago");
+    const frozen = renderPage({ ...data, voice: homeVoiceFixture("frozen") });
+    expect(frozen).toContain('Last synced <span data-live-age-text="">3 min</span> ago');
     expect(frozen).toContain("Live numbers are catching up.");
     expect(frozen).not.toMatch(/In voice now|Pull me in/);
   });

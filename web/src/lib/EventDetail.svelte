@@ -21,20 +21,21 @@ import { listedSignUpCountText } from "../../../src/islands/contracts-going-coun
 import "./event-detail.css";
 import type { LifelineStep } from "./lifeline";
 import { structuredTime } from "./structured-time";
+import type { VoiceView } from "./voice-view";
 
 let {
   model,
   restoredWrite = false,
   lifeline,
   nowLine,
-  publicVoiceEnabled = false,
+  voice,
 }: {
   model: KitEventDetailModel;
   restoredWrite?: boolean;
   lifeline?: readonly LifelineStep[];
   /** Optional presentation supplied by the offline Event Detail fixture. */
   nowLine?: Snippet;
-  publicVoiceEnabled?: boolean;
+  voice?: VoiceView;
 } = $props();
 const facts = $derived(kitEventFacts(model));
 const lifecycle = $derived(model.lifecycle);
@@ -60,7 +61,6 @@ const detailIslands = $derived([
   "event-share",
   "going-count",
   "attendees-live",
-  ...(publicVoiceEnabled ? ["kit-public-voice"] : []),
 ]);
 </script>
 
@@ -233,7 +233,7 @@ const detailIslands = $derived([
       </section>
     {/if}
     {@html model.detailHtml.metadata}
-    <EventVoicePlacement enabled={publicVoiceEnabled} eventKey={model.eventKey} publicLive />
+    {#if voice}<EventVoicePlacement eventKey={model.eventKey} view={voice} />{/if}
     {@html model.detailHtml.share}
   </div>
   <div class="event-layout-body">
@@ -360,21 +360,6 @@ const detailIslands = $derived([
 <style>
   .discovery-link { scroll-margin-block: calc(var(--focus-width) + var(--focus-offset)); }
 
-  .event-layout-rail > :global([data-public-voice-panel]) {
-    --two-radius-s: var(--radius-s);
-    --two-radius-l: var(--radius-l);
-    --two-color-line-hairline: var(--color-hair1);
-    --two-color-bg-surface: var(--color-g1);
-    --two-color-text-primary: var(--color-t1);
-    --two-color-text-secondary: var(--color-t2);
-    --two-space-2: var(--space-2);
-    --two-space-inset-room: var(--space-inset-room);
-    --two-font-size-ui: var(--text-ui);
-    --two-font-size-label: var(--text-label);
-    --two-font-weight-semibold: var(--font-weight-semibold);
-    --two-line-height-label: var(--leading-label);
-    --two-font-data: var(--font-data);
-  }
   .seat-action {
     display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
     min-height: 44px; border: 0; border-radius: var(--radius-pill); padding: 0 var(--space-5);
