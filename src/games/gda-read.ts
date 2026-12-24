@@ -1,3 +1,4 @@
+import type { Expiring } from "../deals-edge-policy";
 import { safeRequestId } from "../http/request-log";
 import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
@@ -66,18 +67,24 @@ function gdaGameFields<G extends Game>(local: G, remote: GdaGame): Served<G, Gam
   };
 }
 
+/**
+ * What a quote does to an offer: a log label, the offer to show or null to hide it, and when that
+ * changes if the shown offer's own dates do not say so.
+ */
+type Verdict<D> = [label: string, offer: Served<D, Deal> | null, until?: string];
+
 function quote<D extends Deal>(
   deal: D,
   remote: GdaSteamPrices,
   region: GdaRegion,
   salesOnly: boolean,
-): [string, Served<D, Deal> | null] {
+): Verdict<D> {
   const parity = compareSteamPrice(deal, remote, region)[0] ?? "match";
   const entry = remote.prices[0];
   // A named offer with no current price is off /deals. GDA never prices a free game, so
   // `no_price` says nothing about a stored zero.
   if (salesOnly && entry && entry.status !== "priced" && parity !== "free_no_price")
-    return [parity, null];
+    return [parity, null, deal.validUntil];
   if (entry?.status !== "priced" || entry.price.currency !== deal.currency) return [parity, deal];
   const { exponent, initialMinor, finalMinor } = entry.price;
   const format = currencyFormat(deal.currency);
@@ -87,10 +94,13 @@ function quote<D extends Deal>(
   const now = Date.now();
   const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
   const newer = checked >= Date.parse(deal.observedAt);
-  if (!((newer || same) && checked < until && checked <= now)) return ["checkedAt", deal];
+  if (!((newer || same) && checked < until)) return ["checkedAt", deal];
+  if (checked > now) return ["checkedAt", deal, entry.checkedAt];
   const expires = Math.min(until, checked + GDA_QUOTE_TTL_MS);
   if (expires <= now) return ["expired", deal];
-  if (salesOnly && newer && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
+  const validUntil = new Date(expires).toISOString();
+  if (salesOnly && newer && finalMinor > 0 && finalMinor >= initialMinor)
+    return ["ended", null, validUntil];
   const percentOff =
     finalMinor > 0
       ? Math.min(99, Math.round(((initialMinor - finalMinor) * 100) / initialMinor))
@@ -100,7 +110,6 @@ function quote<D extends Deal>(
     regularPrice: sale ? format.format(initialMinor / 10 ** exponent) : null,
     percentOff: sale ? percentOff : null,
   };
-  const validUntil = new Date(expires).toISOString();
   // The jobs Worker checks stores more often than GDA does. An older quote at the same price only
   // adds its discount to the newer store check.
   if (!newer) return [parity, { ...deal, ...discount, ...(sale && { discountUntil: validUntil }) }];
@@ -137,6 +146,7 @@ async function readDeals<D extends Deal>(
   );
   const tally: Record<string, number> = {};
   const served: Served<D, Deal>[] = [];
+  const quoteChanges: Expiring[] = [];
   let usedFallback = false;
   for (const { deal, lookup } of offers) {
     const batch = lookup && batches.get(lookup.region);
@@ -145,16 +155,17 @@ async function readDeals<D extends Deal>(
       continue;
     }
     const remote = batch.ok ? batch.data.get(lookup.appId) : null;
-    const [label, offer] = remote
+    const [label, offer, until]: Verdict<D> = remote
       ? quote(deal, remote, lookup.region, salesOnly)
       : [batch.ok ? "not_found" : batch.reason, deal];
     if (offer === deal) usedFallback = true;
     tally[label] = (tally[label] ?? 0) + 1;
     if (offer !== null) served.push(offer);
+    if (until) quoteChanges.push({ validUntil: until });
   }
   const outcome: DealsReadOutcome =
     idsByRegion.size === 0 ? "local_only" : usedFallback ? "upstream_fallback" : "upstream_success";
-  return { deals: served, tally, outcome };
+  return { deals: served, quoteChanges, tally, outcome };
 }
 
 function log(
@@ -228,7 +239,10 @@ async function readGamePriceBlock(
   return gamePriceBlock([input], Date.now());
 }
 
-/** /deals: Steam offers priced by GDA where it can, minus ended and unpriced ones. Never throws. */
+/**
+ * /deals: Steam offers priced by GDA where it can, minus ended and unpriced ones. `quoteChanges`
+ * holds the times a quote will change the list that no shown offer carries. Never throws.
+ */
 export async function gdaDeals<D extends Deal>(
   client: GdaClient,
   deals: readonly D[],
@@ -236,12 +250,13 @@ export async function gdaDeals<D extends Deal>(
   requestId?: string,
 ) {
   try {
-    const { deals: served, tally, outcome } = await readDeals(client, deals, true);
+    const read = await readDeals(client, deals, true);
+    const { deals: served, quoteChanges, tally, outcome } = read;
     if (route === "sitemap") log(null, undefined, null, null, tally, "gda_sitemap_read");
     else log(route, requestId, null, null, tally);
-    return { deals: served, outcome };
+    return { deals: served, outcome, quoteChanges: quoteChanges.length ? quoteChanges : undefined };
   } catch {
-    return { deals: [...deals], outcome: "upstream_fallback" as const };
+    return { deals: [...deals], outcome: "upstream_fallback" as const, quoteChanges: undefined };
   }
 }
 

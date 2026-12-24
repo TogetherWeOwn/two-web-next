@@ -608,6 +608,7 @@ describe("GDA read path", () => {
     expect(await gdaDeals(gda, deals, "/deals")).toEqual({
       deals: [discounted],
       outcome: "upstream_success",
+      quoteChanges: [{ validUntil: "2026-12-03T00:00:00.001Z" }],
     });
     const { game } = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
     expect(game.deals[0]).toEqual(discounted);
