@@ -37,6 +37,13 @@ export function leaderboardPreferenceMirror(env: Env) {
       const Refusal = answer.failure.retryable ? BotTransportError : BotTerminalError;
       throw new Refusal("Bot refused leaderboard preference");
     }
+    // The bot keeps nothing for a server its database purged, so there is nothing to retry.
+    if (answer.result.skipped === "guild_purged") {
+      console.warn("Bot refused a leaderboard preference of a purged server.", {
+        event: "leaderboard_opt_out.guild_purged",
+      });
+      return;
+    }
     if (answer.result.opted_out !== optedOut)
       throw new BotTerminalError("bot answered with a mismatched leaderboard preference");
   };

@@ -121,7 +121,7 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
     }
   });
 
-  it("sends the bot every website hide, and a refusal pages without stopping reconcile", async () => {
+  it("sends the bot every website hide, and only a refusal pages, without stopping reconcile", async () => {
     const [hidden, shown] = ["100000000000000701", "100000000000000702"];
     for (const id of [hidden, shown, "not-a-discord-id"]) {
       await sql`insert into users (id, username) values (${id}, ${id})`;
@@ -131,6 +131,8 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
     const answers = [
       { ok: false, error: { code: "internal", message: "m", retryable: true } },
       { ok: true, result: { applied: false } },
+      { ok: true, result: { applied: false, skipped: "superseded" } },
+      { ok: true, result: { applied: false, skipped: "guild_purged" } },
       { ok: true, result: { applied: true } },
     ];
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
@@ -139,8 +141,13 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
       return Response.json(answer, { status: answer.ok ? 200 : 500 });
     });
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warns = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "info").mockImplementation(() => {});
+    const purged = () =>
+      warns.mock.calls.filter(
+        ([, fields]) =>
+          (fields as { event?: string } | undefined)?.event === "leaderboard_hides.guild_purged",
+      ).length;
     const pages = () =>
       errors.mock.calls.map(([line]) => (JSON.parse(String(line)) as { job: string }).job);
     let dispatched = 0;
@@ -158,16 +165,26 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
       expect(pages()).toEqual(["leaderboard:hides"]);
       await handleScheduled(controller(RECONCILE_CRON), env);
       expect(pages()).toHaveLength(2);
+      for (const warned of [0, 1]) {
+        await handleScheduled(controller(RECONCILE_CRON), env);
+        expect([pages().length, purged()]).toEqual([2, warned]);
+      }
       await sql`update profiles set leaderboard_opt_out = user_id = ${shown}`;
       await handleScheduled(controller(RECONCILE_CRON), env);
-      expect(pages()).toHaveLength(2);
-      expect(bodies.map((body) => body.member_ids)).toEqual([[hidden], [hidden], [shown]]);
+      expect([pages().length, purged()]).toEqual([2, 1]);
+      expect(bodies.map((body) => body.member_ids)).toEqual([
+        [hidden],
+        [hidden],
+        [hidden],
+        [hidden],
+        [shown],
+      ]);
       expect(bodies[0]).toMatchObject({
         action: "leaderboard_hides.sync",
         guild_id: "326474832151838730",
         as_of: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
       });
-      expect(String(bodies[2]!.as_of) > String(bodies[0]!.as_of)).toBe(true);
+      expect(String(bodies[4]!.as_of) > String(bodies[0]!.as_of)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();

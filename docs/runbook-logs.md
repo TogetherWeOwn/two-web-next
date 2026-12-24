@@ -1131,6 +1131,17 @@ incident window. Group refusals by `action` and `code`, and successes by
 `idempotency_key` UUID into the filter to follow a single operation across its
 attempts. These receipts count attempts, not distinct logical operations.
 
+### Purged-server leaderboard refusals
+
+The bot's database purged this server's data after the bot left it, so the bot
+stores no leaderboard hide for it and keeps that server's boards closed for good
+(two-bot-next runbook, Leaderboard hides). Neither line pages, and nothing retries early.
+
+| Message | Meaning | Member impact | First read-only check | Fields carried |
+| --- | --- | --- | --- | --- |
+| `Bot refused the leaderboard hides of a purged server.` | The 10-minute `leaderboard:hides` run sent its list and the bot answered `skipped: guild_purged` (`src/jobs/leaderboard-hides.ts`). At most one line per run. | None here. The website keeps its own choices; the bot's boards for that server stay closed. | Check that `DISCORD_GUILD_ID` names the server the bot serves. If it does, the bot's operator decides whether the server is retired. | `event` (`leaderboard_hides.guild_purged`) |
+| `Bot refused a leaderboard preference of a purged server.` | A profile save mirrored one member's choice and the bot answered `skipped: guild_purged` (`src/profiles/leaderboard-preference.ts`). The save counts as delivered. | None. The choice is saved on the website. | The same check as above. | `event` (`leaderboard_opt_out.guild_purged`) |
+
 ### Export omission warnings
 
 These `console.warn` lines describe **bounded successful-export omissions or capacity evidence**, not necessarily an outage. ICS/RSS/sitemap responses remain successful (a matching conditional request may answer 304 after the collection is built), so a 200 does not prove completeness. Separate sitemap read outcomes distinguish static fallback from a successful empty read; a capacity warning marks a full bounded SQL result, not known omissions. Each row gives the exact message, meaning, first read-only

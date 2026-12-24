@@ -14,7 +14,8 @@ type HidesEnv = Pick<
  * and `/rank` hide them too. Each run sends the full list with its read time:
  * a missed or repeated run needs no repair, and the bot drops a late older
  * list. The bot withholds its boards until this list matches what members have
- * saved here, so a Worker without bot credentials skips this.
+ * saved here, so a Worker without bot credentials skips this. A bot whose
+ * database purged this server stores none of it and says so; that is no failure.
  */
 export async function syncLeaderboardHides(
   db: postgres.Sql,
@@ -48,6 +49,12 @@ export async function syncLeaderboardHides(
     const Refusal = answer.failure.retryable ? BotTransportError : BotTerminalError;
     throw new Refusal("Bot refused the leaderboard hides");
   }
-  if (answer.result.applied !== true)
-    throw new BotTerminalError("Bot did not apply the leaderboard hides");
+  if (answer.result.applied === true || answer.result.skipped === "superseded") return;
+  if (answer.result.skipped === "guild_purged") {
+    console.warn("Bot refused the leaderboard hides of a purged server.", {
+      event: "leaderboard_hides.guild_purged",
+    });
+    return;
+  }
+  throw new BotTerminalError("Bot did not apply the leaderboard hides");
 }
