@@ -7,13 +7,10 @@ import {
   renderKitEvents as realRender,
 } from "./helpers/calendar-game-recovery";
 import { gathering } from "./helpers/calendar-multiday-acceptance";
+import { renderSitePage } from "../src/site-page";
 
 const modelModule = fileURLToPath(new URL("../src/events/page-models.server.ts", import.meta.url));
 const virtualModules = new Map([
-  [
-    "site-page",
-    "export const renderSitePage = async ({ kind, code }) => `<!doctype html>${kind} ${code}`;",
-  ],
   [
     "workers",
     `export const env = {
@@ -41,7 +38,14 @@ const virtualModules = new Map([
   ],
   [
     "renderer",
-    "export const renderEventsHtml = (...args) => globalThis.__kitEventsEndpoint.render(...args);",
+    `export const renderEventsDocument = (data, options) =>
+       globalThis.__kitEventsEndpoint.render(data, options.restoredWrite, false);
+     export const renderEventsFragment = (data) =>
+       globalThis.__kitEventsEndpoint.render(data, false, true);`,
+  ],
+  [
+    "site-page",
+    "export const renderSitePage = (page) => globalThis.__kitEventsEndpoint.sitePage(page);",
   ],
 ]);
 
@@ -54,7 +58,6 @@ beforeAll(async () => {
     bundle: true,
     format: "esm",
     platform: "node",
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
     write: false,
     plugins: [
       {
@@ -101,7 +104,11 @@ beforeEach(() => {
       games: [],
       gameFilter: null,
     })),
-    render: vi.fn(realRender),
+    render: vi.fn(
+      async (data, restoredWrite, island) =>
+        (await realRender(data, {}, restoredWrite, island)).body,
+    ),
+    sitePage: vi.fn(renderSitePage),
   };
   vi.stubGlobal("__kitEventsEndpoint", seams);
   vi.stubGlobal("fetch", () => {
@@ -136,7 +143,8 @@ function requestEvent(options = {}) {
 async function expectUnavailable(event) {
   const response = await GET(event);
   expect(response.status).toBe(503);
-  expect(await response.text()).toBe("<!doctype html>error 503");
+  expect(seams.sitePage).toHaveBeenCalledExactlyOnceWith({ kind: "error", code: 503 });
+  expect(await response.text()).toContain("We will be right back");
   expect(response.headers.get("retry-after")).toBe("60");
   expect(response.headers.get("cache-control")).toBe("no-store, private");
   expect(response.headers.get("vary")).toBe("Cookie, X-Two-Island, Accept");
@@ -242,8 +250,7 @@ describe("Kit events endpoint late-failure contract", () => {
     await expectUnavailable(event);
 
     expect(construct).toHaveBeenCalledTimes(2);
-    const rendered = await seams.render.mock.results[0].value;
-    expect(rendered.body).toContain('data-testid="join-result"');
+    expect(await seams.render.mock.results[0].value).toContain('data-testid="join-result"');
     expect(deleteCookie).not.toHaveBeenCalled();
   });
 });
@@ -281,7 +288,9 @@ describe("Kit events endpoint flash-consumption controls", () => {
     const body = await response.text();
     expect(body).toContain('data-testid="events-calendar"');
     expect(body).toContain('data-testid="join-result"');
-    expect(body).toMatch(/<main\b[^>]*><div role="status" tabindex="-1" data-testid="auth-error"/);
+    expect(body).toMatch(
+      /<main\b[^>]*>(?:\s|<!--[^>]*-->)*<div role="status" tabindex="-1" data-testid="auth-error"/,
+    );
     expect(deleteCookie.mock.calls).toEqual([
       ["__Host-two_join_result", { path: "/", secure: true, httpOnly: true, sameSite: "lax" }],
     ]);
@@ -340,7 +349,11 @@ describe("Kit events endpoint flash-consumption controls", () => {
     expect(body).not.toContain('data-testid="events-calendar"');
     expect(body).not.toContain('data-testid="auth-error"');
     expect(seams.model).not.toHaveBeenCalled();
-    expect(seams.render.mock.calls[0][0]).toMatchObject({ queryTooLong: true });
+    expect(seams.render).not.toHaveBeenCalled();
+    expect(seams.sitePage).toHaveBeenCalledExactlyOnceWith({
+      kind: "events-search-too-long",
+      appUrl: "https://example.test",
+    });
     expect(deleteCookie).not.toHaveBeenCalled();
   });
 });

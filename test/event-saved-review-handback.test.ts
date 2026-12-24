@@ -11,6 +11,7 @@ import { EventPage } from "../src/events/pages-detail";
 import { ATTENDEE_PAGE_SIZE, type EventAttendee, type PublicEvent } from "../src/events/reads";
 import type { KitRequestSession } from "../src/kit-session";
 import { eventJsonLd } from "../src/seo-json-ld";
+import { renderEventLeaves, renderEventReview } from "./helpers/event-leaves";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -306,16 +307,16 @@ describe("Kit review attendee navigation", () => {
       expect(parts(model.attendeesRefreshHref)).toEqual(want.refresh);
       expect(parts(model.attendeesPaging.prevHref)).toEqual(want.prev);
       expect(parts(model.attendeesPaging.nextHref)).toEqual(want.next);
-      const rendered = rosterLinks(model.detailHtml.roster);
+      const rendered = rosterLinks(renderEventLeaves(model).roster);
       expect(rendered.refresh).toBe(model.attendeesRefreshHref);
       expect(rendered.prev ?? null).toBe(model.attendeesPaging.prevHref);
       expect(rendered.next ?? null).toBe(model.attendeesPaging.nextHref);
-      for (const html of [model.detailHtml.roster, model.detailHtml.rsvp]) {
+      for (const html of [renderEventLeaves(model).roster, renderEventLeaves(model).rsvp]) {
         expect(html).not.toMatch(/junk|evil|returnTo/);
       }
-      expect(model.detailHtml.rsvp).toContain("RSVP is disabled in preview.");
-      expect(model.detailHtml.rsvp).not.toContain("<form");
-      expect(model.detailHtml.rsvp).not.toContain("data-island");
+      expect(renderEventLeaves(model).rsvp).toContain("RSVP is disabled in preview.");
+      expect(renderEventLeaves(model).rsvp).not.toContain("<form");
+      expect(renderEventLeaves(model).rsvp).not.toContain("data-island");
     },
   );
 
@@ -331,7 +332,7 @@ describe("Kit review attendee navigation", () => {
       expect(model.attendeesPaging.nextHref).toBe(
         page === 1 ? archiveEventHref(KEY, ARCHIVE, 2) : null,
       );
-      expect(model.detailHtml.roster).not.toContain("review=");
+      expect(renderEventLeaves(model).roster).not.toContain("review=");
     }
   });
 
@@ -351,7 +352,7 @@ describe("Kit review attendee navigation", () => {
       expect(parts(model.attendeesPaging.prevHref)).toEqual(
         expected(path, { ...archiveQuery, ...marker }),
       );
-      for (const href of Object.values(rosterLinks(model.detailHtml.roster))) {
+      for (const href of Object.values(rosterLinks(renderEventLeaves(model).roster))) {
         expect(href.startsWith(path)).toBe(true);
         expect(href).not.toMatch(/["#]/);
       }
@@ -388,7 +389,7 @@ it("shows the ended record data in moderator review without enabling RSVP", asyn
   };
   const { model } = await resolveOk("?review=1", store({}, ended), now);
   expect(model.lifecycle).toMatchObject({ date: "9 Jan 2030", endTime: "10 Jan 2030, 01:00" });
-  expect(model.detailHtml.rsvp).toContain("RSVP is disabled in preview.");
+  expect(renderEventLeaves(model).rsvp).toContain("RSVP is disabled in preview.");
 });
 
 describe("Kit review read selection", () => {
@@ -414,28 +415,33 @@ describe("Kit review read selection", () => {
     expect(model.robots).toBe("noindex, nofollow");
     expect(model.whenText).toBe("Time unavailable");
     expect(model.endsWhenText).toBe("Time unavailable");
-    expect(model.detailHtml.metadata).toContain("Time unavailable");
-    expect(model.review?.banner).toContain("Fix these before publishing");
+    expect(renderEventLeaves(model).metadata).toContain("Time unavailable");
+    expect(renderEventReview(model.review!, "banner")).toContain("Fix these before publishing");
     for (const anchor of ["#f-starts-at", "#f-ends-at"]) {
-      expect(model.review?.banner).toContain(`href="/admin/events/${KEY}${anchor}"`);
+      expect(renderEventReview(model.review!, "banner")).toContain(
+        `href="/admin/events/${KEY}${anchor}"`,
+      );
     }
-    expect(model.review?.banner).toContain("The saved start time can&#39;t be read.");
-    expect(model.review?.banner).toContain("The saved end time can&#39;t be read.");
+    expect(renderEventReview(model.review!, "banner")).toContain(
+      "The saved start time can't be read.",
+    );
+    expect(renderEventReview(model.review!, "banner")).toContain(
+      "The saved end time can't be read.",
+    );
     expect(model.title).toBe(unreadable.title);
-    expect(model.detailHtml.metadata).toContain("&lt;img src=x");
+    expect(renderEventLeaves(model).metadata).toContain("&lt;img src=x");
     for (const html of [
-      model.detailHtml.metadata,
-      model.detailHtml.roster,
-      model.detailHtml.rsvp,
-      model.review!.banner,
-      model.review!.actions,
-      model.review!.rsvp,
+      renderEventLeaves(model).metadata,
+      renderEventLeaves(model).roster,
+      renderEventLeaves(model).rsvp,
+      renderEventReview(model.review!, "banner"),
+      renderEventReview(model.review!, "actions"),
     ]) {
       expect(html).not.toMatch(/<(?:script|img|svg)\b/);
     }
-    expect(model.detailHtml.rsvp).toContain("RSVP is disabled in preview.");
-    expect(model.detailHtml.rsvp).not.toContain("<form");
-    expect(model.detailHtml.rsvp).not.toContain("data-island");
+    expect(renderEventLeaves(model).rsvp).toContain("RSVP is disabled in preview.");
+    expect(renderEventLeaves(model).rsvp).not.toContain("<form");
+    expect(renderEventLeaves(model).rsvp).not.toContain("data-island");
     expect(JSON.parse(model.jsonLd)).not.toHaveProperty("startDate");
   });
 
@@ -487,9 +493,9 @@ describe("cancelled review guidance", () => {
   it("keeps status guidance without the false listing claim on Kit and Hono", async () => {
     const cancelled = { ...event, status: "cancelled" };
     const { model } = await resolveOk("?review=1", store({}, cancelled));
-    expect(model.review?.banner).toContain("This event is cancelled.");
-    expect(model.review?.banner).not.toContain("listings");
-    expect(model.review?.banner).not.toContain("Members don&#39;t see it");
+    expect(renderEventReview(model.review!, "banner")).toContain("This event is cancelled.");
+    expect(renderEventReview(model.review!, "banner")).not.toContain("listings");
+    expect(renderEventReview(model.review!, "banner")).not.toContain("Members don't see it");
     const html = String(
       jsx(EventPage, {
         e: cancelled,

@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { renderNewKit } from "./helpers/featured-saved-content-render";
 
-const source = readFileSync(
-  fileURLToPath(new URL("../web/src/routes/admin/featured/new/+page.svelte", import.meta.url).href),
-  "utf8",
-);
+const source = await renderNewKit();
 const load = readFileSync(
   fileURLToPath(
     new URL("../web/src/routes/admin/featured/new/+page.server.ts", import.meta.url).href,
@@ -45,19 +43,22 @@ describe("Kit featured-new page contract", () => {
     expect(source).toContain("Position (lower appears first)");
     expect(source).toContain("Show from (UTC");
     expect(source).toContain("Show until (UTC");
+    expect(source).toMatch(/name="position"[^>]*value="0"/);
   });
 
   it("mounts the progressive dirty-draft guard island and no client handlers, so the page works with JavaScript disabled", () => {
     expect(source).toContain('data-event-editor=""');
+    expect(source).not.toContain("data-event-draft");
+    expect(source).not.toContain("saved_baseline");
+    expect(source).not.toContain("/islands/admin-save-baseline.js");
     expect(source).toContain("/islands/admin-event-editor.js");
     expect(source).not.toMatch(/on:[a-z]+=/);
   });
 
   it("renders inside the admin chrome with its own title and ships no hydration bundle", () => {
-    expect(source).toContain(
-      '<AdminShell restoredWrite={data.restoredWrite} title="New featured slot">',
-    );
-    expect(source).toContain("<h1>New featured slot</h1>");
+    expect(source).toContain("<title>New featured slot — TWO admin</title>");
+    expect(source).toContain('class="admin-home" href="/admin"');
+    expect(source).toMatch(/<h1[^>]*>New featured slot<\/h1>/);
     expect(load).toContain("csr = false");
   });
 

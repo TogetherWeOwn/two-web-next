@@ -19,7 +19,6 @@ import {
   type KitEventDetailModel,
   type KitEventDetailStore,
 } from "../src/events/kit-detail";
-import { withEventDetailHtml } from "../src/events/detail-leaves";
 import type {
   EventAttendee,
   EventLink,
@@ -255,7 +254,7 @@ function withHostJoin(
   fields: KitEventHostJoinFields,
 ): Record<string, unknown> {
   const next = { ...model, ...fields } as unknown as KitEventDetailModel;
-  return withEventDetailHtml(next) as unknown as Record<string, unknown>;
+  return next as unknown as Record<string, unknown>;
 }
 
 function decodeHtml(value: string): string {

@@ -5,7 +5,7 @@ import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { registerEventRoutes } from "../src/events/routes";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   calendarLinks,
   gatheringKey,

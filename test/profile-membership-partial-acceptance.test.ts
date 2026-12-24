@@ -614,7 +614,7 @@ describe("Hono editor, privacy, and audit pins", () => {
     const html = await res.text();
     expect(res.status).toBe(422);
     expect(html).toContain("Choose a valid IANA timezone");
-    expect(html).toContain("New &lt;bio&gt;");
+    expect(html).toContain("New &lt;bio>");
     expect(html).toContain("Chess\nGo");
     expect(html).toContain('value="Invalid/Zone"');
     const block = statsSection(html);

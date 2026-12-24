@@ -2,8 +2,8 @@ import type { Context } from "hono";
 import { discordFetch } from "../discord-http";
 import type { Env } from "../env";
 import { qaTokenMatches } from "../qa";
+import { renderSitePage } from "../site-page";
 import { clientKey } from "../throttle";
-import { Shell } from "./pages/shell";
 
 type Vars = { Bindings: Env };
 type OpsRecord = {
@@ -110,94 +110,30 @@ function quoted(value: string): string {
   );
 }
 
-function Stored({
-  map,
-  name,
-  absent,
-}: {
-  map: Record<string, string>;
-  name: string;
-  absent: string;
-}) {
-  return Object.hasOwn(map, name) ? <code>{quoted(map[name] as string)}</code> : <em>{absent}</em>;
+export interface OpsOverridesPanel {
+  observedAt: string;
+  /** Null when the bot gave no readable record. Values are quoted for display. */
+  record: {
+    epoch: number;
+    enforcement: string;
+    settings: { name: string; override: string | null; baseline: string | null }[];
+  } | null;
 }
 
-function Panel({ record, observedAt }: { record: OpsRecord | null; observedAt: string }) {
-  const keys = record ? Object.keys({ ...record.baseline, ...record.overrides }).sort() : [];
-  return (
-    <Shell
-      title="Operator overrides"
-      audience="control-token holders only"
-      stylesheet="/operator-overrides-theme.css"
-    >
-      <section class="ops-overrides">
-        <p class="strap">Read-only · PUT API-only and security-gated</p>
-        <h1>Operator overrides</h1>
-        {record ? (
-          <>
-            <dl class="facts">
-              <div>
-                <dt>Record epoch</dt>
-                <dd>{record.epoch}</dd>
-              </div>
-              <div>
-                <dt>Reported enforcement</dt>
-                <dd>{record.enforcement}</dd>
-              </div>
-              <div>
-                <dt>Snapshot (UTC)</dt>
-                <dd>
-                  <time datetime={observedAt}>{observedAt}</time>
-                </dd>
-              </div>
-            </dl>
-            <p>This snapshot does not confirm runtime application.</p>
-            {Object.keys(record.overrides).length === 0 ? <p>No overrides are set.</p> : null}
-            {keys.length ? (
-              <table class="admin-table">
-                <caption>Operator record</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Setting</th>
-                    <th scope="col">Override</th>
-                    <th scope="col">Baseline</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {keys.map((key) => (
-                    <tr>
-                      <th scope="row">
-                        <code>{key}</code>
-                      </th>
-                      <td>
-                        <Stored map={record.overrides} name={key} absent="not set" />
-                      </td>
-                      <td>
-                        <Stored map={record.baseline} name={key} absent="not reported" />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : null}
-          </>
-        ) : (
-          <div class="notice" role="status">
-            <h2>Operator record unavailable</h2>
-            <p>No cached record. Check bot availability; reload with your bearer header.</p>
-          </div>
-        )}
-        <h2>Freshness and staleness</h2>
-        <p>No auto-refresh; open tabs can be arbitrarily stale. Reload with your bearer header.</p>
-        <p>
-          Runtime polling is configured separately and this page cannot show whether it is on. When
-          on, it polls every 15 seconds. The last-good limit of 300 seconds is checked only when a
-          later poll completes, so an unrefreshed record can stay in effect longer; outages can
-          delay updates.
-        </p>
-      </section>
-    </Shell>
-  );
+function panelFor(record: OpsRecord | null): OpsOverridesPanel {
+  const observedAt = new Date().toISOString();
+  if (!record) return { observedAt, record };
+  const { epoch, enforcement, overrides, baseline } = record;
+  const stored = (map: Record<string, string>, name: string) =>
+    Object.hasOwn(map, name) ? quoted(map[name] as string) : null;
+  const settings = Object.keys({ ...baseline, ...overrides })
+    .sort()
+    .map((name) => ({
+      name,
+      override: stored(overrides, name),
+      baseline: stored(baseline, name),
+    }));
+  return { observedAt, record: { epoch, enforcement, settings } };
 }
 
 export function opsOverridesMethodRefused(c: Context<Vars>): Response {
@@ -235,19 +171,9 @@ export async function opsOverridesHandler(c: Context<Vars>): Promise<Response> {
   }
   if (!admitted) {
     c.header("www-authenticate", "Bearer");
-    return c.html(
-      <Shell title="Operator access required" audience="control-token holders only">
-        <section>
-          <h1>Operator access required</h1>
-          <p>Control bearer required, not a Discord session. Never put tokens in URLs.</p>
-        </section>
-      </Shell>,
-      401,
-    );
+    return c.html(await renderSitePage({ kind: "ops-overrides" }), 401);
   }
   const record = await readRecord(c.env);
-  return c.html(
-    <Panel record={record} observedAt={new Date().toISOString()} />,
-    record ? 200 : 503,
-  );
+  const page = await renderSitePage({ kind: "ops-overrides", panel: panelFor(record) });
+  return c.html(page, record ? 200 : 503);
 }

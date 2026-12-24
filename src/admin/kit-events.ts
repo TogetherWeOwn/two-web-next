@@ -1,11 +1,4 @@
-import {
-  EVENT_PAGE_SIZE,
-  eventEmptyText,
-  pageTitleDuplicates,
-  sameTitleSuffix,
-  type EventListQuery,
-} from "./event-list";
-import { renderRsvpPauseReviewHtml } from "./rsvp-review";
+import { EVENT_PAGE_SIZE, eventEmptyText, type EventListQuery } from "./event-list";
 import type { EventListRow } from "./store-event-reads";
 
 /** One events-table row with its timestamps pre-rendered, exactly as the
@@ -31,7 +24,6 @@ export type KitEventListView = {
   rows: KitEventListRow[];
   hasNext: boolean;
   emptyText: string;
-  pauseReviews: Record<string, string>;
 };
 
 export function renderableIso(instant: Date): string {
@@ -56,23 +48,10 @@ export function buildEventListView(
   query: EventListQuery,
   fetched: EventListRow[],
 ): KitEventListView {
-  const duplicates = pageTitleDuplicates(fetched.slice(0, EVENT_PAGE_SIZE));
-  const pauseReviews: Record<string, string> = {};
-  for (const row of fetched.slice(0, EVENT_PAGE_SIZE)) {
-    if (row.status === "published" && row.rsvpOpen) {
-      const iso = Number.isFinite(row.startsAt.getTime()) ? row.startsAt.toISOString() : null;
-      pauseReviews[row.eventKey] = renderRsvpPauseReviewHtml(
-        row.title,
-        row.eventKey,
-        sameTitleSuffix(row.title, iso, duplicates),
-      );
-    }
-  }
   return {
     query,
     rows: fetched.slice(0, EVENT_PAGE_SIZE).map(serializeEventListRow),
     hasNext: fetched.length > EVENT_PAGE_SIZE,
     emptyText: eventEmptyText(query),
-    pauseReviews,
   };
 }

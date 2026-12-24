@@ -12,28 +12,13 @@ export const SavedEventNotice: FC<{ eventKey: string }> = ({ eventKey }) => (
   </p>
 );
 
-export function renderSavedEventNoticeHtml(eventKey: string): string {
-  return String(<SavedEventNotice eventKey={eventKey} />);
-}
-
 export const EventPublishedNotice: FC = () => (
   <p class="notice" role="status" data-testid="event-published">
     Published. Members can now see this event.
   </p>
 );
 
-export function renderEventPublishedNoticeHtml(): string {
-  return String(<EventPublishedNotice />);
-}
-
 type ReviewPart = "banner" | "actions" | "rsvp";
-
-export function renderSavedEventReviewHtml(
-  review: SavedEventReview,
-  part: ReviewPart = "banner",
-): string {
-  return String(<EventReviewSection review={review} part={part} />);
-}
 
 export const EventReviewSection: FC<{ review: SavedEventReview; part?: ReviewPart }> = ({
   review,

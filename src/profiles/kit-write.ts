@@ -59,7 +59,7 @@ export type KitProfileWriteDraft = {
 
 const malformedLog = createRateLimitedWarn({ shedLine: "profile.write.shed" });
 
-export const isProfileForm = (request: Request): boolean => {
+const isProfileForm = (request: Request): boolean => {
   const type = mediaType(request.headers.get("content-type"));
   return type === "application/x-www-form-urlencoded" || type === "multipart/form-data";
 };
