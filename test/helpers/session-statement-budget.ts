@@ -1,11 +1,14 @@
 import { serializeSigned } from "hono/utils/cookie";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../../src/env";
+import { AUTH_STATUS_COOKIE } from "../../src/http/auth-status";
 import { readSession } from "../../src/http/session";
 import {
   kitAdminRenewalFor,
   kitAuthStatusCookieFor,
   kitDocumentRotationFor,
+  kitEventsRenewalFor,
+  kitEventsSessionFor,
   kitSessionBridge,
   resolveRequestSession,
 } from "../../src/kit-session";
@@ -130,6 +133,27 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       const read = await readSession(token, ENV, async () => store, true);
       expect(read?.renewal?.statusKey).toBe(tokenHash);
       expect(statements).toBe(2);
+    });
+
+    it("returns both calendar cookies with one session read and one rotation", async () => {
+      const { token, tokenHash } = await seed();
+      const page = await event(token, "/events");
+      const status = await serializeSigned(AUTH_STATUS_COOKIE, tokenHash, SECRET, {
+        path: "/",
+        secure: true,
+      });
+      page.request.headers.set(
+        "cookie",
+        `${page.request.headers.get("cookie")}; ${status.split(";")[0]}`,
+      );
+      expect(await kitEventsSessionFor(env)(page.request)).toMatchObject({ moderator: true });
+      const cookies = await kitEventsRenewalFor(env)(page);
+      expect(cookies).toEqual([
+        expect.stringContaining(`${SESSION_COOKIE}=`),
+        expect.stringContaining(`${AUTH_STATUS_COOKIE}=${tokenHash}.`),
+      ]);
+      expect(statements).toBe(2);
+      expect(acquisitions).toBe(1);
     });
 
     it("serves a signed-in Kit home in three statements on one store", async () => {

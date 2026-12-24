@@ -426,7 +426,7 @@ export interface HookDispatchDeps {
   sessionFor?: (event: HookEventLike) => Promise<KitLocals>;
   homePanelsFor?: (request: Request) => Promise<KitHomePanels>;
   homeRenewalFor?: (event: HookEventLike) => Promise<string | null>;
-  eventsRenewalFor?: (event: HookEventLike) => Promise<string | null>;
+  eventsRenewalFor?: (event: HookEventLike) => Promise<string[] | null>;
   authStatusCookieFor?: (
     event: HookEventLike,
     releasedAccountDocument?: boolean,
@@ -1081,10 +1081,12 @@ async function dispatchKitRequest(
         : undefined;
   if (documentRotationFor) {
     try {
-      const cookie = await documentRotationFor(event);
-      if (cookie) {
+      const cookies = await documentRotationFor(event);
+      if (cookies) {
         const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
+        for (const cookie of typeof cookies === "string" ? [cookies] : cookies) {
+          headers.append("set-cookie", cookie);
+        }
         response = new Response(response.body, {
           status: response.status,
           statusText: response.statusText,

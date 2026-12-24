@@ -2,7 +2,12 @@ import { exceptionClass } from "./alerts";
 import type { Env } from "./env";
 import { AUTH_STATUS_COOKIE } from "./http/auth-status";
 import { storeForEnv } from "./http/session";
-import { signedCookieHeader, signedCookiePairs, verifySignedCookie } from "./http/signed-cookie";
+import {
+  readSignedCookie,
+  signedCookieHeader,
+  signedCookiePairs,
+  verifySignedCookie,
+} from "./http/signed-cookie";
 import type { KitEventsSession } from "./kit-events";
 import { safeNext } from "./join/service";
 import {
@@ -109,6 +114,14 @@ export async function resolveRequestSession(
   request: Request,
   deps: RequestSessionDeps,
 ): Promise<KitRequestSession> {
+  const { status, session } = await readKitSession(request, deps);
+  return { status, session };
+}
+
+// The status key stays server-side. Only the public session fields belong in Kit locals.
+type SessionRead = KitRequestSession & { statusHash?: string | null };
+
+async function readKitSession(request: Request, deps: RequestSessionDeps): Promise<SessionRead> {
   const cookies = await verifiedCookies(request, deps.sessionSecret);
   if (!cookies) return UNKNOWN;
   const raw = cookies[SESSION_COOKIE];
@@ -122,6 +135,7 @@ export async function resolveRequestSession(
     return UNKNOWN;
   }
   if (!row) return GUEST;
+  const statusHash = sessionReadFacts(row, tokenHash)?.statusHash;
   if (deps.roleRecheck) {
     const refreshed = await refreshSessionRoles(deps.store, tokenHash, row, deps.roleRecheck);
     if (!refreshed) return GUEST;
@@ -129,6 +143,7 @@ export async function resolveRequestSession(
   }
   return {
     status: "authenticated",
+    statusHash,
     session: {
       userId: row.userId,
       username: row.username,
@@ -195,13 +210,7 @@ export async function readReturnJourney(
   };
 }
 
-const eventsPageSession = createRequestSessionCache();
-
-const eventsPageDeps = async (env: Env, request: Request): Promise<RequestSessionDeps> => ({
-  sessionSecret: env.SESSION_SECRET,
-  store: await storeForRequest(env, request),
-  roleRecheck: roleRecheckConfigFor(env),
-});
+const eventsPageSessions = new WeakMap<Request, SessionRead>();
 
 /**
  * Read-only viewer bits for the native Kit events list (src/kit-events.ts).
@@ -214,7 +223,12 @@ export function kitEventsSessionFor(
 ): (request: Request) => Promise<KitEventsSession | null> {
   return async (request) => {
     try {
-      const decision = await eventsPageSession(request, await eventsPageDeps(env, request));
+      const decision = await readKitSession(request, {
+        sessionSecret: env.SESSION_SECRET,
+        store: await storeForRequest(env, request),
+        roleRecheck: roleRecheckConfigFor(env),
+      });
+      eventsPageSessions.set(request, decision);
       return decision.status === "authenticated" && decision.session
         ? {
             username: decision.session.username,
@@ -263,25 +277,7 @@ export function kitSessionBridge(env: Env): (event: HookEventLike) => Promise<Ki
   };
 }
 
-/**
- * Sliding renewal for Kit home and event detail documents:
- * the post-release twin of Hono's readSession rotation. The hook core calls
- * this only after the member-read boundary releases a successful GET, so a
- * refused, failed, throttled or redirected read never burns the presented
- * bearer — the delivered response cannot strand a session it never issued.
- *
- * The rotation itself follows the shared Hono contract: re-verify the signed
- * bearer (locals are never trusted alone), mint a fresh token, atomically
- * replace the live row with the full 120-minute re-stamp, and sign the
- * replacement with the same cookie attributes Hono sets (Path=/, Secure,
- * HttpOnly, SameSite=Lax, Max-Age from SESSION_TTL_SECONDS). A lost race
- * (rotate resolves false
- * for a concurrently retired source) returns null like any other expected
- * non-rotation; only a store failure propagates, and the hook core renders
- * the released page without renewal then (fail-open: rotate is one atomic
- * statement, so a throw leaves the old row live and the next read retries).
- * Anonymous callers get null with zero store writes.
- */
+/** Recheck the signed bearer after the hook releases an eligible document. */
 export function kitDocumentRotationFor(env: Env): (event: HookEventLike) => Promise<string | null> {
   return async (event) => {
     const locals = event.locals as Partial<KitLocals> | undefined;
@@ -291,27 +287,62 @@ export function kitDocumentRotationFor(env: Env): (event: HookEventLike) => Prom
     const raw = cookies?.[SESSION_COOKIE];
     if (!isValidSessionToken(raw)) return null;
     const store = await storeForRequest(env, event.request);
-    const replacement = newSessionToken();
-    const rotated = await store.rotate(await hashToken(raw), {
-      tokenHash: await hashToken(replacement),
-      userId: bits.userId,
-      username: bits.username,
-      avatar: bits.avatar,
-      member: bits.member,
-      moderator: bits.moderator,
-      expiresAt: new Date(Date.now() + SESSION_TTL_SECONDS * 1000),
-    });
-    if (!rotated) return null;
-    return signedCookieHeader(SESSION_COOKIE, replacement, env.SESSION_SECRET, SESSION_TTL_SECONDS);
+    return rotateDocument(event.request, env, store, await hashToken(raw), bits);
   };
 }
 
-/** Renews the session that the events page already read for this request. */
-export function kitEventsRenewalFor(env: Env): (event: HookEventLike) => Promise<string | null> {
-  const rotate = kitDocumentRotationFor(env);
-  return async (event) => {
-    const locals = await eventsPageSession(event.request, await eventsPageDeps(env, event.request));
-    return rotate({ ...event, locals });
+async function rotateDocument(
+  request: Request,
+  env: Env,
+  store: SessionStore,
+  tokenHash: string,
+  bits: KitSession,
+): Promise<string | null> {
+  const replacement = newSessionToken();
+  const cookie = await signedCookieHeader(
+    SESSION_COOKIE,
+    replacement,
+    env.SESSION_SECRET,
+    SESSION_TTL_SECONDS,
+  );
+  const replacementHash = await hashToken(replacement);
+  // Finish signing before retiring the bearer. After commit, a lost response leaves only grace.
+  if (request.signal.aborted) return null;
+  const rotated = await store.rotate(tokenHash, {
+    tokenHash: replacementHash,
+    userId: bits.userId,
+    username: bits.username,
+    avatar: bits.avatar,
+    member: bits.member,
+    moderator: bits.moderator,
+    expiresAt: new Date(Date.now() + SESSION_TTL_SECONDS * 1000),
+  });
+  return rotated ? cookie : null;
+}
+
+/** Only renew the session that actually supplied the calendar's viewer. */
+export function kitEventsRenewalFor(env: Env): (event: HookEventLike) => Promise<string[] | null> {
+  return async ({ request }) => {
+    const decision = eventsPageSessions.get(request);
+    if (!decision?.session || request.signal.aborted) return null;
+    const raw = (await verifiedCookies(request, env.SESSION_SECRET))?.[SESSION_COOKIE];
+    if (!isValidSessionToken(raw)) return null;
+    const tokenHash = await hashToken(raw);
+    const store = await storeForRequest(env, request);
+    const key =
+      decision.statusHash === undefined ? await store.statusHash(tokenHash) : decision.statusHash;
+    if (!key || !/^[a-f0-9]{64}$/.test(key)) return null;
+    const status = await signedCookieHeader(
+      AUTH_STATUS_COOKIE,
+      key,
+      env.SESSION_SECRET,
+      SESSION_TTL_SECONDS,
+    );
+    // A concurrent logout holds the incoming cookies. It needs this key to revoke a replacement.
+    if ((await readSignedCookie(request, AUTH_STATUS_COOKIE, env.SESSION_SECRET)) !== key)
+      return [status];
+    const cookie = await rotateDocument(request, env, store, tokenHash, decision.session);
+    return cookie ? [cookie, status] : null;
   };
 }
 
