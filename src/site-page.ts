@@ -1,5 +1,6 @@
 import type { EventRow } from "./admin/store";
 import type { OpsOverridesPanel } from "./admin/ops-overrides";
+import type { FeaturedEditRow } from "./admin/store-featured";
 import type { SuggestedEvent } from "./events/suggestions";
 import type { KitErrorStatus } from "./kit-errors";
 import type { RecoveryModel } from "./recovery-outcome";
@@ -47,6 +48,17 @@ export interface AdminEventEditPage {
   rosterHiddenNotice?: boolean;
 }
 
+/** The featured editor holding a refused draft. `row` is the saved slot, absent for a new one. */
+export interface FeaturedFormPage {
+  kind: "featured-form";
+  row?: FeaturedEditRow;
+  values: Record<string, unknown>;
+  errors: Record<string, string>;
+  saveRefused?: "stale" | "unverified";
+  appUrl: string;
+  imageHosts?: string;
+}
+
 /** `panel` is absent when the request carries no accepted control bearer. */
 export interface OpsOverridesPage {
   kind: "ops-overrides";
@@ -58,6 +70,7 @@ export type SitePage =
   | AdminErrorPage
   | AdminEventNewPage
   | AdminEventEditPage
+  | FeaturedFormPage
   | HotzoneRefusalPage
   | OpsOverridesPage
   | SiteRecoveryPage;

@@ -1,5 +1,6 @@
 import { EventFormPage } from "./admin/pages/event-form";
 import { OpsOverridesPage } from "./admin/ops-overrides-hono";
+import { FeaturedFormPage } from "./admin/pages/featured-form";
 import { ErrorPage } from "./admin/pages/shell";
 import {
   BadRequestPage,
@@ -60,6 +61,12 @@ export function renderHonoSitePage(page: SitePage): Promise<string> {
   if (page.kind === "admin-event-edit") {
     const { kind: _kind, ...props } = page;
     return renderErrorDocument(<EventFormPage mode="edit" {...props} />);
+  }
+  if (page.kind === "featured-form") {
+    const { kind, row, ...form } = page;
+    return renderErrorDocument(
+      <FeaturedFormPage {...form} mode={row ? "edit" : "new"} row={row} />,
+    );
   }
   if (page.kind === "ops-overrides") {
     return renderErrorDocument(<OpsOverridesPage panel={page.panel} />);

@@ -13,7 +13,9 @@ import { render } from "svelte/server";
 import AdminError from ${JSON.stringify(join(lib, "AdminError.svelte"))};
 import AdminEventEdit from ${JSON.stringify(join(lib, "AdminEventEdit.svelte"))};
 import AdminEventNew from ${JSON.stringify(join(lib, "AdminEventNew.svelte"))};
+import { featuredFormView } from ${JSON.stringify(join(admin, "kit-featured-edit.ts"))};
 import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
+import FeaturedForm from ${JSON.stringify(join(lib, "FeaturedForm.svelte"))};
 import HotzoneRefusal from ${JSON.stringify(join(lib, "HotzoneRefusal.svelte"))};
 import OpsOverrides from ${JSON.stringify(join(lib, "OpsOverrides.svelte"))};
 import Recovery from ${JSON.stringify(join(lib, "Recovery.svelte"))};
@@ -42,6 +44,7 @@ export function renderSitePage({ kind, ...page }) {
     return document(AdminEventNew, buildEventCreateView(page.values, page.errors));
   if (kind === "admin-event-edit")
     return document(AdminEventEdit, { view: refusedEventEditorView(page) });
+  if (kind === "featured-form") return document(FeaturedForm, featuredFormView(page));
   return document(pages[kind], page);
 }
 `;
