@@ -9,7 +9,7 @@ import { testDatabaseUrl } from "./helpers/member-data-db";
 import {
   CALLERS,
   expectIssued,
-  expectAskedToRetry,
+  expectSentToJoin,
   identity,
   prepareSignin,
   settledWithin,
@@ -274,13 +274,13 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
       try {
         const response = await settledWithin(pending, WAIT_MS);
         expect(response, "optional connection acquisition still withheld sign-in").not.toBeNull();
-        // OAuth cannot tell whether the account exists, so it signs nobody in.
-        if (caller === "oauth") expectAskedToRetry(response!);
+        // OAuth cannot tell whether the account exists, so Join asks first.
+        if (caller === "oauth") expectSentToJoin(response!);
         else await expectIssued(response!, caller, store);
         expect(await row(expected.userId)).toMatchObject({ username: "Old name" });
         expect(closeShared).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledWith(
-          caller === "oauth" ? "account lookup failed" : "roster upsert failed",
+          caller === "oauth" ? "account lookup timed out" : "roster upsert failed",
           expect.objectContaining({ request_id: response!.headers.get("X-Request-ID") }),
         );
       } finally {

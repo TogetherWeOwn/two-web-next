@@ -151,9 +151,9 @@ export async function expectIssued(response: Response, caller: SigninCaller, sto
   return hash;
 }
 
-export function expectAskedToRetry(response: Response) {
+export function expectSentToJoin(response: Response) {
   expect(response.status).toBe(302);
-  expect(response.headers.get("location")).toBe("/?n=signin_failed");
+  expect(response.headers.get("location")).toBe("/join?next=%2Fprofile");
   const names = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
   expect(names).not.toContain(SESSION_COOKIE);
 }

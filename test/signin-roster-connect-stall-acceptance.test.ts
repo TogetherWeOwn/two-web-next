@@ -3,7 +3,7 @@ import { createMemorySessionStore } from "../src/sessions";
 import {
   CALLERS,
   expectIssued,
-  expectAskedToRetry,
+  expectSentToJoin,
   prepareSignin,
   priorSession,
   settledWithin,
@@ -123,8 +123,8 @@ describe.each(CALLERS)("%s connect stall", (caller) => {
       expect(elapsed).toBeGreaterThanOrEqual(1800);
       expect(elapsed).toBeLessThan(4000);
       if (caller === "oauth") {
-        // OAuth cannot tell whether the account exists, so it signs nobody in.
-        expectAskedToRetry(response!);
+        // OAuth cannot tell whether the account exists, so Join asks first.
+        expectSentToJoin(response!);
         expect(await store.get(prior.hash)).not.toBeNull();
       } else {
         await expectIssued(response!, caller, store);
@@ -136,7 +136,7 @@ describe.each(CALLERS)("%s connect stall", (caller) => {
       expect(client.endCalls).toEqual([{ timeout: 0 }]);
       expect(client.ended).toBe(true);
       expect(warn).toHaveBeenCalledWith(
-        caller === "oauth" ? "account lookup failed" : "roster upsert failed",
+        caller === "oauth" ? "account lookup timed out" : "roster upsert failed",
         expect.objectContaining({ exception: expect.any(String) }),
       );
       expect(calls).toHaveLength({ qa: 0, oauth: 2, join: 4 }[caller]);

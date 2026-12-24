@@ -16,6 +16,7 @@ import { knownRoster } from "./helpers/known-roster";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import {
   expectIssued,
+  expectSentToJoin,
   prepareSignin,
   SECRET,
   signinEnv,
@@ -127,7 +128,7 @@ describe("Sign in without an account", () => {
   it.each([
     ["57014", "a statement timeout"],
     ["55P03", "a lock timeout"],
-  ])("asks for another try after %s (%s), then returns to the event", async (code) => {
+  ])("goes to /join after %s (%s), then returns to the event", async (code) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const calls = stubSigninDiscord();
     const store = createMemorySessionStore();
@@ -144,14 +145,29 @@ describe("Sign in without an account", () => {
       write,
     );
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/?n=signin_failed");
+    expect(response.headers.get("location")).toBe(`/join?next=${encodeURIComponent(event)}`);
     expectNothingSaved(response, calls, create);
+    expect(await reminder(event, env, kept(response))).not.toContain(REMINDER);
 
     const recovered = { ...env, ROSTER_STORE: knownRoster } as typeof env;
-    const retried = await signInFrom("/auth/discord", recovered, kept(response));
+    const page = await app.request(response.headers.get("location")!, {}, recovered);
+    const signIn = `/auth/discord?next=${encodeURIComponent(event)}`;
+    expect(await page.text()).toContain(`href="${signIn}"`);
+    const retried = await signInFrom(signIn, recovered, kept(response));
     expect(retried.headers.get("location")).toBe(event);
     expect(create).toHaveBeenCalledOnce();
     expect(await reminder(event, env, kept(retried))).toContain(REMINDER);
+  });
+
+  it("drops an off-site return page when the lookup times out", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubSigninDiscord();
+    const slow = roster(async () => {
+      throw Object.assign(new Error("canceled"), { name: "PostgresError", code: "57014" });
+    });
+    const env = signinEnv({ ROSTER_STORE: slow.sql });
+    const response = await signInFrom("/auth/discord?next=%2F%2Fevil.example", env);
+    expect(response.headers.get("location")).toBe("/join");
   });
 
   it("keeps the unsaved-changes reminder until Join signs the visitor in", async () => {
@@ -250,21 +266,24 @@ describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated sc
       "slow",
       async (admin: postgres.ReservedSql) => {
         await admin`ALTER TABLE users RENAME TO users_table`;
-        await admin`CREATE VIEW users AS SELECT u.* FROM users_table u, (SELECT pg_sleep(2)) s`;
+        // A function always sleeps. A join would skip pg_sleep when no user matches.
+        await admin`CREATE FUNCTION slow_users() RETURNS SETOF users_table LANGUAGE plpgsql AS
+          'BEGIN PERFORM pg_sleep(2); RETURN QUERY SELECT * FROM users_table; END'`;
+        await admin`CREATE VIEW users AS SELECT * FROM slow_users()`;
         return async () => {
           await admin`DROP VIEW users`;
+          await admin`DROP FUNCTION slow_users()`;
           await admin`ALTER TABLE users_table RENAME TO users`;
         };
       },
     ],
-  ] as const)("a %s users table (%s) asks a member to try again", async (code, _why, block) => {
+  ] as const)("a %s users table (%s) sends everyone to /join", async (code, _why, block) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const url = new URL(process.env.DATABASE_URL!);
     url.searchParams.set("search_path", fixture.schemaName);
     const other = postgres(url.href, { max: 1, onnotice: () => {} });
     const admin = await other.reserve();
-    await sql`INSERT INTO users (id, username, member) VALUES ('42', 'Member', true)
-      ON CONFLICT (id) DO NOTHING`;
+    const users = async () => (await sql`SELECT username FROM users WHERE id = '42'`)[0]?.username;
     const seen: unknown[] = [];
     const watched = new Proxy(sql, {
       get: (target, property, receiver) =>
@@ -279,16 +298,33 @@ describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated sc
     const store = createMemorySessionStore();
     const create = vi.spyOn(store, "create");
     const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: watched });
-    const calls = stubSigninDiscord();
-    try {
+    const write = (await expiredWriteCookie("pending", "/profile", SECRET)).split(";")[0];
+    const blockedSignIn = async () => {
+      const calls = stubSigninDiscord();
+      seen.length = 0;
+      create.mockClear();
       const release = await block(admin);
-      const response = await (await prepareSignin("oauth", env))();
-      await release();
+      const response = await (await prepareSignin("oauth", env, write))().finally(release);
       expect(seen).toEqual([code]);
-      expect(response.headers.get("location")).toBe("/?n=signin_failed");
+      expectSentToJoin(response);
       expectNothingSaved(response, calls, create);
-      const retried = await signInFrom("/auth/discord", env, kept(response));
-      expect(retried.headers.get("location")).toBe("/profile");
+      return kept(response);
+    };
+    try {
+      await sql`DELETE FROM users WHERE id = '42'`;
+      const firstTime = await blockedSignIn();
+      expect(await users()).toBeUndefined();
+      const joined = await (await prepareSignin("join", env, firstTime))();
+      await expectIssued(joined, "join", store);
+      expect(await users()).toBe("Roster Member");
+      expect(await reminder("/profile", env, kept(joined))).toContain(REMINDER);
+
+      await sql`UPDATE users SET username = 'Returning' WHERE id = '42'`;
+      const returning = await blockedSignIn();
+      expect(await users()).toBe("Returning");
+      const retried = await signInFrom("/auth/discord?next=%2Fprofile", env, returning);
+      await expectIssued(retried, "oauth", store);
+      expect(await reminder("/profile", env, kept(retried))).toContain(REMINDER);
     } finally {
       admin.release();
       await other.end({ timeout: 0 });

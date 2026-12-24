@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { exceptionClass } from "../alerts";
 import { requestBodyLimit } from "../body-limit";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
+import { RosterTimeout } from "../db/roster";
 import { hasOversizedOAuthParams } from "../oauth-code-state-length";
 import { AUTH_STATUS_COOKIE, authStatus } from "../auth-status";
 import {
@@ -147,13 +148,15 @@ export async function completeDiscordLogin(
 
   // First-time visitors agree on /join before we save them or add them to Discord.
   const known = await hasAccount(env, user.id).catch(async (err: unknown) => {
+    const details = { request_id: requestId, exception: exceptionClass(err) };
+    // A slow lookup leaves us unsure, so treat them as new. Join also signs in returning members.
+    if (isDatabaseQueryCancellation(err) || err instanceof RosterTimeout) {
+      console.warn("account lookup timed out", details);
+      return false;
+    }
     await keepForRetry();
-    // The lookup sets its own short time limits, so hitting one is not an outage.
-    if (isDatabaseUnavailable(err) && !isDatabaseQueryCancellation(err)) throw err;
-    console.warn("account lookup failed", {
-      request_id: requestId,
-      exception: exceptionClass(err),
-    });
+    if (isDatabaseUnavailable(err)) throw err;
+    console.warn("account lookup failed", details);
     return null;
   });
   if (known === null) return redirect("/?n=signin_failed");

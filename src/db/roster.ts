@@ -22,6 +22,13 @@ export async function migrateRoster(sql: Sql): Promise<void> {
   for (const stmt of ROSTER_MIGRATION) await sql.unsafe(stmt);
 }
 
+/** Our own time limit ran out, for example while waiting for a connection. */
+export class RosterTimeout extends Error {
+  constructor() {
+    super("Roster deadline elapsed");
+  }
+}
+
 const ROSTER_WAIT_MS = 2_000;
 const ROSTER_STATEMENT_MS = 500;
 const ROSTER_LOCK_MS = 400;
@@ -65,7 +72,7 @@ async function withinRosterDeadline<T>(sql: Sql, query: (tx: Sql) => Promise<T>)
   const deadlineAt = Date.now() + ROSTER_WAIT_MS;
   let expired = false;
   const check = () => {
-    if (expired || Date.now() >= deadlineAt) throw new Error("Roster deadline elapsed");
+    if (expired || Date.now() >= deadlineAt) throw new RosterTimeout();
   };
   const run = async (tx: Sql) => {
     check();
@@ -77,7 +84,7 @@ async function withinRosterDeadline<T>(sql: Sql, query: (tx: Sql) => Promise<T>)
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       expired = true;
-      reject(new Error("Roster deadline elapsed"));
+      reject(new RosterTimeout());
     }, ROSTER_WAIT_MS);
   });
   const work = (async () => {
@@ -85,14 +92,14 @@ async function withinRosterDeadline<T>(sql: Sql, query: (tx: Sql) => Promise<T>)
       return await store.begin(async (tx) => {
         check();
         const remaining = deadlineAt - Date.now() - ROSTER_CLEANUP_MARGIN_MS;
-        if (remaining <= 1) throw new Error("Roster deadline elapsed");
+        if (remaining <= 1) throw new RosterTimeout();
         const statement = Math.min(ROSTER_STATEMENT_MS, remaining);
         const lock = Math.min(ROSTER_LOCK_MS, statement - 1);
         await tx.unsafe(`SET LOCAL statement_timeout = '${statement}ms'`);
         check();
         await tx.unsafe(`SET LOCAL lock_timeout = '${lock}ms'`);
         if (statement > deadlineAt - Date.now() - ROSTER_CLEANUP_MARGIN_MS)
-          throw new Error("Roster deadline elapsed");
+          throw new RosterTimeout();
         return await run(tx);
       });
     }
