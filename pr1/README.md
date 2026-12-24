@@ -127,3 +127,27 @@ Each picture shows the approved design, the live site on December 24, 2026, and 
 ![recover at 1440 px](recover-1440.webp)
 
 ![recover at 390 px](recover-390.webp)
+
+## terms
+
+![terms at 1440 px](terms-1440.webp)
+
+![terms at 390 px](terms-390.webp)
+
+## missing
+
+![missing at 1440 px](missing-1440.webp)
+
+![missing at 390 px](missing-390.webp)
+
+## forbidden
+
+![forbidden at 1440 px](forbidden-1440.webp)
+
+![forbidden at 390 px](forbidden-390.webp)
+
+## hz-season
+
+![hz-season at 1440 px](hz-season-1440.webp)
+
+![hz-season at 390 px](hz-season-390.webp)
