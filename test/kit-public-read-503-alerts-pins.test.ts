@@ -214,11 +214,12 @@ async function resolveDetail(
   store: KitEventDetailStore,
   session: KitRequestSession = GUEST,
   requestId?: string,
+  search = "",
 ) {
   const setHeaders = vi.fn();
   const outcome = await resolveKitEventDetail({
     key,
-    search: "",
+    search,
     path: `/e/${key}`,
     env: stateEnv,
     session,
@@ -330,6 +331,12 @@ describe("wired Kit detail legs classify-and-alert (pins)", () => {
     expect(setHeaders).toHaveBeenCalledTimes(1);
     expect(setHeaders).toHaveBeenCalledWith(OUTAGE_HEADERS);
     expectExactlyOneAlert("/e/:key", undefined, "Error");
+  });
+
+  it("a review link with an unreadable session alerts once and answers 503", async () => {
+    const { outcome } = await resolveDetail(KEY, detailStore(), UNKNOWN, RAY, "?review=1");
+    expect(outcome).toMatchObject({ status: 503 });
+    expectExactlyOneAlert("/e/:key", RAY, "Error");
   });
 });
 

@@ -38,7 +38,7 @@ describe("Kit admin list legs alert on every failed read (source pins)", () => {
 
   it("the runbook carries one row per new line", () => {
     const runbook = read("docs/runbook-logs.md");
-    expect(runbook).toContain("Seven `error.alert` diagnostics, one per Kit admin read leg.");
+    expect(runbook).toContain("Eight `error.alert` diagnostics, one per Kit admin read leg.");
     for (const leg of LEGS) {
       expect(runbook).toContain(`\`route\` \`${leg.route}\``);
       expect(runbook).toContain(`"route":"${leg.route}"`);
