@@ -68,6 +68,115 @@ export const upstreamResponse = batchResponse([
   upstreamGame,
 ]);
 
+const named = { id: 1, name: "Name" };
+const related = { ...named, slug: "name" };
+const image = { id: 1, image_id: "abc12", width: 1, height: 1 };
+
+export const maximumGame = {
+  id: 1,
+  name: "Maximum Game",
+  summary: "Summary",
+  cover: { id: 1, image_id: "abc12" },
+  platforms: Array(100).fill(named),
+  genres: Array(100).fill(named),
+  first_release_date: 1_700_000_000,
+  slug: "maximum-game",
+  involved_companies: Array(50).fill({ id: 1, company: named, developer: true, publisher: true }),
+  release_dates: Array(100).fill({
+    id: 1,
+    platform: named,
+    release_region: { id: 1, region: "Worldwide" },
+    human: "Nov 14, 2023",
+    status: named,
+  }),
+  franchise: named,
+  franchises: Array(100).fill(named),
+  collections: Array(100).fill(named),
+  age_ratings: Array(30).fill({
+    id: 1,
+    organization: named,
+    rating_category: { id: 1, rating: "T" },
+    rating_content_descriptions: Array(50).fill({
+      id: 1,
+      description: "Violence",
+      description_type: named,
+    }),
+  }),
+  game_modes: Array(100).fill(named),
+  player_perspectives: Array(100).fill(named),
+  themes: Array(100).fill(named),
+  keywords: Array(100).fill(named),
+  multiplayer_modes: Array(50).fill({
+    id: 1,
+    platform: named,
+    campaigncoop: true,
+    dropin: true,
+    lancoop: true,
+    offlinecoop: true,
+    onlinecoop: true,
+    splitscreen: true,
+    splitscreenonline: true,
+    offlinecoopmax: 4,
+    offlinemax: 4,
+    onlinecoopmax: 4,
+    onlinemax: 4,
+  }),
+  screenshots: Array(24).fill(image),
+  artworks: Array(24).fill(image),
+  videos: Array(20).fill({ ...named, video_id: "abcdefghijk" }),
+  websites: Array(50).fill({
+    id: 1,
+    type: { id: 1, type: "Official" },
+    url: "https://game.example/",
+  }),
+  external_games: Array(100).fill({
+    id: 1,
+    external_game_source: { id: 1, name: "Steam" },
+    uid: "42",
+    url: "https://store.steampowered.com/app/42",
+  }),
+  aggregated_rating: 90,
+  aggregated_rating_count: 10,
+  rating: 90,
+  rating_count: 10,
+  version_title: "Deluxe",
+  dlcs: Array(50).fill(related),
+  expansions: Array(50).fill(related),
+  standalone_expansions: Array(50).fill(related),
+  bundles: Array(50).fill(related),
+  version_parent: related,
+  similar_games: Array(50).fill(related),
+};
+
+export const maximumResponse = [
+  { name: "catalog", result: Array(20).fill(maximumGame) },
+  {
+    name: "times",
+    result: Array(500).fill({
+      id: 1,
+      game_id: 1,
+      hastily: 1,
+      normally: 1,
+      completely: 1,
+      count: 1,
+    }),
+  },
+  {
+    name: "editions",
+    result: Array(500).fill({ ...related, id: 2, version_parent: 1, version_title: "Deluxe" }),
+  },
+  {
+    name: "popularity",
+    result: Array(500).fill({
+      id: 1,
+      game_id: 1,
+      popularity_type: 1,
+      calculated_at: 1_700_000_000,
+      value: 1,
+    }),
+  },
+];
+
 export const cachedGame = {
   igdb_id: 1,
   name: "Example Game",
