@@ -26,7 +26,7 @@ let {
   activeNav?: ActiveNav;
   hideSignIn?: boolean;
   hideName?: boolean;
-  /** For moderator pages, which can render while the viewer is unknown. */
+  /** For pages only a signed-in person reaches. They can render while the viewer is unknown. */
   hideJoin?: boolean;
   loginReturnTo?: string | null;
 } = $props();
