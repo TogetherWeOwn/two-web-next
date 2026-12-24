@@ -613,6 +613,7 @@ describe("rsvp-button SSR/server drift", () => {
       expect(html).toContain(`<a href="/e/${KEY}">Return to the event</a>`);
       expect(html).not.toContain("Welcome, guest");
       expect(html).not.toContain('data-testid="signin"');
+      expect(html).not.toContain('href="/join"');
     };
     write.mockResolvedValue({ ok: false, reason: "limited", retryAfter: 5 });
     const throttled = await submit();
