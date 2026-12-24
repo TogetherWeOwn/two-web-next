@@ -302,7 +302,11 @@ Every merge to `main` deploys production: the
 admits only `main` and has no reviewers or wait timer. Nothing runs between the
 merge and the deploy, so what gates production is the required `Check` job and review
 before the merge. The run posts a `deploy / production` commit status, and has 15
-minutes. Runs queue in the `two-web-next-production` group and are never cancelled.
+minutes. The `two-web-next-production` group runs one at a time and keeps up to 100
+waiting runs. They start in the order they began to wait for the lock, which can
+differ from merge or dispatch order. GitHub cancels a run that arrives when 100 are
+already waiting. If an older commit deployed last, dispatch `operation=deploy` from
+`main`.
 
 What a run does, in order: builds the Kit Worker and the minified assets, checks
 Worker secret names and the moderator config, applies migrations
@@ -394,8 +398,20 @@ Its ID and the dispatch commit must match the apex `/up` revision.
 
 The smoke compares the release policy version with Markdown, a warm Kit hit
 and the bypass documents. It also checks the canonical and security headers.
-A failed or cancelled attach triggers detach. If cleanup is interrupted,
-dispatch `operation=privacy-edge-detach` from protected `main`.
+A failed, timed-out or cancelled attach triggers detach. Nothing cleans up after
+the runner is lost, or after a run is force-cancelled or cancelled during its
+detach. In those cases dispatch `operation=privacy-edge-detach` from protected
+`main`. A release hold does not block detach.
+
+Detach waits for the running production run and every run already waiting. A later
+run does not cancel it. Each deploy ahead can take up to 15 minutes. If 100 runs are
+already waiting, GitHub cancels the new detach before its job starts. Dispatch it
+again when a place is free.
+
+To confirm a detach, open its run. The **Detach the privacy route for rollback** step
+must succeed and log `Privacy edge detached`. If the run was cancelled or that step
+failed, the route can still be attached. Fix any logged error and dispatch detach
+again. A repeat is safe.
 
 Detach restores normal route ownership for all requests, including clean
 anonymous visits. Dispatch it before rolling the app back to a release that
@@ -426,8 +442,9 @@ migration holds the shared window for the migration step only.
 
 ### Timezone planner edge cache
 
-Build the isolated test packet with `xfs-qualification.yml` and `planner_edge_build=true`. Deploy with IAD placement, version metadata and the gateway's workers.dev origin for both Workers. Prove miss, hit, bypass, invalidation and rollback, then delete the test site.
-With the approved app SHA serving, dispatch `deploy-timezone-planner-edge.yml` with that SHA and `planner_edge=attach`. The workflow attempts cleanup on attach or smoke failure. Run `planner_edge=detach` after runner loss or to restore direct routing. Watch health for 30 minutes.
+No workflow attaches or detaches this route. #3527 removed
+`deploy-timezone-planner-edge.yml`. The gateway code and
+`edge/wrangler.timezone-planner.jsonc` remain.
 
 ### Diagnose a queued shared staging deploy
 

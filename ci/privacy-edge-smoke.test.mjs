@@ -85,7 +85,12 @@ test("production deploy and privacy operations are mutually exclusive", () => {
     readFileSync(new URL("../.github/workflows/deploy-production.yml", import.meta.url), "utf8"),
   );
   const job = workflow.jobs.deploy_production;
-  assert.equal(workflow.concurrency.group, "two-web-next-production");
+  // Without queue: max, GitHub cancels a waiting detach or deploy when the next run arrives.
+  assert.deepEqual(workflow.concurrency, {
+    group: "two-web-next-production",
+    "cancel-in-progress": false,
+    queue: "max",
+  });
   assert.equal(job.environment.name, "production");
   assert.equal(workflow.on.workflow_dispatch.inputs.operation.default, "deploy");
   const select = (operation, protectedRef = true, outcome = "skipped", status = outcome) => {
