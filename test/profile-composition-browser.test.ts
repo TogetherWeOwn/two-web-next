@@ -124,7 +124,7 @@ describe("composition hints through the real routes (no-JS HTML)", () => {
     const gamesTag = html.match(/<textarea\b[^>]*\bid="profile-games-text"[^>]*>/)?.[0] ?? "";
     expect(gamesTag).toContain(`aria-describedby="${GAMES_HINT_ID} ${GAMES_COUNT_ID}"`);
     expect(gamesTag).not.toContain("profile-games-text-error");
-    expect(html).toMatch(/<\/label><p id="profile-bio-error"/);
+    expect(html).toMatch(/<\/label>\s*(?:<!--.*?-->)*<p id="profile-bio-error"/);
     expect(save).not.toHaveBeenCalled();
   });
 });
