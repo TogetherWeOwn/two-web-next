@@ -174,7 +174,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
           You are in. Finish Discord's rules screening before you can post.
         {:else}
           You are already in the server.{" "}
-          <a href="/join" data-testid="reinvite-link">Rejoin with the Discord invite</a>
+          <a href="/discord" data-testid="reinvite-link">Rejoin with the Discord invite</a>
         {/if}
       </p>
     {/if}

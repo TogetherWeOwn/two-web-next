@@ -133,7 +133,7 @@ const nextVoiceEvent = $derived.by(() => {
         {HOME_JOIN_RESULT_COPY.added}
       {:else}
         {HOME_JOIN_RESULT_COPY.alreadyInServer}
-        {" "}<a href="/join" data-testid="reinvite-link">{HOME_JOIN_RESULT_COPY.reinvite}</a>
+        {" "}<a href="/discord" data-testid="reinvite-link">{HOME_JOIN_RESULT_COPY.reinvite}</a>
       {/if}
     </p>
   {:else if noticeText}

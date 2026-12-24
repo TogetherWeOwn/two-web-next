@@ -223,7 +223,7 @@ export function mdJoin(appUrl: string, inviteUrl: string): string {
     "",
     "## How it works",
     "",
-    `1. Open [the one-click join](${canonicalUrl(appUrl, "/join/discord")}) and approve with Discord.`,
+    `1. Open [the one-click join](${canonicalUrl(appUrl, "/join")}) and approve with Discord.`,
     "2. The bot adds you to the server; accept the rules on Discord's membership screen and you're in.",
     `3. Prefer an invite link? Use ${inviteUrl} instead, then accept the rules the same way.`,
     "",
