@@ -30,6 +30,7 @@ import {
   seed,
 } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { renderEventLeaves, renderEventReview } from "./helpers/event-leaves";
 
 const PAGE = 100;
 const TOTAL_NAMED = 250;
@@ -483,12 +484,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(ok.headers["cache-control"]).toBe("private, no-store");
         expect(ok.headers["x-robots-tag"]).toBe("noindex, nofollow");
         expect(ok.model.whenText).toBe("Time unavailable");
-        expect(ok.model.review?.banner).toContain("Fix these before publishing");
-        expect(ok.model.review?.banner).toContain(
+        expect(renderEventReview(ok.model.review!, "banner")).toContain(
+          "Fix these before publishing",
+        );
+        expect(renderEventReview(ok.model.review!, "banner")).toContain(
           `href="/admin/events/${UNREADABLE_KEY}#f-starts-at"`,
         );
-        expect(ok.model.detailHtml.rsvp).toContain("RSVP is disabled in preview.");
-        expect(ok.model.detailHtml.rsvp).not.toContain("<form");
+        expect(renderEventLeaves(ok.model).rsvp).toContain("RSVP is disabled in preview.");
+        expect(renderEventLeaves(ok.model).rsvp).not.toContain("<form");
 
         for (const [search, session] of [
           ["", kitSession(MODERATOR)],
@@ -527,7 +530,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(parts(model.attendeesRefreshHref)).toEqual(want.refresh);
           expect(parts(model.attendeesPaging.prevHref)).toEqual(want.prev);
           expect(parts(model.attendeesPaging.nextHref)).toEqual(want.next);
-          const rendered = rosterLinks(model.detailHtml.roster);
+          const rendered = rosterLinks(renderEventLeaves(model).roster);
           expect(rendered.refresh).toBe(model.attendeesRefreshHref);
           expect(rendered.prev ?? null).toBe(model.attendeesPaging.prevHref);
           expect(rendered.next ?? null).toBe(model.attendeesPaging.nextHref);
@@ -538,7 +541,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
             kitSession(MODERATOR),
           );
           if (ordinary.kind !== "ok") throw new Error(ordinary.kind);
-          expect(rosterLinks(ordinary.model.detailHtml.roster)).toEqual(ORDINARY_LINKS(page));
+          expect(rosterLinks(renderEventLeaves(ordinary.model).roster)).toEqual(
+            ORDINARY_LINKS(page),
+          );
         },
       );
     });
@@ -711,7 +716,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       const { model, html } = await renderKit("");
       expect(model.attendeesPaging).toMatchObject({ page: 1, prevHref: null, nextHref: null });
-      expect(html).toContain("Who&#39;s going (1)");
+      expect(html).toContain("Who's going (1)");
       expectNoPager(html);
     });
 

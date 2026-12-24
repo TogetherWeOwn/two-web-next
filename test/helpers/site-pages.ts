@@ -15,6 +15,11 @@ import AdminEventEdit from ${JSON.stringify(join(lib, "AdminEventEdit.svelte"))}
 import AdminEventNew from ${JSON.stringify(join(lib, "AdminEventNew.svelte"))};
 import { featuredFormView } from ${JSON.stringify(join(admin, "kit-featured-edit.ts"))};
 import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
+import EventMetadata from ${JSON.stringify(join(lib, "EventMetadata.svelte"))};
+import EventReview from ${JSON.stringify(join(lib, "EventReview.svelte"))};
+import EventRoster from ${JSON.stringify(join(lib, "EventRoster.svelte"))};
+import EventRsvp from ${JSON.stringify(join(lib, "EventRsvp.svelte"))};
+import EventShare from ${JSON.stringify(join(lib, "EventShare.svelte"))};
 import EventsSearchTooLong from ${JSON.stringify(join(lib, "EventsSearchTooLong.svelte"))};
 import FeaturedForm from ${JSON.stringify(join(lib, "FeaturedForm.svelte"))};
 import HotzoneRefusal from ${JSON.stringify(join(lib, "HotzoneRefusal.svelte"))};
@@ -56,6 +61,23 @@ export function renderSitePage({ kind, ...page }) {
     return document(ProfileView, { ...page, isOwner: true, statsDraftWarning: true });
   }
   return document(pages[kind], page);
+}
+
+export function renderEventReview(review, part) {
+  return render(EventReview, { props: { review, part } }).body;
+}
+
+export function renderEventLeaves(model) {
+  const leaf = (component) => render(component, { props: { model } }).body;
+  return {
+    metadata: leaf(EventMetadata),
+    rsvp:
+      model.viewerModerator && model.review
+        ? renderEventReview(model.review, "rsvp")
+        : leaf(EventRsvp),
+    roster: leaf(EventRoster),
+    share: leaf(EventShare),
+  };
 }
 `;
 

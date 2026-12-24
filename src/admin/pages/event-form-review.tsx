@@ -18,18 +18,7 @@ export const EventPublishedNotice: FC = () => (
   </p>
 );
 
-export function renderEventPublishedNoticeHtml(): string {
-  return String(<EventPublishedNotice />);
-}
-
 type ReviewPart = "banner" | "actions" | "rsvp";
-
-export function renderSavedEventReviewHtml(
-  review: SavedEventReview,
-  part: ReviewPart = "banner",
-): string {
-  return String(<EventReviewSection review={review} part={part} />);
-}
 
 export const EventReviewSection: FC<{ review: SavedEventReview; part?: ReviewPart }> = ({
   review,

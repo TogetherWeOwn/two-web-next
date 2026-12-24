@@ -10,8 +10,7 @@ import type { Session } from "../src/env";
 import type { Env } from "../src/env";
 import { aboutPageData } from "../src/about-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
-import { withEventDetailHtml, type DetailLeavesModel } from "../src/events/detail-leaves";
-import { kitSeatCard } from "../src/events/kit-detail";
+import { kitSeatCard, type KitEventDetailModel } from "../src/events/kit-detail";
 import { loginUrl } from "../src/islands/contracts";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import type { EventGoneModel } from "../src/kit-event-states";
@@ -165,7 +164,8 @@ const kitNonMemberSession = {
 
 const rawDetailModel = (
   overrides: Record<string, unknown> = {},
-): DetailLeavesModel & Record<string, unknown> => ({
+): Record<string, unknown> &
+  Pick<KitEventDetailModel, "rsvpClosed" | "viewerMember" | "rsvpOpen"> => ({
   eventKey: EVENT_KEY,
   title: "Fixture game night",
   game: "Chess",
@@ -216,7 +216,7 @@ const rawDetailModel = (
 const baseDetailModel = (overrides: Record<string, unknown> = {}): Record<string, unknown> => {
   const model = rawDetailModel(overrides);
   return {
-    ...withEventDetailHtml(model),
+    ...model,
     seatCard: kitSeatCard(model.rsvpClosed, model.viewerMember, model.rsvpOpen, false),
   };
 };
