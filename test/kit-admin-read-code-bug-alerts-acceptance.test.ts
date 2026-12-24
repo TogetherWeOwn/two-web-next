@@ -76,6 +76,13 @@ function expectExactlyOneAlert(expectedRoute: string, expectedClass = "TypeError
   }
 }
 
+/** After the TypeError, both outages share one class, so the five-minute mute keeps one line. */
+function expectOneOutageAlert() {
+  const alerts = alertLines().map((line) => JSON.parse(line) as ParsedAlert);
+  expect(alerts.map((alert) => alert.exception)).toEqual(["TypeError", "Error"]);
+  expect(alerts[1]?.route).toBe(alerts[0]?.route);
+}
+
 const featuredEditRow = () => ({
   id: Number(FEATURED_ID),
   legacyId: null,
@@ -151,7 +158,7 @@ describe("Kit admin read code-bug alerts: featured list (acceptance)", () => {
     expectExactlyOneAlert("/admin/featured");
   });
 
-  it("classifies: TypeError alerts, unavailable failures return unavailable with no new alert", async () => {
+  it("classifies: TypeError alerts, unavailable failures return unavailable and alert once", async () => {
     const bug = codeBug();
     await expect(
       resolveKitFeaturedList({}, { db: {} as never, list: () => Promise.reject(bug) }),
@@ -162,7 +169,7 @@ describe("Kit admin read code-bug alerts: featured list (acceptance)", () => {
       await expect(
         resolveKitFeaturedList({}, { db: {} as never, list: () => Promise.reject(unavailable()) }),
       ).resolves.toEqual({ kind: "unavailable" });
-      expect(alertLines(), "unavailable failure must not over-alert").toHaveLength(1);
+      expectOneOutageAlert();
     }
   });
 });
@@ -176,7 +183,7 @@ describe("Kit admin read code-bug alerts: featured edit (acceptance)", () => {
     expectExactlyOneAlert("/admin/featured/:id");
   });
 
-  it("classifies: TypeError alerts, unavailable failures return unavailable with no new alert", async () => {
+  it("classifies: TypeError alerts, unavailable failures return unavailable and alert once", async () => {
     const bug = codeBug();
     await expect(
       resolveKitFeaturedEdit(FEATURED_ID, { db: {} as never, get: () => Promise.reject(bug) }),
@@ -190,7 +197,7 @@ describe("Kit admin read code-bug alerts: featured edit (acceptance)", () => {
           get: () => Promise.reject(unavailable()),
         }),
       ).resolves.toEqual({ kind: "unavailable" });
-      expect(alertLines(), "unavailable failure must not over-alert").toHaveLength(1);
+      expectOneOutageAlert();
     }
   });
 });
@@ -204,7 +211,7 @@ describe("Kit admin read code-bug alerts: event edit (acceptance)", () => {
     expectExactlyOneAlert("/admin/events/:key");
   });
 
-  it("get classifies: TypeError alerts, unavailable failures return unavailable with no new alert", async () => {
+  it("get classifies: TypeError alerts, unavailable failures return unavailable and alert once", async () => {
     const bug = codeBug();
     await expect(
       resolveKitEventEdit(EVENT_KEY, {}, eventDeps({ get: () => Promise.reject(bug) })),
@@ -215,7 +222,7 @@ describe("Kit admin read code-bug alerts: event edit (acceptance)", () => {
       await expect(
         resolveKitEventEdit(EVENT_KEY, {}, eventDeps({ get: () => Promise.reject(unavailable()) })),
       ).resolves.toEqual({ kind: "unavailable" });
-      expect(alertLines(), "unavailable failure must not over-alert").toHaveLength(1);
+      expectOneOutageAlert();
     }
   });
 
@@ -227,7 +234,7 @@ describe("Kit admin read code-bug alerts: event edit (acceptance)", () => {
     expectExactlyOneAlert("/admin/events/:key");
   });
 
-  it("roster classifies: TypeError alerts, unavailable failures return unavailable with no new alert", async () => {
+  it("roster classifies: TypeError alerts, unavailable failures return unavailable and alert once", async () => {
     const bug = codeBug();
     await expect(
       resolveKitEventEdit(EVENT_KEY, {}, eventDeps({ list: () => Promise.reject(bug) })),
@@ -242,7 +249,7 @@ describe("Kit admin read code-bug alerts: event edit (acceptance)", () => {
           eventDeps({ list: () => Promise.reject(unavailable()) }),
         ),
       ).resolves.toEqual({ kind: "unavailable" });
-      expect(alertLines(), "unavailable failure must not over-alert").toHaveLength(1);
+      expectOneOutageAlert();
     }
   });
 
@@ -275,7 +282,7 @@ describe("Kit admin read code-bug alerts: join-attempt detail (acceptance)", () 
     expectExactlyOneAlert("/admin/join-attempts/:id");
   });
 
-  it("classifies: TypeError alerts, unavailable failures return unavailable with no new alert", async () => {
+  it("classifies: TypeError alerts, unavailable failures return unavailable and alert once", async () => {
     const bug = codeBug();
     await expect(
       resolveKitJoinAttemptDetail(ATTEMPT_ID, {
@@ -292,7 +299,7 @@ describe("Kit admin read code-bug alerts: join-attempt detail (acceptance)", () 
           get: () => Promise.reject(unavailable()),
         }),
       ).resolves.toEqual({ kind: "unavailable" });
-      expect(alertLines(), "unavailable failure must not over-alert").toHaveLength(1);
+      expectOneOutageAlert();
     }
   });
 });

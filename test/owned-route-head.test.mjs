@@ -9,9 +9,8 @@ import { cookieFor, env as secrets, MEMBER, MODERATOR } from "./helpers/member-d
 const ORIGIN = "http://127.0.0.1:8787";
 const setup = vi.hoisted(() => ({ vars: {}, flags: false, manifest: undefined }));
 
-// Every feature is on, except the staging rollout flags that would switch routes off here.
 vi.mock("cloudflare:workers", () => {
-  const flag = /^KIT_ROUTE_(?!(?:ARCHIVE|STATIC|EVENTS|HOME|JOIN)$)|^KIT_PARITY_FIXTURE_|_ENABLED$/;
+  const flag = /^KIT_ROUTE_|^KIT_PARITY_FIXTURE_|_ENABLED$/;
   return {
     env: new Proxy(
       {},
@@ -20,6 +19,11 @@ vi.mock("cloudflare:workers", () => {
     waitUntil: vi.fn(),
   };
 });
+vi.mock("$app/server", async () => ({
+  getRequestEvent: (
+    await import("../web/node_modules/@sveltejs/kit/src/exports/internal/server/index.js")
+  ).getRequestEvent,
+}));
 vi.mock("../src/kit-access-sink", () => ({ kitAccessSink: () => async () => async () => {} }));
 vi.mock("../src/route-ownership", async (original) => {
   const actual = await original();
@@ -93,6 +97,7 @@ async function send(method, path, id, { actor, data = false } = {}) {
     locals: {},
     isDataRequest: data,
     tracing: {},
+    fetch: async () => new Response("<!doctype html><title>site page</title>"),
   };
   const response = await with_request_store({ event, state: {} }, () => handle({ event, resolve }));
   const compared = new Headers(response.headers);

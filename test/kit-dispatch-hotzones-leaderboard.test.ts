@@ -67,12 +67,6 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/leaderboards/members" })).toBe("kit");
   });
 
-  it("keeps enabled control routes on Kit and disabled leaves on Hono", () => {
-    expect(resolveRouteOwner({ method: "GET", path: "/events/past" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "GET", path: "/privacy" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/join" })).toBe("kit");
-  });
-
   it("declares public reads for hot-zones and the member read for the board", () => {
     expect(decideRoute(get("/hotzones"))?.reads).toBe("public");
     expect(decideRoute(get("/hotzones/joins"))?.reads).toBe("public");
@@ -156,7 +150,7 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     expect(accessSink).not.toHaveBeenCalled();
   });
 
-  it("dispatches the enabled member board to resolve and Hono control to honoFetch", async () => {
+  it("dispatches the member board to resolve and an unowned path to honoFetch", async () => {
     const board = eventFor("/leaderboards/members");
     const boardDeps = {
       ...depsFor(),
@@ -181,7 +175,7 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     expect(served.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(await served.text()).toBe("kit");
 
-    const control = eventFor("/privacy");
+    const control = eventFor("/unowned");
     const controlDeps = depsFor();
     const hono = await dispatchHookRequest(control, controlDeps);
     expect(controlDeps.honoFetch).toHaveBeenCalledOnce();

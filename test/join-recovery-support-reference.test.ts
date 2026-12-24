@@ -173,7 +173,7 @@ describe("join recovery shows the support reference on every recovery path", () 
     );
     const { headerId } = await expectRecoveryWithReference(res, {
       status: 200,
-      title: "Join didn&#39;t complete",
+      title: "Join didn't complete",
     });
     expect(headerId).toBe(RAY);
     expect(calls).toHaveLength(0);
@@ -235,7 +235,7 @@ describe("join recovery shows the support reference on every recovery path", () 
     });
     const { headerId } = await expectRecoveryWithReference(res, {
       status: 200,
-      title: "We couldn&#39;t add you automatically",
+      title: "We couldn't add you automatically",
     });
     expect(headerId).toBe(RAY);
   });

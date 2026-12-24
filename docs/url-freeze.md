@@ -57,10 +57,10 @@ applies to the HTML adapter as to all cookie-authenticated mutations.
 
 `POST /admin/featured/:id/unpublish` is the moderator-only native form action
 for withdrawing one featured slot without resubmitting its other saved fields.
-Kit serves native forms and direct POSTs at the dedicated endpoint when
-Admin ownership admits the route. Hono serves it otherwise. The shared
-same-origin guard still applies. The action body cap precedes the
-shared admin-write throttle; non-canonical or unknown IDs return 404. Success
+SvelteKit serves native forms and direct POSTs at the dedicated endpoint. Hono
+answers only a path that SvelteKit does not admit, such as an ID with an
+encoded character. The shared same-origin guard still applies. The action body
+cap precedes the shared admin-write throttle; non-canonical or unknown IDs return 404. Success
 returns 303 to `/admin/featured`, including an already-unpublished no-op. Only a
 changed withdrawal writes the dirty publication audit and retires the guest
 homepage cache after commit.
@@ -69,9 +69,9 @@ Endpoint and cache/row-state proofs live in
 `test/admin-featured-unpublish-invariants.test.ts`. Installed Kit and Hono
 parity lives in `ci/fixtures/kit-admin-serving.mjs`.
 
-The featured editor submits `POST /admin/featured/:id/delete`. Kit serves native
-forms and direct POSTs at the dedicated endpoint under the same Admin ownership
-and admission rules. Hono serves the fallback. The shared controller applies a
+The featured editor submits `POST /admin/featured/:id/delete`. SvelteKit serves
+native forms and direct POSTs at the dedicated endpoint under the same
+admission rule. The shared controller applies a
 4 KiB cap before the admin-write throttle and redirects to `/admin/featured`
 with 303 after deleting the locked slot and committing its full snapshot audit.
 The commit retires the guest homepage cache. A repeat returns the branded 404.
