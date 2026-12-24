@@ -110,7 +110,3 @@ const destination = (
     </table>
   {/if}
 </EmberShell>
-
-<style>
-  caption, th[scope="row"] { overflow-wrap: anywhere; }
-</style>
