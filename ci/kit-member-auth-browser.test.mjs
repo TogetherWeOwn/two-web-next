@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, mkdir } from "node:fs/promises";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
@@ -121,11 +122,15 @@ async function fixture(t, mode = "kit", storage = false, httpCache = false) {
         const url = new URL(req.url, f.env.APP_URL);
         if (
           /^\/islands\/[a-z-]+\.js$/.test(url.pathname) ||
-          /^\/[a-z.-]+\.css$/.test(url.pathname) ||
+          /^\/(vendor\/design-kit\/)?[a-z.-]+\.css$/.test(url.pathname) ||
           /^\/fonts\/[a-z0-9-]+\.woff2$/.test(url.pathname) ||
           url.pathname === "/logo.svg"
         ) {
-          const body = await readFile(resolve("public", url.pathname.slice(1)));
+          const name = url.pathname.slice(1);
+          const file = ["public", "web/src/lib", "."]
+            .map((directory) => resolve(directory, name))
+            .find(existsSync);
+          const body = await readFile(file);
           res.writeHead(200, {
             "content-type": url.pathname.endsWith(".js")
               ? "text/javascript"

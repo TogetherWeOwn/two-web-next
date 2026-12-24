@@ -61,7 +61,7 @@ const islands =
       <h1 id="past-events-heading" tabindex="-1">Past events</h1>
       <p>Game nights we’ve shared. Find the next one in the <a href="/events">upcoming schedule</a>.</p>
     </div>
-    <p class="archive-feeds">
+    <p>
       <a href={webcalUrl(appUrl)} data-testid={EVENTS_SUBSCRIBE_TESTID}>{EVENTS_EMPTY_COPY.subscribe}</a>{" "}
       <a href={rssUrl(appUrl)}>RSS feed</a> <a href={calendarFeedUrl}>Download calendar (.ics)</a>
     </p>
