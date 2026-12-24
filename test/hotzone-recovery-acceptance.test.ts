@@ -557,7 +557,7 @@ describe("hotzone valid and outage stability", () => {
       const response = await f.request(`/hotzones/${signal}?season=2026`);
       expect(response.status, signal).toBe(200);
       const body = await response.text();
-      expect(body, signal).toContain("<table");
+      expect(body, signal).toContain(`<h1>${signal} hot zone</h1>`);
       expect(body, signal).not.toContain(INDEX_TESTID);
       for (const other of SIGNALS) expect(body, signal).not.toContain(SIGNAL_TESTID(other));
     },
