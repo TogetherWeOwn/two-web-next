@@ -7,7 +7,7 @@ import { build } from "esbuild";
 import { Hono } from "hono";
 import type { Env } from "../../src/env";
 import { emptyGrid } from "../../src/hotzones/aggregates";
-import { renderHotzoneGrid, renderPeriodPicker } from "../../src/hotzones/pages";
+import { renderHotzoneGrid, renderPeriodPicker, renderVoiceHours } from "../../src/hotzones/pages";
 import { registerHotzoneRoutes } from "../../src/hotzones/routes";
 import { collectImportedCss } from "./kit-imported-css";
 
@@ -119,13 +119,12 @@ export function renderKitHotzoneStyleFixture(kit: PeriodKit, path: string, popul
   const cells = emptyGrid();
   const total = populated ? 12 : 0;
   cells[1]![9] = total;
-  const grid = (name: string) =>
-    renderHotzoneGrid(
-      cells,
-      name === "joins"
-        ? `Join activity for season ${season}`
-        : `Season-independent seeded estimate of ${name} activity`,
-    );
+  const joins = renderHotzoneGrid(cells, `Join activity for season ${season}`);
+  const voiceHtml = renderVoiceHours(
+    populated
+      ? { state: "measured", cells, through: "2026-09-29T23:55:00.000Z" }
+      : { state: "counting" },
+  );
   const common = {
     appUrl: periodOrigin,
     season,
@@ -136,16 +135,15 @@ export function renderKitHotzoneStyleFixture(kit: PeriodKit, path: string, popul
     ? kit.signal({
         ...common,
         signal,
-        gridHtml: grid(signal),
+        gridHtml: joins,
+        voiceHtml,
         total,
-        estimated: signal !== "joins",
       })
     : kit.index({
         ...common,
-        joinsHtml: grid("joins"),
+        joinsHtml: joins,
         joinsTotal: total,
-        voiceHtml: grid("voice"),
-        gamesHtml: grid("games"),
+        voiceHtml,
       });
   return { status: 200, html: documentHtml(rendered) };
 }

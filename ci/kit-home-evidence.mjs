@@ -92,6 +92,7 @@ export function homeEvidencePage(state, variants = []) {
   const fixtures = Object.fromEntries([state, ...variants].map((key) => [key, fixtureData(key)]));
   return `<script>
 import { page } from '$app/state';
+import { provideSite } from '#lib/site-context.ts';
 import Home from '../+page.svelte';
 import { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO } from '../../../../src/home-copy';
 const fixtures = ${JSON.stringify(fixtures)};
@@ -100,6 +101,7 @@ if (!Object.hasOwn(fixtures, key)) throw new Error('Unknown home evidence state'
 const data = fixtures[key];
 data.upcomingEvents = data.upcomingEvents.map(event => ({ ...event, startsAt: new Date(event.startsAt) }));
 data.homeCopy = { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO };
+provideSite(() => ({ dealsLinked: false, viewer: data.session }));
 </script>
 <Home {data} />`;
 }
