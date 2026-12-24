@@ -83,7 +83,7 @@ for (const twin of ["Hono", "Kit"] as const) {
         ).toBeVisible();
         await expect(page.locator('meta[name="two-policy-version"]')).toHaveAttribute(
           "content",
-          "17",
+          "18",
         );
         await expect(page.locator("main")).not.toContainText(/\bversions?\b|What changes/i);
         await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);

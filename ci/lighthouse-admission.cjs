@@ -17,7 +17,7 @@ function assertFixtureContent(path, response, html, before, after) {
   assert.equal(response.status, 200, `${path}: fixture status`);
   assert.equal(response.redirected, false, `${path}: fixture redirect`);
   assert.match(response.headers.get("content-type") || "", /text\/html/, `${path}: HTML required`);
-  if (["/", "/about", "/faq", "/rules", "/privacy"].includes(path)) {
+  if (["/", "/about", "/faq", "/rules"].includes(path)) {
     assert.match(
       html,
       path === "/"

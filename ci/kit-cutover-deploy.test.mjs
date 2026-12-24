@@ -846,6 +846,16 @@ test("review activation requires both live legal texts and their versions", asyn
     }),
     /Terms Version 2 must be live/,
   );
+  // A newer Terms text without the review clauses cannot turn reviews on.
+  const plain = "You keep ownership of what you post.";
+  await assert.rejects(
+    verify({
+      ...marked,
+      "/terms": `<meta name="two-terms-version" content="3"/><p>${plain}</p>`,
+      "/terms.md": `${plain}\n\n<!-- two-terms-version: 3 -->\n`,
+    }),
+    /approved review disclosure/,
+  );
   await assert.rejects(
     verify({ ...contents, "/privacy": "<p>Version 14, current policy</p>" }),
     /approved review disclosure/,

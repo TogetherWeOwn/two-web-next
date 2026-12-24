@@ -200,8 +200,6 @@ export function mdRules(appUrl: string, stamp: { iso: string; label: string } | 
 
 export function mdPrivacy(appUrl: string): string {
   return [
-    "# Privacy Policy",
-    "",
     POLICY_MARKDOWN.trimEnd(),
     "",
     sourceLine(appUrl, "/privacy"),

@@ -18,7 +18,7 @@ const LEAF_SOURCES = [
 ];
 const THREAT_MODEL_PATH = "docs/threat-model.md";
 
-const INLINE_CRITICAL_PATHS = ["/", "/about", "/faq", "/rules", "/privacy"];
+const INLINE_CRITICAL_PATHS = ["/", "/about", "/faq", "/rules"];
 
 const CHECK_MATCHERS = [
   { id: "host-forward-matrix", describe: "host-admission forwarding contract" },
@@ -176,7 +176,7 @@ const EVIDENCE_ROWS = [
     pointers: ["test/host-admission-forwarding.test.ts", "ci/check-security-pins.mjs"],
   },
   {
-    marker: "outside the five inline-critical paths",
+    marker: "outside the four inline-critical paths",
     pointers: ["test/inline-style-route-sweep.test.ts", "ci/check-security-pins.mjs"],
   },
 ];
@@ -448,50 +448,44 @@ function selftest() {
   const allowlistSource = (entries) =>
     `const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([\n${entries}\n]);`;
   assert(
-    checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",'),
-    ).status === "pass",
-    "five paths pass",
+    checkInlineAllowlist(allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",')).status ===
+      "pass",
+    "four paths pass",
   );
   assert(
     checkInlineAllowlist(allowlistSource('  "/",\n  "/about",')).status === "fail",
     "narrowed allowlist fails",
   );
   assert(
-    checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",\n  "/join",'),
-    ).status === "fail",
+    checkInlineAllowlist(allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/join",'))
+      .status === "fail",
     "widened allowlist fails",
   );
   assert(
     checkInlineAllowlist(
-      allowlistSource(
-        '  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",\n  ...EXTRA_INLINE_PATHS,',
-      ),
+      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  ...EXTRA_INLINE_PATHS,'),
     ).status === "fail",
     "spread widening fails",
   );
   assert(
     checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",\n  EXTRA_PATH,'),
+      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  EXTRA_PATH,'),
     ).status === "fail",
     "identifier entry fails",
   );
   assert(
-    checkInlineAllowlist(
-      allowlistSource("  '/',\n  '/about',\n  '/faq',\n  '/rules',\n  '/privacy',"),
-    ).status === "fail",
+    checkInlineAllowlist(allowlistSource("  '/',\n  '/about',\n  '/faq',\n  '/rules',")).status ===
+      "fail",
     "single-quoted entries fail",
   );
   assert(
-    checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  // "/privacy",'),
-    ).status === "fail",
+    checkInlineAllowlist(allowlistSource('  "/",\n  "/about",\n  "/faq",\n  // "/rules",'))
+      .status === "fail",
     "commented-out path fails",
   );
   assert(
     checkInlineAllowlist(
-      `${allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",')}\n(INLINE_CRITICAL_CSS_PATHS as unknown as Set<string>).add("/profile");`,
+      `${allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",')}\n(INLINE_CRITICAL_CSS_PATHS as unknown as Set<string>).add("/profile");`,
     ).status === "fail",
     "post-definition .add widening fails",
   );
@@ -500,7 +494,7 @@ function selftest() {
   const forwardOk =
     "| row | X-Forwarded-Host` (or other forwarding headers) ... test/host-admission-forwarding.test.ts ... ci/check-security-pins.mjs |";
   const styleOk =
-    "| row | outside the five inline-critical paths ... test/inline-style-route-sweep.test.ts ... ci/check-security-pins.mjs |";
+    "| row | outside the four inline-critical paths ... test/inline-style-route-sweep.test.ts ... ci/check-security-pins.mjs |";
   assert(
     checkThreatEvidence(evidenceModel(forwardOk, styleOk)).status === "pass",
     "both rows with pointers pass",

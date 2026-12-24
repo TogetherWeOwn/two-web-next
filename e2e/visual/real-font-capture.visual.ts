@@ -25,7 +25,7 @@ test.use({
   timezoneId: "UTC",
 });
 
-for (const path of ["/about", "/faq", "/rules", "/privacy"]) {
+for (const path of ["/about", "/faq", "/rules"]) {
   for (const [width, height] of [
     [1280, 800],
     [390, 844],
@@ -33,7 +33,6 @@ for (const path of ["/about", "/faq", "/rules", "/privacy"]) {
     for (const state of ["cold", "warm", "cold-shaped"] as const) {
       test(`real font evidence: ${path} @ ${width} ${state}`, async ({ page }, testInfo) => {
         await page.setViewportSize({ width, height });
-        const privacy = path === "/privacy";
         const capture = await evidence.captureRealFont(page, path, state, testInfo, displayFont);
         const { content, requests, settled, timing, warmup } = capture;
         expect(timing.viewport).toEqual({ width, height, devicePixelRatio: 1 });
@@ -48,9 +47,7 @@ for (const path of ["/about", "/faq", "/rules", "/privacy"]) {
             (font) => !font.isCustomFont || font.familyName.startsWith("Mona Sans"),
           ),
         ).toBe(true);
-        const inventory = [displayFont, ...(privacy ? [dataFont] : [])]
-          .map((font) => `${localOrigin}${font}`)
-          .sort();
+        const inventory = [`${localOrigin}${displayFont}`];
         expect(content.resources.map(({ name }) => name).sort()).toEqual(inventory);
         const contentRequests = requests.filter(({ phase }) => phase === "content");
         const fontRequests = contentRequests.flatMap(({ type, url }) =>

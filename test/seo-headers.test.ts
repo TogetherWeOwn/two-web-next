@@ -274,8 +274,8 @@ describe("static leaves (DB-free floor)", () => {
     const html = await (await app.request("/privacy", {}, env)).text();
     expect(html).toContain("Privacy Policy");
     expect(html).toContain('data-testid="privacy-policy"');
-    expect(html).toContain("<h2>How activity counts</h2>");
-    expect(html).toContain("<h2>What deletion does</h2>");
+    expect(html).toContain('<h2 id="information-we-collect">2. Information we collect</h2>');
+    expect(html).toContain('<h2 id="deleting-your-data">8. Deleting your data</h2>');
     expect(html).toContain("legal@two.gg");
     expect(html).not.toContain("<script");
   });
