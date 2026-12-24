@@ -152,7 +152,8 @@
     } catch (_signalMountIgnored) {}
   }
 
-  function refresh(nodes, key, state) {
+  /** `row` comes with the page for visitors, who have no session to read URL with. */
+  function refresh(nodes, key, state, row) {
     nodes.forEach(function (node) {
       if (node.getAttribute("data-seat-refresh") === "initial") {
         node.setAttribute("data-seat-refresh", "refreshing");
@@ -191,18 +192,20 @@
       }, READ_DEADLINE_MS);
     }
     inflight.set(key, { request: request, controller: controller, timeout: timeout });
-    fetch(URL + "?event_key=" + encodeURIComponent(key), {
-      headers: { accept: "application/json" },
-      signal: controller ? controller.signal : undefined,
-    })
-      .then(function (res) {
-        if (!res.ok) {
-          var error = new Error("Events unavailable");
-          error.requestReference = res.headers?.get?.("x-request-id");
-          throw error;
-        }
-        return res.json();
-      })
+    var read = row
+      ? Promise.resolve([row])
+      : fetch(URL + "?event_key=" + encodeURIComponent(key), {
+          headers: { accept: "application/json" },
+          signal: controller ? controller.signal : undefined,
+        }).then(function (res) {
+          if (!res.ok) {
+            var error = new Error("Events unavailable");
+            error.requestReference = res.headers?.get?.("x-request-id");
+            throw error;
+          }
+          return res.json();
+        });
+    read
       .then(function (rows) {
         try {
           if (latest.get(key) !== request) return;
@@ -300,6 +303,6 @@
   document.addEventListener(EVENT, function (ev) {
     var detail = (ev && ev.detail) || {};
     var nodes = nodesForKey(detail.eventKey);
-    if (nodes.length) refresh(nodes, detail.eventKey, detail.viewerState);
+    if (nodes.length) refresh(nodes, detail.eventKey, detail.viewerState, detail.row);
   });
 })();
