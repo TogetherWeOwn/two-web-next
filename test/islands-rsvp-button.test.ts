@@ -609,7 +609,7 @@ describe("rsvp-button SSR/server drift", () => {
       expect(html.match(/<main\b[^>]*>/g)).toHaveLength(1);
       expect(html).toContain('<main id="main" tabindex="-1">');
       expect(html).toContain("<h1>That RSVP didn't save.</h1>");
-      expect(html).toContain(`<a href="/e/${KEY}">Return to the event</a>`);
+      expect(html).toContain(`<a class="btn" href="/e/${KEY}">Return to the event</a>`);
       expect(html).not.toContain("Welcome, guest");
       expect(html).not.toContain('data-testid="signin"');
       expect(html).not.toContain('href="/join"');
