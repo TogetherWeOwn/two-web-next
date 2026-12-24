@@ -123,19 +123,19 @@ describe("md builders (pure, DB-free)", () => {
 
   it("privacy serves the policy source with its version, never member data", () => {
     const body = mdPrivacy(APP_URL);
-    expect(body).toContain("\nVersion 16\n");
-    expect(body).toContain("**Effective 2026-12-23**\n\n## What changes for members");
+    expect(body).toContain("\n<!-- two-policy-version: 17 -->\n");
+    expect(body).toContain("Last updated: December 23, 2026\n\n## How activity counts");
     expect(body).toContain("TWO Gaming LLC in Texas, USA, decides how we use your information.");
     expect(body).toContain(`${APP_URL}/privacy`);
     for (const leak of ["@example.com", "user_id", "discord_event_id", "web_session"])
       expect(body).not.toContain(leak);
   });
 
-  it("join is a Discord handoff: one-click URL, invite fallback, no OAuth tools", () => {
+  it("join is a Discord handoff: the page with the notice, invite fallback, no OAuth tools", () => {
     const body = mdJoin(APP_URL, "https://discord.gg/test-invite");
     for (const phrase of [
       "Approve once with Discord and we will add you to the server.",
-      `${APP_URL}/join/discord`,
+      `[the one-click join](${APP_URL}/join)`,
       "https://discord.gg/test-invite",
       `${APP_URL}/events`,
     ])
@@ -350,7 +350,12 @@ describe("static .md routes (DB-free)", () => {
     ["/rules.md", ["18+ only", "1 September 2026"]],
     [
       "/privacy.md",
-      ["Version 16", "legal@two.gg", "our network status page", "## Music in voice channels"],
+      [
+        "Last updated: December 23, 2026",
+        "legal@two.gg",
+        "our network status page",
+        "## Music in voice channels",
+      ],
     ],
     ["/join.md", ["Approve once with Discord"]],
     ["/llms.txt", ["about.md", "faq.md", "rules.md", "privacy.md", "join.md", "events.md"]],

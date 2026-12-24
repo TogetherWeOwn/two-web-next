@@ -359,7 +359,7 @@ describe("join callback handling: every classified failure degrades exactly like
       expect(res.status).toBe(200);
       expect(html).toContain("We couldn&#39;t add you automatically");
       expect(html).toContain('data-testid="recovery-invite"');
-      expect(html).toContain("https://discord.gg/invite");
+      expect(html).toContain('href="/join" data-testid="recovery-invite"');
       expect(html).not.toContain("Discord is unreachable");
       expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
       expect(fake.attempts).toEqual([

@@ -1,7 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import EventVoicePlacement from "#lib/EventVoicePlacement.svelte";
-import JoinNotice from "#lib/JoinNotice.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Lifeline from "#lib/Lifeline.svelte";
 import Shell from "#lib/Shell.svelte";
@@ -169,7 +168,6 @@ const detailIslands = $derived([
     <h1 data-waitlist-position={model.waitlistPosition ?? ""}>{model.title}</h1>
   </section>
   {#if model.joinResult}
-    {#if model.joinResult !== "added"}<JoinNotice />{/if}
     <p class="notice" role="status" data-testid="join-result">
       {#if model.joinResult === "added"}
         {HOME_JOIN_RESULT_COPY.added}
@@ -303,7 +301,6 @@ const detailIslands = $derived([
             Game nights get posted here first. Join the Discord and you&apos;ll see them before
             they land on this page.
           </p>
-          <JoinNotice />
           <p>
             <a
               class="btn"
@@ -342,7 +339,6 @@ const detailIslands = $derived([
             These fill up fast for members. Join the Discord and you&apos;ll hear about the
             next one before it lands here.
           </p>
-          <JoinNotice />
           <a
             class="btn discovery-link"
             href={eventJoinHref("/join", model.path, model.joinSource)}
@@ -357,7 +353,6 @@ const detailIslands = $derived([
   {#if model.viewerModerator && model.review}{@html model.review.actions}{/if}
   {#if bar}
     <aside class="event-seat-bar" aria-label="Your seat" data-state={bar.state}>
-      {#if bar.state === "guest"}<JoinNotice />{/if}
       <p><strong>{bar.title}</strong><br />{bar.detail}</p>
       <a class="seat-action seat-action-icon" href={model.icsUrl} aria-label="Add to calendar">
         <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
@@ -485,11 +480,10 @@ const detailIslands = $derived([
   }
   .event-seat-bar { display: none; }
   @media (max-width: 820px) {
-    :global(html):has(.event-seat-bar[data-state="guest"]) { --event-bar-notice: 7.25rem; }
     :global(html):has(.event-seat-bar) {
       --event-bar-safe: env(safe-area-inset-bottom, 0px);
       --event-bar-height: calc(max(44px, 3.5rem) + 2 * var(--space-3) + 1px + var(--event-bar-safe));
-      --event-bar-clearance: calc(var(--event-bar-height) + var(--event-bar-notice, 0rem) + var(--space-2));
+      --event-bar-clearance: calc(var(--event-bar-height) + var(--space-2));
       scroll-padding-bottom: var(--event-bar-clearance);
       padding-bottom: var(--event-bar-clearance);
     }
@@ -498,7 +492,6 @@ const detailIslands = $derived([
       z-index: 2;
       inset: auto 0 0;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       gap: var(--space-2);
       box-sizing: border-box;
@@ -507,8 +500,7 @@ const detailIslands = $derived([
       border-top: 1px solid var(--color-hair2);
       background: color-mix(in srgb, var(--color-g1) 94%, transparent);
     }
-    .event-seat-bar > :global(.join-notice) { flex: 1 0 100%; margin: 0; }
-    .event-seat-bar > p { flex: 1; margin: 0; font-size: var(--text-small); color: var(--color-t2); }
+    .event-seat-bar p { flex: 1; margin: 0; font-size: var(--text-small); color: var(--color-t2); }
     .event-seat-bar strong { color: var(--color-t1); }
     .event-seat-bar form { flex: none; margin: 0; }
     .event-layout:has(:global([data-seat-refresh]:not([data-seat-refresh="initial"]))) ~ .event-seat-bar[data-state="open"],

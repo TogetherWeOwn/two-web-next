@@ -835,7 +835,7 @@ describe("Hono static-leaf anonymous payloads", () => {
     { route: "/faq", marker: "next.example.test" },
     { route: "/rules", marker: "next.example.test" },
     { route: "/privacy", marker: "legal@two.gg" },
-    { route: "/terms", marker: "Together We Own Terms of Use" },
+    { route: "/terms", marker: "Terms of Use" },
     { route: "/tools/crossplay-checker", marker: "Deep Rock Galactic" },
   ])("GET $route serves its leaf with no member bytes", async ({ route, marker }) => {
     const res = await app.request(route, {}, baseEnv());
@@ -996,7 +996,7 @@ describe("Hono static discovery anonymous payloads", () => {
     { route: "/faq.md", marker: "next.example.test" },
     { route: "/rules.md", marker: "next.example.test" },
     { route: "/privacy.md", marker: "next.example.test" },
-    { route: "/terms.md", marker: "Together We Own Terms of Use" },
+    { route: "/terms.md", marker: "Terms of Use" },
     { route: "/join.md", marker: "discord.gg/invite" },
     { route: "/tools/crossplay-checker.md", marker: "Deep Rock Galactic" },
   ])("GET $route serves static bytes with no member data", async ({ route, marker }) => {

@@ -8,12 +8,7 @@ import { POLICY_MARKDOWN } from "./privacy-content";
 import { canonicalUrl } from "./seo";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
 import { staticMarkdown } from "./static-public";
-import {
-  TERMS_DESCRIPTION,
-  TERMS_EFFECTIVE_DATE_UTC,
-  TERMS_HTML,
-  TERMS_TITLE,
-} from "./ai-friendly/terms";
+import { TERMS_DESCRIPTION, TERMS_HTML, TERMS_TITLE, TERMS_VERSION } from "./ai-friendly/terms";
 
 const PRIVACY_HTML = renderPolicyMarkdown(POLICY_MARKDOWN);
 
@@ -27,16 +22,14 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
     c.header("cache-control", "public, max-age=3600");
     return c.html(
       <Leaf
-        title={TERMS_TITLE}
+        title={`${TERMS_TITLE} — Together We Own`}
         canonical={canonicalUrl(c.env.APP_URL, "/terms")}
         description={TERMS_DESCRIPTION}
         headingId="terms-heading"
         heading={TERMS_TITLE}
         inlineCriticalCss={false}
+        head={<meta name="two-terms-version" content={TERMS_VERSION} />}
       >
-        <p class="strap">
-          — Effective <time datetime={TERMS_EFFECTIVE_DATE_UTC}>{TERMS_EFFECTIVE_DATE_UTC}</time>
-        </p>
         <div data-testid="terms-of-use" dangerouslySetInnerHTML={{ __html: TERMS_HTML }} />
       </Leaf>,
     );

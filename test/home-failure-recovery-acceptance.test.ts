@@ -237,7 +237,7 @@ describe("acceptance: empty schedule card links recovery (Hono)", () => {
   it.each([
     { state: "empty" as const, href: "/join", viewer: "guest", session: null },
     { state: "empty" as const, href: "/join", viewer: "member", session: honoMember },
-    { state: "unavailable" as const, href: "/discord", viewer: "guest", session: null },
+    { state: "unavailable" as const, href: "/join", viewer: "guest", session: null },
     { state: "unavailable" as const, href: "/discord", viewer: "member", session: honoMember },
   ])(
     'data-state="$state" links $href inside the card ($viewer)',
@@ -268,7 +268,7 @@ describe("acceptance: empty schedule card links recovery (Kit)", () => {
   it.each([
     { state: "empty" as const, href: "/join", viewer: "guest", session: null },
     { state: "empty" as const, href: "/join", viewer: "member", session: kitMember },
-    { state: "unavailable" as const, href: "/discord", viewer: "guest", session: null },
+    { state: "unavailable" as const, href: "/join", viewer: "guest", session: null },
     { state: "unavailable" as const, href: "/discord", viewer: "member", session: kitMember },
   ])(
     'data-state="$state" links $href inside the card ($viewer)',
@@ -325,7 +325,7 @@ describe("acceptance: other notices gain no retry link", () => {
       const html = await renderHono(session, "join_failed");
       expect(html).toContain(honoText(HOME_NOTICES.join_failed));
       expect(html).toContain("Join with an invite link instead");
-      expect(html).toContain(`href="${INVITE_URL}"`);
+      expect(html).toMatch(/href="\/join">Join with an invite link instead/);
       expect(html).not.toContain('data-testid="notice-retry"');
     },
   );
@@ -337,7 +337,7 @@ describe("acceptance: other notices gain no retry link", () => {
     const html = renderKit(baseData({ notice: "join_failed", session }));
     expect(html).toContain(HOME_NOTICES.join_failed);
     expect(html).toContain("Join with an invite link instead");
-    expect(html).toContain(`href="${INVITE_URL}"`);
+    expect(html).toMatch(/href="\/join">Join with an invite link instead/);
     expect(html).not.toContain('data-testid="notice-retry"');
   });
 });

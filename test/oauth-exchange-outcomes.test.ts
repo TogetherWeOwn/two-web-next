@@ -167,7 +167,7 @@ describe("expired grant pins expired copy, never outage copy", () => {
     expect(html).toContain("That Discord approval expired");
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain('data-testid="recovery-retry"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).not.toContain("Discord is unreachable");
     expect(html).not.toContain("Join link expired");
     expect(calls).toEqual(["/api/v10/oauth2/token"]);
@@ -224,7 +224,7 @@ describe("provider outage pins outage copy, never expired copy", () => {
     const html = await res.text();
     expect(html).toContain("Discord is unreachable");
     expect(html).toContain('href="/join/discord"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).not.toContain("Join approval expired");
     expect(html).not.toContain("That Discord approval expired");
     expect(html).not.toContain("Join link expired");

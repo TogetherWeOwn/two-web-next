@@ -128,14 +128,14 @@ describe("Discord sign-in", () => {
     expect(res.headers.get("location")).toBe("/?n=already_member");
   });
 
-  it("still signs in when the auto-join fails, and offers the invite link", async () => {
+  it("still signs in when the auto-join fails, and offers the way in", async () => {
     const { env: e } = isolated();
     mockDiscord({ joinStatus: 403 });
     const { state, cookie } = await startSignIn(e);
     const res = await signIn(e, state, cookie);
     expect(res.headers.get("location")).toBe("/?n=join_failed");
     const home = await app.request("/?n=join_failed", { headers: { cookie: cookiesFrom(res) } }, e);
-    expect(await home.text()).toContain("https://discord.gg/invite");
+    expect(await home.text()).toContain('<a href="/join">Join with an invite link instead</a>');
   });
 
   it("refuses a callback whose state does not match the cookie", async () => {

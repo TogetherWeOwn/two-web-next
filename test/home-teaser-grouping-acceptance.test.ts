@@ -406,7 +406,7 @@ describe("teaser grouping acceptance: Hono grouped render", () => {
     const week = groupSlice(html, "this-week");
     expect(week).toContain('data-testid="home-event-discord"');
     expect(week).toContain("RSVP in Discord");
-    expect(week).toContain('href="https://discord.gg/invite"');
+    expect(week).toContain('href="/join"');
     expect(groupSlice(html, "later")).toContain("Game night 2");
     expect(teaserCardCount(html)).toBe(3);
   });

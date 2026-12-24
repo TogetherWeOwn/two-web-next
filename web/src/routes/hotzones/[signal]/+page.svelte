@@ -34,7 +34,7 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   loginReturnTo={destination}
 >
   {#snippet accountChrome()}
-    <a class="btn" href="/discord">Open Discord</a>
+    <a class="btn" href="/join">Open Discord</a>
   {/snippet}
   <p class="strap">Activity rhythms</p>
   <h1>{signal} hot zone</h1>

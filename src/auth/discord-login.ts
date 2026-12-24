@@ -29,7 +29,7 @@ export async function startDiscordLogin(
     AUTH_THROTTLE_PER_MINUTE,
   );
   if (verdict.limited) {
-    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+    return publicRateLimitResponse(request, requestId, verdict.retryAfter);
   }
   const state = crypto.randomUUID();
   const store = await storeFor().catch((err: unknown) => {

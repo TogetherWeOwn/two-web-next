@@ -6,7 +6,6 @@ import * as adminDb from "../src/admin/db";
 import type { Env } from "../src/env";
 import { databaseUnavailable } from "../src/errors";
 import { registerCalendarRoutes } from "../src/events/routes-calendar";
-import { FALLBACK_INVITE } from "../src/invite";
 import { requestLog } from "../src/request-log";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
@@ -76,16 +75,12 @@ function assertUnavailableHeaders(response: Response, type: string) {
   expect(response.headers.getSetCookie()).toEqual([]);
 }
 
-function assertRecoveryDocument(html: string, invite = INVITE) {
+function assertRecoveryDocument(html: string) {
   expect(html).toMatch(/<!doctype html>/i);
   expect(html).toContain("Together We Own");
   expect(html).toMatch(/<h1\b[^>]*>[^<]+<\/h1>/);
   expect(html).toContain('name="robots" content="noindex, nofollow"');
-  expect(html).toMatch(
-    new RegExp(
-      `<a[^>]*href="${invite.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*data-testid="error-invite"`,
-    ),
-  );
+  expect(html).toMatch(/<a[^>]*href="\/join"[^>]*data-testid="error-invite"/);
   expect(html).toMatch(/<a[^>]*href="\/"[^>]*data-testid="error-retry"/);
   expect(html).toContain(REQUEST_ID);
   expect(html).not.toMatch(/href="\/(?:auth\/discord|join\/discord)/);
@@ -147,7 +142,7 @@ describe.each(PATHS)("%s no-database document", (path) => {
       { ...f.bindings, DISCORD_INVITE_URL: "https://evil.example/steal" },
     );
     const html = await response.text();
-    assertRecoveryDocument(html, FALLBACK_INVITE);
+    assertRecoveryDocument(html);
     expect(html).not.toMatch(/PRIVATE_QUERY_MARKER|evil\.example/);
   });
 });

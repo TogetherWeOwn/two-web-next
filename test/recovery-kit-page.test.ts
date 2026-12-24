@@ -207,7 +207,6 @@ describe("recovery outcomes through the injected renderer", () => {
       message: "Sign in again, then review and submit them when you are ready.",
       retryUrl: "/auth/discord?next=%2Fprofile",
       retryLabel: "Log in with Discord",
-      inviteUrl: "/discord",
     };
     const f = new Hono<{ Bindings: Env }>();
     f.get("/recover", (c) => renderHtmlOutcome(c, recoveryOutcome(model, honoRecoveryRenderer)));
@@ -218,7 +217,7 @@ describe("recovery outcomes through the injected renderer", () => {
     expectRecoveryShell(html);
     expect(html).toContain("Your session expired");
     expect(html).toContain('href="/auth/discord?next=%2Fprofile"');
-    expect(html).toContain('href="/discord"');
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
   });
 
   it("a 503 outage outcome keeps its status through the injected renderer", async () => {
@@ -232,7 +231,6 @@ describe("recovery outcomes through the injected renderer", () => {
             message: "We couldn't reach Discord to complete the join.",
             retryUrl: "/join/discord",
             retryLabel: "Try again",
-            inviteUrl: "https://discord.gg/invite",
           },
           honoRecoveryRenderer,
           { status: 503 },
@@ -264,7 +262,6 @@ describe("recovery outcomes through the injected renderer", () => {
             message: "probe",
             retryUrl: "/join/discord",
             retryLabel: "Try again",
-            inviteUrl: "/discord",
           },
           honoRecoveryRenderer,
         ),
@@ -495,7 +492,7 @@ describe("recovery outcomes through the injected renderer", () => {
     expectRecoveryShell(html);
     expect(html).toContain("We couldn&#39;t add you automatically");
     expect(html).toContain('href="/join/discord?next=%2Fevents&amp;source=web-homepage"');
-    expect(html).toContain('href="https://discord.gg/invite"');
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).not.toContain(TOKEN);
     expect(fake.attempts).toHaveLength(1);
     expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", source: "web-homepage" });
@@ -626,7 +623,6 @@ describe("Kit GET /auth/recover markup contract (Recovery shell parity)", () => 
       "message",
       "retryUrl",
       "retryLabel",
-      "inviteUrl",
       "PageProps",
       "data",
     ]) {

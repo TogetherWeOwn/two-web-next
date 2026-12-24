@@ -177,7 +177,7 @@ for (const target of targets) {
         "href",
         "/auth/discord?next=%2Fprofile%3Fedit%3D1",
       );
-      await expect(page.getByTestId("recovery-invite")).toHaveAttribute("href", "/discord");
+      await expect(page.getByTestId("recovery-invite")).toHaveAttribute("href", "/join");
       expect((await context.cookies()).some((cookie) => cookie.name === "__Host-two_session")).toBe(
         false,
       );

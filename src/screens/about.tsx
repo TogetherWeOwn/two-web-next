@@ -1,7 +1,6 @@
 import type { FC } from "hono/jsx";
 import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP } from "../about-content";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../seo";
-import { JoinNotice } from "../join-notice-view";
 import { JOIN_HREF, Leaf } from "../page-shell";
 
 export const About: FC<{ appUrl: string }> = ({ appUrl }) => (
@@ -22,7 +21,6 @@ export const About: FC<{ appUrl: string }> = ({ appUrl }) => (
         </div>
       ))}
     </dl>
-    <JoinNotice />
     <p>
       <a class="btn" href={JOIN_HREF} data-testid="about-join">
         Join with Discord

@@ -686,13 +686,8 @@ describe("shipped member-profile edit lifecycle", () => {
     await flush();
     expect(f.form.elements.bio!.value).toBe("Keep this draft");
     expect(f.departure().defaultPrevented).toBe(true);
-    const recoveryLink = f
-      .notice("profile-session-expired")
-      ?.querySelector('[data-testid="profile-recovery-link"]');
+    const recoveryLink = f.notice("profile-session-expired")?.querySelector("a");
     expect(recoveryLink?.href).toContain("/auth/recover?next=");
-    for (const link of f.notice("profile-session-expired")!.querySelector("p")!.children)
-      link.dispatch("click", { button: 0 });
-    expect(f.departure().defaultPrevented).toBe(true);
     recoveryLink?.dispatch("click", { button: 1 });
     expect(f.departure().defaultPrevented).toBe(true);
     recoveryLink?.dispatch("click", { button: 0, ctrlKey: true });
@@ -1064,7 +1059,7 @@ describe("shipped member-profile edit lifecycle", () => {
       const expired = f.notice("profile-session-expired")!;
       expect(expired.getAttribute("role")).toBe("alert");
       expect(expired.textContent).toContain("Your session expired. Your changes are still here.");
-      expect(expired.querySelector('[data-testid="profile-recovery-link"]')?.href).toBe(
+      expect(expired.querySelector("a")?.href).toBe(
         `/auth/recover?next=${encodeURIComponent("/members/100000000000000001?edit=1&tab=games")}`,
       );
       expect(f.document.activeElement).toBe(expired);
@@ -1117,13 +1112,11 @@ describe("shipped member-profile edit lifecycle", () => {
     const expired = f.notice("profile-session-expired")!;
     expect(expired.getAttribute("role")).toBe("alert");
     expect(f.document.activeElement).toBe(expired);
-    expect(expired.querySelector('[data-testid="profile-recovery-link"]')?.href).toBe(
+    expect(expired.querySelector("a")?.href).toBe(
       `/auth/recover?next=${encodeURIComponent("/members/100000000000000001?tab=games")}`,
     );
     expect(f.departure().defaultPrevented).toBe(true);
-    expired
-      .querySelector('[data-testid="profile-recovery-link"]')
-      ?.dispatch("click", { button: 0 });
+    expired.querySelector("a")?.dispatch("click", { button: 0 });
     expect(f.departure().defaultPrevented).toBe(false);
     f.edit.dispatch("click");
     expect(f.notice("profile-session-expired")).toBe(expired);

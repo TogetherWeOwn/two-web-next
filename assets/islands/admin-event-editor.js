@@ -64,28 +64,6 @@
       return null;
     return raw;
   }
-  // The approved join notice (src/join-notice.ts). test/join-notice.test.ts keeps the wording in step.
-  function joinNotice() {
-    var p = document.createElement("p");
-    p.className = "join-notice";
-    [
-      "TWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. By joining or signing in, you agree to our ",
-      ["Terms of Use", "/terms"],
-      " and ",
-      ["Privacy Policy", "/privacy"],
-      ".",
-    ].forEach(function (part) {
-      var node = document.createTextNode(part);
-      if (typeof part !== "string") {
-        node = document.createElement("a");
-        node.textContent = part[0];
-        node.href = part[1];
-      }
-      p.appendChild(node);
-    });
-    return p;
-  }
-
   window.addEventListener("two:session-expired", function (event) {
     event.preventDefault();
     var detail = event.detail || {};
@@ -115,7 +93,6 @@
         leavingForRecovery = false;
       }, 0);
     });
-    notice.appendChild(joinNotice());
     notice.appendChild(link);
     editor.parentNode.insertBefore(notice, editor);
     notice.focus();

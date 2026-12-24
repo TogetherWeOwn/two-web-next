@@ -17,7 +17,6 @@ import {
 import type { SuggestedEvent } from "./events/suggestions";
 import { negotiateErrorAccept } from "./http/accepts";
 import { BRANDED_NOT_FOUND } from "./http/not-found";
-import { inviteDestination } from "./invite";
 import {
   bufferedMemberHtml,
   bufferedMemberJson,
@@ -74,29 +73,22 @@ export function internalErrorHandler(
   if (isDatabaseUnavailable(err)) return databaseUnavailable(c);
   c.header("cache-control", "no-store, private");
   c.status(500);
-  return c.html(
-    <InternalErrorPage
-      inviteUrl={inviteDestination(c.env?.DISCORD_INVITE_URL)}
-      supportReference={supportReference(c)}
-    />,
-  );
+  return c.html(<InternalErrorPage supportReference={supportReference(c)} />);
 }
 
 export async function unhandledEndpointError(
   err: unknown,
   request: Request,
   route: string,
-  inviteUrl: string,
   requestId: string | undefined,
   headers = new Headers(),
 ): Promise<Response> {
   alertRequestError(err, { method: request.method, route, requestId });
-  return endpointFailure(request, inviteUrl, requestId, headers, isDatabaseUnavailable(err));
+  return endpointFailure(request, requestId, headers, isDatabaseUnavailable(err));
 }
 
 export async function endpointFailure(
   request: Request,
-  inviteUrl: string,
   requestId: string | undefined,
   headers: Headers,
   outage: boolean,
@@ -112,7 +104,7 @@ export async function endpointFailure(
     )
       return Response.json(outageJsonBody(supportReference), { status: 503, headers });
   }
-  const pageProps = { inviteUrl: inviteDestination(inviteUrl), supportReference };
+  const pageProps = { supportReference };
   const page = outage ? <MaintenancePage {...pageProps} /> : <InternalErrorPage {...pageProps} />;
   headers.set("content-type", "text/html; charset=UTF-8");
   return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
@@ -120,7 +112,6 @@ export async function endpointFailure(
 
 export async function opsCrossOriginResponse(
   request: Request,
-  inviteUrl: string,
   requestId?: string,
 ): Promise<Response> {
   const headers = { "cache-control": "no-store, private", vary: "Accept" };
@@ -128,12 +119,7 @@ export async function opsCrossOriginResponse(
   if (!prefersHtmlRefusal(request.method, pathname, request.headers.get("Accept"))) {
     return Response.json(refusalBody("cross_origin", requestId), { status: 403, headers });
   }
-  const page = (
-    <ForbiddenPage
-      inviteUrl={inviteDestination(inviteUrl)}
-      supportReference={safeRequestId(requestId)}
-    />
-  );
+  const page = <ForbiddenPage supportReference={safeRequestId(requestId)} />;
   return new Response(await renderErrorDocument(page), {
     status: 403,
     headers: { ...headers, "content-type": "text/html; charset=UTF-8" },
@@ -169,7 +155,6 @@ export function rateLimitExceeded(c: Context, retryAfter = 60): Response | Promi
   }
   return c.html(
     <RateLimitedPage
-      inviteUrl={inviteDestination(c.env?.DISCORD_INVITE_URL)}
       supportReference={supportReference(c)}
       adminBack={adminWayBack(c.req.path) ?? undefined}
     />,
@@ -189,7 +174,6 @@ function rateLimitJsonBody(retryAfter: number, requestId: string | undefined) {
 
 export async function publicRateLimitResponse(
   request: Request,
-  inviteUrl: string,
   requestId: unknown,
   retryAfter: number,
   format?: "feed",
@@ -212,9 +196,7 @@ export async function publicRateLimitResponse(
   ) {
     return Response.json(rateLimitJsonBody(n, reference), { status: 429, headers });
   }
-  const page = (
-    <RateLimitedPage inviteUrl={inviteDestination(inviteUrl)} supportReference={reference} />
-  );
+  const page = <RateLimitedPage supportReference={reference} />;
   headers.set("content-type", "text/html; charset=UTF-8");
   return new Response(await renderErrorDocument(page), { status: 429, headers });
 }
@@ -375,12 +357,7 @@ export function databaseUnavailable(
   if (jsonOnly || jsonOnlyEventRequest(c) || outageRepresentation(c) === "application/json") {
     return c.json(outageJsonBody(supportReference(c)));
   }
-  return c.html(
-    <MaintenancePage
-      inviteUrl={inviteDestination(c.env?.DISCORD_INVITE_URL)}
-      supportReference={supportReference(c)}
-    />,
-  );
+  return c.html(<MaintenancePage supportReference={supportReference(c)} />);
 }
 
 function outageJsonBody(requestId: string | undefined) {
@@ -402,14 +379,7 @@ export function databaseUnavailableBuffered(
   if (jsonOnlyEventRequest(c) || outageRepresentation(c) === "application/json") {
     return bufferedMemberJson(c, outageJsonBody(supportReference(c)), 503);
   }
-  return bufferedMemberHtml(
-    c,
-    <MaintenancePage
-      inviteUrl={inviteDestination(c.env?.DISCORD_INVITE_URL)}
-      supportReference={supportReference(c)}
-    />,
-    503,
-  );
+  return bufferedMemberHtml(c, <MaintenancePage supportReference={supportReference(c)} />, 503);
 }
 
 function payloadTooLargeReturn(path: string): { href: string; label: string } {
@@ -469,12 +439,7 @@ export function forbidden(c: Context): Response | Promise<Response> {
     };
     return memberReadActive() ? bufferedMemberJson(c, body, 403) : c.json(body);
   }
-  const page = (
-    <ForbiddenPage
-      inviteUrl={inviteDestination(c.env?.DISCORD_INVITE_URL)}
-      supportReference={supportReference(c)}
-    />
-  );
+  const page = <ForbiddenPage supportReference={supportReference(c)} />;
   return memberReadActive() ? bufferedMemberHtml(c, page, 403) : c.html(page);
 }
 
@@ -513,13 +478,12 @@ export function gone(c: Context): Response | Promise<Response> {
 }
 
 export function maintenanceHandler(
-  inviteUrl: string,
   retryAfter: number = OUTAGE_RETRY_AFTER_SECONDS,
 ): (c: Context) => Response | Promise<Response> {
   return (c) => {
     c.header("Retry-After", String(clampOutageRetryAfter(retryAfter)));
     c.header("cache-control", "no-store, private");
     c.status(503);
-    return c.html(<MaintenancePage inviteUrl={inviteUrl} supportReference={supportReference(c)} />);
+    return c.html(<MaintenancePage supportReference={supportReference(c)} />);
   };
 }

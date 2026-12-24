@@ -1,8 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import { dealsLink } from "#lib/catalog-nav.ts";
-import JoinNotice from "#lib/JoinNotice.svelte";
-import JoinNoticeBar from "#lib/JoinNoticeBar.svelte";
 
 const signInUrl = (returnTo: string | null) =>
   returnTo ? `/auth/discord?next=${encodeURIComponent(returnTo)}` : "/auth/discord";
@@ -14,7 +12,6 @@ let {
   accountChrome,
   authenticated = false,
   hideAccount = false,
-  joinNotice = !hideAccount && !authenticated && !(member && accountChrome),
   menuFallbackOnly = false,
   ember = false,
 }: {
@@ -24,8 +21,6 @@ let {
   accountChrome?: Snippet;
   /** Drop the account area entirely, as Hono account={false} does on sessionless pages. */
   hideAccount?: boolean;
-  /** Show the join notice before the account links. Turn off when they offer no way to join or sign in. */
-  joinNotice?: boolean;
   /** Server-established session presentation, separate from membership and chrome. */
   authenticated?: boolean;
   menuFallbackOnly?: boolean;
@@ -61,7 +56,6 @@ const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountCh
     </a>
   {/if}
   {#if !hideAccount}
-    {#if joinNotice}<JoinNotice />{/if}
     <nav class="header-account" class:menu-signed-in={authenticated} aria-label="Account">
       {#if accountChrome}
         {@render accountChrome()}
@@ -84,7 +78,6 @@ const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountCh
   {/if}
 {/snippet}
 <a class="skip-link" href="#main">Skip to content</a>
-{#if joinNotice}<JoinNoticeBar wideOnly={!offerJoin} />{/if}
 <header class="bar site-header" class:ember-header={ember} id="menu-sheet" data-kit-site-header>
   <a class="brand menu-brand" href="/" aria-label="Together We Own homepage" aria-current={ember && activeNav === "home" ? "page" : undefined}>
     <img src="/logo.svg" width="180" height="50" alt={ember ? "" : "Together We Own"} />

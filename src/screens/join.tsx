@@ -77,7 +77,6 @@ export const Join: FC<{
                     <strong>{widgetSnapshot.presenceCount}</strong>{" "}
                     {widgetSnapshot.presenceCount === 1 ? "member online" : "members online"}
                   </p>
-                  <JoinNotice />
                   <p>
                     <a
                       href={widgetSnapshot.inviteUrl ?? inviteUrl}

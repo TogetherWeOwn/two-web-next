@@ -1288,7 +1288,7 @@ const state = { view: 'list' as const, month: '2030-06', q: query, game: game ||
 const past = Array.from({ length: 7 }, (_, i) => ({ eventKey: i === 1 ? 'game/night' : String(i), title: i === 0 ? 'Cancelled night' : 'Past night', status: i === 0 ? 'cancelled' : 'past', startsAt: new Date('2030-06-15T18:00:00Z'), timezone: 'UTC' }));
 </script>
 <svelte:head><link rel="stylesheet" href="/styles.css" /><link rel="stylesheet" href="/theme.css" /><link rel="stylesheet" href="/schedule-theme.css" /></svelte:head>
-<div class="base-theme schedule-theme"><main class="events-page"><CalendarEmpty kind={kind} {state} gameFilter={game} {past} inviteUrl="https://discord.test/invite" /></main></div>`,
+<div class="base-theme schedule-theme"><main class="events-page"><CalendarEmpty kind={kind} {state} gameFilter={game} {past} /></main></div>`,
       async ({ page, html }, scenario) => {
         const game = ["game", "both"].includes(scenario) ? "Chess" : null;
         const query = ["miss", "both"].includes(scenario) ? "night" : "";
@@ -1303,8 +1303,7 @@ const past = Array.from({ length: 7 }, (_, i) => ({ eventKey: i === 1 ? 'game/ni
           .getByTestId("events-empty-gap")
           .getByRole("link", { name: "Past events" });
         if (scenario === "never" || scenario === "error" || scenario === "partial") {
-          assert.match(html, /https:\/\/discord\.test\/invite/);
-          assert.equal(await joinDiscord.getAttribute("href"), "https://discord.test/invite");
+          assert.equal(await joinDiscord.getAttribute("href"), "/join");
         }
         if (scenario === "error" || scenario === "partial") {
           const notice = page.getByTestId(

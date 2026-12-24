@@ -270,7 +270,7 @@ it.each([429, 500, 503])(
       status === 429
         ? rateLimitExceeded(c)
         : status === 503
-          ? maintenanceHandler("https://discord.gg/fixture")(c)
+          ? maintenanceHandler()(c)
           : internalErrorHandler(new Error("fixture failure"), c),
     );
     const response = await errors.request("/");

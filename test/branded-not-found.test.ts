@@ -37,7 +37,7 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
     headers: Object.fromEntries(get.headers),
   }).toMatchInlineSnapshot(`
     {
-      "bytes": 4008,
+      "bytes": 3428,
       "headers": {
         "cache-control": "no-store, private",
         "content-security-policy": "default-src 'self'; base-uri 'self'; connect-src 'self'; object-src 'none'; img-src 'self' https://cdn.discordapp.com; frame-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; report-to csp-endpoint",
@@ -58,7 +58,7 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
         "x-robots-tag": "noindex, nofollow",
         "x-xss-protection": "0",
       },
-      "sha256": "2b076beb4098270704e85911d8f4aa97fdd5d7fd741a066823613557528a0d41",
+      "sha256": "140632782df6e139ec2502d69688184829b73677a926222e990eccc58e5d43ce",
     }
   `);
   expect(head.status).toBe(get.status);

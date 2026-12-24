@@ -156,7 +156,6 @@ describe("Hono Recovery titles suffix once and carry no share tags", () => {
     message: "Sign in again, then review and submit them when you are ready.",
     retryUrl: "/auth/discord?next=%2Fprofile",
     retryLabel: "Log in with Discord",
-    inviteUrl: "/discord",
   };
 
   it("renders the tab title with exactly one site suffix", async () => {
@@ -178,7 +177,6 @@ describe("Kit Recovery titles match Hono byte-for-byte", () => {
     message: "You cancelled the Discord approval, so we couldn't add you to the server.",
     retryUrl: "/join/discord",
     retryLabel: "Try again",
-    inviteUrl: FALLBACK_INVITE,
   };
 
   it("passes a bare title to SiteMetadata instead of a pre-suffixed one", () => {

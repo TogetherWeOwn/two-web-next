@@ -93,7 +93,7 @@ export const HotzonesIndexPage: FC<{
       theme="schedule"
     >
       <SiteHeader active="events" loginReturnTo={`/hotzones${qs}`}>
-        <a class="btn" href="/discord">
+        <a class="btn" href="/join">
           Open Discord
         </a>
       </SiteHeader>
@@ -174,7 +174,7 @@ export const HotzoneSignalPage: FC<{
       theme="schedule"
     >
       <SiteHeader active="events" loginReturnTo={path}>
-        <a class="btn" href="/discord">
+        <a class="btn" href="/join">
           Open Discord
         </a>
       </SiteHeader>

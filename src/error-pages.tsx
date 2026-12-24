@@ -3,12 +3,11 @@ import type { JSX } from "hono/jsx/jsx-runtime";
 import { HtmlEscapedCallbackPhase, resolveCallback } from "hono/utils/html";
 import type { AdminWayBack } from "./admin-wayback";
 import type { SuggestedEvent } from "./events/suggestions";
-import { JoinNotice } from "./join-notice-view";
 import { RecoveryShell } from "./pages";
 
 const NOINDEX = "noindex, nofollow";
 
-const JOIN_HREF = "/auth/discord";
+const JOIN_HREF = "/join";
 
 const ErrorShell: FC<
   PropsWithChildren<{
@@ -107,7 +106,6 @@ export const NotFoundPage: FC<{ suggestions?: SuggestedEvent[] }> = ({ suggestio
       The link may be old or mistyped, or the page may have moved. The lobby is still open — come in
       and say hello.
     </p>
-    <JoinNotice />
     <p class="recovery-actions">
       <a class="btn" href={JOIN_HREF} data-testid="error-join">
         Join with Discord
@@ -134,22 +132,18 @@ export const SupportReference: FC<{ reference?: string }> = ({ reference }) =>
     </p>
   ) : null;
 
-export const InternalErrorPage: FC<{ inviteUrl: string; supportReference?: string }> = ({
-  inviteUrl,
-  supportReference,
-}) => (
+export const InternalErrorPage: FC<{ supportReference?: string }> = ({ supportReference }) => (
   <ErrorShell
     code="500"
     title="Something broke on our side"
-    headerCta={{ href: inviteUrl, label: "Open Discord" }}
+    headerCta={{ href: JOIN_HREF, label: "Open Discord" }}
   >
     <p class="lead">
       It is not you. We have logged the failure and the team will take a look. Try again in a minute
       — the lobby is not going anywhere.
     </p>
-    <JoinNotice />
     <p class="recovery-actions">
-      <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
+      <a class="btn" href={JOIN_HREF} data-testid="error-invite">
         Use the Discord invite instead
       </a>{" "}
       <a href="/" data-testid="error-home">
@@ -161,14 +155,13 @@ export const InternalErrorPage: FC<{ inviteUrl: string; supportReference?: strin
 );
 
 export const RateLimitedPage: FC<{
-  inviteUrl: string;
   supportReference?: string;
   adminBack?: AdminWayBack;
-}> = ({ inviteUrl, supportReference, adminBack }) => (
+}> = ({ supportReference, adminBack }) => (
   <ErrorShell
     code="429"
     title="Slow down a little"
-    headerCta={{ href: inviteUrl, label: "Open Discord" }}
+    headerCta={{ href: JOIN_HREF, label: "Open Discord" }}
   >
     <p class="lead">
       You have made a lot of requests in a short time. Wait a moment and try again — the lobby is
@@ -177,7 +170,6 @@ export const RateLimitedPage: FC<{
     {adminBack ? (
       <p class="admin-back-note">Your submission was not saved. Reopen the form and try again.</p>
     ) : null}
-    <JoinNotice />
     <p class="recovery-actions">
       {adminBack ? (
         <>
@@ -186,7 +178,7 @@ export const RateLimitedPage: FC<{
           </a>{" "}
         </>
       ) : null}
-      <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
+      <a class="btn" href={JOIN_HREF} data-testid="error-invite">
         Use the Discord invite instead
       </a>{" "}
       <a href="/" data-testid="error-home">
@@ -197,25 +189,21 @@ export const RateLimitedPage: FC<{
   </ErrorShell>
 );
 
-export const ForbiddenPage: FC<{ inviteUrl: string; supportReference?: string }> = ({
-  inviteUrl,
-  supportReference,
-}) => (
+export const ForbiddenPage: FC<{ supportReference?: string }> = ({ supportReference }) => (
   <ErrorShell
     code="403"
     title="You do not have access to this"
-    headerCta={{ href: inviteUrl, label: "Open Discord" }}
+    headerCta={{ href: JOIN_HREF, label: "Open Discord" }}
   >
     <p class="lead">
       This page needs membership to unlock it — join to get in. Moderator-only areas stay locked
       otherwise; the lobby is still open.
     </p>
-    <JoinNotice />
     <p class="recovery-actions">
       <a class="btn" href="/join" data-testid="error-join-unlock">
         Join to unlock member pages
       </a>{" "}
-      <a href={inviteUrl} data-testid="error-invite" rel="noopener">
+      <a href={JOIN_HREF} data-testid="error-invite">
         Use the Discord invite instead
       </a>{" "}
       <a href="/" data-testid="error-home">
@@ -278,21 +266,17 @@ export const PayloadTooLargePage: FC<{
   </ErrorShell>
 );
 
-export const MaintenancePage: FC<{ inviteUrl: string; supportReference?: string }> = ({
-  inviteUrl,
-  supportReference,
-}) => (
+export const MaintenancePage: FC<{ supportReference?: string }> = ({ supportReference }) => (
   <ErrorShell
     code="503"
     title="We will be right back"
-    headerCta={{ href: inviteUrl, label: "Open Discord" }}
+    headerCta={{ href: JOIN_HREF, label: "Open Discord" }}
   >
     <p class="lead">
       The site is temporarily unavailable. You can use the Discord invite or return to the homepage.
     </p>
-    <JoinNotice />
     <p class="recovery-actions">
-      <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
+      <a class="btn" href={JOIN_HREF} data-testid="error-invite">
         Use the Discord invite instead
       </a>{" "}
       <a href="/" data-testid="error-retry">

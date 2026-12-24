@@ -8,7 +8,6 @@ export const honoRecoveryRenderer = (model: RecoveryModel) => (
     message={model.message}
     retryUrl={model.retryUrl}
     retryLabel={model.retryLabel}
-    inviteUrl={model.inviteUrl}
     supportReference={model.supportReference}
   />
 );

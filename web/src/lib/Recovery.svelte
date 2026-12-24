@@ -1,10 +1,9 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
-import JoinNotice from "#lib/JoinNotice.svelte";
 import SiteMetadata from "#lib/SiteMetadata.svelte";
 import type { RecoveryModel } from "../../../src/recovery-outcome";
 
-let { title, message, retryUrl, retryLabel, inviteUrl, supportReference }: RecoveryModel = $props();
+let { title, message, retryUrl, retryLabel, supportReference }: RecoveryModel = $props();
 </script>
 
 {#snippet guestChrome()}
@@ -30,10 +29,9 @@ let { title, message, retryUrl, retryLabel, inviteUrl, supportReference }: Recov
     <p class="strap">Let's get you back to the lobby</p>
     <h1 id="recovery-heading">{title}</h1>
     <p class="lead">{message}</p>
-    <JoinNotice />
     <p class="recovery-actions">
       <a class="btn recovery-retry" href={retryUrl} data-testid="recovery-retry">{retryLabel}</a>
-      <a class="recovery-invite" href={inviteUrl} data-testid="recovery-invite">Join with an invite link instead</a>
+      <a class="recovery-invite" href="/join" data-testid="recovery-invite">Join with an invite link instead</a>
     </p>
     {#if supportReference}
       <p class="support-reference">

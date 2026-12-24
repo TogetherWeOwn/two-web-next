@@ -273,7 +273,7 @@ describe("acceptance: other notices gain no retry (GREEN preserved)", () => {
       const html = await renderHono(session, "join_failed");
       expect(html).toContain(honoText(HOME_NOTICES.join_failed));
       expect(html).toContain("Join with an invite link instead");
-      expect(html).toContain(`href="${INVITE_URL}"`);
+      expect(html).toMatch(/href="\/join">Join with an invite link instead/);
       expect(html).not.toContain('data-testid="notice-retry"');
     },
   );
@@ -285,7 +285,7 @@ describe("acceptance: other notices gain no retry (GREEN preserved)", () => {
     const html = renderKit(baseData({ notice: "join_failed", session }));
     expect(html).toContain(HOME_NOTICES.join_failed);
     expect(html).toContain("Join with an invite link instead");
-    expect(html).toContain(`href="${INVITE_URL}"`);
+    expect(html).toMatch(/href="\/join">Join with an invite link instead/);
     expect(html).not.toContain('data-testid="notice-retry"');
   });
 

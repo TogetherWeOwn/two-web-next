@@ -5,7 +5,6 @@ import { hasOversizedOAuthParams } from "../oauth-code-state-length";
 import { publicRateLimitResponse } from "../error-responses";
 import { issueLoginSession, type LoginSessionIo } from "../http/login-session";
 import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
-import { inviteDestination } from "../invite";
 import { renderJoinRecovery } from "../recovery-hono";
 import { joinResultCookie } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
@@ -39,12 +38,7 @@ export function createDiscordJoinCallback(
     if (!oversizedParams) {
       const verdict = await joinThrottleVerdict(request, env, requestId);
       if (verdict.limited) {
-        return publicRateLimitResponse(
-          request,
-          env.DISCORD_INVITE_URL,
-          requestId,
-          verdict.retryAfter,
-        );
+        return publicRateLimitResponse(request, requestId, verdict.retryAfter);
       }
     }
     const sql = await joinStoreFor(env);
@@ -60,7 +54,6 @@ export function createDiscordJoinCallback(
       await readSignedCookie(request, JOIN_SOURCE_COOKIE, env.SESSION_SECRET),
     );
     const next = safeNext(await readSignedCookie(request, JOIN_NEXT_COOKIE, env.SESSION_SECRET));
-    const invite = inviteDestination(env.DISCORD_INVITE_URL);
     const retryUrl =
       next && source
         ? `/join/discord?next=${encodeURIComponent(next)}&source=${encodeURIComponent(source)}`
@@ -76,7 +69,6 @@ export function createDiscordJoinCallback(
           message,
           retryUrl,
           retryLabel: "Try again",
-          inviteUrl: invite,
           supportReference: requestId,
         },
         status,

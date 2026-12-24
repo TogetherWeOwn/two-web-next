@@ -529,7 +529,7 @@ for (const target of targets) {
       expect(body).toContain('data-testid="recovery-retry"');
       expect(body).toContain('data-testid="recovery-invite"');
       expect(body).toContain('href="/auth/discord?next=%2Fprofile%3Fedit%3D1"');
-      expect(body).toContain('href="/discord"');
+      expect(body).toContain('href="/join" data-testid="recovery-invite"');
       expect(body).toContain("Welcome, guest");
       expect(body).not.toContain("Sign out");
       expect(body).not.toContain("<script");
@@ -597,7 +597,7 @@ for (const target of targets) {
           expect(body).toContain("<table>");
           expect(body).toContain('<meta name="robots" content="noindex, follow"');
           const header = body.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
-          expect(header).toContain('href="/discord"');
+          expect(header).toContain('href="/join"');
           expect(header).toContain("Open Discord");
           expect(header).not.toContain("Sign in with Discord");
           expect(header).not.toContain("/join/discord");
@@ -1523,7 +1523,7 @@ for (const target of targets) {
           await menu?.click();
           const discord = page.getByRole("link", { name: "Open Discord" });
           await expect(discord).toBeVisible();
-          await expect(discord).toHaveAttribute("href", "/discord");
+          await expect(discord).toHaveAttribute("href", "/join");
           await expect(page.getByText("Sign in with Discord")).toHaveCount(0);
           await expect(page.getByText("Sign out")).toHaveCount(0);
           await closeCompactMenu(page, menu);

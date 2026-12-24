@@ -28,6 +28,7 @@ import {
   EVENTS_EMPTY_ERROR_TESTID,
   EVENTS_EMPTY_GAP_ITEM_TESTID,
   EVENTS_EMPTY_GAP_TESTID,
+  DISCORD_JOIN_TESTID,
   EVENTS_EMPTY_NEVER_TESTID,
   EVENTS_EMPTY_SEARCH_TESTID,
   EVENTS_GAP_LIST_LIMIT,
@@ -840,7 +841,8 @@ describe("EventsCalendar SSR drift", () => {
     const never = await (await calendar([], [], okSource()).request("/events")).text();
     expect(never).toContain(`data-testid="${EVENTS_EMPTY_NEVER_TESTID}"`);
     expect(never).toContain(EVENTS_EMPTY_COPY.neverTitle);
-    expect(never).toContain(INVITE);
+    expect(never).toContain(`href="/join" data-testid="${DISCORD_JOIN_TESTID}"`);
+    expect(never).not.toContain(INVITE);
 
     const pastRow = eventRow({
       title: "Long ago",

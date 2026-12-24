@@ -19,6 +19,7 @@ export const FAQS: Array<{
         "Approve once with Discord on the join page and we'll add you to the server — or use the Discord invite link instead. Then accept the rules on Discord's membership screen: that's the gate, and it's how we know you're really in.",
         { label: "Join page", href: "/join" },
       ],
+      ["Who can join?", "Adults aged 18 or older who live outside the EU/EEA and the UK."],
       [
         "Do I need an invite, referral, or eligibility check?",
         "No. The doors are open — no invite code, no referral, no waitlist. If you can open the join page, you're eligible.",

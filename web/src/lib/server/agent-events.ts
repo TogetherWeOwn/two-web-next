@@ -24,12 +24,6 @@ export async function respondToAgentEvents({
     return await handleAgentEvents(limited.request, env, requestId, waitUntil);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return unhandledEndpointError(
-      error,
-      request,
-      AGENT_EVENTS_PATH,
-      env.DISCORD_INVITE_URL,
-      requestId,
-    );
+    return unhandledEndpointError(error, request, AGENT_EVENTS_PATH, requestId);
   }
 }

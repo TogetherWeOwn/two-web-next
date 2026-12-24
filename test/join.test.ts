@@ -390,7 +390,7 @@ describe("W15 join landing and recovery parity", () => {
   });
 
   it.each(["", "javascript:alert(1)", "https://evil.test/invite"])(
-    "uses the static Discord invite on recovery when configuration is unusable: %s",
+    "recovery leads to /join, whatever the configured invite: %s",
     async (invite) => {
       const { env: e } = isolated();
       const html = await (
@@ -400,7 +400,7 @@ describe("W15 join landing and recovery parity", () => {
           { ...e, DISCORD_INVITE_URL: invite },
         )
       ).text();
-      expect(html).toContain('href="https://discord.gg/4GwEDNRTtx"');
+      expect(html).toContain('href="/join" data-testid="recovery-invite"');
       if (invite) expect(html).not.toContain(invite);
     },
   );
@@ -594,7 +594,7 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("We couldn&#39;t add you automatically");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).toContain('data-testid="recovery-retry"');
     expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });
   });

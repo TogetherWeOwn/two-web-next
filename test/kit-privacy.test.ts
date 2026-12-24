@@ -33,8 +33,8 @@ describe("Kit privacy port: single policy source", () => {
     };
     walk(join(root, "web/src/routes/privacy"));
     expect(webHits).toEqual([]);
-    expect(POLICY_VERSION).toBe(16);
-    expect(POLICY_MARKDOWN.startsWith("**Effective 2026-12-23**")).toBe(true);
+    expect(POLICY_VERSION).toBe(17);
+    expect(POLICY_MARKDOWN.startsWith("Last updated: December 23, 2026")).toBe(true);
   });
 
   it("performs no DB/session reads on the request path", () => {
@@ -54,11 +54,10 @@ describe("Kit privacy port: single policy source", () => {
 });
 
 describe("Kit privacy port: safe rendering and chrome", () => {
-  it("renders version, policy testids, join/back links and content nav", () => {
+  it("renders the version marker, policy, back link and content nav", () => {
     const page = read(pagePath);
-    expect(page).toContain('data-testid="privacy-version"');
+    expect(page).toContain('<meta name="two-policy-version" content={String(version)} />');
     expect(page).toContain('data-testid="privacy-policy"');
-    expect(page).toContain('data-testid="privacy-join"');
     expect(page).toContain('href="/join"');
     expect(page).toContain('href="/"');
     expect(page).toContain('href="/about"');

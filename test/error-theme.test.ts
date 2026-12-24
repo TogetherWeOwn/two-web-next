@@ -53,7 +53,7 @@ function errors() {
   );
   fixture.get("/429", (c) => rateLimitExceeded(c));
   fixture.get("/500", (c) => internalErrorHandler(new Error("private fixture details"), c));
-  fixture.get("/503", maintenanceHandler(env.DISCORD_INVITE_URL!));
+  fixture.get("/503", maintenanceHandler());
   return fixture;
 }
 
@@ -85,7 +85,7 @@ describe("base-theme error and recovery shells without a DB binding", () => {
       expect(html).not.toContain("private fixture details");
       if (status === 503) {
         expect(html).not.toMatch(/href="\/auth\//);
-        expect(html.match(/href="https:\/\/discord.gg\/invite"/g)).toHaveLength(2);
+        expect(html.match(/href="\/join"/g)).toHaveLength(2);
       }
     },
   );
@@ -117,7 +117,7 @@ describe("base-theme error and recovery shells without a DB binding", () => {
     assertTheme(html);
     expect(html).toContain('id="recovery-heading"');
     expect(html).toContain('href="/join/discord" data-testid="recovery-retry"');
-    expect(html).toContain('href="https://discord.gg/invite" data-testid="recovery-invite"');
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
   });
 });
 

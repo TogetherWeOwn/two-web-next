@@ -67,7 +67,7 @@ export async function startDiscordJoin(
   }
   if (verdict.limited) {
     countJoinStart(request, "rate_limited", source);
-    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+    return publicRateLimitResponse(request, requestId, verdict.retryAfter);
   }
   const next = safeNext(firstQueryValue(search, "next"));
   const intent =

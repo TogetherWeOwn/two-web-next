@@ -20,7 +20,7 @@ app.get("/__a11y/429", (c) => rateLimitExceeded(c));
 app.get("/__a11y/500", () => {
   throw new Error("Synthetic audit error");
 });
-app.get("/__a11y/503", maintenanceHandler("/discord"));
+app.get("/__a11y/503", maintenanceHandler());
 export const routes = app.routes.map(({ method, path }) => ({ method, path }));
 export { coverage } from "./a11y-cases.mjs";
 

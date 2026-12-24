@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
@@ -9,19 +9,7 @@ import { collectImportedCss } from "./kit-imported-css";
 export const historyRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const historyOrigin = "https://privacy.example.test";
 export type HistoryTwin = "Hono" | "Kit";
-export type HistoryTarget = {
-  id: string;
-  version: number;
-  sourcePath: string;
-  sourceCommit: string;
-  href: string;
-};
-export type HistoryAuthority = {
-  PREVIOUS_PUBLISHED_POLICIES?: readonly HistoryTarget[];
-  checkPublishedPolicyTarget?: (id: string) => unknown;
-};
 export type PrivacyHistoryFixture = {
-  history: HistoryAuthority;
   csr: boolean;
   css: string;
   modules: string[];
@@ -35,9 +23,6 @@ export async function compilePrivacyHistory(): Promise<PrivacyHistoryFixture> {
   const webRequire = createRequire(join(historyRoot, "web/package.json"));
   const { compile } = webRequire("svelte/compiler");
   const styles: string[] = [];
-  const authority = existsSync(join(historyRoot, "src/privacy-history.ts"))
-    ? 'export * as history from "./src/privacy-history.ts";'
-    : "export const history = {};";
   const result = await build({
     stdin: {
       contents: `
@@ -50,7 +35,6 @@ import { registerAiFriendlyRoutes } from "./src/ai-friendly/routes.ts";
 import { env } from "cloudflare:workers";
 export { setEnv } from "cloudflare:workers";
 export { load, csr } from "./web/src/routes/privacy/+page.server.ts";
-${authority}
 const app = new Hono();
 registerSeoLeaves(app);
 registerAiFriendlyRoutes(app);

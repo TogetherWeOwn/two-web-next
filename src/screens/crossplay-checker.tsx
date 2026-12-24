@@ -8,7 +8,6 @@ import {
   CROSSPLAY_TITLE,
   type crossplayResults,
 } from "../crossplay";
-import { JoinNotice } from "../join-notice-view";
 import { Layout, SiteFooter, SiteHeader } from "../page-shell";
 import { CROSSPLAY_ORIGIN, PAGE_DESCRIPTIONS, canonicalUrl } from "../seo";
 import { crossplayJsonLd } from "../seo-json-ld";
@@ -123,7 +122,6 @@ export const CrossplayChecker: FC<{ data: ReturnType<typeof crossplayResults> }>
         <section class="crossplay-cta" aria-labelledby="crossplay-squad">
           <h2 id="crossplay-squad">Find your next squad</h2>
           <p>Meet players in voice or find a game on the community calendar.</p>
-          <JoinNotice />
           <div class="crossplay-actions">
             <a class="btn" href={CROSSPLAY_JOIN}>
               Join TWO Discord

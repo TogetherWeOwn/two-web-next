@@ -46,8 +46,6 @@ const RECOVERABILITY_PHRASES = [
   "back button",
 ];
 
-const INVITE = "https://discord.gg/invite";
-
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });
@@ -155,7 +153,7 @@ describe("admin-path 429 shows the admin way back (Hono)", () => {
       expect(html).toContain("Slow down a little");
       expectWayback(html, href);
       expect(html).toContain('data-testid="error-invite"');
-      expect(html).toContain(`href="${INVITE}"`);
+      expect(html).toContain('href="/join"');
       expect(html).toContain('data-testid="error-home"');
       expectNoStoreWork(throttle);
     },

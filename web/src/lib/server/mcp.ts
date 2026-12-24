@@ -30,6 +30,6 @@ export const respondToMcp: RequestHandler = async ({ request, locals }) => {
     return await handleMcp(request, env, requestId);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return unhandledEndpointError(error, request, "/mcp", env.DISCORD_INVITE_URL, requestId);
+    return unhandledEndpointError(error, request, "/mcp", requestId);
   }
 };

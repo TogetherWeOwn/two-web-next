@@ -24,10 +24,7 @@ type NextDatabaseUnavailable = (
 ) => Response | Promise<Response>;
 type NextBufferedUnavailable = (c: Context, retryAfter?: number) => Response | Promise<Response>;
 type NextEventsUnavailable = (c: Context, retryAfter?: number) => Response;
-type NextMaintenanceHandler = (
-  inviteUrl: string,
-  retryAfter?: number,
-) => (c: Context) => Response | Promise<Response>;
+type NextMaintenanceHandler = (retryAfter?: number) => (c: Context) => Response | Promise<Response>;
 const dbUnavailableNext = databaseUnavailable as unknown as NextDatabaseUnavailable;
 const dbUnavailableBufferedNext = databaseUnavailableBuffered as unknown as NextBufferedUnavailable;
 const eventsUnavailableNext = eventsUnavailable as unknown as NextEventsUnavailable;
@@ -228,7 +225,7 @@ describe("FAIL_TO_PASS: eventsUnavailable", () => {
 
 describe("FAIL_TO_PASS: maintenanceHandler", () => {
   it("defaults to Retry-After 60 with identical bytes", async () => {
-    const res = await probe(maintenanceHandlerNext(INVITE));
+    const res = await probe(maintenanceHandlerNext());
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -240,7 +237,7 @@ describe("FAIL_TO_PASS: maintenanceHandler", () => {
   it.each(CLAMP_CASES)(
     "clamps retryAfter=$retryAfter to $expected",
     async ({ retryAfter, expected }) => {
-      const res = await probe(maintenanceHandlerNext(INVITE, retryAfter));
+      const res = await probe(maintenanceHandlerNext(retryAfter));
       expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).toBe(expected);
       assertOutageHtml(await res.text());

@@ -23,7 +23,6 @@ import {
   pastEventsUnreadableCopy,
   pastEventsUrl,
 } from "../islands/contracts";
-import { JoinNotice } from "../join-notice-view";
 import { archiveEventHref, type ArchiveContext } from "./attendee-paths";
 import { feedUrl, rssUrl, webcalUrl } from "./feeds";
 import { subscriptionHelp } from "./subscription-help";
@@ -96,7 +95,6 @@ const ArchiveResultsState: FC<{
       return (
         <div data-testid={PAST_EVENTS_EMPTY_TESTID}>
           <p>{PAST_EVENTS_COPY.empty}</p>
-          <JoinNotice />
           <p>
             <a href="/join">{PAST_EVENTS_COPY.join}</a>
           </p>

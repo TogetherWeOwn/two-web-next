@@ -424,7 +424,7 @@ describe("public session failure boundaries", () => {
     expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).not.toContain(MEMBER.username);
-    expect(body).toContain('href="/discord" data-testid="discord-join"');
+    expect(body).toContain('href="/join" data-testid="discord-join"');
     expect(res.headers.getSetCookie()).toEqual([]);
   });
   it("does not swallow a home programming error", async () => {

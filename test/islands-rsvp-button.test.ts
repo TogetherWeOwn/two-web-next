@@ -375,8 +375,7 @@ describe("rsvp-button SSR/server drift", () => {
     const res = await p.request(`/e/${KEY}?archivePage=2&archiveQuery=raid&attendees=2`);
     expect(res.status).toBe(200);
     const primary = mount(await res.text());
-    expect(primary.match(/data-join-notice/g)).toHaveLength(1);
-    const anchor = /data-join-notice[^>]*>.*?<\/p>.*?<a\b[^>]*\bhref="([^"]+)"/s.exec(primary);
+    const anchor = /<a\b[^>]*\bhref="([^"]+)"/.exec(primary);
     const controller = /\bdata-login-url="([^"]+)"/.exec(primary);
     expect(anchor).not.toBeNull();
     expect(controller).not.toBeNull();

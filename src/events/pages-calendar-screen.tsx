@@ -24,7 +24,6 @@ import {
   type CalendarEmptyState,
   type CalendarState,
 } from "../islands/contracts";
-import { JoinNotice } from "../join-notice-view";
 import { JoinResultBanner } from "../pages";
 import type { JoinResult } from "../return-journey";
 import type { PublicEvent } from "./reads";
@@ -111,6 +110,7 @@ export const EventsCalendarPage: FC<{
   });
   const hasResultsOrPageNotice = hasVisibleResults || outOfRange || pageUnreadable;
   const url = calendarUrl(state);
+  const joinHref = member ? inviteUrl : "/join";
   return (
     <ScheduleShell
       title="Events"
@@ -140,7 +140,6 @@ export const EventsCalendarPage: FC<{
             Events
           </h1>
           <p>Game nights, tournaments and whatever else the community puts on.</p>
-          {member ? null : <JoinNotice />}
           {!member ? (
             <a
               class="btn"
@@ -200,13 +199,13 @@ export const EventsCalendarPage: FC<{
           {discordFailed &&
           emptyState === null &&
           (hasResultsOrPageNotice || state.view === "calendar") ? (
-            <PartialSourceNotice url={url} inviteUrl={inviteUrl} member={member} />
+            <PartialSourceNotice url={url} joinHref={joinHref} />
           ) : null}
 
           {emptyState === "error" ? (
-            <EmptyError url={url} inviteUrl={inviteUrl} member={member} />
+            <EmptyError url={url} joinHref={joinHref} />
           ) : emptyState === "never" ? (
-            <EmptyNever inviteUrl={inviteUrl} member={member} />
+            <EmptyNever joinHref={joinHref} />
           ) : emptyState === "gap" ? (
             <EmptyGap past={past} zone={zone} />
           ) : null}

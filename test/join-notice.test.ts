@@ -1,7 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { JSX } from "hono/jsx/jsx-runtime";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { publishedVersion } from "../ci/legal-page-version.mjs";
 import { aboutPageData } from "../src/about-content";
+import { renderTerms, TERMS_UPDATED } from "../src/ai-friendly/terms";
 import {
   ForbiddenPage,
   InternalErrorPage,
@@ -15,12 +18,15 @@ import { EventPage } from "../src/events/pages";
 import type { PublicEvent } from "../src/events/reads";
 import { FAQS } from "../src/faq-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
-import { JOIN_NOTICE } from "../src/join-notice";
+import honoApp from "../src/index";
+import { POLICY_VERSION, renderPolicyMarkdown } from "../src/privacy";
+import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { RULES } from "../src/rules-content";
+import { Join } from "../src/screens/join";
 import { Recovery } from "../src/screens/recovery";
 import app from "./app";
 import { voiceViews } from "./fixtures/kit-voice-views";
-import { auditJoinNotices, NOTICE_TEXT } from "./helpers/join-notice";
+import { betweenNoticeAndButton, countNotices, NOTICE_TEXT, readPage } from "./helpers/join-notice";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 const APP_URL = "https://next.example.test";
@@ -38,58 +44,169 @@ const env = {
 let renderPage: RenderPage;
 let cleanup: (() => void) | undefined;
 beforeAll(async () => {
+  vi.stubGlobal("fetch", async () => {
+    throw new Error("This test is offline");
+  });
   ({ renderPage, cleanup } = await createKitSsrRenderer("test/fixtures/kit-join-notice.svelte"));
 }, 60000);
-afterAll(() => cleanup?.());
-
-const kit = (component: string, props: Record<string, unknown> = {}) =>
-  auditJoinNotices(renderPage({ component, props }));
-
-it("carries the approved wording and links", () => {
-  expect(NOTICE_TEXT).toBe(
-    "TWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. By joining or signing in, you agree to our Terms of Use and Privacy Policy.",
-  );
-  expect([JOIN_NOTICE.terms.href, JOIN_NOTICE.privacy.href]).toEqual(["/terms", "/privacy"]);
+afterAll(() => {
+  vi.unstubAllGlobals();
+  cleanup?.();
 });
 
-describe("Hono pages", () => {
+const kitHtml = (component: string, props: Record<string, unknown> = {}) =>
+  renderPage({ component, props });
+const kit = (component: string, props: Record<string, unknown> = {}) =>
+  readPage(kitHtml(component, props));
+const expectGuestPage = (page: ReturnType<typeof readPage>, label?: string) => {
+  expect(page.notices, label).toBe(0);
+  expect(page.invites, label).toEqual([]);
+};
+
+const widget = {
+  name: "TWO",
+  presenceCount: 2,
+  inviteUrl: "https://discord.gg/widget",
+  channels: [{ id: "1", name: "Lobby" }],
+};
+const joinStates: Array<[string, Record<string, unknown>]> = [
+  ["no live member block", {}],
+  ["live member block", { widgetSnapshot: widget }],
+  ["live preview button", { widgetSnapshot: widget, widgetUrl: "https://discord.com/widget" }],
+  ["preview button only", { widgetUrl: "https://discord.com/widget" }],
+  ["already in the server", { joinResult: "already_member" }],
+  ["just added", { joinResult: "added" }],
+  ["failed start", { notice: "start-failed" }],
+];
+
+describe("/join shows the notice once, directly above Join with Discord", () => {
+  it("carries the approved wording", () => {
+    expect(NOTICE_TEXT).toBe("By continuing, you agree to our Terms of Use and Privacy Policy.");
+  });
+
+  const expectOneNotice = (html: string) => {
+    const page = readPage(html);
+    expect(page.notices).toBe(1);
+    expect(page.text).toContain(NOTICE_TEXT);
+    expect(html).toMatch(
+      /data-join-notice[^>]*>(?:(?!<\/p>).)*href="\/terms"(?:(?!<\/p>).)*href="\/privacy"/s,
+    );
+    expect(betweenNoticeAndButton(html)).toBe("");
+  };
+
+  it.each(joinStates)("Kit: %s", (_state, overrides) => {
+    expectOneNotice(
+      kitHtml("Join", {
+        data: {
+          inviteUrl: INVITE,
+          widgetUrl: null,
+          widgetSnapshot: null,
+          oneClickHref: "/join/discord?next=%2Fevents",
+          appUrl: APP_URL,
+          joinResult: null,
+          notice: null,
+          restoredWrite: false,
+          joinCopy: { HOME_JOIN_RESULT_COPY, JOIN_INTRO },
+          ...overrides,
+        },
+      }),
+    );
+  });
+
+  it.each(joinStates)("Hono: %s", async (_state, overrides) => {
+    const page = Join({ inviteUrl: INVITE, widgetUrl: null, appUrl: APP_URL, ...overrides });
+    expectOneNotice(String(await page));
+  });
+});
+
+describe("no other page shows the notice", () => {
+  it("every Hono GET route without parameters", async () => {
+    const paths = [
+      ...new Set(
+        honoApp.routes
+          .filter(({ method, path }) => method === "GET" && !/[:*]/.test(path))
+          .map(({ path }) => path),
+      ),
+    ];
+    for (const known of ["/", "/events", "/join", "/about", "/faq", "/rules", "/privacy", "/terms"])
+      expect(paths).toContain(known);
+    for (const path of paths.filter((path) => path !== "/join")) {
+      const response = await app.request(path, {}, env);
+      const body = await response.text();
+      const html = response.headers.get("content-type")?.startsWith("text/html");
+      expect(html ? readPage(body).notices : countNotices(body), path).toBe(0);
+    }
+  }, 30_000);
+
   it.each([
     "/",
     "/?notice=signin_failed",
     "/?notice=join_failed",
-    "/join",
     "/about",
     "/faq",
     "/rules",
     "/privacy",
+    "/terms",
     "/tools/crossplay-checker",
     "/no-such-page",
-  ])("puts the notice before every join action on %s", async (path) => {
-    const page = auditJoinNotices(await (await app.request(path, {}, env)).text());
-    expect(page.actions.length).toBeGreaterThan(0);
-    expect(page.unnoticed).toEqual([]);
+  ])("sends guests on %s to /join, not straight into the server", async (path) => {
+    expectGuestPage(readPage(await (await app.request(path, {}, env)).text()));
   });
 
-  it("puts the notice before every join action on error and recovery pages", async () => {
+  it.each([
+    "/about.md",
+    "/faq.md",
+    "/rules.md",
+    "/privacy.md",
+    "/terms.md",
+    "/join.md",
+    "/tools/crossplay-checker.md",
+    "/tools/timezone-planner.md",
+    "/llms.txt",
+  ])("%s", async (path) => {
+    const response = await app.request(path, {}, env);
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(countNotices(body)).toBe(0);
+    expect(body).not.toContain("/join/discord");
+    if (path !== "/join.md") expect(body).not.toMatch(/\/discord\)|discord\.gg/);
+  });
+
+  it("error and recovery pages", async () => {
     const pages = [
       NotFoundPage({}),
-      InternalErrorPage({ inviteUrl: INVITE }),
-      RateLimitedPage({ inviteUrl: INVITE, adminBack: { href: "/admin", label: "Back" } }),
-      ForbiddenPage({ inviteUrl: INVITE }),
-      MaintenancePage({ inviteUrl: INVITE }),
+      InternalErrorPage({}),
+      RateLimitedPage({ adminBack: { href: "/admin", label: "Back" } }),
+      ForbiddenPage({}),
+      MaintenancePage({}),
       Recovery({
         title: "Sign-in failed",
         message: "Try again.",
         retryUrl: "/auth/discord",
         retryLabel: "Try again",
-        inviteUrl: INVITE,
       }),
     ];
-    for (const page of pages) {
-      const audit = auditJoinNotices(await renderErrorDocument((await page) as JSX.Element));
-      expect(audit.actions.length).toBeGreaterThan(1);
-      expect(audit.unnoticed).toEqual([]);
-    }
+    for (const page of pages)
+      expectGuestPage(readPage(await renderErrorDocument((await page) as JSX.Element)));
+  });
+
+  it("only the two join pages render the component and only one module holds the wording", () => {
+    const files = ["src", "web/src", "assets", "public"].flatMap((root) =>
+      readdirSync(root, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && /\.(tsx?|svelte|js|html|md|css)$/.test(entry.name))
+        .map((entry) => join(entry.parentPath, entry.name)),
+    );
+    const holding = (pattern: RegExp) =>
+      files.filter((file) => pattern.test(readFileSync(file, "utf8"))).sort();
+    expect(holding(/<JoinNotice\b/)).toEqual([
+      "src/screens/join.tsx",
+      "web/src/routes/join/+page.svelte",
+    ]);
+    expect(holding(/you agree to our /)).toEqual(["src/join-notice.ts"]);
+    expect(holding(/data-join-notice/)).toEqual([
+      "src/join-notice-view.tsx",
+      "web/src/lib/JoinNotice.svelte",
+    ]);
   });
 });
 
@@ -110,7 +227,7 @@ describe("Hono event page", () => {
     rsvpOpen: true,
   } as unknown as PublicEvent;
   const render = async (viewer: { session?: Session; member?: boolean }) =>
-    auditJoinNotices(
+    readPage(
       String(
         await EventPage({
           e: event,
@@ -124,10 +241,8 @@ describe("Hono event page", () => {
       ),
     );
 
-  it("puts the notice before every join action for guests", async () => {
-    const page = await render({});
-    expect(page.actions.length).toBeGreaterThan(3);
-    expect(page.unnoticed).toEqual([]);
+  it("sends guests to /join", async () => {
+    expectGuestPage(await render({}));
   });
 
   it("shows members no notice", async () => {
@@ -190,52 +305,20 @@ describe("Kit pages", () => {
     ["sign-in failed", { notice: "signin_failed" }],
     ["join failed", { notice: "join_failed" }],
     ["already in the server", { session: member, joinResult: "already_member" }],
-  ])("covers the homepage: %s", (_state, overrides) => {
+  ])("homepage: %s", (_state, overrides) => {
     const page = kit("Home", home(overrides));
-    expect(page.actions.length).toBeGreaterThan(0);
-    if ((overrides as { session?: { member: boolean } }).session?.member)
-      expect(page.unnoticed.every((action) => !/reinvite|Rejoin/.test(action))).toBe(true);
-    else expect(page.unnoticed).toEqual([]);
+    expect(page.notices).toBe(0);
+    if (!(overrides as { session?: { member: boolean } }).session?.member)
+      expect(page.invites).toEqual([]);
+    if ("joinResult" in overrides) expect(page.invites).toContain("/discord");
   });
 
   it("shows signed-in members no notice on the homepage", () => {
     expect(kit("Home", home({ session: member })).notices).toBe(0);
   });
 
-  const join = (overrides: Record<string, unknown> = {}) => ({
-    data: {
-      inviteUrl: INVITE,
-      widgetUrl: null,
-      widgetSnapshot: null,
-      oneClickHref: "/join/discord?next=%2Fevents",
-      appUrl: APP_URL,
-      joinResult: null,
-      notice: null,
-      restoredWrite: false,
-      joinCopy: { HOME_JOIN_RESULT_COPY, JOIN_INTRO },
-      ...overrides,
-    },
-  });
-  it.each([
-    ["plain", {}],
-    ["failed start", { notice: "start-failed" }],
-    ["already in the server", { joinResult: "already_member" }],
-    [
-      "with the server widget",
-      {
-        widgetSnapshot: { name: "TWO", presenceCount: 2, inviteUrl: null, channels: [] },
-      },
-    ],
-  ])("covers the join page: %s", (_state, overrides) => {
-    const page = kit("Join", join(overrides));
-    expect(page.actions.length).toBeGreaterThanOrEqual(3);
-    expect(page.unnoticed).toEqual([]);
-  });
-
-  it.each([400, 403, 404, 410, 422, 429, 500, 503])("covers the %s error page", (code) => {
-    const page = kit("ErrorShell", { code, inviteUrl: INVITE });
-    expect(page.actions.length).toBeGreaterThan(0);
-    expect(page.unnoticed).toEqual([]);
+  it.each([400, 403, 404, 410, 422, 429, 500, 503])("%s error page", (code) => {
+    expectGuestPage(kit("ErrorShell", { code }));
   });
 
   const leaf = { appUrl: APP_URL, leafCss: "" };
@@ -243,7 +326,10 @@ describe("Kit pages", () => {
     ["About", { data: { ...aboutPageData(APP_URL), leafCss: "" } }],
     ["Faq", { data: { ...leaf, faqs: FAQS, lastReviewed: null } }],
     ["Rules", { data: { ...leaf, intro: "", rules: RULES, stamp: null } }],
-    ["Privacy", { data: { ...leaf, html: "<p>Policy</p>", version: "16" } }],
+    [
+      "Privacy",
+      { data: { ...leaf, html: renderPolicyMarkdown(POLICY_MARKDOWN), version: POLICY_VERSION } },
+    ],
     ["Crossplay", { data: { filters: {}, filterOptions: [], results: [], jsonLd: "{}" } }],
     ["EventMissing", { model: { suggestions: [] } }],
     ["HomeGuestIntro", {}],
@@ -257,24 +343,16 @@ describe("Kit pages", () => {
         message: "",
         retryUrl: "/auth/discord",
         retryLabel: "Retry",
-        inviteUrl: INVITE,
       },
     ],
     ["Shell", { title: "Page", theme: "home", children: () => {} }],
     ["EmberShell", { children: () => {} }],
   ];
-  it.each(content)("covers %s", (component, props) => {
-    const page = kit(component, props);
-    expect(page.actions.length).toBeGreaterThan(0);
-    expect(page.unnoticed).toEqual([]);
+  it.each(content)("%s", (component, props) => {
+    expectGuestPage(kit(component, props));
   });
 
-  it("drops the notice from headers that offer no way to join", () => {
-    for (const props of [{ authenticated: true }, { hideAccount: true }])
-      expect(kit("EmberShell", { ...props, children: () => {} }).notices).toBe(0);
-  });
-
-  it("covers calendar cards and empty states for guests only", () => {
+  it("schedule cards and empty states", () => {
     const event = {
       kind: "event",
       key: "a",
@@ -296,53 +374,99 @@ describe("Kit pages", () => {
       capacity: null,
     };
     for (const guest of [true, false]) {
-      const shared = { member: !guest, inviteUrl: INVITE };
       const cards = [event, { ...event, kind: "discord" }].map((e) =>
-        kit("CalendarCard", { ...shared, e, isPast: false, loginReturnTo: "/events" }),
-      );
-      const empties = ["never", "error", "partial"].map((kind) =>
-        kit("CalendarEmpty", {
-          ...shared,
-          kind,
-          state: { q: "", view: "list" },
-          gameFilter: null,
-          past: [],
+        kit("CalendarCard", {
+          e,
+          isPast: false,
+          member: !guest,
+          inviteUrl: INVITE,
+          loginReturnTo: "/events",
         }),
       );
-      for (const page of [...cards, ...empties]) {
-        expect(page.notices).toBe(guest ? 1 : 0);
-        if (guest) expect([page.actions.length, page.unnoticed]).toEqual([1, []]);
+      const schedule = (state: Record<string, unknown>) =>
+        kit("CalendarScreen", {
+          state: { view: "list", month: "2030-06", q: "", past: false, page: 1 },
+          appUrl: APP_URL,
+          games: [],
+          gameFilter: null,
+          past: [],
+          gapPast: [],
+          upcoming: [],
+          totalPages: 0,
+          emptyState: null,
+          discordFailed: false,
+          searchMiss: false,
+          inviteUrl: INVITE,
+          member: !guest,
+          weeks: [],
+          zone: "UTC",
+          now: new Date("2030-06-01T12:00:00Z"),
+          ...state,
+        });
+      const askingToJoin = [
+        schedule({ emptyState: "never" }),
+        schedule({ emptyState: "error" }),
+        schedule({ discordFailed: true, hasVisibleResults: true }),
+      ];
+      const rest = [schedule({ emptyState: "gap" }), schedule({ searchMiss: true })];
+      for (const page of [...cards, ...askingToJoin, ...rest]) {
+        expect(page.notices).toBe(0);
+        if (guest) expect(page.invites).toEqual([]);
       }
+      if (!guest) for (const page of askingToJoin) expect(page.invites).toEqual([INVITE]);
     }
   });
 });
 
-it("gives Markdown readers the notice before the join link", async () => {
-  const markdown = `${JOIN_NOTICE.lead}[Terms of Use](${APP_URL}/terms) and [Privacy Policy](${APP_URL}/privacy).`;
-  for (const path of ["/about.md", "/faq.md", "/rules.md", "/privacy.md", "/join.md"]) {
-    const body = await (await app.request(path, {}, env)).text();
-    const link = body.search(/\]\([^)]*\/join(\/discord)?\)/);
-    expect(body, path).toContain(markdown);
-    expect(body.indexOf(markdown), path).toBeLessThan(link);
-  }
-});
+describe("policy pages show the text and the date, nothing about versions", () => {
+  const terms = async (path: string) => (await app.request(path, {}, env)).text();
+  const expectPolicyPage = (visible: string, title: string) => {
+    expect(visible).toContain(`${title} Last updated: December 23, 2026 `);
+    expect(visible).not.toMatch(
+      /\bversions?\b|\beffective\b|what changes|github\.com|privacy-policy-v/i,
+    );
+  };
 
-it("keeps the wording that islands build in step with the shared notice", () => {
-  for (const island of ["rsvp-button", "member-profile", "admin-event-editor"]) {
-    const source = readFileSync(`public/islands/${island}.js`, "utf8");
-    const parts = [
-      JOIN_NOTICE.lead,
-      JOIN_NOTICE.terms.label,
-      JOIN_NOTICE.terms.href,
-      JOIN_NOTICE.and,
-      JOIN_NOTICE.privacy.label,
-      JOIN_NOTICE.privacy.href,
-    ];
-    let from = 0;
-    for (const part of parts) {
-      const at = source.indexOf(part, from);
-      expect(at, `${island}: ${part}`).toBeGreaterThanOrEqual(from);
-      from = at + part.length;
+  it("/privacy in both renderers", async () => {
+    const kitPage = kitHtml("Privacy", {
+      data: {
+        appUrl: APP_URL,
+        leafCss: "",
+        html: renderPolicyMarkdown(POLICY_MARKDOWN),
+        version: POLICY_VERSION,
+      },
+    });
+    for (const html of [kitPage, await terms("/privacy")]) {
+      expectPolicyPage(readPage(html).text, "Privacy Policy");
+      expect(html).not.toMatch(/href="https:\/\/github\.com/);
+      expect(publishedVersion("/privacy", html)).toBe(POLICY_VERSION);
+      expect(readPage(html.slice(html.indexOf('data-testid="privacy-policy"'))).text).not.toContain(
+        "Join with Discord",
+      );
     }
-  }
+  });
+
+  it("/terms, live and staged", async () => {
+    const html = await terms("/terms");
+    expectPolicyPage(readPage(html).text, "Terms of Use");
+    expect(publishedVersion("/terms", html)).toBe(1);
+    const staged = renderTerms(readFileSync("content/terms-of-use-v2.md", "utf8"), TERMS_UPDATED);
+    expectPolicyPage(`Terms of Use ${readPage(staged.html).text}`, "Terms of Use");
+    expect(staged.version).toBe("2");
+  });
+
+  it.each([
+    ["/privacy.md", "Privacy Policy", POLICY_VERSION],
+    ["/terms.md", "Terms of Use", 1],
+  ] as const)("%s", async (path, title, version) => {
+    const markdown = await terms(path);
+    expect(publishedVersion(path, markdown)).toBe(version);
+    const [before, comment, ...more] = markdown.split("<!--");
+    expect(more).toEqual([]);
+    const [marker, after] = comment!.split("-->");
+    expect(marker).toMatch(/^ two-(policy|terms)-version: \d+ $/);
+    const visible = `${before}${after}`.replace(/\s+/g, " ");
+    expectPolicyPage(visible, `# ${title}`);
+    expect(visible).not.toContain("Join with Discord");
+  });
 });

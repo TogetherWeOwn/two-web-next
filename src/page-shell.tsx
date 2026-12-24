@@ -3,7 +3,6 @@ import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import type { HeaderSession, Session } from "./env";
 import { HOME_JOIN_RESULT_COPY, HOME_NOTICES } from "./home-copy";
 import { LEAF_CRITICAL_CSS } from "./leaf-critical-css";
-import { JoinNotice, JoinNoticeBar } from "./join-notice-view";
 import type { JoinResult } from "./return-journey";
 import { SITE_DESCRIPTION, shareImageUrl } from "./seo";
 
@@ -141,77 +140,63 @@ export const SiteHeader: FC<
     account?: boolean;
     joinAction?: boolean;
     cta?: HeaderCta;
-    /** Turn off when `children` offer no way to join or sign in. */
-    joinNotice?: boolean;
   }>
-> = ({
-  session,
-  active,
-  loginReturnTo = null,
-  account = true,
-  joinAction,
-  cta,
-  joinNotice = account && !session,
-  children,
-}) => (
-  <>
-    {joinNotice ? <JoinNoticeBar /> : null}
-    <header class="bar site-header">
-      <nav class="main-nav" aria-label="Primary">
-        <a href="/" aria-current={active === "home" ? "page" : undefined}>
-          Home
-        </a>
-        <a
-          href="/events"
-          aria-current={active === "events" ? "page" : active === "event" ? "location" : undefined}
-        >
-          Events
-        </a>
-        {session?.member ? (
-          <a
-            href="/leaderboards/members"
-            aria-current={active === "leaderboard" ? "page" : undefined}
-          >
-            Leaderboard
-          </a>
-        ) : null}
-      </nav>
-      <a class="brand" href="/" aria-label="Together We Own homepage">
-        <img src="/logo.svg" width="180" height="50" alt="Together We Own" />
+> = ({ session, active, loginReturnTo = null, account = true, joinAction, cta, children }) => (
+  <header class="bar site-header">
+    <nav class="main-nav" aria-label="Primary">
+      <a href="/" aria-current={active === "home" ? "page" : undefined}>
+        Home
       </a>
-      {account ? (
-        <nav class="header-account" aria-label="Account">
-          {children ??
-            (session ? (
-              <form method="post" action="/logout">
-                <span class="account-caption">Signed in</span>
-                <span class="who">{session.username}</span>
-                <button type="submit" class="link">
-                  Sign out
-                </button>
-              </form>
-            ) : (
-              <div>
-                <span class="account-caption">Welcome, guest</span>
-                {cta ? (
-                  <a class="btn" href={cta.href} data-testid="signin">
-                    {cta.label}
-                  </a>
-                ) : joinAction ? (
-                  <a class="btn" href="/join">
-                    Join with Discord
-                  </a>
-                ) : (
-                  <a class="btn" href={signInUrl(loginReturnTo)} data-testid="signin">
-                    Sign in with Discord
-                  </a>
-                )}
-              </div>
-            ))}
-        </nav>
+      <a
+        href="/events"
+        aria-current={active === "events" ? "page" : active === "event" ? "location" : undefined}
+      >
+        Events
+      </a>
+      {session?.member ? (
+        <a
+          href="/leaderboards/members"
+          aria-current={active === "leaderboard" ? "page" : undefined}
+        >
+          Leaderboard
+        </a>
       ) : null}
-    </header>
-  </>
+    </nav>
+    <a class="brand" href="/" aria-label="Together We Own homepage">
+      <img src="/logo.svg" width="180" height="50" alt="Together We Own" />
+    </a>
+    {account ? (
+      <nav class="header-account" aria-label="Account">
+        {children ??
+          (session ? (
+            <form method="post" action="/logout">
+              <span class="account-caption">Signed in</span>
+              <span class="who">{session.username}</span>
+              <button type="submit" class="link">
+                Sign out
+              </button>
+            </form>
+          ) : (
+            <div>
+              <span class="account-caption">Welcome, guest</span>
+              {cta ? (
+                <a class="btn" href={cta.href} data-testid="signin">
+                  {cta.label}
+                </a>
+              ) : joinAction ? (
+                <a class="btn" href="/join">
+                  Join with Discord
+                </a>
+              ) : (
+                <a class="btn" href={signInUrl(loginReturnTo)} data-testid="signin">
+                  Sign in with Discord
+                </a>
+              )}
+            </div>
+          ))}
+      </nav>
+    ) : null}
+  </header>
 );
 
 export const SiteFooter: FC = () => (
@@ -275,22 +260,20 @@ export type Notice =
 
 export const NOTICES: Record<Exclude<Notice, null>, string> = HOME_NOTICES;
 
+/** Shown only after a finished join, so its link can go straight to Discord. */
 export const JoinResultBanner: FC<{ result: JoinResult }> = ({ result }) => (
-  <>
-    {result === "added" ? null : <JoinNotice />}
-    <p class="notice" role="status" data-testid="join-result">
-      {result === "added" ? (
-        <>{HOME_JOIN_RESULT_COPY.added}</>
-      ) : (
-        <>
-          {HOME_JOIN_RESULT_COPY.alreadyInServer}{" "}
-          <a href="/discord" data-testid="reinvite-link">
-            {HOME_JOIN_RESULT_COPY.reinvite}
-          </a>
-        </>
-      )}
-    </p>
-  </>
+  <p class="notice" role="status" data-testid="join-result">
+    {result === "added" ? (
+      <>{HOME_JOIN_RESULT_COPY.added}</>
+    ) : (
+      <>
+        {HOME_JOIN_RESULT_COPY.alreadyInServer}{" "}
+        <a href="/discord" data-testid="reinvite-link">
+          {HOME_JOIN_RESULT_COPY.reinvite}
+        </a>
+      </>
+    )}
+  </p>
 );
 
 export const JOIN_HREF = "/join";
@@ -311,8 +294,9 @@ export const Leaf: FC<
     headingId: string;
     heading: string;
     inlineCriticalCss?: boolean;
+    head?: Child;
   }>
-> = ({ title, canonical, description, headingId, heading, inlineCriticalCss, children }) => (
+> = ({ title, canonical, description, headingId, heading, inlineCriticalCss, head, children }) => (
   <Layout
     title={title}
     canonical={canonical}
@@ -320,6 +304,7 @@ export const Leaf: FC<
     theme="content"
     inlineCriticalCss={inlineCriticalCss}
     markdownAlternate={leafMarkdownAlternate(canonical)}
+    head={head}
   >
     <SiteHeader joinAction />
     <main id="main" tabindex={-1}>

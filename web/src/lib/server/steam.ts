@@ -45,7 +45,7 @@ export function steamEndpoint(action: Parameters<typeof handleSteamRequest>[0]) 
       },
       limitRequest: async (memberId) => {
         const refuse = (retryAfter: number) =>
-          publicRateLimitResponse(request, env.DISCORD_INVITE_URL, undefined, retryAfter);
+          publicRateLimitResponse(request, undefined, retryAfter);
         const name = action === "login" ? "steam-login" : "steam-sync";
         const client = await checkRequestThrottle(request, env, name, AUTH_THROTTLE_PER_MINUTE);
         if (client.limited) return refuse(client.retryAfter);
