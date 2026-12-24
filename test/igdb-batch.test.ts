@@ -1,6 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { createIgdbClient, IGDB_BATCH_SIZE } from "../src/games/igdb";
-import { batchResponse, cachedGame, upstreamGame, upstreamResponse } from "./fixtures/igdb";
+import {
+  batchResponse,
+  cachedGame,
+  maximumGame,
+  maximumResponse,
+  upstreamGame,
+  upstreamResponse,
+} from "./fixtures/igdb";
+
+function entries(value: unknown): number {
+  if (typeof value !== "object" || value === null) return 0;
+  const children = Object.values(value);
+  return children.reduce((sum: number, child) => sum + entries(child), children.length);
+}
 
 describe("IGDB multiquery", () => {
   it("posts a full batch of IDs, retains healthy metadata and honors both endpoints’ 429s", async () => {
@@ -125,5 +138,57 @@ describe("IGDB multiquery", () => {
       .slice(1)
       .map(([, options]) => String(options?.body).match(/where id = \(([\d,]+)\)/)?.[1]);
     expect(queried).toEqual(["1,2,3,4", "1,2", "3,4", "3", "4"]);
+  });
+
+  const clientFor = (...bodies: unknown[]) => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "fixture", expires_in: 1_000 }));
+    for (const body of bodies) fetcher.mockResolvedValueOnce(Response.json(body));
+    return { fetcher, games: createIgdbClient("client", "fixture", fetcher) };
+  };
+
+  it("accepts the JSON entries of a schema-maximum batch and refuses one more", async () => {
+    const maximum = entries(maximumResponse);
+    const padded = (total: number) => {
+      const game = { ...upstreamGame, summary: '"],[{"a":1,\\\\",\n'.repeat(1_000), padding: [0] };
+      const spare = total - entries(batchResponse([game]));
+      return batchResponse([{ ...game, padding: Array(spare + 1).fill(0) }]);
+    };
+    expect(entries(padded(maximum))).toBe(maximum);
+    const { games } = clientFor(padded(maximum), padded(maximum + 1), Array(maximum + 1).fill(0));
+    const accepted = await games([1]);
+    expect(accepted).toMatchObject({ games: [{ igdb_id: 1, steam_app_id: 42 }] });
+    await expect(games([1])).resolves.toEqual({ games: [] });
+    await expect(games([1])).resolves.toEqual({ games: [] });
+  });
+
+  it("splits a batch with too many JSON entries and keeps its healthy half", async () => {
+    const { fetcher, games } = clientFor(
+      batchResponse([{ ...upstreamGame, padding: Array(1_000_000).fill(0) }]),
+      batchResponse([upstreamGame]),
+      batchResponse([{ ...upstreamGame, id: 2 }], 2),
+    );
+    await expect(games([1, 2])).resolves.toEqual({
+      games: [cachedGame, { ...cachedGame, igdb_id: 2 }],
+    });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps full batches and records at their row limits in one query", async () => {
+    const ids = Array.from({ length: IGDB_BATCH_SIZE }, (_, index) => index + 1);
+    const names = Array.from({ length: 100 }, (_, index) => ({ id: index + 1, name: `N${index}` }));
+    const lists = { platforms: names, genres: names, themes: names, keywords: names };
+    const { fetcher, games } = clientFor(
+      batchResponse(ids.map((id) => ({ ...upstreamGame, ...lists, id }))),
+      [{ name: "catalog", result: [maximumGame] }, ...maximumResponse.slice(1)],
+    );
+    const batch = await games(ids);
+    expect("games" in batch && batch.games.map((game) => game.details?.keywords.length)).toEqual(
+      ids.map(() => 100),
+    );
+    const single = await games([1]);
+    expect(single).toMatchObject({ games: [{ igdb_id: 1, details: { keywords: ["Name"] } }] });
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 });
