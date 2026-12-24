@@ -64,7 +64,7 @@
   width: 100%;
   max-width: var(--two-layout-container);
   margin-inline: auto;
-  padding: 0 var(--two-layout-gutter-wide) var(--two-space-10);
+  padding: 36px var(--two-layout-gutter-wide) 56px;
 }
 
 .ember-shell main :is(.btn, .seat-action-primary):not(.profile-secondary, .discovery-link) {
@@ -248,7 +248,7 @@
     flex-direction: column;
     align-items: stretch;
   }
-  .ember-shell .ember-menu :is(.ember-nav a, .ember-account > a, button) {
+  .ember-shell .ember-menu :is(.ember-nav a, .ember-account > a:not(.ember-who), button) {
     min-height: 48px;
     font-size: var(--two-font-size-ui);
   }
@@ -260,8 +260,7 @@
     border-top: 1px solid var(--ember-hair-1);
   }
   .ember-shell .ember-menu .ember-who {
-    min-height: 0;
-    font-size: var(--two-font-size-label);
+    padding: 8px 14px;
   }
   /* Browsers without popover keep the links in the page. */
   @supports not selector(:popover-open) {

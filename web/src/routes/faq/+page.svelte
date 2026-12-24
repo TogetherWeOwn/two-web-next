@@ -8,7 +8,7 @@ import type { PageProps } from "./$types";
 // text while Hono JSX collapses it, so only compact markup renders the same
 // bytes (same precedent as the archive page).
 let { data }: PageProps = $props();
-const { appUrl, faqs, lastReviewed, leafCss } = $derived(data);
+const { appUrl, faqs, lastReviewed } = $derived(data);
 </script>
 
 <svelte:head>
@@ -21,7 +21,6 @@ const { appUrl, faqs, lastReviewed, leafCss } = $derived(data);
   canonical={canonicalUrl(appUrl, "/faq")}
   description={PAGE_DESCRIPTIONS.faq}
   theme="content"
-  {leafCss}
 >
   <ContentLeaf navCurrent="faq" headingId="faq-heading" heading="Frequently asked questions">
     <p class="strap">New here? Start here</p>

@@ -130,7 +130,7 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-type KitFaqData = FaqDataWithStamp & { lastReviewed: Stamp; leafCss: string };
+type KitFaqData = FaqDataWithStamp & { lastReviewed: Stamp };
 type KitFaqHarness = {
   loadPage: (raw: string | undefined) => Promise<{
     data: KitFaqData;
@@ -497,7 +497,6 @@ describe("Kit /faq parity with Hono per review-date fixture", () => {
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     expect(code).toMatch(/faqPageData\(env\.APP_URL,\s*env\.FAQ_LAST_REVIEWED\)/);
   });
 });

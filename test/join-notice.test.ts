@@ -321,9 +321,9 @@ describe("Kit pages", () => {
     expectGuestPage(kit("ErrorShell", { code }));
   });
 
-  const leaf = { appUrl: APP_URL, leafCss: "" };
+  const leaf = { appUrl: APP_URL };
   const content: Array<[string, Record<string, unknown>]> = [
-    ["About", { data: { ...aboutPageData(APP_URL), leafCss: "" } }],
+    ["About", { data: aboutPageData(APP_URL) }],
     ["Faq", { data: { ...leaf, faqs: FAQS, lastReviewed: null } }],
     ["Rules", { data: { ...leaf, intro: "", rules: RULES, stamp: null } }],
     [

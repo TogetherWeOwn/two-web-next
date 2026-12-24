@@ -6,7 +6,6 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { Hono } from "hono";
 import type { Env } from "../../src/env";
-import { transformContentLeafChunk } from "../../src/kit-content-chunk";
 import { RULES } from "../../src/rules-content";
 import { registerStaticLeaves } from "../../src/static-leaves";
 
@@ -142,8 +141,7 @@ export async function renderPage(rules, stamp) {
       stamp: string | undefined = "2026-09-01",
     ): Promise<RenderedRules> {
       if (renderer === "Kit") {
-        const rendered = await kit.renderPage(rows, stamp);
-        return { ...rendered, html: transformContentLeafChunk(rendered.html) };
+        return kit.renderPage(rows, stamp);
       }
       const original = [...RULES];
       try {

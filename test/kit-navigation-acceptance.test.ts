@@ -13,7 +13,6 @@ import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from 
 import { withEventDetailHtml, type DetailLeavesModel } from "../src/events/detail-leaves";
 import { kitSeatCard } from "../src/events/kit-detail";
 import { loginUrl } from "../src/islands/contracts";
-import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import type { EventGoneModel } from "../src/kit-event-states";
 import { renderEventsHtml } from "../src/kit-events-html";
 import app from "./app";
@@ -302,7 +301,6 @@ import EventGone from ${JSON.stringify(join(root, "web/src/lib/EventGone.svelte"
 import BoardPage from ${JSON.stringify(join(root, "web/src/routes/leaderboards/members/+page.svelte"))};
 import AboutPage from ${JSON.stringify(join(root, "web/src/routes/about/+page.svelte"))};
 import PastPage from ${JSON.stringify(join(root, "web/src/routes/events/past/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(root, "src/leaf-critical-css.ts"))};
 const page = (Page, props, viewer = null) => {
   const { head, body } = render(Page, { props, context: siteContext({ viewer }) });
   return "<head>" + head + "</head><body>" + body + "</body>";
@@ -319,7 +317,7 @@ export const renderEventGone = (model) => page(EventGone, { model });
 export const renderBoard = (data) =>
   page(BoardPage, { data }, { username: data.viewerUsername, member: true, moderator: false });
 export const renderAbout = (data) =>
-  page(AboutPage, { data: { ...data, leafCss: LEAF_CRITICAL_CSS } });
+  page(AboutPage, { data });
 export const renderPast = (data) => page(PastPage, { data });
 `,
   );

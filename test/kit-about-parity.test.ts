@@ -10,8 +10,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { parseRenderedPage, renderedElements, renderedText } from "../ci/rendered-page.mjs";
 import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP, aboutPageData } from "../src/about-content";
-import { transformContentLeafChunk } from "../src/kit-content-chunk";
-import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 import { canonicalUrl } from "../src/seo";
 import app from "./app";
@@ -56,10 +54,8 @@ async function buildKitAboutBundle(): Promise<{
       `
 import { render } from "svelte/server";
 import Page from ${JSON.stringify(join(worktree, "web/src/routes/about/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(worktree, "src/leaf-critical-css.ts"))};
 export function renderPage(data) {
-  // Mirror the server load, which merges leafCss into the page data.
-  const { head, body } = render(Page, { props: { data: { ...data, leafCss: LEAF_CRITICAL_CSS } } });
+  const { head, body } = render(Page, { props: { data } });
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 `,
@@ -271,13 +267,11 @@ describe("Kit /about parity with Hono", () => {
     expect(html).not.toMatch(/DISCORD_BOT_TOKEN/i);
   });
 
-  it("serves the leaf CSS with zero render-blocking stylesheet links", () => {
-    const html = transformContentLeafChunk(renderPage(aboutPageData(APP_URL)));
-    expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-    expect(html).toContain('<body class="base-theme content-theme">');
-    expect(html).not.toMatch(/class="[^"]*(lobby-|font-sans)/);
+  it("loads the same stylesheets as the rest of the site", () => {
+    const html = renderPage(aboutPageData(APP_URL));
+    for (const href of ["/styles.css", "/theme.css"])
+      expect(html).toContain(`<link rel="stylesheet" href="${href}"`);
+    expect(html).not.toContain("<style");
   });
 
   it("pins the server load contract at the source level", () => {
@@ -296,7 +290,6 @@ describe("Kit /about parity with Hono", () => {
     expect(code.replace(loadArguments, "").replace(edgeFillGuard, "")).not.toMatch(
       /dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent|\brequest\b/i,
     );
-    expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     expect(code).toMatch(/aboutPageData\(env\.APP_URL\)/);
   });
 });

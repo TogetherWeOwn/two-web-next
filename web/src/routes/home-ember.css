@@ -3,6 +3,9 @@
   --font-ui: "Ember Home Sans", "Mona Sans", "Mona Sans Fallback", system-ui, sans-serif;
   --font-display: var(--font-ui);
 }
+.base-theme.ember-shell > .ember-home-main {
+  padding-top: 0;
+}
 .ember-home-panel > a {
   display: inline-flex;
   align-items: center;

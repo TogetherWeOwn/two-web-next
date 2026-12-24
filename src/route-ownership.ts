@@ -16,7 +16,6 @@ import type { AccessSink } from "./access-log";
 import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
 import {
-  isContentLeafPath,
   isKitFallbackDocument,
   robotsTagFor,
   securityHeadersFor,
@@ -35,7 +34,6 @@ import { EVENTS_CALENDAR_ISLAND } from "./islands/contracts-calendar";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
-import { transformContentLeafChunk } from "./kit-content-chunk";
 import { KIT_CSP_REPORTS_ROUTE } from "./kit-csp-reports-fetch";
 import type { KitHomePanels } from "./kit-home-panels";
 import type { KitLocals } from "./kit-session";
@@ -1249,10 +1247,6 @@ async function dispatchKitRequest(
     response = await deps.eventsPage(event.request, () => deps.resolve(event), requestId);
   } else if (isHotzonesPage && deps.hotzones) {
     response = await deps.hotzones(event.request, () => deps.resolve(event), requestId);
-  } else if (isContentLeafPath(route.path)) {
-    response = await deps.resolve(event, {
-      transformPageChunk: ({ html }) => transformContentLeafChunk(html),
-    });
   } else {
     response = await deps.resolve(event);
   }

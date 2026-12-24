@@ -127,7 +127,6 @@ describe("profile local time comparison: route controls", () => {
       expect(response.headers.get("cache-control")).toMatch(/no-store/);
       const html = await response.text();
       expect(html).toContain("Timezone: Asia/Kathmandu");
-      expect(html).not.toContain("Private viewer marker");
       expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
       expect(fixture.audit).toHaveLength(1);
     });

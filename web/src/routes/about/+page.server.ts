@@ -6,7 +6,6 @@ import {
   ABOUT_EDGE_FILL,
   isAboutEdgeRequest,
 } from "../../../../src/about-edge-policy";
-import { LEAF_CRITICAL_CSS } from "../../../../src/leaf-critical-css";
 
 export const csr = false;
 
@@ -20,5 +19,5 @@ export const load: PageServerLoad = async ({ request, isDataRequest, locals, set
   ) {
     setHeaders({ [ABOUT_EDGE_DOCUMENT]: "1" });
   }
-  return { ...aboutPageData(env.APP_URL), leafCss: LEAF_CRITICAL_CSS };
+  return aboutPageData(env.APP_URL);
 };

@@ -16,7 +16,6 @@ let {
   theme,
   scheduleStyles,
   homeFont,
-  leafCss,
   activeNav,
   hideSignIn = false,
   hideName = false,
@@ -36,7 +35,6 @@ let {
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule" | "policy";
   scheduleStyles?: boolean;
   homeFont?: boolean;
-  leafCss?: string;
   activeNav?: ActiveNav;
   /** For outage pages, and pages with nothing to sign in for. */
   hideSignIn?: boolean;
@@ -49,10 +47,13 @@ let {
   children: Snippet;
 } = $props();
 
-const themeClass = $derived(theme === "home" ? "homepage-theme" : `${theme}-theme`);
+// `content-theme` keeps the Hono leaf pages on a system font.
+const themeClass = $derived(
+  theme === "home" ? "homepage-theme" : theme !== "content" && `${theme}-theme`,
+);
 </script>
 
-<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {homeFont} {leafCss} />
+<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {homeFont} />
 <svelte:head><link rel="stylesheet" href={shellCss} /></svelte:head>
 <div class={["ember-shell base-theme", themeClass]} data-theme={theme}>
   <a class="skip-link" href="#main">Skip to content</a>

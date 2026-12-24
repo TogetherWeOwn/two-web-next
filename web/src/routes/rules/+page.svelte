@@ -21,7 +21,6 @@ let { data }: PageProps = $props();
   canonical={canonicalUrl(data.appUrl, "/rules")}
   description={PAGE_DESCRIPTIONS.rules}
   theme="content"
-  leafCss={data.leafCss}
 >
   <ContentLeaf navCurrent="rules" headingId="rules-heading" heading="House rules" focusHeading>
     <p class="lead">{RULES_INTRO}</p>
