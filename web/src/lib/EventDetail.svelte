@@ -1,5 +1,10 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import EventMetadata from "#lib/EventMetadata.svelte";
+import EventReview from "#lib/EventReview.svelte";
+import EventRoster from "#lib/EventRoster.svelte";
+import EventRsvp from "#lib/EventRsvp.svelte";
+import EventShare from "#lib/EventShare.svelte";
 import EventVoicePlacement from "#lib/EventVoicePlacement.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Lifeline from "#lib/Lifeline.svelte";
@@ -140,8 +145,10 @@ const detailIslands = $derived([
   <nav class="event-back" aria-label="Event calendar">
     <a href={model.archiveReturn?.href ?? "/events"}>{model.archiveReturn?.label ?? "← All events"}</a>
   </nav>
-  {#if model.viewerModerator && model.review}{@html model.review.banner}{/if}
-  {#if model.viewerModerator && model.publishedNotice}{@html model.publishedNotice}{/if}
+  {#if model.viewerModerator && model.review}<EventReview review={model.review} part="banner" />{/if}
+  {#if model.viewerModerator && model.publishedNotice}
+    <p class="notice" role="status" data-testid="event-published">Published. Members can now see this event.</p>
+  {/if}
   <section class="event-hero" aria-label="Event overview">
     <p class="event-kicker">{model.game ?? "Community event"}</p>
     {#if model.isDraft}
@@ -182,7 +189,7 @@ const detailIslands = $derived([
         state="live" stale={false} viewerZone={model.zoneLabel} serverLive />
     </div>
   {:else}
-    {@html model.detailHtml.metadata}
+    <EventMetadata {model} />
   {/if}
   </div>
   <div class="event-layout-rail">
@@ -193,7 +200,7 @@ const detailIslands = $derived([
         <p class="seat-card-note">{`${echoNote}${listedSignUpCountText(model.goingCount)}.`}</p>
         {#if model.endedNext}<p><a href="/e/{model.endedNext.key}">Next one: {model.endedNext.date}</a></p>{/if}
       </section>
-      {#if model.viewerModerator && model.review}{@html model.review.rsvp}{/if}
+      {#if model.viewerModerator && model.review}<EventReview review={model.review} part="rsvp" />{/if}
     {:else}
     <section class="seat-card" aria-labelledby={seatHeading ? 'seat-card-heading' : undefined} aria-label={seatHeading ? undefined : 'RSVP'} data-testid="kit-seat-card">
       {#if seatHeading}
@@ -208,7 +215,7 @@ const detailIslands = $derived([
           {:else if model.seatCard.tag}<span class="seat-card-tag">{model.seatCard.tag.text}</span>{/if}
         </div>
       {/if}
-      <div class="event-rsvp">{@html model.detailHtml.rsvp}</div>
+      <div class="event-rsvp">{#if model.viewerModerator && model.review}<EventReview review={model.review} part="rsvp" />{:else}<EventRsvp {model} />{/if}</div>
       {#if openSeat}<a class="seat-action" href={model.icsUrl}>Add to calendar</a>{/if}
       {#if model.seatCard.note}<p class="seat-card-note">{model.seatCard.note}</p>{/if}
     </section>
@@ -232,10 +239,10 @@ const detailIslands = $derived([
       </section>
     {/if}
     {#if voice}<EventVoicePlacement eventKey={model.eventKey} view={voice} />{/if}
-    {@html model.detailHtml.share}
+    <EventShare {model} />
   </div>
   <div class="event-layout-body" class:ended={Boolean(lifecycle)}>
-  {#if lifecycle || live}{@html model.detailHtml.metadata}{/if}
+  {#if lifecycle || live}<EventMetadata {model} />{/if}
   {#if model.status === "published" && !model.isDraft && !model.isPast && !model.isEnded && !model.review}
     {@render nowLine?.()}
   {/if}
@@ -300,7 +307,7 @@ const detailIslands = $derived([
       {/if}
     </div>
   </div>
-  {@html model.detailHtml.roster}
+  <EventRoster {model} />
   </div>
   </div>
   {@html detailIslands.map((name) => `<script src="/islands/${name}.js" defer></` + "script>").join("")}
@@ -336,7 +343,7 @@ const detailIslands = $derived([
       </section>
     {/if}
   </div>
-  {#if model.viewerModerator && model.review}{@html model.review.actions}{/if}
+  {#if model.viewerModerator && model.review}<EventReview review={model.review} part="actions" />{/if}
   {#if bar}
     <aside class="event-seat-bar" aria-label="Your seat" data-state={bar.state}>
       <p><strong>{bar.title}</strong><br />{bar.detail}</p>

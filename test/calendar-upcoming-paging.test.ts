@@ -21,7 +21,7 @@ import {
   EVENTS_UPCOMING_PAGE_SIZE,
 } from "../src/islands/contracts";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { createMemberDataFixture, testDatabaseUrl } from "./helpers/member-data-db";
 
 const raw = process.env.DATABASE_URL;

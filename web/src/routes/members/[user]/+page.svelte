@@ -2,7 +2,7 @@
 import ProfileView from "#lib/ProfileView.svelte";
 import type { PageProps } from "./$types";
 
-let { data, form }: PageProps = $props();
+let { data }: PageProps = $props();
 </script>
 
 <ProfileView
@@ -14,7 +14,4 @@ let { data, form }: PageProps = $props();
   joinResult={data.joinResult}
   sharedGames={data.sharedGames}
   restoredWrite={data.restoredWrite}
-  errors={form?.errors}
-  values={form?.values}
-  statsDraftWarning={form?.values !== undefined}
 />

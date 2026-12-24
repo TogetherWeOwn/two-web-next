@@ -447,10 +447,10 @@ describe("acceptance: JSON/ICS have no Kit entries and RSVP mutations stay Hono-
     expect(rsvp).toContain('app.delete("/events/:key/rsvp"');
     expect(rsvp).toContain('app.post("/e/:key/rsvp"');
     const detail = read("web/src/lib/EventDetail.svelte");
-    const control = read("src/events/rsvp-button.tsx");
-    expect(detail).toContain("{@html model.detailHtml.rsvp}");
+    const control = read("web/src/lib/EventRsvp.svelte");
+    expect(detail).toContain("<EventRsvp {model} />");
     expect(control).toContain(
-      '<form method="post" action={rsvpActionHref(e.eventKey, attendeePage)}',
+      '<form method="post" action={rsvpActionHref(model.eventKey, model.attendeesPaging.page)}',
     );
     expect(read("src/events/attendee-paths.ts")).toContain(
       "`/e/${encodeURIComponent(eventKey)}/rsvp`",

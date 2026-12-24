@@ -711,7 +711,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const html = await response.text();
         expectEventTitle(html, fields.title);
         expect(html).toContain('data-event-editor="" data-event-draft=""');
-        expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+        expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
         const persisted = (await fixture.db.select().from(events)).find(
           (r) => r.eventKey === "01K00000000000000000000011",
         )!;

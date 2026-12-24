@@ -4,11 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
-import {
-  withEventDetailHtml,
-  type DetailLeavesModel,
-  type EventDetailHtml,
-} from "../../src/events/detail-leaves";
+import type { KitEventDetailModel } from "../../src/events/kit-detail";
 
 const webRequire = createRequire(new URL("../../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -18,9 +14,7 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-type SeriesDetailModel = DetailLeavesModel & { detailHtml: EventDetailHtml };
-
-let cachedRender: ((model: SeriesDetailModel) => string) | null = null;
+let cachedRender: ((model: KitEventDetailModel) => string) | null = null;
 export async function renderSeriesDetail(model: Record<string, unknown>): Promise<string> {
   if (!cachedRender) {
     const worktree = fileURLToPath(new URL("../../", import.meta.url));
@@ -68,12 +62,12 @@ export function renderDetail(model) {
         ],
       });
       const bundle = (await import(pathToFileURL(outfile).href)) as {
-        renderDetail: (model: SeriesDetailModel) => string;
+        renderDetail: (model: KitEventDetailModel) => string;
       };
       cachedRender = bundle.renderDetail;
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
   }
-  return cachedRender!(withEventDetailHtml(model as unknown as DetailLeavesModel));
+  return cachedRender!(model as unknown as KitEventDetailModel);
 }

@@ -11,8 +11,8 @@ import type { Env } from "../src/env";
 import type { Db } from "../src/db/index";
 import { emptyGrid } from "../src/hotzones/aggregates";
 import { GAMES_NOT_MEASURED } from "../src/hotzones/games";
-import { renderHotzoneGrid } from "../src/hotzones/pages";
 import { registerHotzoneRoutes } from "../src/hotzones/routes";
+import { utcPeriodShortcuts } from "../src/hotzones/season";
 import { loadHotzonesIndexData } from "../src/kit-hotzones";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -157,19 +157,18 @@ const captions = (html: string) =>
 
 function kitFixture(signal: string | null, season: string) {
   const cells = emptyGrid();
-  const gridHtml = renderHotzoneGrid(cells, `Activity for season ${season}`);
   return {
     appUrl: APP_URL,
     season,
     signal,
     joins: cells,
+    cells,
+    voice: { state: "unavailable" },
+    shortcuts: utcPeriodShortcuts(),
     total: 0,
     joinsTotal: 0,
     eventCount: 0,
     retentionNote: null,
-    gridHtml,
-    joinsHtml: gridHtml,
-    voiceHtml: "<p>Voice activity is unavailable right now.</p>",
   };
 }
 
