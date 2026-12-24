@@ -15,6 +15,8 @@ import {
 import type { AccessSink } from "./access-log";
 import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
+import { isLiveRefresh } from "./discord-live/page";
+import { liveViewer } from "./discord-live/reader";
 import {
   isContentLeafPath,
   isKitFallbackDocument,
@@ -423,7 +425,7 @@ export interface HookDispatchDeps {
   fixtureAdminDashboard?: boolean;
   fixtureAdminAttendance?: boolean;
   sessionFor?: (event: HookEventLike) => Promise<KitLocals>;
-  homePanelsFor?: (request: Request) => Promise<KitHomePanels>;
+  homePanelsFor?: (request: Request, viewer: Promise<string | null>) => Promise<KitHomePanels>;
   homeRenewalFor?: (event: HookEventLike) => Promise<string | null>;
   authStatusCookieFor?: (
     event: HookEventLike,
@@ -596,6 +598,7 @@ function releasedEventDetailRenewsSession(
   if (response.status !== 200 && response.status !== 403) return false;
   if (!response.headers.get("content-type")?.includes("text/html")) return false;
   if (event.request.headers.get("x-two-island") === "attendees-live") return false;
+  if (isLiveRefresh(event.request)) return false;
   const locals = event.locals as Partial<KitLocals> | undefined;
   return locals?.status === "authenticated";
 }
@@ -975,9 +978,11 @@ async function dispatchKitRequest(
         requestId,
       );
     } else {
+      const session = bridgeSession();
+      const viewer = () => session.then(() => liveViewer(event.locals));
       const [, homePanels] = await Promise.all([
-        bridgeSession(),
-        route.path === "/" ? deps.homePanelsFor?.(event.request) : undefined,
+        session,
+        route.path === "/" ? deps.homePanelsFor?.(event.request, viewer()) : undefined,
       ]);
       if (homePanels) event.locals = { ...(event.locals as object), homePanels };
       response = await renderMemberRead(event, reads, deps, (released) => {
@@ -1004,6 +1009,7 @@ async function dispatchKitRequest(
     response === releasedMemberResponse &&
     event.request.method === "GET" &&
     !event.isDataRequest &&
+    !isLiveRefresh(event.request) &&
     response.status === 200 &&
     response.headers.get("content-type")?.includes("text/html") &&
     locals?.status === "authenticated";

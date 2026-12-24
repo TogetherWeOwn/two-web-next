@@ -172,6 +172,32 @@ from the bot-owned read-only views `web_v1.live_counts` and
 `rank_order`, failures degrading to hidden counts rather than errors. The
 web never migrates bot tables or queries member-level bot data.
 
+### Live Discord data
+
+The bot posts its whole picture of the server to
+`POST /internal/discord-live/v1/ingest` after each change and at least every
+10 seconds: who is in which voice room, who may see each room, member, online
+and rank counts, and Discord's scheduled events. Each post replaces the last
+one, so the next post repairs a missed one.
+
+One Durable Object, [`LiveHub`](../src/discord-live/hub.ts), checks the
+signature and keeps the newest picture in memory, never in storage. A page
+reads it through [`readLive`](../src/discord-live/reader.ts), which returns
+only what that viewer may know. The hub also holds one WebSocket per open page
+and sends it a new revision when that viewer's part changes. The browser script
+[`live.js`](../assets/islands/live.js) then fetches the same page again and
+updates its `data-live` parts, so the server alone decides what each person
+sees. RSVP and event writes on the site send a new revision the same way.
+
+To make a page live: call `readLive` before the page's other reads, return
+`live: livePage(live)` from its load, render `<LiveFeed live={data.live} />`,
+and give each changing part its own `data-live` name. Leave script-driven
+controls outside those parts.
+
+Data older than 30 seconds shows its age, after 2 minutes the page calls it
+frozen, and after 10 minutes the page says it has none. A restarted hub starts
+empty and recovers with the bot's next post.
+
 ## 6. Auth and sessions
 
 Read from: [src/sessions.ts](../src/sessions.ts),
@@ -304,6 +330,7 @@ exactly once.
 | `src/csp-reports.ts` | http-guard |
 | `src/db/` | persistence |
 | `src/discord-http.ts` | auth |
+| `src/discord-live/` | bot |
 | `src/discord-widget.ts` | join |
 | `src/discord.ts` | auth |
 | `src/ember-fallback-style.ts` | http-guard |
@@ -369,7 +396,6 @@ exactly once.
 | `src/kit-worker-response.ts` | http-guard |
 | `src/leaderboards/` | profiles |
 | `src/leaf-critical-css.ts` | content |
-| `src/live/` | bot |
 | `src/log-budget.ts` | observability |
 | `src/mcp/` | content |
 | `src/media-type.ts` | http-guard |

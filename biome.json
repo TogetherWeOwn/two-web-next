@@ -92,8 +92,7 @@
         "!src/games/store-extras-job.ts",
         "!src/http/login-session.ts",
         "!src/jobs/preview.ts",
-        "!src/leaderboards/sparks.ts",
-        "!src/live/socket-route.ts"
+        "!src/leaderboards/sparks.ts"
       ],
       "linter": {
         "rules": {

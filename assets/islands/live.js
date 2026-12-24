@@ -1,0 +1,145 @@
+import { ageLabel, LIVE_ISLAND, SOCKET_PATH } from "../../src/discord-live/page";
+
+/**
+ * Keeps an open page current. The socket only says that something this visitor
+ * may see has changed. The page then fetches itself and updates every
+ * `data-live` part, so the server stays the one place that decides what to show.
+ */
+const FIRST_RETRY_MS = 1_000;
+const LAST_RETRY_MS = 30_000;
+// The bot posts every 10 seconds and each post reaches every open page.
+const SILENCE_MS = 45_000;
+const FETCH_TIMEOUT_MS = 10_000;
+// Without a socket the page checks for itself, at the slowest retry pace.
+const POLL_AFTER_FAILURES = 3;
+
+const feed = document.querySelector("[data-live-rev]");
+let shownRev = feed.dataset.liveRev;
+let socket;
+let failures = 0;
+let retry;
+let silence;
+let fetching = false;
+let wanted;
+let ageMs = Number(feed.dataset.liveAge || NaN);
+let agedAt = performance.now();
+
+function morph(from, to) {
+  if (from.isEqualNode(to)) return;
+  if (from.nodeName !== to.nodeName) {
+    from.replaceWith(to);
+    return;
+  }
+  if (from.nodeType !== Node.ELEMENT_NODE) {
+    from.nodeValue = to.nodeValue;
+    return;
+  }
+  for (const { name } of [...from.attributes])
+    if (!to.hasAttribute(name)) from.removeAttribute(name);
+  for (const { name, value } of [...to.attributes])
+    if (from.getAttribute(name) !== value) from.setAttribute(name, value);
+  const old = [...from.childNodes];
+  const next = [...to.childNodes];
+  next.forEach((node, index) => {
+    if (old[index]) morph(old[index], node);
+    else from.append(node);
+  });
+  for (const node of old.slice(next.length)) node.remove();
+}
+
+function showAge() {
+  if (Number.isNaN(ageMs)) return;
+  const text = ageLabel(ageMs + performance.now() - agedAt);
+  for (const node of document.querySelectorAll("[data-live-age-text]"))
+    if (node.textContent !== text) node.textContent = text;
+}
+
+async function refresh(rev) {
+  wanted = rev;
+  if (fetching) return;
+  fetching = true;
+  try {
+    while (wanted !== shownRev) {
+      const target = wanted;
+      const response = await fetch(location.href, {
+        cache: "no-store",
+        headers: { accept: "text/html", "x-two-island": LIVE_ISLAND },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!response.ok || response.redirected) throw new Error("Page unavailable");
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      for (const part of document.querySelectorAll("[data-live]")) {
+        const next = page.querySelector(`[data-live="${part.dataset.live}"]`);
+        if (next && part.isConnected) morph(part, document.importNode(next, true));
+      }
+      for (const { dataset } of document.querySelectorAll('[data-island="going-count"]'))
+        document.dispatchEvent(
+          new CustomEvent("going-count-updated", { detail: { eventKey: dataset.eventKey } }),
+        );
+      shownRev = target;
+      showAge();
+    }
+  } catch {
+    // The next frame or reconnect asks again.
+    shownRev = null;
+  } finally {
+    fetching = false;
+  }
+}
+
+function lost(from) {
+  if (socket !== from) return;
+  socket = undefined;
+  clearTimeout(silence);
+  from.close();
+  failures += 1;
+  if (failures >= POLL_AFTER_FAILURES) {
+    shownRev = null;
+    void refresh(undefined);
+  }
+  const wait = Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), LAST_RETRY_MS);
+  // Spread the visitors out, so a site deploy does not bring them all back at once.
+  retry = setTimeout(connect, wait * (0.5 + Math.random() / 2));
+}
+
+function connect() {
+  if (socket) return;
+  clearTimeout(retry);
+  const url = new URL(SOCKET_PATH, location.href);
+  url.protocol = url.protocol.replace("http", "ws");
+  const opened = new WebSocket(url);
+  const expectFrame = () => {
+    clearTimeout(silence);
+    silence = setTimeout(lost, SILENCE_MS, opened);
+  };
+  socket = opened;
+  expectFrame();
+  opened.addEventListener("message", ({ data }) => {
+    if (socket !== opened) return;
+    failures = 0;
+    expectFrame();
+    const frame = JSON.parse(data);
+    ageMs = frame.ageMs ?? NaN;
+    agedAt = performance.now();
+    void refresh(frame.rev);
+  });
+  opened.addEventListener("close", () => lost(opened));
+}
+
+connect();
+setInterval(showAge, 1_000);
+window.addEventListener("online", connect);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) connect();
+});
+// A page kept for the back button must not hold a socket.
+window.addEventListener("pagehide", () => {
+  const closing = socket;
+  socket = undefined;
+  clearTimeout(retry);
+  clearTimeout(silence);
+  closing?.close();
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) connect();
+});
