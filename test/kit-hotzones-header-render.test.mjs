@@ -81,18 +81,15 @@ function fixture(signal, season) {
     season,
     signal,
     joins: cells,
-    voice: cells,
-    games: cells,
-    cells,
+    voice: { state: "counting" },
     total: 0,
     joinsTotal: 0,
     eventCount: 0,
     retentionNote: null,
-    estimated: signal !== "joins",
     gridHtml,
     joinsHtml: gridHtml,
     voiceHtml: gridHtml,
-    gamesHtml: gridHtml,
+    data: { signal, cells, voice: { state: "counting" }, total: 0, eventCount: 0 },
   };
 }
 
