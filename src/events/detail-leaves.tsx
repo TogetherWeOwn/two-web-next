@@ -393,7 +393,7 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
               : ended
                 ? "No sign-ups are listed."
                 : "No one is listed as going yet."}{" "}
-            <a href={eventJoinHref("/join/discord", model.joinReturnTo, model.joinSource)}>
+            <a href={eventJoinHref("/auth/discord", model.joinReturnTo, model.joinSource)}>
               sign in to {ended ? "see who signed up" : "see who's in"}
             </a>
             .

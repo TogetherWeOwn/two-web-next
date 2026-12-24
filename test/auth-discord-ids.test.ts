@@ -5,6 +5,7 @@ import { fetchMemberRoles } from "../src/roles";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
+import { knownRoster } from "./helpers/known-roster";
 
 const GUILD = "2".repeat(18);
 const USER = "3".repeat(18);
@@ -227,6 +228,7 @@ describe("sign-in route with a hostile provider id", () => {
       DISCORD_INVITE_URL: "https://discord.gg/fixture-invite",
       SESSION_SECRET: "fixture signing key ".repeat(3),
       DISCORD_MODERATOR_ROLE_IDS: "1".repeat(18),
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: store,
       JOIN_DEPS: { store: async () => withThrottleTx(sql) },
     };

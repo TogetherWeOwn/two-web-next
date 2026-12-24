@@ -410,7 +410,7 @@ function rosterJoinContext(html: string, testid: string, joinPath: string) {
   };
 }
 
-const guestNext = `/join/discord?next=${encodeURIComponent(PATH)}`;
+const guestNext = `/auth/discord?next=${encodeURIComponent(PATH)}`;
 const joinNext = `/join?next=${encodeURIComponent(PATH)}`;
 
 describe("honest roster: guest nudge per twin (?next= preserved)", () => {
@@ -650,7 +650,7 @@ describe("correction: roster join links keep bounded validated return context", 
     for (const [label, search, archive, page] of contextCases) {
       const guestHtml = await (await source.request(undefined, `${PATH}${search}`)).text();
       expect(
-        rosterJoinContext(guestHtml, "event-roster-guest-nudge", "/join/discord"),
+        rosterJoinContext(guestHtml, "event-roster-guest-nudge", "/auth/discord"),
         `guest ${label}`,
       ).toEqual({ archive, page });
       const outsiderHtml = await (await source.request(outsider, `${PATH}${search}`)).text();
@@ -667,7 +667,7 @@ describe("correction: roster join links keep bounded validated return context", 
     for (const [label, search, archive, page] of contextCases) {
       const guest = await kitHtml(renderDetail, kitStore(), GUEST, search);
       expect(
-        rosterJoinContext(guest.html, "event-roster-guest-nudge", "/join/discord"),
+        rosterJoinContext(guest.html, "event-roster-guest-nudge", "/auth/discord"),
         `guest ${label}`,
       ).toEqual({ archive, page });
       const outsider = await kitHtml(renderDetail, kitStore(), outsiderKitSession(), search);
@@ -685,7 +685,7 @@ describe.each([
   {
     audience: "guest sign-in",
     testid: "event-roster-guest-nudge",
-    joinPath: "/join/discord",
+    joinPath: "/auth/discord",
     session: GUEST,
   },
   {

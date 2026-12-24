@@ -3,6 +3,7 @@ import { createMemorySessionStore } from "../src/sessions";
 import {
   CALLERS,
   expectIssued,
+  expectSentToJoin,
   prepareSignin,
   priorSession,
   settledWithin,
@@ -98,6 +99,7 @@ describe.each(CALLERS)("%s connect stall", (caller) => {
     const store = createMemorySessionStore();
     const prior = await priorSession(store);
     const env = signinEnv({
+      ROSTER_STORE: undefined,
       SESSION_STORE: store,
       DATABASE_URL: "postgres://localhost:1/stall-test",
     });
@@ -120,18 +122,24 @@ describe.each(CALLERS)("%s connect stall", (caller) => {
       ).not.toBeNull();
       expect(elapsed).toBeGreaterThanOrEqual(1800);
       expect(elapsed).toBeLessThan(4000);
-      await expectIssued(response!, caller, store);
-      expect(await store.get(prior.hash)).toBeNull();
+      if (caller === "oauth") {
+        // OAuth cannot tell whether the account exists, so Join asks first.
+        expectSentToJoin(response!);
+        expect(await store.get(prior.hash)).not.toBeNull();
+      } else {
+        await expectIssued(response!, caller, store);
+        expect(await store.get(prior.hash)).toBeNull();
+      }
       expect(stall.clients).toHaveLength(1);
       const client = stall.clients[0]!;
       expect(client.beginCalls).toBe(1);
       expect(client.endCalls).toEqual([{ timeout: 0 }]);
       expect(client.ended).toBe(true);
       expect(warn).toHaveBeenCalledWith(
-        "roster upsert failed",
+        caller === "oauth" ? "account lookup timed out" : "roster upsert failed",
         expect.objectContaining({ exception: expect.any(String) }),
       );
-      expect(calls).toHaveLength(caller === "qa" ? 0 : 4);
+      expect(calls).toHaveLength({ qa: 0, oauth: 2, join: 4 }[caller]);
     } finally {
       for (const client of stall.clients) {
         client.beginReject?.(new Error("test cleanup"));

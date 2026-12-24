@@ -304,7 +304,11 @@ describe("W15 join landing and recovery parity", () => {
     const { env: e } = isolated();
     const next = "/events?month=2026-10";
     const res = await app.request(`/join?next=${encodeURIComponent(next)}`, {}, e);
-    expect(await res.text()).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
+    const html = await res.text();
+    expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
+    expect(html).toContain(
+      `href="/auth/discord?next=${encodeURIComponent(next)}" data-testid="signin"`,
+    );
   });
 
   it.each(["https://evil.test/", "//evil.test/", "/\\evil.test", "javascript:alert(1)"])(
@@ -315,6 +319,7 @@ describe("W15 join landing and recovery parity", () => {
         await app.request(`/join?next=${encodeURIComponent(next)}`, {}, e)
       ).text();
       expect(html).toContain('href="/join/discord"');
+      expect(html).toContain('href="/auth/discord" data-testid="signin"');
       expect(html).not.toContain(encodeURIComponent(next));
     },
   );

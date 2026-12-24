@@ -10,6 +10,7 @@ import type { JoinResult } from "../src/discord";
 import type { Env } from "../src/env";
 import { finishJoin, JOIN_OUTCOMES, liveBotAdd, type BotAdd } from "../src/join/service";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const TOK = "***synthetic-access-7f3a***";
 const BOT = "***synthetic-bot-9k2m***";
@@ -117,6 +118,7 @@ function isolatedJoin(bot?: (botToken: string) => BotAdd) {
   const create = vi.spyOn(store, "create");
   const e = {
     ...env,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fake.sql, ...(bot ? { bot } : {}) },
   } as unknown as Env;
@@ -441,7 +443,7 @@ describe("BotAdd seam: retryAfter rides only on rate_limited, through finishJoin
 describe("login auto-join: a rate-limited auto join carries Retry-After on the same redirect", () => {
   async function loginRoundTrip(putAnswer: PutAnswer) {
     const store = createMemorySessionStore();
-    const e = { ...env, SESSION_STORE: store } as Env;
+    const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     const logs = captureDiagnosticStream();
     const calls = stubDiscord(putAnswer);
     const start = await app.request("/auth/discord", {}, e);

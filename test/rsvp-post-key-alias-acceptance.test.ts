@@ -509,7 +509,7 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
       const res = await f.post(lower(KEY), status, null);
       expect(res.status, status).toBe(303);
       expect(res.headers.get("location"), status).toBe(
-        `/join/discord?next=${encodeURIComponent(`/e/${KEY}`)}`,
+        `/auth/discord?next=${encodeURIComponent(`/e/${KEY}`)}`,
       );
     }
     expect(f.fake.transactions()).toBe(0);

@@ -144,7 +144,7 @@ async function expectNative(page: Page, h: Harness, path: string) {
   for (const [kind, endpoint] of [
     ["header", "/auth/discord"],
     ["hero", "/join"],
-    ["cards", "/join/discord"],
+    ["cards", "/auth/discord"],
   ] as const) {
     for (const href of want[kind]) {
       const url = new URL(href!, ORIGIN);

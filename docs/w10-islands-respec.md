@@ -76,7 +76,7 @@ TOG-6990 syncing-vs-failed, TOG-8715 honeypot swallow).
   flight (`aria-busy`); throttle wait (CM copy verbatim, `role="status"`, button stays
   enabled); failure alert beside an enabled control; session-expired → login link with
   `?next=` return path captured at SSR (never the update endpoint), through the
-  existing `/join/discord` signed-return flow, not the home-only auth alias.
+  `/auth/discord` sign-in. First-time visitors continue on `/join` with the same path.
 - Member controls are POST form submits to `/e/{key}/rsvp` without JavaScript;
   the adapter reuses the JSON handlers' auth, caller identity, traps and shared
   budget, then returns 303 to the event. The binder prevents native submission

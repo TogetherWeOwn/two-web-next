@@ -13,6 +13,7 @@ const {
   widgetSnapshot,
   widgetStale,
   oneClickHref,
+  signInHref,
   appUrl,
   joinResult,
   notice,
@@ -27,7 +28,7 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
 
 {#snippet accountChrome()}
   <div>
-    <a class="ember-header-action" href="/auth/discord" aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
+    <a class="ember-header-action" href={signInHref} aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
   </div>
 {/snippet}
 

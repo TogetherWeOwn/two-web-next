@@ -5,6 +5,7 @@ import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const env: Env = {
   APP_URL: "https://next.example.test",
@@ -57,6 +58,7 @@ function isolated() {
   const create = vi.spyOn(store, "create");
   const e = {
     ...env,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fake.sql },
   } as unknown as Env;

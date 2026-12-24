@@ -15,6 +15,7 @@ import {
 } from "../src/sessions";
 import { migrateJoin } from "../src/join/service";
 import { authTestDatabaseUrl } from "./helpers/auth-test-db";
+import { knownRoster } from "./helpers/known-roster";
 
 const url = authTestDatabaseUrl();
 const baseEnv: Env = {
@@ -100,6 +101,7 @@ function fixture(store: SessionStore, sql?: Sql) {
   const instrumented = { ...store, create, replace };
   const env = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: instrumented,
     JOIN_DEPS: { store: async () => sql ?? withThrottleTx(fake) },
   } as Env;
