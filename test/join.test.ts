@@ -598,7 +598,7 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).toContain('data-testid="recovery-retry"');
     expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });

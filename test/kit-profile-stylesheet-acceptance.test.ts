@@ -357,15 +357,17 @@ describe("stylesheet-only ownership and token controls", () => {
     expect(layoutCss).toContain("--color-lobby-surface");
   });
 
-  it("leaves profile GET entries disabled and POST/PATCH writes Hono-owned", () => {
+  it("serves profile documents from SvelteKit and keeps writes out of the page manifest", () => {
     for (const [path, manifestPath] of [
       ["/profile", "/profile"],
       [`/members/${MEMBER_ID}`, "/members/:user"],
     ]) {
       const entry = ROUTE_MANIFEST.find((entry) => entry.path === manifestPath);
-      expect(entry).toMatchObject({ enabled: false, method: "GET" });
+      expect(entry).toMatchObject({ enabled: true, method: "GET" });
       for (const method of ["GET", "HEAD", "POST", "PATCH"]) {
-        expect(decideOwner(new Request(`${APP_URL}${path}`, { method }))).toBe("hono");
+        expect(decideOwner(new Request(`${APP_URL}${path}`, { method }))).toBe(
+          method === "GET" || method === "HEAD" ? "kit" : "hono",
+        );
       }
     }
   });

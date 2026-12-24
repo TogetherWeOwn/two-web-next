@@ -73,7 +73,7 @@ describe("Steam route and consent guardrails", () => {
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
-  it("keeps routes and the profile panel off by default and requires v10 on the apex", async () => {
+  it("keeps routes off by default and requires v10 on the apex", async () => {
     const f = setup();
     for (const value of [undefined, "false", "True", "1"]) {
       expect(
@@ -97,7 +97,7 @@ describe("Steam route and consent guardrails", () => {
     expect(steamLinkingOrigin({ ...env, APP_URL: "http://127.0.0.1:8787" })).toBe(
       "http://127.0.0.1:8787",
     );
-    for (const { path, method } of [{ path: "/profile", method: "GET" }, ...KIT_STEAM_ROUTES]) {
+    for (const { path, method } of KIT_STEAM_ROUTES) {
       const url = new URL(path, origin);
       const response = await dispatchHookRequest(
         { url, request: new Request(url, { method }), route: { id: path } },

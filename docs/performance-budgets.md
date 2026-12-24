@@ -150,7 +150,9 @@ LHCI starts/stops the fixture worker itself, listening only on `127.0.0.1:8787`.
 Do not run another service on that port. The dedicated Wrangler config has no
 Hyperdrive, database, queue, cron, remote service or deployment route. The fixture
 worker discards runtime bindings, injects a read-only Drizzle proxy and in-memory
-sessions, and serves the production Hono pages with the production public assets.
+sessions, and serves the old Hono pages with the production public assets.
+Production no longer serves these pages, so the result says nothing about the
+live site.
 It refuses OAuth, writes, authenticated requests and routes outside the audit set.
 The proxy admits only complete anonymous-read SQL statements with the expected
 parameters. Homepage read callbacks use fresh local read-only proxies, with only

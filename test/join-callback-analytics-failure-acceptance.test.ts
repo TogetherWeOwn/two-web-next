@@ -256,7 +256,7 @@ describe("join callback with an INSERT-throwing analytics store", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(sessionCookie(res)).not.toContain("__Host-two_session=");
     expect(fake.attemptInsertTries).toBe(1);

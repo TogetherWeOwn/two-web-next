@@ -22,8 +22,12 @@ export default defineConfig({
     // globalSetup (not setupFiles): runs in a separate process, so importing
     // the helper here cannot bind the real `postgres` driver ahead of suites
     // that vi.mock it (e.g. test/member-data-fixture.test.ts).
-    globalSetup: ["./test/global-test-db-guard.ts"],
-    setupFiles: ["./test/setup-ci-vitest-postgres.ts", "./test/setup-discord-events-cache.ts"],
+    globalSetup: ["./test/global-test-db-guard.ts", "./test/global-site-pages.ts"],
+    setupFiles: [
+      "./test/setup-ci-vitest-postgres.ts",
+      "./test/setup-discord-events-cache.ts",
+      "./test/setup-site-pages.ts",
+    ],
     sequence: { setupFiles: "list" },
     testTimeout: 30_000,
     hookTimeout: 60_000,

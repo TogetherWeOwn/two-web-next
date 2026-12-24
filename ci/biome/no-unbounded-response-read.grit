@@ -69,7 +69,7 @@ or {
       r".*/src/discord\.ts",
       r".*/src/events/routes-rsvp\.tsx",
       r".*/src/member-reads\.ts",
-      r".*/src/profiles/kit-write\.tsx",
+      r".*/src/profiles/kit-write\.ts",
       r".*/src/roles\.ts",
       r".*/tail/worker\.ts",
       r".*/web/src/lib/server/game-share-image\.ts",

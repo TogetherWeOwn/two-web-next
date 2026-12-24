@@ -41,7 +41,7 @@ it.each([
   },
   { name: "moderator HEAD, no database", path: index, method: "HEAD", status: 503 },
 ])("routes the review queue: $name", async ({ path, method, actor = MODERATOR, ...test }) => {
-  const env = { ...baseEnv, ...on, ...test.flags, APP_URL: appUrl, KIT_ROUTE_ADMIN: "true" };
+  const env = { ...baseEnv, ...on, ...test.flags, APP_URL: appUrl };
   const bindings = { ...env, SESSION_STORE: sessions, THROTTLE_STORE: vi.fn(async () => null) };
   const url = new URL(path, appUrl);
   const cookie = await cookieFor(sessions, actor);

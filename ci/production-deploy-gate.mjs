@@ -1273,12 +1273,8 @@ export function assertKitProductionCandidate(rootText, kitText, checkoutRoot = u
     throw new Error("Kit candidate must name the root production Worker two-web-next-production");
   }
   for (const flag of KIT_ROUTE_FLAGS) {
-    if (
-      ["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN"].includes(flag) &&
-      kit.vars?.[flag] === undefined
-    )
-      continue;
-    if (kit.vars?.[flag] !== "false") throw new Error(`Kit candidate ${flag} must be "false"`);
+    if (kit.vars?.[flag] !== undefined && kit.vars[flag] !== "false")
+      throw new Error(`Kit candidate ${flag} must be "false"`);
   }
   if (!Array.isArray(kit.triggers?.crons) || kit.triggers.crons.length !== 0) {
     throw new Error("Kit candidate must declare empty crons");

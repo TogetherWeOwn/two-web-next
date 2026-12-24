@@ -52,8 +52,8 @@ expires within two hours (120 minutes after its last session-refreshing page vie
 normal browsing can rotate and extend that idle window, but never beyond
 24 hours from the login that started the session lineage. Rotation preserves
 that start time; reaching the absolute cap requires a fresh sign-in and role
-lookup. Kit-served admin pages rotate the session exactly like the Hono
-panel, under the same absolute cap, and run the same mid-session recheck.
+lookup. SvelteKit serves the admin pages and rotates the session on them under
+that cap. It runs the same mid-session recheck.
 For immediate invalidation — during an incident, or while Discord is
 unavailable — an authorized operator should run the command below. It does not depend on the
 moderator signing out. First dry-run, check the active-session count, then apply
@@ -234,8 +234,8 @@ submission, not live validation, and does not disappear merely because you type.
 
 Ordinary form loads do not move focus. The existing unsaved-draft departure
 warning stays armed after rejection and while you correct the draft; navigating
-away can still discard it. Kit presentations use the same form actions: rejected
-POSTs are rendered by Hono, not a second Kit save or error endpoint.
+away can still discard it. Each form has one endpoint. It saves the draft or
+returns the rejected form.
 
 ## Recover a stale event or featured draft
 
@@ -309,21 +309,13 @@ mutating buttons submit immediately with no action-confirmation dialog.
 Double-check the event/slot and intended action before pressing one. The event
 editor's separate browser warning for unsaved changes is not action approval.
 
-### Kit admin shells (shipped; join-attempts pair Kit-served)
+### How the admin pages are served
 
-Each of the 10 admin GET routes above also ships a Kit shell. The
-mixed-mode truth: the migration is GET-only; all 11 POST form actions stay
-Hono with no manifest entries of their own. Most shell entries in
-`src/route-ownership.ts` (`ROUTE_MANIFEST`) still read `enabled: false`, so
-Hono serves those pages; the join-attempts list and detail entries read
-`enabled: true`, so Kit serves those two pages wherever the Kit handler
-runs. Kit shells reuse the same guard,
-reads, filters, sort, pagination and copy, mirroring the event/featured
-CRUD, RSVP roster, and join-attempts audit workflows below; the remaining
-shells stay disabled pending their enablement reviews described in
-[Kit parity gates](kit-parity-gates.md).
+SvelteKit serves every admin page in the table below, for every moderator. It
+also serves the endpoints behind all 11 admin forms: seven for events and four
+for featured slots. No setting or flag chooses another version of a page.
 
-| Admin path | Kit shell |
+| Admin path | Page |
 |---|---|
 | `/admin` | `web/src/routes/admin/+page.svelte` |
 | `/admin/events` | `web/src/routes/admin/events/+page.svelte` |
@@ -336,20 +328,13 @@ shells stay disabled pending their enablement reviews described in
 | `/admin/join-attempts` | `web/src/routes/admin/join-attempts/+page.svelte` |
 | `/admin/join-attempts/:id` | `web/src/routes/admin/join-attempts/[id]/+page.svelte` |
 
-All shells render inside the shared `web/src/lib/AdminShell.svelte` chrome
+All pages render inside the shared `web/src/lib/AdminShell.svelte` chrome
 with server-side rendering only (no client takeover): moderator-only pages
 with a skip link, `noindex, nofollow`, no canonical link, and no guest
-chrome. If a shell ever misbehaves after enablement, the rollback is a
-manifest disable: returning its entry to `enabled: false` hands the route
-back to the unchanged Hono handler. Each shell is pinned by its Kit suite —
-`test/kit-admin-*` for dashboard, events and featured,
-`test/kit-join-attempt*` and `test/kit-activity-log*` for those shells. The
-Kit parity gates additionally cover the enabled join-attempts pair:
-`PARITY_ROUTES` in `ci/kit-parity-gates.mjs` covers public routes
-(including `/events/past`, `/join`, `/auth/recover`, `/about`, `/faq`, and
-the hot-zone paths), the authenticated member leaderboard
-(`/leaderboards/members`) and the moderator join-attempts list and detail;
-the remaining moderator-admin journeys stay Hono-only, ledgered as skipped.
+chrome. If a page misbehaves after a release, the rollback is the previous
+Worker version ([roll back a merge](operations/03_release.md#roll-back-a-merge)).
+The tests are `test/kit-admin-*` for the dashboard, events and featured pages,
+and `test/kit-join-attempt*` and `test/kit-activity-log*` for the others.
 
 ## Create, edit and publish an event
 
@@ -436,7 +421,7 @@ leave-page warning for unsaved changes (including after a rejected Save).
    Members can now see this event.** The editor and list still offer their direct
    Publish actions; those keep the existing editor landing.
 
-Hono and Kit share the preview chrome without duplicating the member rendering.
+The preview adds its own chrome around the member page and does not duplicate it.
 
 ### Cancel, past events and unsupported controls
 

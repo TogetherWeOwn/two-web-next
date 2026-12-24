@@ -176,9 +176,7 @@ async function dispatchKit(
 ) {
   const request = kitRequest(path, headers);
   const url = new URL(request.url);
-  const isDataRequest = url.pathname.endsWith("/__data.json");
-  if (isDataRequest) url.pathname = url.pathname.slice(0, -"/__data.json".length);
-  const event: HookEventLike = { request, url, isDataRequest, route: { id: "/about" } };
+  const event: HookEventLike = { request, url, route: { id: "/about" } };
   const seen: Seen = {};
   const resolveFn = vi.fn(async (renderEvent: HookEventLike) => {
     seen.locals =
@@ -372,7 +370,7 @@ describe("Kit dispatch x-request-id", () => {
 });
 
 describe("Kit error contracts unchanged", () => {
-  it("feed and machine contracts stay non-HTML while Kit responses gain the header", async () => {
+  it("feed and machine contracts stay non-HTML", async () => {
     const browserAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
     expect(isFeedPath("/events/abc.ics")).toBe(true);
     expect(
@@ -391,19 +389,6 @@ describe("Kit error contracts unchanged", () => {
       ),
     ).toBe("json");
     expect(negotiateKitError(new Request("https://next.example.test/about"))).toBe("html");
-
-    const payload = '{"type":"data","nodes":[]}';
-    const { res } = await dispatchKit(
-      "/about/__data.json",
-      { "cf-ray": RAY },
-      200,
-      "application/json",
-      payload,
-    );
-    const header = res.headers.get("x-request-id");
-    expect(header).toBe(RAY);
-    expect(res.headers.get("content-type")).toContain("application/json");
-    expect(await res.text()).toBe(payload);
 
     const html = renderErrorShell(503, { [referenceProp]: RAY });
     expect(referenceOf(html)).toBe(RAY);
