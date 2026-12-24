@@ -621,3 +621,74 @@ describe("Kit home document session renewal", () => {
     },
   );
 });
+
+describe("Event detail tab sync", () => {
+  const page = (status = 200) =>
+    new Response("<!doctype html><html><body>event</body></html>", {
+      status,
+      headers: { "content-type": "text/html" },
+    });
+
+  it.each([
+    ["member", MEMBER, "GET", 200, 1],
+    ["non-member", { ...MEMBER, member: false }, "GET", 200, 1],
+    ["moderator", { ...MEMBER, moderator: true }, "GET", 200, 1],
+    ["guest", null, "GET", 200, 0],
+    ["member HEAD", MEMBER, "HEAD", 200, 0],
+    ["refused member", MEMBER, "GET", 403, 0],
+  ] as const)("tells a %s page about a sign-out elsewhere", async (_, actor, method, status, n) => {
+    const { deps, env, store } = harness();
+    const session = actor && (await mint(store, actor));
+    const response = await dispatchHookRequest(
+      eventFor(`/e/${KEY}`, session?.cookie ?? null, method),
+      {
+        ...deps,
+        authStatusCookieFor: kitAuthStatusCookieFor(env),
+        resolve: async () => page(status),
+      },
+    );
+    expect(response.status).toBe(status);
+    const probes = response.headers
+      .getSetCookie()
+      .filter((c) => c.startsWith(`${AUTH_STATUS_COOKIE}=`));
+    expect(probes).toHaveLength(n);
+    expect((await response.text()).split('src="/islands/auth-status.js"')).toHaveLength(n + 1);
+    if (n) {
+      const next = expectRotationCookie(response, session!.token);
+      const signed = await parseSigned(probes[0]!.split(";")[0]!, SECRET);
+      expect(signed[AUTH_STATUS_COOKIE]).toBe(await store.statusHash(await hashToken(next)));
+    }
+  });
+
+  it.each([
+    ["/e/:key", `/e/${KEY}`, "/e/[key]"],
+    ["/profile", "/profile", "/profile"],
+    ["/leaderboards/members", "/leaderboards/members", "/leaderboards/members"],
+  ])("answers a refused %s in the format the client accepts", async (_, path, id) => {
+    const { deps } = harness();
+    const answer = async (status: number, accept: string) => {
+      const event = eventFor(path, null, "GET", { accept });
+      event.route = { id };
+      return dispatchHookRequest(event, {
+        ...deps,
+        manifest: ROUTE_MANIFEST,
+        resolve: async () => page(status),
+      });
+    };
+    for (const [status, error] of [
+      [403, "forbidden"],
+      [503, "db_unavailable"],
+    ] as const) {
+      const html = await answer(status, "text/html");
+      const json = await answer(status, "application/json");
+      for (const response of [html, json]) {
+        expect(response.status).toBe(status);
+        expect(response.headers.get("vary")).toMatch(/\bAccept\b/);
+        expect(response.headers.get("retry-after")).toBe(status === 503 ? "60" : null);
+      }
+      expect(html.headers.get("content-type")).toContain("text/html");
+      expect(json.headers.get("content-type")).toBe("application/json");
+      expect(await json.json()).toMatchObject({ error });
+    }
+  });
+});

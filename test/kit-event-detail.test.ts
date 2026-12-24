@@ -1043,6 +1043,29 @@ describe("Kit detail presentation", () => {
     expect(end.model.rsvpClosed).toBe("past");
   });
 
+  it("lets a member who is going withdraw while the event is live", async () => {
+    const startsAt = new Date("2030-01-10T20:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date(+startsAt + 60_000));
+    const { outcome } = await resolve(
+      KEY,
+      fakeStore({
+        event: { ...row({ startsAt }), goingCount: 1, goingOccupancy: 1 },
+        answer: { status: "going", syncedToDiscordAt: null },
+      }),
+      memberSession(MEMBER_ID, false),
+    );
+    if (outcome.kind !== "ok") throw new Error(outcome.kind);
+    expect(outcome.model.liveTime).toBeDefined();
+    const { renderDetail } = await buildKitEventDetailBundle();
+    const html = renderDetail(outcome.model as unknown as Record<string, unknown>);
+    expect(html).toMatch(
+      new RegExp(
+        `<form method="post" action="/e/${KEY}/rsvp"[\\s\\S]*?name="status" value="withdraw"`,
+      ),
+    );
+    expect(html.match(/data-testid="rsvp-syncing"/g)).toHaveLength(1);
+  });
+
   function freezeRosterClock() {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2030-01-10T21:00:00Z"));

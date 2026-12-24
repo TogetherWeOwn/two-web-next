@@ -29,6 +29,7 @@ import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
+import { negotiatedPageRefusal } from "./error-responses";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
@@ -970,7 +971,9 @@ async function dispatchKitRequest(
         event.request,
         async () => {
           await bridgeSession();
-          return renderMemberRead(event, reads, deps);
+          return renderMemberRead(event, reads, deps, (released) => {
+            releasedMemberResponse = released;
+          });
         },
         requestId,
       );
@@ -1019,8 +1022,7 @@ async function dispatchKitRequest(
     if (
       renewHome ||
       (response === releasedMemberResponse &&
-        locals.session?.member === true &&
-        ["/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
+        ["/e/:key", "/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
     ) {
       const html = await response.clone().text();
       accountDocument =
@@ -1061,12 +1063,11 @@ async function dispatchKitRequest(
       });
     }
   }
-  const documentRotationFor =
-    renewHome || releasedAccountDocument
+  const documentRotationFor = releasedEventDetailRenewsSession(route, event, response)
+    ? deps.eventDetailRotationFor
+    : renewHome || releasedAccountDocument
       ? deps.homeRenewalFor
-      : releasedEventDetailRenewsSession(route, event, response)
-        ? deps.eventDetailRotationFor
-        : undefined;
+      : undefined;
   if (documentRotationFor) {
     try {
       const cookie = await documentRotationFor(event);
@@ -1142,6 +1143,7 @@ async function dispatchKitRequest(
       response.headers.delete("etag");
     }
   }
+  if (!api) response = await negotiatedPageRefusal(event.request, response, requestId);
   return finishKitResponse(response, event, deps, requestId);
 }
 
