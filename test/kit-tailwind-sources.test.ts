@@ -22,6 +22,9 @@ const localClasses = new Set([
   "admin-table",
   "actions",
   "support-reference",
+  "admin-back",
+  "secondary",
+  "record",
 ]);
 
 type Node = { type?: string; [key: string]: unknown };

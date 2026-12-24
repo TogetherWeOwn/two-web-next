@@ -7,12 +7,8 @@ let { data }: PageProps = $props();
 const island = '<script src="/islands/admin-event-editor.js" defer></' + "script>";
 </script>
 
-<svelte:head>
-  <link rel="stylesheet" href="/featured-editor.css" />
-</svelte:head>
-
 <AdminShell restoredWrite={data.restoredWrite} title="New featured slot">
-<section class="base-theme featured-form featured-editor">
+<section class="featured-form featured-editor">
   <h1>New featured slot</h1>
   <form method="post" action="/admin/featured" data-event-editor="">
     <!-- Native maxlength counts UTF-16 units and truncates supplementary

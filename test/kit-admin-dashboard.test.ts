@@ -194,13 +194,18 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
     ]) {
       expect(page).toContain(needle);
     }
-    expect(read("web/src/lib/AdminShell.svelte")).toContain('href="/"');
+    expect(read("web/src/lib/AdminShell.svelte")).toContain("<EmberHeader");
+    expect(read("web/src/lib/EmberHeader.svelte")).toContain('href="/"');
   });
 
   it("keeps the scroll-region focus outline visible on the dark canvas", () => {
-    const page = read("web/src/routes/admin/+page.svelte");
-    expect(page).toMatch(/\.admin-table-scroll\)?:focus-visible/);
-    expect(page).toContain("outline: var(--focus-width) solid var(--color-lobby-focus)");
+    const shell = read("web/src/lib/AdminShell.svelte");
+    expect(shell).toContain('class="ember-shell base-theme kit-admin"');
+    expect(shell).toContain('href="/theme.css"');
+    expect(read("assets/theme.css")).toContain(
+      ".base-theme :focus-visible { outline: var(--focus-width) solid var(--focus-ring);",
+    );
+    expect(read("web/src/lib/admin.css")).not.toMatch(/outline:\s*(?:0|none)/);
   });
 
   it("admin chrome is responsive, labelled, skippable and never indexed", () => {

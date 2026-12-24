@@ -10,12 +10,8 @@ const island =
   "script>";
 </script>
 
-<svelte:head>
-  <link rel="stylesheet" href="/featured-editor.css" />
-</svelte:head>
-
 <AdminShell restoredWrite={data.restoredWrite} title={`Edit ${data.view.title}`}>
-<section class="base-theme featured-form featured-editor">
+<section class="featured-form featured-editor">
   <h1 id="featured-editor-heading">Edit {data.view.title}</h1>
   <section
     class="featured-preview"

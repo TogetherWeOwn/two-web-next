@@ -1,0 +1,511 @@
+/* Moderator pages. AdminShell links this after ember-shell.css. */
+
+/* Links between the admin pages */
+.admin-bar {
+  border-bottom: 1px solid var(--ember-hair-1);
+  background: color-mix(in srgb, var(--two-color-bg-surface) 70%, transparent);
+}
+.admin-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 clamp(16px, 2.5vw, 32px);
+  box-sizing: border-box;
+  max-width: var(--two-layout-container);
+  min-height: 48px;
+  margin-inline: auto;
+  padding-inline: var(--two-layout-gutter-wide);
+}
+.admin-bar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.kit-admin .admin-bar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--two-color-text-secondary);
+  font-size: var(--two-font-size-small);
+  font-weight: var(--two-font-weight-medium);
+  text-decoration: none;
+}
+.kit-admin .admin-bar a:hover {
+  color: var(--two-color-text-primary);
+  text-decoration: underline;
+}
+.kit-admin .admin-bar a[aria-current] {
+  color: var(--two-color-ember);
+}
+.kit-admin .admin-bar .admin-home {
+  font: var(--two-font-weight-regular) var(--two-font-size-label) / 1.4 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+  text-transform: uppercase;
+}
+
+/* Page heads */
+.kit-admin .admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 20px;
+}
+.kit-admin .admin-head h1 {
+  margin: 0;
+}
+.kit-admin .admin-back {
+  margin: 0 0 14px;
+  font-size: var(--two-font-size-small);
+}
+.kit-admin h1 {
+  overflow-wrap: anywhere;
+}
+.kit-admin main section section {
+  margin-top: 36px;
+  padding: 0;
+  border: 0;
+}
+.kit-admin main p {
+  max-width: 72ch;
+}
+.kit-admin main > section > h2 {
+  margin-top: 32px;
+}
+.kit-admin :is(.hint, [id$="-scroll-hint"]) {
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+}
+.kit-admin [id$="-scroll-hint"] {
+  margin: 0 0 8px;
+}
+
+/* Dashboard */
+.kit-admin .dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 0 28px;
+}
+.kit-admin .dashboard > :not(.dashboard-widget) {
+  grid-column: 1 / -1;
+}
+.kit-admin .dashboard .lead {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.kit-admin .dashboard .facts {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 14px;
+  margin: 24px 0 0;
+}
+.kit-admin .dashboard .card h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.kit-admin .dashboard .card p {
+  margin: 0;
+}
+
+/* Filters */
+.kit-admin .filters {
+  gap: 14px 16px;
+  margin: 0 0 20px;
+  padding: 18px 20px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+}
+.kit-admin .filters .field {
+  flex: 0 1 auto;
+  margin: 0;
+}
+.kit-admin .filters .field:has(input[type="search"]) {
+  flex: 1 1 13rem;
+}
+.kit-admin .filters .filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.kit-admin .filters .hint {
+  margin: 0;
+}
+
+/* Tables */
+.kit-admin :is(.admin-table-scroll, .featured-table-scroll) {
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+  scrollbar-color: var(--two-color-line-control) transparent;
+}
+.kit-admin .admin-table {
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: none;
+  font-size: var(--two-font-size-small);
+}
+.kit-admin section > .admin-table {
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+}
+.kit-admin .featured-table {
+  min-width: 52rem;
+}
+.kit-admin .admin-table :is(th, td) {
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--ember-hair-1);
+  vertical-align: top;
+}
+.kit-admin .admin-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.kit-admin .admin-table thead th {
+  border-bottom-color: var(--ember-hair-2);
+  white-space: nowrap;
+}
+.kit-admin .admin-table thead a {
+  color: inherit;
+  text-decoration-color: var(--two-color-line-control);
+}
+.kit-admin .admin-table [aria-sort] a {
+  color: var(--two-color-text-primary);
+}
+.kit-admin .admin-table tbody th {
+  font-weight: var(--two-font-weight-regular);
+}
+.kit-admin .admin-table :is(time, .count, .event-fill, .featured-position, .admin-chronology) {
+  font-family: var(--two-font-data);
+  font-variant-numeric: tabular-nums;
+}
+.kit-admin .admin-table .count {
+  text-align: right;
+}
+.kit-admin .admin-table :is(time, .event-fill, .admin-chronology) {
+  white-space: nowrap;
+}
+.kit-admin .admin-table td[colspan] {
+  padding-block: 20px;
+  color: var(--two-color-text-secondary);
+}
+/* The first column names the row, so it stays put while the rest scrolls. */
+.kit-admin :is(.admin-table-scroll, .featured-table-scroll) :is(th, td):first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--two-color-bg-surface);
+}
+.kit-admin .admin-table td:first-child:not([colspan]) {
+  min-width: 9rem;
+  max-width: clamp(9rem, 30vw, 18rem);
+  overflow-wrap: anywhere;
+}
+.kit-admin .admin-table form {
+  margin: 0;
+}
+
+/* Status words */
+.kit-admin :is(.event-status, .featured-status, .record-status) {
+  display: inline-block;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--two-radius-pill);
+  background: var(--two-color-bg-overlay);
+  color: var(--two-color-text-secondary);
+  font: var(--two-font-weight-regular) var(--two-font-size-label) / 1.4 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.kit-admin :is(.event-status[data-status="published"], .featured-status-live) {
+  background: var(--two-color-ok-bg);
+  color: var(--two-color-ok);
+}
+.kit-admin :is(.featured-status-scheduled, .record-status.open) {
+  background: var(--two-color-warn-bg);
+  color: var(--two-color-warn);
+}
+.kit-admin .event-status[data-status="cancelled"] {
+  background: var(--two-color-danger-bg);
+  color: var(--two-color-danger);
+}
+.kit-admin .fill-note {
+  display: block;
+  color: var(--two-color-warn);
+}
+
+/* Small actions inside a row or under a form */
+.kit-admin .actions {
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin: 20px 0 0;
+}
+.kit-admin .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  margin-block: -3px;
+}
+.kit-admin :where(button).link {
+  min-height: 28px;
+  padding: 0;
+  color: var(--two-color-text-link);
+  text-align: left;
+}
+.kit-admin :is(button.link, .rsvp-review summary):hover {
+  color: var(--two-color-accent-hi);
+}
+.kit-admin .editor-action,
+.kit-admin .rsvp-review .btn,
+.kit-admin .featured-delete .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 22px;
+  border: 1px solid rgba(255, 236, 220, 0.18);
+  border-radius: var(--two-radius-pill);
+  background: color-mix(in srgb, var(--two-color-bg-raised) 92%, transparent);
+  box-shadow: none;
+  color: var(--two-color-text-primary);
+  font: 650 var(--two-font-size-ui) / 1.2 var(--two-font-ui);
+  text-decoration: none;
+}
+.kit-admin .editor-action:hover,
+.kit-admin .rsvp-review .btn:hover,
+.kit-admin .featured-delete .link:hover {
+  background: var(--two-color-bg-overlay);
+  color: var(--two-color-text-primary);
+}
+.kit-admin .editor-action.primary {
+  border-color: transparent;
+  background: var(--ember-primary) border-box;
+  box-shadow: var(--ember-primary-shadow);
+  color: var(--two-color-on-accent);
+}
+.kit-admin .editor-action.primary:hover {
+  background: var(--two-color-accent-hi);
+}
+.kit-admin .editor-action.quiet {
+  padding-inline: 4px;
+  border-color: transparent;
+  background: none;
+  color: var(--two-color-text-link);
+  font-weight: var(--two-font-weight-medium);
+  text-decoration: underline;
+}
+.kit-admin .editor-action.danger,
+.kit-admin .rsvp-review .btn,
+.kit-admin .featured-delete .link {
+  border-color: color-mix(in srgb, var(--two-color-danger) 55%, transparent);
+  background: var(--two-color-danger-bg);
+  color: var(--two-color-danger);
+}
+
+/* Pausing RSVPs asks for a second click */
+.kit-admin .rsvp-review summary {
+  color: var(--two-color-text-link);
+  font-weight: var(--two-font-weight-regular);
+}
+.kit-admin .rsvp-review[open] {
+  box-sizing: border-box;
+  border-color: var(--ember-hair-2);
+  border-radius: var(--two-radius-m);
+  background: var(--two-color-bg-surface);
+}
+.kit-admin .admin-table .rsvp-review {
+  min-width: 0;
+}
+.kit-admin .admin-table .rsvp-review summary {
+  min-height: 28px;
+  padding: 3px 0;
+}
+.kit-admin .admin-table .rsvp-review[open] {
+  min-width: 14rem;
+}
+
+/* Editors */
+.kit-admin form[data-event-editor] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 20px 24px;
+  align-items: start;
+  margin-top: 20px;
+  padding: 24px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+  box-shadow: var(--ember-card-shadow);
+}
+.kit-admin
+  form[data-event-editor]
+  > :is(.field:has(textarea), fieldset, .hint, .actions, .featured-window-fields) {
+  grid-column: 1 / -1;
+}
+.kit-admin .featured-form form[data-event-editor] > .field:first-of-type {
+  grid-column: 1 / -1;
+}
+.kit-admin form[data-event-editor] :is(.field, .hint, .actions) {
+  margin: 0;
+}
+.kit-admin :is(fieldset, .featured-window-fields) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 16px 24px;
+  align-items: start;
+}
+.kit-admin fieldset {
+  margin: 0;
+  background: none;
+}
+.kit-admin legend {
+  padding: 0 8px;
+}
+.kit-admin .field:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 10px;
+}
+.kit-admin .field:has(> input[type="checkbox"]) > :is(input, label) {
+  flex: none;
+  width: auto;
+}
+.kit-admin .field > input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+}
+.kit-admin .field :is([aria-invalid="true"], :user-invalid) {
+  border-color: var(--two-color-danger);
+}
+.kit-admin .field .error {
+  margin: 0;
+  color: var(--two-color-danger);
+  font-size: var(--two-font-size-small);
+}
+.kit-admin .notice[data-admin-validation-summary] {
+  background: var(--two-color-danger-bg);
+  box-shadow: inset 3px 0 0 var(--two-color-danger);
+}
+.kit-admin .notice ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.kit-admin :is(.editor-status, .featured-preview) {
+  padding: 22px 24px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+}
+.kit-admin .editor-status .actions {
+  align-items: flex-start;
+  margin: 0;
+}
+.kit-admin .editor-status .rsvp-review {
+  flex-basis: 100%;
+}
+.kit-admin .featured-preview {
+  margin-top: 20px;
+}
+.kit-admin .featured-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 24px;
+}
+.kit-admin .featured-window-value {
+  display: block;
+}
+.kit-admin .featured-image {
+  border: 0;
+  border-radius: var(--two-radius-m);
+}
+.kit-admin .featured-delete {
+  margin-top: 28px;
+}
+
+/* One record as label and value rows */
+.kit-admin .record {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  gap: 10px 20px;
+  max-width: 760px;
+  margin: 0 0 28px;
+  padding: 20px 22px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+  overflow-wrap: anywhere;
+}
+.kit-admin .record dt {
+  color: var(--two-color-text-tertiary);
+  font: var(--two-font-size-label) / 1.8 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+  text-transform: uppercase;
+}
+.kit-admin .record dd {
+  margin: 0;
+}
+.kit-admin :is(.record, .admin-table) :is(code, time) {
+  font-family: var(--two-font-data);
+  font-size: var(--two-font-size-small);
+}
+.kit-admin .investigation-note {
+  padding: 14px 18px;
+  border-radius: var(--two-radius-m);
+  background: var(--two-color-warn-bg);
+  color: var(--two-color-warn);
+}
+
+/* The hint only helps where a table can be wider than the page. */
+@media (width >= 1000px) {
+  .kit-admin [id$="-scroll-hint"] {
+    display: none;
+  }
+  /* A hint under one field must not push the others off its line. */
+  .kit-admin .filters {
+    align-items: start;
+  }
+  .kit-admin .filters .field:not(:has(label)) {
+    margin-top: calc(var(--two-font-size-small) * 1.55 + 5px);
+  }
+}
+@media (width < 560px) {
+  .kit-admin .record {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .kit-admin .record dd + dt {
+    margin-top: 12px;
+  }
+  .kit-admin form[data-event-editor],
+  .kit-admin :is(.editor-status, .featured-preview) {
+    padding: 18px 16px;
+  }
+}
+@media (pointer: coarse) {
+  .kit-admin .link,
+  .kit-admin .admin-table td > a,
+  .kit-admin .admin-table .rsvp-review summary {
+    min-height: 44px;
+  }
+  .kit-admin .link,
+  .kit-admin .admin-table td > a {
+    display: inline-flex;
+    align-items: center;
+  }
+  .kit-admin .admin-table .rsvp-review summary {
+    padding-block: 11px;
+  }
+}
+@media (forced-colors: active) {
+  .kit-admin .admin-bar a[aria-current] {
+    text-decoration: underline;
+  }
+  .kit-admin :is(.event-status, .featured-status, .record-status) {
+    border: 1px solid CanvasText;
+  }
+}
