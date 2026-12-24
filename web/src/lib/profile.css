@@ -138,8 +138,11 @@
   letter-spacing: var(--two-tracking-label);
   text-transform: uppercase;
 }
-.profile-theme .profile-stats-grid {
+.profile-theme .profile-stats-grid.fact-tiles {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+}
+.profile-theme .profile-stats-grid .tag {
+  white-space: normal;
 }
 .profile-milestones {
   margin: 0;
