@@ -477,10 +477,10 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
     const { token } = await seedSession(store);
     const sessionFor = vi.fn(async (_event: HookEventLike) => guestLocals());
     const event = eventFor(
-      "/privacy",
+      "/unowned",
       [await pair(SESSION_COOKIE, token)],
       "next.example.test",
-      "/privacy",
+      "/[...path]",
     );
     const deps = depsFor({ sessionFor });
     const res = await dispatchHookRequest(event, deps);

@@ -13,13 +13,12 @@ import type { PageServerLoad } from "./$types";
 // together, so the read below waits on parent() — a guest 302 or
 // non-moderator 403 propagates before any database work. Keep the await
 // outside the try: only store failures map to 503.
-// No database answers the shared 503, and a classified database outage maps
-// to the same 503 — an uncaught load rejection would render SvelteKit's 500
-// error page instead. Any other failure emits the leak-free error.alert
-// diagnostic first (mirroring the event-edit resolver legs), then rethrows,
-// like the Hono boundary's 500. Exactly one setHeaders call on the success
-// path: SvelteKit throws `header_already_set` on a double-set, so the error
-// paths set none.
+// No database answers the shared 503. A failed read emits the leak-free
+// error.alert diagnostic first (mirroring the event-edit resolver legs). A
+// database outage then maps to the same 503, because an uncaught load
+// rejection renders SvelteKit's 500 error page. Any other failure rethrows.
+// Exactly one setHeaders call on the success path: SvelteKit throws
+// `header_already_set` on a double-set, so the error paths set none.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, url, setHeaders }) => {
@@ -35,8 +34,8 @@ export const load: PageServerLoad = async ({ parent, url, setHeaders }) => {
   try {
     fetched = await listEvents(db, raw);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) error(503, "Admin temporarily unavailable");
     alertRequestError(err, { method: "GET", route: "/admin/events" });
+    if (isDatabaseUnavailable(err)) error(503, "Admin temporarily unavailable");
     throw err;
   }
   setHeaders({ "cache-control": "private, no-store" });

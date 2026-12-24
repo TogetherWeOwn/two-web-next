@@ -1,8 +1,8 @@
 <script lang="ts">
-import type { TransitionRefusal } from "../../../src/admin/error-pages";
+import type { AdminErrorPage } from "../../../src/site-page";
 import AdminShell from "./AdminShell.svelte";
 
-let { heading, detail, recovery }: TransitionRefusal = $props();
+let { heading, detail, recovery = [] }: Omit<AdminErrorPage, "kind"> = $props();
 </script>
 
 <AdminShell title={heading} watchAuth={false}>

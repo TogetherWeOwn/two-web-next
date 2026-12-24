@@ -1,12 +1,8 @@
 import { renderDate } from "../render-clock";
 import { dbFor } from "../admin/db";
 import { savedEventReview } from "../admin/event-saved-review";
-import {
-  databaseUnavailable,
-  databaseUnavailableBuffered,
-  forbidden,
-  NotFoundPage,
-} from "../errors";
+import { renderNotFoundDocument } from "../error-responses";
+import { databaseUnavailable, databaseUnavailableBuffered, forbidden } from "../errors";
 import { bufferedMemberHtml, bufferedMemberText, memberReadBoundary } from "../member-reads";
 import { MAX_RETURN_DESTINATION_BYTES } from "../join/service";
 import { readJoinResult, takeJoinResult } from "../return-journey";
@@ -219,7 +215,7 @@ export function registerDetailRoutes(
     if (c.res.status === 404) {
       c.header("x-robots-tag", "noindex, nofollow");
       c.res = await c.html(
-        <NotFoundPage suggestions={await cachedNotFoundSuggestions(c.env, c.req.path)} />,
+        renderNotFoundDocument(await cachedNotFoundSuggestions(c.env, c.req.path)),
         404,
       );
     }

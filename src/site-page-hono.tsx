@@ -1,0 +1,57 @@
+import { ErrorPage } from "./admin/pages/shell";
+import {
+  BadRequestPage,
+  ForbiddenPage,
+  GonePage,
+  InternalErrorPage,
+  MaintenancePage,
+  NotFoundPage,
+  OwnProfileOnlyPage,
+  PayloadTooLargePage,
+  RateLimitedPage,
+  renderErrorDocument,
+} from "./error-pages";
+import { HotzoneBadSeasonPage, HotzoneSignalNotFoundPage } from "./hotzones/pages";
+import { honoRecoveryRenderer } from "./recovery-hono";
+import type { SiteErrorPage, SitePage } from "./site-page";
+
+function errorPage({ code, supportReference, ...page }: SiteErrorPage) {
+  if (page.ownProfileOnly) return <OwnProfileOnlyPage />;
+  switch (code) {
+    case 400:
+    case 415:
+      return <BadRequestPage code={`${code}`} />;
+    case 403:
+      return <ForbiddenPage supportReference={supportReference} />;
+    case 404:
+      return <NotFoundPage suggestions={page.suggestions} />;
+    case 410:
+      return <GonePage supportReference={supportReference} />;
+    case 413:
+      return (
+        <PayloadTooLargePage
+          returnHref={page.returnTo?.href}
+          returnLabel={page.returnTo?.label}
+          supportReference={supportReference}
+        />
+      );
+    case 429:
+      return <RateLimitedPage supportReference={supportReference} adminBack={page.adminBack} />;
+    case 503:
+      return <MaintenancePage supportReference={supportReference} />;
+    default:
+      return <InternalErrorPage supportReference={supportReference} />;
+  }
+}
+
+/** Renders site pages in the local Hono Worker, which has no SvelteKit renderer. */
+export function renderHonoSitePage(page: SitePage): Promise<string> {
+  if (page.kind === "recovery") return renderErrorDocument(honoRecoveryRenderer(page.recovery));
+  if (page.kind === "admin-error") {
+    const { heading, detail, recovery } = page;
+    return renderErrorDocument(<ErrorPage heading={heading} detail={detail} recovery={recovery} />);
+  }
+  if (page.kind === "error") return renderErrorDocument(errorPage(page));
+  const Refusal = page.code === 400 ? HotzoneBadSeasonPage : HotzoneSignalNotFoundPage;
+  return renderErrorDocument(<Refusal supportReference={page.supportReference} />);
+}

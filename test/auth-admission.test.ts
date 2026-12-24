@@ -524,7 +524,7 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
         { headers: { cookie: original.cookie } },
         disabled,
       );
-      expect(await res.text()).toContain("We couldn&#39;t add you automatically");
+      expect(await res.text()).toContain("We couldn't add you automatically");
       expect(sessionCookie(res)).toBeUndefined();
       expect(
         fetch.mock.calls.filter(
