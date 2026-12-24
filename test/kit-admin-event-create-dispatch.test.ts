@@ -1,6 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
-import type { RenderEventEditorRefusal } from "../src/admin/event-editor-refusal";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { KitLocals } from "../src/kit-session";
@@ -219,15 +218,11 @@ describe("Kit admin event submissions", () => {
     const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
       const { runAdminForm, runAdminEventEditorAction, runAdminCancel } = locals as {
         runAdminForm: () => Promise<never>;
-        runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
+        runAdminEventEditorAction: () => Promise<Response>;
         runAdminCancel: () => Promise<Response>;
       };
-      if (binding === "endpoint") {
-        if (id.endsWith("/cancel")) return runAdminCancel();
-        return runAdminEventEditorAction(async () => {
-          throw new Error("An oversized or unavailable submission reached transition validation");
-        });
-      }
+      if (binding === "endpoint")
+        return id.endsWith("/cancel") ? runAdminCancel() : runAdminEventEditorAction();
       await expect(runAdminForm()).rejects.toThrow("Kit action completed");
       return new Response(null, { status: 303 });
     });

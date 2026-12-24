@@ -10,7 +10,8 @@ import { APP_URL, CHECKED_AT } from "./featured-saved-content-cases";
 
 const root = process.cwd();
 const webRequire = createRequire(path.join(root, "web/package.json"));
-let kitRenderer: Promise<(view: unknown) => string> | undefined;
+type KitPages = { renderView: (view: unknown) => string; renderNew: () => string };
+let kitRenderer: Promise<KitPages> | undefined;
 
 function compiledKitRenderer() {
   return (kitRenderer ??= (async () => {
@@ -19,10 +20,13 @@ function compiledKitRenderer() {
       stdin: {
         contents: `import { render } from 'svelte/server';
           import Page from './web/src/routes/admin/featured/[id]/+page.svelte';
-          export const renderView = (view) => {
-            const result = render(Page, { props: { data: { view } } });
+          import NewPage from './web/src/routes/admin/featured/new/+page.svelte';
+          const html = (component, data) => {
+            const result = render(component, { props: { data } });
             return result.head + result.body;
-          };`,
+          };
+          export const renderView = (view) => html(Page, { view });
+          export const renderNew = () => html(NewPage, {});`,
         resolveDir: root,
       },
       bundle: true,
@@ -51,7 +55,7 @@ function compiledKitRenderer() {
     });
     const encoded = Buffer.from(result.outputFiles[0]!.text).toString("base64");
     const module = await import(`data:text/javascript;base64,${encoded}`);
-    return module.renderView as (view: unknown) => string;
+    return module as KitPages;
   })());
 }
 
@@ -107,5 +111,9 @@ export async function renderSavedKit(row: FeaturedEditRow, imageHosts?: string):
     imageHosts,
   });
   if (outcome.kind !== "ok") throw new Error(`Fixture admission failed: ${outcome.kind}`);
-  return (await compiledKitRenderer())(outcome.view);
+  return (await compiledKitRenderer()).renderView(outcome.view);
+}
+
+export async function renderNewKit(): Promise<string> {
+  return (await compiledKitRenderer()).renderNew();
 }

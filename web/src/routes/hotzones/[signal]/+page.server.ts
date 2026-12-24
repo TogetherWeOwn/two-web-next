@@ -3,14 +3,9 @@ import { env } from "cloudflare:workers";
 import type { PageServerLoad } from "./$types";
 import { dbFor } from "../../../../../src/admin/db";
 import { alertRequestError } from "../../../../../src/alerts";
-import { parseSeasonParam } from "../../../../../src/hotzones/season";
+import { parseSeasonParam, utcPeriodShortcuts } from "../../../../../src/hotzones/season";
 import { isHotzoneSignal } from "../../../../../src/hotzones/aggregates";
 import { loadHotzoneSignalData } from "../../../../../src/kit-hotzones";
-import {
-  renderHotzoneGrid,
-  renderPeriodPicker,
-  renderVoiceHours,
-} from "../../../../../src/hotzones/pages";
 
 export const csr = false;
 
@@ -35,19 +30,18 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders }) 
     const page = {
       season: data.season,
       appUrl: data.appUrl,
-      periodPickerHtml: renderPeriodPicker(`/hotzones/${data.signal}`, data.season),
+      shortcuts: utcPeriodShortcuts(),
     };
     if (data.signal === "joins")
       return {
         ...page,
         signal: data.signal,
-        gridHtml: await renderHotzoneGrid(data.cells, `Join activity for season ${data.season}`),
+        cells: data.cells,
         total: data.total,
         eventCount: data.eventCount,
         retentionNote: data.retentionNote,
       };
-    if (data.signal === "voice")
-      return { ...page, signal: data.signal, voiceHtml: await renderVoiceHours(data.voice) };
+    if (data.signal === "voice") return { ...page, signal: data.signal, voice: data.voice };
     return { ...page, signal: data.signal };
   } catch (err) {
     const status = (err as { status?: number })?.status;

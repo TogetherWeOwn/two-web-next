@@ -1,10 +1,8 @@
 import type { FC } from "hono/jsx";
-import { renderGoingCount, type RsvpClosedReason } from "../islands/contracts";
+import { renderGoingCount } from "../islands/contracts";
 import { listedSignUpCountText } from "../islands/contracts-going-count";
 import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
-import { kitOpenSeat } from "./kit-seat-actions";
-import type { EventAttendee, ViewerRsvp } from "./reads";
-import { RsvpControl } from "./rsvp-button";
+import type { EventAttendee } from "./reads";
 
 export interface DetailMetadataModel {
   eventKey: string;
@@ -42,27 +40,6 @@ export interface DetailShareModel {
   canonical: string;
   icsUrl: string;
   googleCalendarUrl: string | null;
-}
-
-export interface DetailLeavesModel
-  extends DetailMetadataModel,
-    DetailRosterModel,
-    DetailShareModel {
-  isOngoing?: boolean;
-  isEnded?: boolean;
-  rsvpOpen: boolean;
-  rsvpClosed: RsvpClosedReason | null;
-  answer: ViewerRsvp | null;
-  waitlistPosition: number | null;
-  viewerModerator: boolean;
-  review?: { rsvp: string };
-}
-
-export interface EventDetailHtml {
-  metadata: string;
-  rsvp: string;
-  roster: string;
-  share: string;
 }
 
 export const EventShare: FC<{ model: DetailShareModel; ended?: boolean }> = ({
@@ -410,45 +387,3 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
       </p>
     </section>
   );
-
-export function withEventDetailHtml<T extends DetailLeavesModel>(
-  model: T,
-): T & { detailHtml: EventDetailHtml } {
-  const review = model.viewerModerator ? model.review : undefined;
-  const ended = model.isEnded ?? false;
-  return {
-    ...model,
-    detailHtml: {
-      metadata: (
-        <EventMetadata
-          model={model}
-          showTimeFromNow={model.status !== "draft" && !model.isOngoing}
-          timeInBlock={Boolean(model.isOngoing && model.timeDatetime)}
-          retainEmptyInstants
-          ended={ended}
-          omitHost={Boolean(model.organizerName?.trim())}
-          refreshSeat={kitOpenSeat(model) !== null}
-          showSpotsLeft={
-            model.status !== "past" && model.status !== "cancelled" && model.rsvpClosed !== "past"
-          }
-        />
-      ).toString(),
-      rsvp: review
-        ? review.rsvp
-        : (
-            <RsvpControl
-              e={model}
-              closed={model.rsvpClosed}
-              member={model.viewerMember}
-              answer={model.answer}
-              waitlistPosition={model.waitlistPosition}
-              returnTo={model.joinReturnTo}
-              joinSource={model.joinSource}
-              attendeePage={model.attendeesPaging.page}
-            />
-          ).toString(),
-      roster: (<EventRoster model={model} ended={ended} />).toString(),
-      share: (<EventShare model={model} ended={ended} />).toString(),
-    },
-  };
-}
