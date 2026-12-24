@@ -9,6 +9,9 @@ import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../../src/admin/kit-source-evidence-route";
 import { refuseSourceEvidenceOrigin } from "../../src/admin/source-evidence";
 import { renderNotFoundDocument } from "../../src/error-responses";
+import { announceSiteChange } from "../../src/discord-live/reader";
+import { handleLiveRequest } from "../../src/discord-live/route";
+import { onCommittedChange } from "../../src/home-cache";
 import { recordBoardView, recordQueuedBoardView } from "../../src/hotzones/board-log";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
 import { prepareKitHomePanels } from "../../src/kit-home-panels";
@@ -66,6 +69,8 @@ import { pendingSitePage, renderKitSitePage } from "#lib/server/site-page.ts";
 import { installSitePageRenderer } from "../../src/site-page";
 
 installSitePageRenderer(renderKitSitePage);
+
+onCommittedChange(() => announceSiteChange(env));
 
 const admitCapture: Handle = ({ event, resolve }) => {
   if (typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true) {
@@ -179,7 +184,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       dispatchHotzonesRequest(request, env, render, undefined, requestId),
     sessionFor: kitSessionBridge(env),
     authStatusCookieFor: kitAuthStatusCookieFor(env),
-    homePanelsFor: (request) => prepareKitHomePanels(env, request),
+    homePanelsFor: (request, viewer) => prepareKitHomePanels(env, request, viewer),
     homeRenewalFor: kitDocumentRotationFor(env),
     eventDetailRotationFor: kitDocumentRotationFor(env),
     adminRenewalFor: kitAdminRenewalFor(env),
@@ -210,7 +215,11 @@ const observeResponse: Handle = ({ event, resolve }) =>
     observation.kitLogRoute(event.route),
   );
 
-const serveVisitor = sequence(admitCapture, observeResponse, dispatchWithSecurity);
+/** Later handlers rebuild the response, which would drop an accepted WebSocket. */
+const serveLive: Handle = async ({ event, resolve }) =>
+  (await handleLiveRequest(event.request, env)) ?? resolve(event);
+
+const serveVisitor = sequence(admitCapture, serveLive, observeResponse, dispatchWithSecurity);
 
 export const handle: Handle = ({ event, resolve }) => {
   const site = pendingSitePage(event.request);

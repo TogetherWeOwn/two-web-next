@@ -1,7 +1,7 @@
 <script lang="ts">
 import Button from "./Button.svelte";
+import VoiceAge from "./VoiceAge.svelte";
 import {
-  freshnessLabel,
   liveSentence,
   type LiveVoiceEvent,
   type NextVoiceEvent,
@@ -28,7 +28,7 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
 <div class="sentence">
   {#if view.snapshot}
     <p class="freshness" class:frozen>
-      <span aria-hidden="true"></span>From our Discord · {freshnessLabel(view.snapshot)}
+      <span aria-hidden="true"></span>From our Discord · <VoiceAge snapshot={view.snapshot} />
     </p>
   {/if}
   <h1 id={headingId}>{sentence.lead}{#if sentence.accent}{" "}<em>{sentence.accent}</em>{/if}</h1>
