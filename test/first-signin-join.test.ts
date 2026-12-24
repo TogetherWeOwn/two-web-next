@@ -138,7 +138,11 @@ describe("Sign in without an account", () => {
     const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: slow.sql });
     const event = "/e/01J00000000000000000000A01";
     const write = (await expiredWriteCookie("pending", event, SECRET)).split(";")[0];
-    const response = await signInFrom(`/auth/discord?next=${encodeURIComponent(event)}`, env, write);
+    const response = await signInFrom(
+      `/auth/discord?next=${encodeURIComponent(event)}`,
+      env,
+      write,
+    );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/?n=signin_failed");
     expectNothingSaved(response, calls, create);
