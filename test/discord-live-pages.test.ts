@@ -1,3 +1,4 @@
+import { globSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { withLiveCounts } from "../src/counts";
 import { profiles, users } from "../src/db/schema";
@@ -148,6 +149,17 @@ describe("numbers on a page", () => {
     const offline = { counts: { members: 54, online: null, ranks: null } };
     for (const live of [null, down, reading(null, offline), reading(ME)])
       expect(liveWidget(live)).toBeNull();
+  });
+
+  it("puts the live component on every page that loads live data", () => {
+    const live = globSync("web/src/routes/**/+page.server.ts").filter((path) =>
+      readFileSync(path, "utf8").includes("livePage("),
+    );
+    expect(live.length).toBeGreaterThan(2);
+    for (const path of live) {
+      const page = readFileSync(path.replace(".server.ts", ".svelte"), "utf8");
+      expect(page, path).toContain("<LiveFeed live={data.live} />");
+    }
   });
 
   it("labels an age in seconds, then minutes", () => {

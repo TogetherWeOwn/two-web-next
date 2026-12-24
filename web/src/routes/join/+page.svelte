@@ -156,6 +156,7 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
     </div>
   </div>
 </EmberShell>
+<LiveFeed live={data.live} />
 
 <style>
   .ember-join {

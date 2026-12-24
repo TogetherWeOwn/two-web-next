@@ -1,0 +1,36 @@
+# See Discord change on an open page
+
+An open page shows who is in voice, how many members are online and Discord's events, and updates by itself when they change.
+
+## Sub-features
+
+- `live-guest` shows a visitor the total in voice, never a name.
+- `live-member` shows a member the people in each room they can see.
+- `live-event` shows the event's voice room on its page.
+- `live-join` shows who is online on `/join`.
+- `live-recovery` catches up after a site restart and a lost connection.
+- `live-down` says the numbers are not available when the bot stops.
+
+## How to get to it (user POV)
+
+Open `/`, `/join` or an event page and leave it open. Join a voice room in Discord.
+
+## Driving it with Playwright
+
+Preconditions: The [game doctor](../SKILL.md#doctor) passes. The helper plays the bot: it signs posts with a test key and sends them to the Worker.
+
+```bash
+two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live.mjs" "$proof/live" | tee "$proof/live.log"
+```
+
+- **Down.** Before the bot's first post, expect **Voice numbers are not available right now.** and no numbers.
+- **Change.** The bot starts, someone joins voice, an event appears, the event's room fills and the online count changes. Each time, expect the open page to change without a reload.
+- **Private.** A visitor never sees a member's name or the room that only staff can see.
+- **Recovery.** Restart the Worker, then take the browser offline and back. Expect the open page to catch up without a reload.
+
+The log ends with the delay of each change in milliseconds.
+
+## Gotchas
+
+- The delays leave out Discord, the bot and the network. They cover the signed post, the hub, the socket, the page's own request and the update on screen.
+- The Discord widget and the scheduled events fallback cannot be reached here, so the log shows them failing.

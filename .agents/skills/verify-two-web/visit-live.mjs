@@ -22,7 +22,7 @@ assert.ok(output, "Usage: visit-live.mjs NEW_DIRECTORY");
 assert.ok(process.env.DATABASE_URL, "Set DATABASE_URL to a disposable test database");
 const DOWN = "Voice numbers are not available right now.";
 
-/** Posts the whole picture after each change and every two seconds, as the real bot does. */
+/** Posts the whole picture after each change, like the real bot, and also every two seconds. */
 function startBot(origin) {
   let picture = botFeed({ guild_id: GUILD });
   let connected = true;
