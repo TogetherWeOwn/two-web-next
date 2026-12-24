@@ -184,7 +184,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
 
 <style>
   .title-search { margin-block: 0 1.25rem; }
-  .title-search form { display: grid; gap: 6px; max-inline-size: 26rem; }
+  .title-search form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-inline-size: 26rem; }
   .search-links { display: flex; flex-wrap: wrap; gap: 6px 1rem; }
   .search-controls { display: flex; gap: 0.5rem; }
   .search-controls input { flex: 1; min-inline-size: 0; }
