@@ -27,7 +27,8 @@ There are two different journeys:
   who has never signed in lands on `/join` instead, before we save anything or
   add them to Discord. They continue with **Join with Discord**. If we
   can't look the account up, nobody is signed in and the homepage offers another
-  try.
+  try. If the database is down, they see the outage page. Either way, signing in
+  again still returns them to the page they came for.
 - **Invite fallback:** `/discord` redirects to a Discord invite without
   consulting the session, database or bot. It bypasses website OAuth, not
   Discord's rules screening or the validity of the invite itself.

@@ -170,7 +170,7 @@ describe("Sign in without an account", () => {
     expect(refused.headers.getSetCookie().join("\n")).not.toContain(EXPIRED_WRITE_COOKIE);
   });
 
-  it("shows the outage page when the database is down", async () => {
+  it("shows the outage page when the database is down, then returns to the event", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const calls = stubSigninDiscord();
@@ -180,9 +180,20 @@ describe("Sign in without an account", () => {
       throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
     });
     const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: down.sql });
-    const response = await (await prepareSignin("oauth", env))();
+    const event = "/e/01J00000000000000000000A01";
+    const write = (await expiredWriteCookie("pending", event, SECRET)).split(";")[0];
+    const response = await signInFrom(
+      `/auth/discord?next=${encodeURIComponent(event)}`,
+      env,
+      write,
+    );
     expect(response.status).toBe(503);
     expectNothingSaved(response, calls, create);
+
+    const recovered = { ...env, ROSTER_STORE: knownRoster } as typeof env;
+    const retried = await signInFrom("/auth/discord", recovered, kept(response));
+    expect(retried.headers.get("location")).toBe(event);
+    expect(await reminder(event, env, kept(retried))).toContain(REMINDER);
   });
 });
 

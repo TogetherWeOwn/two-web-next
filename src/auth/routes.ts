@@ -138,8 +138,16 @@ export async function completeDiscordLogin(
     return redirect(isProviderOutage(meta.kind) ? "/?n=signin_unavailable" : "/?n=signin_failed");
   }
 
+  const keepForRetry = async () => {
+    if (returnTo) appendCookie(await loginIntendedCookie(returnTo, env.SESSION_SECRET));
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
+    }
+  };
+
   // First-time visitors agree on /join before we save them or add them to Discord.
-  const known = await hasAccount(env, user.id).catch((err: unknown) => {
+  const known = await hasAccount(env, user.id).catch(async (err: unknown) => {
+    await keepForRetry();
     // The lookup sets its own short time limits, so hitting one is not an outage.
     if (isDatabaseUnavailable(err) && !isDatabaseQueryCancellation(err)) throw err;
     console.warn("account lookup failed", {
@@ -148,14 +156,11 @@ export async function completeDiscordLogin(
     });
     return null;
   });
-  if (!known && expiredWrite) {
-    appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
-  }
-  if (known === null) {
-    if (returnTo) appendCookie(await loginIntendedCookie(returnTo, env.SESSION_SECRET));
-    return redirect("/?n=signin_failed");
-  }
+  if (known === null) return redirect("/?n=signin_failed");
   if (!known) {
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
+    }
     return redirect(returnTo ? `/join?next=${encodeURIComponent(returnTo)}` : "/join");
   }
 
@@ -194,10 +199,7 @@ export async function completeDiscordLogin(
     moderator,
   });
   if (join !== "joined" && join !== "already_member") {
-    if (returnTo) appendCookie(await loginIntendedCookie(returnTo, env.SESSION_SECRET));
-    if (expiredWrite) {
-      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
-    }
+    await keepForRetry();
     if (joinRetryAfter !== undefined) headers.set("Retry-After", String(joinRetryAfter));
     return redirect("/?n=join_failed");
   }
