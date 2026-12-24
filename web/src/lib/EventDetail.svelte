@@ -16,12 +16,7 @@ import {
 } from "../../../src/events/kit-seat-actions";
 import { isPublicJoinUrl } from "../../../src/events/public-join-url";
 import { HOME_JOIN_RESULT_COPY } from "../../../src/home-copy";
-import {
-  EVENT_ONGOING_TESTID,
-  RSVP_COPY,
-  RSVP_SYNCED_TESTID,
-  RSVP_SYNCING_TESTID,
-} from "../../../src/islands/contracts";
+import { EVENT_ONGOING_TESTID, RSVP_COPY } from "../../../src/islands/contracts";
 import { listedSignUpCountText } from "../../../src/islands/contracts-going-count";
 import "./event-detail.css";
 import type { LifelineStep } from "./lifeline";
@@ -156,7 +151,6 @@ const detailIslands = $derived([
     {#if live}
       <div class="lifecycle-tags">
         {@render liveTag(EVENT_ONGOING_TESTID)}
-        {#if savedLive}<span class="event-tag you">You're in</span>{/if}
       </div>
     {/if}
     {#if openSeat}<span class="seat-open-snapshot"><span class="event-tag ok">{KIT_SIGNUPS_OPEN}</span></span>{/if}
@@ -201,15 +195,6 @@ const detailIslands = $derived([
         {#if model.endedNext}<p><a href="/e/{model.endedNext.key}">Next one: {model.endedNext.date}</a></p>{/if}
       </section>
       {#if model.viewerModerator && model.review}{@html model.review.rsvp}{/if}
-    {:else if savedLive}
-      <section class="seat-card" aria-labelledby="seat-card-heading" data-testid="kit-seat-card">
-        <div class="seat-card-head"><h2 id="seat-card-heading">You're in.</h2>{@render liveTag()}</div>
-        {#if model.answer?.syncedToDiscordAt}
-          <p class="seat-card-note" data-testid={RSVP_SYNCED_TESTID}>{RSVP_COPY.synced}</p>
-        {:else}
-          <p class="seat-card-note" role="status" data-testid={RSVP_SYNCING_TESTID}>{RSVP_COPY.syncing}</p>
-        {/if}
-      </section>
     {:else}
     <section class="seat-card" aria-labelledby={seatHeading ? 'seat-card-heading' : undefined} aria-label={seatHeading ? undefined : 'RSVP'} data-testid="kit-seat-card">
       {#if seatHeading}
@@ -220,6 +205,7 @@ const detailIslands = $derived([
             {:else}{seatHeading}{/if}
           </h2>
           {#if openSeat}<span class="seat-open-snapshot"><span class="event-tag ok">{KIT_SIGNUPS_OPEN}</span></span>
+          {:else if savedLive}{@render liveTag()}
           {:else if model.seatCard.tag}<span class="event-tag warn">{model.seatCard.tag.text}</span>{/if}
         </div>
       {/if}

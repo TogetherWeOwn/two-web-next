@@ -20,7 +20,7 @@ Throttled feeds stay plaintext `Too many requests`; MCP tool results keep
 `Accept`/version) keep standard JSON-RPC codes without `data`. Success bodies never change.
 
 Code: `src/public-data/contracts.ts`, `src/agent-events/envelope.ts`,
-`src/events/routes-shared.ts`, `src/error-responses.tsx`, `src/mcp/routes.ts`. REST schema: `GET /openapi.json`.
+`src/events/routes-shared.ts`, `src/error-responses.ts`, `src/mcp/routes.ts`. REST schema: `GET /openapi.json`.
 
 Future REST adapters can use [`withMachineErrors`](../src/http/machine-error.ts)
 with a registered route pattern, never a raw path. It preserves returned responses

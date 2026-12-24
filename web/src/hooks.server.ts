@@ -8,7 +8,7 @@ import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../../src/admin/kit-source-evidence-route";
 import { refuseSourceEvidenceOrigin } from "../../src/admin/source-evidence";
-import { renderNotFoundDocument } from "../../src/error-pages";
+import { renderNotFoundDocument } from "../../src/error-responses";
 import { recordBoardView, recordQueuedBoardView } from "../../src/hotzones/board-log";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
 import { prepareKitHomePanels } from "../../src/kit-home-panels";
@@ -28,8 +28,7 @@ import {
 } from "../../src/kit-session";
 import {
   dispatchHookRequest,
-  kitGamePickerFamily,
-  kitPublicToolsFamily,
+  KIT_PUBLIC_TOOLS_FAMILY,
   kitCoreOpsFamily,
 } from "../../src/route-ownership";
 import { dispatchEventDetailRequest } from "../../src/events/kit-detail";
@@ -63,6 +62,10 @@ import { opsOriginRefusal } from "#lib/server/ops.ts";
 import { kitMcpFamily } from "#lib/server/mcp.ts";
 import { honoFetch } from "#lib/server/hono.ts";
 import { resolveProfileWrite } from "#lib/server/profile-write.ts";
+import { pendingSitePage, renderKitSitePage } from "#lib/server/site-page.ts";
+import { installSitePageRenderer } from "../../src/site-page";
+
+installSitePageRenderer(renderKitSitePage);
 
 const admitCapture: Handle = ({ event, resolve }) => {
   if (typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true) {
@@ -83,27 +86,15 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       index: env.GAMES_INDEX_ENABLED,
     },
     sessionSecret: env.SESSION_SECRET,
-    kitRouteArchive: env.KIT_ROUTE_ARCHIVE,
-    kitRouteStatic: env.KIT_ROUTE_STATIC,
-    kitRouteEvents: env.KIT_ROUTE_EVENTS,
-    kitRouteHome: env.KIT_ROUTE_HOME,
-    kitRouteJoin: env.KIT_ROUTE_JOIN,
-    kitRouteEmberPages: env.KIT_ROUTE_EMBER_PAGES,
-    steamLinkingEnabled:
-      steamLinkingOrigin(env) === event.url.origin &&
-      new URL(event.request.url).origin === event.url.origin,
-    membersNotFound: {
-      flag: env.KIT_ROUTE_MEMBERS_NOT_FOUND,
-      render: async (path) => renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
-    },
+    membersNotFound: async (path) =>
+      renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
     admin: { env, completeForm: () => redirect(303, "/admin") },
     apiFamilies: [
       {
         flag: env.IGDB_GAMES_ENABLED === "true" ? "true" : env.DEALS_HUB_ENABLED,
         routes: [KIT_IGDB_IMAGE_ROUTE],
       },
-      kitPublicToolsFamily(env.APP_URL, env.KIT_ROUTE_STATIC),
-      kitGamePickerFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES),
+      KIT_PUBLIC_TOOLS_FAMILY,
       kitSteamSyncFamily(env),
       kitAccountGameListFamily(env),
       kitAlertStopFamily(env),
@@ -147,7 +138,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         crossOriginRefusal: authOriginRefusal,
       },
       {
-        ...kitCoreOpsFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES, env.KIT_ROUTE_OPS),
+        ...kitCoreOpsFamily(env.APP_URL),
         crossOriginRefusal: opsOriginRefusal,
       },
       kitAgentEventsFamily(),
@@ -193,9 +184,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     eventDetailRotationFor: kitDocumentRotationFor(env),
     adminRenewalFor: kitAdminRenewalFor(env),
     accessSink: kitAccessSink(env),
-    fixtureMemberBoard: env.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true",
-    fixtureEventDetail: env.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true",
-    fixtureJoin: env.KIT_PARITY_FIXTURE_JOIN === "true",
     fixtureAdminDashboard: env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true",
     fixtureAdminAttendance: env.KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE === "true",
     afterMemberRead: (event, response) =>
@@ -222,7 +210,14 @@ const observeResponse: Handle = ({ event, resolve }) =>
     observation.kitLogRoute(event.route),
   );
 
-export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWithSecurity);
+const serveVisitor = sequence(admitCapture, observeResponse, dispatchWithSecurity);
+
+export const handle: Handle = ({ event, resolve }) => {
+  const site = pendingSitePage(event.request);
+  if (!site) return serveVisitor({ event, resolve });
+  Object.assign(event.locals, site.locals, { sitePage: site.page });
+  return resolve(event);
+};
 
 declare global {
   namespace App {

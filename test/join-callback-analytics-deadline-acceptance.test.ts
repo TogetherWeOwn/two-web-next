@@ -806,7 +806,7 @@ describe("join callback with a never-settling analytics INSERT", () => {
     const res = await driveBounded(finishJoinCb(e, state!, cookie), fake);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(res.headers.get("retry-after")).toBeNull();
     expect(sessionCookies(res)).toEqual([]);

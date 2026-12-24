@@ -5,8 +5,6 @@ import { alertRequestError } from "../alerts";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
 import type { Env } from "../env";
 import {
-  BadRequestPage,
-  InternalErrorPage,
   badRequest,
   databaseUnavailable,
   forbidden,
@@ -25,6 +23,7 @@ import { jsonRefusal } from "../json-refusal";
 import { createRateLimitedWarn } from "../log-budget";
 import { acceptsJson, isJsonMediaType, mediaType } from "../media-type";
 import { safeRequestId } from "../request-log";
+import { renderSitePage } from "../site-page";
 import { expiredWriteBounce } from "../write-recovery";
 import { KIT_PROFILE_WRITE_PATH } from "./kit-write-route";
 import {
@@ -100,7 +99,7 @@ function malformedBody(c: WriteContext, exception: string) {
 function unsupportedMediaType(c: WriteContext, json: boolean) {
   varyAccept(c);
   if (json) return jsonRefusal(c, "unsupported_media_type", 415);
-  if (prefersHtmlError(c)) return c.html(<BadRequestPage code="415" />, 415);
+  if (prefersHtmlError(c)) return c.html(renderSitePage({ kind: "error", code: 415 }), 415);
   return c.text("Unsupported Media Type", 415);
 }
 
@@ -262,7 +261,14 @@ export async function writeKitProfile(
       c.header("cache-control", "no-store, private");
       varyAccept(c);
       return prefersHtmlError(c)
-        ? c.html(<InternalErrorPage supportReference={safeRequestId(c.get("requestId"))} />, 500)
+        ? c.html(
+            renderSitePage({
+              kind: "error",
+              code: 500,
+              supportReference: safeRequestId(c.get("requestId")),
+            }),
+            500,
+          )
         : c.text("Could not save your profile.", 500);
     }
     switch (outcome.kind) {

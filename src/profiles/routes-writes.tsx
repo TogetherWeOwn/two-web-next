@@ -2,14 +2,7 @@ import { requestBodyLimit } from "../body-limit";
 import { alertRequestError, exceptionClass } from "../alerts";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
 import { createRateLimitedWarn } from "../log-budget";
-import {
-  BadRequestPage,
-  InternalErrorPage,
-  badRequest,
-  databaseUnavailable,
-  prefersHtmlError,
-  varyAccept,
-} from "../errors";
+import { badRequest, databaseUnavailable, prefersHtmlError, varyAccept } from "../errors";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
@@ -23,6 +16,7 @@ import type { Ctx, ProfileApp, ProfileDeps } from "./routes-shared";
 import type { ProfileStores } from "./routes-stores";
 import type { MemberView } from "./store";
 import { requestRoute, safeRequestId } from "../request-log";
+import { renderSitePage } from "../site-page";
 import { jsonRefusal } from "../json-refusal";
 import { acceptsJson, isJsonMediaType, mediaType } from "../media-type";
 import { normalizeLeaderboardOptOut, validateProfile } from "./validation";
@@ -90,7 +84,7 @@ export function registerWriteRoutes(
         varyAccept(c);
         if (acceptsJson(c.req.header("accept")))
           return jsonRefusal(c, "unsupported_media_type", 415);
-        if (prefersHtmlError(c)) return c.html(<BadRequestPage code="415" />, 415);
+        if (prefersHtmlError(c)) return c.html(renderSitePage({ kind: "error", code: 415 }), 415);
         return c.text("Unsupported Media Type", 415);
       }
     } catch (err) {
@@ -183,7 +177,11 @@ export function registerWriteRoutes(
       varyAccept(c);
       if (prefersHtmlError(c)) {
         return c.html(
-          <InternalErrorPage supportReference={safeRequestId(c.get("requestId"))} />,
+          renderSitePage({
+            kind: "error",
+            code: 500,
+            supportReference: safeRequestId(c.get("requestId")),
+          }),
           500,
         );
       }

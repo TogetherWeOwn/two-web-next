@@ -584,7 +584,7 @@ describe("OAuth callback length refusals keep canaries out of response and diagn
 describe("join callback: consent errors stay out of response, attempts and diagnostics", () => {
   it.each([
     ["explicit denial", "access_denied", "Join cancelled"],
-    ["unrecognized provider error", "unexpected_provider_error", "Join didn&#39;t complete"],
+    ["unrecognized provider error", "unexpected_provider_error", "Join didn't complete"],
   ])(
     "records %s as a denial without echoing provider details",
     async (_name, oauthError, title) => {
@@ -826,7 +826,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     expect(res.status).toBe(503);
     expect(html).toContain("Discord throttled the automatic add");
     expect(html).toContain("rate-limiting automatic adds");
-    expect(html).not.toContain("We couldn&#39;t add you automatically");
+    expect(html).not.toContain("We couldn't add you automatically");
     expect(res.headers.get("Retry-After") === null).toBe(true);
     expect(
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
@@ -848,7 +848,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     const { fake, env: e } = isolatedJoin();
     const { logs, calls, res, html } = await joinRoundTrip(e, botRefusalWithMarkers);
     expect(res.status).toBe(200);
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).toContain("use the invite link below");
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain("Try again");
@@ -873,7 +873,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     const { fake, env: e } = isolatedJoin();
     const { logs, calls, res, html } = await joinRoundTrip(e, botTransportThrowWithCanaries);
     expect(res.status).toBe(200);
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).toContain("use the invite link below");
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain("Try again");
@@ -1601,7 +1601,7 @@ describe("adjacent auth log paths stay bounded", () => {
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.getSetCookie()).toEqual([]);
     const body = await safeText(res);
-    expect(body).toContain('<a class="brand" href="/"');
+    expect(body).toContain('<a class="ember-logo" href="/"');
     expect(body).not.toMatch(/ECONNREFUSED|postgres:\/\/|db\.internal/);
     expect(body).not.toContain(SECRET);
     const gateLine = recordsFor(logs, "profiles could not resolve the session; refusing.");

@@ -68,9 +68,6 @@
 .event-theme :is(.event-tag.warn, .event-hero [data-testid="event-cancelled"]) {
   color: var(--two-color-warn);
 }
-.event-theme .event-tag.you {
-  color: var(--two-color-ember);
-}
 .event-theme .event-tag.ok {
   color: var(--two-color-ok);
 }

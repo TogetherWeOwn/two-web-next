@@ -376,10 +376,9 @@ Detach with `cutover_mode=events-edge-disable` on protected main before any app 
 
 The exact HTTPS `/privacy` route uses `two-web-privacy-edge-production` and
 the serving Worker's `PrivacyEdge` entrypoint. Clean anonymous visitors get
-the Kit document while the route is attached, even while the route manifest
-assigns ordinary privacy requests to Hono. Both render the same published
-policy source. The entrypoint caches anonymous HTML by active Worker version
-for five minutes and returns
+the cached document while the route is attached. Without it, SvelteKit
+answers the request from the same published policy source. The entrypoint
+caches anonymous HTML by active Worker version for five minutes and returns
 `x-two-privacy-cache: hit` or `miss` with `Cache-Control: private, no-store`.
 Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.
@@ -1916,7 +1915,7 @@ Sources: [src/index.tsx](../src/index.tsx), [auth routes](../src/auth/routes.ts)
 [event routes](../src/events/routes.tsx), [profile routes](../src/profiles/routes.tsx) (gate in [`routes-gate.ts`](../src/profiles/routes-gate.ts), saves in [`routes-writes.tsx`](../src/profiles/routes-writes.tsx)),
 [admin guard](../src/admin/guard.ts), [admin routes](../src/admin/routes.tsx),
 [access logging](../src/access-log.ts), [agent ingress](../src/agent-events/route.ts),
-[error handler](../src/error-responses.tsx). The homepage fallback is already present at
+[error handler](../src/error-responses.ts). The homepage fallback is already present at
 [`eed3c8b`, `src/index.tsx:271–277`](https://github.com/TogetherWeOwn/two-web-next/blob/eed3c8b8976986d6aeb7f97e1b656d7bbbaf85c7/src/index.tsx#L271-L277),
 not conditional on an unmerged outage fix. Offline evidence:
 [session/event failure fixtures](../test/home-events.test.ts),
