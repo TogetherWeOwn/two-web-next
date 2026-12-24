@@ -4314,7 +4314,7 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("voice");
-    expect(data["voiceHtml"]).toBe("<p>Voice activity is unavailable right now.</p>");
+    expect(data["voice"]).toEqual({ state: "unavailable" });
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/voice");
   });
@@ -4327,7 +4327,7 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("games");
-    expect(Object.keys(data).sort()).toEqual(["appUrl", "periodPickerHtml", "season", "signal"]);
+    expect(Object.keys(data).sort()).toEqual(["appUrl", "season", "shortcuts", "signal"]);
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/games");
   });
