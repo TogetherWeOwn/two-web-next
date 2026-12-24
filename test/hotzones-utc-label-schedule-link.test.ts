@@ -15,7 +15,7 @@ describe("hot-zone grid UTC labelling", () => {
     expect(html).toContain('<th scope="col">23</th>');
   });
 
-  it("index labels all three grids as UTC and keeps the season help accurate", () => {
+  it("index labels both grids as UTC and keeps the season help accurate", () => {
     const html = String(
       HotzonesIndexPage({
         appUrl: "https://example.test",
@@ -23,36 +23,15 @@ describe("hot-zone grid UTC labelling", () => {
         joins: emptyGrid(),
         joinsTotal: 0,
         eventCount: 0,
-        voice: emptyGrid(),
-        games: emptyGrid(),
+        voice: { state: "measured", cells: emptyGrid(), through: "2026-09-29T23:55:00.000Z" },
       }),
     );
-    for (const base of [
-      "Join activity for season all",
-      "Season-independent seeded estimate of voice activity",
-      "Season-independent seeded estimate of games activity",
-    ]) {
+    for (const base of ["Join activity for season all", "Average number of people in voice"]) {
       expect(html).toContain(`<caption>${base}${UTC_SUFFIX}</caption>`);
       expect(html).toContain(`aria-label="${base}${UTC_SUFFIX}"`);
     }
     expect(html).toContain("Shortcuts use UTC.");
   });
-
-  it.each(["joins", "voice", "games"] as const)(
-    "%s signal page labels its grid as UTC",
-    (signal) => {
-      const html = String(
-        HotzoneSignalPage({
-          appUrl: "https://example.test",
-          signal,
-          season: "all",
-          cells: emptyGrid(),
-          total: 0,
-        }),
-      );
-      expect(html.split(UTC_SUFFIX).length - 1).toBe(2);
-    },
-  );
 
   it("renders the same cell numbers, only labelled", () => {
     const cells = emptyGrid();

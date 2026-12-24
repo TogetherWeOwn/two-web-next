@@ -1,21 +1,12 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
+import { GAMES_NOT_MEASURED } from "../../../../../src/hotzones/games";
 import { canonicalUrl } from "../../../../../src/seo";
 import "../hotzones.css";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-const {
-  signal,
-  season,
-  gridHtml,
-  total,
-  eventCount,
-  retentionNote,
-  estimated,
-  appUrl,
-  periodPickerHtml,
-} = $derived(data);
+const { signal, season, appUrl, periodPickerHtml } = $derived(data);
 const destination = $derived(
   season === "all" ? `/hotzones/${signal}` : `/hotzones/${signal}?season=${season}`,
 );
@@ -35,16 +26,20 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
 >
   <p class="strap">Activity rhythms</p>
   <h1>{signal} hot zone</h1>
-  {#if estimated}
-    <p>Season-independent seeded estimates of {signal} activity (estimates until bot event-store calibration). Total estimate: {total}.</p>
-  {:else}
-    <p>Join activity for season {season}: {total} joins across {eventCount} scheduled gatherings.</p>
+  {#if data.signal === "joins"}
+    <p>Join activity for season {season}: {data.total} joins across {data.eventCount} scheduled gatherings.</p>
     <p>Successful joins only (added or already a member); denied, error and degraded attempts never count.</p>
-    {#if retentionNote}<p>{retentionNote}</p>{/if}
+    {#if data.retentionNote}<p>{data.retentionNote}</p>{/if}
   {/if}
   {@html periodPickerHtml}
   <nav class="hotzone-signals" aria-label="Hot zones">
     <p><a href="/hotzones{qs}">All hot zones</a> · <a href="/hotzones/joins{qs}" aria-current={signal === "joins" ? "page" : undefined}>joins</a> · <a href="/hotzones/voice{qs}" aria-current={signal === "voice" ? "page" : undefined}>voice</a> · <a href="/hotzones/games{qs}" aria-current={signal === "games" ? "page" : undefined}>games</a></p>
   </nav>
-  {@html gridHtml}
+  {#if data.signal === "joins"}
+    {@html data.gridHtml}
+  {:else if data.signal === "voice"}
+    {@html data.voiceHtml}
+  {:else}
+    <p>{GAMES_NOT_MEASURED}</p>
+  {/if}
 </EmberShell>
