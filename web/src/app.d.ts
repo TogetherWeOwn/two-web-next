@@ -1,4 +1,3 @@
-import type { RenderEventEditorRefusal } from "../../src/admin/event-editor-refusal";
 import type { Env as AppEnv } from "../../src/env";
 import type { KitHomePanels } from "../../src/kit-home-panels";
 import type { KitLocals } from "../../src/kit-session";
@@ -26,7 +25,7 @@ declare global {
       dealsLinked?: boolean;
       runAdminForm?: () => Promise<never>;
       runAdminCancel?: () => Promise<Response>;
-      runAdminEventEditorAction?: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
+      runAdminEventEditorAction?: () => Promise<Response>;
       runAdminFeaturedAction?: () => Promise<Response>;
       runAdminRsvpForm?: () => Promise<Response>;
       profileWriteDraft?: KitProfileWriteDraft;
