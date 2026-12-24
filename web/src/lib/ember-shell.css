@@ -1,0 +1,348 @@
+@import "../../../vendor/design-kit/tokens.css";
+
+.ember-shell {
+  --two-layout-container: 1160px;
+  --two-layout-gutter-wide: clamp(20px, 4.4vw, 56px);
+  --two-layout-gutter-compact: var(--two-layout-gutter-wide);
+  --two-size-header-wide: 67px;
+  --two-size-header-compact: 67px;
+  --ember-hair-1: rgba(255, 236, 220, 0.08);
+  --ember-hair-2: rgba(255, 236, 220, 0.16);
+}
+:root:has(.ember-shell) {
+  scroll-padding-top: 84px;
+}
+
+/* Ground */
+.base-theme.ember-shell {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--two-color-bg-canvas);
+  color: var(--two-color-text-primary);
+}
+.ember-shell::before,
+.ember-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.ember-shell::before {
+  background:
+    radial-gradient(
+      ellipse 900px 620px at 88% 4%,
+      color-mix(in srgb, var(--two-color-grad-magenta) 18%, transparent) 0%,
+      color-mix(in srgb, var(--two-color-grad-violet) 12%, transparent) 38%,
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 820px 600px at 10% 34%,
+      color-mix(in srgb, var(--two-color-grad-ember) 13%, transparent) 0%,
+      transparent 64%
+    ),
+    radial-gradient(
+      ellipse 900px 650px at 82% 72%,
+      color-mix(in srgb, var(--two-color-grad-violet) 12%, transparent) 0%,
+      color-mix(in srgb, var(--two-color-grad-magenta) 8%, transparent) 40%,
+      transparent 72%
+    );
+}
+.ember-shell::after {
+  background:
+    linear-gradient(rgba(255, 236, 220, 0.032) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(90deg, rgba(255, 236, 220, 0.032) 1px, transparent 1px) 0 0 / 48px 48px;
+  mask-image: radial-gradient(ellipse at 50% 25%, black 35%, transparent 90%);
+}
+
+.base-theme.ember-shell > main {
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--two-layout-container);
+  margin-inline: auto;
+  padding: 0 var(--two-layout-gutter-wide) var(--two-space-10);
+}
+
+.ember-shell main :is(.btn, .seat-action-primary):not(.profile-secondary, .discovery-link) {
+  background-image: linear-gradient(135deg, var(--two-color-accent-hi), var(--two-color-ember));
+}
+.ember-shell main :is(.btn, .seat-action-primary):not(.profile-secondary, .discovery-link):hover {
+  background-image: none;
+  text-decoration-line: underline;
+}
+
+/* Header */
+.ember-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  border-bottom: 1px solid var(--ember-hair-2);
+  background: rgba(21, 16, 15, 0.84);
+  backdrop-filter: blur(12px);
+  font:
+    var(--two-font-weight-medium) var(--two-font-size-small) / 1.2
+    var(--font-ui, var(--two-font-ui));
+}
+.ember-top::before {
+  content: "";
+  display: block;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--two-color-grad-ember) 0%,
+    var(--two-color-grad-magenta) 52%,
+    var(--two-color-grad-violet) 100%
+  );
+}
+.ember-top-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 2.5vw, 36px);
+  box-sizing: border-box;
+  max-width: var(--two-layout-container);
+  min-height: 64px;
+  margin-inline: auto;
+  padding-inline: var(--two-layout-gutter-wide);
+}
+.ember-logo {
+  flex: none;
+}
+.ember-logo img {
+  display: block;
+  width: auto;
+  height: 36px;
+}
+.ember-menu {
+  color: inherit;
+}
+:is(.ember-nav, .ember-account, .ember-account form) {
+  display: flex;
+  align-items: center;
+}
+.ember-account form {
+  margin: 0;
+}
+.ember-shell .ember-menu :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--two-size-control-sm);
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--two-color-text-secondary);
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ember-shell .ember-menu :is(a, button):hover {
+  color: var(--two-color-text-primary);
+  text-decoration: underline;
+}
+.ember-shell .ember-nav a[aria-current] {
+  color: var(--two-color-ember);
+}
+.ember-shell .ember-menu .ember-who {
+  display: inline-block;
+  min-height: 0;
+  max-width: 14rem;
+  overflow: hidden;
+  padding: 5px 10px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-pill);
+  background: rgba(46, 36, 32, 0.6);
+  color: var(--two-color-text-primary);
+  font: var(--two-font-weight-regular) var(--two-font-size-label) / 1.4 var(--two-font-data);
+  text-overflow: ellipsis;
+}
+.ember-shell a.ember-join {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--two-size-control-sm);
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--two-radius-pill);
+  background: linear-gradient(135deg, var(--two-color-accent-hi), var(--two-color-ember)) border-box;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--two-color-ember) 30%, transparent);
+  color: var(--two-color-on-accent);
+  font-weight: 650;
+  text-decoration: none;
+}
+.ember-shell a.ember-join:hover {
+  background: var(--two-color-accent-hi);
+  text-decoration: underline;
+}
+.ember-menu-button {
+  display: none;
+}
+.ember-shell :is(.ember-top, .ember-foot) :focus-visible {
+  outline: 2px solid var(--two-color-focus-ring);
+  outline-offset: 3px;
+}
+
+@media (width > 980px) {
+  .ember-menu {
+    display: contents;
+  }
+  .ember-nav {
+    gap: 18px;
+  }
+  .ember-account {
+    gap: 12px;
+    margin-left: auto;
+  }
+  .ember-account + .ember-join,
+  .ember-menu + .ember-join {
+    margin-left: calc(12px - clamp(14px, 2.5vw, 36px));
+  }
+}
+
+@media (width <= 980px) {
+  .ember-logo {
+    margin-right: auto;
+  }
+  .ember-top-row {
+    gap: 10px;
+  }
+  .ember-menu-button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--two-color-text-tertiary);
+    border-radius: var(--two-radius-pill);
+    background: none;
+    color: var(--two-color-text-primary);
+    cursor: pointer;
+  }
+  .ember-menu-button:hover {
+    border-color: currentColor;
+  }
+  .ember-top:has(.ember-menu:popover-open) .ember-menu-button {
+    border-color: transparent;
+    background: var(--two-color-ember);
+    color: var(--two-color-on-accent);
+  }
+  .ember-menu:popover-open {
+    position: fixed;
+    inset: 67px 0 auto;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - 67px);
+    margin: 0;
+    overflow: auto;
+    padding: 8px var(--two-layout-gutter-wide) 16px;
+    border: 0;
+    border-bottom: 1px solid var(--ember-hair-2);
+    background: var(--two-color-bg-surface);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5);
+  }
+  .ember-menu .ember-nav {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ember-shell .ember-menu :is(.ember-nav a, .ember-account > a, button) {
+    min-height: 48px;
+    font-size: var(--two-font-size-ui);
+  }
+  .ember-menu .ember-account {
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ember-hair-1);
+  }
+  .ember-shell .ember-menu .ember-who {
+    min-height: 0;
+    font-size: var(--two-font-size-label);
+  }
+  /* Browsers without popover keep the links in the page. */
+  @supports not selector(:popover-open) {
+    .ember-top {
+      position: static;
+    }
+    .ember-top-row {
+      flex-wrap: wrap;
+    }
+    .ember-menu {
+      order: 1;
+      flex-basis: 100%;
+    }
+    .ember-menu-button {
+      display: none;
+    }
+  }
+}
+
+/* Footer */
+.base-theme .ember-foot {
+  padding: 28px var(--two-layout-gutter-wide) 36px;
+  border-top: 1px solid var(--ember-hair-1);
+  background: rgba(21, 16, 15, 0.92);
+  color: var(--two-color-text-tertiary);
+  font:
+    var(--two-font-weight-regular) var(--two-font-size-small) / 1.5
+    var(--font-ui, var(--two-font-ui));
+  text-align: left;
+}
+.ember-foot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  max-width: calc(var(--two-layout-container) - 2 * var(--two-layout-gutter-wide));
+  margin-inline: auto;
+}
+.ember-shell .ember-foot p {
+  margin: 0;
+  color: inherit;
+}
+.ember-foot p span {
+  margin-left: 0.6em;
+  white-space: nowrap;
+}
+.ember-shell .ember-foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0 18px;
+  margin: 0;
+}
+.ember-shell .ember-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--two-color-text-link);
+  text-decoration: none;
+}
+.ember-shell .ember-foot a:hover {
+  color: var(--two-color-accent-hi);
+  text-decoration: underline;
+}
+.ember-foot-credit {
+  flex-basis: 100%;
+}
+
+@media (forced-colors: active) {
+  .ember-shell a.ember-join {
+    border-color: LinkText;
+  }
+  .ember-shell .ember-nav a[aria-current] {
+    text-decoration: underline;
+  }
+  .ember-logo img {
+    background: var(--two-color-bg-canvas);
+    forced-color-adjust: none;
+  }
+  .ember-shell :is(.ember-top, .ember-foot) :focus-visible {
+    outline-color: Highlight;
+  }
+}

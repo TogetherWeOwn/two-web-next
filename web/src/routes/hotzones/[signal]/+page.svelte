@@ -1,5 +1,5 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { canonicalUrl } from "../../../../../src/seo";
 import "../hotzones.css";
 import type { PageProps } from "./$types";
@@ -22,20 +22,17 @@ const destination = $derived(
 const qs = $derived(season === "all" ? "" : `?season=${season}`);
 </script>
 
-<Shell
+<EmberShell
   restoredWrite={data.restoredWrite}
   title="{signal} hot zone"
   canonical={canonicalUrl(appUrl, destination)}
   robots="noindex, follow"
   description="When {signal} activity peaks, by hour and weekday."
   theme="schedule"
-  activeNav="events"
+  activeNav="hotzones"
   mainClass="events-page kit-hotzones"
   loginReturnTo={destination}
 >
-  {#snippet accountChrome()}
-    <a class="btn" href="/join">Open Discord</a>
-  {/snippet}
   <p class="strap">Activity rhythms</p>
   <h1>{signal} hot zone</h1>
   {#if estimated}
@@ -50,4 +47,4 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
     <p><a href="/hotzones{qs}">All hot zones</a> · <a href="/hotzones/joins{qs}" aria-current={signal === "joins" ? "page" : undefined}>joins</a> · <a href="/hotzones/voice{qs}" aria-current={signal === "voice" ? "page" : undefined}>voice</a> · <a href="/hotzones/games{qs}" aria-current={signal === "games" ? "page" : undefined}>games</a></p>
   </nav>
   {@html gridHtml}
-</Shell>
+</EmberShell>

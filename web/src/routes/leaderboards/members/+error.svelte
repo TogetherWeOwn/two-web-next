@@ -1,7 +1,7 @@
 <script lang="ts">
 import { page } from "$app/state";
 import ErrorShell from "#lib/ErrorShell.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { isKitErrorStatus } from "../../../../../src/kit-errors";
 
 const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);
@@ -27,13 +27,12 @@ const supportReference = $derived(page.data?.requestId);
 </svelte:head>
 
 {#if problem !== null}
-  <Shell
+  <EmberShell
     title="Board filters"
     robots="noindex, nofollow"
     theme="schedule"
     activeNav="leaderboard"
     mainClass="events-page"
-    hideAccount
   >
     <p class="strap">Members only</p>
     <h1>Check the board filters</h1>
@@ -47,7 +46,7 @@ const supportReference = $derived(page.data?.requestId);
         Support reference: <code data-testid="error-support-reference">{supportReference}</code>
       </p>
     {/if}
-  </Shell>
+  </EmberShell>
 {:else}
   <ErrorShell code={status} supportReference={supportReference} />
 {/if}

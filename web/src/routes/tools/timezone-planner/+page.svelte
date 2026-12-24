@@ -1,6 +1,6 @@
 <script lang="ts">
 import JsonLd from "#lib/JsonLd.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { PLANNER_CANONICAL, plannerJsonLd } from "../../../../../src/seo-json-ld";
 import {
   PLANNER_DESCRIPTION,
@@ -18,7 +18,7 @@ let { data }: PageProps = $props();
   <link rel="stylesheet" href={PLANNER_STYLES} />
 </svelte:head>
 
-<Shell title={PLANNER_TITLE} description={PLANNER_DESCRIPTION} canonical={PLANNER_CANONICAL} theme="home" hideAccount>
+<EmberShell title={PLANNER_TITLE} description={PLANNER_DESCRIPTION} canonical={PLANNER_CANONICAL} theme="home">
   {@html data.planner}
   <JsonLd testid="site-jsonld" json={plannerJsonLd()} />
-</Shell>
+</EmberShell>

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { page } from "$app/state";
 import ErrorShell from "#lib/ErrorShell.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { isKitErrorStatus, kitErrorCopy } from "../../../../src/kit-errors";
 
 const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);
@@ -17,7 +17,7 @@ const supportReference = $derived(page.data?.requestId);
 </svelte:head>
 
 {#if hotzoneRecovery}
-  <Shell title={copy.title} robots="noindex, nofollow" theme="home">
+  <EmberShell title={copy.title} robots="noindex, nofollow" theme="home">
     <section class="hero recovery-hero" aria-labelledby="error-heading">
       <div class="hero-detail hero-detail-left" aria-hidden="true">
         <span></span>
@@ -59,7 +59,7 @@ const supportReference = $derived(page.data?.requestId);
         </p>
       {/if}
     </section>
-  </Shell>
+  </EmberShell>
 {:else}
   <ErrorShell code={status} supportReference={supportReference} />
 {/if}

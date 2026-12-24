@@ -1,6 +1,6 @@
 <script lang="ts">
 import JsonLd from "#lib/JsonLd.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import {
   CROSSPLAY_JOIN,
   CROSSPLAY_MARKDOWN,
@@ -21,7 +21,7 @@ let { data }: PageProps = $props();
   <link rel="stylesheet" href={CROSSPLAY_STYLESHEET} />
 </svelte:head>
 
-<Shell title={CROSSPLAY_TITLE} canonical={data.canonical} description={PAGE_DESCRIPTIONS.crossplay} theme="join" hideAccount>
+<EmberShell title={CROSSPLAY_TITLE} canonical={data.canonical} description={PAGE_DESCRIPTIONS.crossplay} theme="join">
   <div class="crossplay">
     <h1>{CROSSPLAY_TITLE}</h1>
     <p class="crossplay-lede">Can your squad play together? Check which platforms can share a party and how many friends can join.</p>
@@ -82,7 +82,7 @@ let { data }: PageProps = $props();
     </section>
     <JsonLd testid="crossplay-jsonld" json={data.jsonLd} />
   </div>
-</Shell>
+</EmberShell>
 
 <style>
   .crossplay-form,

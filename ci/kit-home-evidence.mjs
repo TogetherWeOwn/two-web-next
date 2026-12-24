@@ -239,16 +239,16 @@ export async function assertHomeEvidence(page, state) {
     );
   }
   if (state === "guest" && page.viewportSize()?.width === 390) {
-    const menu = page.locator(".ember-home-menu");
-    const events = menu.getByRole("link", { name: "Events" });
-    const summary = menu.locator("summary");
+    const events = page.locator("#site-menu").getByRole("link", { name: "Events" });
+    const menuButton = page.getByRole("button", { name: "Menu" });
     assert.equal(await events.isVisible(), false);
-    await summary.press("Enter");
+    await menuButton.press("Enter");
     const box = await events.boundingBox();
     assert.ok(box && box.y >= 0 && box.y + box.height <= 844, "open Events link is on-screen");
     await page.keyboard.press("Tab");
     assert.equal(await events.evaluate((el) => el === document.activeElement), true);
-    await summary.press("Enter");
+    await page.keyboard.press("Escape");
+    assert.equal(await events.isVisible(), false);
   }
   if (session?.member)
     assert.equal(

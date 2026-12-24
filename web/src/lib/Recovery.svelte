@@ -1,20 +1,11 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
-import SiteMetadata from "#lib/SiteMetadata.svelte";
 import type { RecoveryModel } from "../../../src/recovery-outcome";
 
 let { title, message, retryUrl, retryLabel, supportReference }: RecoveryModel = $props();
 </script>
 
-{#snippet guestChrome()}
-  <div>
-    <span class="account-caption">Welcome, guest</span>
-    <a class="btn" href="/join" data-testid="signin">Join with Discord</a>
-  </div>
-{/snippet}
-
-<SiteMetadata title={title} theme="home" />
-<EmberShell accountChrome={guestChrome} menuFallbackOnly>
+<EmberShell title={title} theme="home">
   <section class="hero recovery-hero" aria-labelledby="recovery-heading">
     <div class="hero-detail hero-detail-left" aria-hidden="true">
       <span></span>

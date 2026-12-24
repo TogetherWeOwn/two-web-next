@@ -28,6 +28,7 @@ import type {
   ViewerRsvp,
 } from "../src/events/reads";
 import type { SuggestedEvent } from "../src/events/suggestions";
+import type { Viewer } from "../web/src/lib/site-context.ts";
 import {
   dispatchEventDetailRequest,
   eventDetailConsumesFlash,
@@ -814,7 +815,7 @@ const { compile } = webRequire("svelte/compiler") as {
 };
 
 async function buildKitEventDetailBundle(): Promise<{
-  renderDetail: (model: Record<string, unknown>) => string;
+  renderDetail: (model: Record<string, unknown>, viewer?: Viewer) => string;
   renderGone: (model: Record<string, unknown>) => string;
   renderMissing: (model: Record<string, unknown>) => string;
 }> {
@@ -826,11 +827,12 @@ async function buildKitEventDetailBundle(): Promise<{
       entry,
       `
 import { render } from "svelte/server";
+import { siteContext } from ${JSON.stringify(join(worktree, "web/src/lib/site-context.ts"))};
 import Detail from ${JSON.stringify(join(worktree, "web/src/lib/EventDetail.svelte"))};
 import Gone from ${JSON.stringify(join(worktree, "web/src/lib/EventGone.svelte"))};
 import Missing from ${JSON.stringify(join(worktree, "web/src/lib/EventMissing.svelte"))};
-export function renderDetail(model) {
-  const { head, body } = render(Detail, { props: { model } });
+export function renderDetail(model, viewer = null) {
+  const { head, body } = render(Detail, { props: { model }, context: siteContext({ viewer }) });
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 export function renderGone(model) {
@@ -875,7 +877,7 @@ export function renderMissing(model) {
     const { renderDetail, renderGone, renderMissing } = (await import(
       pathToFileURL(outfile).href
     )) as {
-      renderDetail: (model: Record<string, unknown>) => string;
+      renderDetail: (model: Record<string, unknown>, viewer?: Viewer) => string;
       renderGone: (model: Record<string, unknown>) => string;
       renderMissing: (model: Record<string, unknown>) => string;
     };
@@ -896,7 +898,11 @@ async function memberHtml(): Promise<string> {
   const { outcome } = await resolve(KEY, fakeStore(), memberSession());
   if (outcome.kind !== "ok") throw new Error("unreachable");
   const { renderDetail } = await buildKitEventDetailBundle();
-  return renderDetail(outcome.model as unknown as Record<string, unknown>);
+  return renderDetail(outcome.model as unknown as Record<string, unknown>, {
+    username: "member",
+    member: true,
+    moderator: false,
+  });
 }
 
 describe("Kit detail presentation", () => {
@@ -1227,7 +1233,7 @@ describe("Kit detail presentation", () => {
     expect(html).toContain('href="/members/100000000000000003"');
     expect(html).toContain('data-testid="event-attendees-refresh"');
     expect(html).not.toContain('data-testid="event-join-pitch"');
-    expect(html).toContain('class="who">member<');
+    expect(html).toContain('<a class="ember-who" href="/profile">member</a>');
     expect(html).toContain('action="/logout"');
   });
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { kitErrorCopy, type KitErrorStatus } from "../../../src/kit-errors";
 
 let {
@@ -26,15 +26,7 @@ const copy = $derived(
 );
 
 const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
-const isOutage = $derived(OUTAGE_CODES.includes(code));
 </script>
-
-{#snippet outageAccount()}
-  <div>
-    <span class="account-caption">Welcome, guest</span>
-    <a class="btn" href="/join" data-testid="signin">Open Discord</a>
-  </div>
-{/snippet}
 
 {#snippet eventSearch()}
   <form action="/events" method="get" role="search" class="error-events-search">
@@ -55,11 +47,11 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
   </form>
 {/snippet}
 
-<Shell
+<EmberShell
   title={copy.title}
   robots="noindex, nofollow"
   theme="home"
-  accountChrome={isOutage ? outageAccount : undefined}
+  hideSignIn={OUTAGE_CODES.includes(code)}
 >
   <section class="hero recovery-hero" aria-labelledby="error-heading">
     <div class="hero-detail hero-detail-left" aria-hidden="true">
@@ -132,4 +124,4 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       </p>
     {/if}
   </section>
-</Shell>
+</EmberShell>

@@ -1,6 +1,6 @@
 <script lang="ts">
 import JsonLd from "#lib/JsonLd.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { EXISTING_RESPONSES_TESTID, existingResponsesText } from "../../../src/islands/contracts";
 import type { EventGoneModel } from "../../../src/kit-event-states";
 
@@ -11,12 +11,12 @@ let { model }: { model: EventGoneModel } = $props();
   <link rel="alternate" type="text/markdown" title="Markdown version" href={model.markdownAlternate} />
 </svelte:head>
 
-<Shell
+<EmberShell
   title={model.title}
   robots="noindex, nofollow"
   theme="event"
   activeNav="event"
-  hideAccount
+  hideSignIn
 >
   <div class="event-layout">
     <div class="event-head">
@@ -86,7 +86,7 @@ let { model }: { model: EventGoneModel } = $props();
   </div>
   <JsonLd testid="event-jsonld" json={model.jsonLd} />
   <JsonLd testid="site-jsonld" json={model.siteJsonLd} />
-</Shell>
+</EmberShell>
 
 <style>
   .alternative-link { scroll-margin-block: calc(var(--focus-width) + var(--focus-offset)); }

@@ -276,9 +276,7 @@ describe("Kit /faq parity with Hono", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/rules" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(html).not.toContain("Sign out");
   });
 

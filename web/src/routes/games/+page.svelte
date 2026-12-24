@@ -1,7 +1,7 @@
 <script lang="ts">
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import GamesFilterForm from "#lib/GamesFilterForm.svelte";
 import Tag from "#lib/Tag.svelte";
 import type { PageProps } from "./$types";
@@ -79,7 +79,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
 {/snippet}
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
-<Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
+<EmberShell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
   theme="schedule" scheduleStyles={false} mainClass="games-page"
   description={data.collection?.description ?? "Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one."}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
@@ -180,7 +180,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
     {/if}
   {/if}
   <IgdbAttribution />
-</Shell>
+</EmberShell>
 
 <style>
   h1 {

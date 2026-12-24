@@ -1,12 +1,9 @@
 <script lang="ts">
 import "./home-presentation.css";
 import "./home-ember.css";
-import Button from "#lib/Button.svelte";
-import { dealsLink } from "#lib/catalog-nav.ts";
-import EmberFooter from "#lib/EmberFooter.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import LiveSentence from "#lib/LiveSentence.svelte";
-import SiteMetadata from "#lib/SiteMetadata.svelte";
 import VoicePanel from "#lib/VoicePanel.svelte";
 import type { VoiceView } from "#lib/voice-view.ts";
 import { seatAvailability } from "../../../src/events/pages-calendar-row";
@@ -30,7 +27,6 @@ import "./home-join-band.css";
 const publicVoiceIsland = '<script src="/islands/kit-public-voice.js" defer></' + "script>";
 
 let { data, voice }: PageProps & { voice?: VoiceView } = $props();
-const dealsLinked = dealsLink();
 const {
   session,
   sessionUnavailable,
@@ -96,15 +92,6 @@ const nextVoiceEvent = $derived.by(() => {
   };
 });
 </script>
-
-{#snippet primaryLinks()}
-  <nav aria-label="Primary">
-    <a href="/events">Events</a>
-    {#if session?.member}<a href="/leaderboards/members">Leaderboard</a>{/if}
-    {#if dealsLinked()}<a href="/deals">Game deals</a>{/if}
-    <a href="/about">About</a>
-  </nav>
-{/snippet}
 
 {#snippet teaserTime(event: HomeUpcomingRow)}
   <time datetime={event.startsAt.toISOString()}>{cardTimeLabel(event.startsAt, event.timezone)} ({isValidZone(event.timezone) ? event.timezone : "UTC"})</time>
@@ -421,45 +408,19 @@ const nextVoiceEvent = $derived.by(() => {
   {/if}
   <JsonLd testid="site-jsonld" json={siteGraph} />
 {/snippet}
-<SiteMetadata
+<EmberShell
+  restoredWrite={data.restoredWrite}
   title="The lobby is open"
   exactTitle="Together We Own — the lobby is open"
   {canonical}
   description="We spent most of our life private. Now you can just turn up."
   theme="home"
   homeFont
-/>
-<div class="base-theme homepage-theme ember-home" data-theme="home">
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="ember-home-top" data-kit-site-header>
-    <div class="ember-home-row">
-      <a class="brand" href="/" aria-current="page"><img src="/logo.svg" width="140" height="39" alt="Together We Own" /></a>
-      <div class="ember-home-desktop">{@render primaryLinks()}</div>
-      <nav class="ember-home-account" aria-label="Account">
-        {#if session}
-          <form method="post" action="/logout">
-            <span class="sr-only">Signed in</span>
-            <span class="who">{session.username}</span>
-            <Button size="sm" type="submit">Sign out</Button>
-          </form>
-        {:else}
-          <span class="sr-only">Welcome, guest</span>
-          <a href="/auth/discord" aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
-          <Button size="sm" variant="primary" href="/join">Join</Button>
-        {/if}
-      </nav>
-      <details class="ember-home-menu">
-        <summary>Menu</summary>
-        {@render primaryLinks()}
-      </details>
-    </div>
-  </header>
-  <main class="ember-home-main" id="main" tabindex="-1">
-    {#if data.restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}
-    {@render homeContent()}
-  </main>
-  <EmberFooter />
-</div>
+  activeNav="home"
+  mainClass="ember-home-main"
+>
+  {@render homeContent()}
+</EmberShell>
 
 <style>
   @font-face {

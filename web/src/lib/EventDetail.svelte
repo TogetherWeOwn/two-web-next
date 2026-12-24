@@ -3,7 +3,7 @@ import type { Snippet } from "svelte";
 import EventVoicePlacement from "#lib/EventVoicePlacement.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Lifeline from "#lib/Lifeline.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import TimeBlock from "#lib/TimeBlock.svelte";
 import type { KitEventDetailModel } from "../../../src/events/kit-detail";
 import { eventJoinHref } from "../../../src/events/campaign-links";
@@ -118,14 +118,7 @@ const detailIslands = $derived([
   {/if}
 {/snippet}
 
-{#snippet memberChrome()}
-  <form method="post" action="/logout">
-    <span class="account-caption">Signed in</span>
-    <span class="who">{model.viewerUsername}</span>
-    <button type="submit" class="link">Sign out</button>
-  </form>
-{/snippet}
-<Shell
+<EmberShell
   {restoredWrite}
   title={model.title}
   canonical={model.canonical}
@@ -134,10 +127,7 @@ const detailIslands = $derived([
   shareTitle="{model.title} — Together We Own"
   theme="event"
   activeNav="event"
-  member={model.viewerMember}
-  authenticated={model.viewerAuthenticated}
   loginReturnTo={model.path}
-  accountChrome={model.viewerUsername ? memberChrome : undefined}
 >
   <div class="event-layout" class:live-action={!!live && !savedLive && !model.review}
     id={live ? "kit-live-snapshot" : undefined} data-as-of={live?.asOf} data-stale-at={live?.staleAt}>
@@ -368,7 +358,7 @@ const detailIslands = $derived([
       {/if}
     </aside>
   {/if}
-</Shell>
+</EmberShell>
 
 <style>
   .discovery-link { scroll-margin-block: calc(var(--focus-width) + var(--focus-offset)); }

@@ -60,7 +60,7 @@ export default defineConfig({
               groups: [
                 {
                   name: "site-shell",
-                  test: /\/(?:src\/brand-lockup\.ts|web\/src\/lib\/(?:SiteHeader|ErrorShell)\.svelte)$/,
+                  test: /\/(?:src\/brand-lockup\.ts|web\/src\/lib\/(?:EmberHeader|ErrorShell)\.svelte)$/,
                 },
                 {
                   name: "admin-errors",

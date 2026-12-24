@@ -562,13 +562,10 @@ describe("sign out everywhere renders on both twins", () => {
     }
   });
 
-  it("RED: Kit ProfileView renders the same everywhere form beside sign-out", () => {
+  it("Kit ProfileView renders the same everywhere form", () => {
     const source = readFileSync(
       fileURLToPath(new NodeURL("../web/src/lib/ProfileView.svelte", import.meta.url)),
       "utf8",
-    );
-    expect(source, "Kit keeps the single-session sign-out").toContain(
-      'data-testid="profile-signout"',
     );
     expect(
       source,

@@ -3,7 +3,7 @@ import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import DealCard from "#lib/DealCard.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { DEALS_BUDGET_PATTERN } from "../../../../src/games/deals-budget";
 import { DEALS_MARKDOWN_PATH } from "../../../../src/games/routes";
 import type { PageProps } from "./$types";
@@ -29,7 +29,7 @@ function dealsHref(store: string | null, price: Price) {
 </svelte:head>
 
 {#if data.directory}
-  <Shell title={data.directory.page === 1 ? "Games" : `Games · Page ${data.directory.page}`} canonical={data.canonical} theme="schedule" mainClass="events-page"
+  <EmberShell title={data.directory.page === 1 ? "Games" : `Games · Page ${data.directory.page}`} canonical={data.canonical} theme="schedule" mainClass="events-page"
     description="Browse games in the Together We Own catalog for game details, supported platforms, and verified store offers.">
     <h1>Games</h1>
     <p><a href="/deals">Browse game deals</a></p>
@@ -51,10 +51,10 @@ function dealsHref(store: string | null, price: Price) {
     {/if}
     <IgdbAttribution />
     {#snippet footerCredit()}<IgdbAttribution />{/snippet}
-  </Shell>
+  </EmberShell>
 {:else}
   {#if data.jsonLd}<JsonLd testid="catalog-jsonld" json={data.jsonLd} />{/if}
-  <Shell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" scheduleStyles={false} mainClass="deals-page"
+  <EmberShell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" scheduleStyles={false} mainClass="deals-page" activeNav="deals"
     description={data.store
       ? `Current ${data.store} game deals and free games, with the lowest price Together We Own has recorded for each. Check the offer before you buy.`
       : "Compare game deals from verified stores, see the lowest price Together We Own has recorded, and check the current offer before you buy."}>
@@ -106,7 +106,7 @@ function dealsHref(store: string | null, price: Price) {
     <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
     <IgdbAttribution />
     {#snippet footerCredit()}<IgdbAttribution />{/snippet}
-  </Shell>
+  </EmberShell>
 {/if}
 
 <style>

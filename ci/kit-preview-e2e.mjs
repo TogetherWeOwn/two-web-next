@@ -195,9 +195,6 @@ function expectShell(document) {
     '<script src="/islands/copy-link.js" defer>',
     '<script src="/islands/past-events.js" defer>',
   ];
-  if (document.includes('href="#menu-sheet"')) {
-    expected.unshift('<script src="/islands/site-header-menu.js" defer>');
-  }
   check(
     "only the expected deferred islands load",
     JSON.stringify(scripts) === JSON.stringify(expected),
@@ -212,7 +209,7 @@ function expectShell(document) {
   check("primary navigation has an accessible name", document.includes('aria-label="Primary"'));
   check(
     "static account chrome stays guest-only",
-    document.includes("Welcome, guest") && !document.includes("Sign out"),
+    document.includes('data-testid="signin"') && !document.includes("Sign out"),
   );
   check(
     "app template leaves theme choice to the shared layout",

@@ -2,8 +2,8 @@ import { raw } from "hono/html";
 import { render } from "svelte/server";
 import { renderEventsHtml as renderEventsDocument } from "../../../../src/kit-events-html";
 import CalendarScreen from "../CalendarScreen.svelte";
-import { dealsLinkContext } from "../catalog-nav";
 import EventsDocument from "../EventsDocument.svelte";
+import { siteContext } from "../site-context";
 import { projectEventsCalendar } from "./events-calendar";
 
 export function renderEventsHtml(
@@ -36,8 +36,11 @@ export function renderEventsHtml(
     }
 
     const { head, body } = await render(EventsDocument, {
-      props: { canonical: data.canonical, robots: data.robots, session: data.session, screen },
-      context: dealsLinkContext(dealsLinked),
+      props: { canonical: data.canonical, robots: data.robots, screen },
+      context: siteContext({
+        dealsLinked,
+        viewer: data.session && { ...data.session, moderator: data.moderator },
+      }),
     });
     return (
       <>

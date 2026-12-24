@@ -1,6 +1,6 @@
 <script lang="ts">
 import EventCard from "#lib/EventCard.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import {
   EVENTS_EMPTY_COPY,
   EVENTS_SUBSCRIBE_TESTID,
@@ -42,7 +42,7 @@ const islands =
 // Direct server compilation without Vite's env renders the cards normally.
 </script>
 
-<Shell
+<EmberShell
   restoredWrite={data.restoredWrite}
   title="Past events"
   canonical={canonicalUrl(appUrl, destination)}
@@ -101,7 +101,7 @@ const islands =
     <p role="status" data-archive-feedback></p>
   </section>
   {@html islands}
-</Shell>
+</EmberShell>
 
 <style>
   :global {

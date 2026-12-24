@@ -243,7 +243,7 @@ async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, hon
     ]);
     await assertDocument(page, ember, "/", "kit");
     assert.equal(await ember.headerValue("cache-control"), "private, no-store");
-    await expect(page.locator(".ember-home h1#home-heading")).toBeVisible();
+    await expect(page.locator(".ember-shell h1#home-heading")).toBeVisible();
     await expect(page.locator(`header img[src="${sharedLogo}"]`).first()).toBeVisible();
 
     const path = new URL(stylesheet.url()).pathname;
@@ -279,12 +279,12 @@ async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, hon
       (await shared.body()).equals(logo),
       `${sharedLogo}: Hono and installed Kit serve the same bytes`,
     );
-    await expect(page.locator(".ember-home h1#home-heading")).toBeVisible();
+    await expect(page.locator(".ember-shell h1#home-heading")).toBeVisible();
 
     const recovered = await page.reload();
     await assertDocument(page, recovered, "/", null);
     await expect(page.locator("h1#home-heading")).toBeVisible();
-    await expect(page.locator(".ember-home")).toHaveCount(0);
+    await expect(page.locator(".ember-shell")).toHaveCount(0);
     assert.ok(!(await recovered.text()).includes(path), "Hono Home omits the retired stylesheet");
     console.log(
       `PASS open Ember tab after pure Hono undo: ${path} 404 (no-store, private; nosniff), ${sharedLogo} 200 (same SHA-256 ${createHash("sha256").update(logo).digest("hex")}), Home reload 200 (Hono)`,

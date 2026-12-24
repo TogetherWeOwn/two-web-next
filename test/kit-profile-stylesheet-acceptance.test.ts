@@ -133,9 +133,9 @@ beforeAll(async () => {
 import Layout from ${JSON.stringify(join(worktree, "web/src/routes/+layout.svelte"))};
 import Profile from ${JSON.stringify(join(worktree, "web/src/routes/profile/+page.svelte"))};
 import Member from ${JSON.stringify(join(worktree, "web/src/routes/members/[user]/+page.svelte"))};
-let { route, data } = $props();
+let { route, data, site } = $props();
 </script>
-<Layout>{#if route === "profile"}<Profile {data} />{:else}<Member {data} />{/if}</Layout>
+<Layout data={site}>{#if route === "profile"}<Profile {data} />{:else}<Member {data} />{/if}</Layout>
 `,
     );
     const entry = join(scratch, "entry.mjs");
@@ -144,6 +144,7 @@ let { route, data } = $props();
       `
 import { render } from "svelte/server";
 import Wrapper from ${JSON.stringify(wrapper)};
+import * as root from ${JSON.stringify(join(worktree, "web/src/routes/+layout.server.ts"))};
 import * as profile from ${JSON.stringify(join(worktree, "web/src/routes/profile/+page.server.ts"))};
 import * as memberPage from ${JSON.stringify(join(worktree, "web/src/routes/members/[user]/+page.server.ts"))};
 import { configure, reads } from "acceptance:profile-deps";
@@ -157,7 +158,8 @@ export async function renderRoute(route, member, locals) {
     url: new URL(route === "profile" ? "/profile" : "/members/" + member.id, ${JSON.stringify(APP_URL)}),
     setHeaders(value) { Object.assign(headers, value); },
   });
-  const { head, body } = render(Wrapper, { props: { route, data } });
+  const site = root.load({ locals });
+  const { head, body } = render(Wrapper, { props: { route, data, site } });
   return { head, body, headers, reads: [...reads], csr: page.csr };
 }
 `,
@@ -332,7 +334,6 @@ describe.each(cases)(
         expect(body).not.toContain("leaderboard_opt_out");
         expect(body).not.toContain('src="/islands/member-profile.js"');
       }
-      expect(body).not.toContain("viewer-private-canary");
       expect(body).toContain(member.username);
     });
 

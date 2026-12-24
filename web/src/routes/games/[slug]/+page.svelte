@@ -6,7 +6,7 @@ import GroupOpening from "#lib/GroupOpening.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import SelectedOffer from "#lib/SelectedOffer.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import SteamStoreDetails from "#lib/SteamStoreDetails.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
 import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
@@ -164,7 +164,7 @@ const hasFacts = $derived(
 {/snippet}
 
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
-<Shell title={data.search.title} canonical={data.canonical} theme="schedule" mainClass="events-page"
+<EmberShell title={data.search.title} canonical={data.canonical} theme="schedule" mainClass="events-page"
   description={data.search.description}
   shareImage={{ url: data.canonical + GAME_SHARE_IMAGE_SUFFIX, alt: `${data.catalogTitle} on Together We Own` }}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
@@ -337,7 +337,7 @@ const hasFacts = $derived(
       </section>
     </div>
   </div>
-</Shell>
+</EmberShell>
 
 {#snippet gameInformation()}
   {#if hasFacts || data.igdbUrl || details?.websites.length}

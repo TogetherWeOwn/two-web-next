@@ -1,7 +1,6 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
 import JoinNotice from "#lib/JoinNotice.svelte";
-import SiteMetadata from "#lib/SiteMetadata.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 
@@ -13,7 +12,7 @@ const {
   widgetSnapshot,
   widgetStale,
   oneClickHref,
-  signInHref,
+  returnTo,
   appUrl,
   joinResult,
   notice,
@@ -26,23 +25,16 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
   <link rel="alternate" type="text/markdown" title="Markdown version" href="/join.md" />
 </svelte:head>
 
-{#snippet accountChrome()}
-  <div>
-    <a class="ember-header-action" href={signInHref} aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
-  </div>
-{/snippet}
-
-<SiteMetadata
+<EmberShell
+  restoredWrite={data.restoredWrite}
   title="Join Together We Own"
   exactTitle="Join Together We Own"
   canonical={canonicalUrl(appUrl, "/join")}
   description={JOIN_INTRO}
   theme="join"
-/>
-<EmberShell {accountChrome} menuFallbackOnly>
-  {#if data.restoredWrite}
-    <div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>
-  {/if}
+  activeNav="join"
+  loginReturnTo={returnTo}
+>
   {#if joinResult}
     <p class="notice" role="status" data-testid="join-result">
       {#if joinResult === "added"}

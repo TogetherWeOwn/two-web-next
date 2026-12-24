@@ -1,5 +1,5 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import {
   GAME_PICKER_PATH,
   GAME_PICKER_PLATFORMS,
@@ -16,7 +16,7 @@ const description =
 const canonical = canonicalUrl(`https://${PRODUCTION_APEX}`, GAME_PICKER_PATH);
 </script>
 
-<Shell {title} {canonical} {description} theme="join" hideAccount>
+<EmberShell {title} {canonical} {description} theme="join">
   <div class="picker">
     <header class="intro">
       <h1>{title}</h1>
@@ -70,7 +70,7 @@ const canonical = canonicalUrl(`https://${PRODUCTION_APEX}`, GAME_PICKER_PATH);
       {/if}
     </div>
   </div>
-</Shell>
+</EmberShell>
 
 <style>
   .picker {

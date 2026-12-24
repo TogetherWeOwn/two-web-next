@@ -229,9 +229,7 @@ describe("Kit /rules parity with Hono", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/faq" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(html).not.toContain("Sign out");
     if (fixture.iso === null) {
       expect(html).not.toContain("rules-last-updated");

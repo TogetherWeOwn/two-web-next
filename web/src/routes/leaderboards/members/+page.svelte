@@ -1,5 +1,5 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { boardCaption, SPARKS_BOARD_PATH } from "../../../../../src/leaderboards/captions";
 import { canonicalUrl } from "../../../../../src/seo";
 import { utcPeriodShortcuts } from "../../../../../src/hotzones/season";
@@ -23,14 +23,6 @@ const destination = (
   return query === "" ? "/leaderboards/members" : `/leaderboards/members?${query}`;
 };
 </script>
-
-{#snippet memberChrome()}
-  <form method="post" action="/logout">
-    <span class="account-caption">Signed in</span>
-    <span class="who">{viewerUsername}</span>
-    <button type="submit" class="link">Sign out</button>
-  </form>
-{/snippet}
 
 {#snippet eventControls()}
   <p>Members ranked by events they answered going to, for season {season} and {label}. Members can opt out of leaderboards; see the <a href="/privacy">privacy policy</a>.</p>
@@ -59,7 +51,7 @@ const destination = (
   </form>
 {/snippet}
 
-<Shell
+<EmberShell
   restoredWrite={data.restoredWrite}
   {title}
   canonical={canonicalUrl(appUrl, "/leaderboards/members")}
@@ -69,8 +61,6 @@ const destination = (
   activeNav="leaderboard"
   mainClass="events-page"
   loginReturnTo={sparks ? SPARKS_BOARD_PATH : destination(scope)}
-  authenticated={true}
-  accountChrome={memberChrome}
 >
   <p class="strap">Members only</p>
   <h1>{title}</h1>
@@ -112,7 +102,7 @@ const destination = (
       </table>
     {/if}
   </div>
-</Shell>
+</EmberShell>
 
 <style>
   .board-results :global(.member-board-table) {

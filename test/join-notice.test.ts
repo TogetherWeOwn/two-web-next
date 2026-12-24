@@ -351,8 +351,7 @@ describe("Kit pages", () => {
         retryLabel: "Retry",
       },
     ],
-    ["Shell", { title: "Page", theme: "home", children: () => {} }],
-    ["EmberShell", { children: () => {} }],
+    ["EmberShell", { title: "Page", theme: "home", children: () => {} }],
   ];
   it.each(content)("%s", (component, props) => {
     expectGuestPage(kit(component, props));

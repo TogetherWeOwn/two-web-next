@@ -242,7 +242,7 @@ test("EventDetail places the read-only Lifeline after the seat rail and preserve
   const fixture = file("test/fixtures/kit-lifeline.svelte");
   const { renderFixture, css: scoped } = await compileKitFixture({ fixture, ssrOnly: true });
   const attendance = await attendanceExamples();
-  const sharedHeader = readFileSync(file("web/src/lib/site-header.css"), "utf8");
+  const sharedHeader = readFileSync(file("web/src/lib/ember-shell.css"), "utf8");
   const styles = `${css.build(new Scanner({ sources: css.sources }).scan())}\n${sharedHeader}\n${scoped}`;
   const browser = await chromium.launch();
   t.after(() => browser.close());

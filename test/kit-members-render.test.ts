@@ -45,9 +45,11 @@ beforeAll(async () => {
     entry,
     `
 import { render } from "svelte/server";
+import { siteContext } from ${JSON.stringify(join(root, "web/src/lib/site-context.ts"))};
 import Page from ${JSON.stringify(join(root, "web/src/routes/leaderboards/members/+page.svelte"))};
 export function renderPage(data) {
-  const { head, body } = render(Page, { props: { data } });
+  const viewer = { username: "Vic", member: true, moderator: false };
+  const { head, body } = render(Page, { props: { data }, context: siteContext({ viewer }) });
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 `,
@@ -208,25 +210,21 @@ describe("Kit member board render", () => {
     expect(html.match(/Vic \(you\)/g)).toHaveLength(1);
   });
 
-  it("serves member chrome (Signed in, viewer name, Sign out), never guest chrome", () => {
+  it("names the viewer and offers Sign out, never sign-in", () => {
     const html = renderPage(baseData());
     expect(html).toContain('<form method="post" action="/logout">');
-    expect(html).toContain('<span class="account-caption">Signed in</span>');
-    expect(html).toContain('<span class="who">Vic</span>');
+    expect(html).toContain('<a class="ember-who" href="/profile">Vic</a>');
     expect(html).toContain("Sign out");
-    expect(html).not.toContain("Welcome, guest");
     expect(html).not.toContain("Sign in with Discord");
     expect(html).toContain('aria-current="true"');
   });
 
-  it("links the board in the Primary nav as the current page, as Hono does, not Events", () => {
+  it("links the board in the Primary nav as the current page, not Events", () => {
     const nav = renderPage(baseData()).match(
       /<nav[^>]*aria-label="Primary"[^>]*>([\s\S]*?)<\/nav>/,
     );
     expect(nav).not.toBeNull();
-    expect(nav![1]).toContain(
-      '<a href="/leaderboards/members" aria-current="page">Leaderboard</a>',
-    );
+    expect(nav![1]).toContain('<a href="/leaderboards/members" aria-current="page">Ladder</a>');
     expect(nav![1]).toContain('<a href="/events">Events</a>');
   });
 });

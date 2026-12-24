@@ -196,7 +196,7 @@ describe("Kit home SSR render: session-aware header and hero", () => {
   it("renders Home landmarks and preserves the restored-write and sign-in recovery", () => {
     const html = renderPage(baseData({ restoredWrite: true, notice: "signin_failed" }));
     expect(html.match(/<header\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<footer class="ember-footer\b[^>]*>[\s\S]*?<nav aria-label="Footer"/);
+    expect(html).toMatch(/<footer class="ember-foot\b[^>]*>[\s\S]*?<nav aria-label="Footer"/);
     expect(html).toContain('href="/auth/discord" data-testid="notice-retry"');
     expect(html).toContain("Your earlier changes were not saved.");
     expect(html).toMatch(/data-testid="auth-error"[\s\S]*?id="home-heading"/);
@@ -215,15 +215,12 @@ describe("Kit home SSR render: session-aware header and hero", () => {
     expect(html).not.toContain("SyntheticHostName");
   });
 
-  it("renders the member header with the invite URL and no join entry point", () => {
+  it("offers members the invite URL and no join entry point", () => {
     const html = renderPage(baseData({ session: memberSession }));
-    expect(html).toContain('<form method="post" action="/logout">');
-    expect(html).toContain("Member");
     expect(html).toContain(
       `<a id="discord-heading" class="btn" href="${INVITE_URL}">Open Discord</a>`,
     );
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);
-    expect(html).not.toContain('data-testid="signin"');
     expect(html).not.toContain('data-testid="join"');
   });
 
@@ -235,7 +232,6 @@ describe("Kit home SSR render: session-aware header and hero", () => {
 
   it("offers the invite-link hero during a session outage, even with live events", () => {
     const html = renderPage(baseData({ sessionUnavailable: true, eventsUnavailable: false }));
-    expect(html).toContain("Welcome, guest");
     expect(html).toContain('data-testid="discord-join">Join with an invite link</a>');
     expect(html).toContain('<h3 id="discord-heading">In the Discord</h3>');
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);

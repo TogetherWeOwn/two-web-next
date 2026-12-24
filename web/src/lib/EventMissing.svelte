@@ -1,11 +1,11 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import type { EventMissingModel } from "../../../src/kit-event-states";
 
 let { model }: { model: EventMissingModel } = $props();
 </script>
 
-<Shell title="We cannot find that page" robots="noindex, nofollow" theme="home">
+<EmberShell title="We cannot find that page" robots="noindex, nofollow" theme="home">
   <section class="hero recovery-hero" aria-labelledby="error-heading">
     <div class="hero-detail hero-detail-left" aria-hidden="true">
       <span></span>
@@ -69,4 +69,4 @@ let { model }: { model: EventMissingModel } = $props();
       </div>
     </form>
   </section>
-</Shell>
+</EmberShell>
