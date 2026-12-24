@@ -38,9 +38,6 @@ const Grid: FC<{ cells: HeatGrid; caption: string }> = ({ cells, caption }) => {
   );
 };
 
-export const renderHotzoneGrid = (cells: HeatGrid, caption: string) =>
-  (<Grid cells={cells} caption={caption} />).toString();
-
 const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }) => {
   const { month, quarter } = utcPeriodShortcuts();
   return (
@@ -69,9 +66,6 @@ const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }
     </section>
   );
 };
-
-export const renderPeriodPicker = (action: string, season: string) =>
-  (<PeriodPicker action={action} season={season} />).toString();
 
 export const HotzonesIndexPage: FC<{
   appUrl: string;

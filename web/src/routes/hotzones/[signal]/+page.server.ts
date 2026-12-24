@@ -3,10 +3,9 @@ import { env } from "cloudflare:workers";
 import type { PageServerLoad } from "./$types";
 import { dbFor } from "../../../../../src/admin/db";
 import { alertRequestError } from "../../../../../src/alerts";
-import { parseSeasonParam } from "../../../../../src/hotzones/season";
+import { parseSeasonParam, utcPeriodShortcuts } from "../../../../../src/hotzones/season";
 import { isHotzoneSignal } from "../../../../../src/hotzones/aggregates";
 import { loadHotzoneSignalData } from "../../../../../src/kit-hotzones";
-import { renderHotzoneGrid, renderPeriodPicker } from "../../../../../src/hotzones/pages";
 
 export const csr = false;
 
@@ -31,18 +30,13 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders }) 
     return {
       signal: data.signal,
       season: data.season,
-      gridHtml: await renderHotzoneGrid(
-        data.cells,
-        data.estimated
-          ? `Season-independent seeded estimate of ${data.signal} activity`
-          : `Join activity for season ${data.season}`,
-      ),
+      cells: data.cells,
       total: data.total,
       eventCount: data.eventCount,
       retentionNote: data.retentionNote,
       estimated: data.estimated,
       appUrl: data.appUrl,
-      periodPickerHtml: renderPeriodPicker(`/hotzones/${data.signal}`, data.season),
+      shortcuts: utcPeriodShortcuts(),
     };
   } catch (err) {
     const status = (err as { status?: number })?.status;

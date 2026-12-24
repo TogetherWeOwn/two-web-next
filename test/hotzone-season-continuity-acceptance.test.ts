@@ -10,8 +10,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import type { Db } from "../src/db/index";
 import { emptyGrid, priorGrid } from "../src/hotzones/aggregates";
-import { renderHotzoneGrid } from "../src/hotzones/pages";
 import { registerHotzoneRoutes } from "../src/hotzones/routes";
+import { utcPeriodShortcuts } from "../src/hotzones/season";
 import { loadHotzonesIndexData } from "../src/kit-hotzones";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -167,7 +167,6 @@ function expectHonestEstimate(copy: string, label: string) {
 
 function kitFixture(signal: string | null, season: string) {
   const cells = emptyGrid();
-  const gridHtml = renderHotzoneGrid(cells, `Activity for season ${season}`);
   return {
     appUrl: APP_URL,
     season,
@@ -181,10 +180,7 @@ function kitFixture(signal: string | null, season: string) {
     eventCount: 0,
     retentionNote: null,
     estimated: signal !== null && signal !== "joins",
-    gridHtml,
-    joinsHtml: gridHtml,
-    voiceHtml: gridHtml,
-    gamesHtml: gridHtml,
+    shortcuts: utcPeriodShortcuts(),
   };
 }
 
@@ -357,6 +353,10 @@ describe("hot-zone honest estimates (Hono captions + descriptions)", () => {
 describe("hot-zone honest estimates (Kit render + loader)", () => {
   it.each([...SEASONS])("Kit index describes priors as season-independent for %s", (season) => {
     const html = renderKit(null, kitFixture(null, season));
+    const [joins, voice, games] = captions(html);
+    expect(joins, "Kit joins caption").toContain(`Join activity for season ${season}`);
+    expectHonestEstimate(voice!, `Kit voice caption ${season}`);
+    expectHonestEstimate(games!, `Kit games caption ${season}`);
     const voicePara = paragraphs(html).find((p) => /voice/i.test(p));
     const gamesPara = paragraphs(html).find((p) => /games/i.test(p));
     expectHonestEstimate(voicePara!, `Kit voice description ${season}`);
@@ -369,6 +369,7 @@ describe("hot-zone honest estimates (Kit render + loader)", () => {
     (signal) => {
       for (const season of SEASONS) {
         const html = renderKit(signal, kitFixture(signal, season));
+        expectHonestEstimate(captions(html)[0]!, `Kit ${signal} caption ${season}`);
         const description = paragraphs(html).find((p) => new RegExp(signal, "i").test(p));
         expectHonestEstimate(description!, `Kit ${signal} description ${season}`);
       }
@@ -378,26 +379,7 @@ describe("hot-zone honest estimates (Kit render + loader)", () => {
   it("Kit joins signal keeps its selected-season label", () => {
     const html = renderKit("joins", kitFixture("joins", "2026-09"));
     expect(html).toContain("Join activity for season 2026-09");
-  });
-
-  it("Kit index loader captions priors as season-independent seeded estimates", () => {
-    const source = readFileSync(resolve(root, "web/src/routes/hotzones/+page.server.ts"), "utf8");
-    expect(source).toContain("Join activity for season");
-    expect(source).not.toContain("Estimated voice activity for season");
-    expect(source).not.toContain("Estimated games activity for season");
-    expect(source).toMatch(/season-independent/i);
-    expect(source).toMatch(/seed/i);
-  });
-
-  it("Kit signal loader captions priors as season-independent seeded estimates", () => {
-    const source = readFileSync(
-      resolve(root, "web/src/routes/hotzones/[signal]/+page.server.ts"),
-      "utf8",
-    );
-    expect(source).toContain("Join activity for season");
-    expect(source).not.toContain("Estimated ${data.signal} activity for season");
-    expect(source).toMatch(/season-independent/i);
-    expect(source).toMatch(/seed/i);
+    expect(captions(html)).toEqual(["Join activity for season 2026-09 (hours in UTC)"]);
   });
 });
 

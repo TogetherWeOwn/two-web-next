@@ -15,8 +15,6 @@ const dbStub = "export async function dbFor() { return null; };";
 const alertsStub = `export function alertRequestError(err, fields) {
   globalThis.__bindingAlertCalls.push({ err, fields });
 }`;
-const gridStub =
-  "export async function renderHotzoneGrid() { return 'grid'; }; export function renderPeriodPicker() { return 'picker'; };";
 const journeyStub = "export const JOURNEY_TTL_SECONDS = 600;";
 
 async function bundleRoute(entryRelPath, stubs) {
@@ -43,10 +41,6 @@ async function bundleRoute(entryRelPath, stubs) {
           }));
           build.onResolve({ filter: /src\/admin\/db$/ }, () => ({ path: "db", namespace }));
           build.onResolve({ filter: /src\/alerts$/ }, () => ({ path: "alerts", namespace }));
-          build.onResolve({ filter: /src\/hotzones\/pages$/ }, () => ({
-            path: "grid",
-            namespace,
-          }));
           build.onResolve({ filter: /src\/kit-hotzones$/ }, () => ({
             path: "kit-hotzones",
             namespace,
@@ -82,7 +76,6 @@ beforeAll(async () => {
     "cloudflare-workers": workersStub,
     db: dbStub,
     alerts: alertsStub,
-    grid: gridStub,
     "kit-hotzones": `export async function loadHotzonesIndexData(args) {
       globalThis.__hotzonesIndexCalls.push(args);
       if (globalThis.__hotzonesIndexImpl) return globalThis.__hotzonesIndexImpl(args);
@@ -101,7 +94,6 @@ beforeAll(async () => {
     "cloudflare-workers": workersStub,
     db: dbStub,
     alerts: alertsStub,
-    grid: gridStub,
     "kit-hotzones": `export async function loadHotzoneSignalData(args) {
       globalThis.__hotzoneSignalCalls.push(args);
       if (globalThis.__hotzoneSignalImpl) return globalThis.__hotzoneSignalImpl(args);
