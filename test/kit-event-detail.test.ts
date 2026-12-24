@@ -39,9 +39,10 @@ import {
   resolveKitEventDetail,
   type KitEventDetailStore,
 } from "../src/events/kit-detail";
-import { EventMetadata, withEventDetailHtml } from "../src/events/detail-leaves";
+import { EventMetadata } from "../src/events/detail-leaves";
 import { RSVP_COPY } from "../src/islands/contracts";
 import { ROUTE_MANIFEST, resolveRouteOwner } from "../src/route-ownership";
+import { renderEventLeaves, renderEventReview } from "./helpers/event-leaves";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -266,7 +267,8 @@ describe("member-detail review mode", () => {
       "?review=1&publish_error=stale&unsaved=1",
     );
     if (outcome.kind !== "ok") throw new Error(outcome.kind);
-    const { banner, actions } = outcome.model.review!;
+    const banner = renderEventReview(outcome.model.review!, "banner");
+    const actions = renderEventReview(outcome.model.review!, "actions");
     expect(banner).toContain('data-testid="event-review-error"');
     expect(banner).toContain("This draft changed after you opened review.");
     expect(banner).toContain('data-testid="event-review-unsaved"');
@@ -288,7 +290,7 @@ describe("member-detail review mode", () => {
     const mod = memberSession(MOD_ID, true);
     const ok = await resolve(KEY, store, mod, null, "?published=1");
     if (ok.outcome.kind !== "ok") throw new Error(ok.outcome.kind);
-    expect(ok.outcome.model.publishedNotice).toContain('data-testid="event-published"');
+    expect(ok.outcome.model.publishedNotice).toBe(true);
     expect(ok.outcome.model.review).toBeUndefined();
     const { renderDetail } = await buildKitEventDetailBundle();
     const html = renderDetail(ok.outcome.model as unknown as Record<string, unknown>);
@@ -330,7 +332,9 @@ describe("member-detail review mode", () => {
       "?review=1",
     );
     if (outcome.kind !== "ok") throw new Error(outcome.kind);
-    expect(outcome.model.review?.banner).toContain("Fix these before publishing");
+    expect(renderEventReview(outcome.model.review!, "banner")).toContain(
+      "Fix these before publishing",
+    );
     expect(outcome.model.whenText).toBe("Time unavailable");
     expect(outcome.model.endsWhenText).toBe("Time unavailable");
     expect(JSON.parse(outcome.model.jsonLd)).not.toHaveProperty("startDate");
@@ -374,10 +378,10 @@ describe("member-detail review mode", () => {
     if (outcome.kind !== "ok") throw new Error(outcome.kind);
     const { model } = outcome;
     expect(model.lifecycle).toBeNull();
-    expect(model.detailHtml.share).toContain("Share this event");
-    expect(model.detailHtml.share).not.toContain("Add to calendar");
-    expect(model.detailHtml.metadata).toContain("listed sign-ups");
-    expect(model.detailHtml.roster).not.toContain('data-island="attendees-live"');
+    expect(renderEventLeaves(model).share).toContain("Share this event");
+    expect(renderEventLeaves(model).share).not.toContain("Add to calendar");
+    expect(renderEventLeaves(model).metadata).toContain("listed sign-ups");
+    expect(renderEventLeaves(model).roster).not.toContain('data-island="attendees-live"');
     const { renderDetail } = await buildKitEventDetailBundle();
     const html = renderDetail(model as unknown as Record<string, unknown>);
     expect(html).toContain("Time unavailable");
@@ -1042,8 +1046,8 @@ describe("Kit detail presentation", () => {
     expect(html).toContain("since 01:45 GMT+1");
     const asOf = /<time datetime="2026-10-25T01:15:00\.000Z">01:15 GMT(?:\+0)?<\/time>/;
     expect(html.replace(/<!---->/g, "")).toMatch(asOf);
-    expect(last.model.review?.actions).toContain("Back to edit");
-    expect(last.model.detailHtml.rsvp).toContain("disabled");
+    expect(renderEventReview(last.model.review!, "actions")).toContain("Back to edit");
+    expect(renderEventLeaves(last.model).rsvp).toContain("disabled");
     expect(last.model.lifecycle).toBeNull();
     vi.setSystemTime(event.endsAt);
     const { outcome: end } = await render();
@@ -1266,13 +1270,13 @@ describe("Kit detail presentation", () => {
     expect(html).toContain("This one has been and gone");
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
     expect(html).toContain("2 going");
-    expect(html).toContain("sign in to see who&#39;s in");
+    expect(html).toContain("sign in to see who's in");
   });
 
   it("renders the member contract: attendees with profile links, no join pitch", async () => {
     const html = await memberHtml();
     expect(html).toContain('data-testid="event-attendees"');
-    expect(html).toContain("Who&#39;s going (2)");
+    expect(html).toContain("Who's going (2)");
     expect(html).toContain(">ann<");
     expect(html).toContain('href="/members/100000000000000003"');
     expect(html).toContain('data-testid="event-attendees-refresh"');
@@ -1504,7 +1508,7 @@ describe("Kit detail presentation", () => {
     if (outcome.kind !== "ok") throw new Error("unreachable");
     expect(outcome.model.attendeesPaging.page).toBe(page);
     const { renderDetail } = await buildKitEventDetailBundle();
-    const html = renderDetail(withEventDetailHtml({ ...outcome.model, eventKey: key }));
+    const html = renderDetail({ ...outcome.model, eventKey: key });
     expect(html.match(/<form[^>]*action="([^"]*)"[^>]*data-rsvp-form/)?.[1]).toBe(action);
   });
 

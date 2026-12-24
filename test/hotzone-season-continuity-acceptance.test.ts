@@ -161,14 +161,14 @@ function kitFixture(signal: string | null, season: string) {
     appUrl: APP_URL,
     season,
     signal,
+    joins: cells,
     cells,
+    voice: { state: "unavailable" },
+    shortcuts: utcPeriodShortcuts(),
     total: 0,
     joinsTotal: 0,
     eventCount: 0,
     retentionNote: null,
-    joins: cells,
-    voice: { state: "unavailable" },
-    shortcuts: utcPeriodShortcuts(),
   };
 }
 

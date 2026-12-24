@@ -67,9 +67,10 @@ const virtualModules = new Map([
   ],
   [
     "renderer",
-    `export const renderEventsHtml = () => {
+    `const refuse = () => {
       throw new Error("renderer must not run when the load throws");
-    };`,
+    };
+    export { refuse as renderEventsDocument, refuse as renderEventsFragment };`,
   ],
   [
     "reads",

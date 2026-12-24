@@ -14,7 +14,7 @@ import { expiredWriteBounce } from "../write-recovery";
 import { canonicalEventKey, eventKeyAllowed } from "./keys";
 import { dispatchRsvpSync, isRsvpStatus, withdrawRsvp, writeRsvp, type RsvpAnswer } from "./rsvp";
 import { resolveNativeRsvpPage, rsvpPageReturnPath } from "./reads";
-import { renderRsvpRefusal } from "./rsvp-refusal-hono";
+import { renderSitePage } from "../site-page";
 import { rsvpRefusalModelFor, rsvpRefusalOutcome } from "./rsvp-refusal";
 import { body, dbUnavailableJson, type App, type Ctx, type SessionReader } from "./routes-shared";
 
@@ -150,7 +150,7 @@ export const rsvpHandlers = {
       c,
       rsvpRefusalOutcome(
         rsvpRefusalModelFor({ status: response.status, retryAfter, eventKey: key, attendeePage }),
-        renderRsvpRefusal,
+        (model) => renderSitePage({ kind: "rsvp-refusal", ...model }),
         {
           status: response.status as ContentfulStatusCode,
           ...(retryAfter ? { headers: { "Retry-After": retryAfter } } : {}),
