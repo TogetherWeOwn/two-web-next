@@ -20,7 +20,7 @@
   text-decoration: none;
 }
 .segments > a[aria-current="page"] {
-  background: linear-gradient(135deg, var(--accent-hi), var(--ember));
+  background: linear-gradient(135deg, var(--accent-hi), var(--ember)) var(--ember);
   color: var(--on-accent);
   font-weight: var(--font-weight-semibold);
 }
