@@ -19,16 +19,6 @@ const supportReference = $derived(page.data?.requestId);
 {#if hotzoneRecovery}
   <EmberShell title={copy.title} robots="noindex, nofollow" theme="home">
     <section class="hero recovery-hero" aria-labelledby="error-heading">
-      <div class="hero-detail hero-detail-left" aria-hidden="true">
-        <span></span>
-        <span></span>
-        <span></span>
-      </div>
-      <div class="hero-detail hero-detail-right" aria-hidden="true">
-        <span></span>
-        <span></span>
-        <span></span>
-      </div>
       <p class="recovery-code" aria-hidden="true">{copy.code}</p>
       <h1 id="error-heading">{copy.title}</h1>
       {#if badSeason}

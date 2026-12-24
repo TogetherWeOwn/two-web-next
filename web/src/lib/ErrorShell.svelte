@@ -54,16 +54,6 @@ const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
   hideSignIn={OUTAGE_CODES.includes(code)}
 >
   <section class="hero recovery-hero" aria-labelledby="error-heading">
-    <div class="hero-detail hero-detail-left" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
-    <div class="hero-detail hero-detail-right" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
     <p class="recovery-code" aria-hidden="true">{copy.code}</p>
     <h1 id="error-heading">{copy.title}</h1>
     <p class="lead">{copy.lead}</p>

@@ -1,5 +1,6 @@
 @import "../../../vendor/design-kit/tokens.css";
 @import "./ember-controls.css";
+@import "./ember-recovery.css";
 
 .ember-shell {
   --two-layout-container: 1160px;

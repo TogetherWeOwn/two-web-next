@@ -1,5 +1,6 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
+import "./event-detail.css";
 
 let {
   title,
@@ -17,6 +18,6 @@ let {
     <a href="/events">← All events</a>
   </nav>
   <h1>{title}</h1>
-  <p role="alert">{message}</p>
-  <a href={returnPath}>Return to the event</a>
+  <p class="notice" role="alert">{message}</p>
+  <p class="recovery-actions"><a class="btn" href={returnPath}>Return to the event</a></p>
 </EmberShell>
