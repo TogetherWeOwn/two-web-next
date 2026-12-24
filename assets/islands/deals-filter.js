@@ -95,12 +95,21 @@
     return page;
   }
 
+  // A hidden page may have slept with both clocks stopped, so nothing read before it was
+  // hidden is shown or reused after. A tab, frozen or restored page all return this way.
+  function returned() {
+    if (document.hidden) return;
+    pages.clear();
+    if (pending) pending.again();
+  }
+
   // control is the link or button that was used; Back and Forward pass none.
   async function go(path, control) {
     settle();
     var page = kept(path);
     if (!page) {
       var request = new AbortController();
+      request.again = () => void go(path, control);
       pending = request;
       main.setAttribute("aria-busy", "true");
       main.style.opacity = "0.6";
@@ -110,7 +119,7 @@
         page = await read(path, request.signal);
       } catch {}
       clearTimeout(timer);
-      if (pending !== request) return;
+      if (pending !== request || document.hidden) return;
       settle();
       // Anything unexpected becomes the ordinary page load it would have been.
       if (!page) {
@@ -151,6 +160,7 @@
       event.submitter || event.target.querySelector("button"),
     );
   });
+  document.addEventListener("visibilitychange", returned);
   addEventListener("popstate", () => {
     // The skip link also fires popstate, with nothing to restore.
     if (address() === shown) settle();
