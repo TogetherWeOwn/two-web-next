@@ -21,6 +21,9 @@ export default defineConfig({
     ...(retirement ? [retirement.plugin] : []),
     sveltekit({
       adapter: retirement?.adapter ?? cloudflare,
+      // A refusal is rendered at an internal path and served at the visitor's,
+      // so its stylesheet links cannot be relative.
+      paths: { relative: false },
       csrf: { trustedOrigins: ["*"] },
       experimental: { remoteFunctions: false },
     }),

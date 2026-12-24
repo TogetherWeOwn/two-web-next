@@ -3,7 +3,6 @@ import { exceptionClass } from "../alerts";
 import type { Env } from "../env";
 import { databaseUnavailable, forbidden } from "../errors";
 import type { KitLocals } from "../kit-session";
-import { STAGING_APP_URL } from "../qa";
 import { bounceToLogin } from "../return-journey";
 import { decideKitAdminGuard } from "./kit-guard";
 
@@ -71,24 +70,14 @@ export function admitsKitAdmin(
   url: URL,
   isDataRequest: boolean | undefined,
   appUrl: string,
-  flag: string | undefined,
-  cutoverOrigin = false,
 ): boolean {
-  if (flag !== "true" || isDataRequest) return false;
+  if (isDataRequest) return false;
   const original = new URL(request.url);
-  if (
-    original.origin !== appUrl ||
-    original.pathname !== url.pathname ||
-    url.origin !== original.origin ||
-    !/^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(original.pathname)
-  ) {
-    return false;
-  }
   return (
-    appUrl === STAGING_APP_URL ||
-    cutoverOrigin ||
-    (original.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(original.hostname))
+    original.origin === appUrl &&
+    original.pathname === url.pathname &&
+    url.origin === original.origin &&
+    /^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(original.pathname)
   );
 }
 

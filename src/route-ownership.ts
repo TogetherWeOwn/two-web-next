@@ -22,7 +22,6 @@ import {
   securityHeadersFor,
   withKitFallbackStyleCsp,
 } from "./headers";
-import { STAGING_APP_URL } from "./qa";
 import { KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
 import { requestReference, setObservedRoute, writeHttpRequestLog } from "./request-log";
 import { setReleaseMetadata } from "./release-tag";
@@ -30,8 +29,6 @@ import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
-import { PRODUCTION_APEX } from "./http/robots";
-import { EVENTS_CALENDAR_ISLAND } from "./islands/contracts-calendar";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
@@ -45,7 +42,6 @@ import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 import { type MemberRead, memberReadResponse } from "./member-reads";
 import { JOIN_RESULT_COOKIE, deleteOpts } from "./return-journey";
 import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origin";
-import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isPrivacyEdgeRender } from "./privacy-edge-render";
 import { PRIVACY_DOCUMENT } from "./privacy-edge-request";
 import { isTrustedHost } from "./trust-hosts";
@@ -64,7 +60,6 @@ import {
   privateAdminResponse,
   usesKitDefaultAction,
 } from "./admin/kit-serving";
-import type { RenderTransitionRefusal } from "./admin/error-pages";
 import type { RenderEventEditorRefusal } from "./admin/event-editor-refusal";
 import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
@@ -85,7 +80,6 @@ export interface OwnedRoute {
   path: string;
   enabled: boolean;
   reads?: RouteReads;
-  documentGetOnly?: true;
 }
 
 export interface RouteDecision {
@@ -96,12 +90,6 @@ export interface RouteDecision {
 const ADMIN_EVENT_CREATE_REDIRECT = "/admin/events/create";
 const ADMIN_EVENT_EDIT_REDIRECT = "/admin/events/:key/edit";
 const ADMIN_EVENT_EDIT_REDIRECT_ID = "/admin/events/[key]/edit";
-const PROFILE_READ: OwnedRoute = {
-  method: "GET",
-  path: "/profile",
-  enabled: false,
-  reads: { resource: "profile", action: "view", route: "profile" },
-};
 
 export const ROUTE_MANIFEST: OwnedRoute[] = [
   {
@@ -113,68 +101,69 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   { method: "GET", path: "/events/past", enabled: true, reads: "public" },
   { method: "GET", path: "/events", enabled: true, reads: "public" },
   { method: "GET", path: "/about", enabled: true, reads: "public" },
-  { method: "GET", path: "/privacy", enabled: false, reads: "public" },
-  { method: "GET", path: "/rules", enabled: false, reads: "public" },
+  { method: "GET", path: "/privacy", enabled: true, reads: "public" },
+  { method: "GET", path: "/rules", enabled: true, reads: "public" },
+  { method: "GET", path: "/terms", enabled: true, reads: "public" },
   { method: "GET", path: "/faq", enabled: true, reads: "public" },
   { method: "GET", path: "/join", enabled: true, reads: "public" },
   {
     method: "GET",
     path: "/admin",
-    enabled: false,
+    enabled: true,
     reads: { resource: "dashboard", action: "view", route: "admin.dashboard" },
   },
   {
     method: "GET",
     path: "/admin/featured",
-    enabled: false,
+    enabled: true,
     reads: { resource: "featured_contents", action: "list", route: "admin.featured.index" },
   },
   {
     method: "GET",
     path: "/admin/featured/new",
-    enabled: false,
+    enabled: true,
     reads: { resource: "featured_contents", action: "view", route: "admin.featured.create" },
   },
   {
     method: "GET",
     path: "/admin/featured/:id",
-    enabled: false,
+    enabled: true,
     reads: { resource: "featured_contents", action: "view", route: "admin.featured.edit" },
   },
   {
     method: "GET",
     path: "/admin/activity-log",
-    enabled: false,
+    enabled: true,
     reads: { resource: "activity_log", action: "list", route: "admin.activity-log.index" },
   },
   {
     method: "GET",
     path: "/admin/events",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "list", route: "admin.events.index" },
   },
   {
     method: "GET",
     path: "/admin/events/new",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.create" },
   },
   {
     method: "GET",
     path: "/admin/events/create",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.legacy-create" },
   },
   {
     method: "GET",
     path: "/admin/events/:key",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.edit" },
   },
   {
     method: "GET",
     path: "/admin/events/:key/edit",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.legacy-edit" },
   },
   {
@@ -190,11 +179,16 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     reads: { resource: "join_attempts", action: "view", route: "admin.join-attempts.show" },
   },
   { method: "GET", path: "/auth/recover", enabled: true, reads: "public" },
-  PROFILE_READ,
+  {
+    method: "GET",
+    path: "/profile",
+    enabled: true,
+    reads: { resource: "profile", action: "view", route: "profile" },
+  },
   {
     method: "GET",
     path: "/members/:user",
-    enabled: false,
+    enabled: true,
     reads: { resource: "profile", action: "view", route: "profiles.show" },
   },
   { method: "GET", path: "/hotzones", enabled: true, reads: "public" },
@@ -210,57 +204,30 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   {
     method: "GET",
     path: "/e/:key",
-    enabled: false,
+    enabled: true,
     reads: { resource: "member", action: "list", route: "events.page" },
   },
 ];
 
 const ATTENDANCE_FIXTURE_PATH = "/admin/attendance";
 
+/** Unreleased moderator pages that only a loopback test Worker may open. */
 export function fixtureManifestFor(env: {
   APP_URL?: string;
-  KIT_PARITY_FIXTURE_MEMBER_BOARD?: string;
-  KIT_PARITY_FIXTURE_EVENT_DETAIL?: string;
-  KIT_PARITY_FIXTURE_JOIN?: string;
-  KIT_PARITY_FIXTURE_ADMIN_DASHBOARD?: string;
   includeReconciliation?: boolean;
   includeAttendance?: boolean;
 }): OwnedRoute[] | undefined {
-  const wantBoard = env.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true";
-  const wantDetail = env.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true";
-  const wantJoin = env.KIT_PARITY_FIXTURE_JOIN === "true";
-  const wantDashboard = env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true";
   const wantReconciliation = env.includeReconciliation === true;
   const wantAttendance = env.includeAttendance === true;
+  if (!wantReconciliation && !wantAttendance) return undefined;
+  const app = URL.parse(env.APP_URL ?? "");
+  // URL keeps the brackets on an IPv6 hostname ("[::1]").
   if (
-    !wantBoard &&
-    !wantDetail &&
-    !wantJoin &&
-    !wantDashboard &&
-    !wantReconciliation &&
-    !wantAttendance
+    app?.protocol !== "http:" ||
+    !["127.0.0.1", "localhost", "::1", "[::1]"].includes(app.hostname)
   )
     return undefined;
-  let app: URL;
-  try {
-    app = new URL(env.APP_URL ?? "");
-  } catch {
-    return undefined;
-  }
-  if (app.protocol !== "http:") return undefined;
-  // URL keeps the brackets on an IPv6 hostname ("[::1]").
-  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(app.hostname)) return undefined;
-  const routes = ROUTE_MANIFEST.map((entry) => {
-    if (wantBoard && entry.method === "GET" && entry.path === "/leaderboards/members")
-      return { ...entry, enabled: true };
-    if (wantDetail && entry.method === "GET" && entry.path === "/e/:key")
-      return { ...entry, enabled: true };
-    if (wantJoin && entry.method === "GET" && ["/join", "/auth/recover"].includes(entry.path))
-      return { ...entry, enabled: true };
-    if (wantDashboard && entry.method === "GET" && entry.path === "/admin")
-      return { ...entry, enabled: true };
-    return entry;
-  });
+  const routes = [...ROUTE_MANIFEST];
   if (wantReconciliation) {
     const detailPath = "/admin/reconciliation/:key";
     const reads = [
@@ -291,141 +258,6 @@ export function fixtureManifestFor(env: {
     });
   }
   return routes;
-}
-
-export function stagingManifestFor(
-  env: {
-    APP_URL?: string;
-    KIT_ROUTE_ARCHIVE?: string;
-    KIT_ROUTE_STATIC?: string;
-    KIT_ROUTE_EVENTS?: string;
-    KIT_ROUTE_HOME?: string;
-    KIT_ROUTE_JOIN?: string;
-  },
-  routes: OwnedRoute[] = ROUTE_MANIFEST,
-  staticDocumentReady = STAGING_STATIC_DOCUMENT_READY,
-): OwnedRoute[] | undefined {
-  let app: URL | undefined;
-  try {
-    app = new URL(env.APP_URL ?? "");
-  } catch {
-    app = undefined;
-  }
-  const hasRolloutFlags =
-    env.KIT_ROUTE_ARCHIVE !== undefined ||
-    env.KIT_ROUTE_STATIC !== undefined ||
-    env.KIT_ROUTE_EVENTS !== undefined ||
-    env.KIT_ROUTE_HOME !== undefined ||
-    env.KIT_ROUTE_JOIN !== undefined;
-  if (app?.hostname !== new URL(STAGING_APP_URL).hostname && !hasRolloutFlags) return undefined;
-
-  const archiveEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_ARCHIVE === "true";
-  const staticEnabled = archiveEnabled && env.KIT_ROUTE_STATIC === "true";
-  const eventsEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_EVENTS === "true";
-  const homeEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_HOME === "true";
-  const joinEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_JOIN === "true";
-  return routes.map((entry) => {
-    const documentReady = staticDocumentReady.get(entry.path);
-    if (entry.method === "GET" && documentReady !== undefined) {
-      return {
-        ...entry,
-        enabled: staticEnabled && entry.reads === "public" && documentReady,
-        documentGetOnly: true,
-      };
-    }
-    const familyEnabled =
-      entry.method === "GET" &&
-      ((entry.path === "/events" && eventsEnabled) ||
-        (entry.path === "/" && homeEnabled) ||
-        (entry.path === "/join" && joinEnabled) ||
-        (entry.path === "/events/past" && archiveEnabled) ||
-        ((entry.path === "/about" || entry.path === "/faq") && staticEnabled));
-    return { ...entry, enabled: entry.enabled && familyEnabled };
-  });
-}
-
-const PRODUCTION_APP_URL = `https://${PRODUCTION_APEX}`;
-const ISOLATED_CUTOVER_ORIGIN =
-  /^https:\/\/two-web-kit-cutover-proof-[1-9]\d{0,14}-[1-9]\d{0,14}\.[a-z0-9][a-z0-9-]{0,62}\.workers\.dev$/;
-const PRODUCTION_DOCUMENT_VARY = [
-  "X-Two-Island",
-  "Sec-Fetch-Dest",
-  "Sec-Fetch-Mode",
-  "Sec-Fetch-Site",
-  "Purpose",
-  "Sec-Purpose",
-  "X-Moz",
-];
-type ProductionRollout = Pick<
-  HookDispatchDeps,
-  "appUrl" | "kitRouteArchive" | "kitRouteStatic" | "kitRouteEmberPages"
->;
-
-function emberDocumentPath(url: URL, deps: ProductionRollout): boolean {
-  return (
-    deps.kitRouteEmberPages === "true" &&
-    deps.appUrl === url.origin &&
-    (url.origin === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(url.origin)) &&
-    (url.pathname === "/" || url.pathname === "/events" || url.pathname === "/join")
-  );
-}
-
-function isProductionRolloutPath(url: URL, deps: ProductionRollout): boolean {
-  if (emberDocumentPath(url, deps)) return true;
-  return (
-    deps.appUrl === PRODUCTION_APP_URL &&
-    url.origin === PRODUCTION_APP_URL &&
-    deps.kitRouteArchive === "true" &&
-    (url.pathname === "/events/past" ||
-      (deps.kitRouteStatic === "true" && (url.pathname === "/about" || url.pathname === "/faq")))
-  );
-}
-
-export function productionManifestFor(
-  event: Pick<HookEventLike, "request" | "url" | "isDataRequest">,
-  deps: ProductionRollout,
-  routes: OwnedRoute[] = ROUTE_MANIFEST,
-): OwnedRoute[] | undefined {
-  const requestUrl = new URL(event.request.url);
-  const onApex = requestUrl.hostname === PRODUCTION_APEX || event.url.hostname === PRODUCTION_APEX;
-  const cutoverProof = [requestUrl.origin, event.url.origin, deps.appUrl ?? ""].some((origin) =>
-    ISOLATED_CUTOVER_ORIGIN.test(origin),
-  );
-  if (!onApex && !cutoverProof) {
-    return undefined;
-  }
-  const fetchSite = event.request.headers.get("sec-fetch-site");
-  const calendarFragment =
-    requestUrl.pathname === "/events" &&
-    emberDocumentPath(requestUrl, deps) &&
-    event.request.method === "GET" &&
-    !event.isDataRequest &&
-    (fetchSite === null || fetchSite === "same-origin") &&
-    event.request.headers.get("x-two-island") === EVENTS_CALENDAR_ISLAND;
-  if (
-    (onApex && requestUrl.origin !== PRODUCTION_APP_URL) ||
-    !isProductionRolloutPath(requestUrl, deps) ||
-    event.url.origin !== requestUrl.origin ||
-    event.url.pathname !== requestUrl.pathname ||
-    (!calendarFragment && !isKitNoticeDocument(event.request, event.isDataRequest)) ||
-    // Older Firefox sends X-Moz: prefetch without Fetch Metadata.
-    /(?:^|,)\s*prefetch\s*(?:,|$)/i.test(event.request.headers.get("x-moz") ?? "")
-  ) {
-    return [];
-  }
-  return routes
-    .filter((entry) => entry.method === "GET" && entry.path === requestUrl.pathname)
-    .map((entry) => ({
-      ...entry,
-      enabled:
-        entry.enabled &&
-        (entry.path === "/"
-          ? entry.reads !== "public" &&
-            entry.reads?.resource === "member" &&
-            entry.reads.action === "list" &&
-            entry.reads.route === "home"
-          : entry.reads === "public"),
-    }));
 }
 
 export const KIT_RENDERER_HEADER = "x-two-renderer";
@@ -504,11 +336,9 @@ function enabledRouteFor(
   manifest: OwnedRoute[],
   {
     stripData = true,
-    originalUrl,
     reservedReleases,
   }: {
     stripData?: boolean;
-    originalUrl?: string;
     reservedReleases?: readonly RouteDecision[];
   } = {},
 ): OwnedRoute | undefined {
@@ -530,11 +360,6 @@ function enabledRouteFor(
   const best = bestMatch(normalized, candidates);
   if (!best?.enabled) return undefined;
   if (reserved && (best.path !== normalized || best.path.includes(":"))) return undefined;
-  if (best.documentGetOnly) {
-    const documentUrl = originalUrl ? new URL(originalUrl) : undefined;
-    if (documentUrl && documentUrl.origin !== STAGING_APP_URL) return undefined;
-    if (upper !== "GET" || (documentUrl?.pathname ?? decision.path) !== best.path) return undefined;
-  }
   return best;
 }
 
@@ -552,7 +377,7 @@ export function decideRoute(request: Request, manifest: OwnedRoute[] = ROUTE_MAN
   return enabledRouteFor(
     { method: request.method, path: (url ?? new URL(request.url)).pathname },
     manifest,
-    { stripData: !url, originalUrl: request.url },
+    { stripData: !url },
   );
 }
 
@@ -591,27 +416,14 @@ export interface HookDispatchDeps {
   appUrl: string;
   admin?: { env: Env; completeForm: () => never };
   sessionSecret?: string;
-  kitRouteArchive?: string;
-  kitRouteStatic?: string;
-  kitRouteEvents?: string;
-  kitRouteHome?: string;
-  kitRouteJoin?: string;
-  kitRouteEmberPages?: string;
-  membersNotFound?: {
-    flag: string | undefined;
-    render: (path: string) => Promise<string>;
-  };
+  membersNotFound?: (path: string) => Promise<string>;
   featuredImageHosts?: string;
   honoFetch: (request: Request) => Promise<Response>;
   resolve: (event: HookEventLike, opts?: KitResolveOptions) => Promise<Response>;
   manifest?: OwnedRoute[];
-  fixtureMemberBoard?: boolean;
-  fixtureEventDetail?: boolean;
-  fixtureJoin?: boolean;
   recoveryPage?: (request: Request, render: RecoveryRender, requestId: string) => Promise<Response>;
   fixtureAdminDashboard?: boolean;
   fixtureAdminAttendance?: boolean;
-  steamLinkingEnabled?: boolean;
   sessionFor?: (event: HookEventLike) => Promise<KitLocals>;
   homePanelsFor?: (request: Request) => Promise<KitHomePanels>;
   homeRenewalFor?: (event: HookEventLike) => Promise<string | null>;
@@ -812,26 +624,7 @@ export async function dispatchHookRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
 ): Promise<Response> {
-  let response = await dispatchOwnedRequest(event, deps);
-  if (
-    (event.request.method === "GET" || event.request.method === "HEAD") &&
-    isProductionRolloutPath(new URL(event.request.url), deps)
-  ) {
-    const headers = new Headers(response.headers);
-    headers.set("cache-control", "private, no-store");
-    const vary = headers.get("vary")?.toLowerCase().split(/,\s*/) ?? [];
-    if (!vary.includes("*")) {
-      for (const name of PRODUCTION_DOCUMENT_VARY) {
-        if (!vary.includes(name.toLowerCase())) headers.append("vary", name);
-      }
-    }
-    response = new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-    });
-  }
-  return applySingleValidator(event.request, response);
+  return applySingleValidator(event.request, await dispatchOwnedRequest(event, deps));
 }
 
 // Kit ignores a page's `csr = false` when its load throws, then the CSP blocks the start script.
@@ -891,9 +684,9 @@ async function dispatchOwnedRequest(
     if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
   }
-  const members = deps.membersNotFound;
+  const renderMembersNotFound = deps.membersNotFound;
   if (
-    members?.flag === "true" &&
+    renderMembersNotFound &&
     !event.isDataRequest &&
     (event.request.method === "GET" || event.request.method === "HEAD")
   ) {
@@ -903,40 +696,23 @@ async function dispatchOwnedRequest(
       const started = performance.now();
       const requestId = requestReference(event.request);
       setReleaseMetadata(deps.versionMetadata);
-      const response = await brandedNotFoundFallback(event.request, () => members.render(path));
+      const response = await brandedNotFoundFallback(event.request, () =>
+        renderMembersNotFound(path),
+      );
       const result = await finishKitResponse(response, event, deps, requestId);
       writeHttpRequestLog(event.request, requestId, path, result.status, started);
       return result;
     }
   }
   const admin = deps.admin;
-  const queuePreview =
-    admin &&
-    event.request.method === "GET" &&
-    event.route?.id === KIT_QUEUE_PREVIEW_ID &&
-    admitsKitAdmin(
-      event.request,
-      event.url,
-      event.isDataRequest,
-      deps.appUrl,
-      admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW,
-    ) &&
-    decideRoute(event.request, [KIT_QUEUE_PREVIEW_ROUTE], event.url);
-  if (
-    admin &&
-    (queuePreview ||
-      admitsKitAdmin(
-        event.request,
-        event.url,
-        event.isDataRequest,
-        deps.appUrl,
-        admin.env.KIT_ROUTE_ADMIN,
-        deps.kitRouteEmberPages === "true" &&
-          (deps.appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(deps.appUrl)),
-      ))
-  ) {
+  if (admin && admitsKitAdmin(event.request, event.url, event.isDataRequest, deps.appUrl)) {
+    const queuePreview =
+      admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW === "true" &&
+      event.request.method === "GET" &&
+      event.route?.id === KIT_QUEUE_PREVIEW_ID &&
+      decideRoute(event.request, [KIT_QUEUE_PREVIEW_ROUTE], event.url);
     const featuredLegacy = familyRouteFor(event, ROUTE_MANIFEST, [
-      { flag: admin.env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_FEATURED_LEGACY_ROUTES },
+      { flag: "true", routes: KIT_ADMIN_FEATURED_LEGACY_ROUTES },
     ]);
     if (featuredLegacy) {
       const started = performance.now();
@@ -960,33 +736,14 @@ async function dispatchOwnedRequest(
     event,
     deps,
     deps.manifest ??
-      productionManifestFor(event, deps) ??
       fixtureManifestFor({
         APP_URL: deps.appUrl,
-        KIT_PARITY_FIXTURE_MEMBER_BOARD: deps.fixtureMemberBoard ? "true" : undefined,
-        KIT_PARITY_FIXTURE_EVENT_DETAIL: deps.fixtureEventDetail ? "true" : undefined,
-        KIT_PARITY_FIXTURE_JOIN: deps.fixtureJoin ? "true" : undefined,
         includeReconciliation: deps.fixtureAdminDashboard,
         includeAttendance:
           deps.fixtureAdminAttendance &&
           event.request.method === "GET" &&
           !event.isDataRequest &&
           new URL(event.request.url).pathname === ATTENDANCE_FIXTURE_PATH,
-        // Use the original URL: Kit strips the data suffix from event.url.
-        KIT_PARITY_FIXTURE_ADMIN_DASHBOARD:
-          deps.fixtureAdminDashboard &&
-          event.request.method === "GET" &&
-          new URL(event.request.url).pathname === "/admin"
-            ? "true"
-            : undefined,
-      }) ??
-      stagingManifestFor({
-        APP_URL: deps.appUrl,
-        KIT_ROUTE_ARCHIVE: deps.kitRouteArchive,
-        KIT_ROUTE_STATIC: deps.kitRouteStatic,
-        KIT_ROUTE_EVENTS: deps.kitRouteEvents,
-        KIT_ROUTE_HOME: deps.kitRouteHome,
-        KIT_ROUTE_JOIN: deps.kitRouteJoin,
       }) ??
       ROUTE_MANIFEST,
   );
@@ -1005,7 +762,7 @@ async function dispatchKitAdminRequest(
 ): Promise<Response | null> {
   const { request, url } = event;
   const endpoint = familyRouteFor(event, ROUTE_MANIFEST, [
-    { flag: env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_ENDPOINTS },
+    { flag: "true", routes: KIT_ADMIN_ENDPOINTS },
   ]);
   const routeId = event.route?.id ?? null;
   const legacyCreate = routeId === ADMIN_EVENT_CREATE_REDIRECT && url.pathname === routeId;
@@ -1059,14 +816,13 @@ async function dispatchKitAdminRequest(
   if (formPath === ADMIN_EVENT_PUBLISH_FORM_PATH || formPath === ADMIN_EVENT_DUPLICATE_FORM_PATH) {
     Object.assign(event.locals as object, {
       runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) =>
-        fetchKitEventForm(request, env, admission.actor, requestId, { editor: renderRefusal }),
+        fetchKitEventForm(request, env, admission.actor, requestId, renderRefusal),
     });
     return finish(await deps.resolve(event));
   }
   if (formPath === ADMIN_EVENT_CANCEL_FORM_PATH) {
     Object.assign(event.locals as object, {
-      runAdminCancel: (renderRefusal: RenderTransitionRefusal) =>
-        fetchKitEventForm(request, env, admission.actor, requestId, { cancel: renderRefusal }),
+      runAdminCancel: () => fetchKitEventForm(request, env, admission.actor, requestId),
     });
     return finish(await deps.resolve(event));
   }
@@ -1105,10 +861,9 @@ async function dispatchFromManifest(
   deps: HookDispatchDeps,
   manifest: OwnedRoute[],
 ): Promise<Response> {
-  const steamProfile =
-    deps.steamLinkingEnabled &&
-    decideRoute(event.request, [{ ...PROFILE_READ, enabled: true }], event.url);
-  const route = steamProfile || decideRoute(event.request, manifest, event.url);
+  // No page hydrates, so nothing on the site asks for a page's __data.json.
+  if (event.isDataRequest) return deps.honoFetch(event.request);
+  const route = decideRoute(event.request, manifest, event.url);
   if (
     event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||
     event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
@@ -1266,6 +1021,7 @@ async function dispatchKitRequest(
     response.status === 200 &&
     response.headers.get("content-type")?.includes("text/html") &&
     locals?.status === "authenticated";
+  let releasedAccountDocument = false;
   if (
     deps.authStatusCookieFor &&
     event.request.method === "GET" &&
@@ -1297,6 +1053,7 @@ async function dispatchKitRequest(
         );
       }
     }
+    releasedAccountDocument = accountDocument;
     const adminDocument = /^\/admin(?:\/|$)/.test(event.url.pathname) && locals.session?.moderator;
     try {
       const cookie =
@@ -1318,11 +1075,12 @@ async function dispatchKitRequest(
       });
     }
   }
-  const documentRotationFor = renewHome
-    ? deps.homeRenewalFor
-    : releasedEventDetailRenewsSession(route, event, response)
-      ? deps.eventDetailRotationFor
-      : undefined;
+  const documentRotationFor =
+    renewHome || releasedAccountDocument
+      ? deps.homeRenewalFor
+      : releasedEventDetailRenewsSession(route, event, response)
+        ? deps.eventDetailRotationFor
+        : undefined;
   if (documentRotationFor) {
     try {
       const cookie = await documentRotationFor(event);
@@ -1422,45 +1180,19 @@ interface KitApiRoute extends OwnedRoute {
   };
 }
 
-export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefined): KitApiFamily {
-  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
-  return {
-    flag: production ? staticFlag : "true",
-    routes: [CROSSPLAY_PATH, PLANNER_PATH].map((path) => ({
-      method: "GET",
-      path,
-      enabled: true,
-      reads: "public",
-    })),
-  };
-}
+export const KIT_PUBLIC_TOOLS_FAMILY: KitApiFamily = {
+  flag: "true",
+  routes: [CROSSPLAY_PATH, PLANNER_PATH, "/tools/game-picker"].map((path) => ({
+    method: "GET",
+    path,
+    enabled: true,
+    reads: "public",
+  })),
+};
 
-export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefined): KitApiFamily {
-  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
+export function kitCoreOpsFamily(appUrl: string): KitApiFamily {
   return {
-    flag: production ? emberFlag : "true",
-    origin: appUrl,
-    routes: [{ method: "GET", path: "/tools/game-picker", enabled: true, reads: "public" }],
-  };
-}
-
-export function kitCoreOpsFamily(
-  appUrl: string,
-  emberFlag: string | undefined,
-  opsFlag: string | undefined,
-): KitApiFamily {
-  let flag: string | undefined;
-  if (appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl)) {
-    flag = emberFlag;
-  } else if (appUrl === STAGING_APP_URL) {
-    flag = opsFlag ?? "true";
-  } else if (opsFlag === "true") {
-    const app = URL.parse(appUrl);
-    if (app?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(app.hostname))
-      flag = opsFlag;
-  }
-  return {
-    flag,
+    flag: "true",
     origin: appUrl,
     routes: [
       KIT_UP_ROUTE,
@@ -1580,9 +1312,8 @@ function familyRouteFor(
     matchPattern(entry.path, decoded) &&
     !(route.path === EVENT_MARKDOWN_PATH && eventMarkdownShadowsPage(event, entry));
   if (manifest.some(overlaps) || ROUTE_MANIFEST.some(overlaps)) return undefined;
-  if (route.dynamic) return route.enabled && !route.documentGetOnly ? selected : undefined;
+  if (route.dynamic) return route.enabled ? selected : undefined;
   return enabledRouteFor({ method: event.request.method, path: pathname }, [route], {
-    originalUrl: event.request.url,
     reservedReleases: [route],
   })
     ? selected

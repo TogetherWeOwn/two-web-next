@@ -2,18 +2,6 @@ import type { Context } from "hono";
 import { adminWayBack } from "./admin-wayback";
 import { alertRequestError } from "./alerts";
 import { isDatabaseUnavailable } from "./db/errors";
-import {
-  BadRequestPage,
-  ForbiddenPage,
-  GonePage,
-  InternalErrorPage,
-  MaintenancePage,
-  NotFoundPage,
-  OwnProfileOnlyPage,
-  PayloadTooLargePage,
-  RateLimitedPage,
-  renderErrorDocument,
-} from "./error-pages";
 import type { SuggestedEvent } from "./events/suggestions";
 import { negotiateErrorAccept } from "./http/accepts";
 import { BRANDED_NOT_FOUND } from "./http/not-found";
@@ -27,24 +15,33 @@ import { jsonRefusal, refusalBody } from "./json-refusal";
 import { cachedNotFoundSuggestions } from "./not-found-suggestions";
 import { acceptsJson } from "./media-type";
 import { requestRoute, safeRequestId } from "./request-log";
+import { renderSitePage, type SiteErrorPage } from "./site-page";
 
 function supportReference(c: Context): string | undefined {
   return safeRequestId(c.get("requestId"));
 }
 
-export function notFoundResponse(
+function errorDocument(page: Omit<SiteErrorPage, "kind">): Promise<string> {
+  return renderSitePage({ kind: "error", ...page });
+}
+
+export function renderNotFoundDocument(suggestions: SuggestedEvent[] = []): Promise<string> {
+  return errorDocument({ code: 404, suggestions });
+}
+
+export async function notFoundResponse(
   c: Context,
   suggestions: SuggestedEvent[] = [],
-): Response | Promise<Response> {
+): Promise<Response> {
   const { status, headers } = BRANDED_NOT_FOUND;
   if (memberReadActive()) {
     if (c.get("adminActor"))
       c.set("access", { resource: "not-found", action: "view", route: "admin.not-found" });
-    return bufferedMemberHtml(c, <NotFoundPage suggestions={suggestions} />, status);
+    return bufferedMemberHtml(c, renderNotFoundDocument(suggestions), status);
   }
   c.header("cache-control", headers["cache-control"]);
   c.status(status);
-  return c.html(<NotFoundPage suggestions={suggestions} />, undefined, {
+  return c.html(await renderNotFoundDocument(suggestions), undefined, {
     "Content-Type": headers["content-type"],
   });
 }
@@ -73,7 +70,7 @@ export function internalErrorHandler(
   if (isDatabaseUnavailable(err)) return databaseUnavailable(c);
   c.header("cache-control", "no-store, private");
   c.status(500);
-  return c.html(<InternalErrorPage supportReference={supportReference(c)} />);
+  return c.html(errorDocument({ code: 500, supportReference: supportReference(c) }));
 }
 
 export async function unhandledEndpointError(
@@ -104,10 +101,9 @@ export async function endpointFailure(
     )
       return Response.json(outageJsonBody(supportReference), { status: 503, headers });
   }
-  const pageProps = { supportReference };
-  const page = outage ? <MaintenancePage {...pageProps} /> : <InternalErrorPage {...pageProps} />;
+  const status = outage ? 503 : 500;
   headers.set("content-type", "text/html; charset=UTF-8");
-  return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
+  return new Response(await errorDocument({ code: status, supportReference }), { status, headers });
 }
 
 export async function opsCrossOriginResponse(
@@ -119,8 +115,8 @@ export async function opsCrossOriginResponse(
   if (!prefersHtmlRefusal(request.method, pathname, request.headers.get("Accept"))) {
     return Response.json(refusalBody("cross_origin", requestId), { status: 403, headers });
   }
-  const page = <ForbiddenPage supportReference={safeRequestId(requestId)} />;
-  return new Response(await renderErrorDocument(page), {
+  const page = await errorDocument({ code: 403, supportReference: safeRequestId(requestId) });
+  return new Response(page, {
     status: 403,
     headers: { ...headers, "content-type": "text/html; charset=UTF-8" },
   });
@@ -154,10 +150,11 @@ export function rateLimitExceeded(c: Context, retryAfter = 60): Response | Promi
     return c.json(rateLimitJsonBody(n, supportReference(c)));
   }
   return c.html(
-    <RateLimitedPage
-      supportReference={supportReference(c)}
-      adminBack={adminWayBack(c.req.path) ?? undefined}
-    />,
+    errorDocument({
+      code: 429,
+      supportReference: supportReference(c),
+      adminBack: adminWayBack(c.req.path) ?? undefined,
+    }),
   );
 }
 
@@ -196,9 +193,11 @@ export async function publicRateLimitResponse(
   ) {
     return Response.json(rateLimitJsonBody(n, reference), { status: 429, headers });
   }
-  const page = <RateLimitedPage supportReference={reference} />;
   headers.set("content-type", "text/html; charset=UTF-8");
-  return new Response(await renderErrorDocument(page), { status: 429, headers });
+  return new Response(await errorDocument({ code: 429, supportReference: reference }), {
+    status: 429,
+    headers,
+  });
 }
 
 function jsonOnlyEventRequest(c: Context): boolean {
@@ -261,18 +260,16 @@ export async function probeUploadRefusal(
 ): Promise<Response> {
   if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json")
     return apiUploadRefusal(status, requestId);
-  const back = payloadTooLargeReturn(new URL(request.url).pathname);
-  const page =
-    status === 413 ? (
-      <PayloadTooLargePage
-        returnHref={back.href}
-        returnLabel={back.label}
-        supportReference={safeRequestId(requestId)}
-      />
-    ) : (
-      <BadRequestPage />
-    );
-  return new Response(await renderErrorDocument(page), {
+  const page = await errorDocument(
+    status === 413
+      ? {
+          code: 413,
+          returnTo: payloadTooLargeReturn(new URL(request.url).pathname),
+          supportReference: safeRequestId(requestId),
+        }
+      : { code: 400 },
+  );
+  return new Response(page, {
     status,
     headers: {
       "cache-control": "no-store, private",
@@ -334,7 +331,7 @@ export function badRequest(c: Context): Response | Promise<Response> {
   ) {
     return memberReadActive() ? bufferedMemberJson(c, badRequestBody, 400) : c.json(badRequestBody);
   }
-  const page = <BadRequestPage />;
+  const page = errorDocument({ code: 400 });
   return memberReadActive() ? bufferedMemberHtml(c, page, 400) : c.html(page);
 }
 
@@ -357,7 +354,7 @@ export function databaseUnavailable(
   if (jsonOnly || jsonOnlyEventRequest(c) || outageRepresentation(c) === "application/json") {
     return c.json(outageJsonBody(supportReference(c)));
   }
-  return c.html(<MaintenancePage supportReference={supportReference(c)} />);
+  return c.html(errorDocument({ code: 503, supportReference: supportReference(c) }));
 }
 
 function outageJsonBody(requestId: string | undefined) {
@@ -379,7 +376,11 @@ export function databaseUnavailableBuffered(
   if (jsonOnlyEventRequest(c) || outageRepresentation(c) === "application/json") {
     return bufferedMemberJson(c, outageJsonBody(supportReference(c)), 503);
   }
-  return bufferedMemberHtml(c, <MaintenancePage supportReference={supportReference(c)} />, 503);
+  return bufferedMemberHtml(
+    c,
+    errorDocument({ code: 503, supportReference: supportReference(c) }),
+    503,
+  );
 }
 
 function payloadTooLargeReturn(path: string): { href: string; label: string } {
@@ -405,13 +406,12 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
   ) {
     return c.json(payloadTooLargeBody(supportReference(c)));
   }
-  const back = payloadTooLargeReturn(c.req.path);
   return c.html(
-    <PayloadTooLargePage
-      returnHref={back.href}
-      returnLabel={back.label}
-      supportReference={supportReference(c)}
-    />,
+    errorDocument({
+      code: 413,
+      returnTo: payloadTooLargeReturn(c.req.path),
+      supportReference: supportReference(c),
+    }),
   );
 }
 
@@ -439,7 +439,7 @@ export function forbidden(c: Context): Response | Promise<Response> {
     };
     return memberReadActive() ? bufferedMemberJson(c, body, 403) : c.json(body);
   }
-  const page = <ForbiddenPage supportReference={supportReference(c)} />;
+  const page = errorDocument({ code: 403, supportReference: supportReference(c) });
   return memberReadActive() ? bufferedMemberHtml(c, page, 403) : c.html(page);
 }
 
@@ -450,7 +450,7 @@ export function nonOwnerProfileWrite(c: Context): Response | Promise<Response> {
   if (acceptsJson(c.req.header("accept"))) {
     return jsonRefusal(c, "forbidden", 403, { message: "You can only edit your own profile." });
   }
-  return c.html(<OwnProfileOnlyPage />);
+  return c.html(errorDocument({ code: 403, ownProfileOnly: true }));
 }
 
 export function gone(c: Context): Response | Promise<Response> {
@@ -473,7 +473,7 @@ export function gone(c: Context): Response | Promise<Response> {
     };
     return memberReadActive() ? bufferedMemberJson(c, body, 410) : c.json(body);
   }
-  const page = <GonePage supportReference={supportReference(c)} />;
+  const page = errorDocument({ code: 410, supportReference: supportReference(c) });
   return memberReadActive() ? bufferedMemberHtml(c, page, 410) : c.html(page);
 }
 
@@ -484,6 +484,6 @@ export function maintenanceHandler(
     c.header("Retry-After", String(clampOutageRetryAfter(retryAfter)));
     c.header("cache-control", "no-store, private");
     c.status(503);
-    return c.html(<MaintenancePage supportReference={supportReference(c)} />);
+    return c.html(errorDocument({ code: 503, supportReference: supportReference(c) }));
   };
 }

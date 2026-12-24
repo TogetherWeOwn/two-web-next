@@ -11,6 +11,42 @@ const { compile } = webRequire("svelte/compiler") as {
   compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
 };
 
+export async function svelteServerBundle(
+  entry: string,
+  outfile: string,
+  options: { css?: "injected"; sources?: Record<string, string> } = {},
+): Promise<void> {
+  await build({
+    entryPoints: [entry],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    outfile,
+    loader: { ".css": "file" },
+    logLevel: "warning",
+    absWorkingDir: root,
+    nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
+    alias: { "#lib": join(root, "web/src/lib/") },
+    plugins: [
+      {
+        name: "kit-render-svelte-ssr",
+        setup(plugin) {
+          plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
+            const source = options.sources?.[args.path] ?? readFileSync(args.path, "utf8");
+            const { js } = compile(source, {
+              generate: "server",
+              dev: false,
+              filename: args.path,
+              css: options.css,
+            });
+            return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
+          });
+        },
+      },
+    ],
+  });
+}
+
 export type RenderPage = (data: Record<string, unknown>, props?: Record<string, unknown>) => string;
 
 export async function createKitSsrRenderer(
@@ -37,36 +73,9 @@ export function renderPage(data, props) {
 `,
     );
     const outfile = join(scratch, "bundle.mjs");
-    await build({
-      entryPoints: [entry],
-      bundle: true,
-      platform: "node",
-      format: "esm",
-      outfile,
-      loader: { ".css": "file" },
-      logLevel: "warning",
-      absWorkingDir: root,
-      nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
-      alias: { "#lib": join(root, "web/src/lib/") },
-      plugins: [
-        {
-          name: "kit-render-svelte-ssr",
-          setup(plugin) {
-            plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
-              const source =
-                (args.path === component ? options.source : undefined) ??
-                readFileSync(args.path, "utf8");
-              const { js } = compile(source, {
-                generate: "server",
-                dev: false,
-                filename: args.path,
-                css: options.css,
-              });
-              return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
-            });
-          },
-        },
-      ],
+    await svelteServerBundle(entry, outfile, {
+      css: options.css,
+      sources: options.source === undefined ? undefined : { [component]: options.source },
     });
     const mod = (await import(pathToFileURL(outfile).href)) as unknown as {
       renderPage: RenderPage;

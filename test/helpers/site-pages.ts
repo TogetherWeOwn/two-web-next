@@ -1,0 +1,53 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { svelteServerBundle } from "./kit-ssr-render";
+
+const lib = resolve(import.meta.dirname, "../../web/src/lib");
+
+const entry = `
+import { render } from "svelte/server";
+import AdminError from ${JSON.stringify(join(lib, "AdminError.svelte"))};
+import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
+import HotzoneRefusal from ${JSON.stringify(join(lib, "HotzoneRefusal.svelte"))};
+import Recovery from ${JSON.stringify(join(lib, "Recovery.svelte"))};
+
+const document = (component, props) => {
+  const { head, body } = render(component, { props });
+  return '<!DOCTYPE html><html lang="en"><head>' + head + "</head><body>" + body + "</body></html>";
+};
+
+const pages = {
+  "admin-error": AdminError,
+  error: ErrorShell,
+  "hotzone-refusal": HotzoneRefusal,
+};
+
+export function renderSitePage({ kind, ...page }) {
+  if (kind === "recovery") return document(Recovery, page.recovery);
+  return document(pages[kind], page);
+}
+`;
+
+declare module "vitest" {
+  export interface ProvidedContext {
+    sitePages: string;
+  }
+}
+
+/** Builds the Svelte pages behind web/src/routes/__site once for a test run. */
+export async function buildSitePages(): Promise<{ url: string; cleanup: () => void }> {
+  const scratch = mkdtempSync(join(tmpdir(), "site-pages-"));
+  const cleanup = () => rmSync(scratch, { recursive: true, force: true });
+  try {
+    const source = join(scratch, "entry.mjs");
+    const outfile = join(scratch, "bundle.mjs");
+    writeFileSync(source, entry);
+    await svelteServerBundle(source, outfile);
+    return { url: pathToFileURL(outfile).href, cleanup };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
