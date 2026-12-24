@@ -31,7 +31,7 @@ import {
   normalizeEventSearch,
 } from "../src/islands/contracts-calendar";
 import { MAX_QUERY_LENGTH, matchQuery, normalizeQuery } from "../src/events/search-log";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { cancellationData } from "./helpers/calendar-cancellation";
 
 vi.mock("../src/events/reads", async (original) => ({
@@ -356,14 +356,15 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
               return route.fulfill({ contentType: "text/javascript", body: island });
             }
             if (url.pathname !== "/events") return route.abort();
-            if (request.headers()["x-two-island"] === "events-calendar")
-              swaps.push(url.pathname + url.search);
+            const fragment = request.headers()["x-two-island"] === "events-calendar";
+            if (fragment) swaps.push(url.pathname + url.search);
             else documents.push(url.pathname + url.search);
             const data = cancellationData(member);
             data.appUrl = base;
+            data.canonical = base + "/events";
             data.state.view = url.searchParams.get("view") === "calendar" ? "calendar" : "list";
             data.loginReturnTo = url.pathname + url.search;
-            const html = await renderEventsHtml(data, {});
+            const html = await renderEventsHtml(data, {}, false, fragment);
             return route.fulfill({
               status: html.status,
               contentType: "text/html",

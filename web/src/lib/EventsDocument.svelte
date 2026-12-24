@@ -7,8 +7,9 @@ type Props = {
   canonical: string;
   robots?: string;
   screen: ComponentProps<typeof CalendarScreen>;
+  restoredWrite?: boolean;
 };
-let { canonical, robots, screen }: Props = $props();
+let { canonical, robots, screen, restoredWrite = false }: Props = $props();
 const { loginReturnTo } = $derived(screen);
 </script>
 
@@ -18,6 +19,6 @@ const { loginReturnTo } = $derived(screen);
 
 <EmberShell title="Events" theme="schedule" {canonical} {robots}
   description="Game nights, tournaments and whatever else the community puts on."
-  activeNav="events" {loginReturnTo}>
+  activeNav="events" {loginReturnTo} {restoredWrite}>
   <CalendarScreen {...screen} />
 </EmberShell>

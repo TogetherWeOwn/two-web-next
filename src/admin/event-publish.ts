@@ -3,18 +3,14 @@ import { badRequest } from "../errors";
 import { eventKeyAllowed } from "../events/keys";
 import { dbFor } from "./db";
 import { eventNotFound, eventTransitionRefused, writeUnavailable } from "./error-pages";
-import { type RenderEventEditorRefusal, eventEditorRefused } from "./event-editor-refusal";
+import { eventEditorRefused } from "./event-editor-refusal";
 import { parsedForm } from "./form";
 import type { QueuePreviewVars } from "./queue-preview";
 import { NotFoundError, transitionEvent } from "./store";
 import { ValidationError } from "./validation";
 import { dispatchWriteBack } from "./writeback";
 
-export async function submitEventPublish(
-  c: Context<QueuePreviewVars>,
-  key: string,
-  renderRefusal?: RenderEventEditorRefusal,
-) {
+export async function submitEventPublish(c: Context<QueuePreviewVars>, key: string) {
   const db = await dbFor(c);
   if (!db) return writeUnavailable(c);
   if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
@@ -56,6 +52,6 @@ export async function submitEventPublish(
       return c.redirect(`/e/${encodeURIComponent(key)}?review=1&publish_error=${reason}`, 303);
     }
     if (!err.fields.location) return eventTransitionRefused(c, key, err);
-    return await eventEditorRefused(c, db, key, err.fields, renderRefusal);
+    return await eventEditorRefused(c, db, key, err.fields);
   }
 }

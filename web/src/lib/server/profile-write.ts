@@ -1,34 +1,19 @@
 import type { RequestEvent } from "@sveltejs/kit";
-import { html } from "hono/html";
-import { HtmlEscapedCallbackPhase, resolveCallback } from "hono/utils/html";
 import type { Env } from "../../../../src/env";
 import { KIT_PROFILE_WRITE_ROUTE_ID } from "../../../../src/profiles/kit-write-route";
-import {
-  isProfileForm,
-  type KitProfileWriteDraft,
-  writeKitProfile,
-} from "../../../../src/profiles/kit-write";
-import { ProfilePage } from "../../../../src/profiles/pages";
+import { type KitProfileWriteDraft, writeKitProfile } from "../../../../src/profiles/kit-write";
+import { renderSitePage } from "../../../../src/site-page";
 
-export const profileDraftHeaders = (status: 422 | 503): Record<string, string> =>
-  status === 503
-    ? { "cache-control": "no-store, private", vary: "Accept" }
-    : { "cache-control": "private, no-store" };
-async function renderProfileWriteDraft(env: Env, draft: KitProfileWriteDraft) {
-  const page = html`${ProfilePage({
-    member: draft.member,
-    stats: draft.stats,
-    isOwner: true,
-    isModerator: draft.isModerator,
-    appUrl: env.APP_URL,
-    statsDraftWarning: true,
-    errors: draft.errors,
-    values: draft.values,
-  })}`;
-  const body = await resolveCallback(page, HtmlEscapedCallbackPhase.Stringify, false, {});
+async function renderProfileWriteDraft(env: Env, { status, ...draft }: KitProfileWriteDraft) {
+  const body = await renderSitePage({ kind: "profile-draft", appUrl: env.APP_URL, ...draft });
   return new Response(body, {
-    status: draft.status,
-    headers: { "content-type": "text/html; charset=UTF-8", ...profileDraftHeaders(draft.status) },
+    status,
+    headers: {
+      "content-type": "text/html; charset=UTF-8",
+      ...(status === 503
+        ? { "cache-control": "no-store, private", vary: "Accept" }
+        : { "cache-control": "private, no-store" }),
+    },
   });
 }
 
@@ -49,17 +34,5 @@ export async function resolveProfileWrite(
   if (event.request.method !== "POST" || event.route.id !== KIT_PROFILE_WRITE_ROUTE_ID) {
     return render();
   }
-  if (
-    !isProfileForm(event.request) ||
-    Array.from(event.url.searchParams.keys()).some((key) => key.startsWith("/"))
-  ) {
-    return writeKitProfileEndpoint(event.request, env, event.locals.requestId);
-  }
-  const response = await render();
-  if (event.locals.profileWriteResponse) return event.locals.profileWriteResponse;
-  const draft = event.locals.profileWriteDraft;
-  if (draft && !response.headers.get("content-type")?.startsWith("text/html")) {
-    return renderProfileWriteDraft(env, draft);
-  }
-  return response;
+  return writeKitProfileEndpoint(event.request, env, event.locals.requestId);
 }
