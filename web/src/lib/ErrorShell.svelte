@@ -1,16 +1,23 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
+import type { SuggestedEvent } from "../../../src/events/suggestions";
 import { kitErrorCopy, type KitErrorStatus } from "../../../src/kit-errors";
 
 let {
   code,
   supportReference,
   adminBack,
+  returnTo,
+  suggestions,
+  ownProfileOnly = false,
   offerUnavailable = false,
 }: {
   code: KitErrorStatus;
   supportReference?: string;
   adminBack?: { href: string; label: string } | null;
+  returnTo?: { href: string; label: string };
+  suggestions?: SuggestedEvent[];
+  ownProfileOnly?: boolean;
   offerUnavailable?: boolean;
 } = $props();
 
@@ -22,7 +29,13 @@ const copy = $derived(
         title: "This offer is no longer available",
         lead: "Browse current game deals for other verified offers.",
       }
-    : kitErrorCopy(code),
+    : ownProfileOnly
+      ? {
+          code: "403",
+          title: "Only your own profile",
+          lead: "You can only edit your own profile — this save was refused and nothing was changed. Head back to your profile and try again from there.",
+        }
+      : kitErrorCopy(code),
 );
 
 const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
@@ -47,11 +60,36 @@ const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
   </form>
 {/snippet}
 
+{#snippet happeningSoon(events: SuggestedEvent[])}
+  <section
+    class="recovery-events"
+    aria-labelledby="error-events-heading"
+    data-testid="error-event-suggestions"
+  >
+    <h2 id="error-events-heading">Happening soon</h2>
+    {#if events.length}
+      <ul class="link-rows">
+        {#each events as event (event.key)}
+          <li>
+            <a href="/e/{encodeURIComponent(event.key)}" data-testid="error-event-suggestion">{event.title}</a>
+            <p>
+              <time datetime={event.startsAt.toISOString()}>{event.startsAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
+              {#if event.location}· {event.location}{/if}
+            </p>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p data-testid="error-events-empty">Nothing is on the calendar right now — check back soon.</p>
+    {/if}
+  </section>
+{/snippet}
+
 <EmberShell
   title={copy.title}
   robots="noindex, nofollow"
   theme="home"
-  hideSignIn={OUTAGE_CODES.includes(code)}
+  hideSignIn={OUTAGE_CODES.includes(code) && !ownProfileOnly}
 >
   <section class="hero recovery-hero" aria-labelledby="error-heading">
     <p class="recovery-code" aria-hidden="true">{copy.code}</p>
@@ -61,14 +99,30 @@ const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
       <p class="recovery-actions">
         <a class="btn" href="/deals">Browse current deals</a>
       </p>
+    {:else if ownProfileOnly}
+      <p class="recovery-actions">
+        <a class="btn" href="/profile" data-testid="error-own-profile">Back to your profile</a>
+        <a href="/" data-testid="error-home">Back to the homepage</a>
+      </p>
+    {:else if code === 413}
+      <p>The refused request was not saved, so you will need to enter it again.</p>
+      <p class="recovery-actions">
+        {#if returnTo}
+          <a class="btn" href={returnTo.href} data-testid="error-return">{returnTo.label}</a>
+        {/if}
+        <a href="/" data-testid="error-home">Back to the homepage</a>
+      </p>
     {:else if code === 404}
       <p class="recovery-actions">
         <a class="btn" href="/join" data-testid="error-join">Join with Discord</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
+      {#if suggestions}
+        {@render happeningSoon(suggestions)}
+      {/if}
       <p><a href="/events" data-testid="error-all-events">Browse all events</a></p>
       {@render eventSearch()}
-    {:else if code === 400 || code === 410}
+    {:else if code === 400 || code === 410 || code === 415}
       <p class="recovery-actions">
         <a class="btn" href="/events" data-testid="error-events">Browse all events</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>

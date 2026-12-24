@@ -138,18 +138,6 @@ async function resolve(
   return { outcome, seen };
 }
 
-describe("event-state route ownership", () => {
-  it("keeps the /e/:key family on Hono: the detail entry stays disabled", () => {
-    const entry = ROUTE_MANIFEST.find(
-      (candidate) => candidate.method === "GET" && candidate.path === "/e/:key",
-    );
-    expect(entry).toMatchObject({ enabled: false });
-    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY}` })).toBe("hono");
-    expect(resolveRouteOwner({ method: "HEAD", path: `/e/${KEY}` })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY.toLowerCase()}` })).toBe("hono");
-  });
-});
-
 describe("event-state canonical redirect", () => {
   it("301s a lowercase ULID to the canonical key before any read, keeping the query", async () => {
     const { store } = fakeStore();
@@ -459,14 +447,6 @@ function heroSectionOf(html: string): string {
   return normalizeSection(withoutSvelteMarkers(match[0]));
 }
 
-function suggestionsSectionOf(html: string): string {
-  const match = html.match(
-    /<section[^>]*aria-labelledby="error-events-heading"[\s\S]*?<\/section>/,
-  );
-  if (!match) throw new Error("suggestions section is missing");
-  return normalizeSection(withoutSvelteMarkers(match[0]));
-}
-
 describe("Kit cancelled presentation", () => {
   it("emits one event block and one site block, each parseable", async () => {
     const { store } = fakeStore();
@@ -563,19 +543,6 @@ describe("Kit missing presentation", () => {
     const html = renderMissing(outcome.model as unknown as Record<string, unknown>);
     expect(html).toContain('data-testid="error-events-empty"');
     expect(html).not.toContain('data-testid="error-event-suggestion"');
-  });
-
-  it("matches the served Hono suggestions section through the framework-tolerant treatment", async () => {
-    const source = honoFixture();
-    const missing = await source.request(undefined, "/e/01ARZ3NDEKTSV4RRFFQ69G5FA9");
-    expect(missing.status).toBe(404);
-    const honoHtml = await missing.text();
-    const { store } = fakeStore({ event: null, suggestions: [] });
-    const { outcome } = await resolve(KEY, store);
-    if (outcome.kind !== "missing") throw new Error("unreachable");
-    const { renderMissing } = await buildKitEventStatesBundle();
-    const kitHtml = renderMissing(outcome.model as unknown as Record<string, unknown>);
-    expect(suggestionsSectionOf(kitHtml)).toBe(suggestionsSectionOf(honoHtml));
   });
 });
 

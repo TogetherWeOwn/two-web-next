@@ -115,7 +115,7 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).toContain("use the invite link below");
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('href="/join/discord"');
@@ -135,7 +135,7 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
       const res = await finishJoinCb(e, state!, cookie);
       expect(res.status).toBe(200);
       const html = await res.text();
-      expect(html).toContain("We couldn&#39;t add you automatically");
+      expect(html).toContain("We couldn't add you automatically");
       expect(html).toContain('data-testid="recovery-invite"');
       expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     },
@@ -156,7 +156,7 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     const { state, cookie } = await startJoin(e);
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("We couldn&#39;t add you automatically");
+    expect(await res.text()).toContain("We couldn't add you automatically");
     expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });
   });
 
@@ -191,7 +191,7 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     const html = await home.text();
     expect(html).toContain("You are already in the server.");
     expect(html).toContain('data-testid="reinvite-link"');
-    expect(html).not.toContain("We couldn&#39;t add you automatically");
+    expect(html).not.toContain("We couldn't add you automatically");
   });
 
   it("denied consent keeps its distinct copy and never echoes the provider description", async () => {
@@ -210,7 +210,7 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     expect(html).toContain("You cancelled the Discord approval");
     expect(html).toContain('data-testid="recovery-invite"');
     expect(html).not.toContain("blocked-probe-never-echo");
-    expect(html).not.toContain("We couldn&#39;t add you automatically");
+    expect(html).not.toContain("We couldn't add you automatically");
     expect(calls).toHaveLength(0);
     const requestId = res.headers.get("x-request-id");
     expect(fake.attempts).toEqual([

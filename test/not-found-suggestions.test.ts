@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { jsx } from "hono/jsx/jsx-runtime";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NotFoundPage } from "../src/errors";
+import { NotFoundPage } from "../src/error-pages";
 import app from "./app";
 import * as adminDb from "../src/admin/db";
 import type { EnvWithAdminDb } from "../src/admin/db";

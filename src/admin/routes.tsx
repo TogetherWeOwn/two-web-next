@@ -207,12 +207,12 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     const rawId = c.req.param("id");
     const id = Number(rawId);
     if (!/^[1-9]\d*$/.test(rawId) || !Number.isSafeInteger(id)) {
-      return errorPage(c, 404, "Join attempt not found");
+      return errorPage(c, 404, { heading: "Join attempt not found" });
     }
     const db = await dbOr503(c);
     if (!db) return adminUnavailable(c);
     const result = await getJoinAttempt(db, id);
-    if (!result) return errorPage(c, 404, "Join attempt not found");
+    if (!result) return errorPage(c, 404, { heading: "Join attempt not found" });
     return bufferedMemberHtml(c, <JoinAttemptPage row={result.attempt} />);
   });
 

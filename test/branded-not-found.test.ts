@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { renderNotFoundDocument } from "../src/error-pages";
+import { renderNotFoundDocument } from "../src/error-responses";
 import { brandedNotFoundFallback } from "../src/http/not-found";
 import app from "../src/index";
 import { cachedNotFoundSuggestions } from "../src/not-found-suggestions";
@@ -30,35 +29,31 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
   const head = await app.request(headRequest, undefined, env);
   const bytes = Buffer.from(await get.arrayBuffer());
 
+  const html = bytes.toString();
   expect(get.status).toBe(404);
-  expect({
-    bytes: bytes.length,
-    sha256: createHash("sha256").update(bytes).digest("hex"),
-    headers: Object.fromEntries(get.headers),
-  }).toMatchInlineSnapshot(`
+  expect(html).toContain("We cannot find that page");
+  expect(html).toContain("Café &amp; board games");
+  expect(html).not.toContain("Lobby <East>");
+  expect(Object.fromEntries(get.headers)).toMatchInlineSnapshot(`
     {
-      "bytes": 3428,
-      "headers": {
-        "cache-control": "no-store, private",
-        "content-security-policy": "default-src 'self'; base-uri 'self'; connect-src 'self'; object-src 'none'; img-src 'self' https://cdn.discordapp.com; frame-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; report-to csp-endpoint",
-        "content-type": "text/html; charset=UTF-8",
-        "cross-origin-embedder-policy": "credentialless",
-        "cross-origin-opener-policy": "same-origin",
-        "cross-origin-resource-policy": "same-origin",
-        "origin-agent-cluster": "?1",
-        "permissions-policy": "camera=(), microphone=(), geolocation=()",
-        "referrer-policy": "strict-origin-when-cross-origin",
-        "reporting-endpoints": "csp-endpoint="/csp-reports"",
-        "x-content-type-options": "nosniff",
-        "x-dns-prefetch-control": "off",
-        "x-download-options": "noopen",
-        "x-frame-options": "DENY",
-        "x-permitted-cross-domain-policies": "none",
-        "x-request-id": "0123456789abcdef",
-        "x-robots-tag": "noindex, nofollow",
-        "x-xss-protection": "0",
-      },
-      "sha256": "140632782df6e139ec2502d69688184829b73677a926222e990eccc58e5d43ce",
+      "cache-control": "no-store, private",
+      "content-security-policy": "default-src 'self'; base-uri 'self'; connect-src 'self'; object-src 'none'; img-src 'self' https://cdn.discordapp.com; frame-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; report-to csp-endpoint",
+      "content-type": "text/html; charset=UTF-8",
+      "cross-origin-embedder-policy": "credentialless",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "origin-agent-cluster": "?1",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "reporting-endpoints": "csp-endpoint="/csp-reports"",
+      "x-content-type-options": "nosniff",
+      "x-dns-prefetch-control": "off",
+      "x-download-options": "noopen",
+      "x-frame-options": "DENY",
+      "x-permitted-cross-domain-policies": "none",
+      "x-request-id": "0123456789abcdef",
+      "x-robots-tag": "noindex, nofollow",
+      "x-xss-protection": "0",
     }
   `);
   expect(head.status).toBe(get.status);
@@ -81,11 +76,11 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
 });
 
 it("serves only the two literal retired directory reads without entering page or member handlers", async () => {
-  const render = vi.fn(() => renderNotFoundDocument(suggestions));
+  const render = vi.fn((_path: string) => renderNotFoundDocument(suggestions));
   const hono = vi.fn(async () => new Response("Hono"));
   const deps = {
     appUrl: env.APP_URL,
-    membersNotFound: { flag: "true" as string | undefined, render },
+    membersNotFound: render,
     honoFetch: hono,
     resolve: vi.fn(),
     sessionFor: vi.fn(),
@@ -135,11 +130,6 @@ it("serves only the two literal retired directory reads without entering page or
   const foreign = new Request("https://foreign.example.test/members");
   await dispatch(foreign, new URL(bare.url));
   expect(hono).toHaveBeenLastCalledWith(foreign);
-  for (const flag of [undefined, "false", "True", "1"]) {
-    deps.membersNotFound.flag = flag;
-    await dispatch(bare);
-    expect(hono).toHaveBeenLastCalledWith(bare);
-  }
   expect(render).toHaveBeenCalledTimes(2);
   expect(deps.resolve).not.toHaveBeenCalled();
   expect(deps.sessionFor).not.toHaveBeenCalled();

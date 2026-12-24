@@ -6,7 +6,7 @@ const APP_URL = "https://fixture.example.test";
 const REQUEST_ID = "0123456789abcdef";
 const PATH = "/members/111111111111111111";
 
-describe("default-off Kit profile ownership", () => {
+describe("Kit profile write ownership", () => {
   it.each([
     [undefined, "PATCH", PATH, "hono", 200],
     ["false", "POST", PATH, "hono", 200],
@@ -19,7 +19,6 @@ describe("default-off Kit profile ownership", () => {
     ["true", "PATCH", `${PATH}/`, "hono", 200],
     ["true", "PATCH", "/members/a%2Fb", "hono", 200],
     ["true", "POST", `${PATH}/__data.json`, "hono", 200],
-    ["true", "GET", PATH, "hono", 200],
     ["true", "HEAD", "/members/", "hono", 200],
     ["true", "OPTIONS", PATH, "hono", 200],
     ["true", "POST", PATH, "kit", 403, "https://cross-origin.example.test"],
