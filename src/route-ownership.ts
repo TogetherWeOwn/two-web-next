@@ -413,7 +413,7 @@ export interface HookDispatchDeps {
   appUrl: string;
   admin?: { env: Env; completeForm: () => never };
   sessionSecret?: string;
-  membersNotFound?: (path: string) => Promise<string>;
+  notFoundPage?: (path: string) => Promise<string>;
   featuredImageHosts?: string;
   honoFetch: (request: Request) => Promise<Response>;
   resolve: (event: HookEventLike, opts?: KitResolveOptions) => Promise<Response>;
@@ -651,8 +651,14 @@ async function dispatchOwnedRequest(
             ? catalog.index === "true"
             : (gameDetailOrShareSlugFromPath(path) ?? gameMarkdownSlugFromPath(path)));
     const requestId = requestReference(event.request);
-    if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
-      return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);
+    const read = !event.isDataRequest && (method === "GET" || method === "HEAD");
+    if (!enabled || !read) {
+      const { notFoundPage } = deps;
+      const response =
+        notFoundPage && read && event.request.headers.get("accept")?.includes("text/html")
+          ? await brandedNotFoundFallback(event.request, () => notFoundPage(path))
+          : catalogNotFound(event.request);
+      return finishKitResponse(response, event, deps, requestId);
     }
     event.locals = { ...(event.locals as object), requestId };
     const rendered = await deps.resolve(event);
@@ -661,9 +667,9 @@ async function dispatchOwnedRequest(
     if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
   }
-  const renderMembersNotFound = deps.membersNotFound;
+  const { notFoundPage } = deps;
   if (
-    renderMembersNotFound &&
+    notFoundPage &&
     !event.isDataRequest &&
     (event.request.method === "GET" || event.request.method === "HEAD")
   ) {
@@ -673,9 +679,7 @@ async function dispatchOwnedRequest(
       const started = performance.now();
       const requestId = requestReference(event.request);
       setReleaseMetadata(deps.versionMetadata);
-      const response = await brandedNotFoundFallback(event.request, () =>
-        renderMembersNotFound(path),
-      );
+      const response = await brandedNotFoundFallback(event.request, () => notFoundPage(path));
       const result = await finishKitResponse(response, event, deps, requestId);
       writeHttpRequestLog(event.request, requestId, path, result.status, started);
       return result;
