@@ -24,6 +24,9 @@
   // Release fields on queue.failing lines: the deploy tags this Worker's
   // Versions with the same commit SHA as the web Worker.
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  // Holds the bot's live picture of the server for the web Worker, which binds it
+  // as LIVE_HUB. It lives here because a version upload cannot add a class.
+  "exports": { "LiveHub": { "type": "durable-object", "storage": "sqlite" } },
   // Preserve operator-set vars across redeploys; secrets are retained by
   // Wrangler separately and never live in this file.
   "keep_vars": true,
@@ -108,6 +111,7 @@
       "vars": {
         "APP_URL": "https://two-web-jobs-preview.invalid"
       },
+      "exports": { "LiveHub": { "type": "durable-object", "storage": "sqlite" } },
       // Explicit, so a future Cloudflare default cannot start persisting traces.
       "observability": { "enabled": true, "traces": { "enabled": false } }
     },
@@ -131,6 +135,7 @@
       // Not inherited from the top level: without this copy the jobs
       // production log lines carry no build SHA.
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "exports": { "LiveHub": { "type": "durable-object", "storage": "sqlite" } },
       // Same schedules as staging (src/jobs/constants.ts): reconcile every
       // ten minutes, prune daily at midnight.
       "triggers": { "crons": ["*/10 * * * *", "0 0 * * *"] },
