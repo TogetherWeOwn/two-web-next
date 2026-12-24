@@ -3,6 +3,7 @@ import { URL } from "node:url";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../src/index";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { internalErrorHandler, maintenanceHandler, rateLimitExceeded } from "../src/errors";
 import {
   concretePath,
@@ -130,7 +131,7 @@ describe("operational HTML shells with an exact local upstream fixture", () => {
         expect(response.headers.get("content-type")).toContain("text/html");
         const html = await response.text();
         assertLandmarks(html);
-        expect(html.replace(/<!--.*?-->/gs, "")).toMatch(
+        expect(withoutSvelteMarkers(html)).toMatch(
           /<body>\s*<div class="kit-admin[^"]*">\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
         );
         expect(html).toContain('rel="stylesheet" href="/styles.css"');

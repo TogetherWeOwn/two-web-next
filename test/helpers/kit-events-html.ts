@@ -24,5 +24,3 @@ export async function renderEventsHtml(
     body,
   };
 }
-
-export const withoutSvelteMarkers = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "");

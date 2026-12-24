@@ -7,6 +7,7 @@ import { resolveKitFeaturedEdit } from "../src/admin/kit-featured-edit";
 import { featuredSaveBaseline } from "../src/admin/save-baseline";
 import { CHECKED_AT, savedFeatured } from "./helpers/featured-saved-content-cases";
 import { renderSavedKit } from "./helpers/featured-saved-content-render";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { type FeaturedFormPage, renderSitePage, type SitePage } from "../src/site-page";
 import { renderHonoSitePage } from "../src/site-page-hono";
 
@@ -311,8 +312,7 @@ describe("resolveKitFeaturedEdit", () => {
   });
 });
 
-const render = async (sitePage: SitePage) =>
-  (await renderSitePage(sitePage)).replace(/<!--.*?-->/gs, "");
+const render = async (sitePage: SitePage) => withoutSvelteMarkers(await renderSitePage(sitePage));
 const page = (patch: Partial<FeaturedFormPage> = {}): FeaturedFormPage => ({
   kind: "featured-form",
   values: { title: 'Draft <b> & "q"', body: "Draft\n<i>", position: "-1", is_published: "on" },

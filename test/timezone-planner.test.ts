@@ -8,6 +8,7 @@ import {
 } from "../src/timezone-planner";
 
 import { TimezonePlanner } from "../src/timezone-planner-view";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const origin = "https://next.example.test";
@@ -95,7 +96,7 @@ it("renders the Kit planner with the hooks its script reads", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/TimezonePlanner.svelte");
   try {
     const { searchParams } = new URL(plannerPath(OPEN_LOBBY_EXAMPLE), origin);
-    const html = renderPage({}, { plan: planSquad(searchParams) }).replace(/<!--.*?-->/gs, "");
+    const html = withoutSvelteMarkers(renderPage({}, { plan: planSquad(searchParams) }));
     expect(html).toContain('<option value="1799524800" selected="">');
     expect(html).toMatch(/<div data-player="1"><dt>[^<]+<\/dt>\s*<dd>Sat, 3:00 PM EST<\/dd>/);
     expect(html).toMatch(/<div data-player="3" hidden/);

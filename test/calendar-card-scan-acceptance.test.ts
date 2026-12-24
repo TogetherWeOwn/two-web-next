@@ -11,7 +11,7 @@ import {
   scanEvent,
 } from "./calendar-card-scan.fixtures";
 import { renderCalendar } from "./helpers/calendar-multiday-acceptance";
-import { withoutSvelteMarkers } from "./helpers/kit-events-html";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 function cardIn(html: string, key = EVENT_KEY): string {
   const card = html.match(

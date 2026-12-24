@@ -14,7 +14,8 @@ import {
   calendarMonthLabel,
 } from "../src/islands/contracts";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml, withoutSvelteMarkers } from "./helpers/kit-events-html";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { kitEventsJourneyFor, kitEventsSessionFor } from "../src/kit-session";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import app from "./app";

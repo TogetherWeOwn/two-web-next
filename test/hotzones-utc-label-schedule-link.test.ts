@@ -2,12 +2,13 @@ import { afterAll, describe, expect, it } from "vitest";
 import { CalendarHead } from "../src/events/pages-calendar-controls";
 import { emptyGrid, type HeatGrid } from "../src/hotzones/aggregates";
 import { HotzoneSignalPage, HotzonesIndexPage } from "../src/hotzones/pages";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/HotzoneGrid.svelte");
 afterAll(cleanup);
 const renderKitGrid = (cells: HeatGrid, caption: string) =>
-  renderPage({}, { cells, caption }).replace(/<!--.*?-->|\n\s*/gs, "");
+  withoutSvelteMarkers(renderPage({}, { cells, caption })).replace(/\n\s*/g, "");
 
 const UTC_SUFFIX = " (hours in UTC)";
 
