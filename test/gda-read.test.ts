@@ -98,6 +98,7 @@ describe("GDA read path", () => {
       game: `Game ${id}`,
       coverUrl: null,
       sponsored: false,
+      historicalLowMinor: null,
     });
     const lows = {
       currency: "USD",
@@ -145,6 +146,7 @@ describe("GDA read path", () => {
       game: `Game ${id}`,
       coverUrl: null,
       sponsored: false,
+      historicalLowMinor: null,
     });
     const cards = await discoveryDealCards(gda, [
       offer("1", 12.49),
@@ -153,6 +155,65 @@ describe("GDA read path", () => {
     ]);
     expect(cards).toMatchObject([
       { slug: "game-1", price: "USD\u00a012.49", regularPrice: "USD\u00a024.99" },
+    ]);
+  });
+
+  it.each([
+    ["a fresh quote", 0],
+    ["an older quote that still agrees", 4],
+  ])("drops only the low claim our own record contradicts, on %s", async (_, checked) => {
+    const hoursAgo = (hours: number) => new Date(Date.parse(NOW) - hours * 3_600_000).toISOString();
+    const lows = {
+      currency: "USD",
+      allTime: { since: hoursAgo(48), sinceExact: true, finalMinor: 1249 },
+    };
+    const { gda } = client(() => ({ ...priced({}, hoursAgo(checked)), lows }));
+    const offer = (id: string, historicalLowMinor: number | null) => ({
+      ...steam(id, 12.49),
+      observedAt: hoursAgo(0.1),
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+      historicalLowMinor,
+    });
+    const cards = await discoveryDealCards(gda, [
+      offer("1", 499),
+      offer("2", 1248),
+      offer("3", 1249),
+      offer("4", null),
+      { ...offer("5", 499), slug: "game-3", store: "Humble Bundle", href: humble.href },
+      { ...offer("6", 499), slug: "game-3", currency: "EUR" },
+    ]);
+    const sale = { price: "USD\u00a012.49", regularPrice: "USD\u00a024.99" };
+    expect(cards).toMatchObject([
+      { slug: "game-1", ...sale, recentLow: false },
+      { slug: "game-2", ...sale, recentLow: false },
+      { slug: "game-3", ...sale, recentLow: true },
+      { slug: "game-4", ...sale, recentLow: true },
+    ]);
+    expect(cards).toHaveLength(4);
+  });
+
+  it("compares our recorded low with the quoted price when the store check is behind", async () => {
+    const lows = {
+      currency: "USD",
+      allTime: { since: "2026-12-02T00:00Z", sinceExact: true, finalMinor: 1249 },
+    };
+    const { gda } = client(() => ({ ...priced(), lows }));
+    const offer = (id: string, amount: number, historicalLowMinor: number) => ({
+      ...steam(id, amount),
+      isHistoricalLow: Math.round(amount * 100) === historicalLowMinor,
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+      historicalLowMinor,
+    });
+    const cards = await discoveryDealCards(gda, [offer("1", 19.99, 1499), offer("2", 4.99, 499)]);
+    expect(cards).toMatchObject([
+      { slug: "game-1", price: "USD\u00a012.49", recentLow: true },
+      { slug: "game-2", price: "USD\u00a012.49", recentLow: false },
     ]);
   });
 

@@ -315,6 +315,19 @@ export async function loadCatalogDeals(
   return (await db.execute<Offer>(query)).flatMap(renderOffer);
 }
 
+/**
+ * Steam sales for the /games shelves. `historicalLowMinor` is the lowest US price we recorded for the
+ * game on Steam, shared by all its Steam apps.
+ */
+export async function loadDiscoveryOffers(db: Db) {
+  const rows = await db.execute<Offer>(storeDealsQuery(sql`${DEAL_STORES.steam.key}`));
+  return rows.flatMap((row) =>
+    renderOffer(row).map((deal) => ({ ...deal, historicalLowMinor: row.historical_low_cents })),
+  );
+}
+
+export type DiscoveryOffer = Awaited<ReturnType<typeof loadDiscoveryOffers>>[number];
+
 export async function loadCatalogStoreDeals(db: Db) {
   const stores = Object.entries(DEAL_STORES);
   const keys = sql.join(

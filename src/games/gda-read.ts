@@ -1,7 +1,7 @@
 import { safeRequestId } from "../http/request-log";
 import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
-import type { CatalogDeal } from "./catalog";
+import type { CatalogDeal, DiscoveryOffer } from "./catalog";
 import {
   type GdaClient,
   type GdaGame,
@@ -248,11 +248,12 @@ export async function gdaDeals<D extends Deal>(
 /**
  * Join current GDA sales to published, enabled store offers. Local prices never fill a shelf.
  * The jobs Worker checks stores more often than GDA does, so an older quote stands while the newer
- * store check shows the same price.
+ * store check shows the same price. A lower price in our own record drops GDA's low claim, never the
+ * discount.
  */
 export async function discoveryDealCards(
   client: Pick<GdaClient, "steamPricesBatch">,
-  offers: readonly CatalogDeal[],
+  offers: readonly DiscoveryOffer[],
 ) {
   const games = new Map(
     offers.flatMap((offer) => {
@@ -293,6 +294,7 @@ export async function discoveryDealCards(
     const recentLow =
       !!low?.sinceExact &&
       low.finalMinor === price.finalMinor &&
+      (offer.historicalLowMinor ?? Infinity) >= price.finalMinor &&
       since <= checked &&
       now - since < 7 * 86_400_000;
     return [
