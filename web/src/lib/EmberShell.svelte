@@ -18,6 +18,7 @@ let {
   homeFont,
   activeNav,
   hideSignIn = false,
+  hideJoin = false,
   hideName = false,
   loginReturnTo = null,
   mainClass,
@@ -38,6 +39,7 @@ let {
   activeNav?: ActiveNav;
   /** For outage pages, and pages with nothing to sign in for. */
   hideSignIn?: boolean;
+  hideJoin?: boolean;
   /** For pages that must not say who is signed in until a check passes. */
   hideName?: boolean;
   loginReturnTo?: string | null;
@@ -56,7 +58,7 @@ const themeClass = $derived(
 <SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {homeFont} {shellCss} />
 <div class={["ember-shell base-theme", themeClass]} data-theme={theme}>
   <a class="skip-link" href="#main">Skip to content</a>
-  <EmberHeader {activeNav} {hideSignIn} {hideName} {loginReturnTo} />
+  <EmberHeader {activeNav} {hideSignIn} {hideJoin} {hideName} {loginReturnTo} />
   <main class={mainClass} id="main" tabindex="-1">
     {#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}
     {@render children()}
