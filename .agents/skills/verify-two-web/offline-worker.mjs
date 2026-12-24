@@ -12,7 +12,8 @@ const directory = "web/.svelte-kit/cloudflare";
 /**
  * Drive the built Worker in Chromium at both widths. `respond` answers the Worker's upstream
  * requests from recordings. Any other request, browser error or non-Kit page fails the run,
- * unless `expected` returns true for it. `drive` can restart the Worker, as a deploy does.
+ * unless `expected` returns true for it. `writes` lists other requests a page may send, as
+ * "PUT /path". `drive` can restart the Worker, as a deploy does, with changed settings.
  */
 export async function driveOfflineWorker({
   output,
@@ -21,6 +22,7 @@ export async function driveOfflineWorker({
   expected = () => false,
   bindings = {},
   posts = [],
+  writes = [],
   respond = () => undefined,
   contextOptions = {},
   drive,
@@ -33,7 +35,7 @@ export async function driveOfflineWorker({
   const report = (problem) => {
     if (!expected(problem)) unexpected.push(problem);
   };
-  const options = convertV4MiniflareOptions({
+  const settings = {
     host: "127.0.0.1",
     port,
     modules: true,
@@ -49,8 +51,8 @@ export async function driveOfflineWorker({
       report(`Worker outbound request ${request.url}`);
       throw new Error("Offline verification");
     },
-  });
-  const worker = new Miniflare(options);
+  };
+  const worker = new Miniflare(convertV4MiniflareOptions(settings));
 
   async function capture(page, label) {
     console.log(label, page.url());
@@ -70,12 +72,13 @@ export async function driveOfflineWorker({
         `--proxy-bypass-list=<-loopback>;127.0.0.1:${port}`,
       ],
     });
-    const open = async (viewport) => {
+    const open = async (viewport, options) => {
       const context = await browser.newContext({
         baseURL: origin,
         viewport,
         serviceWorkers: "block",
         ...contextOptions,
+        ...options,
       });
       context.setDefaultTimeout(10_000);
       await context.route("**/*", (route) => {
@@ -83,7 +86,8 @@ export async function driveOfflineWorker({
         const url = new URL(request.url());
         const allowed =
           ["GET", "HEAD"].includes(request.method()) ||
-          (request.method() === "POST" && posts.includes(url.pathname));
+          (request.method() === "POST" && posts.includes(url.pathname)) ||
+          writes.includes(`${request.method()} ${url.pathname}`);
         if (url.origin === origin && allowed) return route.continue();
         report(`Browser ${request.method()} ${request.url()}`);
         return route.abort();
@@ -109,9 +113,10 @@ export async function driveOfflineWorker({
     ]) {
       await drive({
         origin,
-        open: () => open(viewport),
+        open: (options) => open(viewport, options),
         capture,
-        restart: () => worker.setOptions(options),
+        restart: (changes) =>
+          worker.setOptions(convertV4MiniflareOptions({ ...settings, ...changes })),
       });
       for (const context of browser.contexts()) await context.close();
       assert.deepEqual(unexpected, []);

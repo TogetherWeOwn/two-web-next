@@ -54,7 +54,15 @@ export function liveViewer(locals: unknown): string | null {
   return session?.member ? session.userId : null;
 }
 
+/** One event's counts, as `/events.json` gives them to people who are signed in. */
+export type GoingRow = {
+  event_key: string;
+  going_count: number;
+  going_occupancy: number;
+  capacity: number | null;
+};
+
 /** What `LiveFeed.svelte` needs to keep the page current. */
-export function livePage(live: LiveReading | null) {
-  return live && { rev: live.rev, ageMs: live.facts && live.ageMs };
+export function livePage(live: LiveReading | null, going?: GoingRow) {
+  return live && { rev: live.rev, ageMs: live.facts && live.ageMs, going };
 }

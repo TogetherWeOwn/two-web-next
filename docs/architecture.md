@@ -188,6 +188,10 @@ and sends it a new revision when that viewer's part changes. The browser script
 [`live.js`](../assets/islands/live.js) then fetches the same page again and
 updates its `data-live` parts, so the server alone decides what each person
 sees. RSVP and event writes on the site send a new revision the same way.
+Visitors have no session for `/events.json`, so an event page fetched without
+one also carries its going count for the script to show. An event page refreshes
+at most every 8 seconds, because its reads count toward the
+[60 a minute](event-read-admission.md) that one address may make.
 The hub accepts 2,000 sockets in all and 50 from one
 [client address](throttling.md#address-selection). A page it refuses checks for
 itself every 15 to 30 seconds instead.
