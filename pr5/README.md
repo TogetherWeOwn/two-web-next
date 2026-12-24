@@ -1,6 +1,6 @@
 # Games, game page and game deals
 
-Left to right: the nearest approved page (the design does not draw these pages), the page before this pull request, the page after it. All data is made up. The test data had no store offers when the before pictures were taken.
+Left to right: the nearest approved page (the design does not draw these pages), the page before this pull request, the page after it. All data is made up. The test data had no store offers when the before pictures were taken. The deals pictures were taken again after the store buttons turned orange.
 
 ## games
 
