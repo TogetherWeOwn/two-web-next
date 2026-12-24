@@ -40,6 +40,9 @@ const memberHeader = (username: string) =>
 const MEMBER_HEADER =
   '<nav class="header-account" aria-label="Account">' +
   '<a class="btn" href="/discord">Open Discord</a></nav>';
+const kitHeader = (viewer: string) =>
+  `<nav class="ember-account" aria-label="Account">${viewer}<form method="post" action="/logout">` +
+  '<button type="submit" data-testid="signout">Sign out</button></form></nav>';
 const PAST_GUEST_HEADER =
   '<nav class="header-account" aria-label="Account"><div>' +
   '<span class="account-caption">Welcome, guest</span>' +
@@ -173,7 +176,11 @@ function headerAccount(html: string): string {
   return match[0];
 }
 
-const compact = (html: string): string => withoutSvelteMarkers(html).replace(/>\s+(?=<)/g, ">");
+function kitHeaderAccount(html: string): string {
+  const match = html.match(/<nav class="ember-account"[\s\S]*?<\/nav>/);
+  if (!match) throw new Error("Kit header account block missing from render");
+  return withoutSvelteMarkers(match[0]).replace(/>\s+(?=<)/g, ">");
+}
 
 async function kitRender(
   path: string,
@@ -391,29 +398,25 @@ describe("past archive chrome pin", () => {
 
 describe("Kit schedule header", () => {
   it("offers a guest a sign-in that returns to the page", async () => {
-    const header = headerAccount((await kitRender("/events")).body);
+    const header = kitHeaderAccount((await kitRender("/events")).body);
     const signIn = header.match(/<a\b[^>]*data-testid="signin"[^>]*>/)?.[0];
     expect(signIn).toContain('href="/auth/discord?next=%2Fevents"');
     expect(signIn).toContain('aria-label="Sign in with Discord"');
     expect(header).not.toContain('action="/logout"');
   });
 
-  it("matches the member bytes", async () => {
+  it("links a member to their profile next to a sign-out control", async () => {
     const rendered = await kitRender("/events", "member");
-    expect(compact(headerAccount(rendered.body))).toBe(MEMBER_HEADER);
+    expect(kitHeaderAccount(rendered.body)).toBe(
+      kitHeader(`<a class="ember-who" href="/profile">${MEMBER}</a>`),
+    );
   });
 
   it("names the signed-in non-member with a sign-out control", async () => {
     const rendered = await kitRender("/events", "nonmember");
-    const header = headerAccount(rendered.body);
-    expect(header).toContain("Signed in");
-    expect(header).toContain(NON_MEMBER);
-    expect(header).toContain("Sign out");
-  });
-
-  it("renders the non-member branch byte-identical to the session shape", async () => {
-    const rendered = await kitRender("/events", "nonmember");
-    expect(compact(headerAccount(rendered.body))).toBe(memberHeader(NON_MEMBER));
+    expect(kitHeaderAccount(rendered.body)).toBe(
+      kitHeader(`<span class="ember-who">${NON_MEMBER}</span>`),
+    );
   });
 
   it("mirrors the cache matrix per viewer", async () => {
