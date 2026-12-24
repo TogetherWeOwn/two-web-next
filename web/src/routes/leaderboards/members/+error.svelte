@@ -31,15 +31,15 @@ const supportReference = $derived(page.data?.requestId);
     title="Board filters"
     robots="noindex, nofollow"
     theme="schedule"
+    scheduleStyles={false}
     activeNav="leaderboard"
-    mainClass="events-page"
   >
     <p class="strap">Members only</p>
     <h1>Check the board filters</h1>
     <p class="lead">{lead}</p>
     <p class="recovery-actions">
       <a class="btn" href="/leaderboards/members" data-testid="error-board">Show the board</a>
-      <a href="/" data-testid="error-home">Back to the homepage</a>
+      <a class="btn secondary" href="/" data-testid="error-home">Back to the homepage</a>
     </p>
     {#if supportReference}
       <p class="support-reference">

@@ -304,10 +304,55 @@
   .ember-shell .segments {
     display: flex;
   }
+  .ember-shell .toolbar > .segments {
+    flex: 1 1 100%;
+  }
   .ember-shell .segments > a {
     flex: 1 1 auto;
     padding: 0 8px;
   }
+}
+
+/* A row of switches with an optional link at the end */
+.ember-shell .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 18px;
+}
+.ember-shell .toolbar-end {
+  margin-left: auto;
+}
+
+/* Filters that fold away */
+.ember-shell .filter-panel {
+  margin: 0 0 20px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+}
+.ember-shell .filter-panel > summary {
+  padding: 12px 20px;
+}
+.ember-shell .filter-panel > summary::marker {
+  color: var(--two-color-ember);
+}
+.ember-shell .filter-panel > .field-row {
+  padding: 8px 20px 20px;
+}
+.ember-shell .field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 16px 20px;
+}
+.ember-shell .field-row > p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+.ember-shell .field-row input {
+  width: 100%;
 }
 
 /* Facts as rows, or as a grid of tiles */
@@ -377,6 +422,9 @@
   font: var(--two-font-weight-regular) var(--two-font-size-label) / 1.4 var(--two-font-data);
   text-transform: uppercase;
 }
+.ember-shell main tr[aria-current="true"] {
+  background: rgba(255, 156, 54, 0.14);
+}
 .ember-shell main :where(caption) {
   padding: 0 0 10px;
   color: var(--two-color-text-secondary);
@@ -390,6 +438,10 @@
   }
   .ember-shell .notice {
     border-left: 4px solid CanvasText;
+  }
+  .ember-shell main tr[aria-current="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
   .ember-shell :is(.segments, .chips) > a[aria-current] {
     text-decoration-line: underline;

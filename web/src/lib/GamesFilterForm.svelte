@@ -150,9 +150,6 @@ let { form }: { form: GamesFilterFormModel } = $props();
 </details>
 
 <style>
-  .filter-panel { margin-block: 0 1.25rem; border: 1px solid var(--color-hair2); border-radius: var(--radius-l); background: var(--ember-card); }
-  .filter-panel summary { padding: 12px 20px; }
-  .filter-panel summary::marker { color: var(--ember); }
   .filters {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
