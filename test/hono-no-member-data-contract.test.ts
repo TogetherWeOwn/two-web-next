@@ -52,9 +52,9 @@ import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-pro
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
+import { GAMES_NOT_MEASURED } from "../src/hotzones/games";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { __resetHomeGuestCacheForTests } from "../src/home-cache";
-import { priorGrid } from "../src/hotzones/aggregates";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import { profilesApp } from "../src/profiles/routes";
 import type { MemberStatsSource } from "../src/profiles/stats";
@@ -890,14 +890,17 @@ describe("Hono GET /hotzones/:signal anonymous payloads", () => {
   });
 
   it.each(["voice", "games"] as const)(
-    "%s serves the seeded estimate with no member bytes",
+    "%s says it has no data and serves no member bytes",
     async (signal) => {
       const env = baseEnv({ ADMIN_DB: fakeDb(storedFixture()) });
       const res = await app.request(`/hotzones/${signal}`, {}, env);
       expect(res.status).toBe(200);
       const html = await res.text();
 
-      expect(html).toContain(`Total estimate: ${priorGrid(signal).total}.`);
+      expect(html).toContain(
+        signal === "voice" ? "Voice activity is unavailable right now." : GAMES_NOT_MEASURED,
+      );
+      expect(html).not.toContain("<td>");
 
       assertNoMemberBytes(html, `GET /hotzones/${signal}`);
     },

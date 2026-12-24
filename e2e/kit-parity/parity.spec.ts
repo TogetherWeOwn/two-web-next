@@ -23,6 +23,7 @@ import {
   renderedElements,
   renderedText,
 } from "../../ci/rendered-page.mjs";
+import { GAMES_NOT_MEASURED } from "../../src/hotzones/games";
 import { QA_IDENTITIES } from "../../src/qa";
 import { BODY_LIMIT_BYTES } from "../../src/http/body-limit";
 import {
@@ -614,14 +615,8 @@ for (const target of targets) {
       expect(indexBody).toContain('href="/hotzones/joins"');
       expect(indexBody).toContain('href="/hotzones/voice"');
       expect(indexBody).toContain('href="/hotzones/games"');
-      expect(indexBody).toContain(
-        "Season-independent seeded estimates of voice activity (estimates until calibration).",
-      );
-      expect(indexBody).toContain(
-        "Season-independent seeded estimates of games activity (estimates until calibration).",
-      );
-      expect(indexBody).toContain("Season-independent seeded estimate of voice activity");
-      expect(indexBody).toContain("Season-independent seeded estimate of games activity");
+      expect(indexBody).toContain("Voice activity is unavailable right now.");
+      expect(indexBody).toContain(GAMES_NOT_MEASURED);
       const joinsBody = await (await api(target).get("/hotzones/joins")).text();
       expect(joinsBody).toMatch(/across [1-9]\d* scheduled gatherings/);
       expect(joinsBody).toContain("joins hot zone");
@@ -630,12 +625,10 @@ for (const target of targets) {
       expect(joinsBody).toContain('href="/hotzones"');
       const voiceBody = await (await api(target).get("/hotzones/voice")).text();
       expect(voiceBody).toContain("voice hot zone");
-      expect(voiceBody).toContain("Season-independent seeded estimate of voice activity");
-      expect(voiceBody).toContain("estimates until bot event-store calibration");
+      expect(voiceBody).toContain("Voice activity is unavailable right now.");
       const gamesBody = await (await api(target).get("/hotzones/games")).text();
       expect(gamesBody).toContain("games hot zone");
-      expect(gamesBody).toContain("Season-independent seeded estimate of games activity");
-      expect(gamesBody).toContain("estimates until bot event-store calibration");
+      expect(gamesBody).toContain(GAMES_NOT_MEASURED);
     });
 
     test("cookie-bearing hot zones retain the renderer's cache privacy contract", async ({
@@ -1397,15 +1390,13 @@ for (const target of targets) {
             ).toEqual(Array.from({ length: regions }, () => true));
           }
         };
-        await expectContained("/hotzones", 3);
+        await expectContained("/hotzones", 1);
         await page.getByRole("link", { name: "Joins heatmap" }).click();
         await expect(page).toHaveURL(/\/hotzones\/joins/);
         await page.waitForLoadState("load");
         await expect(page.getByRole("heading", { name: "joins hot zone" })).toBeVisible();
         await expect(page.locator("p", { hasText: /Join activity for season/ })).toBeVisible();
         await expect(page.getByText("Successful joins only")).toBeVisible();
-        await expect(page.getByText(/Total estimate:/)).toHaveCount(0);
-        await expect(page.getByText(/estimates until bot event-store calibration/)).toHaveCount(0);
         await expectContained("/hotzones/joins", 1);
         for (const signal of ["voice", "games"] as const) {
           const heatmap = `${signal.charAt(0).toUpperCase()}${signal.slice(1)} heatmap`;
@@ -1419,7 +1410,6 @@ for (const target of targets) {
         }
         for (const signal of ["voice", "games"] as const) {
           const path = `/hotzones/${signal}`;
-          const caption = `Season-independent seeded estimate of ${signal} activity (hours in UTC)`;
           const signalResponse = await page.goto(path);
           expect(
             signalResponse?.status(),
@@ -1443,17 +1433,12 @@ for (const target of targets) {
               "kit",
             );
           await expect(page.getByRole("heading", { name: `${signal} hot zone` })).toBeVisible();
+          // These servers have no bot database, so neither page has numbers to show.
           await expect(
-            page.getByText(new RegExp(`Season-independent seeded estimates of ${signal} activity`)),
+            page.getByText(
+              signal === "voice" ? "Voice activity is unavailable right now." : GAMES_NOT_MEASURED,
+            ),
           ).toBeVisible();
-          await expect(page.getByText(/estimates until bot event-store calibration/)).toBeVisible();
-          const totalText = await page.getByText(/Total estimate:/).textContent();
-          expect(totalText, `${target.name} ${path} total estimate`).toMatch(/Total estimate: \d+/);
-          const total = Number(totalText?.match(/Total estimate: (\d+)/)?.[1]);
-          expect(
-            Number.isInteger(total) && total >= 0,
-            `${target.name} ${path} nonnegative total`,
-          ).toBe(true);
           await expect(page.getByText("Successful joins only")).toHaveCount(0);
           expect(
             await page.content(),
@@ -1475,50 +1460,6 @@ for (const target of targets) {
           expect(
             await page.getByRole("link", { name: "games", exact: true }).getAttribute("href"),
           ).toBe("/hotzones/games");
-          const region = page.locator("[data-hotzone-scroll]");
-          await expect(region, `${target.name} ${viewport.name} ${path} one region`).toHaveCount(1);
-          await expect(region).toHaveAttribute("role", "region");
-          await expect(region).toHaveAttribute("aria-label", caption);
-          await expect(region).toHaveAttribute("tabindex", "0");
-          await expect(region.locator("caption")).toHaveText(caption);
-          const headerCells = region.locator("thead th");
-          await expect(headerCells).toHaveCount(25);
-          await expect(headerCells.first()).toHaveText("Day (UTC)");
-          for (let h = 0; h < 24; h++) {
-            await expect(headerCells.nth(h + 1), `${target.name} ${path} hour ${h}`).toHaveText(
-              String(h).padStart(2, "0"),
-            );
-          }
-          const expectedWeekdays = [
-            "Sunday",
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-          ];
-          const rowHeaders = region.locator("tbody th[scope='row']");
-          await expect(rowHeaders).toHaveCount(7);
-          for (let d = 0; d < 7; d++) {
-            await expect(rowHeaders.nth(d), `${target.name} ${path} weekday ${d}`).toHaveText(
-              expectedWeekdays[d]!,
-            );
-          }
-          await expect(region.locator("tbody tr")).toHaveCount(7);
-          const cells = region.locator("tbody td");
-          await expect(cells).toHaveCount(168);
-          const cellTexts = await cells.allTextContents();
-          expect(cellTexts).toHaveLength(168);
-          let cellsSum = 0;
-          for (const text of cellTexts) {
-            const trimmed = text.trim();
-            expect(trimmed, `${target.name} ${path} cell numeric`).toMatch(/^\d+$/);
-            const n = Number(trimmed);
-            expect(n, `${target.name} ${path} cell nonnegative`).toBeGreaterThanOrEqual(0);
-            cellsSum += n;
-          }
-          expect(cellsSum, `${target.name} ${path} total matches grid sum`).toBe(total);
           const menu = await compactMenu(page);
           await menu?.click();
           const discord = page.getByRole("link", { name: "Open Discord" });
@@ -1541,7 +1482,7 @@ for (const target of targets) {
           expect(canonical.pathname, `${target.name} ${path} canonical path`).toBe(path);
           expect(canonical.search, `${target.name} ${path} canonical query`).toBe("");
           expect(canonical.hash, `${target.name} ${path} canonical hash`).toBe("");
-          await expectContained(path, 1);
+          await expectContained(path, 0);
         }
         expect(pageErrors, "no uncaught page errors").toEqual([]);
       } finally {
