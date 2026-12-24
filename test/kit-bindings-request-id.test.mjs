@@ -16,7 +16,7 @@ const alertsStub = `export function alertRequestError(err, fields) {
   globalThis.__bindingAlertCalls.push({ err, fields });
 }`;
 const gridStub =
-  "export async function renderHotzoneGrid() { return 'grid'; }; export function renderPeriodPicker() { return 'picker'; };";
+  "export async function renderHotzoneGrid() { return 'grid'; }; export function renderPeriodPicker() { return 'picker'; }; export function renderVoiceHours() { return 'voice'; };";
 const journeyStub = "export const JOURNEY_TTL_SECONDS = 600;";
 
 async function bundleRoute(entryRelPath, stubs) {
@@ -112,7 +112,6 @@ beforeAll(async () => {
         total: 0,
         eventCount: 0,
         retentionNote: null,
-        estimated: false,
         appUrl: "https://example.test",
       };
     }`,
