@@ -29,8 +29,13 @@ There are two different journeys:
   the account up takes too long, we can't tell whether they are new, so members
   land on `/join` too. They can press **Join with Discord** or sign in again
   from the top of that page. If the lookup fails outright, nobody is signed in
-  and the homepage offers another try. If the database is down, they see the
-  outage page. In every case they still return to the page they came for.
+  and the homepage offers another try. In each of these cases they still return
+  to the page they came for.
+
+  If the database is down, they may see the homepage retry, `/join` or the
+  outage page. If it went down while they were approving on Discord, signing in
+  again can leave them on the homepage, so send them the link to the page they
+  wanted.
 - **Invite fallback:** `/discord` redirects to a Discord invite without
   consulting the session, database or bot. It bypasses website OAuth, not
   Discord's rules screening or the validity of the invite itself.
