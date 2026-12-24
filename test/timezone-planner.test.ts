@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { OPEN_LOBBY_EXAMPLE, planSquad, plannerPath, REGIONS } from "../src/timezone-planner";
+import {
+  OPEN_LOBBY_EXAMPLE,
+  overlapSummary,
+  planSquad,
+  plannerPath,
+  REGIONS,
+} from "../src/timezone-planner";
 
 import { TimezonePlanner } from "../src/timezone-planner-view";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const origin = "https://next.example.test";
 const params = (query: string) => new URLSearchParams(query);
@@ -82,6 +89,26 @@ describe("squad timezone calculations", () => {
       "<t:1799524800:t>",
     ]);
   });
+});
+
+it("renders the Kit planner with the hooks its script reads", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/TimezonePlanner.svelte");
+  try {
+    const { searchParams } = new URL(plannerPath(OPEN_LOBBY_EXAMPLE), origin);
+    const html = renderPage({}, { plan: planSquad(searchParams) }).replace(/<!--.*?-->/gs, "");
+    expect(html).toContain('<option value="1799524800" selected="">');
+    expect(html).toMatch(/<div data-player="1"><dt>[^<]+<\/dt>\s*<dd>Sat, 3:00 PM EST<\/dd>/);
+    expect(html).toMatch(/<div data-player="3" hidden/);
+    expect(html).toContain('<code id="planner-copy-t">&lt;t:1799524800:t></code>');
+    expect(html).toContain('<script src="/islands/timezone-planner.js" defer></script>');
+
+    const noOverlap = planSquad(params("date=2027-01-09&region=us-central&region=india"));
+    expect(renderPage({}, { plan: noOverlap })).toContain(
+      `data-overlap="" role="status">${overlapSummary(noOverlap)}</p>`,
+    );
+  } finally {
+    cleanup();
+  }
 });
 
 it("renders the starter selections and Discord codes in the SSR component", async () => {

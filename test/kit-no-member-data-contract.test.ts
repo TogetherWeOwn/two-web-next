@@ -4156,7 +4156,7 @@ describe("Kit static-leaf anonymous payloads", () => {
         setHeaders: vi.fn(),
       }),
     );
-    expect(payload).toContain("data-timezone-planner");
+    expect(payload).toContain('"regions":["us-central","us-east"]');
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
   });
 
