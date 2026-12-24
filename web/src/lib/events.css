@@ -37,7 +37,12 @@ section.events-page {
   max-width: 54ch;
   margin: 0 0 16px;
 }
-.events-page :is([data-cal-zone="head"], [data-cal-zone="head"] p, .archive-feeds) {
+.events-page
+  :is(
+    [data-cal-zone="head"],
+    [data-cal-zone="head"] p,
+    :where([data-testid="past-events"] > .schedule-heading + p)
+  ) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -50,7 +55,14 @@ section.events-page {
 .events-page [data-cal-zone="head"] p {
   margin-left: auto;
 }
-.events-page :is([data-cal-zone="head"] p, .archive-feeds, .schedule-recovery-actions, nav) a {
+.events-page
+  :is(
+    [data-cal-zone="head"] p,
+    :where([data-testid="past-events"] > .schedule-heading + p),
+    .schedule-recovery-actions,
+    nav
+  )
+  a {
   display: inline-flex;
   align-items: center;
   min-height: 40px;
