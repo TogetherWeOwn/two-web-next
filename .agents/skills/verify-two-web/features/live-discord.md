@@ -7,6 +7,7 @@ An open page shows who is in voice, how many members are online and Discord's ev
 - `live-guest` shows a visitor the total in voice, never a name.
 - `live-member` shows a member the people in each room they can see.
 - `live-event` shows the event's voice room on its page and keeps the member signed in.
+- `live-visitor` keeps both going counts on a visitor's event page current.
 - `live-join` shows who is online on `/join`.
 - `live-recovery` catches up after a site restart and a lost connection.
 - `live-limit` stops one address at 50 connections, so it cannot use up everyone's.
@@ -26,6 +27,7 @@ two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live.mjs" "$proof/l
 
 - **Down.** Before the bot's first post, expect **Voice numbers are not available right now.** and no numbers.
 - **Change.** The bot starts, someone joins voice, an event appears, the event's room fills and the online count changes. Each time, expect the open page to change without a reload.
+- **Going.** A member RSVPs and withdraws. Expect both counts on the visitor's open event page to follow, with no warning. Expect the same on a page whose sign-in has ended.
 - **Private.** A visitor never sees a member's name or the room that only staff can see.
 - **Recovery.** Restart the Worker, then take the browser offline and back. Expect the open page to catch up without a reload.
 

@@ -68,8 +68,10 @@ const url = new URL(process.env.DATABASE_URL);
 url.searchParams.set("search_path", database.schemaName);
 const client = postgres(url.href, { max: 1 });
 const delays = {};
+let addresses = 0;
 try {
   await seed(database.db);
+  await client`UPDATE events SET capacity = 10 WHERE event_key = ${EVENT_KEY}`;
   const sessions = createPostgresSessionStore(client);
   await driveOfflineWorker({
     output,
@@ -83,10 +85,13 @@ try {
       BOT_KEY_ID: KEY.id,
       BOT_SHARED_SECRET: KEY.secret,
     },
-    posts: [`/e/${EVENT_KEY}/rsvp`, `/events/${EVENT_KEY}/rsvp`],
+    writes: [`PUT /events/${EVENT_KEY}/rsvp`, `DELETE /events/${EVENT_KEY}/rsvp`],
     // The restart and the offline spell break requests on purpose, and avatars come from Discord.
     expected: (problem) => /ERR_(CONNECTION|INTERNET|EMPTY)|discord(app)?\.com/.test(problem),
-    async drive({ origin, open, capture, restart }) {
+    async drive({ origin, open: openFrom, capture, restart }) {
+      // Everyone has their own address, because the site limits event reads per address.
+      const open = () =>
+        openFrom({ extraHTTPHeaders: { "CF-Connecting-IP": `192.0.2.${++addresses}` } });
       /** Do something, then time how long the open page takes to show it. */
       async function measure(name, act, shown) {
         const started = performance.now();
@@ -172,6 +177,50 @@ try {
         );
         await capture(eventPage, "event-live");
 
+        const visitor = await (await open()).newPage();
+        await visitor.goto(`/e/${EVENT_KEY}`);
+        const lineup = visitor.getByTestId("event-going-count");
+        const roster = visitor.getByTestId("event-roster-guest-nudge");
+        /** Both counts on the visitor's page. A warning would add its text to the first one. */
+        const visitorSees = async (going) => {
+          await expect(lineup).toHaveText(`${going} of 10 going · ${10 - going} of 10 spots left`);
+          await expect(roster).toContainText(`${going} going —`);
+        };
+        await visitorSees(1);
+        await measure(
+          "someone joins voice -> visitor's event page",
+          () => bot.change(setVoice([...others, "1", "2", "3", "4", "5"])),
+          () => expect(visitor.locator('[data-live="event-voice"]')).toContainText("8 in voice"),
+        );
+        // Anything the update started has finished by now.
+        await delay(1_000);
+        await roster.scrollIntoViewIfNeeded();
+        await capture(visitor, "visitor-voice");
+        await visitorSees(1);
+
+        const rsvp = await member.context().newPage();
+        await rsvp.goto(`/e/${EVENT_KEY}`);
+        const signedInCount = eventPage.getByTestId("event-going-count");
+        await measure(
+          "someone RSVPs -> visitor's event page",
+          () => rsvp.getByTestId("rsvp-going").click(),
+          () => visitorSees(2),
+        );
+        await capture(visitor, "visitor-rsvp");
+        await expect(signedInCount).toContainText("2 of 10 going");
+        await expect(rsvp.getByTestId("event-going-count")).toContainText("2 of 10 going");
+
+        // A page that outlives its sign-in is a visitor's page from the next update on.
+        await eventPage.context().clearCookies();
+        await measure(
+          "they withdraw -> visitor's event page",
+          () => rsvp.getByTestId("rsvp-withdraw").click(),
+          () => visitorSees(1),
+        );
+        await capture(visitor, "visitor-withdrawal");
+        await expect(signedInCount).toContainText("1 of 10 going");
+        await expect(signedInCount).not.toContainText("could not refresh");
+
         const join = await (await open()).newPage();
         await join.goto("/join");
         const presence = join.locator('[data-live="join-presence"]');
@@ -195,7 +244,7 @@ try {
           for (const socket of sockets) socket.close();
           return sockets.length;
         }, "/api/discord-live/v1");
-        assert.equal(extra + 4, 50, "One address holds 50 sockets, with the four open pages");
+        assert.equal(extra + 1, 50, "One address holds 50 sockets, with the open join page");
 
         // The hub's memory and every socket are lost, and the bot posts again on its own.
         await measure(
@@ -216,6 +265,15 @@ try {
           () => expect(hero).toContainText("5 of us are in voice right now.", { timeout: 20_000 }),
         );
         assert.deepEqual(loads, [`${origin}/`], "The open page never reloaded");
+
+        // Undoing the switch: the open page finds no hub, checks for itself and stays calm.
+        const check = visitor.waitForResponse((response) => response.url() === visitor.url(), {
+          timeout: 20_000,
+        });
+        await restart({ durableObjects: undefined });
+        assert.equal((await check).status(), 200);
+        await delay(1_000);
+        await visitorSees(1);
       } finally {
         bot.stop();
       }
