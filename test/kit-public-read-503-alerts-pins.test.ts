@@ -40,17 +40,17 @@ function alertLines(): string[] {
     .filter((line) => line.includes('"error.alert"'));
 }
 
-function expectExactlyOneAlert(route: string, requestId?: string): void {
+function expectExactlyOneAlert(route: string, requestId?: string, exception = "TypeError"): void {
   const lines = alertLines();
   expect(lines, "expected exactly one error.alert diagnostic").toHaveLength(1);
   const parsed = JSON.parse(lines[0] as string) as Record<string, unknown>;
   expect(parsed.event).toBe("error.alert");
   expect(parsed.level).toBe("critical");
-  expect(parsed.exception).toBe("TypeError");
-  expect(parsed.error_class).toBe("TypeError");
+  expect(parsed.exception).toBe(exception);
+  expect(parsed.error_class).toBe(exception);
   expect(parsed.method).toBe("GET");
   expect(parsed.route).toBe(route);
-  expect(parsed.fingerprint).toBe(`TypeError@${route}`);
+  expect(parsed.fingerprint).toBe(`${exception}@${route}`);
   if (requestId === undefined) {
     expect(parsed.request_id).toBeUndefined();
   } else {
@@ -214,11 +214,12 @@ async function resolveDetail(
   store: KitEventDetailStore,
   session: KitRequestSession = GUEST,
   requestId?: string,
+  search = "",
 ) {
   const setHeaders = vi.fn();
   const outcome = await resolveKitEventDetail({
     key,
-    search: "",
+    search,
     path: `/e/${key}`,
     env: stateEnv,
     session,
@@ -320,7 +321,7 @@ describe("wired Kit detail legs classify-and-alert (pins)", () => {
     expect(alertLines(), "a degrade warns, it must not alert").toEqual([]);
   });
 
-  it("indeterminate session answers silent unavailable (deliberate silent-leg pin)", async () => {
+  it("an unreadable session alerts once and answers unavailable", async () => {
     const { outcome, setHeaders } = await resolveDetail(
       KEY,
       detailStore({ getEventFn: async () => publishedEvent }),
@@ -329,7 +330,13 @@ describe("wired Kit detail legs classify-and-alert (pins)", () => {
     expect(outcome).toEqual({ kind: "unavailable", status: 503, headers: OUTAGE_HEADERS });
     expect(setHeaders).toHaveBeenCalledTimes(1);
     expect(setHeaders).toHaveBeenCalledWith(OUTAGE_HEADERS);
-    expectSilent();
+    expectExactlyOneAlert("/e/:key", undefined, "Error");
+  });
+
+  it("a review link with an unreadable session alerts once and answers 503", async () => {
+    const { outcome } = await resolveDetail(KEY, detailStore(), UNKNOWN, RAY, "?review=1");
+    expect(outcome).toMatchObject({ status: 503 });
+    expectExactlyOneAlert("/e/:key", RAY, "Error");
   });
 });
 

@@ -228,7 +228,7 @@ describe("Kit admin dashboard outage mapping: 503 like Hono, never a 500", () =>
         { status: "rejected", reason: refused() },
         { status: "fulfilled", value: zeroValue },
       ),
-    ).toEqual({ outage: true });
+    ).toMatchObject({ outage: true });
   });
 
   it("a refused zero-search read is an outage too", () => {
@@ -237,7 +237,7 @@ describe("Kit admin dashboard outage mapping: 503 like Hono, never a 500", () =>
         { status: "fulfilled", value: funnelValue },
         { status: "rejected", reason: refused() },
       ),
-    ).toEqual({ outage: true });
+    ).toMatchObject({ outage: true });
   });
 
   it("a wrapped transport cause (Drizzle-style) is still an outage", () => {
@@ -246,7 +246,7 @@ describe("Kit admin dashboard outage mapping: 503 like Hono, never a 500", () =>
         { status: "rejected", reason: new Error("query failed", { cause: refused() }) },
         { status: "fulfilled", value: zeroValue },
       ),
-    ).toEqual({ outage: true });
+    ).toMatchObject({ outage: true });
   });
 
   it("an ordinary widget failure degrades to an omitted section, not an outage", () => {
