@@ -328,7 +328,7 @@ describe("throttle bucket inventory", () => {
 
   it("fails loudly on non-literal throttle registrations", () => {
     expect(Object.fromEntries(nonLiteralThrottleSites())).toEqual({
-      "src/profiles/kit-write.tsx": 1,
+      "src/profiles/kit-write.ts": 1,
       "src/profiles/patch-core.ts": 1,
       "src/profiles/routes-admission.ts": 2,
     });
@@ -359,7 +359,7 @@ describe("throttle bucket inventory", () => {
     );
     expect(profilePatch).toContain("deps.throttle(`profile-write:${viewer.id}`)");
     const kitWrite = stripComments(
-      readFileSync(resolve(root, "src/profiles/kit-write.tsx"), "utf8"),
+      readFileSync(resolve(root, "src/profiles/kit-write.ts"), "utf8"),
     );
     expect(kitWrite).toContain("profileWriteThrottleFor(env, bucket)");
     const rsvp = stripComments(readFileSync(resolve(root, "src/events/rsvp.ts"), "utf8"));

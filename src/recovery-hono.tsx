@@ -1,6 +1,6 @@
-import { renderErrorDocument } from "./error-pages";
 import { Recovery } from "./pages";
 import type { RecoveryModel } from "./recovery-outcome";
+import { renderSitePage } from "./site-page";
 
 export const honoRecoveryRenderer = (model: RecoveryModel) => (
   <Recovery
@@ -13,7 +13,7 @@ export const honoRecoveryRenderer = (model: RecoveryModel) => (
 );
 
 export async function renderJoinRecovery(model: RecoveryModel, status: 200 | 503) {
-  const body = await renderErrorDocument(honoRecoveryRenderer(model));
+  const body = await renderSitePage({ kind: "recovery", recovery: model });
   return new Response(body, {
     status,
     headers: {

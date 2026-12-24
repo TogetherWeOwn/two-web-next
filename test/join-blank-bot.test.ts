@@ -132,7 +132,7 @@ describe("blank bot token on the join callback (TOG-12680)", () => {
       );
       expect(res.status).toBe(200);
       const html = await res.text();
-      expect(html).toContain("We couldn&#39;t add you automatically");
+      expect(html).toContain("We couldn't add you automatically");
       expect(html).toContain('href="/join" data-testid="recovery-invite"');
       expect(html).toContain('data-testid="recovery-retry"');
       const set = res.headers.getSetCookie().join("\n");

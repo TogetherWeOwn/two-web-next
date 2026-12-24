@@ -1,4 +1,5 @@
-import { databaseUnavailableBuffered, NotFoundPage } from "../errors";
+import { renderNotFoundDocument } from "../error-responses";
+import { databaseUnavailableBuffered } from "../errors";
 import { bufferedMemberHtml, declareMemberResult } from "../member-reads";
 import { cachedNotFoundSuggestions } from "../not-found-suggestions";
 import { readJoinResult } from "../return-journey";
@@ -12,7 +13,7 @@ export function registerReadRoutes(app: ProfileApp, { storeFor, statsFor }: Prof
     const notFound = async () =>
       bufferedMemberHtml(
         c,
-        <NotFoundPage suggestions={await cachedNotFoundSuggestions(c.env, c.req.path)} />,
+        renderNotFoundDocument(await cachedNotFoundSuggestions(c.env, c.req.path)),
         404,
       );
     if (!SNOWFLAKE.test(id)) return notFound();

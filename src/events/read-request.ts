@@ -1,6 +1,6 @@
 import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 import type { Env } from "../env";
-import { renderNotFoundDocument } from "../error-pages";
+import { renderNotFoundDocument } from "../error-responses";
 import {
   databaseUnavailable,
   endpointFailure,

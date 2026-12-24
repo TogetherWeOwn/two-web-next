@@ -144,7 +144,7 @@ describe("keyed admin/event handlers in workerd", () => {
     const response = await request("missing", "moderator");
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.text()).toContain("We cannot find that page");
+    expect(await response.text()).toContain('"code":404');
     expect(entries(response)).toEqual([]);
   });
   it("an explicitly non-sensitive admin form has no member-key row", async () => {
