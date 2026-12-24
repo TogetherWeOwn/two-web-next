@@ -1,10 +1,10 @@
 **Together We Own Terms of Use** — Effective {date the page goes live}
 
 ### 1. Who we are
-Together We Own ("TWO", "we", "us") is an adult gaming community at togetherweown.com, with go.two.gg short links and our Discord bot, TWO Bot (together, the "Service"). The Service is operated by TWO Gaming LLC, a Texas limited liability company. By using the Service you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, do not use the Service.
+TWO Gaming LLC runs Together We Own (TWO), an adult gaming community at togetherweown.com. These Terms cover the website, go.two.gg short links and TWO Bot on Discord. By joining TWO or signing in, you agree to these Terms and our [Privacy Policy](/privacy). If you don't agree, don't join or sign in.
 
 ### 2. Who can join
-You must be 18 or older. You also need a Discord account in good standing, and Discord's own Terms of Service and Community Guidelines apply to everything you do on Discord, including in our server.
+TWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. You also need a Discord account in good standing, and Discord's own Terms of Service and Community Guidelines apply to everything you do on Discord, including in our server.
 
 ### 3. Your account and conduct
 You sign in with Discord and are responsible for what happens under your account. Follow our server rules and moderators' reasonable directions. Do not:
@@ -33,13 +33,13 @@ The TWO name, logos, site design and our own content belong to TWO Gaming LLC or
 The Service is free community software provided "as is" and "as available". To the extent the law allows, we give no warranties, including that the Service will be uninterrupted, error-free, or that events or features will continue.
 
 ### 10. Limit of liability
-Nothing in these Terms limits liability that the law does not allow to be limited (for example for fraud, wilful misconduct, or death or injury caused by negligence). Otherwise, TWO Gaming LLC is not liable for indirect or consequential loss, or lost profits, data or goodwill, and its total liability for all claims is limited to the greater of US $100 or what you paid us in the 12 months before the claim. If you are a consumer in the EU or UK, you keep every right your local law gives you, and these limits apply only as far as that law allows.
+Nothing in these Terms limits liability that the law does not allow to be limited (for example for fraud, wilful misconduct, or death or injury caused by negligence). Otherwise, TWO Gaming LLC is not liable for indirect or consequential loss, or lost profits, data or goodwill, and its total liability for all claims is limited to the greater of US $100 or what you paid us in the 12 months before the claim. If you are a consumer, you keep every right your local law gives you, and these limits apply only as far as that law allows.
 
 ### 11. Your responsibility to us
 You will cover TWO Gaming LLC's reasonable costs and losses from claims by others that arise from your content or your breach of these Terms, except to the extent the law does not allow this for consumers.
 
 ### 12. Changes
-We may update these Terms. We post every version here with its effective date and announce material changes in our Discord server at least 14 days before they take effect. If you keep using the Service after that, the new Terms apply.
+We post each version here with its effective date and give any notice the law requires.
 
 ### 13. Law and disputes
 These Terms are governed by the laws of the State of Texas and applicable United States federal law, without regard to conflict-of-law rules. Disputes go to the state courts in Bell County, Texas, or the United States District Court for the Western District of Texas, and both sides accept those courts' jurisdiction. If you are a consumer, you also keep the protection of the mandatory laws where you live and may bring a claim in your local courts. Please open a support ticket first; most problems can be fixed quickly.

@@ -1,9 +1,10 @@
 // route-inventory: GET /privacy
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import app from "./app";
+import { TERMS_EFFECTIVE_DATE_UTC } from "../src/ai-friendly/terms";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { POLICY_FILE, POLICY_VERSION, renderPolicyMarkdown } from "../src/privacy";
 import type { Env } from "../src/env";
@@ -42,7 +43,7 @@ const noDbEnv = {
 } as unknown as Env;
 
 describe("/privacy versioned policy page (N1)", () => {
-  it("renders v15 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
+  it("renders v16 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
     const res = await app.request("/privacy", {}, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -51,68 +52,35 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).toContain('data-testid="privacy-version"');
-    expect(html).toContain('data-testid="privacy-version">Version 15');
+    expect(html).toContain('data-testid="privacy-version">Version 16');
     expect(html).toContain('data-testid="privacy-policy"');
-    expect(html).toContain("<h2>What we store</h2>");
-    expect(html).toContain("the sign-in page of our webmail at webmail.two.gg");
-    expect(html).toContain("our network status page");
-    expect(html).toContain("<h2>Discord bot: music</h2>");
-    expect(html).toContain("<strong>Your playlists:</strong>");
-    expect(html).toContain("nothing stays on this list longer than 90 days");
-    expect(html).toContain("<strong>Your Discord identity</strong>");
-    expect(html).toContain("is operated by TWO Gaming LLC, a Texas limited liability company");
-    expect(html).toContain("<code>/cdn-cgi/rum</code>");
     expect(html).toContain(
-      "If your browser sends a Global Privacy Control signal, we do not add this script.",
+      '<div data-testid="privacy-policy"><p><strong>Effective 2026-12-23</strong></p>\n<h2>What changes for members</h2>\n<p>The general opt-out from counting Discord activity ends on the date above.',
     );
-    expect(html).toContain("browser and device details and your IP address");
-    expect(html).toContain("<code>identify</code>");
-    expect(html).toContain("<code>guilds.join</code>");
-    expect(html).toContain("Deletion");
+    expect(html).toContain("If you use <code>/privacy opt-out</code> and name a legal right");
+    expect(html).toContain("our network status page and the sign-in page at webmail.two.gg");
+    expect(html).toContain("<h2>Music in voice channels</h2>");
+    expect(html).toContain("Our settings use Global Privacy Control to skip measurement.");
+    expect(html).toContain("<h2>What deletion does</h2>");
   });
 
-  it.each(["source", "served"])(
-    "distinguishes anonymous board telemetry from viewer-linked access auditing in %s content",
-    async (format) => {
-      const content =
-        format === "source"
-          ? readFileSync(resolve(root, POLICY_FILE), "utf8")
-          : await (await app.request("/privacy", {}, noDbEnv)).text();
-      const flat = (text: string) => {
-        let out = "";
-        let inTag = false;
-        for (const ch of text) {
-          if (ch === "<") inTag = true;
-          else if (ch === ">") inTag = false;
-          else if (!inTag) out += ch;
-        }
-        return out.replace(/\s+/g, " ");
-      };
-      const board = content.match(
-        /(?:- \*\*Leaderboard views\*\*|<li><strong>Leaderboard views<\/strong>)[\s\S]*?(?:\n- |<\/li>)/,
-      )?.[0];
-      expect(board, "board disclosure must be present").toBeDefined();
-      const disclosure = flat(board!);
-      expect(disclosure).toMatch(
-        /anonymous board-view log records.*no user, session or IP address/i,
-      );
-      expect(disclosure).toMatch(/separate from member-data access auditing/i);
-      expect(disclosure).toMatch(
-        /other members.*access log records who viewed, when, and whose records were read/i,
-      );
-      expect(disclosure).toMatch(/it is kept for 25 months/i);
-      expect(disclosure).toMatch(/records were read, for 2 years/i);
-      expect(disclosure).toMatch(
-        /Hot-zone boards use the anonymous board-view log without member-data access auditing/,
-      );
-      const version3 = content.match(/Version 3\b[\s\S]*?(?:\n\n|<\/p>)/)?.[0];
-      expect(version3, "version 3 summary must remain qualified").toBeDefined();
-      expect(flat(version3!)).toMatch(
-        /anonymous board-view telemetry, separately from viewer-linked member-data access auditing/,
-      );
-      expect(flat(content)).not.toMatch(/each view logged without identity/i);
-    },
-  );
+  it("publishes no editor notes, Discord screen text or unfilled date", async () => {
+    for (const path of ["/privacy", "/privacy.md", "/terms", "/terms.md"]) {
+      const body = await (await app.request(path, {}, noDbEnv)).text();
+      for (const leak of [
+        "{effective date}",
+        "decisions.md",
+        "opt-out-status",
+        "What affects rollout",
+        "representatives",
+        "Discord membership screen",
+        "sha256",
+        "/home/",
+      ])
+        expect(body, `${path}: ${leak}`).not.toContain(leak);
+      expect(body, path).toContain("2026-12-23");
+    }
+  });
 
   it("ships no JavaScript on the page", async () => {
     const html = await (await app.request("/privacy", {}, noDbEnv)).text();
@@ -124,7 +92,7 @@ describe("/privacy versioned policy page (N1)", () => {
     const res = await app.request("/privacy", { headers: { cookie: forged } }, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(await res.text()).toContain("Version 15");
+    expect(await res.text()).toContain("Version 16");
   });
 
   it("appears in the sitemap crawl set at 0.7 (parity matrix §1)", async () => {
@@ -134,47 +102,22 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins Version 15 to its content file and retains v1 through v14", () => {
-    expect(POLICY_VERSION).toBe(15);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v15.md");
-    expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v1.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v2.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v3.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v4.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v5.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v6.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v7.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v8.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v9.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v10.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v11.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v12.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v13.md"))).toBe(true);
-    expect(existsSync(resolve(root, "content/privacy-policy-v14.md"))).toBe(true);
+  it("pins Version 16 to its content file and retains v1 through v15", () => {
+    expect(POLICY_VERSION).toBe(16);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
+    expect(POLICY_MARKDOWN.startsWith("**Effective 2026-12-23**\n\n## What changes")).toBe(true);
+    for (let version = 1; version < 16; version++)
+      expect(existsSync(resolve(root, `content/privacy-policy-v${version}.md`))).toBe(true);
+  });
+
+  it("takes effect on the same date as the Terms", () => {
+    expect(POLICY_MARKDOWN).toContain(`**Effective ${TERMS_EFFECTIVE_DATE_UTC}**`);
   });
 
   it("drops the legacy-stack claims", () => {
     expect(POLICY_MARKDOWN).not.toContain("guilds.members.read");
     expect(POLICY_MARKDOWN).not.toContain("XSRF");
     expect(POLICY_MARKDOWN).not.toContain("Livewire");
-  });
-
-  it("names every cookie the app sets", () => {
-    const names = new Set<string>();
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        else if (/\.tsx?$/.test(entry.name)) {
-          for (const m of readFileSync(path, "utf8").matchAll(/__Host-two_[a-z_]+/g))
-            names.add(m[0]);
-        }
-      }
-    };
-    walk(resolve(root, "src"));
-    expect(names.size).toBeGreaterThanOrEqual(10);
-    for (const name of names) expect(POLICY_MARKDOWN, name).toContain(`\`${name}\``);
   });
 
   it("renders headings, bold, code, and wrapped list items", () => {

@@ -3,6 +3,7 @@ import { badRequest } from "../errors";
 import { eventKeyAllowed } from "../events/keys";
 import { dbFor } from "./db";
 import { eventNotFound, writeUnavailable } from "./error-pages";
+import { DEFAULT_EVENT_TIMEZONE } from "./event-timezone";
 import { parsedForm } from "./form";
 import { EventFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
@@ -125,7 +126,7 @@ function refusedEventSave(
     const timezone =
       typeof values.timezone === "string" && values.timezone.trim()
         ? values.timezone.trim()
-        : "Europe/London";
+        : DEFAULT_EVENT_TIMEZONE;
     if (
       errors.ends_at === "The end is after the start." &&
       !orderingDefinitelyInvalid(values.starts_at, values.ends_at, timezone)

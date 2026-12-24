@@ -45,12 +45,10 @@ export const HOME_JOIN_RESULT_COPY = {
 
 export const JOIN_INTRO = "Approve once with Discord and we will add you to the server.";
 
+/** The whole community ladder, in order. Counts stay null until the bot supplies them. */
 export const FALLBACK_RANKS: Rank[] = [
   { key: "prospect", label: "Prospect", memberCount: null },
   { key: "member", label: "Member", memberCount: null },
-  { key: "soldier", label: "Soldier", memberCount: null },
-  { key: "veteran", label: "Veteran", memberCount: null },
-  { key: "legend", label: "Legend", memberCount: null },
 ];
 
 export type HomePageStateInput = {

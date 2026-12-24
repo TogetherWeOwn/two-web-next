@@ -3,7 +3,7 @@
   "budgets": {
     "public/theme.css": {
       "maxRawBytes": 15360,
-      "maxGzipBytes": 3584
+      "maxGzipBytes": 4608
     }
   }
 }

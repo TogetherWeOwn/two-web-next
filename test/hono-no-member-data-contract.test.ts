@@ -834,7 +834,7 @@ describe("Hono static-leaf anonymous payloads", () => {
     { route: "/about", marker: "next.example.test" },
     { route: "/faq", marker: "next.example.test" },
     { route: "/rules", marker: "next.example.test" },
-    { route: "/privacy", marker: "__Host-two_" },
+    { route: "/privacy", marker: "legal@two.gg" },
     { route: "/terms", marker: "Together We Own Terms of Use" },
     { route: "/tools/crossplay-checker", marker: "Deep Rock Galactic" },
   ])("GET $route serves its leaf with no member bytes", async ({ route, marker }) => {

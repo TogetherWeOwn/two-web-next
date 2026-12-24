@@ -1,3 +1,4 @@
+import { JoinNotice } from "./join-notice-view";
 import {
   MAX_DATE,
   MIN_DATE,
@@ -133,11 +134,14 @@ export function TimezonePlanner({ plan }: { plan: SquadPlan }) {
             Load this example
           </a>
         </div>
-        <div class="planner-links">
-          <a class="btn" href={PLANNER_JOIN}>
-            Join TWO Discord
-          </a>
-          <a href="/events">Browse events</a>
+        <div class="planner-join">
+          <JoinNotice />
+          <div class="planner-links">
+            <a class="btn" href={PLANNER_JOIN}>
+              Join TWO Discord
+            </a>
+            <a href="/events">Browse events</a>
+          </div>
         </div>
       </section>
       <script src={PLANNER_ISLAND} defer></script>

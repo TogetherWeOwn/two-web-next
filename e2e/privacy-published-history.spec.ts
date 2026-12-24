@@ -118,9 +118,9 @@ for (const twin of ["Hono", "Kit"] as const) {
           page.getByRole("heading", { level: 1, name: "Privacy policy", exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("heading", { name: "Who we are, and what this covers", exact: true }),
+          page.getByRole("heading", { name: "What changes for members", exact: true }),
         ).toBeVisible();
-        await expect(page.locator('[data-testid="privacy-version"]')).toContainText("Version 15");
+        await expect(page.locator('[data-testid="privacy-version"]')).toContainText("Version 16");
         await expect(page.locator("script")).toHaveCount(0);
         expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
           viewport.width,

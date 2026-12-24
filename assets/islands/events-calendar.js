@@ -365,7 +365,7 @@
       }
       var authSwaps = [
         ['header a[data-testid="signin"]', "/auth/discord"],
-        [".schedule-heading a", "/join"],
+        [".schedule-heading a.btn", "/join"],
       ].map(function (entry) {
         var target = document.querySelector(entry[0]);
         var source = page.querySelector(entry[0]);

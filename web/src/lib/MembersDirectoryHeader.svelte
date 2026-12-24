@@ -1,5 +1,6 @@
 <script lang="ts">
 import Button from "./Button.svelte";
+import JoinNotice from "./JoinNotice.svelte";
 import type { MembersDirectoryView } from "./members-directory";
 
 let { counts, guest }: { counts: MembersDirectoryView["counts"]; guest: boolean } = $props();
@@ -13,6 +14,7 @@ const number = new Intl.NumberFormat("en");
   <h1>Who's here.{#if !guest}{" "}<span>Say hi to the new ones.</span>{/if}</h1>
   {#if guest}
     <p class="members-rule">Only signed-in members see names. Visitors see the counts.</p>
+    <JoinNotice />
     <Button variant="primary" href="/auth/discord">Sign in with Discord to see who's here</Button>
   {/if}
 </div>

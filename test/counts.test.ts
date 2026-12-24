@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
+import { FALLBACK_RANKS } from "../src/home-copy";
 
 const state = vi.hoisted(() => ({
   live: [] as Record<string, unknown>[],
@@ -153,7 +154,10 @@ describe("readCounts contract", () => {
     expect(await counts.readCounts(env)).toEqual({
       memberCount: 84,
       onlineCount: 12,
-      ranks: [{ key: "prospect", label: "Prospect", memberCount: 24 }],
+      ranks: [
+        { key: "prospect", label: "Prospect", memberCount: 24 },
+        { key: "member", label: "Member", memberCount: null },
+      ],
     });
     expect(state.urls).toEqual([env.BOT_DB!.connectionString, env.BOT_DB!.connectionString]);
     expect(state.queries[0]).toContain("human_member_count, online_count, counts_updated_at");
@@ -180,39 +184,61 @@ describe("readCounts contract", () => {
     expect(query).not.toMatch(/holders_count|web_v1\.members|SUM\(/i);
   });
 
-  it("preserves exact aggregate counts, unknowns, zero and partial ladder order", async () => {
-    state.ranks = [
-      { rank_key: "member", rank_label: "Member", member_count: "9007199254740991" },
-      { rank_key: "soldier", rank_label: "Soldier", member_count: "0" },
-      { rank_key: "legend", rank_label: "Legend", member_count: null },
-    ];
+  const row = (rank_key: string, member_count: unknown) => ({
+    rank_key,
+    rank_label: rank_key[0]!.toUpperCase() + rank_key.slice(1),
+    member_count,
+  });
+  it.each([
+    [
+      "the older five rows",
+      [
+        row("prospect", "24"),
+        row("member", "40"),
+        row("soldier", "20"),
+        row("veteran", "9"),
+        row("legend", "0"),
+      ],
+      [24, 40],
+    ],
+    ["the new two rows", [row("prospect", "1"), row("member", "2")], [1, 2]],
+    ["rows out of order", [row("member", "2"), row("prospect", "1")], [1, 2]],
+    ["zero counts", [row("prospect", "0"), row("member", "0")], [0, 0]],
+    [
+      "null counts",
+      [row("prospect", null), row("member", "9007199254740991")],
+      [null, 2 ** 53 - 1],
+    ],
+    ["a missing row", [row("member", "2")], [null, 2]],
+    ["only retired rows", [row("soldier", "20"), row("legend", "0")], [null, null]],
+    ["no rows", [], [null, null]],
+  ])("publishes Prospect then Member from %s", async (_name, rows, [prospect, member]) => {
+    state.ranks = rows;
     expect((await counts.readCounts(env)).ranks).toEqual([
-      { key: "member", label: "Member", memberCount: Number.MAX_SAFE_INTEGER },
-      { key: "soldier", label: "Soldier", memberCount: 0 },
-      { key: "legend", label: "Legend", memberCount: null },
+      { key: "prospect", label: "Prospect", memberCount: prospect },
+      { key: "member", label: "Member", memberCount: member },
     ]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each([-1, "-1", "oops", 1.5, "9007199254740992"])(
     "keeps unusable rank count %s unknown without discarding readable labels",
     async (value) => {
       state.ranks[0]!.member_count = value;
-      expect((await counts.readCounts(env)).ranks).toEqual([
-        { key: "prospect", label: "Prospect", memberCount: null },
-      ]);
+      expect((await counts.readCounts(env)).ranks).toEqual(FALLBACK_RANKS);
     },
   );
 
   it("accepts the full row allowance and Unicode character boundary", async () => {
     state.ranks = Array.from({ length: counts.RANK_ROW_CAP }, (_, i) => ({
-      rank_key: `rung-${i}`,
+      rank_key: i === counts.RANK_ROW_CAP - 1 ? "member" : `rung-${i}`,
       rank_label: "🦊".repeat(counts.RANK_TEXT_MAX_CHARS),
       member_count: "123456789",
     }));
     const result = await counts.readCounts(env);
-    expect(result.ranks).toHaveLength(counts.RANK_ROW_CAP);
+    expect(result.ranks).toHaveLength(2);
     expect(result.ranks.at(-1)).toEqual({
-      key: `rung-${counts.RANK_ROW_CAP - 1}`,
+      key: "member",
       label: "🦊".repeat(counts.RANK_TEXT_MAX_CHARS),
       memberCount: 123456789,
     });
@@ -225,7 +251,11 @@ describe("readCounts contract", () => {
       rank_label: `Rung ${i}`,
       member_count: "123456789",
     }));
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: [] });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     await counts.readCounts(env);
     expect(state.queries).toHaveLength(2);
     expect(warn).toHaveBeenCalledExactlyOnceWith("Counts read unavailable", {
@@ -243,13 +273,21 @@ describe("readCounts contract", () => {
     { rank_label: "🦊".repeat(65) },
   ])("refuses the entire malformed ladder: %j", async (row) => {
     state.ranks.push({ ...state.ranks[0], ...row });
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: [] });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("retains empty rank-view behavior without treating it as an error", async () => {
     state.ranks = [];
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: [] });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -313,13 +351,17 @@ describe("readCounts contract", () => {
     state.live = [];
     expect(await counts.readCounts(env)).toMatchObject({
       memberCount: null,
-      ranks: [{ memberCount: 24 }],
+      ranks: [{ memberCount: 24 }, { memberCount: null }],
     });
   });
 
   it("a rank failure does not hide fresh live counts", async () => {
     state.ranksError = new Error("missing rank view");
-    expect(await counts.readCounts(env)).toEqual({ memberCount: 84, onlineCount: 12, ranks: [] });
+    expect(await counts.readCounts(env)).toEqual({
+      memberCount: 84,
+      onlineCount: 12,
+      ranks: FALLBACK_RANKS,
+    });
     expect(warn).toHaveBeenCalledExactlyOnceWith("Counts read unavailable", {
       key: "counts.ranks",
       exception: "Error",

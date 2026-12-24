@@ -1,4 +1,5 @@
 import type { FC } from "hono/jsx";
+import { DEFAULT_EVENT_TIMEZONE } from "../event-timezone";
 import { EventAccessibilityField, EventHostFields, eventTextControl } from "./event-public-fields";
 import { Field, val } from "./shell";
 
@@ -40,7 +41,7 @@ export const EventEditableFields: FC<{
           id={id}
           name="timezone"
           type="text"
-          value={val(values, "timezone") || "Europe/London"}
+          value={val(values, "timezone") || DEFAULT_EVENT_TIMEZONE}
         />
       )}
     </Field>

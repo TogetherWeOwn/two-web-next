@@ -386,7 +386,7 @@ function expectNeutralEmptyRoster(html: string, testid: string) {
 
 function rosterJoinDestination(html: string, testid: string, joinPath: string) {
   const section = rosterSection(html, testid);
-  const match = /href="([^"]+)"/.exec(section);
+  const match = /href="([^"]+)"/.exec(section.replace(/<p[^>]*data-join-notice.*?<\/p>/s, ""));
   expect(match, `${testid} link`).not.toBeNull();
   const href = match![1]!;
   expect(href.startsWith(`${joinPath}?next=`), `${testid} href ${href}`).toBe(true);

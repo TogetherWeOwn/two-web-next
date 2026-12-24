@@ -1,6 +1,7 @@
 <script lang="ts">
 import ContentLeaf from "#lib/ContentLeaf.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
+import JoinNotice from "#lib/JoinNotice.svelte";
 import Shell from "#lib/Shell.svelte";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import type { PageProps } from "./$types";
@@ -32,6 +33,7 @@ const { appUrl, strap, lead, facts, leafCss } = $derived(data);
     <p class="lead">{lead}</p>
     <dl data-testid="about-facts" class="facts">{#each facts as [term, definition] (term)}<div class="card"><dt>{term}</dt><dd>{definition}</dd></div>{/each}</dl>
     <p><IgdbAttribution /></p>
+    <JoinNotice />
     <p><a class="btn" href="/join" data-testid="about-join">Join with Discord</a>{" "}<a href="/">Back to the homepage</a></p>
   </ContentLeaf>
 </Shell>

@@ -348,6 +348,8 @@ exactly once.
 | `src/jobs/` | jobs |
 | `src/jobs-worker.ts` | jobs |
 | `src/join/` | join |
+| `src/join-notice.ts` | join |
+| `src/join-notice-view.tsx` | join |
 | `src/kit-access-sink.ts` | profiles |
 | `src/kit-auth-status.ts` | auth |
 | `src/kit-content-chunk.ts` | entry |

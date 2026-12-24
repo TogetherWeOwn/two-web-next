@@ -1,5 +1,5 @@
-export const POLICY_FILE = "content/privacy-policy-v15.md";
-export const POLICY_VERSION = 15;
+export const POLICY_FILE = "content/privacy-policy-v16.md";
+export const POLICY_VERSION = 16;
 
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

@@ -166,7 +166,7 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     const page = read(pagePath);
     expect(page).toContain("{#if countsSnapshot}");
     expect(page).toContain("countsSnapshot.observedAt");
-    expect(page).toContain("unclaimed");
+    expect(page).not.toMatch(/unclaimed|Ranks stack|Soldier|Veteran|Legend/);
     expect(page).toContain("featured.length > 0");
     expect(page).toContain("upcomingEvents.length > 0");
     expect(page).toContain('"unavailable"');
@@ -229,13 +229,7 @@ describe("home-copy: notice validation and flash precedence", () => {
   });
 
   it("keeps the ladder fallback and banner copy byte-identical to Hono", () => {
-    expect(FALLBACK_RANKS.map((r) => r.label)).toEqual([
-      "Prospect",
-      "Member",
-      "Soldier",
-      "Veteran",
-      "Legend",
-    ]);
+    expect(FALLBACK_RANKS.map((r) => r.label)).toEqual(["Prospect", "Member"]);
     for (const rank of FALLBACK_RANKS) {
       expect(rank.key).toBe(rank.label.toLowerCase());
       expect(rank.memberCount).toBeNull();

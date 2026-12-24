@@ -134,6 +134,28 @@ describe("GDA read path", () => {
     ]);
   });
 
+  it("keeps a discount on its shelf until a newer store check shows another price", async () => {
+    const hoursAgo = (hours: number) => new Date(Date.parse(NOW) - hours * 3_600_000).toISOString();
+    const checkedAgo: Record<string, number> = { "1": 4, "2": 4, "3": 73 };
+    const { gda } = client((appId) => priced({}, hoursAgo(checkedAgo[appId] ?? 0)));
+    const offer = (id: string, amount: number) => ({
+      ...steam(id, amount),
+      observedAt: hoursAgo(0.1),
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+    });
+    const cards = await discoveryDealCards(gda, [
+      offer("1", 12.49),
+      offer("2", 9.99),
+      offer("3", 12.49),
+    ]);
+    expect(cards).toMatchObject([
+      { slug: "game-1", price: "USD\u00a012.49", regularPrice: "USD\u00a024.99" },
+    ]);
+  });
+
   it("serves verified local offers on both pages until the cooldown expires", async () => {
     vi.useFakeTimers({ now: new Date(NOW) });
     const { fetcher } = client();

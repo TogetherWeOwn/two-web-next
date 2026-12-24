@@ -245,7 +245,11 @@ export async function gdaDeals<D extends Deal>(
   }
 }
 
-/** Join current GDA sales to published, enabled store offers. Local prices never fill a shelf. */
+/**
+ * Join current GDA sales to published, enabled store offers. Local prices never fill a shelf.
+ * The jobs Worker checks stores more often than GDA does, so an older quote stands while the newer
+ * store check shows the same price.
+ */
 export async function discoveryDealCards(
   client: Pick<GdaClient, "steamPricesBatch">,
   offers: readonly CatalogDeal[],
@@ -276,7 +280,8 @@ export async function discoveryDealCards(
       price.exponent !== 2 ||
       price.finalMinor >= price.initialMinor ||
       !Number.isFinite(checked) ||
-      checked < Date.parse(offer.observedAt) ||
+      (checked < Date.parse(offer.observedAt) &&
+        price.finalMinor !== Math.round(offer.amount * 100)) ||
       now >= Date.parse(offer.validUntil) ||
       checked > now ||
       now - checked >= GDA_QUOTE_TTL_MS

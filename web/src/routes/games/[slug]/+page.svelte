@@ -4,6 +4,7 @@ import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
 import GroupOpening from "#lib/GroupOpening.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
+import JoinNotice from "#lib/JoinNotice.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import SelectedOffer from "#lib/SelectedOffer.svelte";
 import Shell from "#lib/Shell.svelte";
@@ -332,6 +333,7 @@ const hasFacts = $derived(
         {/if}
         <p><a href={data.crossplay.href}>Crossplay checker</a></p>
         <h3>Find a squad</h3>
+        <JoinNotice />
         <p><a href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
         <p><a href="/tools/timezone-planner#planner-lobby">Saturday TWO Open Lobby</a></p>
       </section>

@@ -11,8 +11,11 @@ import {
 } from "../src/join/route";
 import { THROTTLE_COUNTER_RETENTION_MINUTES } from "../src/join/service";
 import { MEMBER_ACCESS_LOG_RETENTION_DAYS } from "../src/jobs/constants";
+import {
+  ACCOUNT_GAME_RETENTION_MONTHS,
+  JOIN_ATTEMPT_RETENTION_MONTHS,
+} from "../src/jobs/retention";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../src/oauth-journeys";
-import { MEMBER_STATS_BUDGET_MS } from "../src/profiles/stats";
 import { POLICY_FILE, POLICY_VERSION } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { SESSION_ABSOLUTE_MAX_AGE_SECONDS, SESSION_TTL_SECONDS } from "../src/sessions";
@@ -39,7 +42,6 @@ const WORDS = [
   "twelve",
 ];
 const spell = (n: number): string => WORDS[n] ?? String(n);
-const SPOKEN_MS: Record<number, string> = { 500: "half a second" };
 
 type Paragraph = { section: string; text: string };
 
@@ -93,228 +95,92 @@ function sourceFiles(dir: string): string[] {
 
 type Claim = { label: string; anchor: string; phrase: string; pin: string };
 
+const COOKIES = "We use secure cookies to keep you signed in";
 const CLAIMS: Claim[] = [
   {
     label: "Rate-limit counters",
-    anchor: "Rate-limit counters",
+    anchor: "Counters used to limit requests",
     phrase: `${spell(THROTTLE_COUNTER_RETENTION_MINUTES)} minutes`,
     pin: "THROTTLE_COUNTER_RETENTION_MINUTES, src/http/throttle.ts",
   },
   {
-    label: "Activity stats budget",
-    anchor: "Activity stats are not stored here",
-    phrase: SPOKEN_MS[MEMBER_STATS_BUDGET_MS] ?? `${MEMBER_STATS_BUDGET_MS} milliseconds`,
-    pin: "MEMBER_STATS_BUDGET_MS, src/profiles/stats.ts",
-  },
-  {
-    label: "Sign-in session cookie",
-    anchor: "`__Host-two_session` keeps you signed in",
-    phrase: `${SESSION_TTL_SECONDS / 60} minutes`,
-    pin: "SESSION_TTL_SECONDS, src/sessions.ts",
-  },
-  {
-    label: "Sign-in session cookie",
-    anchor: "`__Host-two_session` keeps you signed in",
-    phrase: `${spell(SESSION_TTL_SECONDS / 3600)} hours`,
+    label: "Idle session",
+    anchor: COOKIES,
+    phrase: `${spell(SESSION_TTL_SECONDS / 3600)} hours idle`,
     pin: "SESSION_TTL_SECONDS, src/sessions.ts",
   },
   {
     label: "Absolute session age cap",
-    anchor: "`__Host-two_session` keeps you signed in",
-    phrase: `${SESSION_ABSOLUTE_MAX_AGE_SECONDS / 3600} hours`,
+    anchor: COOKIES,
+    phrase: `${SESSION_ABSOLUTE_MAX_AGE_SECONDS / 3600} hours from sign-in`,
     pin: "SESSION_ABSOLUTE_MAX_AGE_SECONDS, src/sessions.ts",
   },
+  ...(
+    [
+      [OAUTH_STATE_TTL_SECONDS, "STATE_TTL_SECONDS, src/auth/state.ts"],
+      [OAUTH_JOURNEY_TTL_SECONDS, "OAUTH_JOURNEY_TTL_SECONDS, src/oauth-journeys.ts"],
+      [JOIN_STATE_TTL_SECONDS, "STATE_TTL_SECONDS, src/join/route.ts"],
+      [JOIN_JOURNEY_TTL_SECONDS, "JOURNEY_TTL_SECONDS, src/join/route.ts"],
+      [RETURN_JOURNEY_TTL_SECONDS, "JOURNEY_TTL_SECONDS, src/return-journey.ts"],
+      [WRITE_RECOVERY_TTL_SECONDS, "WRITE_RECOVERY_TTL_SECONDS, src/write-recovery.tsx"],
+    ] as const
+  ).map(([seconds, pin]) => ({
+    label: "Temporary cookies",
+    anchor: COOKIES,
+    phrase: `up to ${spell(seconds / 60)} minutes`,
+    pin,
+  })),
   {
-    label: "Absolute cap changelog",
-    anchor: "Version 6 caps every sign-in",
-    phrase: `${SESSION_ABSOLUTE_MAX_AGE_SECONDS / 3600} hours`,
-    pin: "SESSION_ABSOLUTE_MAX_AGE_SECONDS, src/sessions.ts",
+    label: "Join attempts",
+    anchor: "of join attempts, raw presence",
+    phrase: `${JOIN_ATTEMPT_RETENTION_MONTHS} months of join attempts`,
+    pin: "JOIN_ATTEMPT_RETENTION_MONTHS, src/jobs/retention.ts",
   },
   {
-    label: "Journey cookies",
-    anchor: "`__Host-two_oauth_state`",
-    phrase: `at most ${OAUTH_STATE_TTL_SECONDS / 60} minutes`,
-    pin: "STATE_TTL_SECONDS, src/auth/state.ts",
-  },
-  {
-    label: "Journey cookies",
-    anchor: "`__Host-two_oauth_state`",
-    phrase: `at most ${OAUTH_JOURNEY_TTL_SECONDS / 60} minutes`,
-    pin: "OAUTH_JOURNEY_TTL_SECONDS, src/oauth-journeys.ts",
-  },
-  {
-    label: "Journey cookies",
-    anchor: "`__Host-two_oauth_state`",
-    phrase: `at most ${JOIN_STATE_TTL_SECONDS / 60} minutes`,
-    pin: "STATE_TTL_SECONDS, src/join/route.ts",
-  },
-  {
-    label: "Journey cookies",
-    anchor: "`__Host-two_oauth_state`",
-    phrase: `at most ${JOIN_JOURNEY_TTL_SECONDS / 60} minutes`,
-    pin: "JOURNEY_TTL_SECONDS, src/join/route.ts",
-  },
-  {
-    label: "Journey cookies",
-    anchor: "`__Host-two_oauth_state`",
-    phrase: `at most ${RETURN_JOURNEY_TTL_SECONDS / 60} minutes`,
-    pin: "JOURNEY_TTL_SECONDS, src/return-journey.ts",
-  },
-  {
-    label: "Journey cookies",
-    anchor: "`__Host-two_oauth_state`",
-    phrase: `at most ${WRITE_RECOVERY_TTL_SECONDS / 60} minutes`,
-    pin: "WRITE_RECOVERY_TTL_SECONDS, src/write-recovery.tsx",
+    label: "Price alerts",
+    anchor: "Price alerts end on removal",
+    phrase: `${ACCOUNT_GAME_RETENTION_MONTHS} months without sign-in`,
+    pin: "ACCOUNT_GAME_RETENTION_MONTHS, src/jobs/retention.ts",
   },
 ];
 
-const V12_RETENTION = [
-  ["Community submissions, support tickets", "2 years"],
-  ["Private support-ticket transcripts live in Discord, not", "2 years"],
-  ["- **Discord server, voice, Join-to-Create", "13 months"],
-  ["- **Discord server, voice, Join-to-Create", "2 years"],
-  ["- **Discord server, voice, Join-to-Create", "25 months"],
-  ["Join attempts", "13 months"],
-  ["Event searches", "25 months"],
-  ["Leaderboard views", "25 months"],
-  ["Leaderboard views", "2 years"],
-  ["That access log", "2 years"],
-  ["The access log (who looked", "2 years"],
-  ["we keep anti-raid join-risk signals", "3 years after the event or change"],
-  ["we keep anti-raid join-risk signals", "2 years"],
-  ["The access log (who looked", "3 years after that change"],
-  ["Version 12 extends Cloudflare's cookieless measurement script", "13 months"],
-  ["Version 12 extends Cloudflare's cookieless measurement script", "2 years"],
-  ["Version 12 extends Cloudflare's cookieless measurement script", "25 months"],
-  ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
-  ["Price alerts (optional)", "12 months"],
-  ["Alert email address (optional)", "7 days"],
+const RETENTION = [
+  ["of join attempts, raw presence", "25 months of detailed attendance"],
+  ["of join attempts, raw presence", "25-month schedule"],
+  ["Member access logs and cached", "two-year schedule"],
+  ["Member access logs and cached", "three-year schedule"],
+  ["Price alerts end on removal", "seven days"],
 ] as const;
 
 const OUT_OF_SCOPE = [
   {
-    anchor: "Your event RSVPs",
-    claim: "15 minutes",
-    reason: "bot-owned, Discord reminder scheduler in two-bot-next",
+    anchor: "Member access logs and cached",
+    claim: "90 days or two years after closing",
+    reason: "bot-owned, support transcript retention in two-bot-next",
   },
   {
-    anchor: "Optional Steam and external account linking",
-    claim: "7 days",
+    anchor: "Cloudflare request, error, trace",
+    claim: "within seven days",
     reason: "external Cloudflare Workers Logs retention",
   },
   {
-    anchor: "Cookieless go.two.gg click counters",
-    claim: "3 months",
+    anchor: "Cloudflare request, error, trace",
+    claim: "seven days of detailed web measurements",
+    reason: "external Cloudflare Web Analytics retention",
+  },
+  {
+    anchor: "Cloudflare request, error, trace",
+    claim: "six months of trends",
+    reason: "external Cloudflare Web Analytics retention",
+  },
+  {
+    anchor: "Cloudflare request, error, trace",
+    claim: "three months",
     reason: "external Cloudflare Workers Analytics Engine retention",
   },
   {
-    anchor: "Cookieless go.two.gg click counters",
-    claim: "7 days",
-    reason: "external Cloudflare Workers Logs retention",
-  },
-  {
-    anchor: "The search words can also appear in the page address",
-    claim: "7 days",
-    reason: "external Cloudflare Web Analytics and Workers Logs retention",
-  },
-  {
-    anchor: "Cloudflare keeps unsampled Web Analytics data",
-    claim: "7 days",
-    reason: "external Cloudflare Web Analytics retention",
-  },
-  {
-    anchor: "Cloudflare keeps unsampled Web Analytics data",
-    claim: "6 months",
-    reason: "external Cloudflare Web Analytics retention",
-  },
-  {
-    anchor: "To find and fix problems, our services keep request, error and trace logs",
-    claim: "7 days",
-    reason: "external Cloudflare Workers Logs retention",
-  },
-  {
-    anchor: "Similarly, Steam sync diagnostic logs",
-    claim: "7 days",
-    reason: "external Cloudflare Workers Logs retention",
-  },
-  {
-    anchor: "You also have direct self-service opt-out",
-    claim: "72 hours",
-    reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
-  },
-  {
-    anchor: "The server's recent plays",
-    claim: "90 days",
-    reason: "bot-owned, recent music plays retention in two-bot-next",
-  },
-  {
-    anchor: "Depending on where you live",
-    claim: "one month",
-    reason: "statutory deadline for EU and UK privacy requests",
-  },
-  {
-    anchor: "Depending on where you live",
-    claim: "45 days",
-    reason: "statutory deadline for US state privacy requests",
-  },
-  {
-    anchor: "Version 8 names togetherweown.com",
-    claim: "7 days",
-    reason: "external Cloudflare Web Analytics retention",
-  },
-  {
-    anchor: "Version 8 names togetherweown.com",
-    claim: "6 months",
-    reason: "external Cloudflare Web Analytics retention",
-  },
-  {
-    anchor: "Version 8 names togetherweown.com",
-    claim: "15-minute",
-    reason: "bot-owned, Discord reminder scheduler in two-bot-next",
-  },
-  {
-    anchor: "Version 9 discloses TWO Bot",
-    claim: "90 days",
-    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
-  },
-  {
-    anchor: "Version 10 replaces hyper-specific legacy restrictions",
-    claim: "30 days",
-    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
-  },
-  {
-    anchor: "Version 10 replaces hyper-specific legacy restrictions",
-    claim: "45 days",
-    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
-  },
-  {
-    anchor: "Version 10 replaces hyper-specific legacy restrictions",
-    claim: "90 days",
-    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
-  },
-  {
-    anchor: "Version 10 replaces hyper-specific legacy restrictions",
-    claim: "7 days",
-    reason: "external Cloudflare Workers Logs retention",
-  },
-  {
-    anchor: "Version 10 replaces hyper-specific legacy restrictions",
-    claim: "3 months",
-    reason: "external Cloudflare Workers Analytics Engine retention",
-  },
-  {
-    anchor: "Version 10 replaces hyper-specific legacy restrictions",
-    claim: "72 hours",
-    reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
-  },
-  {
-    anchor: "Version 12 extends Cloudflare's cookieless measurement script",
-    claim: "7 days",
-    reason: "external Cloudflare Workers Logs retention",
-  },
-  {
-    anchor: "Version 15 adds TWO Bot's music feature",
-    claim: "90 days",
+    anchor: "Music settings, favorites and playlists",
+    claim: "up to 90 days",
     reason: "bot-owned, recent music plays retention in two-bot-next",
   },
 ];
@@ -565,7 +431,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     },
   );
 
-  it.each(V12_RETENTION)('states "%s" retention as "%s"', (anchor, phrase) => {
+  it.each(RETENTION)('states "%s" retention as "%s"', (anchor, phrase) => {
     expect(mentions(paragraphNaming(anchor).text, phrase)).toBe(true);
   });
 
@@ -576,7 +442,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       phrasesByParagraph.set(text, [...(phrasesByParagraph.get(text) ?? []), phrase]);
     };
     for (const { anchor, phrase } of CLAIMS) pinParagraph(anchor, phrase);
-    for (const [anchor, phrase] of V12_RETENTION) pinParagraph(anchor, phrase);
+    for (const [anchor, phrase] of RETENTION) pinParagraph(anchor, phrase);
     for (const { anchor, claim } of OUT_OF_SCOPE) pinParagraph(anchor, claim);
     const unaccounted = POLICY.flatMap(({ text }) =>
       unaccountedSentences(text, phrasesByParagraph.get(text) ?? []).map((sentence) =>

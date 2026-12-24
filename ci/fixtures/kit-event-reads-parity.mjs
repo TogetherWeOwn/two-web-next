@@ -383,7 +383,14 @@ export async function assertEventReadsParity({
       }
       if (path === publicEvent(published)) assert.deepEqual(Object.keys(body), eventFields);
       if (path === publicSnapshots[0]) {
-        assert.deepEqual(body, { member_count: null, online_count: null, ranks: [] });
+        assert.deepEqual(body, {
+          member_count: null,
+          online_count: null,
+          ranks: [
+            { key: "prospect", label: "Prospect", member_count: null },
+            { key: "member", label: "Member", member_count: null },
+          ],
+        });
       }
       if (path === publicSnapshots[1]) {
         assert.deepEqual(Object.keys(body), ["intro", "invite_url"]);

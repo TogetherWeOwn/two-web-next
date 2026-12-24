@@ -6,6 +6,7 @@ import { EVENT_ONGOING_TESTID, isValidZone } from "../islands/contracts";
 import { EventMetadata, EventRoster, EventShare } from "./detail-leaves";
 import type { Session } from "../env";
 import { JoinResultBanner } from "../pages";
+import { JoinNotice } from "../join-notice-view";
 import type { JoinResult } from "../return-journey";
 import { directionsUrl, googleCalendarUrl, isWireInstant } from "./feeds";
 import { archiveEventHref, type ArchiveContext } from "./attendee-paths";
@@ -185,6 +186,7 @@ export const EventPage: FC<{
           goingCount: e.goingCount,
           goingOccupancy: e.goingOccupancy,
           capacity: e.capacity,
+          viewerMember: member,
         }}
         showTimeFromNow={e.status !== "draft" && e.status !== "cancelled"}
         showSpotsLeft={e.status === "draft" || (e.status === "published" && e.endsAt > now)}
@@ -260,6 +262,7 @@ export const EventPage: FC<{
                 Game nights get posted here first. Join the Discord and you&apos;ll see them before
                 they land on this page.
               </p>
+              <JoinNotice />
               <p>
                 <a
                   class="btn"
@@ -364,6 +367,7 @@ export const EventPage: FC<{
                   These fill up fast for members. Join the Discord and you&apos;ll hear about the
                   next one before it lands here.
                 </p>
+                <JoinNotice />
                 <a
                   class="btn"
                   href={eventJoinHref("/join", path, joinSource)}

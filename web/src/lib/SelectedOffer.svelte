@@ -1,4 +1,5 @@
 <script lang="ts">
+import JoinNotice from "./JoinNotice.svelte";
 import type { SelectedOffer } from "../../../src/games/offer-selection";
 
 let { name, slug, offer }: { name: string; slug: string; offer: SelectedOffer | null } = $props();
@@ -39,6 +40,7 @@ const current = $derived(offer?.state === "free" || offer?.state === "priced");
   {:else}
     <p>{priceText}</p>
   {/if}
+  <JoinNotice />
   <p>Find players for {name}: <a href={`/join?source=seo_game_${slug}`}>Join TWO Discord</a></p>
 </section>
 

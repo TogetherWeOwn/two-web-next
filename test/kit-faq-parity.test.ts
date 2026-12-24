@@ -175,7 +175,7 @@ describe("faq shared content source", () => {
       "faq-profile",
       "faq-privacy",
     ]);
-    expect(QUESTION_COUNT).toBe(20);
+    expect(QUESTION_COUNT).toBe(21);
   });
 
   it("links the two public tools from one crawlable FAQ item each", () => {

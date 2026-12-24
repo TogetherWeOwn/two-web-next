@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
+import { FALLBACK_RANKS } from "../src/home-copy";
 
 const state = vi.hoisted(() => ({
   live: [] as Record<string, unknown>[],
@@ -133,7 +134,10 @@ describe("warm-cache freshness boundary", () => {
     state.liveError = new Error("live view unavailable");
     expect(await counts.readCounts(env)).toMatchObject({
       memberCount: null,
-      ranks: [{ key: "prospect", label: "Prospect", memberCount: 24 }],
+      ranks: [
+        { key: "prospect", label: "Prospect", memberCount: 24 },
+        { key: "member", label: "Member", memberCount: null },
+      ],
     });
     expect(warn).toHaveBeenCalledExactlyOnceWith("Counts read unavailable", {
       key: "counts.live",
@@ -145,12 +149,12 @@ describe("warm-cache freshness boundary", () => {
     vi.setSystemTime(NOW + 59_999);
     expect(await counts.readCounts(env)).toMatchObject({
       memberCount: null,
-      ranks: [{ memberCount: 24 }],
+      ranks: [{ memberCount: 24 }, { memberCount: null }],
     });
     expect(state.liveQueries).toBe(1);
     expect(state.ranksQueries).toBe(1);
     vi.setSystemTime(NOW + 60_000);
-    expect(await counts.readCounts(env)).toMatchObject({ memberCount: 55, ranks: [] });
+    expect(await counts.readCounts(env)).toMatchObject({ memberCount: 55, ranks: FALLBACK_RANKS });
     expect(state.liveQueries).toBe(2);
     expect(state.ranksQueries).toBe(2);
     expect(warn).toHaveBeenCalledTimes(2);

@@ -3,6 +3,7 @@ import { twoMotionPollStaleAfter } from "../vendor/design-kit/tokens";
 import { exceptionClass } from "./alerts";
 import { botDatabaseUrl, closeClientOrThrow, databaseOptions } from "./db/connection";
 import type { Env } from "./env";
+import { FALLBACK_RANKS } from "./home-copy";
 import { safeRequestId } from "./http/request-log";
 import { releaseFields } from "./release-tag";
 
@@ -21,7 +22,7 @@ export type Counts = {
 type LiveCounts = Pick<Counts, "memberCount" | "onlineCount">;
 type Row = Record<string, unknown>;
 
-export const UNAVAILABLE: Counts = { memberCount: null, onlineCount: null, ranks: [] };
+export const UNAVAILABLE: Counts = { memberCount: null, onlineCount: null, ranks: FALLBACK_RANKS };
 export const COUNTS_CACHE_TTL_MS = 60_000;
 export const COUNTS_FRESH_FOR_MS = 10 * 60_000;
 export const COUNTS_READ_TIMEOUT_MS = 2_000;
@@ -161,7 +162,7 @@ export async function readHomeCountsSnapshot(env: Env): Promise<HomeCountsSnapsh
 export const RANK_ROW_CAP = 20;
 export const RANK_TEXT_MAX_CHARS = 64;
 
-const readRanks = cachedRead<Rank[]>("counts.ranks", [], async (sql) => {
+const readRanks = cachedRead<Rank[]>("counts.ranks", FALLBACK_RANKS, async (sql) => {
   const rows = await sql<Row[]>`
     SELECT
       CASE WHEN length(substring(rank_key FROM 1 FOR 65)) <= 64
@@ -172,7 +173,7 @@ const readRanks = cachedRead<Rank[]>("counts.ranks", [], async (sql) => {
     FROM web_v1.rank_counts ORDER BY rank_order LIMIT 21
   `;
   if (rows.length > RANK_ROW_CAP) throw new Error("RankCountsOverCap");
-  return rows.map((row) => {
+  const ranks = rows.map((row) => {
     const key = row.rank_key;
     const label = row.rank_label;
     if (
@@ -185,6 +186,8 @@ const readRanks = cachedRead<Rank[]>("counts.ranks", [], async (sql) => {
     }
     return { key, label, memberCount: count(row.member_count) };
   });
+  // The bot may still send retired ranks; only this ladder is public.
+  return FALLBACK_RANKS.map((rank) => ranks.find(({ key }) => key === rank.key) ?? rank);
 });
 
 export async function readCounts(env: Env): Promise<Counts> {

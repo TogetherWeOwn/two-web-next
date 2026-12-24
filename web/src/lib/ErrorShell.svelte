@@ -1,4 +1,5 @@
 <script lang="ts">
+import JoinNotice from "#lib/JoinNotice.svelte";
 import Shell from "#lib/Shell.svelte";
 import { kitErrorCopy, type KitErrorStatus } from "../../../src/kit-errors";
 
@@ -82,6 +83,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a class="btn" href="/deals">Browse current deals</a>
       </p>
     {:else if code === 404}
+      <JoinNotice />
       <p class="recovery-actions">
         <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
@@ -100,6 +102,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else if code === 403}
+      <JoinNotice />
       <p class="recovery-actions">
         <a class="btn" href="/join" data-testid="error-join-unlock">Join to unlock member pages</a>
         <a href={inviteUrl} data-testid="error-invite" rel="noopener">
@@ -111,6 +114,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       {#if adminBack}
         <p class="admin-back-note">Your submission was not saved. Reopen the form and try again.</p>
       {/if}
+      <JoinNotice />
       <p class="recovery-actions">
         {#if adminBack}
           <a href={adminBack.href} data-testid="error-admin-back">{adminBack.label}</a>
@@ -121,6 +125,7 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else}
+      <JoinNotice />
       <p class="recovery-actions">
         <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
           Use the Discord invite instead

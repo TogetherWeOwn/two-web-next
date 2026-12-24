@@ -2,6 +2,7 @@ import type { FC } from "hono/jsx";
 import type { DiscordWidgetSnapshot } from "../discord-widget";
 import { JOIN_INTRO } from "../home-copy";
 import type { JOIN_START_FAILED_NOTICE } from "../join/route-shared";
+import { JoinNotice } from "../join-notice-view";
 import type { JoinResult } from "../return-journey";
 import { canonicalUrl } from "../seo";
 import { JoinResultBanner, Layout, SiteFooter, SiteHeader } from "../page-shell";
@@ -50,6 +51,7 @@ export const Join: FC<{
               One click with Discord and we&apos;ll add you to the server — no invite link, no
               waiting.
             </p>
+            <JoinNotice />
             <p class="join-actions">
               <a class="btn" href={oneClickHref} data-testid="join-oneclick">
                 Join with Discord
@@ -75,6 +77,7 @@ export const Join: FC<{
                     <strong>{widgetSnapshot.presenceCount}</strong>{" "}
                     {widgetSnapshot.presenceCount === 1 ? "member online" : "members online"}
                   </p>
+                  <JoinNotice />
                   <p>
                     <a
                       href={widgetSnapshot.inviteUrl ?? inviteUrl}

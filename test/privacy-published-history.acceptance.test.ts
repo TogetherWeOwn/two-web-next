@@ -19,6 +19,13 @@ import {
 
 const REQUIRED_PUBLISHED = [
   {
+    id: "v15",
+    version: 15,
+    sourcePath: "content/privacy-policy-v15.md",
+    sourceCommit: "d57a21492351ef4e531b3c71d4218c37859b9414",
+    blob: "39c99f74d82be67f5ec1503700a646509b153c0a",
+  },
+  {
     id: "v14",
     version: 14,
     sourcePath: "content/privacy-policy-v14.md",
@@ -144,7 +151,7 @@ describe("published privacy history: metadata and source integrity", () => {
     expect(values.map(({ id }) => id)).toEqual(REQUIRED_PUBLISHED.map(({ id }) => id));
     expect(new Set(values.map(({ id }) => id)).size).toBe(values.length);
     for (const [index, value] of values.entries()) {
-      expect(value.version).toBeLessThan(15);
+      expect(value.version).toBeLessThan(16);
       expect(value.id).toBe(`v${value.version}`);
       if (index > 0) expect(values[index - 1]!.version).toBeGreaterThan(value.version);
       expect(value.sourceCommit).toMatch(/^[0-9a-f]{40}$/);
@@ -177,7 +184,7 @@ describe("published privacy history: metadata and source integrity", () => {
     "v3",
     "v4",
     "v7",
-    "v15",
+    "v16",
     "v0",
     "v999",
     "latest",
@@ -245,9 +252,9 @@ for (const twin of ["Hono", "Kit"] as const) {
       const version = html.match(
         /<p\b[^>]*data-testid="privacy-version"[^>]*>([\s\S]*?)<\/p>/,
       )?.[1];
-      expect(version).toMatch(/Version\s+15\b/);
+      expect(version).toMatch(/Version\s+16\b/);
       expect(version).toMatch(/current/i);
-      expect(list.html).not.toMatch(/v7\.md|v15\.md|v999|javascript:/);
+      expect(list.html).not.toMatch(/v7\.md|v16\.md|v999|javascript:/);
     });
 
     it("PH-C01 CONTROL preserves the current legal body, no JS, cache and zero state reads even with a cookie", async () => {
@@ -350,17 +357,17 @@ describe("published privacy history: machine alternate and valid controls", () =
     expect(fetches).toBe(0);
   });
 
-  it("PH-C03 CONTROL keeps v15 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
-    expect(POLICY_VERSION).toBe(15);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v15.md");
+  it("PH-C03 CONTROL keeps v16 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
+    expect(POLICY_VERSION).toBe(16);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
     expect(sha256(POLICY_MARKDOWN)).toBe(
-      "6e3e2286480a196ef331a472032baca4aa0d02f3abae8b53115f598d55f4b046",
+      "47f7211fe64c490900962c25852b4fbf387625809a2920c6cf2f6b00a0a01abe",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
-      "ebb9c2074eb238189dc9e388c16c3d0ed03d3098d7c5b7049746fee1c430acd3",
+      "db0a00a42ddd00400350d7fb193bbfcdfe33be68565c2dcabcf2b935853215af",
     );
     expect(
-      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-4])\.md$/.test(path)),
+      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-5])\.md$/.test(path)),
     ).toEqual([]);
     expect(sha256(readFileSync(join(historyRoot, "content/privacy-policy-v7.md")))).toBe(
       "efcb8872f82f29720cf70f0bd262314cb1c21596b9b85a8cb4a6465150dcd4d7",

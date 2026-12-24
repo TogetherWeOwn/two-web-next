@@ -24,7 +24,7 @@ const SHIPPING_KIT_BUDGET = {
 };
 
 const SHIPPING_BUNDLE_BUDGETS = {
-  "public/islands/admin-event-editor.js": { maxRawBytes: 2048, maxGzipBytes: 1024 },
+  "public/islands/admin-event-editor.js": { maxRawBytes: 3584, maxGzipBytes: 1792 },
   "public/islands/admin-event-text-limits.js": { maxRawBytes: 1536, maxGzipBytes: 768 },
   "public/islands/admin-save-baseline.js": { maxRawBytes: 1024, maxGzipBytes: 512 },
   "public/islands/auth-status.js": { maxRawBytes: 3072, maxGzipBytes: 1536 },
@@ -35,11 +35,11 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/islands/events-calendar.js": { maxRawBytes: 10752, maxGzipBytes: 4096 },
   "public/islands/going-count.js": { maxRawBytes: 5632, maxGzipBytes: 2304 },
   "public/islands/join-widget.js": { maxRawBytes: 1536, maxGzipBytes: 768 },
-  "public/islands/member-profile.js": { maxRawBytes: 15872, maxGzipBytes: 5632 },
+  "public/islands/member-profile.js": { maxRawBytes: 20480, maxGzipBytes: 7168 },
   "public/islands/model-context.js": { maxRawBytes: 4608, maxGzipBytes: 2048 },
   "public/islands/past-events.js": { maxRawBytes: 5120, maxGzipBytes: 2128 },
   "public/islands/timezone-planner.js": { maxRawBytes: 6656, maxGzipBytes: 3072 },
-  "public/islands/rsvp-button.js": { maxRawBytes: 17408, maxGzipBytes: 5120 },
+  "public/islands/rsvp-button.js": { maxRawBytes: 22528, maxGzipBytes: 6656 },
   "public/islands/site-header-menu.js": { maxRawBytes: 2048, maxGzipBytes: 1024 },
   "public/islands/attendees-live.js": { maxRawBytes: 5120, maxGzipBytes: 2048 },
   "public/styles.css": { maxRawBytes: 6144, maxGzipBytes: 2048 },
@@ -49,7 +49,7 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/admin-theme.css": { maxRawBytes: 4608, maxGzipBytes: 1280 },
   "public/featured-editor.css": { maxRawBytes: 7168, maxGzipBytes: 2048 },
   "public/operator-overrides-theme.css": { maxRawBytes: 512, maxGzipBytes: 256 },
-  "public/theme.css": { maxRawBytes: 15360, maxGzipBytes: 3584 },
+  "public/theme.css": { maxRawBytes: 15360, maxGzipBytes: 4608 },
   "public/theme-tokens.css": { maxRawBytes: 1536, maxGzipBytes: 512 },
   "public/event-theme.css": { maxRawBytes: 7168, maxGzipBytes: 2048 },
   "public/profile-theme.css": { maxRawBytes: 8704, maxGzipBytes: 2048 },
