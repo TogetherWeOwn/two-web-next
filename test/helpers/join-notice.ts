@@ -38,14 +38,26 @@ export function readPage(html: string): { text: string; notices: number; invites
   return { text, notices: countNotices(text), invites };
 }
 
-/** What stands between the end of the notice and the start of the "Join with Discord" button. */
+/** What stands between the notice and the "Join with Discord" button that follows it. */
 export function betweenNoticeAndButton(html: string): string | undefined {
-  const button = html.search(/<a\b[^>]*data-testid="join-oneclick"/);
-  const start = html.lastIndexOf("data-join-notice", button);
-  if (button < 0 || start < 0) return undefined;
-  return html
-    .slice(html.indexOf("</p>", start) + 4, button)
-    .replace(/<!--.*?-->/gs, "")
-    .replace(/<p class="join-actions">/, "")
-    .trim();
+  let between: string[] | undefined;
+  let reached = false;
+  const visit = (node: Node): void => {
+    if (reached) return;
+    if (isElement(node)) {
+      if (attr(node, "data-join-notice") !== undefined) {
+        between = [];
+        return;
+      }
+      if (between && attr(node, "data-testid") === "join-oneclick") {
+        reached = true;
+        return;
+      }
+      if (attr(node, "class") !== "join-actions") between?.push(`<${node.tagName}>`);
+    }
+    if (node.nodeName === "#text" && "value" in node) between?.push(node.value.trim());
+    if ("childNodes" in node) node.childNodes.forEach(visit);
+  };
+  visit(parseRenderedPage(html));
+  return reached ? between?.join("") : undefined;
 }

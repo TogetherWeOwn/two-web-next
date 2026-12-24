@@ -440,7 +440,11 @@ describe("policy pages show the text and the date, nothing about versions", () =
   ] as const)("%s", async (path, title, version) => {
     const markdown = await terms(path);
     expect(publishedVersion(path, markdown)).toBe(version);
-    const visible = markdown.replace(/<!--.*?-->/gs, "").replace(/\s+/g, " ");
+    const [before, comment, ...more] = markdown.split("<!--");
+    expect(more).toEqual([]);
+    const [marker, after] = comment!.split("-->");
+    expect(marker).toMatch(/^ two-(policy|terms)-version: \d+ $/);
+    const visible = `${before}${after}`.replace(/\s+/g, " ");
     expectPolicyPage(visible, `# ${title}`);
     expect(visible).not.toContain("Join with Discord");
   });
