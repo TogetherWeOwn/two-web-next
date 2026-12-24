@@ -12,6 +12,7 @@ import {
   parseRosterQuery,
 } from "../src/admin/table-list";
 import type { EventListRow } from "../src/admin/store";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const ENDS = new Date("2099-11-04T22:00:00Z");
 function row(over: Partial<EventListRow> & { eventKey: string }): EventListRow {
@@ -121,16 +122,27 @@ describe("ux-spec §4a: named row actions (no DB)", () => {
     expect(html).not.toContain('action="/admin/events/k9/');
   });
 
-  it("pins the Kit pre-rendered pause names to the same builder", () => {
-    const view = buildEventListView(
-      parseEventListQuery({}),
-      rows.filter((r) => ["k4", "k5", "k6"].includes(r.eventKey)),
+  it("names the same pause reviews on the Kit list", async () => {
+    const { renderPage, cleanup } = await createKitSsrRenderer(
+      "web/src/routes/admin/events/+page.svelte",
     );
-    expect(view.pauseReviews.k4).toContain(`aria-label="Pause RSVPs for Same Live (${L1})"`);
-    expect(view.pauseReviews.k4).toContain('action="/admin/events/k4/rsvp-pause"');
-    expect(view.pauseReviews.k5).toContain(`aria-label="Review pause: Same Live (${L2})"`);
-    expect(view.pauseReviews.k6).toContain('aria-label="Pause RSVPs for Solo Live"');
-    expect(view.pauseReviews.k6).not.toContain("Pause RSVPs for Solo Live (");
+    try {
+      const kit = renderPage(
+        buildEventListView(
+          parseEventListQuery({}),
+          rows.filter((r) => ["k4", "k5", "k6"].includes(r.eventKey)),
+        ),
+      );
+      expect(formInner(kit, "/admin/events/k4/rsvp-pause")).toContain(
+        `aria-label="Pause RSVPs for Same Live (${L1})"`,
+      );
+      expect(kit).toContain(`aria-label="Review pause: Same Live (${L2})"`);
+      expect(formInner(kit, "/admin/events/k6/rsvp-pause")).toContain(
+        'aria-label="Pause RSVPs for Solo Live"',
+      );
+    } finally {
+      cleanup();
+    }
   });
 });
 

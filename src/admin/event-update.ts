@@ -1,11 +1,11 @@
 import type { Context } from "hono";
 import { badRequest } from "../errors";
 import { eventKeyAllowed } from "../events/keys";
+import { renderSitePage } from "../site-page";
 import { dbFor } from "./db";
 import { eventNotFound, writeUnavailable } from "./error-pages";
 import { DEFAULT_EVENT_TIMEZONE } from "./event-timezone";
 import { parsedForm } from "./form";
-import { EventFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
 import {
   eventSaveBaseline,
@@ -144,15 +144,15 @@ function eventDraft(
   errors: Record<string, string>,
   status: 400 | 409 | 422,
 ) {
-  c.status(status);
   return c.html(
-    <EventFormPage
-      mode="edit"
-      row={row}
-      values={values}
-      errors={errors}
-      rosterHiddenNotice
-      saveRefused={status === 422 ? undefined : status === 409 ? "stale" : "unverified"}
-    />,
+    renderSitePage({
+      kind: "admin-event-edit",
+      row,
+      values,
+      errors,
+      rosterHiddenNotice: true,
+      saveRefused: status === 422 ? undefined : status === 409 ? "stale" : "unverified",
+    }),
+    status,
   );
 }
