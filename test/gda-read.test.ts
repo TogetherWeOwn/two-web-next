@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEALS_EDGE_FILL, dealsEdgeDocumentTtl } from "../src/deals-edge-policy";
 import { GDA_BATCH_MAX, type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
 import {
   discoveryDealCards,
@@ -290,6 +291,35 @@ describe("GDA read path", () => {
     expect(await serve(sale, priced({ initialMinor: 1249 }, hoursAgo(4)))).toEqual(kept(sale));
     expect(await serve(free, priced({ finalMinor: 0 }, hoursAgo(4)))).toEqual(kept(free));
     expect(await serve(free, priced({}, hoursAgo(4)))).toEqual(kept(free));
+  });
+
+  it.each<[string, number, number, string | null, number | undefined]>([
+    ["has an hour left", 3600, 3600, "60", 67],
+    ["has 6.5 seconds left", 6.5, 3600, "5", 67],
+    ["has half a second left", 0.5, 3600, null, 67],
+    ["has expired", 0, 3600, "60", undefined],
+    ["outlives the store offer", 30, 10, "9", 67],
+  ])("caches /deals no longer than a discount whose older quote %s", async (...row) => {
+    const [, quoteSeconds, offerSeconds, ttl, percentOff] = row;
+    const inSeconds = (seconds: number) => hoursAgo(-seconds / 3600);
+    const offer = refreshed({
+      amount: 5,
+      price: "USD\u00a05.00",
+      validUntil: inSeconds(offerSeconds),
+    });
+    const checkedAt = inSeconds(quoteSeconds - 72 * 3600);
+    const { gda } = client(() => priced({ initialMinor: 1500, finalMinor: 500 }, checkedAt));
+    const { deals } = await gdaDeals(gda, [offer], "/deals");
+
+    const { price, observedAt, validUntil, historicalLow, isHistoricalLow } = offer;
+    expect(deals).toMatchObject([
+      { price, observedAt, validUntil, historicalLow, isHistoricalLow },
+    ]);
+    expect(deals[0]?.percentOff).toBe(percentOff);
+    for (const url of ["https://two.example/deals", "https://two.example/deals?store=steam"]) {
+      const fill = new Request(url, { headers: { [DEALS_EDGE_FILL]: "1" } });
+      expect(dealsEdgeDocumentTtl(fill, "https://two.example", deals)).toBe(ttl);
+    }
   });
 
   it("reconciles low labels and discounts on both pages after one store refresh", async () => {
