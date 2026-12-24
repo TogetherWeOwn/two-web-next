@@ -151,6 +151,9 @@ describe("Event detail share matrix (fixture-only)", () => {
       await source.request(undefined, `${PATH}?source=fb_page_event&next=https://example.com`)
     ).text();
     expect(html).toContain(`href="/join?next=${next}&amp;source=fb_page_event"`);
+    expect(html).toMatch(
+      new RegExp(`href="/join\\?next=${next}&amp;source=fb_page_event"[^>]*>sign in to see`),
+    );
     expect(html).not.toContain(`href="/join/discord`);
     const other = await (await source.request(undefined, `${PATH}?source=calendar`)).text();
     expect(other).toContain(`href="/join?next=${next}"`);

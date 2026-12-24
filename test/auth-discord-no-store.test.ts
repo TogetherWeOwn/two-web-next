@@ -92,12 +92,13 @@ describe("GET /auth/discord is never cacheable", () => {
     const store = createMemorySessionStore();
     store.journeys.issue = async () => false;
     const res = await app.request(
-      "/auth/discord",
+      "/auth/discord?next=%2Fevents",
       {},
       isolated({ ROSTER_STORE: knownRoster, SESSION_STORE: store }),
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
+    expect(cookiesFrom(res)).toContain("__Host-two_login_intended=");
     expect(res.headers.get("cache-control")).toBe(NO_STORE);
   });
 
@@ -107,12 +108,13 @@ describe("GET /auth/discord is never cacheable", () => {
       throw new Error("db down");
     };
     const res = await app.request(
-      "/auth/discord",
+      "/auth/discord?next=%2Fevents",
       {},
       isolated({ ROSTER_STORE: knownRoster, SESSION_STORE: store }),
     );
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
+    expect(cookiesFrom(res)).toContain("__Host-two_login_intended=");
     expect(res.headers.get("cache-control")).toBe(NO_STORE);
   });
 

@@ -921,9 +921,14 @@ describe("Kit detail presentation", () => {
       const link = nodes.find((node) => attr(node, "data-testid") === id);
       expect(link && attr(link, "href")).toBe(`/join?${query}`);
     }
-    expect(nodes.filter((node) => attr(node, "href") === `/join?${query}`).length).toBeGreaterThan(
-      2,
+    const signIn = nodes.filter(
+      (node) => node.tagName === "a" && /^(log in|sign in to)/i.test(textOf(node).trim()),
     );
+    expect(signIn.map((node) => [textOf(node).trim(), attr(node, "href")])).toEqual([
+      ["Log in with Discord", `/join?${query}`],
+      ["sign in to see who's in", `/join?${query}`],
+      ["Log in with Discord", `/join?${query}`],
+    ]);
     expect(nodes.filter((node) => attr(node, "href")?.startsWith("/join/discord"))).toEqual([]);
     expect(outcome.model.canonical).toBe(`${APP_URL}/e/${KEY}`);
   });

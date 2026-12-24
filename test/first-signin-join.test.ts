@@ -3,16 +3,35 @@
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE } from "../src/session-cookie";
+import { takeLoginReturn } from "../src/return-journey";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
+import {
+  EXPIRED_WRITE_COOKIE,
+  expiredWriteCookie,
+  takeExpiredWrite,
+  withExpiredWriteBanner,
+} from "../src/write-recovery";
 import { knownRoster } from "./helpers/known-roster";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
-import { expectIssued, prepareSignin, signinEnv, stubSigninDiscord } from "./helpers/signin-roster";
+import {
+  expectIssued,
+  prepareSignin,
+  SECRET,
+  signinEnv,
+  stubSigninDiscord,
+} from "./helpers/signin-roster";
 import app from "./app";
 
 const IDENTIFY_ONLY = [
   "POST https://discord.com/api/v10/oauth2/token",
   "GET https://discord.com/api/v10/users/@me",
 ];
+
+/** The browser keeps the last value set for each cookie. */
+const kept = (response: Response) =>
+  [...new Map(response.headers.getSetCookie().map((line) => [line.split("=")[0], line])).values()]
+    .map((line) => line.split(";")[0])
+    .join("; ");
 
 const roster = (answer: () => Promise<unknown[]>) => {
   const queries: string[] = [];
@@ -68,7 +87,7 @@ describe("Sign in without an account", () => {
     expectNothingSaved(response, calls, create);
   });
 
-  it("goes to /join when the account lookup fails", async () => {
+  it("asks for another try when the account lookup fails, and keeps the return page", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const calls = stubSigninDiscord();
     const store = createMemorySessionStore();
@@ -77,11 +96,40 @@ describe("Sign in without an account", () => {
       throw new Error("lookup-detail-must-not-escape");
     });
     const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: failing.sql });
-    const response = await (await prepareSignin("oauth", env))();
-    expect(response.headers.get("location")).toBe("/join?next=%2Fprofile");
+    const write = (await expiredWriteCookie("pending", "/profile", SECRET)).split(";")[0];
+    const response = await (await prepareSignin("oauth", env, write))();
+    expect(response.headers.get("location")).toBe("/?n=signin_failed");
     expectNothingSaved(response, calls, create);
+    const retry = new Request(env.APP_URL, { headers: { cookie: kept(response) } });
+    expect((await takeLoginReturn(retry, SECRET)).returnTo).toBe("/profile");
+    expect((await takeExpiredWrite(retry, SECRET)).next).toBe("/profile");
     expect(warn).toHaveBeenCalledWith("account lookup failed", expect.any(Object));
     expect(JSON.stringify(warn.mock.calls)).not.toContain("lookup-detail-must-not-escape");
+  });
+
+  it("keeps the unsaved-changes reminder until Join signs the visitor in", async () => {
+    stubSigninDiscord();
+    const env = signinEnv({ ROSTER_STORE: roster(async () => []).sql });
+    const write = (await expiredWriteCookie("pending", "/profile", SECRET)).split(";")[0];
+    const signIn = await (await prepareSignin("oauth", env, write))();
+    const pending = kept(signIn);
+    const reminder = async (response: Response) => {
+      const page = new Response("<body><main></main></body>", {
+        headers: { "content-type": "text/html" },
+      });
+      const request = new Request(`${env.APP_URL}/profile`, {
+        headers: { cookie: kept(response) },
+      });
+      return (await withExpiredWriteBanner(request, "/profile", env, page)).text();
+    };
+    expect(await reminder(signIn)).not.toContain("Your earlier changes were not saved");
+    const joined = await (await prepareSignin("join", env, pending))();
+    expect(joined.headers.get("location")).toBe("/profile");
+    expect(await reminder(joined)).toContain("Your earlier changes were not saved");
+
+    stubSigninDiscord(403);
+    const refused = await (await prepareSignin("join", env, pending))();
+    expect(refused.headers.getSetCookie().join("\n")).not.toContain(EXPIRED_WRITE_COOKIE);
   });
 
   it("shows the outage page when the database is down", async () => {

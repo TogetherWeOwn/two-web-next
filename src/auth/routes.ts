@@ -145,12 +145,16 @@ export async function completeDiscordLogin(
       request_id: requestId,
       exception: exceptionClass(err),
     });
-    return false;
+    return null;
   });
+  if (!known && expiredWrite) {
+    appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
+  }
+  if (known === null) {
+    if (returnTo) appendCookie(await loginIntendedCookie(returnTo, env.SESSION_SECRET));
+    return redirect("/?n=signin_failed");
+  }
   if (!known) {
-    if (expiredWrite) {
-      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
-    }
     return redirect(returnTo ? `/join?next=${encodeURIComponent(returnTo)}` : "/join");
   }
 

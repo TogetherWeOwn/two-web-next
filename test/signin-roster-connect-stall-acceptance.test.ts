@@ -3,7 +3,7 @@ import { createMemorySessionStore } from "../src/sessions";
 import {
   CALLERS,
   expectIssued,
-  expectSentToJoin,
+  expectAskedToRetry,
   prepareSignin,
   priorSession,
   settledWithin,
@@ -124,7 +124,7 @@ describe.each(CALLERS)("%s connect stall", (caller) => {
       expect(elapsed).toBeLessThan(4000);
       if (caller === "oauth") {
         // OAuth cannot tell whether the account exists, so it signs nobody in.
-        expectSentToJoin(response!);
+        expectAskedToRetry(response!);
         expect(await store.get(prior.hash)).not.toBeNull();
       } else {
         await expectIssued(response!, caller, store);

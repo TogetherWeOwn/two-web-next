@@ -9,6 +9,7 @@ import { renderJoinRecovery } from "../recovery-hono";
 import { joinResultCookie } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
 import { type DbSessionRow, hashToken, type SessionStore } from "../sessions";
+import { expiredWriteCookie, takeExpiredWrite } from "../write-recovery";
 import { finishJoin, liveBotAdd, recordAttempt, safeNext, sanitizeSource } from "./service";
 import {
   JOIN_NEXT_COOKIE,
@@ -239,6 +240,10 @@ export function createDiscordJoinCallback(
     });
     if (done.outcome === "added" || done.outcome === "already_member") {
       appendCookie(await joinResultCookie(done.outcome, env.SESSION_SECRET));
+    }
+    const { next: expiredWrite } = await takeExpiredWrite(request, env.SESSION_SECRET);
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("restored", expiredWrite, env.SESSION_SECRET));
     }
     const location = /[^\x00-\xFF]/.test(done.redirect) ? encodeURI(done.redirect) : done.redirect;
     return new Response(null, { status: 302, headers: { location } });
