@@ -82,12 +82,14 @@ const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps =>
   ...overrides,
 });
 
-const expectSanitizedRefusal = async (res: Response) => {
+const expectSanitizedRefusal = async (res: Response, outage = false) => {
   expect(res.status).toBe(503);
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   const body = await res.text();
-  expect(body).toBe(REFUSAL);
+  expect(res.headers.get("retry-after")).toBe(outage ? "60" : null);
+  if (outage) expect(body).toContain("We will be right back");
+  else expect(body).toBe(REFUSAL);
   expect(body).not.toContain(SUBJECT);
   expect(body).not.toContain(VIEWER);
 };
@@ -284,7 +286,36 @@ describe("dispatchHookRequest member reads (Kit branch)", () => {
       accessSink: undefined,
       resolve: vi.fn(async () => new Response(await readOwners([SUBJECT], "<p>x</p>"))),
     });
-    await expectSanitizedRefusal(await dispatchHookRequest(eventFor(`/members/${SUBJECT}`), deps));
+    await expectSanitizedRefusal(
+      await dispatchHookRequest(eventFor(`/members/${SUBJECT}`), deps),
+      true,
+    );
+  });
+
+  it.each<[string, () => Promise<string>, HookDispatchDeps["accessSink"]]>([
+    ["the audit write fails", async () => readOwners([SUBJECT], "<p>x</p>"), async () => null],
+    [
+      "the page read hits an unreachable database",
+      async () => {
+        throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+      },
+      async () => async () => true,
+    ],
+  ])("answers a retryable 503 in the asked format when %s", async (_, read, accessSink) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const answer = (accept: string) => {
+      const event = eventFor(`/members/${SUBJECT}`);
+      event.request.headers.set("accept", accept);
+      return dispatchHookRequest(
+        event,
+        depsFor({ accessSink, resolve: async () => new Response(await read()) }),
+      );
+    };
+    await expectSanitizedRefusal(await answer("text/html"), true);
+    const json = await answer("application/json");
+    expect([json.status, json.headers.get("retry-after")]).toEqual([503, "60"]);
+    expect(json.headers.get("cache-control")).toBe("private, no-store");
+    expect(json.headers.get("content-type")).toContain("application/json");
   });
 
   it("an enabled route that declares no read class fails closed", async () => {
@@ -678,7 +709,7 @@ describe("Kit home flash release", () => {
       depsFor({ manifest: [{ ...home, enabled: true }], resolve, accessSink: async () => null }),
     );
     expect(resolve).toHaveBeenCalledOnce();
-    await expectSanitizedRefusal(refused);
+    await expectSanitizedRefusal(refused, true);
     expect(refused.headers.getSetCookie()).toEqual([]);
 
     const { sink } = recording();

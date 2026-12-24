@@ -80,6 +80,7 @@ const virtualModules = new Map([
   ["searchlog", `export const MAX_QUERY_LENGTH = 255;`],
   ["contracts", `export const EVENTS_SEARCH_TOO_LONG_COPY = "search too long (stub)";`],
   ["journey", `export const JOIN_RESULT_COOKIE = "__Host-two_join_result";`],
+  ["site-page", "export const renderSitePage = async (page) => JSON.stringify(page);"],
   ["write", 'export const serveEventWrite = () => { throw new Error("unexpected write"); };'],
   [
     "detail",
@@ -145,6 +146,7 @@ beforeAll(async () => {
     [/lib\/server\/render-events-html$/, "renderer"],
     [/src\/return-journey$/, "journey"],
     [/lib\/server\/event-write\.ts$/, "write"],
+    [/\/site-page$/, "site-page"],
   ]));
   ({ load: pastLoad } = await bundleRoute("events/past/+page.server.ts", [
     ...frameworkReplacements,
@@ -176,18 +178,14 @@ describe("the /events binding alerts the served id", () => {
 
   it("names the minted ULID when no cf-ray arrived", async () => {
     expect(safeRequestId(MINTED), "fixture must be a valid ULID").toBe(MINTED);
-    const failure = await eventsGET({
+    const response = await eventsGET({
       request: noHeaders(url),
       url: new URL(url),
       locals: { requestId: MINTED },
       cookies: {},
-      setHeaders: () => {},
-    }).then(
-      () => null,
-      (error) => error,
-    );
-    expect(failure).toBeInstanceOf(HttpError);
-    expect(failure?.status).toBe(503);
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 503, supportReference: MINTED });
     expect(globalThis.__kit503Bindings.alerts).toHaveLength(1);
     expect(globalThis.__kit503Bindings.alerts[0].fields).toMatchObject({
       method: "GET",
@@ -197,17 +195,13 @@ describe("the /events binding alerts the served id", () => {
   });
 
   it("alerts without an id when locals carries none", async () => {
-    const failure = await eventsGET({
+    const response = await eventsGET({
       request: noHeaders(url),
       url: new URL(url),
       locals: {},
       cookies: {},
-      setHeaders: () => {},
-    }).then(
-      () => null,
-      (error) => error,
-    );
-    expect(failure?.status).toBe(503);
+    });
+    expect(response.status).toBe(503);
     expect(globalThis.__kit503Bindings.alerts).toHaveLength(1);
     expect(globalThis.__kit503Bindings.alerts[0].fields.requestId).toBeUndefined();
   });

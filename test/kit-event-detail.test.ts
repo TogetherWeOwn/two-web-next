@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { jsx } from "hono/jsx";
@@ -475,7 +476,9 @@ describe("event-detail gate order", () => {
     expect(outcome.model.suggestions).toEqual([]);
   });
 
-  it("refuses an indeterminate session as unavailable after the public lookup", async () => {
+  it("refuses an indeterminate session as unavailable and alerts after the public lookup", async () => {
+    __resetAlertRateLimitForTests();
+    const alert = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = fakeStore();
     const getEventFn = vi.fn(store.getEventFn);
     const attendeesFn = vi.fn(store.attendeesFn);
@@ -485,6 +488,7 @@ describe("event-detail gate order", () => {
     expect(outcome.status).toBe(503);
     expect(getEventFn).toHaveBeenCalled();
     expect(attendeesFn).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('"route":"/e/:key"'));
   });
 
   it("answers cancelled 410 before any session-gated read", async () => {
@@ -1041,6 +1045,31 @@ describe("Kit detail presentation", () => {
     expect(end.model.liveTime).toBeUndefined();
     expect(end.model.lifecycle).toMatchObject({ date: "25 Oct 2026", endTime: "01:15" });
     expect(end.model.rsvpClosed).toBe("past");
+  });
+
+  it("lets a member who is going withdraw while the event is live", async () => {
+    const startsAt = new Date("2030-01-10T20:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date(+startsAt + 60_000));
+    const { outcome } = await resolve(
+      KEY,
+      fakeStore({
+        event: { ...row({ startsAt }), goingCount: 1, goingOccupancy: 1 },
+        answer: { status: "going", syncedToDiscordAt: null },
+      }),
+      memberSession(MEMBER_ID, false),
+    );
+    if (outcome.kind !== "ok") throw new Error(outcome.kind);
+    expect(outcome.model.liveTime).toBeDefined();
+    const { renderDetail } = await buildKitEventDetailBundle();
+    const html = renderDetail(outcome.model as unknown as Record<string, unknown>);
+    expect(html).toMatch(
+      new RegExp(
+        `<form method="post" action="/e/${KEY}/rsvp"[\\s\\S]*?name="status" value="withdraw"`,
+      ),
+    );
+    expect(html.match(/data-testid="rsvp-syncing"/g)).toHaveLength(1);
+    // Only the RSVP card updates after a withdrawal, so nothing else may state the answer.
+    expect(html.match(/You(?:'|&#39;)re in/g)).toHaveLength(1);
   });
 
   function freezeRosterClock() {

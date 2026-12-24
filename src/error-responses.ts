@@ -419,6 +419,14 @@ function isFeedErrorPath(path: string): boolean {
   return /\.rss$|\.ics$|\.md$|^\/llms\.txt$/.test(path);
 }
 
+function forbiddenJsonBody(requestId: string | undefined) {
+  return {
+    error: "forbidden",
+    message: "You do not have access to this.",
+    ...(requestId === undefined ? {} : { request_id: requestId }),
+  };
+}
+
 export function forbidden(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);
@@ -431,16 +439,34 @@ export function forbidden(c: Context): Response | Promise<Response> {
     c.req.path.startsWith("/api/") ||
     outageRepresentation(c) === "application/json"
   ) {
-    const requestId = supportReference(c);
-    const body = {
-      error: "forbidden",
-      message: "You do not have access to this.",
-      ...(requestId === undefined ? {} : { request_id: requestId }),
-    };
+    const body = forbiddenJsonBody(supportReference(c));
     return memberReadActive() ? bufferedMemberJson(c, body, 403) : c.json(body);
   }
   const page = errorDocument({ code: 403, supportReference: supportReference(c) });
   return memberReadActive() ? bufferedMemberHtml(c, page, 403) : c.html(page);
+}
+
+/** Kit's error page is always HTML and has no retry time. A refused page read needs both. */
+export async function negotiatedPageRefusal(
+  request: Request,
+  page: Response,
+  requestId?: string,
+): Promise<Response> {
+  const { status } = page;
+  if (status !== 403 && status !== 503) return page;
+  if (!page.headers.get("content-type")?.includes("text/html")) return page;
+  const headers = new Headers(page.headers);
+  varyAccept({ res: { headers }, header: (name, value) => headers.set(name, value) });
+  if (status === 503 && !headers.has("retry-after"))
+    headers.set("retry-after", String(OUTAGE_RETRY_AFTER_SECONDS));
+  if (negotiateErrorAccept(request.headers.get("Accept")).type !== "application/json")
+    return new Response(page.body, { status, headers });
+  await page.body?.cancel();
+  headers.delete("content-length");
+  headers.delete("content-type");
+  const reference = safeRequestId(requestId);
+  const body = status === 403 ? forbiddenJsonBody(reference) : outageJsonBody(reference);
+  return Response.json(body, { status, headers });
 }
 
 export function nonOwnerProfileWrite(c: Context): Response | Promise<Response> {

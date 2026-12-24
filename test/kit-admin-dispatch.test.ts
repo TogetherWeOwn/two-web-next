@@ -22,7 +22,7 @@ const APP_URL = "https://next.example.test";
 const MOD_ID = "100000000000000111";
 const MEMBER_ID = "100000000000000222";
 const SUBJECT = "100000000000000333";
-const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -193,7 +193,8 @@ describe("Kit admin dispatch: privileged boundary releases and refusals", () => 
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = await res.text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain(OUTAGE_TITLE);
     expect(body).not.toContain(SUBJECT);
   });
 
@@ -268,7 +269,8 @@ describe("Kit admin dispatch: privileged boundary releases and refusals", () => 
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = await res.text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain(OUTAGE_TITLE);
     expect(body).not.toContain("ACTIVITY_ROW_MUST_NOT_RELEASE");
     expect(body).not.toContain(SUBJECT);
   });
@@ -289,6 +291,7 @@ describe("Kit admin dispatch: privileged boundary releases and refusals", () => 
       }),
     );
     expect(res.status).toBe(503);
-    expect(await res.text()).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(await res.text()).toContain(OUTAGE_TITLE);
   });
 });
