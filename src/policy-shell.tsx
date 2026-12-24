@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import { Layout } from "./page-shell";
 import { canonicalUrl } from "./seo";
 
-/** The home page's header without its script: the menu opens through its link target. */
+/** The header of /events and /join without its script: the menu opens through its link target. */
 const PolicyHeader: FC<{ dealsLinked: boolean }> = ({ dealsLinked }) => (
   <header class="bar site-header ember-header" id="menu-sheet" data-kit-site-header>
     <a class="brand menu-brand" href="/" aria-label="Together We Own homepage">
@@ -75,7 +75,7 @@ const PolicyFooter: FC<{ dealsLinked: boolean }> = ({ dealsLinked }) => (
   </footer>
 );
 
-/** Privacy and Terms in the home page's header, footer and fonts. */
+/** Privacy and Terms with the shared site header, footer and fonts. */
 export const PolicyPage: FC<{
   appUrl: string;
   path: "/privacy" | "/terms";

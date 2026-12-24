@@ -142,7 +142,7 @@ describe.each(documents)("$path", ({ path, testId, version, approved, source, se
     expect(text((await open()).article)).not.toMatch(/\bversion\b|\{date\}/i);
   });
 
-  it("uses the home page's header and footer", async () => {
+  it("uses the shared site header and footer", async () => {
     const { page } = await open();
     const classes = page.map((element) => attr(element, "class") ?? "");
     expect(classes).toContain("bar site-header ember-header");

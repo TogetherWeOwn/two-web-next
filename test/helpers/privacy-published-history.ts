@@ -28,6 +28,7 @@ export async function compilePrivacyHistory(): Promise<PrivacyHistoryFixture> {
       contents: `
 import { render } from "svelte/server";
 import "./web/src/lib/site-header.css";
+import "./web/src/lib/site-ember.css";
 import { Hono } from "hono";
 import Page from "./web/src/routes/privacy/+page.svelte";
 import { registerSeoLeaves } from "./src/seo-leaves.tsx";
