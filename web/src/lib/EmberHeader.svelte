@@ -19,17 +19,20 @@ let {
   activeNav,
   hideSignIn = false,
   hideName = false,
+  hideJoin = false,
   loginReturnTo = null,
 }: {
   activeNav?: ActiveNav;
   hideSignIn?: boolean;
   hideName?: boolean;
+  /** For pages only a signed-in person reaches. They can render while the viewer is unknown. */
+  hideJoin?: boolean;
   loginReturnTo?: string | null;
 } = $props();
 
 const site = useSite();
 const viewer = $derived(site().viewer);
-const offerJoin = $derived(!viewer?.member);
+const offerJoin = $derived(!hideJoin && !viewer?.member);
 
 // A client-side visit to the same route keeps this component, and an open menu, mounted.
 const closeOnFollow = (menu: HTMLElement) =>
