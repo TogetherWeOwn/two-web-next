@@ -102,6 +102,23 @@ on the page and `member_count` is null in the API. There is no rank
 snapshot timestamp in the frozen consumer contract; a stale live snapshot does
 not hide independently readable ranks.
 
+## `web_v1.voice_heat`
+
+`/hotzones` and `/hotzones/voice` show the average number of people in voice for
+each hour of the week, over the last four full weeks. `src/hotzones/voice.ts`
+reads one row for each of the 168 hours, with Monday as day 0.
+
+| Column | Consumer meaning |
+| --- | --- |
+| `dow`, `hour` | The UTC weekday (0 is Monday) and hour. |
+| `avg_in_voice` | The average for that hour. Shown with one decimal. |
+| `measured_through` | The last observation, shown as "the four weeks to" that date. |
+| `source` | `measured` when the bot has enough data for the whole grid. Any other value shows "Not enough data yet" and no numbers. |
+
+A missing hour, a missing average or a failed read shows "Voice activity is
+unavailable right now". The site never fills in a number. The bot does not record
+which hours people play games, so the games section shows no grid.
+
 ## Connection, cache, and failure boundary
 
 - Reuse `src/db/connection.ts` (`botDatabaseUrl`): explicit local/dev

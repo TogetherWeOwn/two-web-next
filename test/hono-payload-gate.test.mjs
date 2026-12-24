@@ -101,7 +101,7 @@ describe("Hono payload coverage", () => {
     expect(
       routeForAssertion(
         rows,
-        assertion("Hono GET /hotzones/:signal anonymous payloads", "voice serves estimate"),
+        assertion("Hono GET /hotzones/:signal anonymous payloads", "voice says it has no data"),
       ),
     ).toBe("hono-payload:hotzones-voice");
     expect(
