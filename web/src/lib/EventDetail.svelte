@@ -18,20 +18,21 @@ import { HOME_JOIN_RESULT_COPY } from "../../../src/home-copy";
 import { EVENT_ONGOING_TESTID, RSVP_COPY } from "../../../src/islands/contracts";
 import { listedSignUpCountText } from "../../../src/islands/contracts-going-count";
 import type { LifelineStep } from "./lifeline";
+import type { VoiceView } from "./voice-view";
 
 let {
   model,
   restoredWrite = false,
   lifeline,
   nowLine,
-  publicVoiceEnabled = false,
+  voice,
 }: {
   model: KitEventDetailModel;
   restoredWrite?: boolean;
   lifeline?: readonly LifelineStep[];
   /** Optional presentation supplied by the offline Event Detail fixture. */
   nowLine?: Snippet;
-  publicVoiceEnabled?: boolean;
+  voice?: VoiceView;
 } = $props();
 const facts = $derived(kitEventFacts(model));
 const lifecycle = $derived(model.lifecycle);
@@ -55,7 +56,6 @@ const detailIslands = $derived([
   "event-share",
   "going-count",
   "attendees-live",
-  ...(publicVoiceEnabled ? ["kit-public-voice"] : []),
 ]);
 </script>
 
@@ -221,7 +221,7 @@ const detailIslands = $derived([
         </dl>
       </section>
     {/if}
-    <EventVoicePlacement enabled={publicVoiceEnabled} eventKey={model.eventKey} publicLive />
+    {#if voice}<EventVoicePlacement eventKey={model.eventKey} view={voice} />{/if}
     {@html model.detailHtml.share}
   </div>
   <div class="event-layout-body" class:ended={Boolean(lifecycle)}>

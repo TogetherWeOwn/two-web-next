@@ -169,10 +169,7 @@ async function assertNowLine(page, auditPage, open, capture, compact) {
       assert.equal(await line.count(), 1);
       assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1);
       assert.deepEqual(await existingControls(page), before);
-      assert.doesNotMatch(
-        await response.text(),
-        /Fixture player|Fixture attendee|kit-public-voice/,
-      );
+      assert.doesNotMatch(await response.text(), /Fixture player|Fixture attendee/);
       assert.equal(
         await line.locator("a, button, form, script, [tabindex], [aria-live]").count(),
         0,

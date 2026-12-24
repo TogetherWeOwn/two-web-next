@@ -618,12 +618,14 @@ describe("Kit home guest cache: correlation and DTOs", () => {
       "imageHosts",
       "inviteUrl",
       "joinResult",
+      "live",
       "memberRsvps",
       "notice",
       "nowMs",
       "session",
       "sessionUnavailable",
       "upcomingEvents",
+      "voice",
     ]);
 
     resetHomeGuestCache();
