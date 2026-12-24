@@ -47,7 +47,7 @@ const eventsFragment = {
 const authRedirect = { path: "/auth/discord/redirect", statuses: [302], redirect: "login" };
 const authCutoverRoutes = [
   authRedirect,
-  { path: "/members", statuses: [404] },
+  { path: "/members", statuses: [302], redirect: "login" },
   { path: "/members/", statuses: [404] },
 ];
 const nonIndexableHtml = new Set([

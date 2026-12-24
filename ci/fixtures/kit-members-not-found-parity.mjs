@@ -111,7 +111,7 @@ export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, 
       active.map(({ token_hash }) => token_hash),
       sessions.map(({ hash }) => hash),
     );
-    const reference = await read(hono, "/members");
+    const reference = await read(hono, "/members/");
     assert.equal(reference.status, 404);
     assert.equal(reference.headers["cache-control"], "no-store, private");
     assert.match(reference.headers["content-type"], /^text\/html; charset=utf-8$/i);
@@ -120,7 +120,7 @@ export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, 
     assert.match(reference.body, /data-testid="error-join"/);
     assert.doesNotMatch(reference.body, privateContent);
     const cookies = [undefined, "__Host-two_session=malformed", ...sessions.map((s) => s.cookie)];
-    for (const path of ["/members", "/members/", `/members${query}`, `/members/${query}`]) {
+    for (const path of ["/members/", `/members/${query}`]) {
       for (const method of ["GET", "HEAD"]) {
         const expected = { ...reference, body: method === "HEAD" ? "" : reference.body };
         for (const cookie of cookies) {

@@ -153,10 +153,9 @@ export function memberGate(deps: ProfileDeps) {
 export function registerGate(app: ProfileApp, deps: ProfileDeps, { sinkFor }: ProfileStores) {
   const gate = memberGate(deps);
 
-  // Bare /members is retired (URL freeze), not a member index: answer the
-  // frozen 404 before the gate below. Registered first so the "/members/*"
-  // middleware never bounces it to OAuth; members get the same 404, with no
-  // session read, no cookie and no access-log row. Hono also serves HEAD here.
+  // SvelteKit serves the member list at /members. A request it does not take
+  // gets the frozen 404 here. Registered first so the "/members/*" middleware
+  // below never bounces it to OAuth: no session read, cookie or access-log row.
   // Strict routing distinguishes the trailing slash; retire that form too.
   // https://hono.dev/docs/api/hono#strict-mode
   app.get("/members", (c) => c.notFound());

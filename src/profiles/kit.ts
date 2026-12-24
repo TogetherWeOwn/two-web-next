@@ -5,7 +5,7 @@ import { dbFor, type EnvWithAdminDb } from "../admin/db";
 import { botDatabaseUrl, databaseOptions } from "../db/connection";
 import type { Env } from "../env";
 import { safeNext } from "../join/service";
-import type { KitRequestSession } from "../kit-session";
+import type { KitRequestSession, KitSession } from "../kit-session";
 import { declareMemberResult } from "../member-reads";
 import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE, type JoinResult } from "../return-journey";
 import { readKitVoiceSeeding } from "./kit-voice-stats";
@@ -37,10 +37,13 @@ export type KitProfileDeps = {
   overlapSelfStats?: boolean;
 };
 
-export type KitProfileOutcome =
+export type MemberPageRefusal =
   | { kind: "redirect"; location: string; intendedCookie?: string }
   | { kind: "unavailable" }
-  | { kind: "forbidden" }
+  | { kind: "forbidden" };
+
+export type KitProfileOutcome =
+  | MemberPageRefusal
   | { kind: "notFound" }
   | {
       kind: "ok";
@@ -74,28 +77,36 @@ export function kitProfileDeps(env: Env) {
   return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET, overlapSelfStats };
 }
 
-export async function resolveKitProfile(
-  req: KitProfileRequest,
-  deps: KitProfileDeps,
-): Promise<KitProfileOutcome> {
-  const { session } = req;
-  if (session.status === "unknown") return { kind: "unavailable" };
-  if (session.status !== "authenticated" || !session.session) {
-    if (!req.url || !deps.sessionSecret)
-      return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION };
-    const url = new URL(req.url);
-    const dest = safeNext(url.pathname + url.search);
+/** Pages for signed-in members: a guest signs in first and comes back to `url`. */
+export async function memberPageAccess(
+  { status, session }: KitRequestSession,
+  url?: string,
+  sessionSecret?: string,
+): Promise<{ kind: "ok"; viewer: KitSession } | MemberPageRefusal> {
+  if (status === "unknown") return { kind: "unavailable" };
+  if (status !== "authenticated" || !session) {
+    if (!url || !sessionSecret) return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION };
+    const { pathname, search } = new URL(url);
+    const dest = safeNext(pathname + search);
     const options = { path: "/", secure: true, httpOnly: true, sameSite: "Lax" as const };
     const intendedCookie = dest
-      ? await generateSignedCookie(LOGIN_INTENDED_COOKIE, dest, deps.sessionSecret, {
+      ? await generateSignedCookie(LOGIN_INTENDED_COOKIE, dest, sessionSecret, {
           ...options,
           maxAge: JOURNEY_TTL_SECONDS,
         })
       : generateCookie(LOGIN_INTENDED_COOKIE, "", { ...options, maxAge: 0 });
     return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION, intendedCookie };
   }
-  const viewer = session.session;
-  if (!viewer.member) return { kind: "forbidden" };
+  return session.member ? { kind: "ok", viewer: session } : { kind: "forbidden" };
+}
+
+export async function resolveKitProfile(
+  req: KitProfileRequest,
+  deps: KitProfileDeps,
+): Promise<KitProfileOutcome> {
+  const access = await memberPageAccess(req.session, req.url, deps.sessionSecret);
+  if (access.kind !== "ok") return access;
+  const { viewer } = access;
   if (!req.requestedId || !SNOWFLAKE.test(req.requestedId)) return { kind: "notFound" };
   if (!deps.store) return { kind: "unavailable" };
   const { requestedId } = req;

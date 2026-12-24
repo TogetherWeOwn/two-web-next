@@ -368,13 +368,9 @@ describe("bindings thread the request through (source pins)", () => {
   );
 
   it.each(bindings)("%s guest redirect emits the intended cookie", (_r, path) => {
-    const src = read(path);
-    const bindingEmits =
-      src.includes("intendedCookie") && /(cookies\.|set-cookie|setHeaders)/i.test(src);
-    const hookEmits = /intendedCookie/.test(
-      `${read("web/src/hooks.server.ts")}\n${read("src/route-ownership.ts")}`,
-    );
-    expect(bindingEmits || hookEmits, `${path} must emit outcome.intendedCookie`).toBe(true);
+    expect(read(path)).toContain("refuseMemberPage(outcome, { cookies, setHeaders })");
+    const helper = read("web/src/lib/server/member-page.ts");
+    expect(helper).toMatch(/intendedCookie[\s\S]*cookies\.set\(LOGIN_INTENDED_COOKIE/);
   });
 
   it("the read-only session bridge gains no session issuance", () => {

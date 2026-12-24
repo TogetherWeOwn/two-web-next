@@ -184,6 +184,12 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   },
   {
     method: "GET",
+    path: "/members",
+    enabled: true,
+    reads: { resource: "member-directory", action: "list", route: "members.directory" },
+  },
+  {
+    method: "GET",
     path: "/members/:user",
     enabled: true,
     reads: { resource: "profile", action: "view", route: "profiles.show" },
@@ -675,7 +681,7 @@ async function dispatchOwnedRequest(
   ) {
     const url = new URL(event.request.url);
     const path = url.pathname;
-    if ((path === "/members" || path === "/members/") && isTrustedHost(deps.appUrl, [url.host])) {
+    if (path === "/members/" && isTrustedHost(deps.appUrl, [url.host])) {
       const started = performance.now();
       const requestId = requestReference(event.request);
       setReleaseMetadata(deps.versionMetadata);
@@ -1013,7 +1019,9 @@ async function dispatchKitRequest(
       renewHome ||
       (response === releasedMemberResponse &&
         !isAttendeesRefresh(event.request) &&
-        ["/e/:key", "/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
+        ["/e/:key", "/leaderboards/members", "/profile", "/members", "/members/:user"].includes(
+          route.path,
+        ))
     ) {
       const html = await response.clone().text();
       accountDocument =

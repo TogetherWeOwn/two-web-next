@@ -436,7 +436,7 @@ export const ProfilePage: FC<{
                     errors?.leaderboard_opt_out ? PROFILE_ERROR_IDS.leaderboard_opt_out : undefined
                   }
                 />
-                Hide me from the member leaderboard
+                Hide me from the leaderboard and member list
               </label>
               <p class="profile-hint">
                 Opted out, you leave every board and every count. Tick to hide, untick to show

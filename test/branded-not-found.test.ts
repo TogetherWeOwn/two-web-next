@@ -75,7 +75,7 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
   expect(render).toHaveBeenCalledTimes(1);
 });
 
-it("serves only the two literal retired directory reads without entering page or member handlers", async () => {
+it("serves only the literal retired directory read without entering page or member handlers", async () => {
   const render = vi.fn((_path: string) => renderNotFoundDocument(suggestions));
   const hono = vi.fn(async () => new Response("Hono"));
   const deps = {
@@ -90,29 +90,27 @@ it("serves only the two literal retired directory reads without entering page or
     dispatchHookRequest({ request, url, route: { id: "/[...path]" }, isDataRequest }, deps);
   vi.mocked(cachedNotFoundSuggestions).mockResolvedValue(suggestions);
 
-  for (const path of ["/members", "/members/"]) {
-    for (const method of ["GET", "HEAD"]) {
-      const probe = new Request(`${env.APP_URL}${path}?q=private-canary`, {
-        method,
-        headers: {
-          accept: "application/json",
-          "cf-ray": "0123456789abcdef",
-          cookie: "__Host-two_session=private-canary",
-        },
-      });
-      const direct = await app.request(probe, undefined, env);
-      const native = await dispatch(probe);
-      expect(native.status).toBe(404);
-      expect(native.headers.get("x-two-renderer")).toBe("kit");
-      native.headers.delete("x-two-renderer");
-      expect([...native.headers]).toEqual([...direct.headers]);
-      expect(await native.text()).toBe(await direct.text());
-    }
+  for (const method of ["GET", "HEAD"]) {
+    const probe = new Request(`${env.APP_URL}/members/?q=private-canary`, {
+      method,
+      headers: {
+        accept: "application/json",
+        "cf-ray": "0123456789abcdef",
+        cookie: "__Host-two_session=private-canary",
+      },
+    });
+    const direct = await app.request(probe, undefined, env);
+    const native = await dispatch(probe);
+    expect(native.status).toBe(404);
+    expect(native.headers.get("x-two-renderer")).toBe("kit");
+    native.headers.delete("x-two-renderer");
+    expect([...native.headers]).toEqual([...direct.headers]);
+    expect(await native.text()).toBe(await direct.text());
   }
-  expect(render.mock.calls).toEqual([["/members"], ["/members/"]]);
+  expect(render.mock.calls).toEqual([["/members/"]]);
   expect(hono).not.toHaveBeenCalled();
 
-  const bare = new Request(`${env.APP_URL}/members`);
+  const bare = new Request(`${env.APP_URL}/members/`);
   for (const [path, method] of [
     ["/%6dembers", "GET"],
     ["/members//", "GET"],
@@ -127,10 +125,10 @@ it("serves only the two literal retired directory reads without entering page or
   }
   await dispatch(bare, undefined, true);
   expect(hono).toHaveBeenLastCalledWith(bare);
-  const foreign = new Request("https://foreign.example.test/members");
+  const foreign = new Request("https://foreign.example.test/members/");
   await dispatch(foreign, new URL(bare.url));
   expect(hono).toHaveBeenLastCalledWith(foreign);
-  expect(render).toHaveBeenCalledTimes(2);
+  expect(render).toHaveBeenCalledTimes(1);
   expect(deps.resolve).not.toHaveBeenCalled();
   expect(deps.sessionFor).not.toHaveBeenCalled();
   expect(deps.accessSink).not.toHaveBeenCalled();

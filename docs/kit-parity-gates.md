@@ -32,7 +32,8 @@ Hono pages that they compare against.
 | `GET /admin/join-attempts/:id` | `web/src/routes/admin/join-attempts/[id]/+page.svelte` (`csr=false` via the group layout, shared `getJoinAttempt` retention-window lookup with the Hono canonical-ID admission, classified-outage 503 mapping, private no-store, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; same outcome/source/time/trace fields, em-dash fallbacks and back navigation as the Hono detail, no raw provider/token payload) | join_attempts/view (`admin.join-attempts.show`, bridged moderator viewer) |
 | `GET /auth/recover` | `web/src/routes/auth/recover/+page.svelte` (`csr=false`, shared `#lib/Recovery.svelte` over the `RecoveryModel` shape). Both owners use the same guard order and intended-cookie signer. Kit calls the controller before resolving the document. Data URLs fall through to Hono without running recovery admission. | public |
 | `GET /profile` | `web/src/routes/profile/+page.svelte` (`csr=false`, one shared `web/src/lib/ProfileView.svelte`, member record + optional stats) | member (`profile`/`view`/`profile`) |
-| `GET /members/:user` | `web/src/routes/members/[user]/+page.svelte` (same shared view; retired `/members` directory has no route) | member (`profile`/`view`/`profiles.show`) |
+| `GET /members/:user` | `web/src/routes/members/[user]/+page.svelte` (same shared view) | member (`profile`/`view`/`profiles.show`) |
+| `GET /members` | `web/src/routes/members/+page.svelte` (`csr=false`, name search and pages of 20, see "Members directory" below) | member (`member-directory`/`list`/`members.directory`, bridged viewer) |
 | `GET /hotzones` | `web/src/routes/hotzones/+page.svelte` (`csr=false`, thin binding over `loadHotzonesIndexData` in `src/kit-hotzones.ts`, shared `renderHotzoneGrid`; season grammar 400s before any read, outage 503, anonymous board-view log, same `public, max-age=300` as the Hono handler) | public |
 | `GET /hotzones/joins` | `web/src/routes/hotzones/[signal]/+page.svelte` (`csr=false`, thin binding over `loadHotzoneSignalData` in `src/kit-hotzones.ts`, shared `renderHotzoneGrid`; locked joins/voice/games vocabulary with unknown segments 404, live joins aggregate, same 400/503/log/cache shape as the Hono handler) | public |
 | `GET /hotzones/voice` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the average number of people in voice for each hour from the bot, or says it has none) | public |
@@ -41,10 +42,9 @@ Hono pages that they compare against.
 | `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: same gate order, season/scope/activity grammar, ranking read and `private, no-store` as `src/leaderboards/routes.tsx`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) |
 | everything else | an endpoint family, or `[...path]` → `honoFetch` | — |
 
-The member board and the profile pages reuse the existing auth-status
+The member board, member list and profile pages reuse the existing auth-status
 controller for stale-tab recovery and bounded sign-out. The dispatch hook adds
-it only to authenticated member full HTML GETs on these three owned manifest
-entries, after the exact buffered response clears the member-read audit boundary.
+it only to authenticated member full HTML GETs on these owned manifest entries, after the exact buffered response clears the member-read audit boundary.
 Only then may it attach the signed read-only status probe; HEAD, fragments, data,
 refused reads and public pages gain neither. The probe never authenticates a
 member or renews the server session. Admin probe behavior remains separate,
@@ -60,30 +60,22 @@ outside the member-read boundary; anything else is member data). The gates
 derive the expected `x-two-renderer` marker from the shipped manifest; a
 hard-coded `"kit"` expectation is a finding.
 
-### Dormant members directory
+### Members directory
 
-The [published privacy terms](../src/privacy-content.ts) cover audited profile
-lookups by ID and the scoped member leaderboard. The saved leaderboard switch
-applies to boards. The web roster records guild membership at last sign-in.
-Neither establishes current directory membership or permission to list a profile.
+`GET /members` lists members to signed-in members. It uses the access rule of
+`/members/:user` (`memberPageAccess` in `src/profiles/kit.ts`): a guest signs in
+first and comes back, a non-member gets 403, and an unreadable session gets 503.
+`/members/` stays a retired 404.
 
-The [unmounted directory boundary](../src/members-directory.server.ts)
-requires a member session and an injected source and audit sink. It projects
-only display name and a link to the existing profile for explicitly listed,
-current members. It makes one capped read and requires an audit of fetched
-owners other than the viewer before releasing the response. An empty or
-self-only read needs no audit row. The synthetic SvelteKit build exercises the
-boundary and the existing directory component. The installed Worker fixture
-checks that the scratch route stays unavailable and both retired `/members`
-forms return the same 404 with the binding unset or enabled. Synthetic sessions
-verify that the neighboring profile still requires membership and an audited
-read to release its contents.
+[`src/members-directory.server.ts`](../src/members-directory.server.ts) reads
+at most 21 members for a page and 6 newcomers inside the audited member-read
+boundary. A page shows names, avatars, up to three profile games and the month
+each member joined. Its links carry Discord IDs, as profile addresses do.
 
-Activation needs a separately authorized, current membership and directory
-eligibility source that applies visibility before a storage-side limit and
-deadline. The activation change also needs a distinct route and a view for the
-approved fields. The synthetic display rank, activity, counts and search in
-the fixture confer no data permissions.
+The list uses the member board's rule, applied in SQL before the limit:
+`users.member` is true and `leaderboard_opt_out` is not set. `users.member` is
+server membership at the last sign-in, so a member who has left stays listed
+until the account is removed. A hide chosen only in Discord does not apply here.
 
 ## QA lane ordering
 
