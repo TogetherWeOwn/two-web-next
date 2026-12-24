@@ -156,10 +156,16 @@ try {
         await eventPage.goto(`/e/${EVENT_KEY}`);
         const voice = eventPage.locator('[data-live="event-voice"]');
         await expect(voice).not.toContainText("Raid 1");
+        const cookies = await eventPage.context().cookies();
         await measure(
           "event room fills -> event page",
           () => bot.change((picture) => (picture.voice.rooms[0].event_key = EVENT_KEY)),
           () => expect(voice).toContainText("Raid 1"),
+        );
+        assert.deepEqual(
+          await eventPage.context().cookies(),
+          cookies,
+          "The update kept the sign-in",
         );
         await capture(eventPage, "event-live");
 
