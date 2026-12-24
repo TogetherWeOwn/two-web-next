@@ -15,10 +15,13 @@ import AdminEventEdit from ${JSON.stringify(join(lib, "AdminEventEdit.svelte"))}
 import AdminEventNew from ${JSON.stringify(join(lib, "AdminEventNew.svelte"))};
 import { featuredFormView } from ${JSON.stringify(join(admin, "kit-featured-edit.ts"))};
 import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
+import EventsSearchTooLong from ${JSON.stringify(join(lib, "EventsSearchTooLong.svelte"))};
 import FeaturedForm from ${JSON.stringify(join(lib, "FeaturedForm.svelte"))};
 import HotzoneRefusal from ${JSON.stringify(join(lib, "HotzoneRefusal.svelte"))};
 import OpsOverrides from ${JSON.stringify(join(lib, "OpsOverrides.svelte"))};
+import ProfileView from ${JSON.stringify(join(lib, "ProfileView.svelte"))};
 import Recovery from ${JSON.stringify(join(lib, "Recovery.svelte"))};
+import RsvpRefusal from ${JSON.stringify(join(lib, "RsvpRefusal.svelte"))};
 import { buildEventCreateView } from ${JSON.stringify(join(admin, "kit-event-create.ts"))};
 import { refusedEventEditorView } from ${JSON.stringify(join(admin, "kit-event-edit.ts"))};
 
@@ -34,8 +37,10 @@ const document = (component, props) => {
 const pages = {
   "admin-error": AdminError,
   error: ErrorShell,
+  "events-search-too-long": EventsSearchTooLong,
   "hotzone-refusal": HotzoneRefusal,
   "ops-overrides": OpsOverrides,
+  "rsvp-refusal": RsvpRefusal,
 };
 
 export function renderSitePage({ kind, ...page }) {
@@ -45,6 +50,9 @@ export function renderSitePage({ kind, ...page }) {
   if (kind === "admin-event-edit")
     return document(AdminEventEdit, { view: refusedEventEditorView(page) });
   if (kind === "featured-form") return document(FeaturedForm, featuredFormView(page));
+  if (kind === "profile-draft") {
+    return document(ProfileView, { ...page, isOwner: true, statsDraftWarning: true });
+  }
   return document(pages[kind], page);
 }
 `;

@@ -2,7 +2,9 @@ import type { EventRow } from "./admin/store";
 import type { OpsOverridesPanel } from "./admin/ops-overrides";
 import type { FeaturedEditRow } from "./admin/store-featured";
 import type { SuggestedEvent } from "./events/suggestions";
+import type { RsvpRefusalModel } from "./events/rsvp-refusal";
 import type { KitErrorStatus } from "./kit-errors";
+import type { KitProfileWriteDraft } from "./profiles/kit-write";
 import type { RecoveryModel } from "./recovery-outcome";
 
 export interface SiteErrorPage {
@@ -65,14 +67,29 @@ export interface OpsOverridesPage {
   panel?: OpsOverridesPanel;
 }
 
+export type RsvpRefusalPage = { kind: "rsvp-refusal" } & RsvpRefusalModel;
+
+export type ProfileDraftPage = { kind: "profile-draft"; appUrl: string } & Omit<
+  KitProfileWriteDraft,
+  "status"
+>;
+
+export interface EventsSearchTooLongSitePage {
+  kind: "events-search-too-long";
+  appUrl: string;
+}
+
 export type SitePage =
   | SiteErrorPage
   | AdminErrorPage
   | AdminEventNewPage
   | AdminEventEditPage
+  | EventsSearchTooLongSitePage
   | FeaturedFormPage
   | HotzoneRefusalPage
   | OpsOverridesPage
+  | ProfileDraftPage
+  | RsvpRefusalPage
   | SiteRecoveryPage;
 
 export type SitePageRenderer = (page: SitePage) => Promise<string>;

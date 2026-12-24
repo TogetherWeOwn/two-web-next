@@ -14,7 +14,10 @@ import {
   RateLimitedPage,
   renderErrorDocument,
 } from "./error-pages";
+import { renderRsvpRefusal } from "./events/rsvp-refusal-hono";
+import { EventsSearchTooLongPage } from "./events/pages";
 import { HotzoneBadSeasonPage, HotzoneSignalNotFoundPage } from "./hotzones/pages";
+import { ProfilePage } from "./profiles/pages";
 import { honoRecoveryRenderer } from "./recovery-hono";
 import type { SiteErrorPage, SitePage } from "./site-page";
 
@@ -72,6 +75,14 @@ export function renderHonoSitePage(page: SitePage): Promise<string> {
     return renderErrorDocument(<OpsOverridesPage panel={page.panel} />);
   }
   if (page.kind === "error") return renderErrorDocument(errorPage(page));
+  if (page.kind === "rsvp-refusal") return renderErrorDocument(renderRsvpRefusal(page));
+  if (page.kind === "events-search-too-long") {
+    return renderErrorDocument(<EventsSearchTooLongPage appUrl={page.appUrl} />);
+  }
+  if (page.kind === "profile-draft") {
+    const { kind: _, ...draft } = page;
+    return renderErrorDocument(<ProfilePage {...draft} isOwner statsDraftWarning />);
+  }
   const Refusal = page.code === 400 ? HotzoneBadSeasonPage : HotzoneSignalNotFoundPage;
   return renderErrorDocument(<Refusal supportReference={page.supportReference} />);
 }

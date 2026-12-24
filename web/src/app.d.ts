@@ -2,7 +2,6 @@ import type { Env as AppEnv } from "../../src/env";
 import type { KitHomePanels } from "../../src/kit-home-panels";
 import type { KitLocals } from "../../src/kit-session";
 import type { EventGoneModel, EventMissingModel } from "../../src/kit-event-states";
-import type { KitProfileWriteDraft } from "../../src/profiles/kit-write";
 import type { RecoveryModel } from "../../src/recovery-outcome";
 import type { SitePage } from "../../src/site-page";
 
@@ -28,8 +27,6 @@ declare global {
       runAdminEventEditorAction?: () => Promise<Response>;
       runAdminFeaturedAction?: () => Promise<Response>;
       runAdminRsvpForm?: () => Promise<Response>;
-      profileWriteDraft?: KitProfileWriteDraft;
-      profileWriteResponse?: Response;
     }
     interface Error {
       message: string;
