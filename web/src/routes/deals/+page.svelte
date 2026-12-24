@@ -29,18 +29,18 @@ function dealsHref(store: string | null, price: Price) {
 </svelte:head>
 
 {#if data.directory}
-  <EmberShell title={data.directory.page === 1 ? "Games" : `Games · Page ${data.directory.page}`} canonical={data.canonical} theme="schedule" mainClass="events-page"
+  <EmberShell title={data.directory.page === 1 ? "Games" : `Games · Page ${data.directory.page}`} canonical={data.canonical} theme="schedule" scheduleStyles={false}
     description="Browse games in the Together We Own catalog for game details, supported platforms, and verified store offers.">
     <h1>Games</h1>
     <p><a href="/deals">Browse game deals</a></p>
     {#if data.directory.games.length}
-      <ul class="wrap-anywhere">
+      <ul class="chips wrap-anywhere" role="list">
         {#each data.directory.games as game (game.slug)}
           <li><a href={`/games/${game.slug}`}>{game.name}</a></li>
         {/each}
       </ul>
       {#if data.directory.page > 1 || data.directory.hasNext}
-        <nav aria-label="Game catalog pages">
+        <nav class="pages" aria-label="Game catalog pages">
           {#if data.directory.page > 1}<a rel="prev" href={data.directory.page === 2 ? "/deals?view=games" : `/deals?view=games&page=${data.directory.page - 1}`}>Previous page</a>{/if}
           <span>Page {data.directory.page}</span>
           {#if data.directory.hasNext}<a rel="next" href={`/deals?view=games&page=${data.directory.page + 1}`}>Next page</a>{/if}
@@ -54,20 +54,20 @@ function dealsHref(store: string | null, price: Price) {
   </EmberShell>
 {:else}
   {#if data.jsonLd}<JsonLd testid="catalog-jsonld" json={data.jsonLd} />{/if}
-  <EmberShell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" scheduleStyles={false} mainClass="deals-page" activeNav="deals"
+  <EmberShell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" scheduleStyles={false} activeNav="deals"
     description={data.store
       ? `Current ${data.store} game deals and free games, with the lowest price Together We Own has recorded for each. Check the offer before you buy.`
       : "Compare game deals from verified stores, see the lowest price Together We Own has recorded, and check the current offer before you buy."}>
-    <h1 class="deals-heading">{data.store ? `${data.store} game deals` : "Game deals"}</h1>
+    <h1>{data.store ? `${data.store} game deals` : "Game deals"}</h1>
     {#if data.gamesBrowseHref}<p><a href={data.gamesBrowseHref}>Browse all games</a></p>{/if}
-    <nav aria-label="Deals by store">
+    <nav class="chips" aria-label="Deals by store">
       {#if data.store}<a href={dealsHref(null, price)}>All game deals</a>{/if}
       {#each data.stores as store (store.slug)}
         {#if store.slug !== data.storeSlug}<a href={dealsHref(store.slug, price)}>{store.name} deals</a>{/if}
       {/each}
     </nav>
     <search aria-label="Deals by price">
-      <div class="price-filter">
+      <div class="segments price-filter">
         <a href={dealsHref(data.storeSlug, null)} aria-current={price || data.budget?.value || data.budget?.invalid ? undefined : "true"}>All prices</a>
         <a href={dealsHref(data.storeSlug, "free")} aria-current={price === "free" ? "true" : undefined}>Free only</a>
         <a href={dealsHref(data.storeSlug, "low")} aria-current={price === "low" ? "true" : undefined}>At recorded low</a>
@@ -80,10 +80,10 @@ function dealsHref(store: string | null, price: Price) {
             <input id="deals-price-max" name="price_max" type="text" inputmode="decimal" autocomplete="off"
               pattern={DEALS_BUDGET_PATTERN} maxlength="7" value={data.budget.value}
               aria-invalid={data.budget.invalid ? "true" : undefined} aria-describedby="deals-budget-help" />
-            <button type="submit" class="btn">Apply filter</button>
+            <button type="submit" class="btn secondary">Apply filter</button>
             {#if data.budget.value || data.budget.invalid}<a href={dealsHref(null, price)}>Clear maximum price</a>{/if}
           </div>
-          <p id="deals-budget-help">
+          <p id="deals-budget-help" class="muted">
             {#if data.budget.invalid}Enter one amount from $0 to $1,000 with up to two decimal places.{:else}Up to $1,000 with two decimal places. Use 0 for free offers.{/if}
           </p>
         </form>
@@ -97,81 +97,32 @@ function dealsHref(store: string | null, price: Price) {
         {/each}
       </ul>
     {:else if price && !data.budget?.invalid}
-      <p>There are no verified {price === "free" ? "free" : "recorded-low"} {data.budget?.value ? "USD " : ""}{data.store ? `${data.store} ` : ""}offers{data.budget?.value ? ` at or below $${data.budget.value}` : ""} right now. <a href={dealsHref(data.storeSlug, null)}>Show all prices</a>.</p>
+      <p class="card">There are no verified {price === "free" ? "free" : "recorded-low"} {data.budget?.value ? "USD " : ""}{data.store ? `${data.store} ` : ""}offers{data.budget?.value ? ` at or below $${data.budget.value}` : ""} right now. <a href={dealsHref(data.storeSlug, null)}>Show all prices</a>.</p>
     {:else if data.budget?.value}
-      <p>No verified USD deals at or below ${data.budget.value} are available right now.</p>
+      <p class="card">No verified USD deals at or below ${data.budget.value} are available right now.</p>
     {:else if !data.budget?.invalid}
-      <p>There are no verified {data.store ? `${data.store} ` : ""}deals available right now.</p>
+      <p class="card">There are no verified {data.store ? `${data.store} ` : ""}deals available right now.</p>
     {/if}
-    <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
+    <p><a class="btn" href="/join?source=seo_deals">Join TWO Discord</a></p>
     <IgdbAttribution />
     {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   </EmberShell>
 {/if}
 
 <style>
-  .deals-heading {
-    font-size: min(11.25vw, clamp(3rem, 7vw, 5rem));
-    margin: 0.5rem 0 1rem;
-  }
-
-  :global(.deals-page a:not(.btn)) {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-
   .deals-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
     gap: 1rem;
     list-style: none;
+    margin: 1.25rem 0;
     padding: 0;
   }
-
-  nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-  }
-
-  .price-filter {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-block: 0.75rem 1rem;
-  }
-
-  .price-filter a {
-    padding: 0.25rem 0.75rem;
-    border: 1px solid var(--color-lobby-line);
-    border-radius: 0.5rem;
-  }
-
-  .price-filter a[aria-current="true"] {
-    background: var(--color-lobby-raised);
-    border-color: currentColor;
-    font-weight: 700;
-    text-decoration: none;
-  }
-
-  .budget-form { margin-block: 1rem; }
-  .budget-form label { display: block; margin-block-end: 0.25rem; font-weight: 600; }
+  .pages { display: flex; flex-wrap: wrap; gap: 1rem; margin-block: 1.25rem; }
+  .budget-form { margin-block: 1rem 1.25rem; }
+  .budget-form label { display: block; margin-block-end: 6px; }
   .budget-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
-  .budget-controls input {
-    box-sizing: border-box;
-    inline-size: 7rem;
-    max-inline-size: 100%;
-    padding-inline: 0.75rem;
-    border: 1px solid var(--color-lobby-line);
-    border-radius: 0.25rem;
-    background: var(--color-lobby-raised);
-    color: var(--color-lobby-ink);
-    font: inherit;
-    font-size: max(1rem, 1em);
-  }
-  .budget-controls input[aria-invalid="true"] { border-color: var(--color-danger); }
-  .budget-controls input, .budget-controls button, .budget-controls a { min-block-size: 3rem; }
-  .budget-controls a { display: inline-flex; align-items: center; }
-  .budget-form p { margin-block: 0.25rem 0; }
+  .budget-controls input { inline-size: 7rem; }
+  .budget-controls input[aria-invalid="true"] { border-color: var(--danger); }
+  .budget-form p { margin-block: 6px 0; }
 </style>

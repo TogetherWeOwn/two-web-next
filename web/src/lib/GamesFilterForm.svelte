@@ -6,13 +6,15 @@ let { form }: { form: GamesFilterFormModel } = $props();
 
 {#if form.removals.length}
   <nav class="refinements" aria-label="Active filters">
-    <ul>
+    <ul class="chips">
       {#each form.removals as item (item.href)}
         <li><a href={item.href}><span class="sr-only">Remove filter:</span> {item.label} <span aria-hidden="true">×</span></a></li>
       {/each}
     </ul>
   </nav>
 {/if}
+<details class="filter-panel" open={form.removals.length > 0}>
+<summary>Filters</summary>
 <form class="filters" method="get" action="/games" aria-label="Filter games">
   {#if form.sort}<input type="hidden" name="sort" value={form.sort} />{/if}
   {#each form.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
@@ -145,69 +147,47 @@ let { form }: { form: GamesFilterFormModel } = $props();
     {#if form.clearHref}<a href={form.clearHref}>Clear filters</a>{/if}
   </p>
 </form>
+</details>
 
 <style>
-  .refinements ul { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
-  .refinements a {
-    display: inline-block;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--g2);
-    padding: 0.25rem 0.75rem;
-    color: inherit;
+  .filter-panel { margin-block: 0 1.25rem; border: 1px solid var(--color-hair2); border-radius: var(--radius-l); background: var(--ember-card); }
+  .filter-panel summary { padding: 12px 20px; }
+  .filter-panel summary::marker { color: var(--ember); }
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    align-items: start;
+    gap: 1.25rem 1.75rem;
+    padding: 8px 20px 20px;
   }
-  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; accent-color: var(--ember); }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;
+    align-content: start;
     gap: 0.5rem 1rem;
-    margin: 0;
-    border: 1px solid var(--border);
-    border-radius: 0.75rem;
-    background: var(--g2);
-    color: inherit;
-    padding: 0.5rem 0.75rem 0.75rem;
-  }
-  .filters legend { padding-inline: 0.25rem; font-weight: 700; }
-  .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
-  .filters .choice { display: grid; align-content: start; gap: 0.25rem; min-inline-size: 0; }
-  .filters select { min-block-size: 3rem; max-inline-size: 100%; font: inherit; }
-  .filters small { max-inline-size: 30ch; }
-  .filters .deck { min-block-size: 3rem; }
-  .filters input[type="number"] {
-    width: 5.5rem;
-    background: var(--g0);
-    color: var(--t1);
-    border: 1px solid var(--t3);
-    border-radius: var(--radius-s);
-  }
-  .filters input:is([type="checkbox"], [type="radio"]):not(:focus-visible) {
-    outline: 1px solid var(--t3);
-    outline-offset: 1px;
-  }
-  .filters input[type="checkbox"] { border-radius: 2px; }
-  .filters input[type="radio"] { border-radius: 50%; }
-  .review-field { display: grid; justify-items: start; gap: 0.375rem; }
-  .review-field input { font: inherit; min-block-size: 2rem; }
-  @media (pointer: coarse) { .review-field input { min-block-size: 3rem; } }
-  .themes { min-inline-size: 0; max-inline-size: 100%; }
-  .themes select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2rem; font: inherit; }
-  .themes label { overflow-wrap: anywhere; }
-  @media (pointer: coarse) {
-    .themes select { min-block-size: 3rem; }
-  }
-  .filters .playtime {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.25rem 0.75rem;
     min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
   }
-  .playtime input { grid-column: 2; grid-row: 1 / span 2; font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
-  .playtime .hint { grid-column: 1; color: var(--color-lobby-muted); font-size: 0.875rem; }
-  .filters .critic-score { display: grid; justify-items: start; gap: 0.375rem; }
-  .critic-score input { font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
-  .score-hint { color: var(--color-lobby-muted); font-size: 0.875rem; }
-  #subscriptions-scope { flex-basis: 100%; margin: 0; color: var(--color-lobby-muted); font-size: 0.875rem; }
-  .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
+  .filters legend {
+    padding: 0 0 8px;
+    color: var(--t3);
+    font: var(--text-label) / 1.4 var(--font-data);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+  .filters label { display: inline-flex; align-items: center; gap: 0.5rem; min-block-size: 32px; }
+  .filters label:has(input:is([type="checkbox"], [type="radio"])) { font-weight: var(--font-weight-regular); }
+  .filters .choice { display: grid; align-content: start; gap: 0.25rem; min-inline-size: 0; }
+  .filters fieldset > .choice, .filters select { inline-size: 100%; }
+  .filters input[type="number"] { inline-size: 5.5rem; }
+  .filters :is(small, .hint, .score-hint, #subscriptions-scope) { flex-basis: 100%; margin: 0; color: var(--t3); font-size: var(--text-small); }
+  .themes label { overflow-wrap: anywhere; }
+  .review-field, .filters .critic-score, .filters .playtime { display: grid; justify-items: start; gap: 0.25rem; }
+  .filters .actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 1rem; margin: 0; }
+  @media (pointer: coarse) {
+    .filters label { min-block-size: 44px; }
+  }
 </style>

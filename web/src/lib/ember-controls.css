@@ -156,6 +156,12 @@
 .ember-shell .card {
   box-shadow: var(--ember-card-shadow);
 }
+.ember-shell .card h3 {
+  font-size: 18px;
+}
+.ember-shell .card p {
+  margin-top: 0;
+}
 .ember-shell .notice {
   padding: 14px 18px;
   border: 1px solid var(--ember-hair-2);
@@ -180,6 +186,178 @@
 .ember-shell summary {
   cursor: pointer;
   font-weight: var(--two-font-weight-semibold);
+}
+
+/* A list where each card opens one page */
+.ember-shell .link-rows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ember-shell .link-rows > li {
+  position: relative;
+  padding: 14px 18px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-m);
+  background: var(--ember-card);
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+  overflow-wrap: anywhere;
+}
+.ember-shell .link-rows > li:has(> a:hover) {
+  border-color: var(--two-color-ember);
+}
+.ember-shell .link-rows > li > a:first-child {
+  color: var(--two-color-text-primary);
+  font-size: var(--two-font-size-ui);
+  font-weight: var(--two-font-weight-semibold);
+  text-decoration: none;
+}
+.ember-shell .link-rows > li > a:first-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+/* Links in a row: chips for filters and tags, segments to switch a view */
+.ember-shell .chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.ember-shell .chips > span {
+  min-width: 84px;
+  color: var(--two-color-text-tertiary);
+  font: var(--two-font-size-label) / 1.4 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+  text-transform: uppercase;
+}
+.ember-shell .chips a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-pill);
+  color: var(--two-color-text-secondary);
+  font-size: var(--two-font-size-small);
+  font-weight: var(--two-font-weight-medium);
+  text-decoration: none;
+}
+.ember-shell .chips a:hover {
+  border-color: var(--two-color-line-control);
+  color: var(--two-color-text-primary);
+}
+.ember-shell .chips a[aria-current] {
+  border-color: var(--two-color-ember);
+  background: var(--two-color-bg-raised);
+  color: var(--two-color-text-primary);
+}
+.ember-shell .segments {
+  display: inline-flex;
+  box-sizing: border-box;
+  max-width: 100%;
+  border: 1px solid var(--two-color-line-control);
+  border-radius: var(--two-radius-s);
+  background: var(--two-color-bg-surface);
+}
+.ember-shell .segments > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 5px;
+  color: var(--two-color-text-secondary);
+  font-size: var(--two-font-size-small);
+  font-weight: var(--two-font-weight-medium);
+  text-align: center;
+  text-decoration: none;
+}
+.ember-shell .segments > a:hover {
+  color: var(--two-color-text-primary);
+  text-decoration: underline;
+}
+.ember-shell .segments > a[aria-current] {
+  background: var(--ember-primary);
+  color: var(--two-color-on-accent);
+  font-weight: var(--two-font-weight-semibold);
+}
+.ember-shell .segments .count {
+  font-family: var(--two-font-data);
+}
+@media (pointer: coarse) {
+  .ember-shell :is(.chips a, .segments > a) {
+    min-height: 44px;
+  }
+}
+@media (max-width: 480px) {
+  .ember-shell .segments {
+    display: flex;
+  }
+  .ember-shell .segments > a {
+    flex: 1 1 auto;
+    padding: 0 8px;
+  }
+}
+
+/* Facts as rows, or as a grid of tiles */
+.ember-shell :is(.fact-list, .fact-tiles) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ember-shell .fact-list > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 16px;
+  padding: 11px 0;
+}
+.ember-shell .fact-list > div + div {
+  border-top: 1px solid var(--ember-hair-1);
+}
+.ember-shell :is(.fact-list, .fact-tiles) dt {
+  color: var(--two-color-text-tertiary);
+  font: var(--two-font-size-label) / 1.8 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+  text-transform: uppercase;
+}
+.ember-shell :is(.fact-list, .fact-tiles) dd {
+  margin: 0;
+  color: var(--two-color-text-primary);
+  font-size: var(--two-font-size-ui);
+  font-variant-numeric: tabular-nums;
+}
+.ember-shell .fact-list dd {
+  grid-column: 2;
+  text-align: right;
+}
+.ember-shell .fact-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 10px;
+}
+.ember-shell .fact-tiles > div {
+  padding: 12px 14px;
+  border: 1px solid var(--ember-hair-1);
+  border-radius: var(--two-radius-m);
+  background: var(--ember-card);
+}
+.ember-shell .fact-tiles dd + dd {
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+}
+.ember-shell .muted {
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
 }
 
 /* Tables */
@@ -212,5 +390,8 @@
   }
   .ember-shell .notice {
     border-left: 4px solid CanvasText;
+  }
+  .ember-shell :is(.segments, .chips) > a[aria-current] {
+    text-decoration-line: underline;
   }
 }
