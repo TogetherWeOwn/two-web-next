@@ -104,6 +104,7 @@ import { dealsHubLinked } from ${JSON.stringify(resolve("src/games/routes.ts"))}
 export const stamp = (request, env) => ${guard} ? renderDate(request, env).toISOString() : "live";
 let env;
 const pendingSitePage = () => undefined;
+const serveLive = ({ event, resolve }) => resolve(event);
 ${captureHookSource()}
 export const respond = (request, bindings, resolve) => {
   env = bindings;
