@@ -174,6 +174,7 @@ export const catalogPayloads = [
       gamesEnabled: false,
       gamesBrowseHref: null,
       directory: null,
+      filterFresh: null,
       budget: { value: "", invalid: false },
       store: null,
       storeSlug: null,

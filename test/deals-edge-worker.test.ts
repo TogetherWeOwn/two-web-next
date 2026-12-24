@@ -166,6 +166,11 @@ it("grants an origin TTL only to the edge fill and never past the soonest offer 
   expect(dealsEdgeTtlSeconds([at(3600), at(25.9)], now)).toBe(24);
   expect(dealsEdgeTtlSeconds([at(3600), at(1.5)], now)).toBe(0);
   expect(dealsEdgeTtlSeconds([{ validUntil: "not a date" }], now)).toBe(0);
+  const claim = (seconds: number) => ({ ...at(3600), discountUntil: at(seconds).validUntil });
+  expect(dealsEdgeTtlSeconds([at(3600), claim(25.9)], now)).toBe(24);
+  expect(dealsEdgeTtlSeconds([claim(1.5)], now)).toBe(0);
+  expect(dealsEdgeTtlSeconds([claim(3600)], now)).toBe(60);
+  expect(dealsEdgeTtlSeconds([{ ...claim(3600), ...at(25.9) }], now)).toBe(24);
 
   const fill = (target: string, headers: HeadersInit = {}) =>
     new Request(target, { headers: { [DEALS_EDGE_FILL]: "1", ...headers } });

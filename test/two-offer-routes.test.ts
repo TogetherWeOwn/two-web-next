@@ -155,7 +155,7 @@ function dealRow(slug: string, name: string, store: "steam" | "humble-bundle", p
     affiliate_url: null,
     currency: "USD",
     price_minor: 2400,
-    historical_low_cents: null,
+    historical_low_cents: null as number | null,
     is_historical_low: false,
     observed_at: "2026-12-01T08:00:00.000Z",
     valid_until: "2026-12-02T08:00:00.000Z",
@@ -549,6 +549,71 @@ describe("/deals carries a Steam offer to the game page", () => {
       quoted(6.5 - QUOTE_LIFE, 4800, 3000);
       expect(await fill()).toEqual(["5", ["USD 30.00"]]);
     });
+  });
+
+  it("loads the filter script only on price filter URLs, never on a landing page", async () => {
+    const freshFor = async (path: string) =>
+      (await visit(loadDeals, renderDeals, path)).match(
+        /<script src="\/islands\/deals-filter\.js" data-fresh="(\d+)" defer>/,
+      )?.[1];
+    for (const path of ["/deals", "/deals?store=steam", "/deals?store=humble"])
+      expect(await freshFor(path), path).toBeUndefined();
+    for (const path of ["/deals?price=free", "/deals?store=humble&price=", "/deals?price_max=25"])
+      expect(await freshFor(path), path).toBe("60");
+    // The only offer expires in 6.5 seconds, so the view may be reused for 5.
+    listedDeals = [{ ...dealRows[3]!, valid_until: new Date(NOON.getTime() + 6500).toISOString() }];
+    expect(await freshFor("/deals?price=")).toBe("5");
+  });
+
+  it("renders the parts of a filter page that the filter script looks for", async () => {
+    listedDeals = [dealRows[3]!];
+    const html = await visit(loadDeals, renderDeals, "/deals?price=");
+    const main = /<main [^>]*id="main"[^>]*>(.*)<\/main>/s.exec(html)![1]!;
+    expect(main).toMatch(/<h1\b/);
+    expect(main).toMatch(/<nav\b[^>]*>.*<a href="\/deals\?.*<\/nav>/s);
+    expect(main).toMatch(/<search\b[^>]*>.*<a href="\/deals\?.*<\/search>/s);
+    expect(main).toMatch(/<ul class="deals-grid\b[^>]*>.*<li\b/s);
+  });
+
+  it("reuses a filtered view no longer than the discount borrowed from an older quote", async () => {
+    const quoteChecked = (ms: number) => {
+      const observedAt = new Date(NOON.getTime() - 72 * 3_600_000 + ms).toISOString();
+      const quote = { ...alertUpdate.quote, initialMinor: 4800, finalMinor: 2400 };
+      alertUpdate = { ...alertUpdate, observedAt, quote };
+    };
+    listedDeals = [dealRows[0]!];
+    const view = async () => {
+      const html = await visit(loadDeals, renderDeals, "/deals?price=");
+      expect(text(html)).toContain("USD 24.00");
+      return [/data-fresh="(\d+)"/.exec(html)?.[1], text(html).includes("USD 48.00")];
+    };
+    quoteChecked(3_600_000);
+    expect(await view()).toEqual(["60", true]);
+    quoteChecked(6500);
+    expect(await view()).toEqual(["5", true]);
+    quoteChecked(0);
+    expect(await view()).toEqual(["60", false]);
+  });
+
+  it.each([
+    ["every offer", "/deals?price=", { price_minor: 2400 }, 2400, 2400],
+    ["recorded lows", "/deals?price=low", { price_minor: 2400 }, 4800, 3000],
+    ["free offers", "/deals?price=free", { price_minor: 0 }, 4800, 3000],
+  ])("reuses a view of %s no longer than the quote that hides one", async (...row) => {
+    const [, path, over, initialMinor, finalMinor] = row;
+    const at = (ms: number) => new Date(NOON.getTime() + ms).toISOString();
+    const low = { historical_low_cents: over.price_minor, is_historical_low: true };
+    const dates = { observed_at: at(-96 * 3_600_000), valid_until: at(86_400_000) };
+    listedDeals = [{ ...dealRows[0]!, ...low, ...dates, ...over }];
+    const view = async (quoteLeft: number) => {
+      const quote = { ...alertUpdate.quote, initialMinor, finalMinor };
+      alertUpdate = { ...alertUpdate, observedAt: at(quoteLeft - 72 * 3_600_000), quote };
+      const html = await visit(loadDeals, renderDeals, path);
+      return [/data-fresh="(\d+)"/.exec(html)?.[1], text(html).includes(kestrel.name)];
+    };
+    expect(await view(3_600_000)).toEqual(["60", false]);
+    expect(await view(6500)).toEqual(["5", false]);
+    expect(await view(0)).toEqual(["60", true]);
   });
 
   describe("when the stored Kestrel Run deal outlives its quote", () => {

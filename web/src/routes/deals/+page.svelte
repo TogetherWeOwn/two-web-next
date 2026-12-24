@@ -20,11 +20,22 @@ function dealsHref(store: string | null, price: Price) {
   if (price) params.set("price", price);
   return params.size ? `/deals?${params}` : "/deals";
 }
+
+const unfiltered = $derived(
+  !data.directory && !data.store && !price && !data.budget?.value && !data.budget?.invalid,
+);
+const filtered = $derived(typeof data.filterFresh === "number");
+const filterIsland = $derived(
+  `<script src="/islands/deals-filter.js" data-fresh="${data.filterFresh}" defer></` + "script>",
+);
 </script>
 
 <svelte:head>
-  {#if !data.directory && !data.store && !price && !data.budget?.value && !data.budget?.invalid}
+  {#if unfiltered && !filtered}
     <link rel="alternate" type="text/markdown" title="Markdown version" href={DEALS_MARKDOWN_PATH} />
+  {:else if filtered}
+    {#if unfiltered}<link rel="alternate" type="text/markdown" title="Markdown version" href={DEALS_MARKDOWN_PATH} />{/if}
+    {@html filterIsland}
   {/if}
 </svelte:head>
 

@@ -1,6 +1,10 @@
 import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
-import { DEALS_EDGE_DOCUMENT, dealsEdgeDocumentTtl } from "../../../../src/deals-edge-policy";
+import {
+  DEALS_EDGE_DOCUMENT,
+  dealsEdgeDocumentTtl,
+  dealsEdgeTtlSeconds,
+} from "../../../../src/deals-edge-policy";
 import {
   CATALOG_DIRECTORY_SIZE,
   catalogDb,
@@ -113,6 +117,11 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const storeName = store && DEAL_STORES[store].name;
   return {
     directory: null,
+    // Seconds the filter script may reuse this view. Landing pages get no script (null).
+    filterFresh:
+      url.searchParams.has("price") || url.searchParams.has("price_max")
+        ? dealsEdgeTtlSeconds(expiring)
+        : null,
     deals,
     budget,
     store: storeName ?? null,
