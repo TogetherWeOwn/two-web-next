@@ -292,6 +292,59 @@ describe("GDA read path", () => {
     expect(await serve(free, priced({}, hoursAgo(4)))).toEqual(kept(free));
   });
 
+  it("reconciles low labels and discounts on both pages after one store refresh", async () => {
+    const sale = "$12.49, was $24.99";
+    const low = `${sale}, recent low`;
+    const half = `${sale}, 50% off`;
+    // Our price and recorded low, the API's price and its check's age in hours, then /games and /deals.
+    // We rechecked every offer 6 minutes ago, and the API calls each of its prices a recent low.
+    const cases: [string, number, number, number, number, string, string][] = [
+      ["unchanged", 1249, 1249, 1249, 4, low, half],
+      ["unchanged, once lower", 1249, 499, 1249, 4, sale, half],
+      ["unchanged, once free", 1249, 0, 1249, 4, sale, half],
+      ["risen", 1249, 999, 999, 4, "hidden", "$12.49"],
+      ["fallen", 999, 999, 1249, 4, "hidden", "$9.99"],
+      ["free", 0, 0, 0, 4, "$0.00, was $24.99, recent low", "$0.00"],
+      ["now free", 0, 0, 1249, 4, "hidden", "$0.00"],
+      ["no longer free", 1249, 0, 0, 4, "hidden", "$12.49"],
+      ["newer quote", 1999, 1499, 1249, 0, low, half],
+      ["newer quote, once lower", 1999, 499, 1249, 0, sale, half],
+    ];
+    const { gda } = client((appId) => {
+      const [, , , finalMinor, age] = cases[Number(appId) - 1]!;
+      const allTime = { since: hoursAgo(48), sinceExact: true, finalMinor };
+      return { ...priced({ finalMinor }, hoursAgo(age)), lows: { currency: "USD", allTime } };
+    });
+    const offers = cases.map(([slug, minor, historicalLowMinor], i) => {
+      const amount = minor / 100;
+      const price = `USD\u00a0${amount.toFixed(2)}`;
+      return refreshed({ slug, href: href(String(i + 1)), amount, price, historicalLowMinor });
+    });
+    const cards = await discoveryDealCards(gda, offers);
+    const { deals } = await gdaDeals(gda, offers, "/deals");
+
+    const show = (
+      offer?: { price: string; regularPrice?: string | null },
+      note?: string | false | null,
+    ) =>
+      offer
+        ? [offer.price, offer.regularPrice && `was ${offer.regularPrice}`, note]
+            .filter(Boolean)
+            .join(", ")
+            .replaceAll("USD\u00a0", "$")
+        : "hidden";
+    const shown = cases.map(([slug]) => {
+      const card = cards.find((entry) => entry.slug === slug);
+      const deal = deals.find((entry) => entry.slug === slug);
+      return [
+        slug,
+        show(card, card?.recentLow && "recent low"),
+        show(deal, deal?.percentOff ? `${deal.percentOff}% off` : null),
+      ];
+    });
+    expect(shown).toEqual(cases.map(([slug, , , , , games, onDeals]) => [slug, games, onDeals]));
+  });
+
   it("serves verified local offers on both pages until the cooldown expires", async () => {
     vi.useFakeTimers({ now: new Date(NOW) });
     const { fetcher } = client();
