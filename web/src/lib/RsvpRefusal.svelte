@@ -12,7 +12,7 @@ let {
 } = $props();
 </script>
 
-<EmberShell title={title} exactTitle="{title} — Together We Own" theme="event" activeNav="event">
+<EmberShell title={title} exactTitle="{title} — Together We Own" theme="event" activeNav="event" hideSignIn>
   <nav class="event-back" aria-label="Event calendar">
     <a href="/events">← All events</a>
   </nav>
