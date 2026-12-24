@@ -1,6 +1,7 @@
 <script lang="ts">
 import Shell from "#lib/Shell.svelte";
 import { canonicalUrl } from "../../../../src/seo";
+import { GAMES_NOT_MEASURED } from "../../../../src/hotzones/games";
 import type { PageProps } from "./$types";
 import "./hotzones.css";
 
@@ -11,7 +12,6 @@ const {
   joinsTotal,
   eventCount,
   voiceHtml,
-  gamesHtml,
   retentionNote,
   appUrl,
   periodPickerHtml,
@@ -54,12 +54,10 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   </section>
   <section aria-labelledby="hotzones-voice-heading">
     <h2 id="hotzones-voice-heading"><a href="/hotzones/voice{qs}">Voice</a></h2>
-    <p>Season-independent seeded estimates of voice activity (estimates until calibration).</p>
     {@html voiceHtml}
   </section>
   <section aria-labelledby="hotzones-games-heading">
     <h2 id="hotzones-games-heading"><a href="/hotzones/games{qs}">Games</a></h2>
-    <p>Season-independent seeded estimates of games activity (estimates until calibration).</p>
-    {@html gamesHtml}
+    <p>{GAMES_NOT_MEASURED}</p>
   </section>
 </Shell>

@@ -4,6 +4,8 @@ import { z } from "zod";
 export const FEED_PATH = "/internal/discord-live/v1/ingest";
 /** Carries the signed-in member's Discord ID from the site to the hub. */
 export const VIEWER_HEADER = "X-Live-Viewer";
+/** Carries the throttle key of the address that opens a socket. */
+export const CLIENT_HEADER = "X-Live-Client";
 
 /** The bot posts at least every 10 seconds. */
 export const FRESH_MS = 30_000;

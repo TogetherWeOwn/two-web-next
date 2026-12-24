@@ -19,14 +19,11 @@ PRs, logs or command arguments.
   without substitution.
 - **staging:** the reviewed Kit Worker configuration is
   [`web/wrangler.staging.jsonc`](../web/wrangler.staging.jsonc); it points at
-  `next.togetherweown.com` and defaults all Kit route families to Hono.
-  Automatic `workflow_run` deploys use `KIT_STAGING_ROUTE_FAMILY` from the
-  GitHub `staging` Environment and select Hono if the value is unset or
-  unrecognized. Manual `workflow_dispatch` on `main` uses only
-  `kit_route_family`, defaults to `hono`, and does not save its selection for
-  automatic deploys. The `events-join` family enables Kit for `/events` and
-  `/join` only. For the full list, see the
-  [runbook's route family options](./runbook.md#deploy-and-record-the-rollback-pointer).
+  `next.togetherweown.com`. SvelteKit serves every page there. The
+  `KIT_ROUTE_*` settings below choose only who answers the endpoints that are
+  not pages, and this config sets only `KIT_ROUTE_SEO`. No workflow deploys
+  this Worker. Pull request previews copy its config
+  ([`scripts/preview.sh`](../scripts/preview.sh)).
   The `staging` Environment supplies deployment-scoped values; it is not a
   human approval gate or Wrangler named environment. Worker
   name is `two-web-next`; Hyperdrive's resource name is not a Worker selector

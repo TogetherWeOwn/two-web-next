@@ -108,6 +108,10 @@ describe("the live routes", () => {
     await handleLiveRequest(socket({ Cookie: `${SESSION_COOKIE}=forged` }), env);
     expect(hub.mock.lastCall![0].headers.has("X-Live-Viewer")).toBe(false);
     expect(hub).toHaveBeenCalledTimes(2);
+    // The hub counts sockets by the address Cloudflare saw, not by one the caller claims.
+    const claimed = { "X-Live-Client": "192.0.2.9", "CF-Connecting-IP": "192.0.2.1" };
+    await handleLiveRequest(socket(claimed), env);
+    expect(hub.mock.lastCall![0].headers.get("X-Live-Client")).toBe("192.0.2.1");
   });
 
   it("answers 503 when the hub is unreachable", async () => {

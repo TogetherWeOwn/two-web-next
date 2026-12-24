@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  CLIENT_HEADER,
   decodeFeed,
   DROPPED_MS,
   factsFor,
@@ -29,6 +30,8 @@ export type LiveReading = { rev: string; eventsRev: string } & (
 );
 
 const MAX_SOCKETS = 2_000;
+/** A household or an office shares one address, so this is far above one person's tabs. */
+const MAX_SOCKETS_PER_CLIENT = 50;
 
 /**
  * Holds the bot's latest picture of the server and tells open pages when their
@@ -48,13 +51,19 @@ export class LiveHub extends DurableObject<LiveHubEnv> {
 
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === FEED_PATH) return this.receive(request);
-    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) return new Response(null, { status: 429 });
-    const { 0: client, 1: server } = new WebSocketPair();
+    const client = request.headers.get(CLIENT_HEADER) ?? "anon";
+    // A refused page checks for itself every 15 to 30 seconds instead.
+    if (
+      this.ctx.getWebSockets().length >= MAX_SOCKETS ||
+      this.ctx.getWebSockets(client).length >= MAX_SOCKETS_PER_CLIENT
+    )
+      return new Response(null, { status: 429 });
+    const { 0: page, 1: server } = new WebSocketPair();
     const viewerId = request.headers.get(VIEWER_HEADER);
     server.serializeAttachment(viewerId);
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, [client]);
     await this.tell([server]);
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: page });
   }
 
   /** Called for each page that shows live data. */

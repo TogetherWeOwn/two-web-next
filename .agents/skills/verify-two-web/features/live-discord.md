@@ -9,6 +9,7 @@ An open page shows who is in voice, how many members are online and Discord's ev
 - `live-event` shows the event's voice room on its page and keeps the member signed in.
 - `live-join` shows who is online on `/join`.
 - `live-recovery` catches up after a site restart and a lost connection.
+- `live-limit` stops one address at 50 connections, so it cannot use up everyone's.
 - `live-down` says the numbers are not available when the bot stops.
 
 ## How to get to it (user POV)
