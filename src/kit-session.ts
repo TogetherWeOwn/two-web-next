@@ -361,10 +361,7 @@ export function kitAuthStatusCookieFor(
   return async (event, releasedAccountDocument = false) => {
     const locals = event.locals as Partial<KitLocals> | undefined;
     const admin = /^\/admin(?:\/|$)/.test(event.url.pathname) && locals?.session?.moderator;
-    const account =
-      releasedAccountDocument &&
-      locals?.session &&
-      (event.url.pathname === "/" || locals.session.member);
+    const account = releasedAccountDocument && locals?.session;
     if (
       event.request.method !== "GET" ||
       locals?.status !== "authenticated" ||

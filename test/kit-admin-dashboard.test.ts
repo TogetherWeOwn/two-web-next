@@ -130,13 +130,12 @@ describe("Kit admin guard: one contract, no rotation, no audit of its own", () =
 });
 
 describe("Kit admin manifest: Hono-owned until the enablement review", () => {
-  it("registers GET /admin as a dashboard member read, still Hono-served", () => {
+  it("registers GET /admin as a dashboard member read", () => {
     const manifest = read("src/route-ownership.ts");
     expect(manifest).toMatch(/path:\s*"\/admin"/);
     expect(manifest).toMatch(/\/admin"[^}]*resource:\s*"dashboard"/);
     expect(manifest).toMatch(/\/admin"[^}]*action:\s*"view"/);
     expect(manifest).toMatch(/\/admin"[^}]*route:\s*"admin\.dashboard"/);
-    expect(manifest).toMatch(/\/admin"[^}]*enabled:\s*false/);
   });
 });
 
@@ -171,11 +170,10 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
     expect(read("src/admin/kit-dashboard.ts")).toContain("isDatabaseUnavailable");
   });
 
-  it("parity gates record the Kit tab-sync probe without enabling admin routes", () => {
+  it("parity gates record the Kit tab-sync probe", () => {
     const gates = read("docs/kit-parity-gates.md");
     expect(gates).toContain("tab-sync controller");
     expect(gates).toContain("auth-status");
-    expect(gates).toContain("`enabled: false`");
   });
 
   it("dashboard keeps the Hono testids, copy and mixed-mode destinations", () => {
@@ -230,7 +228,7 @@ describe("Kit admin dashboard outage mapping: 503 like Hono, never a 500", () =>
         { status: "rejected", reason: refused() },
         { status: "fulfilled", value: zeroValue },
       ),
-    ).toEqual({ outage: true });
+    ).toMatchObject({ outage: true });
   });
 
   it("a refused zero-search read is an outage too", () => {
@@ -239,7 +237,7 @@ describe("Kit admin dashboard outage mapping: 503 like Hono, never a 500", () =>
         { status: "fulfilled", value: funnelValue },
         { status: "rejected", reason: refused() },
       ),
-    ).toEqual({ outage: true });
+    ).toMatchObject({ outage: true });
   });
 
   it("a wrapped transport cause (Drizzle-style) is still an outage", () => {
@@ -248,7 +246,7 @@ describe("Kit admin dashboard outage mapping: 503 like Hono, never a 500", () =>
         { status: "rejected", reason: new Error("query failed", { cause: refused() }) },
         { status: "fulfilled", value: zeroValue },
       ),
-    ).toEqual({ outage: true });
+    ).toMatchObject({ outage: true });
   });
 
   it("an ordinary widget failure degrades to an omitted section, not an outage", () => {

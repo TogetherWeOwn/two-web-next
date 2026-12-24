@@ -530,7 +530,7 @@ describe("inventory outage mapping (offline, Kit helpers)", () => {
     },
   );
 
-  it("activity-log: a wrapped cancellation throws the silent branded 503 marker", async () => {
+  it("activity-log: a wrapped cancellation alerts and throws the branded 503 marker", async () => {
     __resetAlertRateLimitForTests();
     const lines: string[] = [];
     const errSpy = console.error;
@@ -557,10 +557,7 @@ describe("inventory outage mapping (offline, Kit helpers)", () => {
       ).rejects.toMatchObject({ status: 503 });
       expect(seenHeaders?.["cache-control"]).toContain("no-store");
       expect(seenHeaders?.["cache-control"]).toContain("private");
-      expect(
-        lines.filter((line) => line.includes('"error.alert"')),
-        "a classified outage stays silent",
-      ).toHaveLength(0);
+      expect(lines.filter((line) => line.includes('"event":"error.alert"'))).toHaveLength(1);
       void setHeaders;
     } finally {
       console.error = errSpy;

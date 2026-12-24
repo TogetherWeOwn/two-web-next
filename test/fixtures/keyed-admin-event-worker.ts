@@ -10,6 +10,9 @@ import type { SelectedField } from "../../src/db/read-classification";
 import type { Env } from "../../src/env";
 import { registerEventRoutes, type SessionReader } from "../../src/events/routes";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
+import { installSitePageRenderer } from "../../src/site-page";
+
+installSitePageRenderer(async (page) => `<!doctype html>${JSON.stringify(page)}`);
 
 const subject = "100000000000000101";
 const viewer = "100000000000000102";

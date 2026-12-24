@@ -329,6 +329,10 @@ function reportDetailLoadFailure(err: unknown, requestId: string | undefined): v
   }
 }
 
+/** The session bridge already swallowed the store's own error. */
+const reportSessionUnavailable = (requestId: string | undefined): void =>
+  reportDetailLoadFailure(new Error("Session unavailable"), requestId);
+
 export async function resolveKitEventDetail(
   req: KitEventDetailRequest,
 ): Promise<KitEventDetailOutcome> {
@@ -361,6 +365,7 @@ export async function resolveKitEventDetail(
     const wantsReview = query.get("review") === "1";
     if (wantsReview && (session.status === "unknown" || !session.session?.moderator)) {
       const status = session.status === "unknown" ? 503 : 403;
+      if (status === 503) reportSessionUnavailable(requestId);
       const headers = { "cache-control": NO_STORE, "x-robots-tag": NOINDEX };
       setHeaders(headers);
       return status === 503
@@ -431,6 +436,7 @@ export async function resolveKitEventDetail(
         };
       }
       if (session.status === "unknown") {
+        reportSessionUnavailable(requestId);
         const headers = { "cache-control": NO_STORE };
         setHeaders(headers);
         return { kind: "unavailable", status: 503, headers };
