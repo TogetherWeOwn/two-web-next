@@ -4,7 +4,11 @@ import type { PageServerLoad } from "./$types";
 import { dbFor } from "../../../../src/admin/db";
 import { alertRequestError } from "../../../../src/alerts";
 import { loadHotzonesIndexData } from "../../../../src/kit-hotzones";
-import { renderHotzoneGrid, renderPeriodPicker } from "../../../../src/hotzones/pages";
+import {
+  renderHotzoneGrid,
+  renderPeriodPicker,
+  renderVoiceHours,
+} from "../../../../src/hotzones/pages";
 
 export const csr = false;
 
@@ -25,14 +29,7 @@ export const load: PageServerLoad = async ({ url, locals, setHeaders }) => {
       ),
       joinsTotal: data.joins.total,
       eventCount: data.joins.eventCount,
-      voiceHtml: await renderHotzoneGrid(
-        data.voice.cells,
-        "Season-independent seeded estimate of voice activity",
-      ),
-      gamesHtml: await renderHotzoneGrid(
-        data.games.cells,
-        "Season-independent seeded estimate of games activity",
-      ),
+      voiceHtml: await renderVoiceHours(data.voice),
       retentionNote: data.retentionNote,
       appUrl: data.appUrl,
       periodPickerHtml: renderPeriodPicker("/hotzones", data.season),

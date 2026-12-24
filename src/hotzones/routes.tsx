@@ -1,11 +1,12 @@
 import { dbFor } from "../admin/db";
 import { publicReadGuard, type App, type Ctx } from "../events/routes-shared";
 import { HotzoneSignalPage, HotzonesIndexPage } from "./pages";
-import { isHotzoneSignal, joinsRetentionNote, loadJoinsGrid, priorGrid } from "./aggregates";
+import { isHotzoneSignal, joinsRetentionNote, loadJoinsGrid } from "./aggregates";
 import { recordBoardView } from "./board-log";
 import { observeHotzonesRead } from "./read-observation";
 import { refuseHotzone } from "./refusal";
 import { parseSeasonParam, seasonLabel } from "./season";
+import { readVoiceHours } from "./voice";
 
 async function renderIndex(c: Ctx) {
   const raw = c.req.query("season");
@@ -14,11 +15,12 @@ async function renderIndex(c: Ctx) {
   const limited = await publicReadGuard(c);
   if (limited) return limited;
   const label = window.kind === "all" ? "all" : window.label;
-  const { joins, voice, games } = await observeHotzonesRead(async (measure) => {
+  const { joins, voice } = await observeHotzonesRead(async (measure) => {
     const db = await measure("db_handle", () => dbFor(c));
-    const joins = await measure("joins_grid", () => loadJoinsGrid(db, window));
-    const voice = priorGrid("voice");
-    const games = priorGrid("games");
+    const [joins, voice] = await Promise.all([
+      measure("joins_grid", () => loadJoinsGrid(db, window)),
+      readVoiceHours(c.env),
+    ]);
     if (db) {
       await measure("board_view", () =>
         recordBoardView(
@@ -34,7 +36,7 @@ async function renderIndex(c: Ctx) {
         ).catch(() => {}),
       );
     }
-    return { joins, voice, games };
+    return { joins, voice };
   });
   c.header("cache-control", "public, max-age=300");
   c.header("vary", "Cookie");
@@ -45,8 +47,7 @@ async function renderIndex(c: Ctx) {
       joins={joins.cells}
       joinsTotal={joins.total}
       eventCount={joins.eventCount}
-      voice={voice.cells}
-      games={games.cells}
+      voice={voice}
       retentionNote={joinsRetentionNote(window)}
     />,
   );
@@ -83,16 +84,12 @@ async function renderSignal(c: Ctx) {
     return c.html(
       <HotzoneSignalPage
         appUrl={c.env.APP_URL}
-        signal={signal}
         season={label}
-        cells={joins.cells}
-        total={joins.total}
-        eventCount={joins.eventCount}
-        retentionNote={joinsRetentionNote(window)}
+        data={{ signal, ...joins, retentionNote: joinsRetentionNote(window) }}
       />,
     );
   }
-  const prior = priorGrid(signal);
+  const data = signal === "voice" ? { signal, voice: await readVoiceHours(c.env) } : { signal };
   if (db) {
     await recordBoardView(
       db,
@@ -100,7 +97,7 @@ async function renderSignal(c: Ctx) {
         boardKey: `hotzones/${signal}`,
         scope: "overall",
         season: label,
-        resultCount: prior.total,
+        resultCount: 0,
       },
       undefined,
       c.get("requestId"),
@@ -108,15 +105,7 @@ async function renderSignal(c: Ctx) {
   }
   c.header("cache-control", "public, max-age=300");
   c.header("vary", "Cookie");
-  return c.html(
-    <HotzoneSignalPage
-      appUrl={c.env.APP_URL}
-      signal={signal}
-      season={label}
-      cells={prior.cells}
-      total={prior.total}
-    />,
-  );
+  return c.html(<HotzoneSignalPage appUrl={c.env.APP_URL} season={label} data={data} />);
 }
 
 export function registerHotzoneRoutes(app: App): void {
