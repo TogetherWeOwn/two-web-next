@@ -11,6 +11,7 @@ import type { EnvWithAdminDb } from "../src/admin/db";
 import { events, rsvps } from "../src/db/admin-schema";
 import { games } from "../src/db/catalog-schema";
 import { memberGameLists, profiles, users } from "../src/db/schema";
+import { factsFor, type LiveFeed } from "../src/discord-live/feed";
 import { LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 import { STAGING_APP_URL } from "../src/qa";
 import { SESSION_COOKIE } from "../src/session-cookie";
@@ -20,6 +21,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
+import { botFeed, liveEnv } from "./fixtures/discord-live";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const APP = "https://next.example.test";
@@ -979,12 +981,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { eventId: requireEventId(DRAFT_EVENT_KEY), userId: MOD_ID, status: "going" },
       ]);
 
+      const { voice } = botFeed();
+      voice.rooms[0]!.event_key = PUBLISHED_EVENT_KEY;
+      voice.rooms[0]!.member_ids = [OWNER_ID, MOD_ID];
       const store = createMemorySessionStore();
       setRuntimeEnv(
         baseEnv({
           ADMIN_DB: fixture.db,
           SESSION_STORE: store,
-          DISCORD_LIVE_SOCKET_ENABLED: "true",
+          ...liveEnv((viewerId) => ({
+            rev: "r1",
+            eventsRev: "e1",
+            facts: factsFor(botFeed({ voice }) as LiveFeed, viewerId),
+            freshness: "fresh",
+            ageMs: 0,
+          })),
         }),
       );
 
@@ -995,7 +1006,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         status: "guest",
         session: null,
       });
-      expect(guestPublished.publicVoiceEnabled).toBe(true);
+      expect(guestPublished.voice).toMatchObject({ audience: "guest", snapshot: { count: 5 } });
       const guestSerialized = JSON.stringify(guestPublished);
       expect(guestSerialized).toContain("Synthetic Published Raid");
       expect(guestSerialized).not.toContain(OWNER_ID);
@@ -1006,12 +1017,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
         status: "authenticated",
         session: { userId: VIEWER_ID, username: VIEWER_NAME, member: true, moderator: false },
       });
-      expect(memberPublished.publicVoiceEnabled).toBeUndefined();
+      expect(memberPublished.voice).toMatchObject({
+        audience: "member",
+        snapshot: {
+          rooms: [{ count: 2, occupants: expect.arrayContaining([{ name: OWNER_NAME }]) }],
+        },
+      });
       expect(memberPublished.lifeline).toBeDefined();
       expect(JSON.stringify(memberPublished)).toContain(OWNER_NAME);
 
       const guestEnded = await loadEvent(ENDED_EVENT_KEY, { status: "guest", session: null });
-      expect(guestEnded.publicVoiceEnabled).toBeUndefined();
+      expect(guestEnded.voice).toBeUndefined();
 
       for (const locals of [
         { status: "guest", session: null },
@@ -1037,7 +1053,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           status: "authenticated",
           session: { userId: MOD_ID, username: MOD_NAME, member, moderator: true },
         });
-        expect(modDraft.publicVoiceEnabled).toBeUndefined();
+        expect(modDraft.voice).toBeUndefined();
         expect(JSON.stringify(modDraft)).toContain("Synthetic Draft Raid");
       }
 

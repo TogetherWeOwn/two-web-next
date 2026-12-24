@@ -3,8 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import postgres from "postgres";
 import { EMBER_CUTOVER_VARS } from "../kit-cutover-evidence.mjs";
-import { fixtureSession } from "../kit-live-socket.mjs";
-import { SESSION_COOKIE } from "../parity/fixture.mjs";
+import { fixtureSession, SESSION_COOKIE } from "../parity/fixture.mjs";
 import {
   parseRenderedPage,
   renderedAttribute,

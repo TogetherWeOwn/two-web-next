@@ -10,6 +10,10 @@ beforeAll(async () => {
 });
 afterAll(() => renderer?.cleanup());
 
+/** The live script keeps the marked part ticking. */
+const age = (label: string, text: string) =>
+  `${label} <span data-live-age-text="">${text}</span> ago`;
+
 function linkHref(html: string, label: string) {
   const link = elements(parseFragment(html)).find(
     (el) => el.tagName === "a" && textOf(el) === label,
@@ -21,7 +25,7 @@ it("renders the guest projection floor as an aggregate even during a live event"
   const html = renderer.renderPage(voiceViews.guest);
   expect(html).toContain("Thursday Co-op is on right now.");
   expect(html).toContain("5 of us are in voice.");
-  expect(html).toContain("Updated 12 s ago");
+  expect(html).toContain(age("Updated", "12 s"));
   expect(linkHref(html, "Join with Discord")).toBe("/join");
   expect(html).not.toMatch(/Raid 1|Squad 2|Mika|Robin|Ari|visible rooms|<h3|<img|Pull me in/);
 });
@@ -51,7 +55,7 @@ it("scopes live event counts and renders only projected room details", () => {
   expect(html).toContain("4 in event rooms you can see.");
   expect(html).toContain("2 visible rooms · 6 people");
   expect(html).toContain("Mika");
-  expect(html).toContain("Updated 45 s ago");
+  expect(html).toContain(age("Updated", "45 s"));
   expect(linkHref(html, "See what's on")).toBe("/events");
   expect(html).not.toMatch(/<time|seats|Pull me in|6 of us|aria-live/);
 });
@@ -59,16 +63,19 @@ it("scopes live event counts and renders only projected room details", () => {
 it("keeps the last real counts with an honest age and no live claim or move", () => {
   const html = renderer.renderPage(voiceViews.frozen);
   expect(html).toContain("2 visible rooms · 6 people");
-  expect(html).toContain("Last synced 3 min ago");
+  expect(html).toContain(age("Last synced", "3 min"));
   expect(html).toContain("Live numbers are catching up.");
   expect(linkHref(html, "Open Discord")).toBe("/discord");
   expect(html).not.toMatch(/In voice now|Thursday Co-op|Updated|Pull me in/);
   const guest = renderer.renderPage({
-    view: { audience: "guest", snapshot: { freshness: "frozen", ageMs: 18_000, count: 5 } },
+    view: {
+      audience: "guest",
+      snapshot: { freshness: "frozen", ageMs: 18_000, count: 5, rooms: [] },
+    },
     nextEvent: null,
   });
   expect(guest).toContain("5 in voice at last sync");
-  expect(guest).toContain("Last synced 18 s ago");
+  expect(guest).toContain(age("Last synced", "18 s"));
   expect(guest).toContain("Nothing scheduled yet.");
   expect(guest).not.toMatch(/<ul|In voice now|5 of us/);
 });

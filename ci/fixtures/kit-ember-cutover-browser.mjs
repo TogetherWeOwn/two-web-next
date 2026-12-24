@@ -6,8 +6,7 @@ import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 import postgres from "postgres";
-import { fixtureSession } from "../kit-live-socket.mjs";
-import { SESSION_COOKIE } from "../parity/fixture.mjs";
+import { fixtureSession, SESSION_COOKIE } from "../parity/fixture.mjs";
 
 // Backends see the same synthetic cutover identity, so neither branch can
 // fall through to preview ownership. Chromium stays on one loopback origin.
