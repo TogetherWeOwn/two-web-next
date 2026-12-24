@@ -41,13 +41,7 @@ export function referrerPolicyFor(path: string, search = ""): string {
     : SECURITY_HEADERS["Referrer-Policy"]!;
 }
 
-const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([
-  "/",
-  "/about",
-  "/faq",
-  "/rules",
-  "/privacy",
-]);
+const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set(["/", "/about", "/faq", "/rules"]);
 
 export function isInlineCriticalCssPath(path: string): boolean {
   return INLINE_CRITICAL_CSS_PATHS.has(path);

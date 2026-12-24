@@ -10,13 +10,13 @@ it("renders the complete unpublished V2 with the same date in both formats and t
   const licence =
     "For game ratings and reviews, that licence is narrower: it lets TWO Gaming LLC show your rating and review on TWO's own website, without your name, for as long as you keep it there. We do not sell your reviews, license them to others or use them in advertising, and the licence ends when you delete the review.";
 
-  expect(html.split("\n")[0]).toBe(`<p>${dateLine}</p>`);
+  expect(html.split("\n")[1]).toBe(`<p class="policy-date">${dateLine}</p>`);
   expect(markdown.split("\n")[2]).toBe(dateLine);
   expect(version).toBe("2");
   expect(markdown.endsWith("\n<!-- two-terms-version: 2 -->")).toBe(true);
   expect(html).not.toContain("two-terms-version");
-  expect(html.match(/<h2>\d+\. /g)).toHaveLength(14);
-  expect(markdown.match(/^### \d+\. /gm)).toHaveLength(14);
+  expect(html.match(/<h2 id="[a-z-]+">\d+\. /g)).toHaveLength(14);
+  expect(markdown.match(/^## \d+\. /gm)).toHaveLength(14);
   expect(html).toContain('<a href="/privacy">Privacy Policy</a>');
 
   for (const rendered of [html, markdown]) {

@@ -1,7 +1,7 @@
 import { expect, localOrigin, test } from "../fixtures";
 import { captureWithGeometry, readCaptureGeometry, renderedPlatformFonts } from "./font-evidence";
 
-const codeSelector = ".base-theme.content-theme code";
+const codeSelector = ".policy code";
 const evidenceSelector = `${codeSelector}:first-of-type[data-font-evidence]`;
 const fontUrl = "**/fonts/fragment-mono-latin-400.woff2";
 

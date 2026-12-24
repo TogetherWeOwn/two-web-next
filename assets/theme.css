@@ -124,8 +124,6 @@
 .base-theme [data-testid='faq-list'] h2 { font-size: 1.5rem; }
 .base-theme [data-testid='faq-list'] .card { padding: 0 0 1.5rem; border: 0; }
 .base-theme [data-testid='faq-list'] .card:last-child { padding-bottom: 0; }
-.base-theme [data-testid='privacy-policy'] h2 { font-size: 1.8rem; margin-top: 2.5rem; }
-[data-testid='privacy-policy'] { max-width: 65ch; overflow-wrap: anywhere; }
 .base-theme .join-layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 4rem; align-items: center; margin-top: 2rem; }
 .join-panel { min-width: 0; padding: 2rem; border: 1px solid var(--line); background: var(--surface); border-top: 3px solid var(--brand); }
 .join-actions { display: flex; flex-direction: column; align-items: start; gap: 1.25rem; margin: 2rem 0 0; }

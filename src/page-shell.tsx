@@ -21,7 +21,7 @@ export const Layout: FC<
     shareTitle?: string;
     shareDescription?: string | null;
     robots?: string;
-    theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | "recovery";
+    theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | "recovery" | "policy";
     markdownAlternate?: string;
     head?: Child;
     inlineCriticalCss?: boolean;
@@ -110,6 +110,7 @@ export const Layout: FC<
             ) : null}
             {theme === "event" ? <link rel="stylesheet" href="/event-theme.css" /> : null}
             {theme === "profile" ? <link rel="stylesheet" href="/profile-theme.css" /> : null}
+            {theme === "policy" ? <link rel="stylesheet" href="/policy.css" /> : null}
             {theme === "schedule" ? <link rel="stylesheet" href="/schedule-theme.css" /> : null}
           </>
         ) : null}
@@ -319,9 +320,7 @@ export const Leaf: FC<
           <a href="/rules" aria-current={headingId === "rules-heading" ? "page" : undefined}>
             House rules
           </a>
-          <a href="/privacy" aria-current={headingId === "privacy-heading" ? "page" : undefined}>
-            Privacy
-          </a>
+          <a href="/privacy">Privacy</a>
         </nav>
         <section class="content-page" aria-labelledby={headingId}>
           <h1 id={headingId}>{heading}</h1>

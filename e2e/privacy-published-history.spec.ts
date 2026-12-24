@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -11,13 +12,21 @@ import {
   type PrivacyHistoryFixture,
 } from "../test/helpers/privacy-published-history";
 
+const webRequire = createRequire(join(historyRoot, "web/package.json"));
+const { compile: compileTailwind } = webRequire("@tailwindcss/node");
 let fixture: PrivacyHistoryFixture;
+let siteCss: { build: (candidates: string[]) => string };
 test.use({ javaScriptEnabled: false, serviceWorkers: "block" });
 test.beforeAll(async () => {
   fixture = await compilePrivacyHistory();
   expect(fixture.css).toContain(
     readFileSync(join(historyRoot, "web/src/lib/site-header.css"), "utf8"),
   );
+  // The layout loads app.css on every SvelteKit page. The fixture renders the page without it.
+  siteCss = await compileTailwind(readFileSync(join(historyRoot, "web/src/app.css"), "utf8"), {
+    base: join(historyRoot, "web/src"),
+    onDependency: () => {},
+  });
 });
 
 async function openPrivacy(page: Page, twin: HistoryTwin) {
@@ -32,7 +41,10 @@ async function openPrivacy(page: Page, twin: HistoryTwin) {
       const result = await renderPrivacyHistory(fixture, twin);
       expect(result.status).toBe(200);
       expect(result.touches).toEqual([]);
-      const css = twin === "Kit" ? fixture.css : "";
+      const classes = [...result.html.matchAll(/class="([^"]+)"/g)].flatMap(([, names]) =>
+        names!.split(/\s+/),
+      );
+      const css = twin === "Kit" ? `${siteCss.build(classes)}\n${fixture.css}` : "";
       expect(css).not.toContain("</style");
       return route.fulfill({
         status: 200,
@@ -83,7 +95,7 @@ for (const twin of ["Hono", "Kit"] as const) {
         ).toBeVisible();
         await expect(page.locator('meta[name="two-policy-version"]')).toHaveAttribute(
           "content",
-          "17",
+          "18",
         );
         await expect(page.locator("main")).not.toContainText(/\bversions?\b|What changes/i);
         await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);

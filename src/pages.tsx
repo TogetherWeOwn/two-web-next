@@ -14,4 +14,3 @@ export { Home } from "./screens/home";
 export { About } from "./screens/about";
 export { Rules } from "./screens/rules";
 export { Faq } from "./screens/faq";
-export { Privacy } from "./screens/privacy";

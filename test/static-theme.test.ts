@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
-import { renderPolicyMarkdown } from "../src/privacy";
+import { renderPolicyPage } from "../src/privacy";
 
 const paths = ["/about", "/faq", "/rules", "/privacy", "/join"] as const;
 const env: Env = {
@@ -32,6 +32,8 @@ afterEach(() => {
 it.each(paths)(
   "%s shares the base theme without reading any database or session binding",
   async (path) => {
+    const policy = path === "/privacy";
+    const linked = policy || path === "/join";
     const readStore = vi.fn(() => {
       throw new Error("static leaves must not read persistence");
     });
@@ -56,24 +58,24 @@ it.each(paths)(
     expect(response.headers.getSetCookie()).toHaveLength(0);
     const html = await response.text();
     expect(html).toContain(
-      `<body class="base-theme ${path === "/join" ? "join" : "content"}-theme"><a class="skip-link"`,
+      `<body class="base-theme ${path === "/join" ? "join" : policy ? "policy" : "content"}-theme"><a class="skip-link"`,
     );
-    if (path === "/join") {
+    if (linked) {
       expect(html).toContain('rel="stylesheet" href="/theme.css"');
     } else {
       expect(html).toContain("<style>");
       expect(html).toContain(".content-page");
       expect(html).not.toContain('rel="stylesheet"');
     }
-    if (path === "/join") {
+    if (linked) {
       expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
     } else {
       expect(html).not.toContain('.woff2" as="font"');
     }
-    expect(html).toContain('class="bar site-header"');
+    expect(html).toContain('class="bar site-header');
     expect(html).toContain('src="/logo.svg" width="180" height="50"');
     expect(html).toContain('aria-label="Primary"');
-    expect(html).toContain('aria-label="Site"');
+    expect(html).toContain(`aria-label="${policy ? "Footer" : "Site"}"`);
     expect(html).toContain(`<link rel="canonical" href="${env.APP_URL}${path}"`);
     expect(html).not.toContain('<meta name="robots"');
     expect(html.match(/<script\b[^>]*>/gi) ?? []).toEqual(
@@ -81,7 +83,7 @@ it.each(paths)(
     );
     expect(html).not.toContain('action="/logout"');
     if (path !== "/join") {
-      expect(html).toContain(`<a href="${path}" aria-current="page">`);
+      if (!policy) expect(html).toContain(`<a href="${path}" aria-current="page">`);
       expect(html).not.toContain("<iframe");
       expect(response.headers.get("content-security-policy")).toContain("frame-src 'none'");
     }
@@ -91,7 +93,7 @@ it.each(paths)(
 it("keeps versioned privacy HTML and the rules date unchanged inside the content shell", async () => {
   const privacy = await (await app.request("/privacy", {}, env)).text();
   expect(privacy).toContain(
-    `<div data-testid="privacy-policy">${renderPolicyMarkdown(POLICY_MARKDOWN)}</div>`,
+    `data-testid="privacy-policy">${renderPolicyPage(POLICY_MARKDOWN, "privacy-heading")}</article>`,
   );
   expect(privacy).toContain('<h1 id="privacy-heading">Privacy Policy</h1>');
   const rules = await (await app.request("/rules", {}, env)).text();

@@ -234,18 +234,18 @@ describe("Terms of Use", () => {
     expect(response.headers.get("content-security-policy")).toContain("style-src 'self';");
     const html = await response.text();
     expect(html).toContain('<h1 id="terms-heading">Terms of Use</h1>');
-    expect(html).toContain(`<p>Last updated: ${TERMS_UPDATED}</p>`);
-    expect(html).toContain('<meta name="two-terms-version" content="1"/>');
+    expect(html).toContain(`<p class="policy-date">Last updated: ${TERMS_UPDATED}</p>`);
+    expect(html).toContain('<meta name="two-terms-version" content="3"/>');
     expect(html).toContain(`rel="canonical" href="${APP_URL}/terms"`);
     expect(html).toMatch(/<link[^>]+type="text\/markdown"[^>]+href="\/terms\.md"/);
     expect(html).toContain('<a href="/privacy">Privacy Policy</a>');
-    expect(html).toContain("<ul>\n<li>harass");
+    expect(html).toContain("<ul>\n<li>Harass");
     expect(html).toContain('<link rel="stylesheet" href="/theme.css"');
     expect(html).not.toContain("<style");
     expect(html).not.toContain("<script");
-    expect(html.match(/<h2>\d+\. /g)).toHaveLength(14);
+    expect(html.match(/<h2 id="[a-z-]+">\d+\. /g)).toHaveLength(14);
     const contactSections = html
-      .split("<h2>")
+      .split(/<h2 id="[a-z-]+">/)
       .slice(1)
       .filter((section) => section.includes("legal@two.gg"))
       .map((section) => section.split(".")[0]);
@@ -278,11 +278,11 @@ describe("Terms of Use", () => {
   it("publishes the approved sections and keeps the rest of the paragraphs around them", async () => {
     const markdown = await (await requestApp("/terms.md", {}, termsEnv)).text();
     for (const text of [
-      "# Terms of Use\n\nLast updated: December 23, 2026\n\n### 1.",
-      "\nTWO Gaming LLC runs Together We Own (TWO), an adult gaming community at togetherweown.com. These Terms cover the website, go.two.gg short links and TWO Bot on Discord. By joining TWO or signing in, you agree to these Terms and our [Privacy Policy](/privacy). If you don't agree, don't join or sign in.\n",
+      "# Terms of Use\n\nLast updated: December 23, 2026\n\n## 1.",
+      "\nTWO Gaming LLC runs Together We Own (TWO), a gaming community for adults at togetherweown.com. These Terms cover the website, go.two.gg short links and TWO Bot on Discord. Together, we call them the \"Service\". By joining TWO or signing in, you agree to these Terms and our [Privacy Policy](/privacy). If you don't agree, don't join or sign in.\n",
       "\nTWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. By joining, you confirm that this is true for you. You also need a Discord account in good standing,",
       "in the 12 months before the claim. If you are a consumer, you keep every right your local law gives you, and these limits apply only as far as that law allows.\n",
-      "### 12. Changes\nWhen we change these Terms, we update this page and the date at the top. We give any notice the law requires.\n\n### 13.",
+      "## 12. Changes\n\nWhen we change these Terms, we update this page and the date at the top. We give any notice the law requires.\n\n## 13.",
     ])
       expect(markdown).toContain(text);
     expect(markdown).not.toContain("14 days");
@@ -302,7 +302,7 @@ describe("Terms of Use", () => {
 
   it("shows the operator and both legal links in the public footer", async () => {
     const response = await requestApp("/terms", {}, termsEnv);
-    const footer = (await response.text()).match(/<footer>[\s\S]*?<\/footer>/)?.[0];
+    const footer = (await response.text()).match(/<footer\b[^>]*>[\s\S]*?<\/footer>/)?.[0];
     expect(footer).toContain("© TWO Gaming LLC");
     expect(footer).toContain('<a href="/privacy">Privacy</a>');
     expect(footer).toContain('<a href="/terms">Terms</a>');

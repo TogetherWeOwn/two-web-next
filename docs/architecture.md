@@ -387,6 +387,7 @@ exactly once.
 | `src/page-shell.tsx` | content |
 | `src/pages.tsx` | content |
 | `src/pinned-assets.ts` | content |
+| `src/policy-shell.tsx` | content |
 | `src/privacy-content.ts` | content |
 | `src/privacy-edge-cache.ts` | http-guard |
 | `src/privacy-edge-entrypoint.ts` | entry |

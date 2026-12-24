@@ -6,7 +6,6 @@ import {
   captureWithGeometry,
   captureWithoutFontWait,
   expectStablePublicPageCapture,
-  loadVisualFont,
   normalizeDisplayFont,
   readCaptureGeometry,
   renderedPlatformFonts,
@@ -41,10 +40,10 @@ for (const [viewport, size] of VIEWPORTS) {
       await page.waitForLoadState("networkidle");
       if (name === "privacy") {
         await page.evaluate(() => document.fonts.ready);
-        const code = page.locator(".base-theme.content-theme code").first();
+        const code = page.locator(".policy code").first();
         await code.evaluate((node) => node.setAttribute("data-font-evidence", ""));
-        const selector = ".base-theme.content-theme code[data-font-evidence]";
-        const selectors = { code: selector, heading: ".content-theme h1" };
+        const selector = ".policy code[data-font-evidence]";
+        const selectors = { code: selector, heading: ".policy h1" };
         const displayFonts = await renderedPlatformFonts(page, selectors.heading);
         expect(displayFonts.length).toBeGreaterThan(0);
         expect(displayFonts.every((font) => font.glyphCount > 0 && !font.isCustomFont)).toBe(true);
@@ -105,7 +104,6 @@ for (const [viewport, size] of VIEWPORTS) {
           OPTIONAL_FACE,
         );
         expect(saw).toBe(true);
-        let normalizedCodeFonts: Awaited<ReturnType<typeof renderedPlatformFonts>> | undefined;
         const normalized = await normalizeDisplayFont(page, {
           url: "/fonts/mona-sans-latin-wght.woff2",
           weight: "200 900",
@@ -113,25 +111,6 @@ for (const [viewport, size] of VIEWPORTS) {
         });
         expect(normalized.face.status).toBe("loaded");
         expect(normalized.token.original).toMatch(/^\s*['"]?Mona Sans Content['"]?\s*,/);
-        if (name === "privacy") {
-          const codeFont = await loadVisualFont(page, {
-            url: "/fonts/fragment-mono-latin-400.woff2",
-          });
-          await page.locator(".content-theme code").evaluateAll((nodes, family) => {
-            for (const node of nodes) (node as HTMLElement).style.fontFamily = `"${family}"`;
-            nodes[0]?.setAttribute("data-code-proof", "");
-          }, codeFont.family);
-          normalizedCodeFonts = await renderedPlatformFonts(page, "code[data-code-proof]");
-          expect(normalizedCodeFonts.length).toBeGreaterThan(0);
-          expect(
-            normalizedCodeFonts.every(
-              (used) =>
-                used.isCustomFont &&
-                used.postScriptName === "FragmentMono-Regular" &&
-                used.glyphCount > 0,
-            ),
-          ).toBe(true);
-        }
         await page.evaluate(() => document.fonts.ready);
         const fonts = await renderedPlatformFonts(page, ".content-theme h1");
         expect(fonts.length).toBeGreaterThan(0);
@@ -147,13 +126,6 @@ for (const [viewport, size] of VIEWPORTS) {
           heading: ".content-theme h1",
           width: size.width,
           snapshot: `${name}-${viewport}.png`,
-          afterFirst: async () => {
-            if (name === "privacy") {
-              expect(await renderedPlatformFonts(page, "code[data-code-proof]")).toEqual(
-                normalizedCodeFonts,
-              );
-            }
-          },
         });
       } else {
         await expect(page).toHaveScreenshot(`${name}-${viewport}.png`, {

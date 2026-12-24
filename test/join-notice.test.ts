@@ -19,7 +19,7 @@ import type { PublicEvent } from "../src/events/reads";
 import { FAQS } from "../src/faq-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
 import honoApp from "../src/index";
-import { POLICY_VERSION, renderPolicyMarkdown } from "../src/privacy";
+import { POLICY_VERSION, renderPolicyPage } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { RULES } from "../src/rules-content";
 import { Join } from "../src/screens/join";
@@ -328,7 +328,13 @@ describe("Kit pages", () => {
     ["Rules", { data: { ...leaf, intro: "", rules: RULES, stamp: null } }],
     [
       "Privacy",
-      { data: { ...leaf, html: renderPolicyMarkdown(POLICY_MARKDOWN), version: POLICY_VERSION } },
+      {
+        data: {
+          ...leaf,
+          html: renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
+          version: POLICY_VERSION,
+        },
+      },
     ],
     ["Crossplay", { data: { filters: {}, filterOptions: [], results: [], jsonLd: "{}" } }],
     ["EventMissing", { model: { suggestions: [] } }],
@@ -431,8 +437,7 @@ describe("policy pages show the text and the date, nothing about versions", () =
     const kitPage = kitHtml("Privacy", {
       data: {
         appUrl: APP_URL,
-        leafCss: "",
-        html: renderPolicyMarkdown(POLICY_MARKDOWN),
+        html: renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
         version: POLICY_VERSION,
       },
     });
@@ -449,15 +454,15 @@ describe("policy pages show the text and the date, nothing about versions", () =
   it("/terms, live and staged", async () => {
     const html = await terms("/terms");
     expectPolicyPage(readPage(html).text, "Terms of Use");
-    expect(publishedVersion("/terms", html)).toBe(1);
+    expect(publishedVersion("/terms", html)).toBe(3);
     const staged = renderTerms(readFileSync("content/terms-of-use-v2.md", "utf8"), TERMS_UPDATED);
-    expectPolicyPage(`Terms of Use ${readPage(staged.html).text}`, "Terms of Use");
+    expectPolicyPage(readPage(staged.html).text, "Terms of Use");
     expect(staged.version).toBe("2");
   });
 
   it.each([
     ["/privacy.md", "Privacy Policy", POLICY_VERSION],
-    ["/terms.md", "Terms of Use", 1],
+    ["/terms.md", "Terms of Use", 3],
   ] as const)("%s", async (path, title, version) => {
     const markdown = await terms(path);
     expect(publishedVersion(path, markdown)).toBe(version);
