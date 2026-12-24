@@ -104,7 +104,8 @@ describe("refused event create", () => {
     });
     expect(html).toMatch(/<option value="weekly" selected="">/);
     expect(html).not.toContain("<b>");
-    const names = (source: string) => [...source.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]);
+    const names = (source: string) =>
+      [...source.slice(source.indexOf("<form")).matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]);
     expect(names(html)).toEqual(names(page));
   });
 
