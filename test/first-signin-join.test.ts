@@ -2,6 +2,7 @@
 // saved and before Discord adds them. A returning member still signs in with one click.
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { takeLoginReturn } from "../src/return-journey";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
@@ -28,10 +29,25 @@ const IDENTIFY_ONLY = [
 ];
 
 /** The browser keeps the last value set for each cookie. */
-const kept = (response: Response) =>
-  [...new Map(response.headers.getSetCookie().map((line) => [line.split("=")[0], line])).values()]
-    .map((line) => line.split(";")[0])
-    .join("; ");
+const kept = (response: Response, before = "") =>
+  [
+    ...new Map(
+      [
+        ...before.split("; ").filter(Boolean),
+        ...response.headers.getSetCookie().map((line) => line.split(";")[0]!),
+      ].map((pair) => [pair.split("=")[0], pair]),
+    ).values(),
+  ].join("; ");
+
+/** What a page shows someone who lost unsaved changes when their session expired. */
+async function reminder(path: string, env: Env, cookie: string) {
+  const page = new Response("<body><main></main></body>", {
+    headers: { "content-type": "text/html" },
+  });
+  const request = new Request(`${env.APP_URL}${path}`, { headers: { cookie } });
+  return (await withExpiredWriteBanner(request, path, env, page)).text();
+}
+const REMINDER = "Your earlier changes were not saved";
 
 const roster = (answer: () => Promise<unknown[]>) => {
   const queries: string[] = [];
@@ -41,6 +57,17 @@ const roster = (answer: () => Promise<unknown[]>) => {
   };
   return { sql: sql as unknown as Sql, queries };
 };
+
+/** Follows a Sign in link through Discord's approval with the cookies a browser would keep. */
+async function signInFrom(link: string, env: Env, cookie = "") {
+  const start = await app.request(link, { headers: { cookie } }, env);
+  const state = new URL(start.headers.get("location")!).searchParams.get("state");
+  return app.request(
+    `/auth/discord/callback?code=fixture-code&state=${state}`,
+    { headers: { cookie: kept(start, cookie) } },
+    env,
+  );
+}
 
 function expectNothingSaved(response: Response, calls: string[], create: unknown) {
   expect(calls).toEqual(IDENTIFY_ONLY);
@@ -72,17 +99,7 @@ describe("Sign in without an account", () => {
     const store = createMemorySessionStore();
     const create = vi.spyOn(store, "create");
     const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: roster(async () => []).sql });
-    const start = await app.request("/auth/discord", {}, env);
-    const state = new URL(start.headers.get("location")!).searchParams.get("state");
-    const cookie = start.headers
-      .getSetCookie()
-      .map((line) => line.split(";")[0])
-      .join("; ");
-    const response = await app.request(
-      `/auth/discord/callback?code=fixture-code&state=${state}`,
-      { headers: { cookie } },
-      env,
-    );
+    const response = await signInFrom("/auth/discord", env);
     expect(response.headers.get("location")).toBe("/join");
     expectNothingSaved(response, calls, create);
   });
@@ -107,25 +124,42 @@ describe("Sign in without an account", () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain("lookup-detail-must-not-escape");
   });
 
+  it.each([
+    ["57014", "a statement timeout"],
+    ["55P03", "a lock timeout"],
+  ])("asks for another try after %s (%s), then returns to the event", async (code) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const calls = stubSigninDiscord();
+    const store = createMemorySessionStore();
+    const create = vi.spyOn(store, "create");
+    const slow = roster(async () => {
+      throw Object.assign(new Error("canceled"), { name: "PostgresError", code });
+    });
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: slow.sql });
+    const event = "/e/01J00000000000000000000A01";
+    const write = (await expiredWriteCookie("pending", event, SECRET)).split(";")[0];
+    const response = await signInFrom(`/auth/discord?next=${encodeURIComponent(event)}`, env, write);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/?n=signin_failed");
+    expectNothingSaved(response, calls, create);
+
+    const recovered = { ...env, ROSTER_STORE: knownRoster } as typeof env;
+    const retried = await signInFrom("/auth/discord", recovered, kept(response));
+    expect(retried.headers.get("location")).toBe(event);
+    expect(create).toHaveBeenCalledOnce();
+    expect(await reminder(event, env, kept(retried))).toContain(REMINDER);
+  });
+
   it("keeps the unsaved-changes reminder until Join signs the visitor in", async () => {
     stubSigninDiscord();
     const env = signinEnv({ ROSTER_STORE: roster(async () => []).sql });
     const write = (await expiredWriteCookie("pending", "/profile", SECRET)).split(";")[0];
     const signIn = await (await prepareSignin("oauth", env, write))();
     const pending = kept(signIn);
-    const reminder = async (response: Response) => {
-      const page = new Response("<body><main></main></body>", {
-        headers: { "content-type": "text/html" },
-      });
-      const request = new Request(`${env.APP_URL}/profile`, {
-        headers: { cookie: kept(response) },
-      });
-      return (await withExpiredWriteBanner(request, "/profile", env, page)).text();
-    };
-    expect(await reminder(signIn)).not.toContain("Your earlier changes were not saved");
+    expect(await reminder("/profile", env, pending)).not.toContain(REMINDER);
     const joined = await (await prepareSignin("join", env, pending))();
     expect(joined.headers.get("location")).toBe("/profile");
-    expect(await reminder(joined)).toContain("Your earlier changes were not saved");
+    expect(await reminder("/profile", env, kept(joined))).toContain(REMINDER);
 
     stubSigninDiscord(403);
     const refused = await (await prepareSignin("join", env, pending))();
@@ -184,5 +218,65 @@ describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated sc
     expect(await users()).toBe(1);
 
     await expectIssued(await (await prepareSignin("oauth", env))(), "oauth", store);
+  });
+
+  it.each([
+    [
+      "55P03",
+      "locked",
+      async (admin: postgres.ReservedSql) => {
+        await admin`BEGIN`;
+        await admin`LOCK TABLE users IN ACCESS EXCLUSIVE MODE`;
+        return () => admin`ROLLBACK`;
+      },
+    ],
+    [
+      "57014",
+      "slow",
+      async (admin: postgres.ReservedSql) => {
+        await admin`ALTER TABLE users RENAME TO users_table`;
+        await admin`CREATE VIEW users AS SELECT u.* FROM users_table u, (SELECT pg_sleep(2)) s`;
+        return async () => {
+          await admin`DROP VIEW users`;
+          await admin`ALTER TABLE users_table RENAME TO users`;
+        };
+      },
+    ],
+  ] as const)("a %s users table (%s) asks a member to try again", async (code, _why, block) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const url = new URL(process.env.DATABASE_URL!);
+    url.searchParams.set("search_path", fixture.schemaName);
+    const other = postgres(url.href, { max: 1, onnotice: () => {} });
+    const admin = await other.reserve();
+    await sql`INSERT INTO users (id, username, member) VALUES ('42', 'Member', true)
+      ON CONFLICT (id) DO NOTHING`;
+    const seen: unknown[] = [];
+    const watched = new Proxy(sql, {
+      get: (target, property, receiver) =>
+        property === "begin"
+          ? (run: (tx: postgres.TransactionSql) => unknown) =>
+              target.begin(run).catch((err: { code?: string }) => {
+                seen.push(err.code);
+                throw err;
+              })
+          : Reflect.get(target, property, receiver),
+    });
+    const store = createMemorySessionStore();
+    const create = vi.spyOn(store, "create");
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: watched });
+    const calls = stubSigninDiscord();
+    try {
+      const release = await block(admin);
+      const response = await (await prepareSignin("oauth", env))();
+      await release();
+      expect(seen).toEqual([code]);
+      expect(response.headers.get("location")).toBe("/?n=signin_failed");
+      expectNothingSaved(response, calls, create);
+      const retried = await signInFrom("/auth/discord", env, kept(response));
+      expect(retried.headers.get("location")).toBe("/profile");
+    } finally {
+      admin.release();
+      await other.end({ timeout: 0 });
+    }
   });
 });
