@@ -455,7 +455,7 @@ export function renderMissing(model) {
 function heroSectionOf(html: string): string {
   const match = html.match(/<section[^>]*aria-label="Cancelled event"[\s\S]*?<\/section>/);
   if (!match) throw new Error("cancelled hero section is missing");
-  return normalizeSection(match[0].replace(/<!---->/g, ""));
+  return normalizeSection(match[0].replace(/<!--.*?-->/g, ""));
 }
 
 function suggestionsSectionOf(html: string): string {
@@ -463,7 +463,7 @@ function suggestionsSectionOf(html: string): string {
     /<section[^>]*aria-labelledby="error-events-heading"[\s\S]*?<\/section>/,
   );
   if (!match) throw new Error("suggestions section is missing");
-  return normalizeSection(match[0].replace(/<!---->/g, ""));
+  return normalizeSection(match[0].replace(/<!--.*?-->/g, ""));
 }
 
 describe("Kit cancelled presentation", () => {
@@ -490,7 +490,7 @@ describe("Kit cancelled presentation", () => {
     const { renderGone } = await buildKitEventStatesBundle();
     const html = renderGone(outcome.model as unknown as Record<string, unknown>);
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
-    expect(html).toContain("<h1>Chess night</h1>");
+    expect(html.replace(/<!--.*?-->/g, "")).toContain("<h1>Chess night</h1>");
     expect(html).toContain(`href="/events/${KEY}.ics"`);
     expect(html).toContain('data-testid="event-cancelled-ics"');
     expect(html).toContain("Chess finals");

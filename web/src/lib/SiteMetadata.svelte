@@ -40,11 +40,9 @@ const imageAlt = $derived(shareImage?.alt ?? "Together We Own community logo");
 const themeStylesheet = $derived(
   theme === "schedule" && scheduleStyles
     ? "/schedule-theme.css"
-    : theme === "event"
-      ? "/event-theme.css"
-      : theme === "profile"
-        ? "/profile-theme.css"
-        : null,
+    : theme === "profile"
+      ? "/profile-theme.css"
+      : null,
 );
 </script>
 

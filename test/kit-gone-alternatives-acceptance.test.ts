@@ -343,7 +343,7 @@ describe("Kit gone alternatives acceptance", () => {
       ">See upcoming events</a>",
     ]) {
       expect(honoHtml).toContain(core);
-      expect(html).toContain(core);
+      expect(html.replace(/<!--.*?-->/g, "")).toContain(core);
     }
     expect(honoHtml).not.toContain("Chess finals");
     expect(honoHtml).not.toContain('data-testid="event-cancelled-alternative"');

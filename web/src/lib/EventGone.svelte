@@ -1,8 +1,10 @@
 <script lang="ts">
 import JsonLd from "#lib/JsonLd.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
+import EventTitle from "#lib/EventTitle.svelte";
 import { EXISTING_RESPONSES_TESTID, existingResponsesText } from "../../../src/islands/contracts";
 import type { EventGoneModel } from "../../../src/kit-event-states";
+import "./event-detail.css";
 
 let { model }: { model: EventGoneModel } = $props();
 </script>
@@ -19,28 +21,28 @@ let { model }: { model: EventGoneModel } = $props();
   hideSignIn
 >
   <div class="event-layout">
-    <div class="event-head">
+    <div class="event-layout-head">
       <nav class="event-back" aria-label="Event calendar">
         <a href="/events">← All events</a>
       </nav>
       <section class="event-hero event-gone" aria-label="Cancelled event">
         <p class="event-kicker">{model.game ?? "Community event"}</p>
         <p class="notice" role="status" data-testid="event-cancelled">Cancelled</p>
-        <h1>{model.title}</h1>
-        {#if model.scheduled}
-          <div class="scheduled">
-            <time data-testid="event-cancelled-time" datetime={model.scheduled.datetime}><s>{model.scheduled.clock}</s></time>
-            <div>
-              <p>Cancelled · {model.scheduled.day}</p>
-              <p class="anchor">{model.scheduled.anchor}</p>
-            </div>
-          </div>
-        {/if}
+        <h1><EventTitle title={model.title} /></h1>
       </section>
+      {#if model.scheduled}
+        <div class="event-when">
+          <time data-testid="event-cancelled-time" datetime={model.scheduled.datetime}><s>{model.scheduled.clock}</s></time>
+          <div>
+            <p>Cancelled · {model.scheduled.day}</p>
+            <p class="event-when-zone">{model.scheduled.anchor}</p>
+          </div>
+        </div>
+      {/if}
     </div>
-    <div class="event-rail">
-      <section class="record" aria-labelledby="event-cancelled-record-heading" data-testid="event-cancelled-record">
-        <div class="record-head">
+    <div class="event-layout-rail">
+      <section class="seat-card" aria-labelledby="event-cancelled-record-heading" data-testid="event-cancelled-record">
+        <div class="seat-card-head">
           <h2 id="event-cancelled-record-heading">Cancelled</h2>
           <span class="event-tag">Cancelled</span>
         </div>
@@ -63,7 +65,7 @@ let { model }: { model: EventGoneModel } = $props();
         </section>
       {/if}
     </div>
-    <div class="event-recovery">
+    <div class="event-layout-body event-recovery">
       <p><a class="btn" href={model.upcomingUrl}>See upcoming events</a></p>
       <p><a href={model.icsUrl} data-testid="event-cancelled-ics">Download calendar entry (.ics)</a></p>
       {#if model.related.length > 0}
@@ -91,37 +93,6 @@ let { model }: { model: EventGoneModel } = $props();
 <style>
   .alternative-link { scroll-margin-block: calc(var(--focus-width) + var(--focus-offset)); }
 
-  .event-tag {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--space-inset-tag-y) var(--space-inset-tag-x);
-    border-radius: var(--radius-s);
-    box-shadow: inset 0 0 0 1px var(--color-hair2);
-    color: var(--t2);
-    font-family: var(--font-data);
-    font-size: var(--text-label);
-    letter-spacing: var(--tracking-label);
-    line-height: 1;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-  @media (forced-colors: active) {
-    .event-tag { outline: 1px solid CanvasText; outline-offset: -1px; }
-  }
-
-  .event-head { grid-area: head; min-width: 0; }
-  .event-rail { grid-area: rail; min-width: 0; display: grid; gap: var(--space-4); }
-  .event-recovery { grid-area: recovery; min-width: 0; }
-  .event-layout { display: grid; gap: var(--space-4); grid-template-areas: "head" "rail" "recovery"; }
-  .scheduled { border-top: 1px solid var(--color-hair1); padding-top: var(--space-5); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-  .scheduled > time { font-size: var(--text-figure); line-height: 1; font-variant-numeric: tabular-nums; }
-  .scheduled p { margin: 0; }
-  .anchor { font: var(--text-label) / var(--leading-label) var(--font-data); color: var(--color-t3); }
-  .record, .event-facts { border: 0; border-radius: var(--radius-l); background: var(--color-g2); }
-  .record { padding: var(--space-inset-card); }
-  .record-head { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
-  .record-head h2 { margin: 0; font-size: var(--text-title); font-weight: var(--font-weight-semibold); line-height: var(--leading-title); }
-  .record p { margin: var(--space-inset-tight) 0; font-size: var(--text-small); color: var(--color-t2); }
   .next-date-link {
     display: inline-flex;
     vertical-align: middle;
@@ -152,15 +123,5 @@ let { model }: { model: EventGoneModel } = $props();
   @media (forced-colors: active) {
     .next-date-link { border: 1px solid ButtonText; }
     .next-date-link:focus-visible { outline-color: Highlight; }
-  }
-  .event-facts { padding: var(--space-2) var(--space-inset-card); }
-  .event-facts dl { margin: 0; }
-  .event-facts dl > div { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-inset-tight) 0; }
-  .event-facts dl > div + div { border-top: 1px solid var(--color-hair1); }
-  .event-facts dt { color: var(--color-t3); font: var(--text-label) / var(--leading-label) var(--font-data); letter-spacing: var(--tracking-label); text-transform: uppercase; }
-  .event-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-align: right; }
-  @media (min-width: 821px) {
-    .event-layout { grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "head rail" "recovery rail"; column-gap: var(--space-9); align-items: start; }
-    .event-rail { position: sticky; top: 92px; }
   }
 </style>

@@ -2,6 +2,7 @@
 import type { Snippet } from "svelte";
 import EventVoicePlacement from "#lib/EventVoicePlacement.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
+import EventTitle from "#lib/EventTitle.svelte";
 import Lifeline from "#lib/Lifeline.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
 import TimeBlock from "#lib/TimeBlock.svelte";
@@ -22,7 +23,9 @@ import {
   RSVP_SYNCING_TESTID,
 } from "../../../src/islands/contracts";
 import { listedSignUpCountText } from "../../../src/islands/contracts-going-count";
+import "./event-detail.css";
 import type { LifelineStep } from "./lifeline";
+import { structuredTime } from "./structured-time";
 
 let {
   model,
@@ -40,6 +43,7 @@ let {
 } = $props();
 const facts = $derived(kitEventFacts(model));
 const lifecycle = $derived(model.lifecycle);
+const when = $derived(structuredTime(model.timeDatetime, model.zoneLabel));
 const live = $derived(model.liveTime);
 const savedLive = $derived(
   live && !model.review && model.viewerMember && model.answer?.status === "going",
@@ -129,7 +133,7 @@ const detailIslands = $derived([
   activeNav="event"
   loginReturnTo={model.path}
 >
-  <div class="event-layout" class:live-action={!!live && !savedLive && !model.review}
+  <div class="event-layout" class:ended={Boolean(lifecycle)}
     id={live ? "kit-live-snapshot" : undefined} data-as-of={live?.asOf} data-stale-at={live?.staleAt}>
   <div class="event-layout-head">
   <nav class="event-back" aria-label="Event calendar">
@@ -155,7 +159,7 @@ const detailIslands = $derived([
       </div>
     {/if}
     {#if openSeat}<span class="seat-open-snapshot"><span class="event-tag ok">{KIT_SIGNUPS_OPEN}</span></span>{/if}
-    <h1 data-waitlist-position={model.waitlistPosition ?? ""}>{model.title}</h1>
+    <h1 data-waitlist-position={model.waitlistPosition ?? ""}><EventTitle title={model.title} /></h1>
   </section>
   {#if model.joinResult}
     <p class="notice" role="status" data-testid="join-result">
@@ -168,17 +172,23 @@ const detailIslands = $derived([
     </p>
   {/if}
   {#if lifecycle}
-    <div class="lifecycle-time" data-testid="kit-event-time">
-      <time class="lifecycle-figure" datetime={model.timeDatetime}>{lifecycle.date}</time>
+    <div class="event-when ended" data-testid="kit-event-time">
+      <time datetime={model.timeDatetime}>{lifecycle.date}</time>
       <p>Ended <time datetime={model.endsAt}>{lifecycle.endTime}</time> · {model.zoneLabel}</p>
     </div>
   {:else if live}
-    <div class="live-time" data-testid="kit-event-time">
+    <div class="event-live-time" data-testid="kit-event-time">
       <TimeBlock start={new Date(model.timeDatetime)} end={new Date(model.endsAt)} asOf={new Date(live.asOf)}
         state="live" stale={false} viewerZone={model.zoneLabel} serverLive />
     </div>
-  {:else}
-    {@html model.detailHtml.metadata}
+  {:else if when}
+    <div class="event-when">
+      <time datetime={when.datetime}>{when.localTime}</time>
+      <div>
+        <p>{when.localDate}</p>
+        <p class="event-when-zone">{when.zone}{when.zone === "UTC" ? "" : ` · ${when.utcTime} UTC`}</p>
+      </div>
+    </div>
   {/if}
   </div>
   <div class="event-layout-rail">
@@ -209,7 +219,7 @@ const detailIslands = $derived([
             {:else}{seatHeading}{/if}
           </h2>
           {#if openSeat}<span class="seat-open-snapshot"><span class="event-tag ok">{KIT_SIGNUPS_OPEN}</span></span>
-          {:else if model.seatCard.tag}<span class="seat-card-tag">{model.seatCard.tag.text}</span>{/if}
+          {:else if model.seatCard.tag}<span class="event-tag warn">{model.seatCard.tag.text}</span>{/if}
         </div>
       {/if}
       <div class="event-rsvp">{@html model.detailHtml.rsvp}</div>
@@ -235,11 +245,11 @@ const detailIslands = $derived([
         </dl>
       </section>
     {/if}
+    {@html model.detailHtml.metadata}
     <EventVoicePlacement enabled={publicVoiceEnabled} eventKey={model.eventKey} publicLive />
     {@html model.detailHtml.share}
   </div>
-  <div class="event-layout-body" class:ended={Boolean(lifecycle)}>
-  {#if lifecycle || live}{@html model.detailHtml.metadata}{/if}
+  <div class="event-layout-body">
   {#if model.status === "published" && !model.isDraft && !model.isPast && !model.isEnded && !model.review}
     {@render nowLine?.()}
   {/if}
@@ -363,41 +373,6 @@ const detailIslands = $derived([
 <style>
   .discovery-link { scroll-margin-block: calc(var(--focus-width) + var(--focus-offset)); }
 
-  .event-tag {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--space-inset-tag-y) var(--space-inset-tag-x);
-    border-radius: var(--radius-s);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
-    font-family: var(--font-data);
-    font-size: var(--text-label);
-    letter-spacing: var(--tracking-label);
-    line-height: 1;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-  .event-tag.live { color: var(--live); }
-  .event-tag.warn { color: var(--warn); }
-  .event-tag.you { color: var(--ember); }
-  .event-tag.ok { color: var(--ok); }
-  @media (forced-colors: active) {
-    .event-tag { outline: 1px solid CanvasText; outline-offset: -1px; }
-  }
-
-  .event-layout-head { grid-area: head; min-width: 0; }
-  .lifecycle-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); padding-top: var(--space-7); margin-bottom: var(--space-4); border-top: 1px solid var(--color-hair2); }
-  .lifecycle-figure { font-size: var(--text-figure); line-height: 1; font-variant-numeric: tabular-nums; }
-  .lifecycle-time p { margin: 0; color: var(--color-t3); font: var(--text-small) / var(--leading-label) var(--font-data); }
-  .lifecycle-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
-  .live-time { margin-bottom: var(--space-4); --two-color-hair-2: var(--color-hair2); --two-color-text-primary: var(--color-t1); --two-color-text-tertiary: var(--color-t3); --two-space-inset-card-lg: var(--space-inset-card-lg); --two-space-4: var(--space-4); --two-font-display: var(--font-display); --two-font-data: var(--font-data); --two-font-size-figure: var(--text-figure); --two-font-size-body-reading: var(--text-body-reading); --two-font-size-label: var(--text-label); --two-font-weight-display: var(--font-weight-display); --two-tracking-figure: var(--tracking-figure); }
-  @media (max-width: 820px) {
-    .lifecycle-time { flex-direction: column; }
-    .lifecycle-figure { font-size: var(--text-figure-compact); }
-    .live-time { --two-font-size-figure: var(--text-figure-compact); }
-  }
-  .event-layout-rail { grid-area: rail; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
-  .event-layout-rail :global(> section) { border: 0; }
-  .event-layout-rail :global(> .event-share) { padding: 0; margin-top: var(--space-2); }
   .event-layout-rail > :global([data-public-voice-panel]) {
     --two-radius-s: var(--radius-s);
     --two-radius-l: var(--radius-l);
@@ -413,34 +388,6 @@ const detailIslands = $derived([
     --two-line-height-label: var(--leading-label);
     --two-font-data: var(--font-data);
   }
-  .event-layout-body { grid-area: body; min-width: 0; }
-  :global(.event-theme) .event-layout-body.ended :global(.event-meta > div) { padding: var(--space-2); }
-  :global(.event-theme) .event-layout-body.ended :global(.event-meta > div[hidden]),
-  :global(.event-theme) .event-layout-body.ended :global(.event-device-timezone:has(> button[hidden])),
-  .event-layout-body :global(.event-time-comparison:has(button[hidden])) { display: none; }
-  .seat-card {
-    background: var(--color-g2);
-    border: 0;
-    border-radius: var(--radius-l);
-    padding: var(--space-inset-card);
-  }
-  .event-facts { background: var(--color-g2); border-radius: var(--radius-l); padding: var(--space-2) var(--space-inset-card); }
-  .event-facts dl { margin: 0; }
-  .event-facts dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); padding: var(--space-inset-tight) 0; }
-  .event-facts dl > div + div { border-top: 1px solid var(--color-hair1); }
-  .event-facts dt { margin: 0; color: var(--color-t3); font: var(--text-label) / var(--leading-label) var(--font-data); letter-spacing: var(--tracking-label); text-transform: uppercase; }
-  .event-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--color-t1); font-size: var(--text-ui); }
-  .event-facts dd p { margin: 0; }
-  .seat-card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-inset-tight); }
-  .seat-card-head h2 { margin: 0; font-size: var(--text-title); font-weight: var(--font-weight-semibold); line-height: var(--leading-title); }
-  .seat-card-tag { padding: var(--space-inset-tag-y) var(--space-inset-tag-x); border-radius: var(--radius-s); color: var(--color-warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-warn) 45%, transparent); font: var(--text-label) / var(--leading-label) var(--font-data); letter-spacing: var(--tracking-label); text-transform: uppercase; }
-  .seat-card-note { margin: var(--space-inset-tight) 0 0; font-size: var(--text-small); color: var(--color-t2); }
-  :global(.event-theme) .seat-card :global(.event-rsvp) { display: block; margin: 0; }
-  :global(.event-theme) .seat-card :global(.event-rsvp > section),
-  :global(.event-theme) .seat-card :global(.event-rsvp form) { align-items: stretch; gap: var(--space-inset-tight); text-align: left; }
-  :global(.event-theme) .seat-card :global(.event-rsvp > section > a),
-  :global(.event-theme) .seat-card :global(.event-rsvp button) { width: 100%; box-sizing: border-box; }
-  :global(.event-theme) .event-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .seat-action {
     display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
     min-height: 44px; border: 0; border-radius: var(--radius-pill); padding: 0 var(--space-5);
@@ -489,6 +436,7 @@ const detailIslands = $derived([
       padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--event-bar-safe));
       border-top: 1px solid var(--color-hair2);
       background: color-mix(in srgb, var(--color-g1) 94%, transparent);
+      backdrop-filter: blur(14px);
     }
     .event-seat-bar p { flex: 1; margin: 0; font-size: var(--text-small); color: var(--color-t2); }
     .event-seat-bar strong { color: var(--color-t1); }
@@ -496,10 +444,5 @@ const detailIslands = $derived([
     .event-layout:has(:global([data-seat-refresh]:not([data-seat-refresh="initial"]))) ~ .event-seat-bar[data-state="open"],
     .event-layout:not(:has(:global([data-testid="rsvp-going"]:enabled))) ~ .event-seat-bar[data-state="open"],
     .event-layout:not(:has(:global([data-testid="rsvp-withdraw"]:enabled))) ~ .event-seat-bar[data-state="saved"] { display: none; }
-  }
-  @media (min-width: 821px) {
-    .event-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "head rail" "body rail"; column-gap: var(--space-9); align-items: start; }
-    .event-layout.live-action { grid-template-areas: "head ." "body rail"; }
-    .event-layout-rail { position: sticky; top: 92px; }
   }
 </style>

@@ -1137,6 +1137,20 @@ describe("Kit detail presentation", () => {
   });
 
   it.each([
+    ["Raid Night: Deep Rock", "Raid Night: <em>Deep Rock</em>"],
+    ["Chess night", "Chess night"],
+  ])("sets the part of %s after a colon in the accent face", async (title, heading) => {
+    const { outcome } = await resolve(
+      KEY,
+      fakeStore({ event: { ...row(), title } as PublicEvent }),
+    );
+    if (outcome.kind !== "ok") throw new Error("unreachable");
+    const { renderDetail } = await buildKitEventDetailBundle();
+    const html = renderDetail(outcome.model as unknown as Record<string, unknown>);
+    expect(html.replace(/<!--.*?-->/g, "")).toMatch(new RegExp(`<h1[^>]*>${heading}</h1>`));
+  });
+
+  it.each([
     ["past status", { status: "past" }, "This one has been and gone", false],
     [
       "ended event",

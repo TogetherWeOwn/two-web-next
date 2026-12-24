@@ -99,7 +99,7 @@
   background: var(--two-color-bg-overlay);
 }
 .ember-shell .btn:is(:disabled, [aria-disabled="true"]) {
-  border-color: transparent;
+  border-color: var(--ember-hair-2);
   background: var(--two-color-bg-raised);
   box-shadow: none;
   color: var(--two-color-text-tertiary);
@@ -163,6 +163,12 @@
   background: var(--two-color-bg-raised);
   box-shadow: inset 3px 0 0 var(--two-color-ember);
   color: var(--two-color-text-primary);
+}
+.ember-shell .notice > :first-child {
+  margin-top: 0;
+}
+.ember-shell .notice > :last-child {
+  margin-bottom: 0;
 }
 .ember-shell section {
   border-color: var(--ember-hair-1);
