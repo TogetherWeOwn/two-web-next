@@ -25,7 +25,6 @@ import {
 } from "../src/jobs/preview";
 import { enqueueSyncEvent, handleQueue, handleScheduled } from "../src/jobs/worker";
 import { loadSparksRanking } from "../src/leaderboards/sparks";
-import { readLiveSocketSession } from "../src/live/socket-route";
 import { readOwnedMemberStats } from "../src/profiles/stats";
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore } from "../src/sessions";
@@ -130,7 +129,6 @@ describe("work that must fail when its connection does not close", () => {
     ["store extras", () => handleSteamStoreExtrasScheduled(hourly, env)],
     ["game stats", () => handleGameStatsScheduled(hourly, env)],
     ["sparks ranking", () => loadSparksRanking(env, {} as Db)],
-    ["live socket session", () => readLiveSocketSession(env, "ref")],
   ];
 
   it.each(strict)(

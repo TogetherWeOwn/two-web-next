@@ -1,0 +1,9 @@
+{
+  "$comment": "See ci/budgets/decisions/bundle/2026-12-24-live.md.",
+  "budgets": {
+    "public/islands/live.js": {
+      "maxRawBytes": 3072,
+      "maxGzipBytes": 1792
+    }
+  }
+}
