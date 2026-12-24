@@ -5,7 +5,7 @@ import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import { __resetAnonEventCacheForTests } from "../../src/events/anon-cache";
 import { loadEventsPage } from "../../src/kit-events";
-import { renderEventsHtml } from "../../src/kit-events-html";
+import { renderEventsHtml } from "./kit-events-html";
 import app from "../app";
 import { calendarRow, OTHER_KEY } from "./ics-wire-fixture";
 

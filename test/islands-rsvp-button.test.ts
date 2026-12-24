@@ -603,16 +603,13 @@ describe("rsvp-button SSR/server drift", () => {
         body: new URLSearchParams({ status: "going" }),
       });
     const assertShell = (html: string) => {
-      expect(html).toContain("<!doctype html>");
-      expect(html).toContain('name="viewport"');
-      expect(html).toContain('rel="stylesheet" href="/styles.css"');
-      expect(html).toMatch(
-        /<body(?: class="base-theme event-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
-      );
+      expect(html).toMatch(/^<!doctype html>/i);
+      expect(html).toContain('rel="stylesheet" href="/event-theme.css"');
+      expect(html).toContain('data-theme="event"');
+      expect(html).toContain('<a href="/events">← All events</a>');
       expect(html.match(/<main\b[^>]*>/g)).toHaveLength(1);
       expect(html).toContain('<main id="main" tabindex="-1">');
-      // JSX escapes the apostrophe in the frozen failure title.
-      expect(html).toContain("<h1>That RSVP didn&#39;t save.</h1>");
+      expect(html).toContain("<h1>That RSVP didn't save.</h1>");
       expect(html).toContain(`<a href="/e/${KEY}">Return to the event</a>`);
       expect(html).not.toContain("Welcome, guest");
       expect(html).not.toContain('data-testid="signin"');

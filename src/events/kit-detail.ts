@@ -1,10 +1,6 @@
 import { timeStaleAt } from "../../lib/time-freshness-clock";
 import { dbFor } from "../admin/db";
-import { savedEventReview } from "../admin/event-saved-review";
-import {
-  renderEventPublishedNoticeHtml,
-  renderSavedEventReviewHtml,
-} from "../admin/pages/event-form-review";
+import { savedEventReview, type SavedEventReview } from "../admin/event-saved-review";
 import { alertRequestError, exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
 import type { Env } from "../env";
@@ -24,7 +20,6 @@ import { safeRequestId } from "../request-log";
 import type { JoinResult } from "../return-journey";
 import { canonicalUrl } from "../seo";
 import { eventJsonLd, siteJsonLd } from "../seo-json-ld";
-import { withEventDetailHtml, type EventDetailHtml } from "./detail-leaves";
 import {
   cardTimeLabel,
   effectiveZone,
@@ -138,9 +133,8 @@ export { kitEventFacts } from "./kit-event-facts";
 
 export interface KitEventDetailModel {
   seatCard: KitSeatCard;
-  detailHtml: EventDetailHtml;
-  review?: { banner: string; actions: string; rsvp: string };
-  publishedNotice?: string;
+  review?: SavedEventReview;
+  publishedNotice?: boolean;
   eventKey: string;
   title: string;
   game: string | null;
@@ -546,22 +540,14 @@ export async function resolveKitEventDetail(
         kind: "ok",
         status: 200,
         headers,
-        model: withEventDetailHtml({
+        model: {
           ...(viewer?.moderator &&
           event.status === "published" &&
           !review &&
           new URLSearchParams(search).get("published") === "1"
-            ? { publishedNotice: renderEventPublishedNoticeHtml() }
+            ? { publishedNotice: true }
             : {}),
-          ...(review
-            ? {
-                review: {
-                  banner: renderSavedEventReviewHtml(review),
-                  actions: renderSavedEventReviewHtml(review, "actions"),
-                  rsvp: renderSavedEventReviewHtml(review, "rsvp"),
-                },
-              }
-            : {}),
+          ...(review ? { review } : {}),
           eventKey: event.eventKey,
           title: event.title,
           game: event.game,
@@ -644,7 +630,7 @@ export async function resolveKitEventDetail(
           endsAt: instantIso(event.endsAt),
           jsonLd: eventJsonLd(event, appUrl),
           siteJsonLd: siteJsonLd(appUrl),
-        }),
+        },
       };
     }
   }

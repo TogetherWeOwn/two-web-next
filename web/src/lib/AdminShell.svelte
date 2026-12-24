@@ -38,8 +38,15 @@ let {
   title,
   restoredWrite = false,
   watchAuth = true,
+  audience = "moderators only",
   children,
-}: { title: string; restoredWrite?: boolean; watchAuth?: boolean; children: Snippet } = $props();
+}: {
+  title: string;
+  restoredWrite?: boolean;
+  watchAuth?: boolean;
+  audience?: string;
+  children: Snippet;
+} = $props();
 
 const routeId = getContext<string | null | undefined>(adminRouteIdContext);
 const pages = [
@@ -80,6 +87,6 @@ const current = (href: string) =>
     {@render children()}
   </main>
   <EmberFooter>
-    {#snippet credit()}This page is for moderators only.{/snippet}
+    {#snippet credit()}This page is for {audience}.{/snippet}
   </EmberFooter>
 </div>

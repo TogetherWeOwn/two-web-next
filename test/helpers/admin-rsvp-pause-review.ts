@@ -10,7 +10,6 @@ import { resolveKitEventEdit } from "../../src/admin/kit-event-edit";
 import { buildEventListView } from "../../src/admin/kit-events";
 import type { Db } from "../../src/db/index";
 import { EventFormPage, EventsPage } from "../../src/admin/pages";
-import { EventEditableFields } from "../../src/admin/pages/event-editable-fields";
 import type { EventListRow } from "../../src/admin/store";
 
 export const REVIEW_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -146,7 +145,6 @@ export async function kitReviewData(
           ...view,
           values,
           errors,
-          fieldsHtml: String(EventEditableFields({ values, errors })),
           hasErrors: true,
           isDraft: true,
         }

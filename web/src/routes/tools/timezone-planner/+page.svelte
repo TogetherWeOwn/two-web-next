@@ -1,6 +1,7 @@
 <script lang="ts">
 import JsonLd from "#lib/JsonLd.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
+import TimezonePlanner from "#lib/TimezonePlanner.svelte";
 import { PLANNER_CANONICAL, plannerJsonLd } from "../../../../../src/seo-json-ld";
 import {
   PLANNER_DESCRIPTION,
@@ -18,6 +19,6 @@ let { data }: PageProps = $props();
 </svelte:head>
 
 <EmberShell title={PLANNER_TITLE} description={PLANNER_DESCRIPTION} canonical={PLANNER_CANONICAL} theme="home">
-  {@html data.planner}
+  <TimezonePlanner plan={data.plan} />
   <JsonLd testid="site-jsonld" json={plannerJsonLd()} />
 </EmberShell>
