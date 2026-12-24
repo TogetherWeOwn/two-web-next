@@ -33,6 +33,7 @@ describe("Kit GET /join cache contract (Hono joinPage parity)", () => {
 
   it("the static page without presence or flash keeps 3600 s", () => {
     expect(joinPageCacheControl(null, null)).toBe("public, max-age=3600");
+    expect(joinPageCacheControl(null, null, true)).toBe("no-store");
     expect(joinPageCacheControl(null, undefined)).toBe("public, max-age=3600");
   });
 });

@@ -4,6 +4,7 @@ import type { AccessEntry } from "../src/access-log";
 import { AUTH_STATUS_COOKIE } from "../src/auth-status";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import type { Db } from "../src/db/index";
+import { LIVE_ISLAND } from "../src/discord-live/page";
 import type { Env } from "../src/env";
 import {
   kitAuthStatusCookieFor,
@@ -426,28 +427,31 @@ describe("unsuccessful and non-page reads leave the bearer live", () => {
     expect(await store.get(await hashToken(token))).not.toBeNull();
   });
 
-  it("attendees-live fragment re-reads keep the session and add no tab sync", async () => {
-    const { deps, env, store } = harness();
-    const { cookie, token } = await mint(store, MEMBER);
-    const res = await dispatchHookRequest(
-      eventFor(`/e/${KEY}`, cookie, "GET", {
-        "x-two-island": "attendees-live",
-      }),
-      {
-        ...deps,
-        homeRenewalFor: kitDocumentRotationFor(env),
-        authStatusCookieFor: kitAuthStatusCookieFor(env),
-        resolve: async () =>
-          new Response("<!doctype html><html><body>event</body></html>", {
-            headers: { "content-type": "text/html" },
-          }),
-      },
-    );
-    expect(res.status).toBe(200);
-    expect(res.headers.getSetCookie()).toEqual([]);
-    expect(await res.text()).not.toContain("auth-status.js");
-    expect(await store.statusHash(await hashToken(token))).not.toBeNull();
-  });
+  it.each(["attendees-live", LIVE_ISLAND])(
+    "%s background re-reads keep the session and add no tab sync",
+    async (island) => {
+      const { deps, env, store } = harness();
+      const { cookie, token } = await mint(store, MEMBER);
+      const res = await dispatchHookRequest(
+        eventFor(`/e/${KEY}`, cookie, "GET", {
+          "x-two-island": island,
+        }),
+        {
+          ...deps,
+          homeRenewalFor: kitDocumentRotationFor(env),
+          authStatusCookieFor: kitAuthStatusCookieFor(env),
+          resolve: async () =>
+            new Response("<!doctype html><html><body>event</body></html>", {
+              headers: { "content-type": "text/html" },
+            }),
+        },
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.getSetCookie()).toEqual([]);
+      expect(await res.text()).not.toContain("auth-status.js");
+      expect(await store.statusHash(await hashToken(token))).not.toBeNull();
+    },
+  );
 
   it("HEAD reads do not rotate", async () => {
     const { deps, store } = harness();
