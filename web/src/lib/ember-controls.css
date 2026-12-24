@@ -76,7 +76,7 @@
   padding: 0 22px;
   border: 1px solid transparent;
   border-radius: var(--two-radius-pill);
-  background: var(--ember-primary) border-box;
+  background: var(--ember-primary) border-box var(--two-color-ember);
   box-shadow: var(--ember-primary-shadow);
   color: var(--two-color-on-accent);
   font-size: var(--two-font-size-ui);
@@ -84,6 +84,9 @@
   letter-spacing: normal;
   text-transform: none;
   cursor: pointer;
+  /* The header has no script, so the browser can style a button before the stylesheets load.
+   * A color transition would then fade every button in from clear. */
+  transition-property: transform;
 }
 .ember-shell .btn:hover {
   background: var(--two-color-accent-hi);
