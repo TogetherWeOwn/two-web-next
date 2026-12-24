@@ -1,3 +1,4 @@
+import type { LiveHub } from "./discord-live/hub";
 import type { QueueMessage } from "./jobs/types";
 
 export type Env = AgentEventsEnv & {
@@ -71,7 +72,7 @@ export type Env = AgentEventsEnv & {
   KIT_PARITY_FIXTURE_ADMIN_DASHBOARD?: string;
   KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE?: string;
   SSR_CAPTURE_FIXTURE?: string;
-  DISCORD_LIVE_SOCKET_ENABLED?: string;
+  LIVE_HUB?: DurableObjectNamespace<LiveHub>;
   KIT_ROUTE_AUTH?: string;
   KIT_ROUTE_FEEDS?: string;
   KIT_ROUTE_STATIC_TEXT?: string;
