@@ -97,6 +97,8 @@ try {
       const bot = startBot(origin);
       try {
         await bot.connect(false);
+        // The second width starts without the first one's numbers.
+        await restart();
         const guest = await (await open()).newPage();
         const loads = [];
         guest.on("framenavigated", (frame) => loads.push(frame.url()));
