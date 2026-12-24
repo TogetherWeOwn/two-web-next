@@ -27,6 +27,7 @@ const BOB = "100000000000000002";
 const OUTSIDER = "100000000000000004";
 const MISSING = "999999999999999999";
 const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 
 const COPY: Record<JoinResult, string> = {
   added: "You are in. Finish Discord's rules screening before you can post.",
@@ -323,7 +324,8 @@ describe("refused, failed and non-HTML responses preserve a pending confirmation
     );
     expect(res.status).toBe(503);
     const body = await res.clone().text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain(OUTAGE_TITLE);
     expect(body).not.toContain("alice");
     expectPreserved(res);
   });

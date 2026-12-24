@@ -31,6 +31,7 @@ import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
+import { endpointFailure, negotiatedPageRefusal } from "./error-responses";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
@@ -572,8 +573,13 @@ function renderMemberRead(
       onRelease?.(response);
       return deps.afterMemberRead?.(event, response) ?? Promise.resolve();
     },
+    () => endpointFailure(event.request, kitRequestId(event.locals), new Headers(), true),
   );
 }
+
+// An open page asks for these in the background and can abort them, which would lose a new session cookie.
+const isBackgroundRefresh = (request: Request): boolean =>
+  isLiveRefresh(request) || request.headers.get("x-two-island") === "attendees-live";
 
 function releasedProfileConsumesJoinFlash(
   route: OwnedRoute,
@@ -597,8 +603,7 @@ function releasedEventDetailRenewsSession(
   if (event.request.method !== "GET") return false;
   if (response.status !== 200 && response.status !== 403) return false;
   if (!response.headers.get("content-type")?.includes("text/html")) return false;
-  if (event.request.headers.get("x-two-island") === "attendees-live") return false;
-  if (isLiveRefresh(event.request)) return false;
+  if (isBackgroundRefresh(event.request)) return false;
   const locals = event.locals as Partial<KitLocals> | undefined;
   return locals?.status === "authenticated";
 }
@@ -628,17 +633,6 @@ export async function dispatchHookRequest(
   return applySingleValidator(event.request, await dispatchOwnedRequest(event, deps));
 }
 
-// Kit ignores a page's `csr = false` when its load throws, then the CSP blocks the start script.
-function withoutKitClient(response: Response): Response {
-  return new HTMLRewriter()
-    .on('link[rel="modulepreload"], script:not([src])', {
-      element(element) {
-        element.remove();
-      },
-    })
-    .transform(response);
-}
-
 async function dispatchOwnedRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
@@ -666,9 +660,7 @@ async function dispatchOwnedRequest(
     }
     event.locals = { ...(event.locals as object), requestId };
     const rendered = await deps.resolve(event);
-    const missingGame = rendered.status === 404 && event.route?.id === "/games/[slug]";
-    const page = missingGame ? withoutKitClient(rendered) : rendered;
-    const response = await finishKitResponse(page, event, deps, requestId);
+    const response = await finishKitResponse(rendered, event, deps, requestId);
     response.headers.set("Cache-Control", "no-store");
     if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
@@ -973,7 +965,9 @@ async function dispatchKitRequest(
         event.request,
         async () => {
           await bridgeSession();
-          return renderMemberRead(event, reads, deps);
+          return renderMemberRead(event, reads, deps, (released) => {
+            releasedMemberResponse = released;
+          });
         },
         requestId,
       );
@@ -1009,7 +1003,7 @@ async function dispatchKitRequest(
     response === releasedMemberResponse &&
     event.request.method === "GET" &&
     !event.isDataRequest &&
-    !isLiveRefresh(event.request) &&
+    !isBackgroundRefresh(event.request) &&
     response.status === 200 &&
     response.headers.get("content-type")?.includes("text/html") &&
     locals?.status === "authenticated";
@@ -1025,8 +1019,8 @@ async function dispatchKitRequest(
     if (
       renewHome ||
       (response === releasedMemberResponse &&
-        locals.session?.member === true &&
-        ["/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
+        !isBackgroundRefresh(event.request) &&
+        ["/e/:key", "/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
     ) {
       const html = await response.clone().text();
       accountDocument =
@@ -1067,12 +1061,11 @@ async function dispatchKitRequest(
       });
     }
   }
-  const documentRotationFor =
-    renewHome || releasedAccountDocument
+  const documentRotationFor = releasedEventDetailRenewsSession(route, event, response)
+    ? deps.eventDetailRotationFor
+    : renewHome || releasedAccountDocument
       ? deps.homeRenewalFor
-      : releasedEventDetailRenewsSession(route, event, response)
-        ? deps.eventDetailRotationFor
-        : undefined;
+      : undefined;
   if (documentRotationFor) {
     try {
       const cookie = await documentRotationFor(event);
@@ -1148,6 +1141,7 @@ async function dispatchKitRequest(
       response.headers.delete("etag");
     }
   }
+  if (!api) response = await negotiatedPageRefusal(event.request, response, requestId);
   return finishKitResponse(response, event, deps, requestId);
 }
 

@@ -2804,9 +2804,9 @@ test("Kit saved live snapshot expires without changing the RSVP", async ({ brows
       );
       await expect(time.locator("[data-live-fresh]:visible").last()).toHaveText("as of");
       await assertScheduledTime(noJs);
-      await expect(seat.getByRole("heading", { name: "You're in." })).toBeVisible();
+      await expect(seat.getByRole("heading", { name: "Your RSVP" })).toBeVisible();
       await expect(seat.getByTestId("rsvp-synced")).toHaveText("Synced to Discord.");
-      await expect(seat.getByRole("button").or(seat.getByRole("link"))).toHaveCount(0);
+      await expect(seat.getByRole("button")).toHaveText(["Can't make it"]);
       await expect(noJs.getByRole("complementary", { name: /^Your seat$/ })).toHaveCount(0);
       await expect(noJs.getByRole("link", { name: "Refresh the event time" })).toHaveCount(0);
       await capture(noJs, `kit-review-event-live-${viewport.width}`);

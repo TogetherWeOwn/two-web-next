@@ -75,6 +75,7 @@ These answers are still JSX, or contain JSX. They move next:
 
 - the 422, 400 and 409 answers of the event, featured and profile forms, and of
   a rejected RSVP without JavaScript
+- the 422 answer of an `/events` search that is too long
 - the operator page at `/admin/ops-overrides`
 - the grid inside the hot zones pages, the result inside the timezone planner,
   and the page fragments that carry `x-two-island`
