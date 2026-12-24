@@ -59,7 +59,18 @@ export const load: PageServerLoad = async ({
   const { model } = outcome;
   const page = {
     model,
-    live: livePage(live),
+    live: livePage(
+      live,
+      // A visitor's open page cannot read /events.json, so its new counts come with the page.
+      model.viewerAuthenticated
+        ? undefined
+        : {
+            event_key: model.eventKey,
+            going_count: model.goingCount,
+            going_occupancy: model.goingOccupancy,
+            capacity: model.capacity,
+          },
+    ),
     ...(model.status === "published" &&
       !model.isEnded &&
       !model.review && { voice: await voiceView(live, model.viewerMember, () => dbFor({ env })) }),

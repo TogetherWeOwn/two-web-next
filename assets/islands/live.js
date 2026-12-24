@@ -72,10 +72,15 @@ async function refresh(rev) {
         const next = page.querySelector(`[data-live="${part.dataset.live}"]`);
         if (next && part.isConnected) morph(part, document.importNode(next, true));
       }
-      for (const { dataset } of document.querySelectorAll('[data-island="going-count"]'))
-        document.dispatchEvent(
-          new CustomEvent("going-count-updated", { detail: { eventKey: dataset.eventKey } }),
-        );
+      const latest = page.querySelector("[data-live-rev]");
+      // Without it live data has been switched off, and the counts stay as they are.
+      if (latest) {
+        const row = JSON.parse(latest.dataset.liveGoing ?? "null");
+        for (const { dataset } of document.querySelectorAll('[data-island="going-count"]'))
+          document.dispatchEvent(
+            new CustomEvent("going-count-updated", { detail: { eventKey: dataset.eventKey, row } }),
+          );
+      }
       shownRev = target;
       showAge();
     }
