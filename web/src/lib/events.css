@@ -132,6 +132,10 @@ section.events-page {
   flex: 0 1 280px;
   min-width: 190px;
 }
+.events-page .schedule-game-filter,
+.events-page .schedule-game-filter select {
+  max-width: 100%;
+}
 /* The select reads "All games", so its label is for screen readers. */
 .events-page .schedule-game-filter label {
   position: absolute;
