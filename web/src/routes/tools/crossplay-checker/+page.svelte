@@ -5,12 +5,12 @@ import {
   CROSSPLAY_JOIN,
   CROSSPLAY_MARKDOWN,
   CROSSPLAY_PATH,
-  CROSSPLAY_STYLESHEET,
   CROSSPLAY_TITLE,
 } from "../../../../../src/crossplay";
 import { GAME_PICKER_PATH } from "../../../../../src/game-picker";
 import { PAGE_DESCRIPTIONS } from "../../../../../src/seo";
 import type { PageProps } from "./$types";
+import "#lib/tools.css";
 
 let { data }: PageProps = $props();
 </script>
@@ -18,21 +18,22 @@ let { data }: PageProps = $props();
 <svelte:head>
   <meta name="referrer" content="no-referrer" />
   <link rel="alternate" type="text/markdown" title="Markdown version" href={CROSSPLAY_MARKDOWN} />
-  <link rel="stylesheet" href={CROSSPLAY_STYLESHEET} />
 </svelte:head>
 
 <EmberShell title={CROSSPLAY_TITLE} canonical={data.canonical} description={PAGE_DESCRIPTIONS.crossplay} theme="join">
-  <div class="crossplay">
+  <div class="tool crossplay">
     <h1>{CROSSPLAY_TITLE}</h1>
-    <p class="crossplay-lede">Can your squad play together? Check which platforms can share a party and how many friends can join.</p>
+    <p class="lead">Can your squad play together? Check which platforms can share a party and how many friends can join.</p>
     <p>Need an idea for what to play? <a href={GAME_PICKER_PATH}>Open the Game Picker</a>.</p>
 
-    <form class="crossplay-form" aria-label="Find compatible games" method="get" action={`${CROSSPLAY_PATH}#crossplay-results`}>
-      <label for="crossplay-game">Game title</label>
-      <input id="crossplay-game" type="search" name="q" value={data.filters.query} maxlength="80" autocomplete="off" placeholder="e.g. Helldivers 2" />
+    <form class="card" aria-label="Find compatible games" method="get" action={`${CROSSPLAY_PATH}#crossplay-results`}>
+      <div class="field">
+        <label for="crossplay-game">Game title</label>
+        <input id="crossplay-game" type="search" name="q" value={data.filters.query} maxlength="80" autocomplete="off" placeholder="e.g. Helldivers 2" />
+      </div>
       <div class="crossplay-filters">
         {#each data.filterOptions as filter (filter.name)}
-          <div>
+          <div class="field">
             <label for={`crossplay-${filter.name}`}>{filter.label}</label>
             <select id={`crossplay-${filter.name}`} name={filter.name} value={data.filters[filter.name]}>
               <option value="">{filter.any}</option>
@@ -43,7 +44,7 @@ let { data }: PageProps = $props();
           </div>
         {/each}
       </div>
-      <div class="crossplay-actions">
+      <div class="actions">
         <button class="btn" type="submit">Check crossplay</button>
         <a href={CROSSPLAY_PATH}>Clear filters</a>
       </div>
@@ -56,7 +57,7 @@ let { data }: PageProps = $props();
       {:else}
         <ul class="crossplay-results">
           {#each data.results as game (game.slug)}
-            <li>
+            <li class="card">
               <h3>{#if data.selected}{game.title}{:else}<a href={game.href}>{game.title}</a>{/if}</h3>
               {#if game.platformAnswer}<p><strong>{game.platformAnswer}</strong></p>{/if}
               <p>{game.modeLabel} · {game.activity} · Up to {game.maxSquad} players</p>
@@ -64,7 +65,7 @@ let { data }: PageProps = $props();
               {#if game.sizeAnswer}<p>{game.sizeAnswer}</p>{/if}
               {#if game.modeAnswer}<p>{game.modeAnswer}</p>{/if}
               <p>{game.note}{#each game.sources as source, index (source.href)}
-                {index === 0 ? " " : " · "}<a href={source.href}>{source.label}<span class="crossplay-sr-only"> for {game.title}</span></a>
+                {index === 0 ? " " : " · "}<a href={source.href}>{source.label}<span class="sr-only"> for {game.title}</span></a>
               {/each}</p>
             </li>
           {/each}
@@ -72,10 +73,10 @@ let { data }: PageProps = $props();
       {/if}
     </section>
 
-    <section class="crossplay-cta" aria-labelledby="crossplay-squad">
+    <section class="card crossplay-cta" aria-labelledby="crossplay-squad">
       <h2 id="crossplay-squad">Find your next squad</h2>
       <p>Meet players in voice or find a game on the community calendar.</p>
-      <div class="crossplay-actions">
+      <div class="actions">
         <a class="btn" href={CROSSPLAY_JOIN}>Join TWO Discord</a>
         <a href="/events">Browse events</a>
       </div>
@@ -83,21 +84,3 @@ let { data }: PageProps = $props();
     <JsonLd testid="crossplay-jsonld" json={data.jsonLd} />
   </div>
 </EmberShell>
-
-<style>
-  .crossplay-form,
-  .crossplay-results > li,
-  .crossplay-cta {
-    background: var(--color-g2) linear-gradient(var(--color-g2), var(--color-g1));
-    border-color: var(--color-border);
-  }
-
-  .crossplay :is(input, select) {
-    background: var(--color-g1);
-    border-color: var(--color-border);
-  }
-
-  .crossplay input::placeholder {
-    color: var(--color-t2);
-  }
-</style>
