@@ -46,7 +46,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     <p>{deal.isHistoricalLow ? "At its recorded low" : `Recorded low: ${deal.historicalLow}`}</p>
   {/if}
   <div class="deal-actions">
-    <a class="btn secondary" href={deal.sponsored ? `/deals?out=${deal.id}&source=${source}` : deal.href} rel={deal.sponsored ? "sponsored nofollow noreferrer noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
+    <a class="btn" href={deal.sponsored ? `/deals?out=${deal.id}&source=${source}` : deal.href} rel={deal.sponsored ? "sponsored nofollow noreferrer noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
     <p>Price checked <time datetime={deal.observedAt}>{checkedTime.format(new Date(deal.observedAt))} UTC</time>. Verify the current price at the store.</p>
   </div>
 </article>
@@ -57,6 +57,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     flex-direction: column;
     box-sizing: border-box;
     height: 100%;
+    background-color: var(--two-color-bg-surface);
     overflow-wrap: anywhere;
   }
   img {
@@ -76,6 +77,6 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   .regular { color: var(--t3); font-size: var(--text-small); font-weight: var(--font-weight-regular); }
   .off { color: var(--ok); font: var(--text-label) / 1 var(--font-data); }
   .deal-actions { margin-block-start: auto; padding-block-start: 0.75rem; }
-  .deal-actions .btn { min-height: 40px; padding: 0 16px; font-size: var(--text-small); }
+  .deal-actions .btn { min-height: 44px; padding: 0 16px; font-size: var(--text-small); }
   .deal-actions p { margin-block: 0.625rem 0; }
 </style>

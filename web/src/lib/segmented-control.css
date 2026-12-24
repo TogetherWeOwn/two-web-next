@@ -24,7 +24,8 @@
 }
 
 .segments > a[aria-current="page"] {
-  background: linear-gradient(135deg, var(--accent-hi), var(--ember, --theme(--color-ember)));
+  background: linear-gradient(135deg, var(--accent-hi), var(--ember, --theme(--color-ember)))
+    var(--ember, --theme(--color-ember));
   color: var(--on-accent, --theme(--color-on-accent));
   font-weight: --theme(--font-weight-semibold);
 }

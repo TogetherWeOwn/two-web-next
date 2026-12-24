@@ -313,51 +313,6 @@
   }
 }
 
-/* Facts as rows, or as a grid of tiles */
-.ember-shell :is(.fact-list, .fact-tiles) {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.ember-shell .fact-list > div {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 16px;
-  padding: 11px 0;
-}
-.ember-shell .fact-list > div + div {
-  border-top: 1px solid var(--ember-hair-1);
-}
-.ember-shell :is(.fact-list, .fact-tiles) dt {
-  color: var(--two-color-text-tertiary);
-  font: var(--two-font-size-label) / 1.8 var(--two-font-data);
-  letter-spacing: var(--two-tracking-label);
-  text-transform: uppercase;
-}
-.ember-shell :is(.fact-list, .fact-tiles) dd {
-  margin: 0;
-  color: var(--two-color-text-primary);
-  font-size: var(--two-font-size-ui);
-  font-variant-numeric: tabular-nums;
-}
-.ember-shell .fact-list dd {
-  grid-column: 2;
-  text-align: right;
-}
-.ember-shell .fact-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
-  gap: 10px;
-}
-.ember-shell .fact-tiles > div {
-  padding: 12px 14px;
-  border: 1px solid var(--ember-hair-1);
-  border-radius: var(--two-radius-m);
-  background: var(--ember-card);
-}
-.ember-shell .fact-tiles dd + dd {
-  color: var(--two-color-text-tertiary);
-  font-size: var(--two-font-size-small);
-}
 .ember-shell .muted {
   color: var(--two-color-text-tertiary);
   font-size: var(--two-font-size-small);
