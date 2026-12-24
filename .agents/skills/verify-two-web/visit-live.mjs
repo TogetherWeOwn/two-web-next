@@ -1,0 +1,204 @@
+#!/usr/bin/env -S node --import tsx
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+import { expect } from "@playwright/test";
+import postgres from "postgres";
+import { createPostgresSessionStore } from "../../../src/sessions.ts";
+import { botFeed, feedRequest, GUILD, KEY } from "../../../test/fixtures/discord-live.ts";
+import { createMemberDataFixture } from "../../../test/helpers/member-data-db.ts";
+import {
+  cookieFor,
+  env,
+  EVENT_KEY,
+  MEMBER,
+  MODERATOR,
+  seed,
+  SUBJECT,
+} from "../../../test/helpers/member-data.ts";
+import { driveOfflineWorker } from "./offline-worker.mjs";
+
+const [output] = process.argv.slice(2);
+assert.ok(output, "Usage: visit-live.mjs NEW_DIRECTORY");
+assert.ok(process.env.DATABASE_URL, "Set DATABASE_URL to a disposable test database");
+const DOWN = "Voice numbers are not available right now.";
+
+/** Posts the whole picture after each change and every two seconds, as the real bot does. */
+function startBot(origin) {
+  let picture = botFeed({ guild_id: GUILD });
+  let connected = true;
+  const post = async () => {
+    if (!connected) return;
+    // The Worker is away during a restart. The next post repairs it.
+    await fetch(feedRequest({ ...picture, seq: Date.now() }, { origin })).catch(() => {});
+  };
+  const heartbeat = setInterval(post, 2_000);
+  return {
+    async change(edit) {
+      picture = structuredClone(picture);
+      edit(picture);
+      await post();
+    },
+    connect(value) {
+      connected = value;
+      return post();
+    },
+    stop: () => clearInterval(heartbeat),
+  };
+}
+
+const setVoice = (people) => (picture) => {
+  const [room, hidden] = picture.voice.rooms;
+  room.member_ids = people;
+  hidden.member_ids = [];
+  picture.voice.total_in_voice = people.length;
+};
+const others = ["900000000000000301", "900000000000000302", "900000000000000303"];
+
+async function signIn(open, sessions, actor) {
+  const context = await open();
+  const [name, value] = (await cookieFor(sessions, actor)).split(/=(.*)/s);
+  await context.addCookies([
+    { name, value, domain: "127.0.0.1", path: "/", secure: true, httpOnly: true },
+  ]);
+  return context.newPage();
+}
+
+const database = await createMemberDataFixture(process.env.DATABASE_URL);
+const url = new URL(process.env.DATABASE_URL);
+url.searchParams.set("search_path", database.schemaName);
+const client = postgres(url.href, { max: 1 });
+const delays = {};
+try {
+  await seed(database.db);
+  const sessions = createPostgresSessionStore(client);
+  await driveOfflineWorker({
+    output,
+    entry: "ci/preview-worker.mjs",
+    durableObjects: { LIVE_HUB: { className: "LiveHub", useSQLite: true } },
+    bindings: {
+      DATABASE_URL: url.href,
+      SESSION_SECRET: env.SESSION_SECRET,
+      DISCORD_GUILD_ID: GUILD,
+      DISCORD_INVITE_URL: env.DISCORD_INVITE_URL,
+      BOT_KEY_ID: KEY.id,
+      BOT_SHARED_SECRET: KEY.secret,
+    },
+    posts: [`/e/${EVENT_KEY}/rsvp`, `/events/${EVENT_KEY}/rsvp`],
+    // The restart and the offline spell break requests on purpose.
+    expected: (problem) => /ERR_(CONNECTION|INTERNET|EMPTY)|discord\.com/.test(problem),
+    async drive({ origin, open, capture, restart }) {
+      /** Do something, then time how long the open page takes to show it. */
+      async function measure(name, act, shown) {
+        const started = performance.now();
+        await act();
+        await shown();
+        (delays[name] ??= []).push(Math.round(performance.now() - started));
+      }
+      const bot = startBot(origin);
+      try {
+        await bot.connect(false);
+        const guest = await (await open()).newPage();
+        const loads = [];
+        guest.on("framenavigated", (frame) => loads.push(frame.url()));
+        await guest.goto("/");
+        await expect(guest.getByText(DOWN)).toBeVisible();
+        await capture(guest, "guest-down");
+
+        const hero = guest.locator('[data-live="home-hero"]');
+        await measure(
+          "bot comes up -> visitor's page",
+          () => bot.connect(true),
+          () => expect(hero).toContainText("5 of us are in voice right now."),
+        );
+        await expect(guest.getByText(DOWN)).toHaveCount(0);
+        await expect(hero).toContainText("54 members");
+        await expect(hero).toContainText("21 online");
+        await expect(guest.locator("body")).not.toContainText("Officers");
+        await capture(guest, "guest-live");
+
+        const member = await signIn(open, sessions, MEMBER);
+        await member.goto("/");
+        const rooms = member.locator('[data-live="home-hero"]');
+        await expect(rooms).toContainText("Raid 1");
+        await expect(rooms).not.toContainText(SUBJECT.username);
+        await measure(
+          "someone joins voice -> member's page",
+          () => bot.change(setVoice([SUBJECT.userId, MODERATOR.userId, ...others, "1", "2"])),
+          () => expect(rooms).toContainText(SUBJECT.username),
+        );
+        await expect(hero).toContainText("7 of us are in voice right now.");
+        await expect(hero).not.toContainText(SUBJECT.username);
+        await capture(member, "member-live");
+
+        await measure(
+          "Discord event created -> visitor's page",
+          () =>
+            bot.change((picture) => {
+              const start = new Date(Date.now() + 3 * 3600_000).toISOString();
+              picture.scheduled_events = [
+                {
+                  id: "700000000000000001",
+                  name: "Synthetic Night",
+                  description: "From Discord",
+                  status: 1,
+                  scheduled_start_time: start,
+                  scheduled_end_time: null,
+                  entity_metadata: { location: "Raid 1" },
+                },
+              ];
+            }),
+          () => expect(guest.locator('[data-live="home-events"]')).toContainText("Synthetic Night"),
+        );
+
+        const eventPage = await signIn(open, sessions, MODERATOR);
+        await eventPage.goto(`/e/${EVENT_KEY}`);
+        const voice = eventPage.locator('[data-live="event-voice"]');
+        await expect(voice).not.toContainText("Raid 1");
+        await measure(
+          "event room fills -> event page",
+          () => bot.change((picture) => (picture.voice.rooms[0].event_key = EVENT_KEY)),
+          () => expect(voice).toContainText("Raid 1"),
+        );
+        await capture(eventPage, "event-live");
+
+        const join = await (await open()).newPage();
+        await join.goto("/join");
+        const presence = join.locator('[data-live="join-presence"]');
+        await expect(presence).toContainText("21");
+        await measure(
+          "online count changes -> join page",
+          () => bot.change((picture) => (picture.counts.online = 23)),
+          () => expect(presence).toContainText("23"),
+        );
+        await capture(join, "join-live");
+
+        // The hub's memory and every socket are lost, and the bot posts again on its own.
+        await measure(
+          "site deploy, then a change -> visitor's page",
+          async () => {
+            await restart();
+            await bot.change(setVoice(others.concat("1", "2", "3")));
+          },
+          () => expect(hero).toContainText("6 of us are in voice right now.", { timeout: 20_000 }),
+        );
+        await guest.context().setOffline(true);
+        await bot.change(setVoice(others.concat("1", "2")));
+        await delay(1_500);
+        await expect(hero).toContainText("6 of us are in voice right now.");
+        await measure(
+          "connection returns -> visitor's page",
+          () => guest.context().setOffline(false),
+          () => expect(hero).toContainText("5 of us are in voice right now.", { timeout: 20_000 }),
+        );
+        assert.deepEqual(loads, [`${origin}/`], "The open page never reloaded");
+      } finally {
+        bot.stop();
+      }
+    },
+  });
+} finally {
+  for (const [name, values] of Object.entries(delays))
+    console.log(`${values.join(" / ")} ms`, name);
+  await client.end();
+  await database.dispose();
+}

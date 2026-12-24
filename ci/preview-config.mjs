@@ -10,7 +10,7 @@ export function previewConfig(config, name, url) {
   return {
     ...rest,
     name,
-    main: "preview-worker.ts",
+    main: "../ci/preview-worker.mjs",
     workers_dev: true,
     vars: { ...config.vars, APP_URL: url, BOT_KEY_ID: "web-jobs-staging-v1" },
     durable_objects: { bindings: [{ name: "LIVE_HUB", class_name: "LiveHub" }] },
