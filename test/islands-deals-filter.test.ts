@@ -90,6 +90,7 @@ function dealsPage(
       const copy = dealsPage(title, sponsored, links, fresh);
       return copy.page;
     },
+    hidden: false,
     listeners: new Map<string, (event: unknown) => void>(),
     addEventListener(type: string, listener: (event: unknown) => void) {
       this.listeners.set(type, listener);
@@ -169,9 +170,14 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     });
     return prevented;
   };
+  /** Hides or shows the tab. A frozen or restored page reports the same change when it returns. */
+  const setHidden = (hidden: boolean) => {
+    page.hidden = hidden;
+    page.listeners.get("visibilitychange")?.({});
+  };
   const has = (name: string) => main.childNodes.some((node) => node.name === name);
   const title = () => main.childNodes[0]!.textContent;
-  return { main, click, has, pushed, assigned, reads, title, wait, setClock, back };
+  return { main, click, has, pushed, assigned, reads, title, wait, setClock, back, setHidden };
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -328,6 +334,47 @@ describe("deals filter island", () => {
       view.setClock(3603);
       view[visit](LOW);
       expect(view.reads.at(-1)!.path).toBe(LOW);
+    });
+  });
+
+  describe("after the page was hidden, when both clocks may have stopped", () => {
+    it.each(Object.entries(visits))("reads the %s again, once", async (_name, visit) => {
+      const view = await seenLow(visit.from);
+      view.setHidden(true);
+      view.setHidden(false);
+      expect(view.reads.length).toBe(1);
+      view[visit.visit](LOW);
+      expect(view.reads.map((read) => read.path).slice(1)).toEqual([LOW]);
+      view.reads[1]!.answer(dealsPage("No deals", false, [LOW, FREE]));
+      await settled();
+      expect([view.title(), view.has("disclosure")]).toEqual(["No deals", false]);
+      view.click(LOW);
+      expect(view.reads.length).toBe(2);
+    });
+
+    it.each([
+      ["before", "click"],
+      ["after", "click"],
+      ["before", "back"],
+      ["after", "back"],
+    ] as const)("asks again for a read answered %s the return, by %s", async (when, visit) => {
+      const view = start(FREE, [LOW]);
+      view[visit](LOW);
+      view.setHidden(true);
+      const late = () => view.reads[0]!.answer(dealsPage("Expired", true, [FREE]));
+      if (when === "before") late();
+      await settled();
+      expect(view.title()).toBe("Start");
+      view.setHidden(false);
+      if (when === "after") late();
+      await settled();
+      expect([view.title(), view.reads.map((read) => read.path)]).toEqual(["Start", [LOW, LOW]]);
+      view.reads[1]!.answer(dealsPage("No deals", false, [FREE, LOW]));
+      await settled();
+      expect([view.title(), view.has("disclosure")]).toEqual(["No deals", false]);
+      expect(view.pushed).toEqual(visit === "click" ? [LOW] : []);
+      view.click(LOW);
+      expect(view.reads.length).toBe(2);
     });
   });
 
