@@ -4,7 +4,7 @@ import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/HotzoneVoice.svelte");
 afterAll(cleanup);
-const renderVoiceHours = (hours: VoiceHours) => renderPage({}, { hours });
+const voiceHtml = (hours: VoiceHours) => renderPage({}, { hours });
 
 /** The bot publishes one row for each hour of the week, with Monday as day 0. */
 const week = (over: (dow: number, hour: number) => Record<string, unknown> = () => ({})) =>
@@ -31,13 +31,13 @@ describe("voice hours from the bot", () => {
     expect(hours.cells[1]![20]).toBe(6.3);
     expect(hours.cells[0]![21]).toBe(9);
     expect(hours.cells.flat().filter(Boolean)).toHaveLength(2);
-    expect(renderVoiceHours(hours)).toContain("over the four weeks to December 23, 2026.");
+    expect(voiceHtml(hours)).toContain("over the four weeks to December 23, 2026.");
   });
 
   it("shows no grid until the bot has four full weeks", () => {
     const hours = voiceHours(week(() => ({ source: "insufficient", avg_in_voice: null })));
     expect(hours).toEqual({ state: "counting" });
-    expect(renderVoiceHours(hours)).not.toContain("<table");
+    expect(voiceHtml(hours)).not.toContain("<table");
   });
 
   it.each([

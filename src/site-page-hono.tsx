@@ -1,3 +1,6 @@
+import { EventFormPage } from "./admin/pages/event-form";
+import { OpsOverridesPage } from "./admin/ops-overrides-hono";
+import { FeaturedFormPage } from "./admin/pages/featured-form";
 import { ErrorPage } from "./admin/pages/shell";
 import {
   BadRequestPage,
@@ -11,7 +14,10 @@ import {
   RateLimitedPage,
   renderErrorDocument,
 } from "./error-pages";
+import { renderRsvpRefusal } from "./events/rsvp-refusal-hono";
+import { EventsSearchTooLongPage } from "./events/pages";
 import { HotzoneBadSeasonPage, HotzoneSignalNotFoundPage } from "./hotzones/pages";
+import { ProfilePage } from "./profiles/pages";
 import { honoRecoveryRenderer } from "./recovery-hono";
 import type { SiteErrorPage, SitePage } from "./site-page";
 
@@ -51,7 +57,32 @@ export function renderHonoSitePage(page: SitePage): Promise<string> {
     const { heading, detail, recovery } = page;
     return renderErrorDocument(<ErrorPage heading={heading} detail={detail} recovery={recovery} />);
   }
+  if (page.kind === "admin-event-new") {
+    const { values, errors } = page;
+    return renderErrorDocument(<EventFormPage mode="new" values={values} errors={errors} />);
+  }
+  if (page.kind === "admin-event-edit") {
+    const { kind: _kind, ...props } = page;
+    return renderErrorDocument(<EventFormPage mode="edit" {...props} />);
+  }
+  if (page.kind === "featured-form") {
+    const { kind, row, ...form } = page;
+    return renderErrorDocument(
+      <FeaturedFormPage {...form} mode={row ? "edit" : "new"} row={row} />,
+    );
+  }
+  if (page.kind === "ops-overrides") {
+    return renderErrorDocument(<OpsOverridesPage panel={page.panel} />);
+  }
   if (page.kind === "error") return renderErrorDocument(errorPage(page));
+  if (page.kind === "rsvp-refusal") return renderErrorDocument(renderRsvpRefusal(page));
+  if (page.kind === "events-search-too-long") {
+    return renderErrorDocument(<EventsSearchTooLongPage appUrl={page.appUrl} />);
+  }
+  if (page.kind === "profile-draft") {
+    const { kind: _, ...draft } = page;
+    return renderErrorDocument(<ProfilePage {...draft} isOwner statsDraftWarning />);
+  }
   const Refusal = page.code === 400 ? HotzoneBadSeasonPage : HotzoneSignalNotFoundPage;
   return renderErrorDocument(<Refusal supportReference={page.supportReference} />);
 }

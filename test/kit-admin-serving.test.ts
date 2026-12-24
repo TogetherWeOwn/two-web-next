@@ -2,7 +2,6 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
-import type { RenderEventEditorRefusal } from "../src/admin/event-editor-refusal";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
 import {
@@ -360,16 +359,12 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
   const honoFetch = vi.fn(async () => new Response("fallback"));
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
     const { runAdminEventEditorAction, runAdminCancel, runAdminRsvpForm } = locals as {
-      runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
+      runAdminEventEditorAction: () => Promise<Response>;
       runAdminCancel: () => Promise<Response>;
       runAdminRsvpForm: () => Promise<Response>;
     };
+    if (action === "publish" || action === "duplicate") return runAdminEventEditorAction();
     if (action === "cancel") return runAdminCancel();
-    if (action === "publish" || action === "duplicate") {
-      return runAdminEventEditorAction(async () => {
-        throw new Error("An oversized body reached transition validation");
-      });
-    }
     return runAdminRsvpForm();
   });
   const journey = { returnTo: null, joinResult: null, expiredWrite: null };

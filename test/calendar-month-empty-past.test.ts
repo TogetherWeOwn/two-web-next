@@ -9,7 +9,7 @@ import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import type { DiscordEventsSource } from "../src/events/discord-transients";
 import { calendarMonthLabel } from "../src/islands/contracts";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 
 const APP_URL = "https://calendar.example.test";
 const INVITE = "https://discord.gg/example";

@@ -576,7 +576,9 @@ describe("Kit events list endpoint binding", () => {
     expect(source).toContain("httpOnly: true");
     expect(source).toContain('sameSite: "lax"');
     expect(source).toContain("loadEventsPage");
-    expect(source).toContain("renderEventsHtml");
+    expect(source).toContain("renderEventsDocument(data, {");
+    expect(source).toContain("renderEventsFragment(data)");
+    expect(source).toContain('renderSitePage({ kind: "events-search-too-long"');
     expect(source).toContain("dbForFn: dbFor");
     expect(source).toContain("kitEventsSessionFor(env)");
     expect(source).toContain("kitEventsJourneyFor(env)");
