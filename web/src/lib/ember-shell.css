@@ -77,6 +77,11 @@
   background-image: none;
   text-decoration-line: underline;
 }
+/* The header has no script, so the browser can style a button before the stylesheets load.
+ * A color transition would then fade every button in from clear. */
+.ember-shell main .btn {
+  transition-property: transform;
+}
 
 /* Header */
 .ember-top {
