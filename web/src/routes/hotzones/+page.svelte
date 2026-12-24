@@ -2,6 +2,7 @@
 import EmberShell from "#lib/EmberShell.svelte";
 import HotzoneGrid from "#lib/HotzoneGrid.svelte";
 import HotzonePeriodPicker from "#lib/HotzonePeriodPicker.svelte";
+import HotzoneSignals from "#lib/HotzoneSignals.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 import "./hotzones.css";
@@ -21,26 +22,20 @@ const qs = $derived(season === "all" ? "" : `?season=${season}`);
   description="When the community is most active, by hour and weekday."
   theme="schedule"
   activeNav="hotzones"
-  mainClass="events-page kit-hotzones"
+  scheduleStyles={false}
+  mainClass="kit-hotzones"
   loginReturnTo={destination}
 >
   <p class="strap">Activity rhythms</p>
   <h1>Hot zones</h1>
-  <p>Aggregate activity by hour and weekday for season {season}: {joinsTotal} joins across {eventCount} scheduled gatherings.</p>
-  <p>Successful joins only (added or already a member); denied, error and degraded attempts never count.</p>
-  {#if retentionNote}<p>{retentionNote}</p>{/if}
+  <p class="lead">Aggregate activity by hour and weekday for season {season}: {joinsTotal} joins across {eventCount} scheduled gatherings.</p>
+  <HotzoneSignals current={null} query={qs} />
   <HotzonePeriodPicker action="/hotzones" {season} {shortcuts} />
-  <nav class="hotzone-signals" aria-label="Hot zones">
-    <ul>
-      <li><a href={destination} aria-current="page">All hot zones</a></li>
-      <li><a href="/hotzones/joins{qs}">Joins heatmap</a></li>
-      <li><a href="/hotzones/voice{qs}">Voice heatmap</a></li>
-      <li><a href="/hotzones/games{qs}">Games heatmap</a></li>
-    </ul>
-  </nav>
   <section aria-labelledby="hotzones-joins-heading">
     <h2 id="hotzones-joins-heading"><a href="/hotzones/joins{qs}">Joins</a></h2>
     <HotzoneGrid cells={joins} caption={`Join activity for season ${season}`} />
+    <p class="muted">Successful joins only (added or already a member); denied, error and degraded attempts never count.</p>
+    {#if retentionNote}<p class="muted">{retentionNote}</p>{/if}
   </section>
   <section aria-labelledby="hotzones-voice-heading">
     <h2 id="hotzones-voice-heading"><a href="/hotzones/voice{qs}">Voice</a></h2>

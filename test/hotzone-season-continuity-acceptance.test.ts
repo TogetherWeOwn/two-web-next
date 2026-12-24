@@ -154,9 +154,11 @@ const continuityHrefs = (html: string) => hotzoneHrefs(stripPeriodPicker(html));
 const captions = (html: string) =>
   [...html.matchAll(/<caption>([^<]+)<\/caption>/g)].map((m) => m[1]!);
 
-const paragraphs = (html: string) => [...html.matchAll(/<p>([^<]+)<\/p>/g)].map((m) => m[1]!);
+const paragraphs = (html: string) =>
+  [...html.matchAll(/<p(?: class="[^"]*")?>([^<]+)<\/p>/g)].map((m) => m[1]!);
 
-const gridCells = (html: string) => [...html.matchAll(/<td>(\d+)<\/td>/g)].map((m) => m[1]!);
+const gridCells = (html: string) =>
+  [...html.matchAll(/<td(?: data-heat="\d+")?>(\d+)<\/td>/g)].map((m) => m[1]!);
 
 function expectHonestEstimate(copy: string, label: string) {
   expect(copy, `${label} names estimates`).toMatch(/estimat/i);
