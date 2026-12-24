@@ -4163,7 +4163,16 @@ describe("Kit static-leaf anonymous payloads", () => {
   it("GET /tools/timezone-planner caches by build and Central Saturday", async ({
     onTestFinished,
   }) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "setImmediate"] });
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "setImmediate",
+        "clearImmediate",
+      ],
+    });
     onTestFinished(() => void vi.useRealTimers());
     const entries = new Map<string, Response>();
     let now = Date.parse("2027-07-11T04:59:58Z");
@@ -4175,7 +4184,7 @@ describe("Kit static-leaf anonymous payloads", () => {
     };
     const render = vi.fn(async () => new Response("planner", { headers }));
     const send = async (version: number) => {
-      const response = await renderPlannerWithEdgeCache(
+      const pending = renderPlannerWithEdgeCache(
         new Request(`https://togetherweown.com${PLANNER_PATH}`),
         { id: `${version}1111111-2222-4333-8444-555555555555` },
         () => {},
@@ -4186,7 +4195,7 @@ describe("Kit static-leaf anonymous payloads", () => {
         }),
         () => now,
       );
-      // Run anything the request scheduled, so a deferred render is counted too.
+      const [response] = await Promise.all([pending, vi.runAllTimersAsync()]);
       await vi.runAllTimersAsync();
       return response;
     };
