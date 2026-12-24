@@ -3,7 +3,7 @@ import { EventsCalendarPage } from "../../src/events/pages";
 import type { PublicEvent } from "../../src/events/reads";
 import type { CalendarState, DiscordTransient } from "../../src/islands/contracts";
 import type { KitEventsLoadData } from "../../src/kit-events";
-import { renderEventsHtml } from "../../src/kit-events-html";
+import { renderEventsHtml } from "../helpers/kit-events-html";
 
 export const NOW = new Date("2035-10-20T12:00:00Z");
 export const ORIGIN = "https://schedule.example";

@@ -59,7 +59,6 @@ import {
   privateAdminResponse,
   usesKitDefaultAction,
 } from "./admin/kit-serving";
-import type { RenderEventEditorRefusal } from "./admin/event-editor-refusal";
 import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
@@ -798,8 +797,7 @@ async function dispatchKitAdminRequest(
 
   if (formPath === ADMIN_EVENT_PUBLISH_FORM_PATH || formPath === ADMIN_EVENT_DUPLICATE_FORM_PATH) {
     Object.assign(event.locals as object, {
-      runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) =>
-        fetchKitEventForm(request, env, admission.actor, requestId, renderRefusal),
+      runAdminEventEditorAction: () => fetchKitEventForm(request, env, admission.actor, requestId),
     });
     return finish(await deps.resolve(event));
   }

@@ -1,55 +1,51 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { jsx } from "hono/jsx/jsx-runtime";
+import { expect, it } from "vitest";
+import { RsvpAction } from "../src/admin/pages/shell";
 import { rsvpPauseReviewCopy } from "../src/admin/rsvp-review";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+import { eventRow } from "./helpers/admin-validation-correction";
+import { stripTags } from "./helpers/refused-edit-roster";
 
-const pages = {
-  list: readFileSync(
-    fileURLToPath(new URL("../web/src/routes/admin/events/+page.svelte", import.meta.url).href),
-    "utf8",
-  ),
-  edit: readFileSync(
-    fileURLToPath(
-      new URL("../web/src/routes/admin/events/[key]/+page.svelte", import.meta.url).href,
-    ),
-    "utf8",
-  ),
-};
+const TITLE = 'Night <b>"one"</b> & two';
 
-const builders = {
-  list: readFileSync(
-    fileURLToPath(new URL("../src/admin/kit-events.ts", import.meta.url).href),
-    "utf8",
-  ),
-  edit: readFileSync(
-    fileURLToPath(new URL("../src/admin/kit-event-edit.ts", import.meta.url).href),
-    "utf8",
-  ),
-};
-
-describe("RSVP pause review copy parity", () => {
-  it("list page injects its load-provided review HTML", () => {
-    expect(pages.list).toContain("{@html pauseReviews[r.eventKey]");
-  });
-  it("edit page injects its load-provided review HTML", () => {
-    expect(pages.edit).toContain("{@html view.pauseReviewHtml");
-  });
-  for (const [name, source] of Object.entries(pages)) {
-    it(`inlines no review literal or disclosure in the ${name} page (client gzip ceiling)`, () => {
-      for (const value of Object.values(rsvpPauseReviewCopy)) {
-        expect(source, `${name} must not inline: ${value}`).not.toContain(value);
-      }
-      expect(source, `${name} must not inline the disclosure`).not.toContain("rsvp-pause-review");
-    });
+it("states the same pause review in the Svelte and Hono pages", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/lib/AdminRsvpPauseReview.svelte",
+  );
+  try {
+    const kit = renderPage({}, { title: TITLE, eventKey: eventRow.eventKey, titleSuffix: " (x)" });
+    const hono = String(
+      jsx(RsvpAction, {
+        row: {
+          ...eventRow,
+          title: TITLE,
+          status: "published",
+          endsAt: new Date("2099-01-01T00:00:00Z"),
+        },
+      }),
+    );
+    const body = kit.slice(kit.indexOf("<body>"));
+    for (const copy of Object.values(rsvpPauseReviewCopy)) expect(stripTags(body)).toContain(copy);
+    expect(stripTags(body)).toBe(stripTags(hono));
+    expect(body).not.toContain("<b>");
+    expect(body).toContain(
+      'aria-label="Pause RSVPs for Night &lt;b>&quot;one&quot;&lt;/b> &amp; two (x)"',
+    );
+    expect(body).toContain(`action="/admin/events/${eventRow.eventKey}/rsvp-pause"`);
+  } finally {
+    cleanup();
   }
-  for (const [name, source] of Object.entries(builders)) {
-    it(`provides pre-rendered review HTML from the ${name} builder`, () => {
-      expect(source, `${name} builder must import the renderer`).toContain(
-        "renderRsvpPauseReviewHtml",
-      );
-      expect(source, `${name} builder must import from rsvp-review`).toContain(
-        'from "./rsvp-review"',
-      );
-    });
+});
+
+it("keeps the review copy in one place", () => {
+  for (const page of [
+    "web/src/routes/admin/events/+page.svelte",
+    "web/src/lib/AdminEventStatus.svelte",
+  ]) {
+    const source = readFileSync(page, "utf8");
+    for (const copy of Object.values(rsvpPauseReviewCopy)) {
+      expect(source, `${page} must not inline: ${copy}`).not.toContain(copy);
+    }
   }
 });

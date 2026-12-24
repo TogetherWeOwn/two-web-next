@@ -72,11 +72,12 @@ function fixture(signal, season) {
     joins: cells,
     cells,
     voice: { state: "counting" },
+    shortcuts: { month: "2026-10", quarter: "2026-Q4" },
     total: 0,
     joinsTotal: 0,
     eventCount: 0,
     retentionNote: null,
-    shortcuts: { month: "2026-10", quarter: "2026-Q4" },
+    data: { signal, cells, voice: { state: "counting" }, total: 0, eventCount: 0 },
   };
 }
 

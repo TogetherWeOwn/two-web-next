@@ -1,7 +1,7 @@
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { EventsCalendarPage } from "../src/events/pages";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   CALENDAR_MONTH_STATUS_TESTID,
   EVENTS_CAL_FEEDBACK,

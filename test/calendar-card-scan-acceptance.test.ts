@@ -11,13 +11,14 @@ import {
   scanEvent,
 } from "./calendar-card-scan.fixtures";
 import { renderCalendar } from "./helpers/calendar-multiday-acceptance";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 function cardIn(html: string, key = EVENT_KEY): string {
   const card = html.match(
     new RegExp(`<article\\b[^>]*data-event-key="${key}"[^>]*>[\\s\\S]*?</article>`),
   );
   expect(card, "fixture must reach the real list-card renderer").not.toBeNull();
-  return card![0];
+  return withoutSvelteMarkers(card![0]);
 }
 
 function endRun(card: string): string {
@@ -121,13 +122,14 @@ for (const twin of ["Hono", "Kit"] as const) {
       expect(card).not.toContain("<img data-scan-hostile");
       expect(card).not.toContain("<words>");
       expect(card).toContain("&lt;img");
-      expect(card).toContain("safe &amp; literal &lt;words&gt;");
+      expect(card).toMatch(/safe &amp; literal &lt;words(?:&gt;|>)/);
       expect(card).toMatch(/<details\b/);
     });
 
     it("keeps authored line breaks as escaped text, never as markup", async () => {
       const lines = "Bring a game.\n<b>Doors</b> at 7.\n\nEveryone welcome.";
-      const escaped = "Bring a game.\n&lt;b&gt;Doors&lt;/b&gt; at 7.\n\nEveryone welcome.";
+      const gt = twin === "Hono" ? "&gt;" : ">";
+      const escaped = `Bring a game.\n&lt;b${gt}Doors&lt;/b${gt} at 7.\n\nEveryone welcome.`;
       const short = cardIn(
         await renderCalendar(twin, [scanEvent({ description: lines })], { view: "list" }),
       );
