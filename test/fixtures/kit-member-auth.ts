@@ -61,8 +61,9 @@ import Faq from ${JSON.stringify(join(root, "web/src/routes/faq/+page.svelte"))}
 import { aboutPageData } from ${JSON.stringify(join(root, "src/about-content.ts"))};
 import { faqPageData } from ${JSON.stringify(join(root, "src/faq-content.ts"))};
 import { load as rootLoad } from ${JSON.stringify(join(root, "web/src/routes/+layout.server.ts"))};
+import { siteContext } from ${JSON.stringify(join(root, "web/src/lib/site-context.ts"))};
 function documentFor(component, props) {
-  const { head, body } = render(component, { props });
+  const { head, body } = render(component, { props, context: siteContext({ viewer: props.data?.viewer ?? null }) });
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css">' + head + '</head><body>' + body + '</body></html>';
 }
 export const board = data => documentFor(Board, { data });
@@ -84,6 +85,9 @@ export const faq = (appUrl, locals) =>
       bundle: true,
       platform: "node",
       format: "esm",
+      loader: { ".css": "file" },
+      assetNames: "[name]",
+      publicPath: "/",
       absWorkingDir: root,
       logLevel: "warning",
       nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
