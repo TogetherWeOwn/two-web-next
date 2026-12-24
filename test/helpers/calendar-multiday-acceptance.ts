@@ -2,7 +2,7 @@ import { jsx } from "hono/jsx/jsx-runtime";
 import { EventsCalendarPage } from "../../src/events/pages";
 import type { PublicEvent } from "../../src/events/reads";
 import type { CalendarState, DiscordTransient } from "../../src/islands/contracts";
-import { renderEventsHtml } from "../../src/kit-events-html";
+import { renderEventsHtml } from "./kit-events-html";
 
 export const intervalCases = [
   {

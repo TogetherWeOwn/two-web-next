@@ -71,14 +71,9 @@ with the member data that each one reads.
 | Admin | `/admin`, `/admin/activity-log`, `/admin/events`, `/admin/events/new`, `/admin/events/:key`, `/admin/featured`, `/admin/featured/new`, `/admin/featured/:id`, `/admin/join-attempts`, `/admin/join-attempts/:id` |
 | Errors | every 400, 403, 404, 410, 413, 415, 422, 429, 500 and 503 page |
 
-These answers are still JSX, or contain JSX. They move next:
-
-- the 422, 400 and 409 answers of the event, featured and profile forms, and of
-  a rejected RSVP without JavaScript
-- the 422 answer of an `/events` search that is too long
-- the operator page at `/admin/ops-overrides`
-- the grid inside the hot zones pages, the result inside the timezone planner,
-  and the page fragments that carry `x-two-island`
+Every answer in the table is Svelte markup: the 400, 409 and 422 answers of a
+form, the operator page at `/admin/ops-overrides`, and the page fragments that
+carry `x-two-island`.
 
 `src/worker.ts`, its JSX pages and `src/site-page-hono.tsx` serve local
 development and tests only. No deployment uses them.

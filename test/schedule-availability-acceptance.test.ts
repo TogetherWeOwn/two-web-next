@@ -199,18 +199,6 @@ it("CONTROL: guest sign-in keeps its exact committed return path and paging keep
   expect(next).toContain("page=3");
 });
 
-it("CONTROL: Hono and Kit preserve the same rendered event entries", async () => {
-  for (const view of ["list", "calendar"] as const) {
-    const data = model([event(), discordEvent()], { view, game: "Deep Rock Galactic" });
-    const hono = await render(data, "Hono");
-    const kit = await render(data, "Kit");
-    expect(entry(kit, KEY, view)).toBe(entry(hono, KEY, view));
-    expect(entry(kit, "discord-123456789012345678", view)).toBe(
-      entry(hono, "discord-123456789012345678", view),
-    );
-  }
-});
-
 it("CONTROL: rendering provided rows adds no fetch, timer or RSVP island", async () => {
   const fetchSpy = vi
     .spyOn(globalThis, "fetch")

@@ -9,7 +9,7 @@ import {
   PROFILE_OPENED_AT_FIELD,
   profileTrapTripped,
 } from "../islands/contracts";
-import { ProfilePage, type ProfileFormValues } from "./pages";
+import type { ProfileFormValues } from "./presentation";
 import { admitWrite } from "./routes-admission";
 import { memberGate } from "./routes-gate";
 import type { Ctx, ProfileApp, ProfileDeps } from "./routes-shared";
@@ -116,16 +116,15 @@ export function registerWriteRoutes(
       }
       c.status(422);
       return c.html(
-        <ProfilePage
-          member={member}
-          stats={await statsFor(c, member.id)}
-          isOwner
-          isModerator={c.get("viewer").moderator}
-          appUrl={c.env.APP_URL}
-          statsDraftWarning
-          errors={result.errors}
-          values={draftValues(input, member)}
-        />,
+        renderSitePage({
+          kind: "profile-draft",
+          member,
+          stats: await statsFor(c, member.id),
+          isModerator: c.get("viewer").moderator,
+          appUrl: c.env.APP_URL,
+          errors: result.errors,
+          values: draftValues(input, member),
+        }),
       );
     }
     const trapped = profileTrapTripped(input, Date.now());
@@ -161,16 +160,15 @@ export function registerWriteRoutes(
         varyAccept(c);
         c.status(503);
         return c.html(
-          <ProfilePage
-            member={member}
-            stats={await statsFor(c, member.id)}
-            isOwner
-            isModerator={c.get("viewer").moderator}
-            appUrl={c.env.APP_URL}
-            statsDraftWarning
-            errors={{ save: uncertain ? PROFILE_COPY.saveUncertain : PROFILE_COPY.saveFailed }}
-            values={draftValues(input, member)}
-          />,
+          renderSitePage({
+            kind: "profile-draft",
+            member,
+            stats: await statsFor(c, member.id),
+            isModerator: c.get("viewer").moderator,
+            appUrl: c.env.APP_URL,
+            errors: { save: uncertain ? PROFILE_COPY.saveUncertain : PROFILE_COPY.saveFailed },
+            values: draftValues(input, member),
+          }),
         );
       }
       c.header("cache-control", "no-store, private");
