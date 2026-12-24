@@ -51,9 +51,9 @@ import { MEMBER_MILESTONES_CAP } from "../../../src/profiles/stats-limits";
 import type { MemberView } from "../../../src/profiles/store";
 import type { JoinResult } from "../../../src/return-journey";
 import { canonicalUrl } from "../../../src/seo";
-import Button from "./Button.svelte";
 import EmberShell from "./EmberShell.svelte";
 import Tag from "./Tag.svelte";
+import "./profile.css";
 
 const PRIVACY_HELP_ID = "profile-leaderboard-privacy-help";
 
@@ -139,7 +139,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
           {profileInitials(member.username)}
         </span>
       </span>
-      <div>
+      <div class="profile-name">
         <h1 id="member-heading" tabindex="-1" data-testid={PROFILE_NAME_TESTID}>
           {member.username}
         </h1>
@@ -152,22 +152,24 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             Timezone: {member.timezone ||
               (isOwner ? PROFILE_EMPTY_COPY.timezoneOwner : PROFILE_EMPTY_COPY.timezoneOther)}
           </p>
+        </div>
+        <div class="profile-tags">
+          <div data-testid="profile-provenance"><Tag>From Discord</Tag></div>
           <div data-local-time-compare={member.timezone ?? ""}>
             <button type="button" class="btn secondary" hidden>
               Compare local times
             </button>
           </div>
         </div>
-        <div class="profile-provenance" data-testid="profile-provenance"><Tag>From Discord</Tag></div>
       </div>
       {#if isOwner}
-        <div class="profile-identity-actions" data-testid="profile-identity-actions">
-          <Button href="#edit-heading">{PROFILE_COPY.edit}</Button>
+        <div data-testid="profile-identity-actions">
+          <a class="btn secondary" href="#edit-heading">{PROFILE_COPY.edit}</a>
         </div>
       {/if}
     </div>
     <div class="profile-details">
-      <section aria-labelledby="profile-about-heading">
+      <section class="card" aria-labelledby="profile-about-heading">
         <h2 id="profile-about-heading">About</h2>
         <p class="profile-bio" data-testid="profile-bio">
           {member.bio ||
@@ -178,11 +180,11 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
                 : PROFILE_EMPTY_COPY.bioOther(member.username))}
         </p>
       </section>
-      <section aria-labelledby="profile-games-heading">
+      <section class="card" aria-labelledby="profile-games-heading">
         <h2 id="profile-games-heading">Games</h2>
         <div data-testid="profile-games">
           {#if member.games.length > 0}
-            <ul>
+            <ul class="profile-games">
               {#each member.games as g}{#if sharedGameSet.has(g)}<li data-shared-game="true">{g}<span data-testid="profile-shared-marker">Shared</span></li>{:else}<li>{g}</li>{/if}{/each}
             </ul>
           {:else}
@@ -196,7 +198,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   {@html compareIsland}
   {#if isOwner}
     <section
-      class="profile-panel profile-new-member"
+      class="card profile-panel"
       aria-labelledby="new-member-heading"
       data-testid={PROFILE_NEW_MEMBER_TESTID}
       hidden={!isNewMember}
@@ -213,7 +215,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   {/if}
   {#if stats}
     {#if stats.membershipUnavailable}
-      <section class="profile-panel" aria-labelledby="member-stats-heading" data-testid="profile-stats">
+      <section class="card profile-panel" aria-labelledby="member-stats-heading" data-testid="profile-stats">
         <h2 id="member-stats-heading">Member stats</h2>
         <p class="profile-hint">Member stats unavailable right now.</p>
         <p class="profile-hint">
@@ -222,9 +224,9 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
         </p>
       </section>
     {:else}
-      <section class="profile-panel" aria-labelledby="member-stats-heading" data-testid="profile-stats">
+      <section class="card profile-panel" aria-labelledby="member-stats-heading" data-testid="profile-stats">
         <h2 id="member-stats-heading">Member stats</h2>
-        <dl class="profile-stats-grid" class:has-voice-seeding={stats.voiceSeeding !== undefined}>
+        <dl class="profile-stats-grid fact-tiles">
           {#if stats.rankKey}
             <div>
               <dt>Rank</dt>
@@ -311,7 +313,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   {/if}
   {#if isOwner}
     <section
-      class="profile-panel profile-editor"
+      class="card profile-panel profile-editor"
       aria-labelledby="edit-heading"
       data-testid={PROFILE_EDIT_TESTID}
       data-island={MEMBER_PROFILE_ISLAND}
@@ -457,14 +459,16 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       </form>
       {@html editorIsland}
     </section>
-    {@render ownerSettings?.()}
-    <section class="profile-panel" aria-labelledby="signout-everywhere-heading">
-      <h2 id="signout-everywhere-heading">Sign out everywhere</h2>
-      <p class="profile-hint">Signs you out on every device and browser, including this one.</p>
-      <form method="post" action="/logout/everywhere" data-testid="profile-signout-everywhere">
-        <button type="submit" class="btn secondary">Sign out everywhere</button>
-      </form>
-    </section>
+    <div class="profile-settings">
+      {@render ownerSettings?.()}
+      <section class="card profile-panel" aria-labelledby="signout-everywhere-heading">
+        <h2 id="signout-everywhere-heading">Sign out everywhere</h2>
+        <p class="profile-hint">Signs you out on every device and browser, including this one.</p>
+        <form method="post" action="/logout/everywhere" data-testid="profile-signout-everywhere">
+          <button type="submit" class="btn secondary">Sign out everywhere</button>
+        </form>
+      </section>
+    </div>
   {/if}
 {/snippet}
 
@@ -499,103 +503,3 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
     {@render profileDetails()}
   {/if}
 </EmberShell>
-
-<style>
-  [data-profile-version]:not([hidden]) + .profile-check { display: none; }
-  .profile-check { max-width: 60ch; margin-block: var(--space-6); }
-  .profile-check .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-  :global(.profile-theme) .profile-player {
-    background: transparent; border: 0; padding-inline: 0;
-  }
-  :global(.profile-theme) .profile-identity {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: var(--space-7); padding-bottom: var(--space-7);
-    border-bottom: 1px solid var(--color-hair2);
-  }
-  :global(.profile-theme) .profile-identity .avatar {
-    width: 120px; height: 120px; border-radius: var(--radius-pill); overflow: hidden;
-  }
-  :global(.profile-theme) .profile-identity .avatar-initial {
-    background: var(--g3); color: var(--t1); border: 0;
-    font-size: var(--text-tile); font-weight: var(--font-weight-semibold);
-  }
-  :global(.profile-theme) #member-heading {
-    margin: 0 0 var(--space-2); font-size: var(--text-hero); line-height: var(--leading-display);
-    font-stretch: var(--font-width-display); font-weight: var(--font-weight-display);
-    letter-spacing: var(--tracking-display); text-transform: none;
-  }
-  :global(.profile-theme) .profile-meta {
-    gap: var(--space-2) var(--space-3); font: var(--text-label)/var(--leading-label) var(--font-data);
-    letter-spacing: var(--tracking-label); text-transform: uppercase;
-  }
-  .profile-provenance { margin-top: var(--space-3); }
-  .profile-identity-actions { align-self: end; }
-  [data-local-time-compare] { flex-basis: 100%; }
-  [data-local-time-compare]:has(> button[hidden]) { display: none; }
-  .profile-meta [data-local-time-compare] > :global([role="status"]) { margin-top: var(--space-3); }
-  :global(.profile-theme) :is(.profile-meta, .profile-editor) .btn {
-    min-height: 44px; padding: 0 var(--space-5); border-radius: var(--radius-pill);
-    font-size: var(--text-ui); font-weight: var(--font-weight-semibold);
-    font-stretch: var(--font-width-button); text-transform: none; letter-spacing: normal;
-  }
-
-  :global(.profile-theme) .profile-editor {
-    background: var(--g1); border-color: var(--color-hair2); border-radius: var(--radius-l);
-  }
-  :global(.profile-theme) .profile-panel {
-    background-image: var(--ember-panel);
-  }
-  :global(.profile-theme) #edit-heading, :global(.profile-theme) #profile-privacy-heading {
-    font-weight: var(--font-weight-display); text-transform: none;
-  }
-  :global(.profile-theme) .profile-stats-grid.has-voice-seeding {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  }
-  :global(.profile-theme) #edit-heading { font-size: var(--text-h2); }
-  :global(.profile-theme) .profile-editor .profile-field { font-weight: var(--font-weight-semibold); }
-  :global(.profile-theme) .profile-field :is(input:not([type="checkbox"]), textarea) {
-    background: var(--g0); color: var(--t1); border: 1px solid var(--color-border);
-    border-radius: var(--radius-m); font: var(--text-ui)/var(--leading-body) var(--font-ui);
-  }
-  :global(.profile-theme) .profile-editor .profile-field input::placeholder { color: var(--t3); }
-  :global(.profile-theme) .profile-editor :is(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
-  :global(.profile-theme) .profile-editor :is(input, textarea):focus-visible {
-    outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset);
-  }
-  :global(.profile-theme) .profile-editor :global(.error) { color: var(--danger); font-size: var(--text-small); }
-  :global(.profile-theme) .profile-privacy {
-    margin-top: var(--space-6); padding: var(--space-inset-compact);
-    background: var(--g2); border: 1px solid var(--color-hair2); border-radius: var(--radius-m);
-  }
-  :global(.profile-theme) #profile-privacy-heading { margin: 0; font-size: var(--text-h3); }
-  :global(.profile-theme) .profile-privacy .profile-switch {
-    margin: var(--space-2) 0 0; min-height: 44px; align-items: center; justify-content: space-between;
-  }
-  :global(.profile-theme) .profile-privacy .profile-switch input {
-    appearance: none; display: grid; align-items: center; width: 44px; height: 24px;
-    padding: 2px; background: var(--g3); border: 1px solid var(--t3);
-    border-radius: var(--radius-pill); color: var(--t1); cursor: pointer;
-  }
-  :global(.profile-theme) .profile-privacy .profile-switch input::before {
-    content: ""; width: 18px; height: 18px; border-radius: var(--radius-pill); background: currentColor;
-  }
-  :global(.profile-theme) .profile-privacy .profile-switch input:checked {
-    justify-items: end; background: var(--ember); border-color: var(--ember); color: var(--on-accent);
-  }
-  :global(.profile-theme) .profile-privacy .profile-switch input[aria-invalid="true"] { border-color: var(--danger); }
-  @media (hover: hover) and (forced-colors: none) {
-    :global(.profile-theme) .profile-privacy .profile-switch input:hover { box-shadow: inset 0 0 0 1px currentColor; }
-  }
-  @media (forced-colors: none) {
-    :global(.profile-theme) .profile-privacy .profile-switch input:active { box-shadow: inset 0 0 0 2px currentColor; }
-  }
-  @media (forced-colors: active) {
-    :global(.profile-theme) .profile-privacy .profile-switch input { appearance: auto; outline-color: Highlight; }
-    :global(.profile-theme) .profile-privacy .profile-switch input::before { content: none; }
-  }
-  @media (max-width: 48rem) {
-    :global(.profile-theme) .profile-identity { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-    :global(.profile-theme) .profile-identity .avatar { width: var(--space-10); height: var(--space-10); }
-    :global(.profile-theme) .profile-identity .avatar-initial { font-size: var(--text-h3); }
-  }
-</style>

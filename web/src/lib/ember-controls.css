@@ -119,6 +119,7 @@
   background-color: var(--two-color-bg-surface);
   color: var(--two-color-text-primary);
   font: inherit;
+  font-weight: var(--two-font-weight-regular);
   font-size: var(--two-font-size-ui);
 }
 .ember-shell main :where(select) {

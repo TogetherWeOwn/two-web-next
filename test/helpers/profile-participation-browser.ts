@@ -46,7 +46,6 @@ export function registerProfileParticipationBrowserCases() {
       const assets: Record<string, string> = {
         "/styles.css": "public/styles.css",
         "/theme.css": "public/theme.css",
-        "/profile-theme.css": "public/profile-theme.css",
         "/islands/member-profile.js": "public/islands/member-profile.js",
         "/islands/avatar.js": "public/islands/avatar.js",
       };

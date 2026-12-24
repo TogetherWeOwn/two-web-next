@@ -12,7 +12,7 @@ import { decideOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 const APP_URL = "https://next.example.test";
 const MEMBER_ID = "100000000000000101";
 const VIEWER_ID = "100000000000000202";
-const SHEETS = ["/styles.css", "/theme.css", "/profile-theme.css"];
+const SHEETS = ["/styles.css", "/theme.css"];
 const worktree = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {

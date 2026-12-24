@@ -29,11 +29,11 @@ const sections = $derived([
 ] as const);
 </script>
 
-<section id="account-games" class="profile-panel" aria-labelledby="account-games-heading">
+<section id="account-games" class="card profile-panel games-panel" aria-labelledby="account-games-heading">
   <h2 id="account-games-heading">Your games</h2>
   <p class="profile-hint">Only you can see these lists.</p>
   {#if notSaved}
-    <p role="status" class="notice games-notice">That change could not be saved. Check the details below and try again.</p>
+    <p role="status" class="notice">That change could not be saved. Check the details below and try again.</p>
   {/if}
   <form method="post" action="/account/games" aria-label="Add a game">
     <label class="profile-field">
@@ -58,7 +58,7 @@ const sections = $derived([
     {/if}
     {#if emailEnabled && emailStatus !== "confirmed"}
       <form method="post" action="/account/games" aria-labelledby="alert-email-heading">
-        <div class="profile-field email-field">
+        <div class="profile-field">
           <label for="price-alert-email">Email address (required)</label>
           <input id="price-alert-email" type="email" name="email" autocomplete="email"
             autocorrect="off" autocapitalize="none" spellcheck="false"
@@ -82,7 +82,7 @@ const sections = $derived([
         {@const href = gameOfferHref(game.slug, game)}
         {@const title = game.edition ?? game.productId}
         {@const details = [game.platform, game.store.charAt(0).toUpperCase() + game.store.slice(1), game.region.toUpperCase()].filter(Boolean).join(" · ")}
-        <li class="edition">
+        <li>
           <div>
             {#if game.published}
               <a href={href}>{game.name} ({title})</a>
@@ -91,7 +91,7 @@ const sections = $derived([
             {/if}
             <small>{details}</small>
           </div>
-          <form method="post" action="/account/games" class="remove-form">
+          <form method="post" action="/account/games">
             <input type="hidden" name="game" value={href} />
             <input type="hidden" name="list" value="none" />
             <button type="submit" class="btn secondary" aria-label="Remove {game.name} {title} · {details}">Remove</button>
@@ -117,7 +117,7 @@ const sections = $derived([
         {#each section.games as game (game.igdbId)}
           <li>
             <a href="/games/{game.slug}">{game.name}</a>
-            <form method="post" action="/account/games" class="remove-form">
+            <form method="post" action="/account/games">
               <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
               <button type="submit" class="btn secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
             </form>
@@ -169,7 +169,7 @@ const sections = $derived([
                 </form>
                 {/if}
                 {#if alert}
-                  <form method="post" action="/account/games" class="remove-form">
+                  <form method="post" action="/account/games">
                     <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="alert" value="off" />
                     <button type="submit" class="btn secondary" aria-label="Turn off alert for {game.name}">Turn off alert</button>
                   </form>
@@ -188,7 +188,7 @@ const sections = $derived([
       {#each lists.hidden as game (game.igdbId)}
         <li>
           {game.name}
-          <form method="post" action="/account/games" class="remove-form">
+          <form method="post" action="/account/games">
             <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
             <button type="submit" class="btn secondary" aria-label="Remove {game.name}">Remove</button>
           </form>
@@ -207,38 +207,3 @@ const sections = $derived([
     </ul>
   {/if}
 </section>
-
-<style>
-  form { margin-block: 1rem; }
-  .btn { min-block-size: 3rem; }
-  select { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
-  ul { list-style: none; padding: 0; }
-  li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 0.5rem; }
-  .add-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-block-start: 1rem; }
-  .add-controls .profile-field { margin: 0; }
-  .edition { max-inline-size: 34rem; }
-  .edition > div { flex: 1 1 9rem; min-inline-size: 0; }
-  .edition small { display: block; }
-  .edition .btn, .add-controls .btn { padding-inline: 1rem; }
-  .edition + .edition { padding-block-start: 0.75rem; border-block-start: 1px solid var(--line); }
-  form.remove-form { margin: 0; }
-  .alert-row { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line, currentColor); }
-  .alert-status { flex-basis: 100%; margin: 0; }
-  form.alert-form { margin: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
-  .alert-form label { display: flex; flex-direction: column; gap: 0.25rem; }
-  .alert-form fieldset {
-    margin: 0;
-    min-inline-size: 0;
-    padding: 0 0.75rem;
-    background: var(--paper);
-    border: 1px solid var(--line);
-    border-radius: 0;
-  }
-  .alert-form fieldset label { flex-direction: row; align-items: center; min-block-size: 3rem; }
-  .alert-form input { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
-  .alert-form input[type="checkbox"] { min-block-size: auto; accent-color: var(--brand); }
-  #alert-email-help { margin-block-end: 0.75rem; }
-  .email-field input { min-block-size: 3rem; }
-  .alert-form input:user-invalid { outline: 2px solid var(--danger, currentColor); }
-  .games-notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
-</style>

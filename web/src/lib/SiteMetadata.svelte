@@ -38,11 +38,7 @@ const share = $derived(shareTitle ?? fullTitle);
 const imageUrl = $derived(canonical && (shareImage?.url ?? shareImageUrl(canonical)));
 const imageAlt = $derived(shareImage?.alt ?? "Together We Own community logo");
 const themeStylesheet = $derived(
-  theme === "schedule" && scheduleStyles
-    ? "/schedule-theme.css"
-    : theme === "profile"
-      ? "/profile-theme.css"
-      : null,
+  theme === "schedule" && scheduleStyles ? "/schedule-theme.css" : null,
 );
 </script>
 

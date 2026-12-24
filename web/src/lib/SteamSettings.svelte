@@ -17,19 +17,19 @@ let {
 } = $props();
 </script>
 
-<section id="steam" class="profile-panel" aria-labelledby="steam-heading">
+<section id="steam" class="card profile-panel" aria-labelledby="steam-heading">
   <h2 id="steam-heading">Steam</h2>
   {#if notice}
-    <p role="status" class="notice steam-notice">{notice}</p>
+    <p role="status" class="notice">{notice}</p>
   {:else if link}
     <p>Steam account linked.</p>
   {/if}
   {#if link}
     <form method="post" action="/auth/steam/consent" aria-labelledby="steam-sync-label">
       <input type="hidden" name="preference" value="steam" />
-      <label class="profile-field profile-switch steam-switch">
-        <input type="checkbox" name="sync" value="1" checked={link.syncOptIn} aria-describedby="steam-sync-help" />
+      <label class="profile-field profile-switch">
         <span id="steam-sync-label">Allow Steam library and playtime sync</span>
+        <input type="checkbox" name="sync" value="1" checked={link.syncOptIn} aria-describedby="steam-sync-help" />
       </label>
       <p id="steam-sync-help" class="profile-hint">With sync on, we can import your games and total playtime automatically or when you select Sync now. Turning sync off removes imported Steam data.</p>
       <button type="submit" class="btn secondary">Save sync preference</button>
@@ -56,26 +56,18 @@ let {
   {/if}
 </section>
 
-<section id="community-counts" class="profile-panel" aria-labelledby="community-counts-heading">
+<section id="community-counts" class="card profile-panel" aria-labelledby="community-counts-heading">
   <h2 id="community-counts-heading">Community counts</h2>
   {#if communityNotice}
-    <p role="status" class="notice steam-notice">{communityNotice}</p>
+    <p role="status" class="notice">{communityNotice}</p>
   {/if}
   <form method="post" action="/auth/steam/consent" aria-labelledby="steam-community-label">
     <input type="hidden" name="preference" value="community-snapshots" />
-    <label class="profile-field profile-switch steam-switch">
-      <input type="checkbox" name="opt_out" value="1" checked={communityOptOut} aria-describedby="steam-community-help" />
+    <label class="profile-field profile-switch">
       <span id="steam-community-label">Exclude my games from Community counts</span>
+      <input type="checkbox" name="opt_out" value="1" checked={communityOptOut} aria-describedby="steam-community-help" />
     </label>
     <p id="steam-community-help" class="profile-hint">This covers your wishlists and any linked Steam library in future Community counts and ranks. It keeps your Steam sync preference.</p>
     <button type="submit" class="btn secondary">Save Community preference</button>
   </form>
 </section>
-
-<style>
-  form { margin-block: var(--space-4); }
-  .btn { min-block-size: 3rem; }
-  form .btn { margin-block-start: var(--space-3); }
-  .steam-switch { min-block-size: 3rem; align-items: center; }
-  .steam-notice { border-inline-start: 4px solid var(--brand); padding: var(--space-3); }
-</style>
