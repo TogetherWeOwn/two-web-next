@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { exceptionClass } from "../alerts";
 import { requestBodyLimit } from "../body-limit";
-import { isDatabaseUnavailable } from "../db/errors";
+import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
 import { hasOversizedOAuthParams } from "../oauth-code-state-length";
 import { AUTH_STATUS_COOKIE, authStatus } from "../auth-status";
 import {
@@ -140,7 +140,8 @@ export async function completeDiscordLogin(
 
   // First-time visitors agree on /join before we save them or add them to Discord.
   const known = await hasAccount(env, user.id).catch((err: unknown) => {
-    if (isDatabaseUnavailable(err)) throw err;
+    // The lookup sets its own short time limits, so hitting one is not an outage.
+    if (isDatabaseUnavailable(err) && !isDatabaseQueryCancellation(err)) throw err;
     console.warn("account lookup failed", {
       request_id: requestId,
       exception: exceptionClass(err),

@@ -43,7 +43,7 @@ export async function upsertRosterUser(sql: Sql | null, user: RosterUpsert): Pro
   );
 }
 
-/** Reads inside a transaction, so a cached answer cannot hide a new or deleted account. */
+/** Whether we saved this Discord user before. It uses the same short time limits as the write above. */
 export async function rosterUserExists(sql: Sql | null, id: string): Promise<boolean> {
   if (!sql) return false;
   const rows = await withinRosterDeadline(

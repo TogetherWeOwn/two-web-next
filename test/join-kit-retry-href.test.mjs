@@ -45,6 +45,7 @@ const cases = [
     name: "next only",
     query: "?next=%2Fevents%3Fmonth%3D2026-10%26view%3Dlist",
     href: "/join/discord?next=%2Fevents%3Fmonth%3D2026-10%26view%3Dlist",
+    signIn: "/auth/discord?next=%2Fevents%3Fmonth%3D2026-10%26view%3Dlist",
   },
   {
     name: "source only",
@@ -55,6 +56,7 @@ const cases = [
     name: "next and source",
     query: "?next=%2Fevents%3Fmonth%3D2026-10%26view%3Dlist&source=Partner%3Afall-drive_01",
     href: "/join/discord?next=%2Fevents%3Fmonth%3D2026-10%26view%3Dlist&source=Partner%3Afall-drive_01",
+    signIn: "/auth/discord?next=%2Fevents%3Fmonth%3D2026-10%26view%3Dlist",
   },
   {
     name: "hostile next with safe source",
@@ -65,6 +67,7 @@ const cases = [
     name: "hostile source with safe next",
     query: "?next=%2Fevents&source=a%2Fb",
     href: "/join/discord?next=%2Fevents",
+    signIn: "/auth/discord?next=%2Fevents",
   },
   {
     name: "both hostile",
@@ -74,7 +77,7 @@ const cases = [
 ];
 
 describe("Kit join load preserves sanitized retry intent", () => {
-  it.each(cases)("$name", async ({ query, href }) => {
+  it.each(cases)("$name", async ({ query, href, signIn }) => {
     const url = new URL(`/join${query}`, "https://next.example.test");
     const data = await load({
       url,
@@ -87,5 +90,6 @@ describe("Kit join load preserves sanitized retry intent", () => {
       setHeaders() {},
     });
     expect(data.oneClickHref).toBe(href);
+    expect(data.signInHref).toBe(signIn ?? "/auth/discord");
   });
 });
