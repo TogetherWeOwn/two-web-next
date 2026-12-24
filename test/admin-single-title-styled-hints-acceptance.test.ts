@@ -203,20 +203,8 @@ const kitActivityData = () => ({
   hasNext: false,
 });
 
-const kitRosterHtml = (): string =>
-  String(
-    jsx(EventRosterSection, {
-      eventKey: eventRow.eventKey,
-      action: `/admin/events/${eventRow.eventKey}`,
-      roster,
-      rosterTotal: 1,
-      rosterQuery: parseRosterQuery({}),
-    }),
-  );
-
 const kitEditData = () => ({
   view: {
-    rosterHtml: kitRosterHtml(),
     title: eventRow.title,
     key: eventRow.eventKey,
     values: {},
@@ -232,7 +220,9 @@ const kitEditData = () => ({
       query: { q: "", status: "", sort: "answered", order: "desc", page: 1 },
       searchAction: `/admin/events/${eventRow.eventKey}#rsvp-roster`,
       sortHeaders: [],
-      entries: [{ member: "Alice", status: "going", answeredAt: at.toISOString() }],
+      entries: [
+        { member: "Alice", status: "going", waitlistPosition: null, answeredAt: at.toISOString() },
+      ],
       emptyText: "No RSVPs.",
       hasPrev: false,
       prevUrl: null,

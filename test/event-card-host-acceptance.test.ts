@@ -13,7 +13,7 @@ import type { DiscordEventsSource } from "../src/events/discord-transients-types
 import { CalCard } from "../src/events/pages-calendar-card";
 import type { PublicEvent } from "../src/events/reads";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { EVENT_CANCELLED_TESTID, EVENT_CARD_TESTID } from "../src/islands/contracts";
 import {
   ARCHIVE_NOW,

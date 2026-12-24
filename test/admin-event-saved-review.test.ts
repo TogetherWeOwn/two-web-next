@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { savedEventReview } from "../src/admin/event-saved-review";
-import { renderSavedEventReviewHtml } from "../src/admin/pages/event-form-review";
+import { renderEventReview } from "./helpers/event-leaves";
 
 const now = new Date("2030-01-10T20:00:00Z");
 const row = {
@@ -114,7 +114,7 @@ describe("saved-event review shared publish markup", () => {
   const draft = () => savedEventReview({ ...row, title: "Game night" }, now);
 
   it("renders a publish form carrying the review flag and the reviewed timestamp", () => {
-    const html = renderSavedEventReviewHtml(draft(), "actions");
+    const html = renderEventReview(draft(), "actions");
     expect(html).toContain('class="review-actions" data-testid="event-review-actions"');
     expect(html).toContain(`method="post"`);
     expect(html).toContain(`action="/admin/events/${row.eventKey}/publish"`);
@@ -132,16 +132,16 @@ describe("saved-event review shared publish markup", () => {
       { ...row, eventKey: 'k"><b>', title: '"><img src=x onerror=alert(1)>' },
       now,
     );
-    const html = renderSavedEventReviewHtml(view, "actions");
+    const html = renderEventReview(view, "actions");
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<b>");
     expect(html).toContain("&lt;img");
   });
 
   it("only invites publication when the draft has no corrections", () => {
-    const ready = renderSavedEventReviewHtml(draft(), "banner");
+    const ready = renderEventReview(draft(), "banner");
     expect(ready).toContain("Check it over, then publish from the bottom of this page");
-    const corrections = renderSavedEventReviewHtml(
+    const corrections = renderEventReview(
       savedEventReview({ ...row, location: "", title: "T" }, now),
       "banner",
     );
@@ -150,7 +150,7 @@ describe("saved-event review shared publish markup", () => {
   });
 
   it("disables publication while corrections remain", () => {
-    const html = renderSavedEventReviewHtml(
+    const html = renderEventReview(
       savedEventReview({ ...row, location: "", title: "T" }, now),
       "actions",
     );
@@ -159,7 +159,7 @@ describe("saved-event review shared publish markup", () => {
   });
 
   it("disables publication without a reviewed timestamp and sends an empty value", () => {
-    const html = renderSavedEventReviewHtml(
+    const html = renderEventReview(
       savedEventReview({ ...row, updatedAt: undefined, title: "T" }, now),
       "actions",
     );
@@ -169,7 +169,7 @@ describe("saved-event review shared publish markup", () => {
 
   it("offers no publish form for a non-draft event", () => {
     for (const status of ["published", "cancelled"]) {
-      const html = renderSavedEventReviewHtml(savedEventReview({ ...row, status }, now), "actions");
+      const html = renderEventReview(savedEventReview({ ...row, status }, now), "actions");
       expect(html).not.toContain("<form");
       expect(html).not.toContain("reviewed_updated_at");
       expect(html).toContain("Back to edit");
@@ -177,7 +177,7 @@ describe("saved-event review shared publish markup", () => {
   });
 
   it("renders allowlisted error copy as a focusable alert and never echoes raw input", () => {
-    const stale = renderSavedEventReviewHtml(
+    const stale = renderEventReview(
       savedEventReview(row, now, "?review=1&publish_error=stale"),
       "banner",
     );
@@ -186,7 +186,7 @@ describe("saved-event review shared publish markup", () => {
     expect(stale).toContain("autofocus");
     expect(stale).toContain('role="alert"');
     expect(stale).toContain("This draft changed after you opened review.");
-    const raw = renderSavedEventReviewHtml(
+    const raw = renderEventReview(
       savedEventReview(row, now, "?publish_error=<script>alert(1)</script>"),
       "banner",
     );
@@ -196,10 +196,10 @@ describe("saved-event review shared publish markup", () => {
   });
 
   it("shows the unsaved-edits warning only when asked", () => {
-    expect(
-      renderSavedEventReviewHtml(savedEventReview(row, now, "?unsaved=1"), "banner"),
-    ).toContain('data-testid="event-review-unsaved"');
-    expect(renderSavedEventReviewHtml(savedEventReview(row, now), "banner")).not.toContain(
+    expect(renderEventReview(savedEventReview(row, now, "?unsaved=1"), "banner")).toContain(
+      'data-testid="event-review-unsaved"',
+    );
+    expect(renderEventReview(savedEventReview(row, now), "banner")).not.toContain(
       "event-review-unsaved",
     );
   });
