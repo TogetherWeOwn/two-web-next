@@ -11,6 +11,7 @@ import { PROFILE_HONEY_FIELD, PROFILE_OPENED_AT_FIELD } from "../src/islands/con
 import { profilesApp } from "../src/profiles/routes";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 const ID = "100000000000000001";
 const env = {
@@ -124,7 +125,7 @@ describe("composition hints through the real routes (no-JS HTML)", () => {
     const gamesTag = html.match(/<textarea\b[^>]*\bid="profile-games-text"[^>]*>/)?.[0] ?? "";
     expect(gamesTag).toContain(`aria-describedby="${GAMES_HINT_ID} ${GAMES_COUNT_ID}"`);
     expect(gamesTag).not.toContain("profile-games-text-error");
-    expect(html).toMatch(/<\/label>\s*(?:<!--.*?-->)*<p id="profile-bio-error"/);
+    expect(withoutSvelteMarkers(html)).toMatch(/<\/label>\s*<p id="profile-bio-error"/);
     expect(save).not.toHaveBeenCalled();
   });
 });

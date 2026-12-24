@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildEventCreateView } from "../src/admin/kit-event-create";
 import { renderSitePage } from "../src/site-page";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { attr, controlNamed, submittedFields } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
@@ -120,7 +121,7 @@ describe("refused event create", () => {
       expect(attr(controlNamed(html, name)!, "aria-invalid")).toBe("true");
       expect(attr(controlNamed(html, name)!, "aria-describedby")).toBe(`${id}-error`);
     }
-    expect(html).toMatch(/<li>(?:<!--.*?-->)*Something else is wrong\./);
+    expect(withoutSvelteMarkers(html)).toContain("<li>Something else is wrong.</li>");
     expect(attr(controlNamed(html, "title")!, "aria-invalid")).toBeUndefined();
   });
 
