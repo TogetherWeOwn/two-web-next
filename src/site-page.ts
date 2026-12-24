@@ -1,3 +1,4 @@
+import type { EventRow } from "./admin/store";
 import type { SuggestedEvent } from "./events/suggestions";
 import type { KitErrorStatus } from "./kit-errors";
 import type { RecoveryModel } from "./recovery-outcome";
@@ -30,7 +31,28 @@ export interface AdminErrorPage {
   recovery?: { href: string; label: string }[];
 }
 
-export type SitePage = SiteErrorPage | AdminErrorPage | HotzoneRefusalPage | SiteRecoveryPage;
+export interface AdminEventNewPage {
+  kind: "admin-event-new";
+  values: Record<string, unknown>;
+  errors: Record<string, string>;
+}
+
+export interface AdminEventEditPage {
+  kind: "admin-event-edit";
+  row: EventRow;
+  values: Record<string, unknown>;
+  errors: Record<string, string>;
+  saveRefused?: "stale" | "unverified";
+  rosterHiddenNotice?: boolean;
+}
+
+export type SitePage =
+  | SiteErrorPage
+  | AdminErrorPage
+  | AdminEventNewPage
+  | AdminEventEditPage
+  | HotzoneRefusalPage
+  | SiteRecoveryPage;
 
 export type SitePageRenderer = (page: SitePage) => Promise<string>;
 

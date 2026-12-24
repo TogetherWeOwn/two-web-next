@@ -1,3 +1,4 @@
+import { EventFormPage } from "./admin/pages/event-form";
 import { ErrorPage } from "./admin/pages/shell";
 import {
   BadRequestPage,
@@ -50,6 +51,14 @@ export function renderHonoSitePage(page: SitePage): Promise<string> {
   if (page.kind === "admin-error") {
     const { heading, detail, recovery } = page;
     return renderErrorDocument(<ErrorPage heading={heading} detail={detail} recovery={recovery} />);
+  }
+  if (page.kind === "admin-event-new") {
+    const { values, errors } = page;
+    return renderErrorDocument(<EventFormPage mode="new" values={values} errors={errors} />);
+  }
+  if (page.kind === "admin-event-edit") {
+    const { kind: _kind, ...props } = page;
+    return renderErrorDocument(<EventFormPage mode="edit" {...props} />);
   }
   if (page.kind === "error") return renderErrorDocument(errorPage(page));
   const Refusal = page.code === 400 ? HotzoneBadSeasonPage : HotzoneSignalNotFoundPage;

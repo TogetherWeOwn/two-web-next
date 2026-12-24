@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { adminSaveStatus } from "../src/admin/save-status";
 
 const KIT_FORM_TWINS = [
-  "web/src/routes/admin/events/new/+page.svelte",
-  "web/src/routes/admin/events/[key]/+page.svelte",
+  "web/src/lib/AdminEventNew.svelte",
+  "web/src/lib/AdminEventEdit.svelte",
   "web/src/routes/admin/featured/new/+page.svelte",
   "web/src/routes/admin/featured/[id]/+page.svelte",
 ];

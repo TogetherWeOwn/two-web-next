@@ -6,13 +6,18 @@ import { svelteServerBundle } from "./kit-ssr-render";
 
 const web = resolve(import.meta.dirname, "../../web/src");
 const lib = join(web, "lib");
+const admin = resolve(import.meta.dirname, "../../src/admin");
 
 const entry = `
 import { render } from "svelte/server";
 import AdminError from ${JSON.stringify(join(lib, "AdminError.svelte"))};
+import AdminEventEdit from ${JSON.stringify(join(lib, "AdminEventEdit.svelte"))};
+import AdminEventNew from ${JSON.stringify(join(lib, "AdminEventNew.svelte"))};
 import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
 import HotzoneRefusal from ${JSON.stringify(join(lib, "HotzoneRefusal.svelte"))};
 import Recovery from ${JSON.stringify(join(lib, "Recovery.svelte"))};
+import { buildEventCreateView } from ${JSON.stringify(join(admin, "kit-event-create.ts"))};
+import { refusedEventEditorView } from ${JSON.stringify(join(admin, "kit-event-edit.ts"))};
 
 const template = ${JSON.stringify(readFileSync(join(web, "app.html"), "utf8"))};
 
@@ -31,6 +36,10 @@ const pages = {
 
 export function renderSitePage({ kind, ...page }) {
   if (kind === "recovery") return document(Recovery, page.recovery);
+  if (kind === "admin-event-new")
+    return document(AdminEventNew, buildEventCreateView(page.values, page.errors));
+  if (kind === "admin-event-edit")
+    return document(AdminEventEdit, { view: refusedEventEditorView(page) });
   return document(pages[kind], page);
 }
 `;

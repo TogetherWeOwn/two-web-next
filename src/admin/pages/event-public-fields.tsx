@@ -68,10 +68,3 @@ export const EventHostFields: FC<Props> = ({ values, errors }) => (
     </Field>
   </>
 );
-
-export function renderEventPublicFieldsHtml(values: Record<string, unknown>) {
-  return {
-    accessibilityFieldHtml: String(<EventAccessibilityField values={values} errors={{}} />),
-    hostFieldsHtml: String(<EventHostFields values={values} errors={{}} />),
-  };
-}

@@ -12,10 +12,6 @@ export const SavedEventNotice: FC<{ eventKey: string }> = ({ eventKey }) => (
   </p>
 );
 
-export function renderSavedEventNoticeHtml(eventKey: string): string {
-  return String(<SavedEventNotice eventKey={eventKey} />);
-}
-
 export const EventPublishedNotice: FC = () => (
   <p class="notice" role="status" data-testid="event-published">
     Published. Members can now see this event.
