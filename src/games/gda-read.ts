@@ -84,30 +84,29 @@ function quote<D extends Deal>(
   const checked = Date.parse(entry.checkedAt ?? "");
   const until = Date.parse(deal.validUntil);
   const now = Date.now();
-  const valid = checked >= Date.parse(deal.observedAt) && checked < until && checked <= now;
-  if (!valid) return ["checkedAt", deal];
+  const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
+  const newer = checked >= Date.parse(deal.observedAt);
+  if (!((newer || same) && checked < until && checked <= now)) return ["checkedAt", deal];
   const expires = Math.min(until, checked + GDA_QUOTE_TTL_MS);
   if (expires <= now) return ["expired", deal];
-  if (salesOnly && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
-  const amount = finalMinor / 10 ** exponent;
-  const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
-  const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
-  const observedAt = new Date(checked).toISOString();
-  const validUntil = new Date(expires).toISOString();
+  if (salesOnly && newer && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
   const percentOff =
     finalMinor > 0
       ? Math.min(99, Math.round(((initialMinor - finalMinor) * 100) / initialMinor))
       : 0;
   const sale = percentOff > 0 && initialMinor > finalMinor;
-  const regularPrice = sale ? format.format(initialMinor / 10 ** exponent) : null;
-  const claims = {
-    historicalLow,
-    isHistoricalLow,
-    observedAt,
-    validUntil,
-    regularPrice,
+  const discount = {
+    regularPrice: sale ? format.format(initialMinor / 10 ** exponent) : null,
     percentOff: sale ? percentOff : null,
   };
+  // The jobs Worker checks stores more often than GDA does. An older quote at the same price only
+  // adds its discount to the newer store check.
+  if (!newer) return [parity, { ...deal, ...discount }];
+  const amount = finalMinor / 10 ** exponent;
+  const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
+  const observedAt = new Date(checked).toISOString();
+  const validUntil = new Date(expires).toISOString();
+  const claims = { historicalLow, isHistoricalLow, observedAt, validUntil, ...discount };
   return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
 }
 
