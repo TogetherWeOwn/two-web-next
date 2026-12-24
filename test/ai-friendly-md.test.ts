@@ -131,11 +131,11 @@ describe("md builders (pure, DB-free)", () => {
       expect(body).not.toContain(leak);
   });
 
-  it("join is a Discord handoff: one-click URL, invite fallback, no OAuth tools", () => {
+  it("join is a Discord handoff: the page with the notice, invite fallback, no OAuth tools", () => {
     const body = mdJoin(APP_URL, "https://discord.gg/test-invite");
     for (const phrase of [
       "Approve once with Discord and we will add you to the server.",
-      `${APP_URL}/join/discord`,
+      `[the one-click join](${APP_URL}/join)`,
       "https://discord.gg/test-invite",
       `${APP_URL}/events`,
     ])

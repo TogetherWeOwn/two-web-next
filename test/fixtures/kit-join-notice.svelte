@@ -1,6 +1,6 @@
 <script lang="ts">
 import CalendarCard from "../../web/src/lib/CalendarCard.svelte";
-import CalendarEmpty from "../../web/src/lib/CalendarEmpty.svelte";
+import CalendarScreen from "../../web/src/lib/CalendarScreen.svelte";
 import EmberShell from "../../web/src/lib/EmberShell.svelte";
 import ErrorShell from "../../web/src/lib/ErrorShell.svelte";
 import EventMissing from "../../web/src/lib/EventMissing.svelte";
@@ -21,4 +21,4 @@ import Rules from "../../web/src/routes/rules/+page.svelte";
 export let data: { component: string; props?: Record<string, unknown> };
 </script>
 
-{#each [({ About, CalendarCard, CalendarEmpty, Crossplay, EmberShell, ErrorShell, EventMissing, Faq, Home, HomeGuestIntro, Join, LiveSentence, MembersDirectoryHeader, Privacy, Recovery, Rules, SelectedOffer, Shell } as Record<string, any>)[data.component]] as Component}<Component {...data.props} />{/each}
+{#each [({ About, CalendarCard, CalendarScreen, Crossplay, EmberShell, ErrorShell, EventMissing, Faq, Home, HomeGuestIntro, Join, LiveSentence, MembersDirectoryHeader, Privacy, Recovery, Rules, SelectedOffer, Shell } as Record<string, any>)[data.component]] as Component}<Component {...data.props} />{/each}

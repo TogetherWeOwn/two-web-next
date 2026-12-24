@@ -110,6 +110,7 @@ export const EventsCalendarPage: FC<{
   });
   const hasResultsOrPageNotice = hasVisibleResults || outOfRange || pageUnreadable;
   const url = calendarUrl(state);
+  const joinHref = member ? inviteUrl : "/join";
   return (
     <ScheduleShell
       title="Events"
@@ -198,13 +199,13 @@ export const EventsCalendarPage: FC<{
           {discordFailed &&
           emptyState === null &&
           (hasResultsOrPageNotice || state.view === "calendar") ? (
-            <PartialSourceNotice url={url} />
+            <PartialSourceNotice url={url} joinHref={joinHref} />
           ) : null}
 
           {emptyState === "error" ? (
-            <EmptyError url={url} />
+            <EmptyError url={url} joinHref={joinHref} />
           ) : emptyState === "never" ? (
-            <EmptyNever />
+            <EmptyNever joinHref={joinHref} />
           ) : emptyState === "gap" ? (
             <EmptyGap past={past} zone={zone} />
           ) : null}

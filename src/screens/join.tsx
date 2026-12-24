@@ -37,7 +37,7 @@ export const Join: FC<{
     >
       <SiteHeader loginReturnTo={next} />
       <main id="main" tabindex={-1}>
-        {joinResult ? <JoinResultBanner result={joinResult} rejoinHref="/discord" /> : null}
+        {joinResult ? <JoinResultBanner result={joinResult} /> : null}
         {notice ? (
           <p class="notice" role="status" data-testid="join-start-notice">
             The Discord approval failed to start — try again below.
