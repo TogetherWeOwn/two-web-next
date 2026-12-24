@@ -14,10 +14,7 @@ export const ARTIFACTS = [
   "web/src/error.html",
 ];
 
-export const SCHEDULE_CONSUMERS = [
-  "public/kit-events-controls.css",
-  "public/kit-events-schedule.css",
-];
+export const SCHEDULE_CONSUMERS = ["public/kit-events-controls.css"];
 export const HONO_CONSUMERS = [
   "assets/styles.css",
   "assets/theme.css",

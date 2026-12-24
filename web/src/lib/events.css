@@ -1,0 +1,482 @@
+/* Upcoming events, the month view and past events. */
+section.events-page {
+  padding: 0;
+  border: 0;
+}
+.events-page > section {
+  padding: 0;
+  border: 0;
+}
+.events-page [hidden] {
+  display: none;
+}
+.events-page mark {
+  border-radius: 3px;
+  background: var(--two-color-ember);
+  color: var(--two-color-on-accent);
+}
+.events-page :is(ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Heading and toolbar */
+.events-page .schedule-heading {
+  margin-bottom: 24px;
+}
+.events-page .schedule-heading .strap::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--two-color-live);
+  box-shadow: 0 0 8px var(--two-color-live);
+}
+.events-page .schedule-heading p:not(.strap) {
+  max-width: 54ch;
+  margin: 0 0 16px;
+}
+.events-page :is([data-cal-zone="head"], [data-cal-zone="head"] p, .archive-feeds) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin: 0;
+}
+.events-page [data-cal-zone="head"] {
+  gap: 12px 18px;
+}
+.events-page [data-cal-zone="head"] p {
+  margin-left: auto;
+}
+.events-page :is([data-cal-zone="head"] p, .archive-feeds, .schedule-recovery-actions, nav) a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  font-size: var(--two-font-size-small);
+}
+.events-page :is(.schedule-subscribe, .schedule-month-nav a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 236, 220, 0.18);
+  border-radius: var(--two-radius-pill);
+  background: color-mix(in srgb, var(--two-color-bg-raised) 92%, transparent);
+  color: var(--two-color-text-primary);
+  font-size: var(--two-font-size-small);
+  font-weight: 650;
+  text-decoration: none;
+}
+.events-page :is(.schedule-subscribe, .schedule-month-nav a):hover {
+  background: var(--two-color-bg-overlay);
+  text-decoration: underline;
+}
+
+.events-page .subscription-help {
+  margin: 6px 0;
+  font-size: var(--two-font-size-small);
+}
+.events-page .subscription-help summary {
+  width: fit-content;
+  padding-block: 9px;
+  color: var(--two-color-text-secondary);
+  font-weight: var(--two-font-weight-medium);
+}
+.events-page .subscription-help summary::marker {
+  color: var(--two-color-ember);
+}
+.events-page .subscription-help[open] {
+  padding: 6px 20px 14px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+}
+.events-page .subscription-help p {
+  margin: 10px 0;
+}
+.events-page .subscription-copy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+.events-page .subscription-copy input {
+  flex: 1 1 20rem;
+  min-width: 0;
+  font-family: var(--two-font-data);
+}
+
+.events-page form[role="search"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.events-page input[type="search"] {
+  flex: 0 1 280px;
+  min-width: 190px;
+}
+/* The select reads "All games", so its label is for screen readers. */
+.events-page .schedule-game-filter label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.events-page form[role="search"] p {
+  margin: 0;
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+}
+.events-page [data-cal-zone="actions"]:not(:has(a)) {
+  display: none;
+}
+.events-page .schedule-clock {
+  margin: 0;
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+}
+
+/* Empty, partial and failed states */
+.events-page
+  :is(
+    [data-cal-zone="miss"] > div,
+    [data-cal-zone="content"] > [data-testid],
+    [data-archive-state] > *
+  ) {
+  margin: 0 0 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+  overflow-wrap: anywhere;
+}
+.events-page [data-cal-zone="content"] > [data-testid] {
+  margin-top: 14px;
+}
+.events-page
+  :is([data-cal-zone="miss"], [data-cal-zone="content"], [data-archive-state])
+  > *
+  > :is(p, div):last-child {
+  margin-bottom: 0;
+}
+.events-page .schedule-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin-top: 8px;
+}
+
+/* Rows */
+.events-page .schedule-day {
+  margin: 22px 0 8px;
+  color: var(--two-color-text-tertiary);
+  font: var(--two-font-weight-regular) var(--two-font-size-label) / 1.4 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+  text-transform: uppercase;
+}
+.events-page .schedule-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(130px, 170px) minmax(0, 1fr) minmax(110px, 150px) max-content;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 10px;
+  padding: 16px 20px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+  box-shadow: var(--ember-card-shadow);
+  overflow-wrap: anywhere;
+}
+.events-page .schedule-row.schedule-live {
+  border-color: color-mix(in srgb, var(--two-color-live) 45%, transparent);
+}
+.events-page .schedule-row:has(:is(h2, h3, h4) a:hover) {
+  border-color: var(--two-color-ember);
+}
+.events-page .schedule-when {
+  color: var(--two-color-text-tertiary);
+  font: var(--two-font-size-label) / 1.5 var(--two-font-data);
+}
+.events-page .schedule-when > time {
+  display: block;
+  color: var(--two-color-text-secondary);
+  font-size: 13px;
+}
+.events-page .schedule-info :is(h2, h3, h4) {
+  margin: 0 0 3px;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+.events-page .schedule-info :is(h2, h3, h4) a {
+  color: inherit;
+  text-decoration: none;
+}
+/* The whole card opens the event. */
+.events-page .schedule-info :is(h2, h3, h4) a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.events-page :is(.schedule-actions a, .schedule-info details) {
+  position: relative;
+}
+.events-page .schedule-info :is(p, details) {
+  margin: 0;
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+}
+.events-page .schedule-info > p:not(.schedule-text, .archive-passage) {
+  display: inline;
+}
+.events-page
+  .schedule-info
+  > p:not(.schedule-text, .archive-passage)
+  + p:not(.schedule-text, .archive-passage)::before {
+  content: " · ";
+}
+.events-page :is(.schedule-text, .archive-passage) {
+  white-space: pre-line;
+}
+.events-page .schedule-info > :is(.schedule-text, .archive-passage) {
+  margin-top: 4px;
+  color: var(--two-color-text-secondary);
+}
+.events-page .schedule-text[open] .schedule-excerpt {
+  display: none;
+}
+.events-page .schedule-actions {
+  display: contents;
+}
+.events-page .schedule-attendance {
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+.events-page .schedule-actions > a {
+  grid-column: 4;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-pill);
+  background: color-mix(in srgb, var(--two-color-bg-raised) 92%, transparent);
+  color: var(--two-color-text-primary);
+  font: var(--two-font-size-label) / 1.4 var(--two-font-data);
+  text-decoration: none;
+}
+.events-page .schedule-actions > a:hover {
+  border-color: var(--two-color-ember);
+  text-decoration: underline;
+}
+.events-page :is(.schedule-badge, .event-state) {
+  display: inline-block;
+  padding: 3px 9px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-pill);
+  background: color-mix(in srgb, var(--two-color-bg-raised) 92%, transparent);
+  color: var(--two-color-text-secondary);
+  font: 11px / 1.4 var(--two-font-data);
+}
+.events-page .schedule-badge + p {
+  margin-left: 8px;
+}
+.events-page [data-testid="event-cancelled"] {
+  border-color: color-mix(in srgb, var(--two-color-warn) 45%, transparent);
+  color: var(--two-color-warn);
+}
+.events-page [data-testid="event-ongoing"] {
+  border-color: color-mix(in srgb, var(--two-color-live) 45%, transparent);
+  background: var(--two-color-live-bg);
+  color: color-mix(in srgb, var(--two-color-live) 26%, white);
+}
+.events-page nav:not(.segments) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin: 18px 0;
+  color: var(--two-color-text-secondary);
+  font-size: var(--two-font-size-small);
+}
+
+/* Past events */
+.events-page [data-archive-list] .schedule-row {
+  grid-template-columns: 52px minmax(0, 1fr) max-content;
+}
+.events-page .schedule-date {
+  display: grid;
+  justify-items: center;
+  color: var(--two-color-ember);
+  font: var(--two-font-size-label) / 1.3 var(--two-font-data);
+  text-transform: uppercase;
+}
+.events-page .schedule-date strong {
+  color: var(--two-color-text-primary);
+  font-size: 22px;
+  font-weight: var(--two-font-weight-regular);
+}
+.events-page .event-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+}
+.events-page .state-glyph {
+  display: none;
+}
+
+/* Month view */
+.events-page .schedule-month {
+  margin-top: 16px;
+}
+.events-page .schedule-month-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+.events-page .schedule-month-nav strong {
+  min-width: 9em;
+  color: var(--two-color-text-primary);
+  font-size: 18px;
+  text-align: center;
+}
+.events-page [data-testid="calendar-month-jump"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+.events-page .schedule-month-container {
+  container-type: inline-size;
+}
+.events-page .schedule-month-frame {
+  position: relative;
+}
+.events-page .schedule-month-hint {
+  display: none;
+  margin: 0 0 10px;
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-label);
+}
+.events-page [data-testid="events-calendar-scroll"] {
+  overflow-x: auto;
+}
+.events-page [data-testid="events-calendar-grid"] {
+  min-width: 42rem;
+  table-layout: fixed;
+}
+.events-page [data-testid="events-calendar-grid"] :is(th, td) {
+  padding: 8px;
+  border-color: var(--ember-hair-1);
+  vertical-align: top;
+}
+.events-page [data-testid="events-calendar-grid"] td {
+  height: 86px;
+  color: var(--two-color-text-secondary);
+  font-size: var(--two-font-size-label);
+}
+.events-page td[aria-current="date"] {
+  box-shadow: inset 0 0 0 2px var(--two-color-ember);
+}
+.events-page td[data-outside] {
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--two-color-text-tertiary);
+}
+.events-page [data-cal-jump] {
+  display: block;
+  margin-top: 5px;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--two-color-ember) 34%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--two-color-ember) 14%, transparent);
+  color: var(--two-color-text-primary);
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.events-page [data-cal-jump]:hover {
+  border-color: var(--two-color-ember);
+  text-decoration: underline;
+}
+.events-page [data-cal-jump][data-cancelled] {
+  border-color: var(--ember-hair-2);
+  background: none;
+  color: var(--two-color-text-tertiary);
+}
+.events-page [data-cal-jump] .schedule-badge {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 1px 6px;
+}
+
+@container (width < 42rem) {
+  .events-page .schedule-month-hint {
+    display: block;
+  }
+  .events-page [data-testid="events-calendar-grid"] {
+    margin-inline-end: 32px;
+  }
+  .events-page .schedule-month-frame::after {
+    content: "";
+    position: absolute;
+    inset-block: 2em 0;
+    inset-inline-end: 0;
+    width: 32px;
+    background: linear-gradient(to right, transparent, var(--two-color-bg-canvas));
+    pointer-events: none;
+  }
+  .events-page .schedule-month-frame:dir(rtl)::after {
+    background: linear-gradient(to left, transparent, var(--two-color-bg-canvas));
+  }
+}
+@media (max-width: 780px) {
+  .events-page [data-cal-zone="head"] p {
+    order: 1;
+    margin-left: 0;
+  }
+  .events-page .segments {
+    flex: 1;
+    width: auto;
+  }
+  .events-page .schedule-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .events-page .schedule-actions > a {
+    grid-column: auto;
+    justify-self: start;
+  }
+  .events-page [data-archive-list] .schedule-row {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .events-page [data-archive-list] .schedule-attendance {
+    grid-column: 2;
+  }
+  .events-page .schedule-date {
+    align-self: start;
+  }
+  .events-page input[type="search"] {
+    flex: 1 1 190px;
+  }
+}
+@media (forced-colors: active) {
+  .events-page .schedule-month-frame::after {
+    display: none;
+  }
+}

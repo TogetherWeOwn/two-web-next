@@ -16,7 +16,7 @@ const { loginReturnTo } = $derived(screen);
   <link rel="alternate" type="text/markdown" title="Markdown version" href="/events.md" />
 </svelte:head>
 
-<EmberShell title="Events" theme="schedule" {canonical} {robots}
+<EmberShell title="Events" theme="schedule" scheduleStyles={false} {canonical} {robots}
   description="Game nights, tournaments and whatever else the community puts on."
   activeNav="events" {loginReturnTo}>
   <CalendarScreen {...screen} />

@@ -1,6 +1,7 @@
 <script lang="ts">
 import EventCard from "#lib/EventCard.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
+import "#lib/events.css";
 import {
   EVENTS_EMPTY_COPY,
   EVENTS_SUBSCRIBE_TESTID,
@@ -49,6 +50,7 @@ const islands =
   robots="noindex, follow"
   description="Look back at the community’s game nights and tournaments."
   theme="schedule"
+  scheduleStyles={false}
   activeNav="events"
   mainClass="events-page"
   loginReturnTo={destination}
@@ -59,7 +61,7 @@ const islands =
       <h1 id="past-events-heading" tabindex="-1">Past events</h1>
       <p>Game nights we’ve shared. Find the next one in the <a href="/events">upcoming schedule</a>.</p>
     </div>
-    <p>
+    <p class="archive-feeds">
       <a href={webcalUrl(appUrl)} data-testid={EVENTS_SUBSCRIBE_TESTID}>{EVENTS_EMPTY_COPY.subscribe}</a>{" "}
       <a href={rssUrl(appUrl)}>RSS feed</a> <a href={calendarFeedUrl}>Download calendar (.ics)</a>
     </p>
@@ -102,129 +104,3 @@ const islands =
   </section>
   {@html islands}
 </EmberShell>
-
-<style>
-  :global {
-    .base-theme [data-testid="past-events"] {
-      .subscription-help {
-        background: var(--g2);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-m);
-        padding: var(--space-2) var(--space-4);
-      }
-
-      .subscription-help summary {
-        color: var(--t1);
-        font-weight: var(--font-weight-semibold);
-        min-block-size: 44px;
-        padding-block: var(--space-inset-tight);
-        cursor: pointer;
-      }
-
-      .subscription-help summary::marker {
-        color: var(--ember);
-      }
-
-      .subscription-help[open] summary {
-        color: var(--ember);
-        border-block-end: 1px solid var(--color-hair2);
-      }
-
-      .subscription-help summary:hover {
-        color: var(--accent-hi);
-      }
-
-      .subscription-help label {
-        color: var(--t1);
-        font-weight: var(--font-weight-medium);
-      }
-
-      .subscription-help p {
-        color: var(--t2);
-        margin-block: var(--space-3);
-      }
-
-      .subscription-copy {
-        gap: var(--space-3);
-        margin-block-start: var(--space-2);
-      }
-
-      .subscription-copy input {
-        background: var(--g0);
-        color: var(--t1);
-        border-color: var(--t3);
-        border-radius: var(--radius-s);
-        min-block-size: 44px;
-        font: var(--text-small) / var(--leading-body) var(--font-data);
-        padding-inline: var(--space-3);
-      }
-
-      .subscription-copy button {
-        border-radius: var(--radius-s);
-      }
-
-      [data-copy-toast]:empty {
-        margin: 0;
-      }
-
-      [data-copy-toast]:not(:empty) {
-        background: var(--g3);
-        color: var(--t1);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-s);
-        padding: var(--space-2) var(--space-3);
-      }
-
-      [data-archive-pager] {
-        align-items: center;
-        gap: var(--space-3);
-        color: var(--t2);
-      }
-
-      [data-archive-page] {
-        background: var(--g2);
-        color: var(--ember);
-        border: 1px solid var(--t3);
-        border-radius: var(--radius-s);
-        padding-inline: var(--space-4);
-      }
-
-      [data-archive-page]:hover {
-        background: var(--g3);
-        color: var(--accent-hi);
-      }
-    }
-  }
-
-  :global([data-testid="past-events"] .event-title) {
-    display: flex;
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  :global([data-testid="past-events"] .event-state) {
-    font-family: var(--font-data);
-    font-size: var(--text-label);
-    line-height: var(--leading-label);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-    padding: var(--space-inset-tag-y) var(--space-inset-tag-x);
-    border: 1px solid var(--color-hair2);
-    border-radius: var(--radius-s);
-    color: var(--t2);
-    white-space: nowrap;
-  }
-
-  :global([data-testid="past-events"] .state-glyph) {
-    width: 16px;
-    height: 16px;
-    flex: none;
-    margin-block-start: calc((1lh - 16px) / 2);
-    color: var(--t3);
-  }
-
-  @media (max-width: 820px) {
-    :global([data-testid="past-events"] .state-glyph) { display: none; }
-  }
-</style>
