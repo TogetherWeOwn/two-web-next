@@ -6,7 +6,6 @@ export interface RecoveryModel {
   message: string;
   retryUrl: string;
   retryLabel: string;
-  inviteUrl: string;
   supportReference?: string;
 }
 

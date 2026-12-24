@@ -394,7 +394,7 @@ describe("join_result flash (legacy AlreadyMemberReinviteTest)", () => {
     const html = await first.text();
     expect(html).toContain('data-testid="join-result"');
     expect(html).toContain("You are already in the server.");
-    expect(html).toContain('href="/discord" data-testid="reinvite-link"');
+    expect(html).toContain('href="/join" data-testid="reinvite-link"');
     expect(html).toContain("Rejoin with the Discord invite");
   });
 

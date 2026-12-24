@@ -123,7 +123,7 @@ async function expectRecoveryWithReference(
   expect(html).toContain(expected.title);
   expect(html).toContain('data-testid="recovery-retry"');
   expect(html).toContain('data-testid="recovery-invite"');
-  expect(html).toContain("https://discord.gg/invite");
+  expect(html).toContain('href="/join" data-testid="recovery-invite"');
   expect(html).not.toContain(DESCRIPTION_SECRET);
   expect(html).not.toContain("fixture-access-token");
   const headerId = res.headers.get("x-request-id");

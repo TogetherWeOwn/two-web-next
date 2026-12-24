@@ -33,6 +33,6 @@ const { member, loginReturnTo } = $derived(screen);
   {/if}
 {/snippet}
 
-<EmberShell activeNav="events" {member} {loginReturnTo} accountChrome={session || member ? account : undefined} joinNotice={!session && !member} menuFallbackOnly>
+<EmberShell activeNav="events" {member} {loginReturnTo} accountChrome={session || member ? account : undefined} menuFallbackOnly>
   <CalendarScreen {...screen} />
 </EmberShell>

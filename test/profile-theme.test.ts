@@ -188,7 +188,7 @@ describe("member profile base theme", () => {
   it("preserves join confirmation and its reinvite action inside the themed shell", () => {
     const html = render({ joinResult: "already_member" });
     expect(html).toContain('class="notice" role="status" data-testid="join-result"');
-    expect(html).toContain('href="/discord" data-testid="reinvite-link"');
+    expect(html).toContain('href="/join" data-testid="reinvite-link"');
     expect(html.indexOf('data-testid="join-result"')).toBeLessThan(
       html.indexOf('class="profile-player"'),
     );

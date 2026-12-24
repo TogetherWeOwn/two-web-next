@@ -27,11 +27,7 @@ describe("shipped RSVP island expired-session destinations (local fixtures)", ()
       const notice = browser.root.querySelector('[data-testid="rsvp-session-expired"]');
       expect(notice).not.toBeNull();
       expect(notice!.getAttribute("role")).toBe("alert");
-      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([
-        "/terms",
-        "/privacy",
-        RECOVERY,
-      ]);
+      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([RECOVERY]);
     });
 
     it(`${method} bare guest 401 keeps the join link and never invents recovery`, async () => {
@@ -45,11 +41,7 @@ describe("shipped RSVP island expired-session destinations (local fixtures)", ()
       expect(browser.broadcasts).toEqual([]);
       const notice = browser.root.querySelector('[data-testid="rsvp-session-expired"]');
       expect(notice).not.toBeNull();
-      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([
-        "/terms",
-        "/privacy",
-        JOIN,
-      ]);
+      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([JOIN]);
     });
   }
 });

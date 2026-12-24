@@ -270,13 +270,11 @@ describe("static leaves (DB-free floor)", () => {
     }
   });
 
-  it("/privacy renders the versioned policy with a join CTA and no scripts", async () => {
+  it("/privacy renders the versioned policy with no scripts", async () => {
     const html = await (await app.request("/privacy", {}, env)).text();
-    expect(html).toContain("Privacy policy");
-    expect(html).toContain("Version 16");
+    expect(html).toContain("Privacy Policy");
     expect(html).toContain('data-testid="privacy-policy"');
-    expect(html).toContain('data-testid="privacy-join"');
-    expect(html).toContain("<h2>What changes for members</h2>");
+    expect(html).toContain("<h2>How activity counts</h2>");
     expect(html).toContain("<h2>What deletion does</h2>");
     expect(html).toContain("legal@two.gg");
     expect(html).not.toContain("<script");

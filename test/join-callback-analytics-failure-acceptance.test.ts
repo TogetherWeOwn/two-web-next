@@ -194,7 +194,7 @@ describe("join callback with an INSERT-throwing analytics store", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Join cancelled");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(sessionCookie(res)).not.toContain("__Host-two_session=");
     expect(calls).toHaveLength(0);
     expect(fake.attemptInsertTries).toBe(1);
@@ -257,7 +257,7 @@ describe("join callback with an INSERT-throwing analytics store", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("We couldn&#39;t add you automatically");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(sessionCookie(res)).not.toContain("__Host-two_session=");
     expect(fake.attemptInsertTries).toBe(1);
     expect(fake.attempts).toEqual([]);

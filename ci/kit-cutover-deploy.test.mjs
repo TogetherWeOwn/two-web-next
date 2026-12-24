@@ -751,27 +751,47 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
 
 test("Auth refresh checks both current privacy policy representations", async () => {
   const origin = "https://togetherweown.com";
+  // Before policy 17 the version was a visible line; a rollback target can still serve it.
+  const formats = {
+    visible: [
+      (version) => `<p>Version ${version}, current policy</p>`,
+      (version) => `# Privacy policy\n\nVersion ${version}\n`,
+    ],
+    marker: [
+      (version) => `<meta name="two-policy-version" content="${version}"/><h1>Privacy Policy</h1>`,
+      (version) => `# Privacy Policy\n\n<!-- two-policy-version: ${version} -->\n`,
+    ],
+  };
+  let html, markdown;
   function fixture(markdownVersion, htmlVersion = 9, markdownStatus = 200) {
     return async (url, options) => {
       assert.equal(url.origin, origin);
       assert.equal(options.redirect, "manual");
       if (url.pathname === "/privacy") {
-        return new Response(`<p>Version ${htmlVersion}, current policy</p>`, {
+        return new Response(html(htmlVersion), {
           headers: { "content-type": "text/html; charset=UTF-8" },
         });
       }
       assert.equal(url.pathname, "/privacy.md");
-      return new Response(`# Privacy policy\n\nVersion ${markdownVersion}\n`, {
+      return new Response(markdown(markdownVersion), {
         status: markdownStatus,
         headers: { "content-type": "text/markdown; charset=utf-8" },
       });
     };
   }
-  assert.equal(await verifyPrivacyPolicy(origin, undefined, fixture(9)), 9);
-  assert.equal(await verifyPrivacyPolicy(origin, 10, fixture(10, 10)), 10);
-  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(8, 8)), /unexpected privacy/);
-  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(10)), /versions disagree/);
-  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9, 9, 302)), /did not return 200/);
+  for (const format of Object.values(formats)) {
+    [html, markdown] = format;
+    assert.equal(await verifyPrivacyPolicy(origin, undefined, fixture(9)), 9);
+    assert.equal(await verifyPrivacyPolicy(origin, 10, fixture(10, 10)), 10);
+    await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(8, 8)), /unexpected privacy/);
+    await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(10)), /versions disagree/);
+    await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9, 9, 302)), /did not return 200/);
+  }
+  const [oldLine] = formats.visible;
+  html = (version) => `${oldLine(version)}${formats.marker[0](version)}`;
+  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9)), /one published version/);
+  html = () => "<h1>Privacy Policy</h1>";
+  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9)), /one published version/);
 });
 
 test("review activation accepts the shipped retention epoch and rejects stale candidates", async () => {
@@ -811,13 +831,28 @@ test("review activation requires both live legal texts and their versions", asyn
         }),
     );
   await verify(contents);
+  const marked = {
+    "/privacy": `<meta name="two-policy-version" content="17"/><p>${disclosure}</p>`,
+    "/privacy.md": `${disclosure}\n\n<!-- two-policy-version: 17 -->\n`,
+    "/terms": `<meta name="two-terms-version" content="2"/><p>${terms}</p>`,
+    "/terms.md": `${terms}\n\n<!-- two-terms-version: 2 -->\n`,
+  };
+  await verify(marked);
+  await assert.rejects(
+    verify({
+      ...marked,
+      "/terms": marked["/terms"].replace('"2"', '"1"'),
+      "/terms.md": marked["/terms.md"].replace(": 2", ": 1"),
+    }),
+    /Terms Version 2 must be live/,
+  );
   await assert.rejects(
     verify({ ...contents, "/privacy": "<p>Version 14, current policy</p>" }),
     /approved review disclosure/,
   );
   await assert.rejects(
     verify({ ...contents, "/terms.md": `${terms}\n\nPrivacy Policy Version 14` }),
-    /served Terms version/,
+    /one published version/,
   );
   await assert.rejects(
     verify({ ...contents, "/terms.md": contents["/terms.md"].replace("Version 2", "Version 3") }),

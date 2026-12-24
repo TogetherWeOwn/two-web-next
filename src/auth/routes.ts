@@ -81,7 +81,7 @@ export async function completeDiscordLogin(
     AUTH_THROTTLE_PER_MINUTE,
   );
   if (verdict.limited) {
-    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+    return publicRateLimitResponse(request, requestId, verdict.retryAfter);
   }
   const expected = await readSignedCookie(request, STATE_COOKIE, env.SESSION_SECRET);
   const store = state && state === expected ? await storeFor().catch(() => null) : null;

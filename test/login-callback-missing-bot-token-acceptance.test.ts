@@ -192,7 +192,7 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
         const html = await landing.text();
         expect(html).toContain("couldn&#39;t add you to the Discord automatically");
         expect(html).toContain("Join with an invite link instead");
-        expect(html).toContain("https://discord.gg/invite");
+        expect(html).toMatch(/href="\/join">Join with an invite link instead/);
         expect(html).not.toContain(BOT_TOKEN_SENTINEL);
         expect(html).not.toContain(ACCESS_TOKEN_SENTINEL);
         expect(html).not.toContain("DISCORD_BOT_TOKEN");

@@ -112,7 +112,7 @@ describe("rotation errors map to the outage treatment", () => {
       expect(rotate).toHaveBeenCalledOnce();
       expect(res.status).toBe(200);
       const body = await res.text();
-      expect(body).toContain('class="btn" href="/discord" data-testid="discord-join"');
+      expect(body).toContain('class="btn" href="/join" data-testid="discord-join"');
       expect(body).not.toContain('data-testid="join"');
       expect(body).not.toContain(MEMBER.username);
       expect(body).not.toContain(PRIVATE_DETAIL);
@@ -156,7 +156,7 @@ describe("rotation errors map to the outage treatment", () => {
     const homeRes = await app.request("/", { headers: { cookie: home.cookie } }, home.bindings);
     expect(homeRes.status).toBe(200);
     const homeBody = await homeRes.text();
-    expect(homeBody).toContain('class="btn" href="/discord" data-testid="discord-join"');
+    expect(homeBody).toContain('class="btn" href="/join" data-testid="discord-join"');
     expect(homeBody).not.toContain('data-testid="join"');
 
     const gated = await fixture(MODERATOR);

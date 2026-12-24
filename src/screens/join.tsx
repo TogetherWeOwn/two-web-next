@@ -37,7 +37,7 @@ export const Join: FC<{
     >
       <SiteHeader />
       <main id="main" tabindex={-1}>
-        {joinResult ? <JoinResultBanner result={joinResult} /> : null}
+        {joinResult ? <JoinResultBanner result={joinResult} rejoinHref="/discord" /> : null}
         {notice ? (
           <p class="notice" role="status" data-testid="join-start-notice">
             The Discord approval failed to start — try again below.
@@ -77,7 +77,6 @@ export const Join: FC<{
                     <strong>{widgetSnapshot.presenceCount}</strong>{" "}
                     {widgetSnapshot.presenceCount === 1 ? "member online" : "members online"}
                   </p>
-                  <JoinNotice />
                   <p>
                     <a
                       href={widgetSnapshot.inviteUrl ?? inviteUrl}

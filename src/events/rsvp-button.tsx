@@ -23,7 +23,6 @@ import {
   waitlistPositionCopy,
   type RsvpClosedReason,
 } from "../islands/contracts";
-import { JoinNotice } from "../join-notice-view";
 import type { PublicEvent, ViewerRsvp } from "./reads";
 import { rsvpActionHref } from "./attendee-paths";
 import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
@@ -114,10 +113,7 @@ export const RsvpControl: FC<{
           {rsvpClosedCopy(closed)}
         </p>
       ) : !member ? (
-        <>
-          <JoinNotice />
-          <a href={eventJoinHref("/join/discord", returnTo, joinSource)}>{RSVP_COPY.guestCta}</a>
-        </>
+        <a href={eventJoinHref("/join/discord", returnTo, joinSource)}>{RSVP_COPY.guestCta}</a>
       ) : (
         <form method="post" action={rsvpActionHref(e.eventKey, attendeePage)} data-rsvp-form>
           {!e.rsvpOpen ? (

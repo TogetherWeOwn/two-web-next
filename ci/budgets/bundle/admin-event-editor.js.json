@@ -2,8 +2,8 @@
   "$comment": "See ci/budgets/README.md; changing this ceiling needs a decision file in ci/budgets/decisions/bundle/.",
   "budgets": {
     "public/islands/admin-event-editor.js": {
-      "maxRawBytes": 3584,
-      "maxGzipBytes": 1792
+      "maxRawBytes": 2048,
+      "maxGzipBytes": 1024
     }
   }
 }

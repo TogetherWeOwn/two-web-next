@@ -22,13 +22,23 @@ test("attach requires the sole serving version and the dispatched main commit", 
   await assert.rejects(verifyServing(split, commit, up), /single-version/);
 });
 
-function fixture({ attached = true, version = POLICY_VERSION, bypassVersion = version } = {}) {
+function fixture({
+  attached = true,
+  version = POLICY_VERSION,
+  bypassVersion = version,
+  visible = false,
+} = {}) {
   return async (url, { headers }) => {
     assert.equal(headers["sec-fetch-mode"], "navigate");
     assert.equal(headers["sec-fetch-dest"], "document");
     const { pathname, search, origin } = new URL(url);
     if (pathname === "/privacy.md") {
-      return { statusCode: 200, body: new Response(`Version ${version}\n`) };
+      return {
+        statusCode: 200,
+        body: new Response(
+          visible ? `Version ${version}\n` : `<!-- two-policy-version: ${version} -->\n`,
+        ),
+      };
     }
     const bypass = search || headers.cookie || headers["sec-gpc"];
     const policy = bypass ? bypassVersion : version;
@@ -47,7 +57,11 @@ function fixture({ attached = true, version = POLICY_VERSION, bypassVersion = ve
           }),
       },
       body: new Response(
-        `<link rel="canonical" href="${origin}/privacy"><p>Version ${policy}, current policy</p>`,
+        `<link rel="canonical" href="${origin}/privacy">${
+          visible
+            ? `<p>Version ${policy}, current policy</p>`
+            : `<meta name="two-policy-version" content="${policy}"/>`
+        }`,
       ),
     };
   };
@@ -61,7 +75,9 @@ test("attach compares Markdown and bypasses with the release policy, detach supp
     verifyPrivacy("attached", fixture({ bypassVersion: previous })),
     /bypass policy/,
   );
-  await verifyPrivacy("detached", fixture({ attached: false, version: previous }));
+  // The rollback target can still serve the visible version line.
+  for (const visible of [true, false])
+    await verifyPrivacy("detached", fixture({ attached: false, version: previous, visible }));
 });
 
 test("production deploy and privacy operations are mutually exclusive", () => {

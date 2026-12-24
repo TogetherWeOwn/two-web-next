@@ -121,7 +121,7 @@ describe("cancelled CalCard acceptance", () => {
       }
       const transient = await card(discordScheduleEvent(), member, false);
       expect(renderedText(transient)).toContain("RSVP in Discord");
-      expect(transient).toContain('href="https://discord.gg/example"');
+      expect(transient).toContain(member ? 'href="https://discord.gg/example"' : 'href="/join"');
       expect(renderedText(transient)).not.toMatch(/going|existing responses|cancelled/i);
       for (const row of [publishedScheduleEvent(), discordScheduleEvent()]) {
         const past = await card(row, member, true);

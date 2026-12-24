@@ -709,7 +709,7 @@ describe("share meta static leaves", () => {
     ["/about", "About — Together We Own"],
     ["/faq", "FAQ — Together We Own"],
     ["/rules", "House rules — Together We Own"],
-    ["/privacy", "Privacy policy — Together We Own"],
+    ["/privacy", "Privacy Policy — Together We Own"],
   ])("%s carries its title, one canonical and feed autodiscovery", async (path, title) => {
     const html = await (await harness([]).request(path)).text();
     expect(html).toContain(`<title>${title}</title>`);

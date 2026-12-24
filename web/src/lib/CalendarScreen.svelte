@@ -32,7 +32,6 @@ import CalendarEmpty from "./CalendarEmpty.svelte";
 import CalendarGrid from "./CalendarGrid.svelte";
 import CalendarList from "./CalendarList.svelte";
 import CalendarPastDrawer from "./CalendarPastDrawer.svelte";
-import JoinNotice from "./JoinNotice.svelte";
 
 let {
   state,
@@ -101,15 +100,14 @@ let showPartial = $derived(
     <p class="strap">Community schedule</p>
     <h1 id="events-heading" tabindex="-1">What's on. <span>Say you're in.</span></h1>
     <p class="schedule-intro">Find a game night, tournament or drop-in. Open an event to see how to take part.</p>
-    {#if !member}<JoinNotice /><a class="btn" href={loginReturnTo ? `/join?next=${encodeURIComponent(loginReturnTo)}` : "/join"}>Join the Discord</a>{/if}
+    {#if !member}<a class="btn" href={loginReturnTo ? `/join?next=${encodeURIComponent(loginReturnTo)}` : "/join"}>Join the Discord</a>{/if}
   </div>
   {#if joinResult}
-    {#if joinResult !== "added"}<JoinNotice />{/if}
     <p class="notice" role="status" data-testid="join-result">
       {#if joinResult === "added"}
         {HOME_JOIN_RESULT_COPY.added}
       {:else}
-        {HOME_JOIN_RESULT_COPY.alreadyInServer}{" "}<a href="/discord" data-testid="reinvite-link">{HOME_JOIN_RESULT_COPY.reinvite}</a>
+        {HOME_JOIN_RESULT_COPY.alreadyInServer}{" "}<a href="/join" data-testid="reinvite-link">{HOME_JOIN_RESULT_COPY.reinvite}</a>
       {/if}
     </p>
   {/if}
@@ -121,7 +119,7 @@ let showPartial = $derived(
     <button type="button" class="link" data-testid={EVENTS_READ_CLEAR_TESTID} hidden>{EVENTS_READ_CLEAR_COPY}</button>
   </div>
   <div data-cal-zone="miss">
-    {#if searchMiss}<CalendarEmpty kind="miss" {state} {gameFilter} past={gapPast} {member} {inviteUrl} />{/if}
+    {#if searchMiss}<CalendarEmpty kind="miss" {state} {gameFilter} past={gapPast} />{/if}
   </div>
   <div data-testid={EVENTS_LOADING_TESTID} hidden>
     <p>{EVENTS_LOADING_COPY}</p>
@@ -133,9 +131,9 @@ let showPartial = $derived(
       {:else}Events appear on their local dates. Today, This month and Discord events without a time zone use <strong>{zone}</strong>.{/if}
     </p>
     {#if showPartial}
-      <CalendarEmpty kind="partial" {state} {gameFilter} past={gapPast} {member} {inviteUrl} />
+      <CalendarEmpty kind="partial" {state} {gameFilter} past={gapPast} />
     {/if}
-    {#if emptyState !== null}<CalendarEmpty kind={emptyState} {state} {gameFilter} past={gapPast} {member} {inviteUrl} />{/if}
+    {#if emptyState !== null}<CalendarEmpty kind={emptyState} {state} {gameFilter} past={gapPast} />{/if}
     {#if emptyState === null && hasResultsOrPageNotice && state.view === "list"}
       <CalendarList {zone} {now} {state} {upcoming} {past} {totalPages} {outOfRange} {pageUnreadable} {showPast} {member} {inviteUrl} {loginReturnTo} />
     {/if}

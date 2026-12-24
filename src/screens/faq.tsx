@@ -1,6 +1,5 @@
 import type { FC } from "hono/jsx";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../seo";
-import { JoinNotice } from "../join-notice-view";
 import { JOIN_HREF, Leaf } from "../page-shell";
 import { FAQS } from "../faq-content";
 
@@ -35,7 +34,6 @@ export const Faq: FC<{ appUrl: string; lastReviewed: { iso: string; label: strin
             {group.items.map(([q, a, link]) => (
               <div class="card" key={q}>
                 <h3>{q}</h3>
-                {link?.href === JOIN_HREF ? <JoinNotice /> : null}
                 <p>
                   {a}
                   {link ? (
@@ -51,7 +49,6 @@ export const Faq: FC<{ appUrl: string; lastReviewed: { iso: string; label: strin
         </section>
       ))}
     </div>
-    <JoinNotice />
     <p>
       <a class="btn" href={JOIN_HREF} data-testid="faq-join">
         Join with Discord

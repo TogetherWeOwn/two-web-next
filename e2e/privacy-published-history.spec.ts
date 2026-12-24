@@ -64,45 +64,6 @@ for (const twin of ["Hono", "Kit"] as const) {
     { width: 1280, height: 800 },
     { width: 390, height: 844 },
   ]) {
-    test(`${twin} ${viewport.width} PH-B01 native, named historical navigation works without JS`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await openPrivacy(page, twin);
-      await capture(page, twin, viewport.width, "current");
-      await expect(
-        page.getByRole("heading", { level: 2, name: "Previous published versions", exact: true }),
-      ).toHaveCount(1, { timeout: 1000 });
-      const link = page.getByRole("link", { name: /Version\s+5.*(?:GitHub|public repository)/i });
-      await expect(link).toHaveCount(1);
-      await expect(link).toHaveAttribute(
-        "href",
-        /^https:\/\/github\.com\/TogetherWeOwn\/two-web-next\/blob\/[a-f0-9]{40}\/content\/privacy-policy-v5\.md$/,
-      );
-      const row = link.locator("xpath=ancestor::li");
-      await expect(row).toHaveCount(1);
-      await expect(page.locator('[data-testid="privacy-version"]')).toContainText(/current/i);
-      for (let index = 0; index < 60; index += 1) {
-        await page.keyboard.press("Tab");
-        if (await link.evaluate((node) => node === node.ownerDocument.activeElement)) break;
-      }
-      await expect(link).toBeFocused();
-      await capture(page, twin, viewport.width, "history-focused");
-      const box = await link.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
-      const target = await link.getAttribute("target");
-      if (target === "_blank") await expect(link).toHaveAttribute("rel", /noopener/);
-      const navigation = page
-        .context()
-        .waitForEvent("request", (request) =>
-          request.url().includes("github.com/TogetherWeOwn/two-web-next/blob/"),
-        );
-      await page.keyboard.press("Enter");
-      expect((await navigation).url()).toMatch(/\/content\/privacy-policy-v5\.md$/);
-    });
-
     test(`${twin} ${viewport.width} PH-BC01 CONTROL real current policy fixture is accessible and has no script or overflow`, async ({
       browser,
     }) => {
@@ -115,12 +76,18 @@ for (const twin of ["Hono", "Kit"] as const) {
         const page = await context.newPage();
         await openPrivacy(page, twin);
         await expect(
-          page.getByRole("heading", { level: 1, name: "Privacy policy", exact: true }),
+          page.getByRole("heading", { level: 1, name: "Privacy Policy", exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("heading", { name: "What changes for members", exact: true }),
+          page.getByText("Last updated: December 23, 2026", { exact: true }),
         ).toBeVisible();
-        await expect(page.locator('[data-testid="privacy-version"]')).toContainText("Version 16");
+        await expect(page.locator('meta[name="two-policy-version"]')).toHaveAttribute(
+          "content",
+          "17",
+        );
+        await expect(page.locator("main")).not.toContainText(/\bversions?\b|What changes/i);
+        await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);
+        await capture(page, twin, viewport.width, "current");
         await expect(page.locator("script")).toHaveCount(0);
         expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
           viewport.width,

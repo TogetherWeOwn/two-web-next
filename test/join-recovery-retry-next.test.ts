@@ -218,7 +218,7 @@ async function expectRecovery(
   const html = await res.text();
   expect(html).toContain(expected.title);
   expect(html).toContain(expected.message);
-  expect(html).toContain('href="https://discord.gg/invite" data-testid="recovery-invite"');
+  expect(html).toContain('href="/join" data-testid="recovery-invite"');
   expect(html).toContain("Try again");
   expect(html).not.toContain(DESCRIPTION_SECRET);
   expect(html).not.toContain("fixture-access-token");

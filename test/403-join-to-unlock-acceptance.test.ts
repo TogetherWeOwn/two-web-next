@@ -143,7 +143,7 @@ describe("403 join-to-unlock acceptance: JSON envelope byte-stable", () => {
 });
 
 describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
-  it("Hono 404 keeps its copy and join-via-OAuth recovery; no unlock link", async () => {
+  it("Hono 404 keeps its copy and join recovery; no unlock link", async () => {
     const { notFoundHandler } = await import("../src/errors");
     const f = new Hono<{ Bindings: Env }>();
     f.notFound(notFoundHandler);
@@ -153,11 +153,10 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html).toContain("We cannot find that page");
     expect(leadText(html).toLowerCase()).toContain("link may be old");
     expect(html).toContain('data-testid="error-join"');
-    expect(html).toContain('href="/auth/discord"');
+    expect(html).toContain('href="/join"');
     expect(html).toContain('data-testid="error-home"');
     expect(html).toContain('data-testid="error-all-events"');
     expect(html).not.toContain(`data-testid="${UNLOCK_TESTID}"`);
-    expect(html).not.toContain(`href="${UNLOCK_HREF}"`);
   });
 
   it("Hono 410 keeps its copy and events recovery; no unlock link", async () => {
@@ -187,7 +186,6 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html).toContain('data-testid="error-invite"');
     expect(html).toContain('data-testid="error-home"');
     expect(html).not.toContain(`data-testid="${UNLOCK_TESTID}"`);
-    expect(html).not.toContain(`href="${UNLOCK_HREF}"`);
     expect(html).not.toContain('href="/auth/discord"');
   });
 

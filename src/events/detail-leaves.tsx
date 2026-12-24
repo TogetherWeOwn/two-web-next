@@ -1,7 +1,6 @@
 import type { FC } from "hono/jsx";
 import { renderGoingCount, type RsvpClosedReason } from "../islands/contracts";
 import { listedSignUpCountText } from "../islands/contracts-going-count";
-import { JoinNotice } from "../join-notice-view";
 import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 import { kitOpenSeat } from "./kit-seat-actions";
 import type { EventAttendee, ViewerRsvp } from "./reads";
@@ -241,12 +240,10 @@ export const EventMetadata: FC<{
             ) : null}
           </>
         ) : (
-          <>
-            {model.viewerMember ? null : <JoinNotice />}
-            <p data-testid="event-venue-tbd">
-              Venue TBD — check <a href="/discord">Discord</a> for updates.
-            </p>
-          </>
+          <p data-testid="event-venue-tbd">
+            Venue TBD — check <a href={model.viewerMember ? "/discord" : "/join"}>Discord</a> for
+            updates.
+          </p>
         )}
       </dd>
     </div>
@@ -382,7 +379,6 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
         {ended ? "Signed up" : "Who's going"}
         {model.viewerMember ? " (0)" : ""}
       </h2>
-      {model.viewerMember ? null : <JoinNotice />}
       <p>
         {model.viewerMember ? (
           ended ? (

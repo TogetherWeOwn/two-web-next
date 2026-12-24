@@ -379,7 +379,7 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
     expect(page).toContain(
-      "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
+      "<ErrorShell code={status} supportReference={page.data.requestId} adminBack={adminBack} />",
     );
     expect(page).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(page).not.toContain("AdminShell");

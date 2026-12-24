@@ -9,7 +9,7 @@ const staticHeadings = {
   "/about": "About Together We Own",
   "/faq": "Frequently asked questions",
   "/rules": "House rules",
-  "/privacy": "Privacy policy",
+  "/privacy": "Privacy Policy",
 };
 const readyPattern = "Lighthouse fixture content admitted";
 

@@ -95,7 +95,7 @@ describe("performance CI", () => {
         const staticHeading = {
           "/faq": "Frequently asked questions",
           "/rules": "House rules",
-          "/privacy": "Privacy policy",
+          "/privacy": "Privacy Policy",
         }[path];
         if (staticHeading) expect(html).toMatch(new RegExp(`<h1\\b[^>]*>${staticHeading}</h1>`));
       }
@@ -395,7 +395,7 @@ describe("performance CI", () => {
     [
       "privacy error content",
       "/privacy",
-      (html: string) => html.replace("Privacy policy</h1>", "Unavailable</h1>"),
+      (html: string) => html.replace("Privacy Policy</h1>", "Unavailable</h1>"),
     ],
   ])("refuses %s even when the route remains HTTP 200", async (_label, path, mutate) => {
     const before = Date.now();

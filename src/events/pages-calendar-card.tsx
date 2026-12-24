@@ -18,7 +18,6 @@ import {
   spotsLeftText,
   wallTimeHm,
 } from "../islands/contracts";
-import { JoinNotice } from "../join-notice-view";
 import { effectiveZone } from "./date-format";
 import { ONGOING_COPY } from "./ongoing";
 import { ScheduleDate } from "./pages-shared";
@@ -180,9 +179,8 @@ export const CalCard: FC<{
               {availability.text}
             </span>
           ) : null}{" "}
-          {isPast || member || cancelled ? null : <JoinNotice />}
           {isPast ? null : transient ? (
-            <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>
+            <a href={member ? inviteUrl : "/join"} data-testid={EVENT_DISCORD_RSVP_TESTID}>
               {EVENTS_EMPTY_COPY.discordRsvp}
             </a>
           ) : member || cancelled ? null : (

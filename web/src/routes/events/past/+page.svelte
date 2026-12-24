@@ -1,6 +1,5 @@
 <script lang="ts">
 import EventCard from "#lib/EventCard.svelte";
-import JoinNotice from "#lib/JoinNotice.svelte";
 import Shell from "#lib/Shell.svelte";
 import {
   EVENTS_EMPTY_COPY,
@@ -88,7 +87,6 @@ const islands =
       {:else if state === "empty"}
         <div data-testid={PAST_EVENTS_EMPTY_TESTID}>
           <p>{PAST_EVENTS_COPY.empty}</p>
-          <JoinNotice />
           <p><a href="/join">{PAST_EVENTS_COPY.join}</a></p>
         </div>
       {:else if state === "out-of-range"}

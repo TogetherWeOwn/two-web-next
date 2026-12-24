@@ -1,12 +1,12 @@
-**Together We Own Terms of Use**
+# Terms of Use
 
-Version 2 — Effective {effective date}
+Last updated: {date}
 
 ### 1. Who we are
 TWO Gaming LLC runs Together We Own (TWO), an adult gaming community at togetherweown.com. These Terms cover the website, go.two.gg short links and TWO Bot on Discord. By joining TWO or signing in, you agree to these Terms and our [Privacy Policy](/privacy). If you don't agree, don't join or sign in.
 
 ### 2. Who can join
-TWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. You also need a Discord account in good standing, and Discord's own Terms of Service and Community Guidelines apply to everything you do on Discord, including in our server.
+TWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. By joining, you confirm that this is true for you. You also need a Discord account in good standing, and Discord's own Terms of Service and Community Guidelines apply to everything you do on Discord, including in our server.
 
 ### 3. Your account and conduct
 You sign in with Discord and are responsible for what happens under your account. Follow our server rules and moderators' reasonable directions. Do not:
@@ -41,7 +41,7 @@ Nothing in these Terms limits liability that the law does not allow to be limite
 You will cover TWO Gaming LLC's reasonable costs and losses from claims by others that arise from your content or your breach of these Terms, except to the extent the law does not allow this for consumers.
 
 ### 12. Changes
-We post each version here with its effective date and give any notice the law requires.
+When we change these Terms, we update this page and the date at the top. We give any notice the law requires.
 
 ### 13. Law and disputes
 These Terms are governed by the laws of the State of Texas and applicable United States federal law, without regard to conflict-of-law rules. Disputes go to the state courts in Bell County, Texas, or the United States District Court for the Western District of Texas, and both sides accept those courts' jurisdiction. If you are a consumer, you also keep the protection of the mandatory laws where you live and may bring a claim in your local courts. Please open a support ticket first; most problems can be fixed quickly.
@@ -49,5 +49,4 @@ These Terms are governed by the laws of the State of Texas and applicable United
 ### 14. General and contact
 If part of these Terms is invalid, the rest still applies. Not enforcing a right is not giving it up. We may transfer these Terms to a company that takes over TWO, and will tell you. Questions: open a private support ticket in our Discord server or message a moderator. Send formal legal notices to legal@two.gg.
 
-### Version history
-Version 2 adds a narrower licence for optional game ratings and reviews that allows display on TWO's website without your name and ends when you delete the review.
+<!-- two-terms-version: 2 -->

@@ -22,7 +22,7 @@ export async function fetchKitSeo(
         : await sitemapResponse(request, env, id, true);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    response = await unhandledEndpointError(error, request, pathname, env.DISCORD_INVITE_URL, id);
+    response = await unhandledEndpointError(error, request, pathname, id);
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
 }

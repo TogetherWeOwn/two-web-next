@@ -632,7 +632,7 @@ describe("join callback: expired recovery versus outage 503", () => {
     expect(html).toContain("Join approval expired");
     expect(html).toContain("That Discord approval expired. Try again or use the invite below.");
     expect(html).toContain('href="/join/discord"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).not.toContain("Discord is unreachable");
 
     const exchangeLine = recordsFor(logs, JOIN_LOG);
@@ -850,7 +850,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     expect(html).toContain("use the invite link below");
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain("Try again");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
     ).toBe(false);
@@ -875,7 +875,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     expect(html).toContain("use the invite link below");
     expect(html).toContain('href="/join/discord"');
     expect(html).toContain("Try again");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
     ).toBe(false);

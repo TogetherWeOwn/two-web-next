@@ -620,7 +620,7 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
   assert.equal(home.headers.get("cache-control"), "private, no-store");
   if (homeMarker === "kit") assert.equal(kitHomeHeadingText(homeHtml), "The lobby is open.");
   else assert.match(homeHtml, /<h1 id="home-heading">The lobby is open\.<\/h1>/);
-  assert.match(homeHtml, /href="\/discord"[^>]*data-testid="discord-join"/);
+  assert.match(homeHtml, /href="\/join"[^>]*data-testid="discord-join"/);
   assert.doesNotMatch(homeHtml, /data-testid="join"/);
   assert.doesNotMatch(homeHtml, /data-testid="(?:home-standing|home-event-own-rsvp)"/);
   const headHome = await fetch(`${origin}/`, { method: "HEAD" });

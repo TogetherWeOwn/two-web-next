@@ -10,7 +10,6 @@ import {
   prefersHtmlError,
   varyAccept,
 } from "../errors";
-import { inviteDestination } from "../invite";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
@@ -184,10 +183,7 @@ export function registerWriteRoutes(
       varyAccept(c);
       if (prefersHtmlError(c)) {
         return c.html(
-          <InternalErrorPage
-            inviteUrl={inviteDestination(c.env.DISCORD_INVITE_URL)}
-            supportReference={safeRequestId(c.get("requestId"))}
-          />,
+          <InternalErrorPage supportReference={safeRequestId(c.get("requestId"))} />,
           500,
         );
       }

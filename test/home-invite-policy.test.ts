@@ -56,9 +56,9 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe.each([
-  { name: "guest recovery", session: null, notice: "join_failed" as const, links: 1 },
+  { name: "guest recovery", session: null, notice: "join_failed" as const, links: 0 },
   { name: "member", session: member, notice: null, links: 1 },
-  { name: "member recovery", session: member, notice: "join_failed" as const, links: 2 },
+  { name: "member recovery", session: member, notice: "join_failed" as const, links: 1 },
 ])("Home invite policy: $name", ({ session, notice, links }) => {
   it.each(destinations)("uses the existing destination for $name", async ({ url }) => {
     const destination = url === undefined ? FALLBACK_INVITE : inviteDestination(url);
@@ -66,7 +66,7 @@ describe.each([
     const html = await render(url, session, notice);
     const inviteLinks = [
       ...html.matchAll(
-        /<a\b[^>]*href="(?!\/discord")([^"]*)"[^>]*>(Open Discord|Join with an invite link instead)<\/a>/g,
+        /<a\b[^>]*href="(?!\/(?:discord|join)")([^"]*)"[^>]*>(Open Discord|Join with an invite link instead)<\/a>/g,
       ),
     ];
     expect(inviteLinks).toHaveLength(links);
@@ -77,7 +77,7 @@ describe.each([
   });
 });
 
-it("normalizes once when both member invite links are visible", async () => {
+it("normalizes the member invite link once", async () => {
   await render("javascript:alert(1)", member, "join_failed");
   expect(console.warn).toHaveBeenCalledTimes(1);
   expect(console.warn).toHaveBeenCalledWith("invite.config.unusable", {

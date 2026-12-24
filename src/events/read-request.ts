@@ -81,8 +81,7 @@ export async function fetchEventRead(
         status: BRANDED_NOT_FOUND.status,
         headers: withHeaders(BRANDED_NOT_FOUND.headers),
       }),
-    databaseUnavailable: () =>
-      endpointFailure(request, env.DISCORD_INVITE_URL, requestId, headers, true),
+    databaseUnavailable: () => endpointFailure(request, requestId, headers, true),
     admit: () => fetchPublicReadGuard(request, env, requestId, format),
   };
   let response: Response;
@@ -90,14 +89,7 @@ export async function fetchEventRead(
     response = await read(input);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    response = await unhandledEndpointError(
-      error,
-      request,
-      route,
-      env.DISCORD_INVITE_URL,
-      requestId,
-      headers,
-    );
+    response = await unhandledEndpointError(error, request, route, requestId, headers);
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
 }

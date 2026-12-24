@@ -386,7 +386,7 @@ function expectNeutralEmptyRoster(html: string, testid: string) {
 
 function rosterJoinDestination(html: string, testid: string, joinPath: string) {
   const section = rosterSection(html, testid);
-  const match = /href="([^"]+)"/.exec(section.replace(/<p[^>]*data-join-notice.*?<\/p>/s, ""));
+  const match = /href="([^"]+)"/.exec(section);
   expect(match, `${testid} link`).not.toBeNull();
   const href = match![1]!;
   expect(href.startsWith(`${joinPath}?next=`), `${testid} href ${href}`).toBe(true);
@@ -754,7 +754,7 @@ describe("honest venue: Where TBD fallback + Discord pointer per twin", () => {
     expect(html).toContain("<dt>Where</dt>");
     expect(html).toContain('data-testid="event-venue-tbd"');
     expect(html).toMatch(tbdCopy);
-    expect(html).toContain('href="/discord"');
+    expect(html).toMatch(/data-testid="event-venue-tbd".*?href="\/join"/s);
   });
 
   it("Kit: venue-less detail renders a Where row with TBD + Discord pointer", async () => {
@@ -763,7 +763,7 @@ describe("honest venue: Where TBD fallback + Discord pointer per twin", () => {
     expect(html).toContain("<dt>Where</dt>");
     expect(html).toContain('data-testid="event-venue-tbd"');
     expect(html).toMatch(tbdCopy);
-    expect(html).toContain('href="/discord"');
+    expect(html).toMatch(/data-testid="event-venue-tbd".*?href="\/join"/s);
   });
 
   it("Hono: venue-less list cards stay clean (no TBD, no venue row)", async () => {

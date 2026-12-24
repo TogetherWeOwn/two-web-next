@@ -3,7 +3,6 @@ import { page } from "$app/state";
 import ErrorShell from "#lib/ErrorShell.svelte";
 import EventGone from "#lib/EventGone.svelte";
 import EventMissing from "#lib/EventMissing.svelte";
-import { FALLBACK_INVITE } from "../../../../../src/invite-fallback";
 import { isKitErrorStatus } from "../../../../../src/kit-errors";
 
 const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);
@@ -22,5 +21,5 @@ const missing = $derived(page.status === 404 ? page.error?.missing : undefined);
 {:else if missing}
   <EventMissing model={missing} />
 {:else}
-  <ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} />
+  <ErrorShell code={status} supportReference={page.data.requestId} />
 {/if}

@@ -29,5 +29,5 @@ export function kitAuthRoutes(appUrl: string) {
 }
 
 export function authOriginRefusal(request: Request, requestId: string) {
-  return opsCrossOriginResponse(request, env.DISCORD_INVITE_URL, requestId);
+  return opsCrossOriginResponse(request, requestId);
 }

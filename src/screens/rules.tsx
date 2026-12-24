@@ -1,6 +1,5 @@
 import type { FC } from "hono/jsx";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../seo";
-import { JoinNotice } from "../join-notice-view";
 import { JOIN_HREF, Leaf } from "../page-shell";
 import { RULES, RULES_INTRO } from "../rules-content";
 
@@ -44,7 +43,6 @@ export const Rules: FC<{ appUrl: string; lastUpdated: { iso: string; label: stri
         </li>
       ))}
     </ol>
-    <JoinNotice />
     <p>
       <a class="btn" href={JOIN_HREF} data-testid="rules-join">
         Join with Discord

@@ -1,5 +1,4 @@
 <script lang="ts">
-import JoinNotice from "#lib/JoinNotice.svelte";
 import SiteFooter from "#lib/SiteFooter.svelte";
 import type { Snippet } from "svelte";
 import {
@@ -170,13 +169,12 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       <div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>
     {/if}
     {#if joinResult}
-      {#if joinResult !== "added"}<JoinNotice />{/if}
       <p class="notice" role="status" data-testid="join-result">
         {#if joinResult === "added"}
           You are in. Finish Discord's rules screening before you can post.
         {:else}
           You are already in the server.{" "}
-          <a href="/discord" data-testid="reinvite-link">Rejoin with the Discord invite</a>
+          <a href="/join" data-testid="reinvite-link">Rejoin with the Discord invite</a>
         {/if}
       </p>
     {/if}
@@ -522,7 +520,6 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
         <h1>Your profile is hidden</h1>
         <p role="status">To protect your privacy, we need to check which account is signed in before showing your profile and saved games.</p>
         <p>Enable JavaScript and reload this page. If it’s already enabled, check your connection and try again.</p>
-        <JoinNotice />
         <div class="actions">
           <a class="btn" href="/profile">Reload profile</a>
           <a class="btn profile-secondary" href="/auth/discord?next=/profile">Sign in</a>

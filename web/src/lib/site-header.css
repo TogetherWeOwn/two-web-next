@@ -1,10 +1,6 @@
 [id="menu-sheet"] .menu-sheet {
   display: contents;
 }
-/* The bar above the header covers wide layouts; the compact sheet carries its own copy. */
-[id="menu-sheet"] .menu-sheet > .join-notice {
-  display: none;
-}
 [id="menu-sheet"] :is(.menu-brand, .menu-toggle, .menu-close, form.menu-account-actions) {
   display: none;
 }
@@ -101,22 +97,6 @@
     font-weight: var(--font-weight-medium);
     text-transform: none;
     text-decoration: none;
-  }
-  .join-notice-wide {
-    display: none;
-  }
-  [id="menu-sheet"] .menu-sheet > .join-notice {
-    display: block;
-    margin: var(--space-2) 0;
-    padding-inline: var(--space-4);
-  }
-  .base-theme [id="menu-sheet"] .menu-sheet .join-notice a[href] {
-    display: inline;
-    min-height: 0;
-    padding: 0;
-    color: inherit;
-    font: inherit;
-    text-decoration: underline;
   }
   .base-theme [id="menu-sheet"] .menu-sheet a[aria-current] {
     color: var(--t1);

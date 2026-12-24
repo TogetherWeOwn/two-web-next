@@ -20,7 +20,6 @@ import {
 import { limitRequestBody } from "../http/body-limit";
 import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { readSignedSession } from "../http/session";
-import { inviteDestination } from "../invite";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { jsonRefusal } from "../json-refusal";
 import { createRateLimitedWarn } from "../log-budget";
@@ -263,13 +262,7 @@ export async function writeKitProfile(
       c.header("cache-control", "no-store, private");
       varyAccept(c);
       return prefersHtmlError(c)
-        ? c.html(
-            <InternalErrorPage
-              inviteUrl={inviteDestination(env.DISCORD_INVITE_URL)}
-              supportReference={safeRequestId(c.get("requestId"))}
-            />,
-            500,
-          )
+        ? c.html(<InternalErrorPage supportReference={safeRequestId(c.get("requestId"))} />, 500)
         : c.text("Could not save your profile.", 500);
     }
     switch (outcome.kind) {

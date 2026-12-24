@@ -410,11 +410,10 @@ describe("shared HTML outcome renderer", () => {
         message: "Sign in again, then review and submit them when you are ready.",
         retryUrl: "/auth/discord?next=%2Fprofile",
         retryLabel: "Log in with Discord",
-        inviteUrl: "/discord",
       },
       async (model) => {
         calls.push(model);
-        return `<main><h1 id="recovery-heading">${model.title}</h1><a href="${model.retryUrl}" data-testid="recovery-retry">${model.retryLabel}</a><a href="${model.inviteUrl}" data-testid="recovery-invite">invite</a></main>`;
+        return `<main><h1 id="recovery-heading">${model.title}</h1><a href="${model.retryUrl}" data-testid="recovery-retry">${model.retryLabel}</a><a href="/join" data-testid="recovery-invite">invite</a></main>`;
       },
     );
     const f = new Hono<{ Bindings: Env }>();
@@ -442,7 +441,6 @@ describe("shared HTML outcome renderer", () => {
       message: "idem",
       retryUrl: "/auth/discord?next=%2Fprofile",
       retryLabel: "Log in with Discord",
-      inviteUrl: "/discord",
     };
     const direct = new Hono<{ Bindings: Env }>();
     direct.get("/direct", (c) => {
@@ -492,7 +490,6 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
     const page = read("web/src/routes/+error.svelte");
     expect(page).toContain("ErrorShell");
     expect(page).toContain("isKitErrorStatus");
-    expect(page).toContain("FALLBACK_INVITE");
     expect(page).not.toMatch(/page\.error/);
     expect(page).not.toMatch(/dbFor|getSignedCookie|readSession|fetch\(/);
     expect(page).toContain("noindex");
@@ -505,7 +502,7 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
     expect(page).toContain(
-      "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
+      "<ErrorShell code={status} supportReference={page.data.requestId} adminBack={adminBack} />",
     );
     expect(page).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(page).not.toMatch(/page\.error/);

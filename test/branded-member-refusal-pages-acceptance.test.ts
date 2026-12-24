@@ -19,12 +19,11 @@ import {
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
-const INVITE = "https://discord.gg/invite";
 const env: Env = {
   APP_URL,
   DISCORD_CLIENT_ID: "client-id",
   DISCORD_GUILD_ID: "123456789012345678",
-  DISCORD_INVITE_URL: INVITE,
+  DISCORD_INVITE_URL: "https://discord.gg/invite",
   DISCORD_CLIENT_SECRET: "client-secret",
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET,
@@ -82,7 +81,7 @@ async function expectBranded503(res: Response, label: string, bareCopy: string):
   expect(body, label).not.toContain("Member data is temporarily unavailable.");
   expect(body, label).toContain("We will be right back");
   expect(body, label).toContain('data-testid="error-invite"');
-  expect(body, label).toContain(`href="${INVITE}"`);
+  expect(body, label).toContain('href="/join"');
   expect(body, label).toContain('data-testid="error-retry"');
   return body;
 }

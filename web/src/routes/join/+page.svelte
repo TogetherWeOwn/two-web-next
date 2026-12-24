@@ -43,7 +43,6 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
     <div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>
   {/if}
   {#if joinResult}
-    {#if joinResult !== "added"}<JoinNotice />{/if}
     <p class="notice" role="status" data-testid="join-result">
       {#if joinResult === "added"}
         {HOME_JOIN_RESULT_COPY.added}
@@ -102,7 +101,6 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
             <strong>{widgetSnapshot.presenceCount}</strong>{" "}
             {widgetSnapshot.presenceCount === 1 ? "member online" : "members online"}
           </p>
-          <JoinNotice />
           <p>
             <a href={widgetSnapshot.inviteUrl ?? inviteUrl} data-testid="join-widget-invite">
               Join with an invite link

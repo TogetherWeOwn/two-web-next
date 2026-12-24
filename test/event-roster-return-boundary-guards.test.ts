@@ -168,7 +168,7 @@ function rosterSection(html: string, testid: string): string {
 
 function admittedDestination(html: string, testid: string, joinPath: string): string {
   const section = rosterSection(html, testid);
-  const match = /<\/p>.*?href="([^"]+)"/s.exec(section.slice(section.indexOf("data-join-notice")));
+  const match = /href="([^"]+)"/.exec(section);
   expect(match, `${testid} link`).not.toBeNull();
   const href = match![1]!;
   expect(href.startsWith(`${joinPath}?next=`), `${testid} href ${href}`).toBe(true);

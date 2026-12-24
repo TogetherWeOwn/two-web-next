@@ -90,7 +90,7 @@ describe("branded error handlers on a scratch app", () => {
     scratchApp.get("/throttled", (c) =>
       rateLimitExceeded(c, Number(c.req.query("retry_after") ?? 60)),
     );
-    scratchApp.get("/down", maintenanceHandler("https://discord.gg/invite"));
+    scratchApp.get("/down", maintenanceHandler());
     scratchApp.get("/boom", () => {
       throw new Error("kaboom with secret internals");
     });
@@ -159,13 +159,13 @@ describe("branded error handlers on a scratch app", () => {
     expect(await zero.json()).toMatchObject({ retry_after: 1 });
   });
 
-  it("503: invite CTA points at the invite URL directly, never /auth/discord", async () => {
+  it("503: invite CTA points at the join page, never /auth/discord", async () => {
     const res = await scratch().request("/down");
     expect(res.status).toBe(503);
     const html = await res.text();
     expect(html).toContain("We will be right back");
     expect(html).toContain("The site is temporarily unavailable");
-    expect(html).toContain('href="https://discord.gg/invite"');
+    expect(html).toContain('href="/join"');
     expect(html).toContain("Use the Discord invite instead");
     expect(html).not.toContain('href="/auth/discord"');
     expect(html).toContain("Back to the homepage");

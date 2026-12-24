@@ -94,10 +94,10 @@ describe("homepage theme", () => {
     expect(html).toContain('<a href="/events" aria-current="page">Events</a>');
   });
 
-  it("retains the guest sign-in and join OAuth entry points", () => {
+  it("keeps guest sign-in on Discord and sends the join action to /join", () => {
     const html = render();
     expect(html).toMatch(/href="\/auth\/discord"[^>]*data-testid="signin"/);
-    expect(html).toMatch(/href="\/auth\/discord"[^>]*data-testid="join"/);
+    expect(html).toMatch(/href="\/join"[^>]*data-testid="join"/);
     expect(html).toContain('href="/events"');
     expect(html).toContain('data-testid="home-events-join"');
   });
@@ -199,7 +199,7 @@ describe("homepage theme", () => {
       SESSION_SECRET: "fixture-secret-longer-than-32-bytes",
     };
     const response = await app.request("/", {}, env);
-    expect(await response.text()).toContain('href="/discord" data-testid="home-discord-invite"');
+    expect(await response.text()).toContain('href="/join" data-testid="home-discord-invite"');
     const redirect = await app.request("/discord", {}, env);
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get("location")).toBe(FALLBACK_INVITE);

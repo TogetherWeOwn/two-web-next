@@ -97,7 +97,7 @@ const SECTION_IDS = [
   "faq-privacy",
 ];
 const QUESTIONS = FAQS.flatMap((group) => group.items.map(([question]) => question));
-const QUESTION_COUNT = 21;
+const QUESTION_COUNT = 22;
 const JOIN_CHROME =
   '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>';
 

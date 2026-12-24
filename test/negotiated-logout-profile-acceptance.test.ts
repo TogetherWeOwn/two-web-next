@@ -76,7 +76,7 @@ describe("logout revocation failure stays authoritative and offers browser recov
     expect(body).toContain('data-testid="error-support-reference"');
     expect(body).toContain(RAY);
     expect(body).toMatch(/back to the homepage/i);
-    expect(body).toContain('href="https://discord.gg/invite"');
+    expect(body).toContain('href="/join"');
     expect(body).not.toContain('href="/auth/discord"');
   });
 

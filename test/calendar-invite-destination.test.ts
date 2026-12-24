@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import app from "./app";
 import { FALLBACK_INVITE } from "../src/invite";
 import type { DiscordEventsSource } from "../src/events/discord-transients";
-import { env } from "./helpers/member-data";
+import { cookieFor, env, MEMBER } from "./helpers/member-data";
+import { createMemorySessionStore } from "../src/sessions";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 type DiscordTransient = Awaited<ReturnType<DiscordEventsSource["upcoming"]>>[number];
@@ -39,13 +40,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
     async function hrefs(
       surface: Surface,
       invite: string,
+      member = false,
     ): Promise<{ hrefs: string[]; html: string }> {
       const s = SURFACES[surface];
+      const store = createMemorySessionStore();
+      const cookie = member ? await cookieFor(store, MEMBER) : "";
       const res = await app.request(
         "/events",
-        {},
+        { headers: { cookie } },
         {
           ...env,
+          SESSION_STORE: store,
           DISCORD_INVITE_URL: invite,
           ADMIN_DB: fixture.db,
           DISCORD_EVENTS: { upcoming: async () => s.rows, lastReadFailed: () => s.failed },
@@ -61,34 +66,36 @@ describe.skipIf(!process.env.DATABASE_URL)(
     }
 
     it.each(Object.keys(SURFACES) as Surface[])(
-      "%s keeps an approved configured invite",
+      "%s sends guests to the join page",
       async (surface) => {
-        const err = vi.spyOn(console, "error").mockImplementation(() => {});
-        expect((await hrefs(surface, APPROVED)).hrefs).toEqual([APPROVED]);
-        expect(err).not.toHaveBeenCalled();
+        const guest = await hrefs(surface, APPROVED);
+        expect(guest.hrefs).toEqual(["/join"]);
+        expect(guest.html).not.toContain(APPROVED);
       },
     );
 
-    it.each(Object.keys(SURFACES) as Surface[])(
-      "%s falls back for blank, malformed and disallowed values without logging them",
-      async (surface) => {
-        for (const bad of [
-          "",
-          "not a url",
-          "http://discord.gg/x",
-          "https://evil.example/join?x=<script>",
-        ]) {
-          const err = vi.spyOn(console, "error").mockImplementation(() => {});
-          expect((await hrefs(surface, bad)).hrefs).toEqual([FALLBACK_INVITE]);
-          if (bad) expect(JSON.stringify(err.mock.calls)).not.toContain(bad);
-          err.mockRestore();
-        }
-      },
-    );
+    it("keeps an approved configured invite for members", async () => {
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await hrefs("transient", APPROVED, true)).hrefs).toEqual([APPROVED]);
+      expect(err).not.toHaveBeenCalled();
+    });
+
+    it("falls back for blank, malformed and disallowed values without logging them", async () => {
+      for (const bad of [
+        "",
+        "not a url",
+        "http://discord.gg/x",
+        "https://evil.example/join?x=<script>",
+      ]) {
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        expect((await hrefs("transient", bad, true)).hrefs).toEqual([FALLBACK_INVITE]);
+        if (bad) expect(JSON.stringify(err.mock.calls)).not.toContain(bad);
+        err.mockRestore();
+      }
+    });
 
     it("escapes an approved invite containing markup characters", async () => {
-      const tricky = 'https://discord.gg/a?x=1&y="2"';
-      const { hrefs: h } = await hrefs("never", tricky);
+      const { hrefs: h } = await hrefs("transient", 'https://discord.gg/a?x=1&y="2"', true);
       expect(h[0]).not.toContain('"');
       expect(h[0]).toContain("&amp;");
     });

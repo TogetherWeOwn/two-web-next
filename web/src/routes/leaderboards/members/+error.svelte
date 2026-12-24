@@ -2,7 +2,6 @@
 import { page } from "$app/state";
 import ErrorShell from "#lib/ErrorShell.svelte";
 import Shell from "#lib/Shell.svelte";
-import { FALLBACK_INVITE } from "../../../../../src/invite";
 import { isKitErrorStatus } from "../../../../../src/kit-errors";
 
 const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);
@@ -50,5 +49,5 @@ const supportReference = $derived(page.data?.requestId);
     {/if}
   </Shell>
 {:else}
-  <ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={supportReference} />
+  <ErrorShell code={status} supportReference={supportReference} />
 {/if}
