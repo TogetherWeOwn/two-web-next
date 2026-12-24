@@ -36,8 +36,8 @@ manifest, not production deployment or the restrictive staging rollout manifest.
 | `GET /members/:user` | `web/src/routes/members/[user]/+page.svelte` (same shared view; retired `/members` directory has no route) | member (`profile`/`view`/`profiles.show`) | Hono (`enabled: false`) |
 | `GET /hotzones` | `web/src/routes/hotzones/+page.svelte` (`csr=false`, thin binding over `loadHotzonesIndexData` in `src/kit-hotzones.ts`, shared `renderHotzoneGrid`; season grammar 400s before any read, outage 503, anonymous board-view log, same `public, max-age=300` as the Hono handler) | public | Kit (`enabled: true`) |
 | `GET /hotzones/joins` | `web/src/routes/hotzones/[signal]/+page.svelte` (`csr=false`, thin binding over `loadHotzoneSignalData` in `src/kit-hotzones.ts`, shared `renderHotzoneGrid`; locked joins/voice/games vocabulary with unknown segments 404, live joins aggregate, same 400/503/log/cache shape as the Hono handler) | public | Kit (`enabled: true`) |
-| `GET /hotzones/voice` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the estimated prior grid, never a live aggregate) | public | Kit (`enabled: true`) |
-| `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the estimated prior grid, never a live aggregate) | public | Kit (`enabled: true`) |
+| `GET /hotzones/voice` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the average number of people in voice for each hour from the bot, or says it has none) | public | Kit (`enabled: true`) |
+| `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; says that nobody records which hours people play) | public | Kit (`enabled: true`) |
 | `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`; JSON/ICS stay Hono-owned) | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) | Hono (`enabled: false`; enablement blocker: the RSVP companion — the detail read renews the sliding session post-release, matching Hono's re-stamp) |
 | `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: same gate order, season/scope/activity grammar, ranking read and `private, no-store` as `src/leaderboards/routes.tsx`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) | Kit (`enabled: true`; enabled after the executed parity journey below earned the fresh privacy verdict) |
 | everything else | none yet (Kit `[...path]` catch-all → `honoFetch`) | — | Hono |
@@ -169,28 +169,22 @@ this contract; it adds no new fixture, credential, staging/production data depen
 baseline, or route. Run it on both the local Hono worker and built Kit Worker,
 for each viewport above. Assertions are observable rendered-page behavior:
 
-- **Voice page:** direct load `/hotzones/voice` returns 200 HTML; the visible
-  heading is `voice hot zone`; the page explains that voice activity is a
-  season-independent seeded estimate pending bot event-store calibration and
-  shows a numeric total estimate. The one rendered grid is a labelled, focusable
-  scroll region containing a table with weekday rows and hour columns; its
-  caption is `Season-independent seeded estimate of voice activity (hours in UTC)`.
-- **Games page:** same contract for `/hotzones/games`, with `games` substituted
-  for `voice` in the heading, estimate copy and caption.
+- **Voice page:** direct load `/hotzones/voice` returns 200 HTML and the visible
+  heading is `voice hot zone`. These servers have no bot database, so the page
+  says that voice activity is unavailable and has no grid.
+- **Games page:** direct load `/hotzones/games` returns 200 HTML and the visible
+  heading is `games hot zone`. The page says that nobody records which hours
+  people play, and it has no grid.
 - **Navigation:** from `/hotzones`, each Voice heatmap and Games heatmap link
   is visible and navigates to its matching page. Each signal page's visible
   cross-signal links include All hot zones, joins, voice and games. Preserve
-  the existing Joins heatmap path as a control; it remains a live aggregate,
-  not an estimate.
-- **Desktop and mobile layout:** each page has exactly one grid region and no
-  document-level horizontal overflow. At 390×844, its 42rem-wide table remains
-  horizontally scrollable inside the labelled region (not the page); at
-  1280×800 the region remains rendered without clipping the page.
+  the existing Joins heatmap path as a control; it shows recorded joins.
+- **Desktop and mobile layout:** neither page has a grid region or document-level
+  horizontal overflow. The joins page covers the scrollable grid.
 - **Public/privacy contract:** each target is guest rendered, has no sign-out
   control or member identifiers, retains `noindex, follow`, a canonical link,
   and `public, max-age=300`; the Kit response carries the manifest-derived
-  Kit marker (pinned as `kit`) and Hono carries no renderer marker. Voice and
-  games remain estimates even when the joins fixture has live data.
+  Kit marker (pinned as `kit`) and Hono carries no renderer marker.
 - **Failure/empty boundaries:** malformed `?season=bogus` returns 400 before
   a grid, an unknown signal returns 404, and a database outage maps to 503;
   these are status/error contracts, not alternative rendered success screens.
@@ -202,8 +196,7 @@ for each viewport above. Assertions are observable rendered-page behavior:
 The existing loopback workers and parity fixture already serve these anonymous
 GET pages; the browser context blocks external requests. The current journey
 needs no QA login (the single shared login belongs to the member-board tests).
-Keep data assertions fixture-stable: pin semantic labels, grid dimensions and
-nonnegative numeric totals rather than the seeded WhatPulse cells or a live
+Keep data assertions fixture-stable: pin semantic labels rather than a live
 join-count value.
 
 In `browser-smoke`, after the seed and before any browser journey mutates
