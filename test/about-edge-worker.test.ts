@@ -123,3 +123,22 @@ it.each([
   expect(await response.text()).toBe(document);
   expect(put).not.toHaveBeenCalled();
 });
+
+it("catches a rejecting body.cancel on an ineligible cached hit without rejecting waitUntil", async () => {
+  const { fetch, match } = fixture();
+  let canceled = false;
+  const badHit = new Response(
+    new ReadableStream({
+      cancel() {
+        canceled = true;
+        return Promise.reject(new Error("synthetic cancel failure"));
+      },
+    }),
+    { headers: { ...policy, vary: "Accept-Language" } },
+  );
+  match.mockResolvedValueOnce(badHit);
+  const response = await fetch();
+  expect(canceled).toBe(true);
+  expect(response.headers.get("x-two-about-cache")).toBe("MISS");
+  expect(await response.text()).toBe(document);
+});

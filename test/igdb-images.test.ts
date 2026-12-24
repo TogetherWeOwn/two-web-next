@@ -192,6 +192,33 @@ it("refuses and never stores redirects, non-images, partial responses and origin
   expect(cache.put).not.toHaveBeenCalled();
 });
 
+it("catches rejecting body.cancel calls on cached HEAD hits and unusable upstream bodies", async () => {
+  let canceled = 0;
+  const rejectingStream = () =>
+    new ReadableStream({
+      cancel() {
+        canceled += 1;
+        return Promise.reject(new Error("synthetic cancel failure"));
+      },
+    });
+  const { serve, cache, fetcher, work } = fixture();
+  cache.match.mockResolvedValueOnce(
+    new Response(rejectingStream(), { headers: { "Content-Type": "image/jpeg" } }),
+  );
+  const head = await serve(new Request(site + cover, { method: "HEAD" }));
+  expect(head.status).toBe(200);
+
+  fetcher.mockResolvedValueOnce(
+    new Response(rejectingStream(), { headers: { "Content-Type": "text/html" } }),
+  );
+  const badUpstream = await serve(new Request(site + cover));
+  expect(badUpstream.status).toBe(502);
+
+  await Promise.all(work);
+  expect(canceled).toBe(2);
+  expect(work).toHaveLength(2);
+});
+
 it("logs bounded IGDB cache and upstream outcomes on the existing Kit request event", async () => {
   let now = 0;
   const clock = vi.spyOn(performance, "now").mockImplementation(() => now);

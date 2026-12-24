@@ -180,6 +180,8 @@ export async function writeKitProfile(
       return rateLimitExceeded(c, admission.retryAfter);
     case "nonOwner":
       return nonOwnerProfileWrite(c);
+    case "owner":
+      break;
   }
 
   const json = acceptsJson(c.req.header("accept"));
