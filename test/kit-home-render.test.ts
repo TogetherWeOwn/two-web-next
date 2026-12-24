@@ -259,7 +259,6 @@ describe("Kit home SSR render: guest intro", () => {
     expect(intro).toContain('<h3 id="discord-heading">In the Discord</h3>');
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);
     expect(intro).toContain('href="/join#join-heading" data-testid="home-widget-link"');
-    expect(intro).toContain('href="/join" data-testid="home-discord-invite"');
     for (const unsupported of ["Raid Night", "Grand Prix", "resets each month", "public log"]) {
       expect(html).not.toContain(unsupported);
     }
@@ -319,7 +318,7 @@ describe("Kit home SSR render: Week and Upcoming Events", () => {
       expect(week).toContain("Saturday game");
       expect(week).toContain("Europe/London");
       expect(week).not.toMatch(/Already started|Later game/);
-      expect(week.includes("You're on the waitlist.")).toBe(session?.member === true);
+      expect(week.includes(">Waitlisted</span>")).toBe(session?.member === true);
     }
   });
 
@@ -588,8 +587,8 @@ describe("Kit home SSR render: member standing", () => {
       { eventKey: "not-going", status: "not_going" },
     ];
     const html = renderPage(baseData({ session: memberSession, upcomingEvents, memberRsvps }));
-    expect(fullnessRow(html, "later")).toContain("You're going.");
-    expect(fullnessRow(html, "first")).toContain("You're on the waitlist.");
+    expect(fullnessRow(html, "later")).toContain(">Going</span>");
+    expect(fullnessRow(html, "first")).toContain(">Waitlisted</span>");
     expect(fullnessRow(html, "not-going")).not.toContain("home-event-own-rsvp");
     const standing = standingPanel(html);
     expect(standing).toContain('href="/e/first"');
@@ -598,14 +597,14 @@ describe("Kit home SSR render: member standing", () => {
     expect(standing).not.toContain('href="/e/past"');
     expect(standing).not.toContain('href="/e/not-going"');
     expect(standing).not.toContain("Season 4");
-    expect(standing).toContain("You're on the waitlist.");
+    expect(standing).toContain(">Waitlisted</span>");
     expect(standing).not.toContain('href="/e/later"');
     const panel = html.split('<aside class="ember-home-panel"')[1]!.split("</aside>")[0]!;
     const heading = html.split('<h1 id="home-heading">')[1]?.split("</h1>")[0];
     expect(heading).toContain("Next game night: <em>Public opener</em>.");
     expect(panel).toContain('id="home-panel-heading">Your RSVP</h2>');
     expect(panel).toContain("<strong>Game night</strong>");
-    expect(panel).toContain("You're on the waitlist.");
+    expect(panel).toContain(">Waitlisted</span>");
     expect(panel).toContain('href="/e/first"');
     for (const session of [null, nonMemberSession]) {
       const guestHtml = renderPage(baseData({ session, upcomingEvents, memberRsvps }));
@@ -639,9 +638,9 @@ describe("Kit home SSR render: member standing", () => {
     expect(outage).toContain('href="/leaderboards/members?scope=relative"');
     expect(outage).not.toContain("No upcoming RSVP");
     expect(outage).not.toContain("Retained event");
-    expect(outage).not.toContain("You're going.");
+    expect(outage).not.toContain(">Going</span>");
     expect(standingPanel(renderPage({ ...data, eventsUnavailable: false }))).toContain(
-      "You're going.",
+      ">Going</span>",
     );
     expect(standingPanel(renderPage({ ...data, sessionUnavailable: true }))).toBeUndefined();
   });

@@ -204,34 +204,20 @@ test("Kit home hero presents its heading and action at desktop and mobile widths
       assert.equal(await hero.evaluate((el) => getComputedStyle(el).textAlign), "left");
       assert.equal(await action.evaluate((el) => getComputedStyle(el).display), "flex");
       const typography = await heading.evaluate((el) => {
-        const style = getComputedStyle(el);
-        const probe = document.createElement("span");
-        probe.style.fontSize = "var(--text-hero)";
-        el.append(probe);
-        const expectedSize = getComputedStyle(probe).fontSize;
-        probe.remove();
-        return {
-          size: style.fontSize,
-          expectedSize,
-          weight: style.fontWeight,
-          expectedWeight: style.getPropertyValue("--font-weight-display").trim() || "560",
-        };
+        const { fontSize, fontWeight } = getComputedStyle(el);
+        return { size: Number.parseFloat(fontSize), weight: fontWeight };
       });
-      assert.equal(typography.size, typography.expectedSize);
-      assert.notEqual(typography.expectedWeight, "");
-      assert.equal(typography.weight, typography.expectedWeight);
+      const expectedSize = width === 390 ? 36 : width * 0.052;
+      assert.ok(Math.abs(typography.size - expectedSize) < 0.1, `hero size ${typography.size}px`);
+      assert.equal(typography.weight, "560");
       const [actionBox, buttonBox, leadBox] = await Promise.all([
         action.boundingBox(),
         button.boundingBox(),
         lead.boundingBox(),
       ]);
       assert.ok(actionBox && buttonBox && leadBox, `hero boxes at ${width}px`);
-      if (width === 390) {
-        assert.ok(Math.abs(buttonBox.width - actionBox.width) < 1, "mobile action fills its row");
-        assert.ok(leadBox.y >= buttonBox.y + buttonBox.height, "mobile lead follows action");
-      } else {
-        assert.ok(leadBox.x >= buttonBox.x + buttonBox.width, "desktop lead follows action inline");
-      }
+      assert.ok(Math.abs(buttonBox.x - actionBox.x) < 1, `action starts its row at ${width}px`);
+      assert.ok(leadBox.y >= buttonBox.y + buttonBox.height, `lead follows action at ${width}px`);
     }
   });
 });

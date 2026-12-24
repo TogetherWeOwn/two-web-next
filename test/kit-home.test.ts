@@ -139,7 +139,6 @@ describe("Kit home port: hero and metadata", () => {
     const guestIntro = read(join(root, "web/src/routes/HomeGuestIntro.svelte"));
     expect(page).toContain("<HomeGuestIntro />");
     expect(guestIntro).toContain('data-testid="home-widget-link"');
-    expect(guestIntro).toContain('data-testid="home-discord-invite"');
     expect(page).toContain('id="featured-heading"');
     expect(guestIntro).toContain('id="community-heading"');
     expect(guestIntro).toContain('id="discord-heading"');

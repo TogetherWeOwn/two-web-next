@@ -150,9 +150,9 @@ export async function assertHomeEvidence(page, state) {
     assert.match(
       await standing.innerText(),
       state === "memberAgenda"
-        ? /on the waitlist/
+        ? /waitlisted/i
         : memberWithRsvp
-          ? /going/
+          ? /going/i
           : outage
             ? /couldn’t load your next RSVP/
             : /No upcoming RSVP in this preview/,
@@ -164,11 +164,7 @@ export async function assertHomeEvidence(page, state) {
       band && card && events && band.y >= events.y + events.height,
       `${state}: standing order`,
     );
-    if (page.viewportSize().width <= 820) {
-      assert.equal(card.width, band.width, `${state}: standing fills mobile column`);
-    } else {
-      assert.ok(card.x >= band.x + band.width / 2, `${state}: standing is in desktop right column`);
-    }
+    assert.equal(card.width, band.width, `${state}: standing fills its column`);
     await page.locator(".event-band a").last().focus();
     await page.keyboard.press("Tab");
     assert.ok(
@@ -204,13 +200,9 @@ export async function assertHomeEvidence(page, state) {
       `${state}: four highlights in reading order`,
     );
     const lobby = intro.getByRole("link", { name: "View the Discord lobby" });
-    const invite = intro.getByRole("link", { name: "Open Discord" });
     assert.equal(await lobby.getAttribute("href"), "/join#join-heading");
-    assert.equal(await invite.getAttribute("href"), "/join");
-    await lobby.focus();
+    await page.locator(".ember-home-panel a").last().focus();
     await page.keyboard.press("Tab");
-    assert.ok(await invite.evaluate((el) => el.matches(":focus-visible")));
-    await page.keyboard.press("Shift+Tab");
     assert.ok(await lobby.evaluate((el) => el.matches(":focus-visible")));
     await lobby.evaluate((el) => el.blur());
   }
