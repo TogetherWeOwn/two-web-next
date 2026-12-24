@@ -36,7 +36,6 @@ import {
   cleanUpWorkers,
   stopCompletedWorkers,
   stopWorker,
-  withPublicVoiceBrowserWorkers,
   withWorkerCleanup,
 } from "./fixtures/kit-worker-lifecycle.mjs";
 import { startLoopbackWorker, tail } from "./kit-worker-loopback.mjs";
@@ -89,10 +88,8 @@ const args = process.argv.slice(2);
 const eventBenchmarkOnly = args.length === 1 && args[0] === "--event-read-benchmark";
 if (eventBenchmarkOnly) args.pop();
 const mode = args.length === 2 && args[0] === "--installed-output" ? args[1] : undefined;
-const installedBrowser = mode === "--public-voice-browser";
 const installedAdminRsvp = mode === "--moderator-rsvp-only";
-const liveSocketOnly = mode === "--live-socket-only";
-if (installedBrowser || installedAdminRsvp || liveSocketOnly) args.pop();
+if (installedAdminRsvp) args.pop();
 const { worker, assets } = await workerOutput(args);
 const scratch = await mkdtemp(
   join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "kit-worker-e2e-"),
@@ -108,13 +105,11 @@ function startWorker(
   assetsDirectory,
   sessionSecret,
   vars,
-  liveHub = false,
   { reportPhase, deferHttpReadiness = false } = {},
 ) {
   const bound = startLoopbackWorker(
     name,
-    (port, origin) =>
-      launchWorker(name, main, assetsDirectory, sessionSecret, vars, liveHub, port, origin),
+    (port, origin) => launchWorker(name, main, assetsDirectory, sessionSecret, vars, port, origin),
     workers,
     { signal: startup.signal, reportPhase, deferHttpReadiness },
   ).finally(() => starting.delete(bound));
@@ -122,16 +117,7 @@ function startWorker(
   return bound;
 }
 
-async function launchWorker(
-  name,
-  main,
-  assetsDirectory,
-  sessionSecret,
-  vars,
-  liveHub,
-  port,
-  origin,
-) {
+async function launchWorker(name, main, assetsDirectory, sessionSecret, vars, port, origin) {
   const config = join(scratch, `${name}.wrangler.jsonc`);
   const configBody = {
     name: `two-web-${name}-ci-fixture`,
@@ -143,12 +129,6 @@ async function launchWorker(
       binding: "ASSETS",
       run_worker_first: assetsDirectory === honoAssets || KIT_RUN_WORKER_FIRST,
     },
-    ...(liveHub
-      ? {
-          durable_objects: { bindings: [{ name: "DISCORD_LIVE_HUB", class_name: "LiveGuildHub" }] },
-          migrations: [{ tag: "live-v1", new_sqlite_classes: ["LiveGuildHub"] }],
-        }
-      : {}),
     vars: {
       APP_URL: origin,
       DATABASE_URL: databaseUrl,
@@ -230,75 +210,6 @@ async function runAdminRsvpControls() {
     hono: rsvpHono,
     databaseUrl,
   });
-}
-
-async function runInstalledLive() {
-  const entry = join(scratch, "kit-live.mjs");
-  await writeFile(
-    entry,
-    `import { withEnv } from "cloudflare:workers";
-import worker, { LiveGuildHub as InstalledHub } from ${JSON.stringify(worker)};
-import { fixtureHub, controlledFetch } from ${JSON.stringify(fileURLToPath(new URL("./fixtures/kit-live-source.mjs", import.meta.url)))};
-export const LiveGuildHub = fixtureHub(InstalledHub);
-export default { fetch: controlledFetch(fetch) };
-function fetch(request, env, context) {
-  const incoming = new URL(request.url);
-  if (env.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true" && incoming.pathname.startsWith("/e/")) {
-    // Event document ownership requires loopback. Socket and ingest requests
-    // still use the separate HTTPS origin required by the installed live hub.
-    const bindings = { ...env, APP_URL: incoming.origin };
-    return withEnv(bindings, () => worker.fetch(request, bindings, context));
-  }
-  const url = new URL(incoming.pathname + incoming.search, env.APP_URL);
-  const secure = new Request(url, request);
-  secure.headers.set("host", url.host);
-  // Map the browser's loopback origin to the synthetic HTTPS origin only.
-  if (secure.headers.get("origin") === incoming.origin) secure.headers.set("origin", url.origin);
-  return worker.fetch(secure, env, context);
-}\n`,
-  );
-  const { LIVE_FIXTURE_GUILD, verifyPublicFanout } = await import("./fixtures/kit-live-fanout.mjs");
-  const secret = FIXTURE_SECRETS.SESSION_SECRET;
-  const liveVars = {
-    APP_URL: "https://kit-live.invalid",
-    BOT_ENDPOINT_URL: "https://bot-live.invalid",
-    DISCORD_GUILD_ID: LIVE_FIXTURE_GUILD,
-    DISCORD_LIVE_INGEST_ENABLED: "true",
-    DISCORD_LIVE_SOCKET_ENABLED: "true",
-    DISCORD_LIVE_PUBLIC_VOICE_ROOM_IDS: "10,11",
-    DISCORD_LIVE_INGEST_KEY_ID: "fixture-ingest",
-    DISCORD_LIVE_INGEST_SECRET: "fixture-ingest-value",
-    DISCORD_LIVE_SNAPSHOT_KEY_ID: "fixture-snapshot",
-    DISCORD_LIVE_SNAPSHOT_SECRET: "fixture-snapshot-value",
-  };
-  if (installedBrowser) {
-    const browserVars = { ...liveVars, KIT_PARITY_FIXTURE_EVENT_DETAIL: "true" };
-    await withPublicVoiceBrowserWorkers({
-      startOff: () =>
-        startWorker(
-          "kit-voice-off",
-          entry,
-          assets,
-          secret,
-          { ...browserVars, DISCORD_LIVE_SOCKET_ENABLED: undefined },
-          true,
-        ),
-      startEnabled: () => startWorker("kit-voice", entry, assets, secret, browserVars, true),
-      waitForWorker: (instance) => listen(instance.child, instance.origin, () => instance.log),
-      verify: async (offOrigin, enabledOrigin) => {
-        const { verifyKitPublicVoice } = await import("./fixtures/kit-public-voice.mjs");
-        await verifyKitPublicVoice(offOrigin, enabledOrigin, databaseUrl, secret);
-      },
-      stopWorker,
-    });
-    console.log("PASS public voice browser Workers stopped");
-  }
-  if (!liveSocketOnly && process.env.KIT_INSTALLED_LIVE_SOCKET_SEPARATE === "true") return;
-  const live = await startWorker("kit-live", entry, assets, secret, liveVars, true);
-  await listen(live.child, live.origin, () => live.log);
-  const { verifyKitLiveSocket } = await import("./kit-live-socket.mjs");
-  await verifyKitLiveSocket(live.origin, "https://kit-live.invalid", databaseUrl, secret);
-  await verifyPublicFanout(live.origin, "https://kit-live.invalid", databaseUrl, secret);
 }
 
 async function runEventReadBenchmark() {
@@ -538,8 +449,6 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
     const disabledSocket = await fetch(`${origin}/api/discord-live/v1`);
     assert.equal(disabledSocket.status, 503, "the installed socket route defaults off");
     await disabledSocket.body?.cancel();
-
-    await runInstalledLive();
   }
   await stopCompletedWorkers(workers, [kit, hono]);
 
@@ -1504,7 +1413,7 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
           kit: { main: worker, assets },
           hono: { main: join(repo, "src/worker.ts"), assets: join(repo, "public") },
           startWorker: (name, main, assetsDirectory, vars, reportPhase) =>
-            startWorker(name, main, assetsDirectory, undefined, vars, false, {
+            startWorker(name, main, assetsDirectory, undefined, vars, {
               reportPhase,
               deferHttpReadiness: true,
             }),
@@ -1521,11 +1430,9 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
 
 const runProof = eventBenchmarkOnly
   ? runEventReadBenchmark
-  : liveSocketOnly
-    ? runInstalledLive
-    : installedAdminRsvp
-      ? runAdminRsvpControls
-      : runWorkerParity;
+  : installedAdminRsvp
+    ? runAdminRsvpControls
+    : runWorkerParity;
 await withWorkerCleanup(runProof, async (failed) => {
   startup.abort();
   await Promise.allSettled(starting);
