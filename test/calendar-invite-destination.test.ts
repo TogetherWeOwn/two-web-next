@@ -74,11 +74,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
       },
     );
 
-    it("keeps an approved configured invite for members", async () => {
-      const err = vi.spyOn(console, "error").mockImplementation(() => {});
-      expect((await hrefs("transient", APPROVED, true)).hrefs).toEqual([APPROVED]);
-      expect(err).not.toHaveBeenCalled();
-    });
+    it.each(Object.keys(SURFACES) as Surface[])(
+      "%s keeps an approved configured invite for members",
+      async (surface) => {
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        expect((await hrefs(surface, APPROVED, true)).hrefs).toEqual([APPROVED]);
+        expect(err).not.toHaveBeenCalled();
+      },
+    );
 
     it("falls back for blank, malformed and disallowed values without logging them", async () => {
       for (const bad of [

@@ -260,17 +260,15 @@ export type Notice =
 
 export const NOTICES: Record<Exclude<Notice, null>, string> = HOME_NOTICES;
 
-export const JoinResultBanner: FC<{ result: JoinResult; rejoinHref?: string }> = ({
-  result,
-  rejoinHref = "/join",
-}) => (
+/** Shown only after a finished join, so its link can go straight to Discord. */
+export const JoinResultBanner: FC<{ result: JoinResult }> = ({ result }) => (
   <p class="notice" role="status" data-testid="join-result">
     {result === "added" ? (
       <>{HOME_JOIN_RESULT_COPY.added}</>
     ) : (
       <>
         {HOME_JOIN_RESULT_COPY.alreadyInServer}{" "}
-        <a href={rejoinHref} data-testid="reinvite-link">
+        <a href="/discord" data-testid="reinvite-link">
           {HOME_JOIN_RESULT_COPY.reinvite}
         </a>
       </>

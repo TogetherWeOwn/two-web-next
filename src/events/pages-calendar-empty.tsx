@@ -22,12 +22,12 @@ import {
 import type { PublicEvent } from "./reads";
 import { rowZone } from "./pages-calendar-row";
 
-export const EmptyNever: FC = () => (
+export const EmptyNever: FC<{ joinHref: string }> = ({ joinHref }) => (
   <div data-testid={EVENTS_EMPTY_NEVER_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.neverTitle}</h2>
     <p>{EVENTS_EMPTY_COPY.neverBody}</p>
     <p>
-      <a href="/join" data-testid={DISCORD_JOIN_TESTID}>
+      <a href={joinHref} data-testid={DISCORD_JOIN_TESTID}>
         {EVENTS_EMPTY_COPY.join}
       </a>
     </p>
@@ -58,7 +58,7 @@ export const EmptyGap: FC<{ past: PublicEvent[]; zone: string }> = ({ past, zone
   </div>
 );
 
-export const EmptyError: FC<{ url: string }> = ({ url }) => (
+export const EmptyError: FC<{ url: string; joinHref: string }> = ({ url, joinHref }) => (
   <div data-testid={EVENTS_EMPTY_ERROR_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.errorTitle}</h2>
     <p>{EVENTS_EMPTY_COPY.errorBody}</p>
@@ -66,21 +66,21 @@ export const EmptyError: FC<{ url: string }> = ({ url }) => (
       <a href={url} data-testid={EVENTS_RETRY_TESTID}>
         {EVENTS_EMPTY_COPY.retry}
       </a>
-      <a href="/join" data-testid={DISCORD_JOIN_TESTID}>
+      <a href={joinHref} data-testid={DISCORD_JOIN_TESTID}>
         {EVENTS_EMPTY_COPY.join}
       </a>
     </div>
   </div>
 );
 
-export const PartialSourceNotice: FC<{ url: string }> = ({ url }) => (
+export const PartialSourceNotice: FC<{ url: string; joinHref: string }> = ({ url, joinHref }) => (
   <div data-testid={EVENTS_PARTIAL_TESTID}>
     <p>{EVENTS_PARTIAL_COPY.notice}</p>
     <div class="schedule-recovery-actions">
       <a href={url} data-testid={EVENTS_RETRY_TESTID}>
         {EVENTS_EMPTY_COPY.retry}
       </a>
-      <a href="/join" data-testid={DISCORD_JOIN_TESTID}>
+      <a href={joinHref} data-testid={DISCORD_JOIN_TESTID}>
         {EVENTS_EMPTY_COPY.join}
       </a>
     </div>

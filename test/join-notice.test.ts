@@ -168,6 +168,7 @@ describe("no other page shows the notice", () => {
     expect(response.status).toBe(200);
     const body = await response.text();
     expect(countNotices(body)).toBe(0);
+    expect(body).not.toContain("/join/discord");
     if (path !== "/join.md") expect(body).not.toMatch(/\/discord\)|discord\.gg/);
   });
 
@@ -309,6 +310,7 @@ describe("Kit pages", () => {
     expect(page.notices).toBe(0);
     if (!(overrides as { session?: { member: boolean } }).session?.member)
       expect(page.invites).toEqual([]);
+    if ("joinResult" in overrides) expect(page.invites).toContain("/discord");
   });
 
   it("shows signed-in members no notice on the homepage", () => {
@@ -381,18 +383,37 @@ describe("Kit pages", () => {
           loginReturnTo: "/events",
         }),
       );
-      const empties = ["never", "gap", "error", "partial", "miss"].map((kind) =>
-        kit("CalendarEmpty", {
-          kind,
-          state: { q: "", view: "list" },
+      const schedule = (state: Record<string, unknown>) =>
+        kit("CalendarScreen", {
+          state: { view: "list", month: "2030-06", q: "", past: false, page: 1 },
+          appUrl: APP_URL,
+          games: [],
           gameFilter: null,
           past: [],
-        }),
-      );
-      for (const page of [...cards, ...empties]) {
+          gapPast: [],
+          upcoming: [],
+          totalPages: 0,
+          emptyState: null,
+          discordFailed: false,
+          searchMiss: false,
+          inviteUrl: INVITE,
+          member: !guest,
+          weeks: [],
+          zone: "UTC",
+          now: new Date("2030-06-01T12:00:00Z"),
+          ...state,
+        });
+      const askingToJoin = [
+        schedule({ emptyState: "never" }),
+        schedule({ emptyState: "error" }),
+        schedule({ discordFailed: true, hasVisibleResults: true }),
+      ];
+      const rest = [schedule({ emptyState: "gap" }), schedule({ searchMiss: true })];
+      for (const page of [...cards, ...askingToJoin, ...rest]) {
         expect(page.notices).toBe(0);
         if (guest) expect(page.invites).toEqual([]);
       }
+      if (!guest) for (const page of askingToJoin) expect(page.invites).toEqual([INVITE]);
     }
   });
 });
