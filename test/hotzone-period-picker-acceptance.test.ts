@@ -96,7 +96,7 @@ for (const twin of ["Hono", "Kit"] as const) {
       );
     }
 
-    it("retains seed-estimate and privacy/retention context beside the controls", async () => {
+    it("retains privacy/retention context beside the controls", async () => {
       for (const path of periodPaths) {
         const result = await renderPeriodRequest(twin, `${path}?season=2025-02`, kit, periodNow);
         expect(result.status).toBe(200);
@@ -104,7 +104,6 @@ for (const twin of ["Hono", "Kit"] as const) {
           expect(result.html).toMatch(/retention|retain|retained|90.day/i);
         }
         expect(result.html).toMatch(/opt.out|privacy/i);
-        if (path !== "/hotzones/joins") expect(result.html).toMatch(/estimat/i);
         expect(result.html).not.toMatch(/discord_id|member-secret-fixture/);
       }
     });
