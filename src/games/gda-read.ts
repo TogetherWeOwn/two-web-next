@@ -1,7 +1,7 @@
 import { safeRequestId } from "../http/request-log";
 import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
-import type { CatalogDeal } from "./catalog";
+import type { CatalogDeal, DiscoveryOffer } from "./catalog";
 import {
   type GdaClient,
   type GdaGame,
@@ -37,7 +37,8 @@ type DealClaim =
   | "observedAt"
   | "validUntil"
   | "regularPrice"
-  | "percentOff";
+  | "percentOff"
+  | "discountUntil";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
 type Served<T, Base> = Omit<T, keyof Base> & Base;
 export type GdaDealsRoute = "/deals" | "/deals.md";
@@ -84,30 +85,29 @@ function quote<D extends Deal>(
   const checked = Date.parse(entry.checkedAt ?? "");
   const until = Date.parse(deal.validUntil);
   const now = Date.now();
-  const valid = checked >= Date.parse(deal.observedAt) && checked < until && checked <= now;
-  if (!valid) return ["checkedAt", deal];
+  const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
+  const newer = checked >= Date.parse(deal.observedAt);
+  if (!((newer || same) && checked < until && checked <= now)) return ["checkedAt", deal];
   const expires = Math.min(until, checked + GDA_QUOTE_TTL_MS);
   if (expires <= now) return ["expired", deal];
-  if (salesOnly && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
-  const amount = finalMinor / 10 ** exponent;
-  const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
-  const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
-  const observedAt = new Date(checked).toISOString();
-  const validUntil = new Date(expires).toISOString();
+  if (salesOnly && newer && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
   const percentOff =
     finalMinor > 0
       ? Math.min(99, Math.round(((initialMinor - finalMinor) * 100) / initialMinor))
       : 0;
   const sale = percentOff > 0 && initialMinor > finalMinor;
-  const regularPrice = sale ? format.format(initialMinor / 10 ** exponent) : null;
-  const claims = {
-    historicalLow,
-    isHistoricalLow,
-    observedAt,
-    validUntil,
-    regularPrice,
+  const discount = {
+    regularPrice: sale ? format.format(initialMinor / 10 ** exponent) : null,
     percentOff: sale ? percentOff : null,
   };
+  const validUntil = new Date(expires).toISOString();
+  // The jobs Worker checks stores more often than GDA does. An older quote at the same price only
+  // adds its discount to the newer store check.
+  if (!newer) return [parity, { ...deal, ...discount, ...(sale && { discountUntil: validUntil }) }];
+  const amount = finalMinor / 10 ** exponent;
+  const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
+  const observedAt = new Date(checked).toISOString();
+  const claims = { historicalLow, isHistoricalLow, observedAt, validUntil, ...discount };
   return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
 }
 
@@ -248,11 +248,12 @@ export async function gdaDeals<D extends Deal>(
 /**
  * Join current GDA sales to published, enabled store offers. Local prices never fill a shelf.
  * The jobs Worker checks stores more often than GDA does, so an older quote stands while the newer
- * store check shows the same price.
+ * store check shows the same price. A lower price in our own record drops GDA's low claim, never the
+ * discount.
  */
 export async function discoveryDealCards(
   client: Pick<GdaClient, "steamPricesBatch">,
-  offers: readonly CatalogDeal[],
+  offers: readonly DiscoveryOffer[],
 ) {
   const games = new Map(
     offers.flatMap((offer) => {
@@ -293,6 +294,7 @@ export async function discoveryDealCards(
     const recentLow =
       !!low?.sinceExact &&
       low.finalMinor === price.finalMinor &&
+      (offer.historicalLowMinor ?? Infinity) >= price.finalMinor &&
       since <= checked &&
       now - since < 7 * 86_400_000;
     return [
