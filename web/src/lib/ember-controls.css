@@ -393,6 +393,9 @@
   border: 1px solid var(--ember-hair-2);
   text-align: left;
 }
+.ember-shell main :where(caption, th[scope="row"]) {
+  overflow-wrap: anywhere;
+}
 .ember-shell main :where(thead th) {
   color: var(--two-color-text-tertiary);
   font: var(--two-font-weight-regular) var(--two-font-size-label) / 1.4 var(--two-font-data);
