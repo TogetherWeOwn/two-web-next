@@ -39,8 +39,8 @@ import { admit, reject, requestedSwitch, runGated } from "./traffic-gate.mjs";
 // docs/jobs-handoff.md, "When a release fails".
 
 const PAUSE_MS = 10_000;
-/** How often `back` tries before it leaves the rest to `recover`. */
-const BACK_TRIES = 6;
+/** How often `back` tries before it leaves the rest to `recover`, and how often a look at Jobs reads. */
+const TRIES = 6;
 /** The deploy job may take 15 minutes. A release that made no step for that long has ended. */
 const RELEASE_MINUTES = 15;
 /** How far the clocks of GitHub, Cloudflare and the database may be apart. */
@@ -292,6 +292,9 @@ async function deployJobs(environment, file, command) {
  * order, under the lock, but Cloudflare can make an older one last. A way back decides
  * nothing. Nothing ends a release of Jobs, so every other switch is a decision. `open`
  * counts those that may still land.
+ *
+ * Cloudflare can list a switch later than it confirmed it. Until it lists the last decision,
+ * and all that it can have made after that one, the list does not say what serves.
  */
 async function surveyJobs(environment, sql) {
   if (!(await anySwitches(sql))) return { open: 0 };
@@ -303,23 +306,27 @@ async function surveyJobs(environment, sql) {
   const open = unanswered.length;
   const wanted = claims.find((claim) => !claim.back && landedAs(claim));
   if (!wanted) return { open };
-  const later = [];
-  let found = false;
+  const since = wanted.claimed_at.getTime() - CLOCKS_MS;
+  const needed = claims.filter((claim) => landedAs(claim) && claim.claimed_at.getTime() > since);
+  const deployments = [];
+  let missing;
   for await (const part of deploymentHistory(WORKERS[environment].jobs)) {
-    const at = part.findIndex(({ id }) => id === landedAs(wanted));
-    found = at >= 0;
-    later.push(...(found ? part.slice(0, at) : part));
-    if (found || Date.parse(part.at(-1).created_on) < wanted.claimed_at.getTime() - CLOCKS_MS)
-      break;
+    deployments.push(...part);
+    missing = needed.find((claim) => !deployments.some(({ id }) => id === landedAs(claim)));
+    if (!missing || Date.parse(part.at(-1).created_on) < since - CLOCKS_MS) break;
   }
   const unclearJobs = (why) =>
     new Refusal(
       `Nobody can tell which version Jobs should serve. ${why} Jobs stays as it is. Move it to the right version with scripts/rollback.sh.`,
     );
-  if (!found)
+  if (missing)
     throw unclearJobs(
-      `Cloudflare does not list deployment ${landedAs(wanted)}, the last decision.`,
+      `Cloudflare does not list deployment ${landedAs(missing)}, ${missing === wanted ? "the last decision" : "which it can have made after the last decision"}.`,
     );
+  const later = deployments.slice(
+    0,
+    deployments.findIndex(({ id }) => id === landedAs(wanted)),
+  );
   const [current] = later;
   if (!current || serves(current, wanted.version)) return { open };
   const isRecorded = ({ id }) => claims.some((claim) => landedAs(claim) === id);
@@ -331,11 +338,23 @@ async function surveyJobs(environment, sql) {
   throw unclearJobs(`Deployment ${current.id} serves, and Jobs was moved without these scripts.`);
 }
 
-/** Takes Jobs back to the last decision if an older switch landed over it. Returns its claim then. */
+/**
+ * Takes Jobs back to the last decision if an older switch landed over it. Returns its claim then.
+ * It looks again while nobody can tell, because the list can be late, but it moves Jobs once at most.
+ */
 async function recoverJobs(environment) {
   const config = databaseConfig(environment);
-  const look = (sql) => surveyJobs(environment, sql);
-  const { wanted, open } = await withDatabase(config, look);
+  const look = async () => {
+    for (let tries = 1; ; tries++)
+      try {
+        return await withDatabase(config, (sql) => surveyJobs(environment, sql));
+      } catch (error) {
+        if (tries >= TRIES) throw error;
+        console.error(`${explain(error)} Looking again in ${PAUSE_MS / 1000}s...`);
+        await sleep(PAUSE_MS);
+      }
+  };
+  const { wanted, open } = await look();
   if (!wanted) {
     if (open)
       console.log(
@@ -347,15 +366,12 @@ async function recoverJobs(environment) {
     `An older switch of Jobs landed over a newer one. Taking Jobs back to ${wanted.version}.`,
   );
   const replaces = async (tx) => {
-    const now = await look(tx);
+    const now = await surveyJobs(environment, tx);
     return now.wanted?.claim === wanted.claim && now.current;
   };
   const move = byDatabase(environment, replaces, "jobs");
   // It also fails when another run of this did the same first. Then all is well.
-  if (
-    (await goTo(environment, wanted.version, move, "jobs")) !== 0 &&
-    (await withDatabase(config, look)).wanted
-  )
+  if ((await goTo(environment, wanted.version, move, "jobs")) !== 0 && (await look()).wanted)
     throw new Refusal("The way back of Jobs did not go through.");
   return wanted.claim;
 }
@@ -453,7 +469,7 @@ async function back(environment, file) {
     } catch (error) {
       problem = explain(error);
     }
-    if (tries >= BACK_TRIES) throw new Refusal(problem);
+    if (tries >= TRIES) throw new Refusal(problem);
     console.error(`${problem} Again in ${PAUSE_MS / 1000}s...`);
     await sleep(PAUSE_MS);
   }

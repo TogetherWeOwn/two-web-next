@@ -348,6 +348,17 @@ version of the release although your move succeeded. The release takes Jobs back
 version and fails. If it did not get an answer, the `Recover production` job or the next
 scheduled look does that.
 
+Cloudflare can list a deployment later than it confirmed it. So the release reads the list
+again for about a minute after its Jobs deploy. If its own switch or a move of yours is
+still missing, the release moves nothing more and fails with "Nobody can tell which version
+Jobs should serve". Jobs then serves what it served, but the stored alerts are not settled,
+and no recovery does that later. When Cloudflare lists the deployment, run this with the
+same secrets as the script, or start "Deploy production" as a new run:
+
+```bash
+node ci/alert-writers.mjs settle production
+```
+
 #### When a release fails
 
 A production release moves web in steps of 5%, 50% and 100%. When a step or a
@@ -444,7 +455,8 @@ What to know about a look:
   the newest one that Cloudflare made. A move of Jobs without these scripts stays. The look
   fails and leaves Jobs as it is if it cannot tell, because such a move and an older switch
   both came later, a deployment has no message and may be either, or Cloudflare does not
-  list the newest one. Move Jobs to the right version with `scripts/rollback.sh` then. A
+  list the newest one or a later way back. It reads the list again for about a minute
+  first. Move Jobs to the right version with `scripts/rollback.sh` then. A
   release does not wait for that, because its own Jobs deploy is a newer decision.
 
 What else to know about a failed release:

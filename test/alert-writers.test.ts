@@ -239,7 +239,7 @@ describe("the scripts that move a Worker version", () => {
   /** Cloudflare answers, but does not list the deployment or its message. */
   let listed = true;
   /** What Cloudflare makes of a read of the deployment list, newest first. */
-  let lists: (all: Deployment[], query: URLSearchParams) => Deployment[];
+  let lists: (all: Deployment[], query: URLSearchParams) => Deployment[] | Promise<Deployment[]>;
   /** Runs before Cloudflare makes a switch. Its answer, if any, replaces the switch. */
   let onSwitch: (versions: string) => number | void | Promise<number | void> = () => {};
   /** The last switch that got such an answer. Cloudflare may still make it: `lands`. */
@@ -322,7 +322,7 @@ describe("the scripts that move a Worker version", () => {
       const result =
         request.method === "POST"
           ? { id: list.at(-1)!.id }
-          : { deployments: lists(shownNow, url.searchParams) };
+          : { deployments: await lists(shownNow, url.searchParams) };
       response.writeHead(request.method === "POST" ? status : 200, { "cf-ray": "a-ray-id" });
       response.end(JSON.stringify({ success: true, result }));
     });
@@ -2327,6 +2327,77 @@ echo "node $1 $2" >> "$STUB_LOG"
     },
     60_000,
   );
+
+  /**
+   * Cloudflare confirms the switch of Jobs to version 7, but does not list it at first. The gate
+   * reads the list 10 times and goes on, so the look after the Jobs deploy sees it missing.
+   * `meanwhile` runs then.
+   */
+  const listsJobsLate = (meanwhile: () => unknown = () => {}, reads = 16) => {
+    let read = 0;
+    lists = async (all, query) => {
+      const others = all.filter(({ versions }) => shown(versions) !== "7@100");
+      if (others.length === all.length) return asAsked(all, query);
+      if (++read === 12) await meanwhile();
+      return asAsked(read > reads ? all : others, query);
+    };
+  };
+
+  it("waits until Cloudflare lists the Jobs switch of a release, so the alerts are settled", async () => {
+    expect((await rollback("web", 3, servedBefore(MAIN))).status).toBe(0);
+    await minutesPass(5);
+    listsJobsLate();
+    const r = await deploysJobs(current());
+    expect(r.output).toContain("Cloudflare does not list deployment");
+    expect(r.status, r.output).toBe(0);
+    expect(writes.filter((write) => write === `POST ${JOBS}/deployments`)).toHaveLength(1);
+    expect(jobsServed()).toBe("7@100");
+    expect(await settlesSavedAlert()).toBe(true);
+  }, 60_000);
+
+  it("fails and moves nothing when Cloudflare never lists the Jobs switch of a release", async () => {
+    listsJobsLate(undefined, Infinity);
+    const r = await deploysJobs();
+    expect(r.status).toBe(1);
+    expect(r.output.match(/Looking again in/g)).toHaveLength(5);
+    expect(writes.filter((write) => write === `POST ${JOBS}/deployments`)).toHaveLength(1);
+    watch();
+    expect((await scheduledLook()).status).toBe(1);
+    expect(switches).toEqual([]);
+    lists = asAsked;
+    await looksLeaveJobsAt(7, []);
+  }, 60_000);
+
+  it("keeps the move of an operator who decides while the list is late", async () => {
+    listsJobsLate(() => operatorMovesJobsTo(12));
+    const r = await deploysJobs();
+    expect(r.status, r.output).toBe(0);
+    expect(current().deployments[JOBS]!.map(({ versions }) => shown(versions))).toEqual(
+      [13, 7, 12].map((n) => `${n}@100`),
+    );
+    await looksLeaveJobsAt(12, []);
+  }, 60_000);
+
+  it("takes Jobs back also when its own switch over an operator's move is listed late", async () => {
+    listsJobsLate();
+    const r = await deploysJobsAgainst(12);
+    expect(r.status, r.output).toBe(1);
+    expect(jobsServed()).toBe("12@100");
+    await looksLeaveJobsAt(12, []);
+  }, 60_000);
+
+  it("does not take Jobs back again when Cloudflare does not list that it was", async () => {
+    expect((await deploysJobsAgainst(12)).status).toBe(1);
+    const { id } = current().deployments[JOBS]!.at(-1)!;
+    lists = (all, query) => asAsked(all, query).filter((made) => made.id !== id);
+    watch();
+    const look = await scheduledLook();
+    expect(look.status).toBe(1);
+    expect(look.output).toContain(`Cloudflare does not list deployment ${id}`);
+    expect(switches).toEqual([]);
+    lists = asAsked;
+    await looksLeaveJobsAt(12, []);
+  }, 60_000);
 
   it("takes Jobs back also when nobody can tell what web should serve", async () => {
     expect((await deploysJobsAgainst(12, 502)).status).toBe(1);

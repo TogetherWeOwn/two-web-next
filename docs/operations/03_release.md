@@ -33,7 +33,7 @@ What has to be true before production changes. It depends on how the change gets
    web version back by itself. The Tail and Jobs Workers deploy after the promotion, so a
    failure there leaves the new web version live.
 2. To take a bad web version out at once, run
-   `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the version
+   `scripts/rollback.sh production web <version-id>` with the version
    [recorded before the deploy](../runbook.md#deploy-and-record-the-rollback-pointer).
    This also brings back the settings that version had.
 3. Merge a fix or a revert. It deploys all three Workers. To turn off a setting that a config
