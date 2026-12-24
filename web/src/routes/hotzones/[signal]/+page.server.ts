@@ -6,7 +6,11 @@ import { alertRequestError } from "../../../../../src/alerts";
 import { parseSeasonParam } from "../../../../../src/hotzones/season";
 import { isHotzoneSignal } from "../../../../../src/hotzones/aggregates";
 import { loadHotzoneSignalData } from "../../../../../src/kit-hotzones";
-import { renderHotzoneGrid, renderPeriodPicker } from "../../../../../src/hotzones/pages";
+import {
+  renderHotzoneGrid,
+  renderPeriodPicker,
+  renderVoiceHours,
+} from "../../../../../src/hotzones/pages";
 
 export const csr = false;
 
@@ -28,22 +32,23 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders }) 
       dbForFn: dbFor,
       requestId: locals.requestId,
     });
-    return {
-      signal: data.signal,
+    const page = {
       season: data.season,
-      gridHtml: await renderHotzoneGrid(
-        data.cells,
-        data.estimated
-          ? `Season-independent seeded estimate of ${data.signal} activity`
-          : `Join activity for season ${data.season}`,
-      ),
-      total: data.total,
-      eventCount: data.eventCount,
-      retentionNote: data.retentionNote,
-      estimated: data.estimated,
       appUrl: data.appUrl,
       periodPickerHtml: renderPeriodPicker(`/hotzones/${data.signal}`, data.season),
     };
+    if (data.signal === "joins")
+      return {
+        ...page,
+        signal: data.signal,
+        gridHtml: await renderHotzoneGrid(data.cells, `Join activity for season ${data.season}`),
+        total: data.total,
+        eventCount: data.eventCount,
+        retentionNote: data.retentionNote,
+      };
+    if (data.signal === "voice")
+      return { ...page, signal: data.signal, voiceHtml: await renderVoiceHours(data.voice) };
+    return { ...page, signal: data.signal };
   } catch (err) {
     const status = (err as { status?: number })?.status;
     if (status === 400) error(400, "Unknown season");

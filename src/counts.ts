@@ -50,7 +50,7 @@ function liveCounts(row: Row | undefined, now: number): LiveCounts {
   return { memberCount, onlineCount: memberCount == null ? null : count(row?.online_count) };
 }
 
-function cachedRead<T, Context = undefined>(
+export function cachedRead<T, Context = undefined>(
   key: string,
   fallback: T,
   read: (sql: postgres.Sql, context: Context | undefined) => Promise<T>,

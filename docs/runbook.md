@@ -376,10 +376,9 @@ Detach with `cutover_mode=events-edge-disable` on protected main before any app 
 
 The exact HTTPS `/privacy` route uses `two-web-privacy-edge-production` and
 the serving Worker's `PrivacyEdge` entrypoint. Clean anonymous visitors get
-the Kit document while the route is attached, even while the route manifest
-assigns ordinary privacy requests to Hono. Both render the same published
-policy source. The entrypoint caches anonymous HTML by active Worker version
-for five minutes and returns
+the cached document while the route is attached. Without it, SvelteKit
+answers the request from the same published policy source. The entrypoint
+caches anonymous HTML by active Worker version for five minutes and returns
 `x-two-privacy-cache: hit` or `miss` with `Cache-Control: private, no-store`.
 Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.

@@ -13,7 +13,6 @@ import { parse } from "parse5";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import { priorGrid } from "../src/hotzones/aggregates";
 import { dealsMarkdown } from "../src/games/deals-hub";
 import type { observeHttpRequest } from "../src/http/request-observation";
 import { loadEventsPage } from "../src/kit-events";
@@ -4301,14 +4300,13 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("joins");
-    expect(data["estimated"]).toBe(false);
     expect(data["total"]).toBe(3);
     expect(data["eventCount"]).toBe(1);
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/joins");
   });
 
-  it("voice serves the seeded estimate with no member bytes", async () => {
+  it("voice says it is unavailable and serves no member bytes", async () => {
     useEnv(baseEnv({ ADMIN_DB: fakeDb(storedFixture()) }));
     const data = await loads.signalLoad({
       ...guestArgs("https://example.test/hotzones/voice"),
@@ -4316,13 +4314,12 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("voice");
-    expect(data["estimated"]).toBe(true);
-    expect(data["total"]).toBe(priorGrid("voice").total);
+    expect(data["voiceHtml"]).toBe("<p>Voice activity is unavailable right now.</p>");
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/voice");
   });
 
-  it("games serves the seeded estimate with no member bytes", async () => {
+  it("games serves no numbers and no member bytes", async () => {
     useEnv(baseEnv({ ADMIN_DB: fakeDb(storedFixture()) }));
     const data = await loads.signalLoad({
       ...guestArgs("https://example.test/hotzones/games"),
@@ -4330,8 +4327,7 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("games");
-    expect(data["estimated"]).toBe(true);
-    expect(data["total"]).toBe(priorGrid("games").total);
+    expect(Object.keys(data).sort()).toEqual(["appUrl", "periodPickerHtml", "season", "signal"]);
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/games");
   });
