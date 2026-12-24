@@ -16,11 +16,11 @@
 }
 .ember-footer .footer-copy {
   color: inherit;
+  /* Wide enough for one word space too, and gone when the copyright wraps. */
+  column-gap: calc(var(--two-space-2) + 0.23em);
+  display: flex;
+  flex-wrap: wrap;
   margin: 0;
-}
-.ember-footer .footer-copy span {
-  display: inline-block;
-  margin-inline-start: var(--two-space-2);
 }
 .base-theme footer.ember-footer nav {
   display: flex;

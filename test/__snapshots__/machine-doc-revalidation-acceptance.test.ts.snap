@@ -6,7 +6,7 @@ exports[`machine-doc validator: /e/00000000000000000000000081.md > preserves the
 
 exports[`machine-doc validator: /events.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"2392bf675f367c094bd4be4021d93ddd0ed064d3de319cdaeabe464fedff14b5"`;
 
-exports[`machine-doc validator: /faq.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"80e5a5b4c2429e6ae2d5dac0c6d0cc3092de8f84d59fe0b853c10ed177b1eda4"`;
+exports[`machine-doc validator: /faq.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"e32b0441adff8c32a54e5def38901579f8e02d6a11465abe313864e63e6c89d7"`;
 
 exports[`machine-doc validator: /join.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"825bec9d8ea5bbf50844d8a0d28c32d215d271e8796d9e8aaad19e6bd58fed6f"`;
 

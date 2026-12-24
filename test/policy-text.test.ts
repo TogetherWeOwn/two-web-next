@@ -34,12 +34,19 @@ function elements(node: Node): Element[] {
 const text = (node: Node): string =>
   "value" in node ? node.value : children(node).map(text).join("");
 
-/** Writes a rendered element back as Markdown, so it can be compared with the approved text. */
+const LEGAL_EMAIL = "legal@two.gg";
+const LEGAL_LINK = `mailto:${LEGAL_EMAIL}`;
+
+/**
+ * Writes a rendered element back as Markdown, so it can be compared with the approved text.
+ * The approved text has the legal address as plain text, which the page links.
+ */
 function inline(node: Node): string {
   if (!isElement(node)) return text(node);
   const inner = children(node).map(inline).join("");
   if (node.tagName === "strong") return `**${inner}**`;
   if (node.tagName === "code") return `\`${inner}\``;
+  if (attr(node, "href") === LEGAL_LINK && inner === LEGAL_EMAIL) return inner;
   if (node.tagName === "a") return `[${inner}](${attr(node, "href")})`;
   throw new Error(`Unexpected <${node.tagName}> in the policy text`);
 }
@@ -67,6 +74,7 @@ const documents = [
     approved: "3b06cfe872c5c4f96a18205e9815103d189a7131e7bd5fe2fbf5b4333d7d7349",
     source: readFileSync(POLICY_FILE, "utf8"),
     sections: 10,
+    legalLinks: [{ section: "10. Contact us", inside: "strong" }],
   },
   {
     path: "/terms",
@@ -77,10 +85,15 @@ const documents = [
       .replace(TERMS_MARKER, "")
       .replace("{date}", TERMS_UPDATED),
     sections: 14,
+    legalLinks: [
+      { section: "8. Our content and copyright notices", inside: "p" },
+      { section: "14. General and contact", inside: "p" },
+    ],
   },
 ] as const;
 
-describe.each(documents)("$path", ({ path, testId, version, approved, source, sections }) => {
+describe.each(documents)("$path", (document) => {
+  const { path, testId, version, approved, source, sections, legalLinks } = document;
   const open = async () => {
     const page = elements(parseRenderedPage(await fetchText(path)));
     const article = page.find((element) => attr(element, "data-testid") === testId)!;
@@ -133,6 +146,32 @@ describe.each(documents)("$path", ({ path, testId, version, approved, source, se
       const href = attr(link, "href")!;
       if (href.startsWith("#")) expect(ids, href).toContain(href.slice(1));
     }
+  });
+
+  it("links the legal address to email in its approved places and nowhere else", async () => {
+    const { page, article } = await open();
+    let section = "";
+    const found: { section: string; inside: string; text: string; href?: string }[] = [];
+    for (const block of article.childNodes.filter(isElement)) {
+      if (block.tagName === "h2") section = text(block);
+      for (const parent of [block, ...elements(block)])
+        for (const link of parent.childNodes.filter(isElement))
+          if (attr(link, "href")?.startsWith("mailto:"))
+            found.push({
+              section,
+              inside: parent.tagName,
+              text: text(link),
+              href: attr(link, "href"),
+            });
+    }
+    expect(found).toEqual(
+      legalLinks.map((place) => ({ ...place, text: LEGAL_EMAIL, href: LEGAL_LINK })),
+    );
+    expect(text(article).split(LEGAL_EMAIL)).toHaveLength(legalLinks.length + 1);
+    expect(page.filter((element) => attr(element, "href")?.startsWith("mailto:"))).toHaveLength(
+      legalLinks.length,
+    );
+    expect(await fetchText(`${path}.md`)).not.toContain("mailto:");
   });
 
   it("reports its version only in the invisible marker", async () => {

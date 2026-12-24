@@ -112,5 +112,31 @@ for (const twin of ["Hono", "Kit"] as const) {
         await context.close();
       }
     });
+
+    test(`${twin} ${viewport.width} footer copyright lines up when it wraps and keeps its gap when it does not`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await openPrivacy(page, twin);
+      const { name, copyright } = await page.locator(".footer-copy").evaluate(async (copy) => {
+        await document.fonts.ready;
+        const range = document.createRange();
+        const label = copy.firstChild as Text;
+        range.setStart(label, label.data.search(/\S/));
+        range.setEnd(label, label.data.trimEnd().length);
+        const box = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
+        return {
+          name: box(range.getBoundingClientRect()),
+          copyright: box(copy.querySelector("span")!.getBoundingClientRect()),
+        };
+      });
+      if (viewport.width === 390) {
+        expect(copyright.top).toBeGreaterThanOrEqual(name.bottom - 1);
+        expect(copyright.left).toBeCloseTo(name.left, 1);
+      } else {
+        expect(copyright.top).toBeLessThan(name.bottom);
+        expect(Math.abs(copyright.left - name.right - 11)).toBeLessThan(0.5);
+      }
+    });
   }
 }
