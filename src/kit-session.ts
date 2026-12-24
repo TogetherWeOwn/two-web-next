@@ -195,6 +195,14 @@ export async function readReturnJourney(
   };
 }
 
+const eventsPageSession = createRequestSessionCache();
+
+const eventsPageDeps = async (env: Env, request: Request): Promise<RequestSessionDeps> => ({
+  sessionSecret: env.SESSION_SECRET,
+  store: await storeForRequest(env, request),
+  roleRecheck: roleRecheckConfigFor(env),
+});
+
 /**
  * Read-only viewer bits for the native Kit events list (src/kit-events.ts).
  * Same decision as the bridge's session half, projected to the member bits
@@ -206,11 +214,7 @@ export function kitEventsSessionFor(
 ): (request: Request) => Promise<KitEventsSession | null> {
   return async (request) => {
     try {
-      const decision = await resolveRequestSession(request, {
-        sessionSecret: env.SESSION_SECRET,
-        store: await storeForRequest(env, request),
-        roleRecheck: roleRecheckConfigFor(env),
-      });
+      const decision = await eventsPageSession(request, await eventsPageDeps(env, request));
       return decision.status === "authenticated" && decision.session
         ? {
             username: decision.session.username,
@@ -299,6 +303,15 @@ export function kitDocumentRotationFor(env: Env): (event: HookEventLike) => Prom
     });
     if (!rotated) return null;
     return signedCookieHeader(SESSION_COOKIE, replacement, env.SESSION_SECRET, SESSION_TTL_SECONDS);
+  };
+}
+
+/** Renews the session that the events page already read for this request. */
+export function kitEventsRenewalFor(env: Env): (event: HookEventLike) => Promise<string | null> {
+  const rotate = kitDocumentRotationFor(env);
+  return async (event) => {
+    const locals = await eventsPageSession(event.request, await eventsPageDeps(env, event.request));
+    return rotate({ ...event, locals });
   };
 }
 
