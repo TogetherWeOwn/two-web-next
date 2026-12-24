@@ -15,6 +15,7 @@ import AdminEventEdit from ${JSON.stringify(join(lib, "AdminEventEdit.svelte"))}
 import AdminEventNew from ${JSON.stringify(join(lib, "AdminEventNew.svelte"))};
 import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
 import HotzoneRefusal from ${JSON.stringify(join(lib, "HotzoneRefusal.svelte"))};
+import OpsOverrides from ${JSON.stringify(join(lib, "OpsOverrides.svelte"))};
 import Recovery from ${JSON.stringify(join(lib, "Recovery.svelte"))};
 import { buildEventCreateView } from ${JSON.stringify(join(admin, "kit-event-create.ts"))};
 import { refusedEventEditorView } from ${JSON.stringify(join(admin, "kit-event-edit.ts"))};
@@ -32,6 +33,7 @@ const pages = {
   "admin-error": AdminError,
   error: ErrorShell,
   "hotzone-refusal": HotzoneRefusal,
+  "ops-overrides": OpsOverrides,
 };
 
 export function renderSitePage({ kind, ...page }) {

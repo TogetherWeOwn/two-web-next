@@ -1,4 +1,5 @@
 import { EventFormPage } from "./admin/pages/event-form";
+import { OpsOverridesPage } from "./admin/ops-overrides-hono";
 import { ErrorPage } from "./admin/pages/shell";
 import {
   BadRequestPage,
@@ -59,6 +60,9 @@ export function renderHonoSitePage(page: SitePage): Promise<string> {
   if (page.kind === "admin-event-edit") {
     const { kind: _kind, ...props } = page;
     return renderErrorDocument(<EventFormPage mode="edit" {...props} />);
+  }
+  if (page.kind === "ops-overrides") {
+    return renderErrorDocument(<OpsOverridesPage panel={page.panel} />);
   }
   if (page.kind === "error") return renderErrorDocument(errorPage(page));
   const Refusal = page.code === 400 ? HotzoneBadSeasonPage : HotzoneSignalNotFoundPage;

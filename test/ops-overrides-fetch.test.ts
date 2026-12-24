@@ -115,7 +115,7 @@ it.each([
   { label: "without forwarding an accompanying moderator cookie", withModerator: true },
 ])("returns the bounded snapshot for GET and bodyless HEAD $label", async ({ withModerator }) => {
   const compare = await fixture({ withModerator });
-  expect((await compare(200)).body).toContain("&lt;example&gt;");
+  expect((await compare(200)).body).toContain("&lt;example>");
   await compare(200, "HEAD");
   expect(bot).toHaveBeenCalledTimes(4);
   for (const args of bot.mock.calls) {

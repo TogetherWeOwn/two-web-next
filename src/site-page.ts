@@ -1,4 +1,5 @@
 import type { EventRow } from "./admin/store";
+import type { OpsOverridesPanel } from "./admin/ops-overrides";
 import type { SuggestedEvent } from "./events/suggestions";
 import type { KitErrorStatus } from "./kit-errors";
 import type { RecoveryModel } from "./recovery-outcome";
@@ -46,12 +47,19 @@ export interface AdminEventEditPage {
   rosterHiddenNotice?: boolean;
 }
 
+/** `panel` is absent when the request carries no accepted control bearer. */
+export interface OpsOverridesPage {
+  kind: "ops-overrides";
+  panel?: OpsOverridesPanel;
+}
+
 export type SitePage =
   | SiteErrorPage
   | AdminErrorPage
   | AdminEventNewPage
   | AdminEventEditPage
   | HotzoneRefusalPage
+  | OpsOverridesPage
   | SiteRecoveryPage;
 
 export type SitePageRenderer = (page: SitePage) => Promise<string>;

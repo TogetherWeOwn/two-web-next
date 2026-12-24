@@ -64,7 +64,7 @@ or {
       r".*/ci/session-recovery-browser\.mjs",
       r".*/ci/shadow-compare\.mjs",
       r".*/ci/web-readiness-rehearsal\.mjs",
-      r".*/src/admin/ops-overrides\.tsx",
+      r".*/src/admin/ops-overrides\.ts",
       r".*/src/discord-widget\.ts",
       r".*/src/discord\.ts",
       r".*/src/events/routes-rsvp\.tsx",
