@@ -37,7 +37,8 @@ describe("Kit events-list page contract", () => {
   it("submits row actions to the Hono-owned mutation endpoints", () => {
     expect(source).toContain("/publish");
     expect(source).toContain("/cancel");
-    expect(source).toContain("{@html pauseReviews[r.eventKey]");
+    expect(source).toContain("<AdminRsvpPauseReview");
+    expect(source).not.toContain("{@html");
     expect(source).not.toMatch(/action=\{[^}]*rsvp-pause/);
     expect(source).not.toMatch(/action="[^"]*rsvp-pause/);
     expect(source).toContain("rsvp-reopen");
