@@ -153,7 +153,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
               (isOwner ? PROFILE_EMPTY_COPY.timezoneOwner : PROFILE_EMPTY_COPY.timezoneOther)}
           </p>
           <div data-local-time-compare={member.timezone ?? ""}>
-            <button type="button" class="btn profile-secondary" hidden>
+            <button type="button" class="btn secondary" hidden>
               Compare local times
             </button>
           </div>
@@ -207,7 +207,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
         <a class="btn" href="#edit-heading" data-testid={PROFILE_NEW_MEMBER_CTA_TESTID}>
           {PROFILE_NEW_MEMBER_COPY.cta}
         </a>
-        <a class="btn profile-secondary" href="/events">Find an event</a>
+        <a class="btn secondary" href="/events">Find an event</a>
       </div>
     </section>
   {/if}
@@ -399,7 +399,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
         <p id={PROFILE_TIMEZONE_HELP_ID} class="profile-hint">{PROFILE_COPY.timezoneHelp}</p>
         <div data-device-timezone hidden>
           <button
-            class="btn profile-secondary"
+            class="btn secondary"
             type="button"
             data-device-timezone-use
             aria-describedby="profile-device-timezone-help"
@@ -447,9 +447,9 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             {PROFILE_COPY.save}
           </button>
           {#if values}
-            <a class="btn profile-secondary" href={`/members/${member.id}`} data-testid={PROFILE_CANCEL_TESTID}>{PROFILE_COPY.cancel}</a>
+            <a class="btn secondary" href={`/members/${member.id}`} data-testid={PROFILE_CANCEL_TESTID}>{PROFILE_COPY.cancel}</a>
           {:else}
-            <button class="btn profile-secondary" type="reset" data-testid={PROFILE_CANCEL_TESTID}>
+            <button class="btn secondary" type="reset" data-testid={PROFILE_CANCEL_TESTID}>
               {PROFILE_COPY.cancel}
             </button>
           {/if}
@@ -462,7 +462,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       <h2 id="signout-everywhere-heading">Sign out everywhere</h2>
       <p class="profile-hint">Signs you out on every device and browser, including this one.</p>
       <form method="post" action="/logout/everywhere" data-testid="profile-signout-everywhere">
-        <button type="submit" class="btn profile-secondary">Sign out everywhere</button>
+        <button type="submit" class="btn secondary">Sign out everywhere</button>
       </form>
     </section>
   {/if}
@@ -482,7 +482,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
     <!-- Only the latest matching profile check may reveal this response. -->
     <div data-profile-version={profileVersion} hidden>
       {#if isModerator}
-        <a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">Moderator admin</a>
+        <a class="btn secondary" href="/admin" data-testid="profile-admin-link">Moderator admin</a>
       {/if}
       {@render profileDetails()}
     </div>
@@ -492,7 +492,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       <p>Enable JavaScript and reload this page. If it’s already enabled, check your connection and try again.</p>
       <div class="actions">
         <a class="btn" href="/profile">Reload profile</a>
-        <a class="btn profile-secondary" href="/auth/discord?next=/profile">Sign in</a>
+        <a class="btn secondary" href="/auth/discord?next=/profile">Sign in</a>
       </div>
     </div>
   {:else}

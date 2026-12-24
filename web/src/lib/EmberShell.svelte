@@ -53,8 +53,7 @@ const themeClass = $derived(
 );
 </script>
 
-<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {homeFont} />
-<svelte:head><link rel="stylesheet" href={shellCss} /></svelte:head>
+<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {homeFont} {shellCss} />
 <div class={["ember-shell base-theme", themeClass]} data-theme={theme}>
   <a class="skip-link" href="#main">Skip to content</a>
   <EmberHeader {activeNav} {hideSignIn} {hideName} {loginReturnTo} />

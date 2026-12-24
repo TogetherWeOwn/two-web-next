@@ -1,4 +1,5 @@
 @import "../../../vendor/design-kit/tokens.css";
+@import "./ember-controls.css";
 
 .ember-shell {
   --two-layout-container: 1160px;
@@ -65,14 +66,6 @@
   max-width: var(--two-layout-container);
   margin-inline: auto;
   padding: 36px var(--two-layout-gutter-wide) 56px;
-}
-
-.ember-shell main :is(.btn, .seat-action-primary):not(.profile-secondary, .discovery-link) {
-  background-image: linear-gradient(135deg, var(--two-color-accent-hi), var(--two-color-ember));
-}
-.ember-shell main :is(.btn, .seat-action-primary):not(.profile-secondary, .discovery-link):hover {
-  background-image: none;
-  text-decoration-line: underline;
 }
 
 /* Header */

@@ -71,7 +71,7 @@ const sections = $derived([
     {#if emailStatus !== "off"}
       <form method="post" action="/account/games" aria-labelledby="alert-email-turn-off">
         <input type="hidden" name="email" value="off" />
-        <button id="alert-email-turn-off" type="submit" class="btn profile-secondary">Turn off email price alerts</button>
+        <button id="alert-email-turn-off" type="submit" class="btn secondary">Turn off email price alerts</button>
       </form>
     {/if}
   {/if}
@@ -94,7 +94,7 @@ const sections = $derived([
           <form method="post" action="/account/games" class="remove-form">
             <input type="hidden" name="game" value={href} />
             <input type="hidden" name="list" value="none" />
-            <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} {title} · {details}">Remove</button>
+            <button type="submit" class="btn secondary" aria-label="Remove {game.name} {title} · {details}">Remove</button>
           </form>
         </li>
       {/each}
@@ -119,7 +119,7 @@ const sections = $derived([
             <a href="/games/{game.slug}">{game.name}</a>
             <form method="post" action="/account/games" class="remove-form">
               <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
-              <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
+              <button type="submit" class="btn secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
             </form>
             {#if alertsEnabled && section.key === "wishlist"}
               {@const alert = alertFor(game.slug)}
@@ -165,13 +165,13 @@ const sections = $derived([
                       aria-describedby="account-games-alert-help"
                     />
                   </label>
-                  <button type="submit" class="btn profile-secondary" aria-label="Save alert for {game.name}">Save alert</button>
+                  <button type="submit" class="btn secondary" aria-label="Save alert for {game.name}">Save alert</button>
                 </form>
                 {/if}
                 {#if alert}
                   <form method="post" action="/account/games" class="remove-form">
                     <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="alert" value="off" />
-                    <button type="submit" class="btn profile-secondary" aria-label="Turn off alert for {game.name}">Turn off alert</button>
+                    <button type="submit" class="btn secondary" aria-label="Turn off alert for {game.name}">Turn off alert</button>
                   </form>
                 {/if}
               </div>
@@ -190,7 +190,7 @@ const sections = $derived([
           {game.name}
           <form method="post" action="/account/games" class="remove-form">
             <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
-            <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name}">Remove</button>
+            <button type="submit" class="btn secondary" aria-label="Remove {game.name}">Remove</button>
           </form>
         </li>
       {/each}

@@ -157,7 +157,6 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
     margin-block: var(--space-8);
   }
   .ember-join > :not(.join-card) { grid-column: 1; min-width: 0; }
-  .ember-join :is(h1, h2, h3) { text-transform: none; }
   .join-steps, .join-norms { padding: 0; }
   .join-identity { display: flex; align-items: center; gap: var(--space-3); }
   .join-identity img { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-s); }
@@ -179,6 +178,8 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
   .join-steps h3, .join-steps p { margin: 0; }
   .join-norms li { margin-bottom: var(--space-3); }
   .join-norms li::before { content: '✓'; color: var(--ok); margin-right: var(--space-2); }
+  .join-preview :global(.strap) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 20px; width: auto; padding: 16px 20px; border: 1px solid var(--ember-hair-2); border-radius: var(--two-radius-l); background: var(--ember-card); color: var(--t2); font: var(--two-font-size-ui) / 1.5 var(--font-ui); letter-spacing: normal; text-transform: none; }
+  .join-preview :global(.strap p) { flex: 1 1 16rem; margin: 0; }
   .join-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   @media (max-width: 820px) {
     .ember-join { display: block; }

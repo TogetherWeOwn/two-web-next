@@ -14,6 +14,7 @@ let {
   theme,
   scheduleStyles = true,
   homeFont = false,
+  shellCss,
 }: {
   title: string;
   canonical?: string;
@@ -28,6 +29,8 @@ let {
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule" | "policy";
   scheduleStyles?: boolean;
   homeFont?: boolean;
+  /** Loads last, so EmberShell wins ties with theme.css. */
+  shellCss?: string;
 } = $props();
 
 const fullTitle = $derived(exactTitle ?? `${title} — ${SITE_NAME}`);
@@ -69,4 +72,5 @@ const themeStylesheet = $derived(
   <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
   <link rel="stylesheet" href="/theme.css" />
   {#if themeStylesheet}<link rel="stylesheet" href={themeStylesheet} />{/if}
+  {#if shellCss}<link rel="stylesheet" href={shellCss} />{/if}
 </svelte:head>

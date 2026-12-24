@@ -32,7 +32,7 @@ let {
         <span id="steam-sync-label">Allow Steam library and playtime sync</span>
       </label>
       <p id="steam-sync-help" class="profile-hint">With sync on, we can import your games and total playtime automatically or when you select Sync now. Turning sync off removes imported Steam data.</p>
-      <button type="submit" class="btn profile-secondary">Save sync preference</button>
+      <button type="submit" class="btn secondary">Save sync preference</button>
     </form>
     {#if link.syncOptIn}
       {#if link.lastSyncedAt}
@@ -48,7 +48,7 @@ let {
     {/if}
     <form method="post" action="/auth/steam/unlink" aria-labelledby="steam-unlink" aria-describedby="steam-unlink-help">
       <p id="steam-unlink-help" class="profile-hint">Unlinking removes the connection and any imported Steam data.</p>
-      <button id="steam-unlink" type="submit" class="btn profile-secondary">Unlink Steam</button>
+      <button id="steam-unlink" type="submit" class="btn secondary">Unlink Steam</button>
     </form>
   {:else}
     <p>Link your Steam account to choose whether to import your Steam library and playtime.</p>
@@ -68,7 +68,7 @@ let {
       <span id="steam-community-label">Exclude my games from Community counts</span>
     </label>
     <p id="steam-community-help" class="profile-hint">This covers your wishlists and any linked Steam library in future Community counts and ranks. It keeps your Steam sync preference.</p>
-    <button type="submit" class="btn profile-secondary">Save Community preference</button>
+    <button type="submit" class="btn secondary">Save Community preference</button>
   </form>
 </section>
 

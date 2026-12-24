@@ -1,4 +1,5 @@
 <script lang="ts">
+import ContentLeaf from "#lib/ContentLeaf.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import type { PageProps } from "./$types";
@@ -20,5 +21,7 @@ const { html, version, appUrl } = $derived(data);
   description={PAGE_DESCRIPTIONS.privacy}
   theme="policy"
 >
-  <article class="policy" aria-labelledby="privacy-heading" data-testid="privacy-policy">{@html html}</article>
+  <ContentLeaf navCurrent="privacy" headingId="privacy-heading">
+    <article class="policy" aria-labelledby="privacy-heading" data-testid="privacy-policy">{@html html}</article>
+  </ContentLeaf>
 </EmberShell>

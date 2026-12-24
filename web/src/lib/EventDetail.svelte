@@ -448,7 +448,7 @@ const detailIslands = $derived([
     font: var(--font-weight-semibold) var(--text-ui) var(--font-ui);
     font-stretch: var(--font-width-button); text-decoration: none; cursor: pointer;
   }
-  .seat-action-primary { background: var(--color-ember); color: var(--color-on-accent); box-shadow: none; }
+  .seat-action-primary { background: var(--ember-primary) border-box; color: var(--color-on-accent); box-shadow: var(--ember-primary-shadow); }
   .seat-action-icon { min-height: 36px; padding-inline: var(--space-3); }
   @media (hover: hover) { .seat-action:not(.seat-action-primary):hover { background: var(--color-g3); } }
   .seat-action:focus-visible { outline: var(--focus-width) solid var(--color-focus-ring); outline-offset: var(--focus-offset); }

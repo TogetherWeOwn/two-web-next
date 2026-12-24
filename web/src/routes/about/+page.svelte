@@ -29,7 +29,6 @@ const { appUrl, strap, lead, facts } = $derived(data);
     <p class="strap">{strap}</p>
     <p class="lead">{lead}</p>
     <dl data-testid="about-facts" class="facts">{#each facts as [term, definition] (term)}<div class="card"><dt>{term}</dt><dd>{definition}</dd></div>{/each}</dl>
-    <p><IgdbAttribution /></p>
     <p><a class="btn" href="/join" data-testid="about-join">Join with Discord</a>{" "}<a href="/">Back to the homepage</a></p>
   </ContentLeaf>
 </EmberShell>

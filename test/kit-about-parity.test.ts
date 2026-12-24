@@ -204,17 +204,14 @@ describe("Kit /about parity with Hono", () => {
     const data = aboutPageData(APP_URL);
     const kitHtml = renderPage(data);
     const { html: honoHtml } = await honoAbout();
-    const kitSection = contentSectionOf(kitHtml);
-    const credit =
-      /<p[^>]*><small[^>]*><a[^>]*href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\/a><\/small><\/p>/;
-    expect(kitSection).toMatch(credit);
-    expect(kitSection.replace(credit, "")).toBe(contentSectionOf(honoHtml));
+    expect(contentSectionOf(kitHtml)).toBe(contentSectionOf(honoHtml));
     const footers: DefaultTreeAdapterMap["element"][] = [
       ...renderedElements(parseRenderedPage(kitHtml), { tag: "footer" }),
     ];
     expect(footers).toHaveLength(1);
     const [footer] = footers;
     expect(renderedText(footer!)).toContain("Together We Own · adult gaming community");
+    expect(renderedText(footer!)).toContain("Game data by IGDB.com");
     expect([...renderedElements(footer!, { tag: "nav" })]).toHaveLength(1);
   });
 
