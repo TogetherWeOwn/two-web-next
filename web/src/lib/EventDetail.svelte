@@ -156,7 +156,6 @@ const detailIslands = $derived([
     {#if live}
       <div class="lifecycle-tags">
         {@render liveTag(EVENT_ONGOING_TESTID)}
-        {#if savedLive}<span class="event-tag you">You're in</span>{/if}
       </div>
     {/if}
     {#if openSeat}<span class="seat-open-snapshot"><span class="event-tag ok">{KIT_SIGNUPS_OPEN}</span></span>{/if}
@@ -375,7 +374,6 @@ const detailIslands = $derived([
   }
   .event-tag.live { color: var(--live); }
   .event-tag.warn { color: var(--warn); }
-  .event-tag.you { color: var(--ember); }
   .event-tag.ok { color: var(--ok); }
   @media (forced-colors: active) {
     .event-tag { outline: 1px solid CanvasText; outline-offset: -1px; }

@@ -1064,6 +1064,8 @@ describe("Kit detail presentation", () => {
       ),
     );
     expect(html.match(/data-testid="rsvp-syncing"/g)).toHaveLength(1);
+    // Only the RSVP card updates after a withdrawal, so nothing else may state the answer.
+    expect(html.match(/You(?:'|&#39;)re in/g)).toHaveLength(1);
   });
 
   function freezeRosterClock() {

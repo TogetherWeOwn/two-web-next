@@ -18,7 +18,7 @@ import { env as fixtureEnv } from "./helpers/member-data";
 const APP_URL = "https://next.example.test";
 const MOD_ID = "100000000000000111";
 const SUBJECT = "100000000000000333";
-const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 const ROSTER_HTML =
   '<main id="main"><form action="/admin/events/EVT1"></form><section data-testid="rsvp-roster"><table data-testid="roster-table"><tbody><tr><td>mod</td><td>going</td></tr></tbody></table></section></main>';
 
@@ -151,7 +151,8 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = await res.text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain(OUTAGE_TITLE);
     expect(body).not.toContain(SUBJECT);
     expect(body).not.toContain("rsvp-roster");
     expect(body).not.toContain("mod");
@@ -161,7 +162,8 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
     const res = await dispatchHookRequest(eventFor(), depsFor({ accessSink: async () => null }));
     expect(res.status).toBe(503);
     const body = await res.text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain(OUTAGE_TITLE);
     expect(body).not.toContain("rsvp-roster");
   });
 });

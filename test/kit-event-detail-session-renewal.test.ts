@@ -48,6 +48,7 @@ const CANCELLED_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FCV";
 const MISSING_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FZV";
 const MEMBER_ID = "100000000000000001";
 const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 
 const TEST_MANIFEST = ROUTE_MANIFEST.map((entry) =>
   entry.method === "GET" && entry.path === "/e/:key" ? { ...entry, enabled: true } : entry,
@@ -419,23 +420,33 @@ describe("unsuccessful and non-page reads leave the bearer live", () => {
     const { cookie, token } = await mint(store, MEMBER);
     const res = await dispatchHookRequest(eventFor(`/e/${KEY}`, cookie), deps);
     expect(res.status).toBe(503);
-    expect(await res.clone().text()).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(await res.clone().text()).toContain(OUTAGE_TITLE);
     expect(sessionSets(res)).toEqual([]);
     expect(await store.get(await hashToken(token))).not.toBeNull();
   });
 
-  it("attendees-live fragment re-reads do not rotate (Hono reads fragments non-rotating)", async () => {
-    const { deps, store } = harness();
+  it("attendees-live fragment re-reads keep the session and add no tab sync", async () => {
+    const { deps, env, store } = harness();
     const { cookie, token } = await mint(store, MEMBER);
     const res = await dispatchHookRequest(
       eventFor(`/e/${KEY}`, cookie, "GET", {
         "x-two-island": "attendees-live",
       }),
-      deps,
+      {
+        ...deps,
+        homeRenewalFor: kitDocumentRotationFor(env),
+        authStatusCookieFor: kitAuthStatusCookieFor(env),
+        resolve: async () =>
+          new Response("<!doctype html><html><body>event</body></html>", {
+            headers: { "content-type": "text/html" },
+          }),
+      },
     );
     expect(res.status).toBe(200);
-    expect(sessionSets(res)).toEqual([]);
-    expect(await store.get(await hashToken(token))).not.toBeNull();
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(await res.text()).not.toContain("auth-status.js");
+    expect(await store.statusHash(await hashToken(token))).not.toBeNull();
   });
 
   it("HEAD reads do not rotate", async () => {
@@ -643,6 +654,7 @@ describe("Event detail tab sync", () => {
       eventFor(`/e/${KEY}`, session?.cookie ?? null, method),
       {
         ...deps,
+        homeRenewalFor: kitDocumentRotationFor(env),
         authStatusCookieFor: kitAuthStatusCookieFor(env),
         resolve: async () => page(status),
       },

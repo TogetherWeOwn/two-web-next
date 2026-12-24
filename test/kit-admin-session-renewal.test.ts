@@ -41,6 +41,7 @@ const MOD_ID = "100000000000000111";
 const MEMBER_ID = "100000000000000222";
 const SUBJECT = "100000000000000333";
 const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 const LIST_PATH = "/admin/join-attempts";
 const DETAIL_PATH = "/admin/join-attempts/42";
 const ADMIN_MARKER = "join-attempts-audit-list";
@@ -480,7 +481,8 @@ describe("anonymous, refused and non-document reads never rotate", () => {
     const tokenHash = await hashToken(token);
     const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
     expect(res.status).toBe(503);
-    expect(await res.clone().text()).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(await res.clone().text()).toContain(OUTAGE_TITLE);
     expect(sessionSets(res)).toEqual([]);
     expectNoRotation(h);
     expect(await h.store.get(tokenHash)).not.toBeNull();
