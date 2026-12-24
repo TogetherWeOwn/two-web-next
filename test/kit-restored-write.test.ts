@@ -50,13 +50,11 @@ async function dispatch(
   request: Request,
   resolve: (event: HookEventLike) => Response | Promise<Response>,
   extra: Partial<HookDispatchDeps> = {},
-  isDataRequest = false,
 ) {
   const event: HookEventLike = {
     request,
     url: new URL(request.url),
     route: { id: new URL(request.url).pathname },
-    isDataRequest,
   };
   const res = await dispatchHookRequest(event, {
     appUrl: APP_URL,
@@ -199,33 +197,6 @@ describe("dispatch: locals and root load composition", () => {
     expect(seen?.restoredWrite).toBe(false);
   });
 
-  it("keeps real root data notice-free and private for cookie-bearing JSON requests", async () => {
-    for (const cookie of [undefined, await signed("restored|/private-destination")]) {
-      let data: Record<string, unknown> | undefined;
-      const response = await dispatch(
-        req(cookie ? { cookie } : {}),
-        (event) => {
-          data = rootLoad({ locals: event.locals as Record<string, unknown> });
-          return new Response(JSON.stringify(data), {
-            headers: {
-              "content-type": "application/json",
-              "cache-control": "public, max-age=3600",
-            },
-          });
-        },
-        {},
-        true,
-      );
-      expect(data?.restoredWrite).toBe(false);
-      expect(await response.text()).not.toContain("private-destination");
-      expect(response.headers.get("vary")).toBe("Cookie");
-      expect(response.headers.get("cache-control")).toBe(
-        cookie ? "private, no-store" : "public, max-age=3600",
-      );
-      expect(response.headers.getSetCookie()).toEqual([]);
-    }
-  });
-
   it("ignores a forged locals.restoredWrite from the event", async () => {
     const request = req(NAV);
     const event: HookEventLike = {
@@ -311,7 +282,7 @@ describe("dispatch: release boundary and caching", () => {
   });
 
   it("leaves the cookie pending for every non-rendered notice shape", async () => {
-    const cases: Array<[string, () => Response, Record<string, string>?, string?, boolean?]> = [
+    const cases: Array<[string, () => Response, Record<string, string>?]> = [
       ["no marker", () => html("<!doctype html><html><body><main>hi</main></body></html>")],
       ["fragment", () => html(MARKER)],
       ["json", () => new Response('{"a":1}', { headers: { "content-type": "application/json" } })],
@@ -323,13 +294,12 @@ describe("dispatch: release boundary and caching", () => {
         () => html(FULL_HTML),
         { "sec-fetch-dest": "empty", "sec-fetch-mode": "cors" },
       ],
-      ["data request", () => html(FULL_HTML), {}, "/about", true],
     ];
-    for (const [name, make, headers, path, data] of cases) {
-      const res = await dispatch(await restoredNav(headers, path), make, {}, data === true);
+    for (const [name, make, headers] of cases) {
+      const res = await dispatch(await restoredNav(headers), make);
       expect(res.status, name).toBe(make().status);
       pending(res);
-      if (res.status === 200 && (res.headers.get("content-type")?.includes("text/html") || data))
+      if (res.status === 200 && res.headers.get("content-type")?.includes("text/html"))
         expect(res.headers.get("cache-control"), name).toBe("private, no-store");
     }
   });

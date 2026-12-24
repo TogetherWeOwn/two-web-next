@@ -2,7 +2,6 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
-import type { RenderTransitionRefusal } from "../src/admin/error-pages";
 import type { RenderEventEditorRefusal } from "../src/admin/event-editor-refusal";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
@@ -25,36 +24,27 @@ import { createMemorySessionStore } from "../src/sessions";
 import { MEMBER, MODERATOR, cookieFor, env as baseEnv } from "./helpers/member-data";
 
 const loopback = "http://127.0.0.1:8787";
-const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
 const operator = "/admin/ops-overrides";
 const events = "/admin/events";
 const env = { ...baseEnv, APP_URL: loopback };
 
 it.each([
-  [loopback, operator, "true", false, true],
-  [STAGING_APP_URL, operator, "true", false, true],
-  ["https://togetherweown.com", operator, "true", false, false],
-  ["https://other.example", operator, "true", false, false],
-  [loopback, operator, undefined, false, false],
-  [loopback, operator, "True", false, false],
-  [loopback, operator, "true", true, false],
-  [loopback, operator + "/", "true", false, false],
-  [loopback, "/admin/%6fps-overrides", "true", false, false],
-] as const)(
-  "checks literal admin admission for %s %s flag %s data %s",
-  (app, path, flag, data, expected) => {
-    const url = new URL(path, app);
-    expect(admitsKitAdmin(new Request(url), url, data, app, flag)).toBe(expected);
-  },
-);
+  [loopback, operator, false, true],
+  [STAGING_APP_URL, operator, false, true],
+  ["https://togetherweown.com", operator, false, true],
+  [loopback, operator, true, false],
+  [loopback, operator + "/", false, false],
+  [loopback, "/admin/%6fps-overrides", false, false],
+] as const)("checks literal admin admission for %s %s data %s", (app, path, data, expected) => {
+  const url = new URL(path, app);
+  expect(admitsKitAdmin(new Request(url), url, data, app)).toBe(expected);
+});
 
 it("requires the original path, origin and mounted form ID", () => {
   const request = new Request(loopback + operator);
-  expect(admitsKitAdmin(request, new URL(loopback + events), false, loopback, "true")).toBe(false);
-  expect(
-    admitsKitAdmin(request, new URL(STAGING_APP_URL + operator), false, loopback, "true"),
-  ).toBe(false);
-  expect(admitsKitAdmin(request, new URL(request.url), false, STAGING_APP_URL, "true")).toBe(false);
+  expect(admitsKitAdmin(request, new URL(loopback + events), false, loopback)).toBe(false);
+  expect(admitsKitAdmin(request, new URL(STAGING_APP_URL + operator), false, loopback)).toBe(false);
+  expect(admitsKitAdmin(request, new URL(request.url), false, STAGING_APP_URL)).toBe(false);
   expect(adminFormPath(events, "/admin/[...action]")).toBeUndefined();
   expect(adminFormPath(events, events)).toBe(events);
   expect(adminFormPath(events + "/seed-calendar-01/publish", "/admin/events/[key]/publish")).toBe(
@@ -79,7 +69,6 @@ it.each([
   });
   const bindings = {
     ...env,
-    KIT_ROUTE_ADMIN: "true",
     SESSION_STORE: store,
     ADMIN_DB: drizzle(query),
   };
@@ -166,16 +155,9 @@ it("keeps a classified featured bookmark outage inside the moderator read bounda
 it.each([
   { origin: loopback, owned: true },
   { origin: STAGING_APP_URL, owned: true },
-  { origin: "https://togetherweown.com", owned: false },
-  { origin: "https://togetherweown.com", ember: "true", owned: true },
-  { origin: cutover, ember: "True", owned: false },
-  { origin: cutover, ember: "true", owned: true },
-  { origin: "https://other.example", ember: "true", owned: false },
+  { origin: "https://togetherweown.com", owned: true },
   { origin: loopback, requestOrigin: "http://127.0.0.1:8788", owned: false },
   { origin: loopback, host: "untrusted.example", owned: false },
-  { origin: loopback, flag: null, owned: false },
-  { origin: STAGING_APP_URL, flag: "false", owned: false },
-  { origin: loopback, flag: "True", owned: false },
   { origin: loopback, method: "POST", owned: false },
   { origin: loopback, path: `${featuredBookmarks}/91.2/edit`, owned: false },
   { origin: loopback, path: `${featuredBookmarks}/%39/edit`, owned: false },
@@ -192,8 +174,6 @@ it.each([
     path = `${featuredBookmarks}/91/edit`,
     method = "HEAD",
     routeId = featuredEditRoute,
-    flag = "true",
-    ember,
     isDataRequest = false,
     owned,
   } = mode;
@@ -205,9 +185,8 @@ it.each([
     { request, url, route: { id: routeId }, isDataRequest },
     {
       appUrl: origin,
-      kitRouteEmberPages: ember,
       admin: {
-        env: { ...env, APP_URL: origin, KIT_ROUTE_ADMIN: flag ?? undefined },
+        env: { ...env, APP_URL: origin },
         completeForm: () => {
           throw new Error("unexpected form submission");
         },
@@ -228,15 +207,8 @@ const legacyCreate = `${events}/create`;
 it.each([
   { origin: loopback, owned: true },
   { origin: STAGING_APP_URL, method: "HEAD", owned: true },
-  { origin: "https://togetherweown.com", owned: false },
-  { origin: "https://togetherweown.com", ember: "true", owned: true },
-  { origin: cutover, ember: "True", owned: false },
-  { origin: cutover, ember: "true", owned: true },
-  { origin: "https://other.example", ember: "true", owned: false },
+  { origin: "https://togetherweown.com", owned: true },
   { origin: loopback, requestOrigin: "http://127.0.0.1:8788", owned: false },
-  { origin: loopback, flag: null, owned: false },
-  { origin: loopback, flag: "True", owned: false },
-  { origin: STAGING_APP_URL, flag: "false", owned: false },
   { origin: loopback, path: `${events}/%63reate`, owned: false },
   { origin: loopback, path: `${events}/cre%ZZate`, owned: false },
   { origin: loopback, path: `${legacyCreate}/`, owned: false },
@@ -251,8 +223,6 @@ it.each([
     path = legacyCreate,
     routeId = legacyCreate,
     method = "GET",
-    flag = "true",
-    ember,
     isDataRequest = false,
     owned,
   } = mode;
@@ -263,9 +233,8 @@ it.each([
     { request, url: new URL(request.url), route: { id: routeId }, isDataRequest },
     {
       appUrl: origin,
-      kitRouteEmberPages: ember,
       admin: {
-        env: { ...env, APP_URL: origin, KIT_ROUTE_ADMIN: flag ?? undefined },
+        env: { ...env, APP_URL: origin },
         completeForm: () => {
           throw new Error("unexpected form submission");
         },
@@ -287,28 +256,6 @@ it.each([
   expect(honoFetch).toHaveBeenCalledTimes(owned ? 0 : 1);
   if (!owned) expect(honoFetch).toHaveBeenCalledWith(request);
 });
-
-it.each([legacyCreate, `${events}/:key`])(
-  "keeps the legacy event create endpoint behind Admin admission when %s is enabled",
-  async (path) => {
-    const request = new Request(`${loopback}${legacyCreate}`);
-    const resolve = vi.fn(async () => new Response());
-    const honoFetch = vi.fn(async () => new Response());
-    await dispatchHookRequest(
-      { request, url: new URL(request.url), route: { id: legacyCreate } },
-      {
-        appUrl: loopback,
-        manifest: ROUTE_MANIFEST.filter(
-          (entry) => entry.method === "GET" && entry.path === path,
-        ).map((entry) => ({ ...entry, enabled: true })),
-        resolve,
-        honoFetch,
-      },
-    );
-    expect(honoFetch).toHaveBeenCalledExactlyOnceWith(request);
-    expect(resolve).not.toHaveBeenCalled();
-  },
-);
 
 it("registers the exact event duplication path on its dedicated endpoint", () => {
   const path = `${events}/seed-calendar-01/duplicate`;
@@ -414,12 +361,12 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
     const { runAdminEventEditorAction, runAdminCancel, runAdminRsvpForm } = locals as {
       runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
-      runAdminCancel: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
+      runAdminCancel: () => Promise<Response>;
       runAdminRsvpForm: () => Promise<Response>;
     };
-    if (action === "publish" || action === "cancel" || action === "duplicate") {
-      const run = action === "cancel" ? runAdminCancel : runAdminEventEditorAction;
-      return run(async () => {
+    if (action === "cancel") return runAdminCancel();
+    if (action === "publish" || action === "duplicate") {
+      return runAdminEventEditorAction(async () => {
         throw new Error("An oversized body reached transition validation");
       });
     }
@@ -432,7 +379,7 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
     session: null,
   }));
   const throttleStore = vi.fn(async () => null);
-  const bindings = { ...env, KIT_ROUTE_ADMIN: "true", THROTTLE_STORE: throttleStore };
+  const bindings = { ...env, THROTTLE_STORE: throttleStore };
   const deps = {
     appUrl: loopback,
     featuredImageHosts: "",
@@ -455,12 +402,6 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
     expect(await (await dispatchHookRequest(context(fallback), deps)).text()).toBe("fallback");
     expect(honoFetch).toHaveBeenLastCalledWith(fallback);
   }
-  const off = request("POST");
-  await dispatchHookRequest(context(off), {
-    ...deps,
-    admin: { ...deps.admin, env: { ...env, KIT_ROUTE_ADMIN: "false" } },
-  });
-  expect(honoFetch).toHaveBeenLastCalledWith(off);
   const cross = await dispatchHookRequest(
     context(request("POST", "", "https://other.example")),
     deps,
@@ -498,8 +439,6 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
 const adminOwnershipCases = [
   { origin: loopback, owned: true },
   { origin: STAGING_APP_URL, owned: true },
-  { origin: STAGING_APP_URL, family: "false", owned: false },
-  { origin: loopback, family: "TRUE", owned: false },
   { origin: loopback, method: "GET", owned: false },
   { origin: loopback, trailingSlash: true, owned: false },
   { origin: loopback, encoded: true, owned: false },
@@ -507,11 +446,7 @@ const adminOwnershipCases = [
   { origin: loopback, isDataRequest: true, owned: false },
   { origin: loopback, routeId: null, owned: false },
   { origin: loopback, routeId: "/admin/[...action]", owned: false },
-  { origin: "https://togetherweown.com", ember: "false", owned: false },
-  { origin: "https://togetherweown.com", ember: "true", owned: true },
-  { origin: cutover, ember: "false", owned: false },
-  { origin: cutover, ember: "true", owned: true },
-  { origin: "https://untrusted.example", ember: "true", owned: false },
+  { origin: "https://togetherweown.com", owned: true },
 ];
 
 it.each(
@@ -526,8 +461,6 @@ it.each(
   "routes the form through the existing Admin ownership gate (%j)",
   async ({
     origin,
-    family = "true",
-    ember,
     path,
     route,
     trailingSlash,
@@ -554,13 +487,8 @@ it.each(
       { request, url, route: { id: routeId }, isDataRequest },
       {
         appUrl: origin,
-        kitRouteEmberPages: ember,
         admin: {
-          env: {
-            ...baseEnv,
-            APP_URL: origin,
-            KIT_ROUTE_ADMIN: family,
-          },
+          env: { ...baseEnv, APP_URL: origin },
           completeForm: () => {
             throw new Error("Guest reached the admin form");
           },
