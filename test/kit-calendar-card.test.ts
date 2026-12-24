@@ -75,7 +75,7 @@ it("renders calendar card actions and escapes search spans", async () => {
     const { bodies: b } = (await import(pathToFileURL(outfile).href)) as {
       bodies: Record<string, string>;
     };
-    expect(b.visitor).toContain('href="/join/discord?next=%2Fevents%3Fpage%3D2"');
+    expect(b.visitor).toContain('href="/auth/discord?next=%2Fevents%3Fpage%3D2"');
     expect(b.visitor).toContain('href="/e/a"');
     expect(b.visitor).toContain("Spots open");
     expect(b.member).not.toContain('data-testid="signin"');

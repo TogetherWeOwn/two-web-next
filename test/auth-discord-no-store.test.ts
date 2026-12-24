@@ -6,6 +6,7 @@ import type { Env } from "../src/env";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
+import { knownRoster } from "./helpers/known-roster";
 
 const NO_STORE = "no-store, private";
 
@@ -20,7 +21,12 @@ const baseEnv: Env = {
 };
 
 const isolated = (extra: Record<string, unknown> = {}) =>
-  ({ ...baseEnv, SESSION_STORE: createMemorySessionStore(), ...extra }) as unknown as Env;
+  ({
+    ...baseEnv,
+    ROSTER_STORE: knownRoster,
+    SESSION_STORE: createMemorySessionStore(),
+    ...extra,
+  }) as unknown as Env;
 
 function exhaustedThrottle(): Pick<EnvWithThrottle, "THROTTLE_STORE"> {
   const sql = withThrottleTx((async (strings: TemplateStringsArray) => {
@@ -85,7 +91,11 @@ describe("GET /auth/discord is never cacheable", () => {
   it("the signin_failed redirect when the OAuth journey cannot be issued", async () => {
     const store = createMemorySessionStore();
     store.journeys.issue = async () => false;
-    const res = await app.request("/auth/discord", {}, isolated({ SESSION_STORE: store }));
+    const res = await app.request(
+      "/auth/discord",
+      {},
+      isolated({ ROSTER_STORE: knownRoster, SESSION_STORE: store }),
+    );
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
     expect(res.headers.get("cache-control")).toBe(NO_STORE);
@@ -96,7 +106,11 @@ describe("GET /auth/discord is never cacheable", () => {
     store.journeys.issue = async () => {
       throw new Error("db down");
     };
-    const res = await app.request("/auth/discord", {}, isolated({ SESSION_STORE: store }));
+    const res = await app.request(
+      "/auth/discord",
+      {},
+      isolated({ ROSTER_STORE: knownRoster, SESSION_STORE: store }),
+    );
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
     expect(res.headers.get("cache-control")).toBe(NO_STORE);

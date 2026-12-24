@@ -23,7 +23,11 @@ There are two different journeys:
   start — try again below." banner above the unchanged one-click button.
 - **Sign-in:** `/auth/discord` → Discord approval →
   `/auth/discord/callback` → homepage. This also attempts to add them to the
-  server, but an auto-join failure does not prevent website sign-in.
+  server, but an auto-join failure does not prevent website sign-in. Someone
+  who has never signed in lands on `/join` instead, before we save anything or
+  add them to Discord. They continue with **Join with Discord**. Returning
+  members also land there if we can't look their account up; the same button
+  signs them in.
 - **Invite fallback:** `/discord` redirects to a Discord invite without
   consulting the session, database or bot. It bypasses website OAuth, not
   Discord's rules screening or the validity of the invite itself.

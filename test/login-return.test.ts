@@ -23,6 +23,7 @@ import {
   testDatabaseUrl,
   type MemberDataFixture,
 } from "./helpers/member-data-db";
+import { knownRoster } from "./helpers/known-roster";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -54,6 +55,7 @@ function isolated(extra: Record<string, unknown> = {}) {
   const store = createMemorySessionStore();
   const env = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fakeSql() },
     ...extra,
@@ -468,6 +470,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   const envFor = (store: SessionStore) =>
     ({
       ...baseEnv,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: store,
       get ADMIN_DB() {
         return db;
@@ -714,7 +717,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     expect(guest.headers.get("cache-control")).toBe("public, max-age=60");
     expect(guest.headers.get("vary")?.toLowerCase()).toContain("cookie");
     const html = await guest.text();
-    expect(html).toContain('href="/join/discord?next=%2Fevents" data-testid="signin"');
+    expect(html).toContain('href="/auth/discord?next=%2Fevents" data-testid="signin"');
     expect(html).toContain("Sign in with Discord");
 
     const store = createMemorySessionStore();

@@ -5,6 +5,7 @@ import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
+import { withKnownAccount } from "./helpers/known-roster";
 
 const baseEnv: Env = {
   APP_URL: "https://next.example.test",
@@ -117,7 +118,7 @@ function fixture() {
   const env = {
     ...baseEnv,
     SESSION_STORE: { ...store, create, replace },
-    ROSTER_STORE: roster.sql,
+    ROSTER_STORE: withKnownAccount(roster.sql),
     JOIN_DEPS: { store: async () => withThrottleTx(fake) },
   } as Env;
   return { env, store, roster, create, replace };

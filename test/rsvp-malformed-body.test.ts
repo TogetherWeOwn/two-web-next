@@ -109,7 +109,7 @@ describe("rsvp malformed body", () => {
       env,
     );
     expect(guest.status).toBe(303);
-    expect(guest.headers.get("location")).toContain("/join/discord");
+    expect(guest.headers.get("location")).toContain("/auth/discord");
 
     const member = await app.request(
       `/e/${KEY}/rsvp`,

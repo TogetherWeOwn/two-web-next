@@ -257,13 +257,13 @@ describe("W15 auth/join in Miniflare", () => {
     expect(calls.map((c) => c.path)).toEqual(expectedPaths);
   });
 
-  it("returns RSVP guests and expired sessions to the event via the existing join flow", async () => {
+  it("returns RSVP guests and expired sessions to the event through one-click sign-in", async () => {
     joinStatus = 204;
     const next = "/e/01ARZ3NDEKTSV4RRFFQ69G5FAV?from=calendar";
     const start = await request(loginUrl(next));
     const url = new URL(start.headers.get("location")!);
     const result = await request(
-      `/join/callback?code=test-code&state=${url.searchParams.get("state")}`,
+      `/auth/discord/callback?code=test-code&state=${url.searchParams.get("state")}`,
       { headers: { cookie: cookie(start) } },
     );
     expect(result.status).toBe(302);

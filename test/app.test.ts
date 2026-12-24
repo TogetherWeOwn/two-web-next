@@ -8,6 +8,7 @@ import app from "./app";
 import { createMemorySessionStore, type SessionStore } from "../src/sessions";
 import type { Env } from "../src/env";
 import { QA_HEADER } from "../src/qa";
+import { knownRoster } from "./helpers/known-roster";
 
 const MOD_ROLE = "1546777856984481792";
 
@@ -60,7 +61,7 @@ function mockDiscord({ joinStatus = 201, memberRoles = [] }: DiscordStubOpts = {
 
 function isolated(clock: () => number = Date.now) {
   const store = createMemorySessionStore(clock);
-  const e = { ...env, SESSION_STORE: store } as Env;
+  const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
   return { store, env: e };
 }
 
@@ -282,7 +283,7 @@ describe("DB-backed sessions and rotation", () => {
       revokeUserSessions: (u, h) => inner.revokeUserSessions(u, h),
       sweepExpired: (now) => inner.sweepExpired(now),
     };
-    const e = { ...env, SESSION_STORE: instrumented } as Env;
+    const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: instrumented } as Env;
     mockDiscord();
     const { state, cookie } = await startSignIn(e);
     await signIn(e, state, cookie);
@@ -362,6 +363,7 @@ describe("staging-only QA seam", () => {
       ...env,
       APP_URL: "https://next.togetherweown.com",
       QA_AUTH_TOKEN: token,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: createMemorySessionStore(),
     }) as Env;
 

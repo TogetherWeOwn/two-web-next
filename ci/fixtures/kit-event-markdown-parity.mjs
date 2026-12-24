@@ -258,7 +258,7 @@ export async function assertEventMarkdownParity({
       native: false,
       method: "POST",
     });
-    assert.equal(rsvp.headers.get("location"), `/join/discord?next=%2Fe%2F${keys.published}`);
+    assert.equal(rsvp.headers.get("location"), `/auth/discord?next=%2Fe%2F${keys.published}`);
     await parity(`${path}/`, { status: 404, native: false });
     await parity(`${path}/__data.json`, { status: 404, native: false });
     await parity(path, { status: 404, native: false, method: "POST" });

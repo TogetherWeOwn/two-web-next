@@ -1,0 +1,140 @@
+// A first-time Sign in goes to /join, where the notice is, before anything about the visitor is
+// saved and before Discord adds them. A returning member still signs in with one click.
+import postgres from "postgres";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { SESSION_COOKIE } from "../src/session-cookie";
+import { createMemorySessionStore, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
+import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { expectIssued, prepareSignin, signinEnv, stubSigninDiscord } from "./helpers/signin-roster";
+import app from "./app";
+
+const IDENTIFY_ONLY = [
+  "POST https://discord.com/api/v10/oauth2/token",
+  "GET https://discord.com/api/v10/users/@me",
+];
+
+const roster = (answer: () => Promise<unknown[]>) => {
+  const queries: string[] = [];
+  const sql = async (strings: TemplateStringsArray) => {
+    queries.push(strings.join("?"));
+    return answer();
+  };
+  return { sql: sql as unknown as Sql, queries };
+};
+
+function expectNothingSaved(response: Response, calls: string[], create: unknown) {
+  expect(calls).toEqual(IDENTIFY_ONLY);
+  expect(create).not.toHaveBeenCalled();
+  expect(response.headers.getSetCookie().join("\n")).not.toContain(`${SESSION_COOKIE}=`);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("Sign in without an account", () => {
+  it("goes to /join with the return page before any save or Discord addition", async () => {
+    const { sql, queries } = roster(async () => []);
+    const store = createMemorySessionStore();
+    const create = vi.spyOn(store, "create");
+    const calls = stubSigninDiscord();
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: sql });
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/join?next=%2Fprofile");
+    expectNothingSaved(response, calls, create);
+    expect(queries).toEqual(["SELECT id FROM users WHERE id = ?"]);
+  });
+
+  it("goes to plain /join when no return page was asked for", async () => {
+    const calls = stubSigninDiscord();
+    const store = createMemorySessionStore();
+    const create = vi.spyOn(store, "create");
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: roster(async () => []).sql });
+    const start = await app.request("/auth/discord", {}, env);
+    const state = new URL(start.headers.get("location")!).searchParams.get("state");
+    const cookie = start.headers
+      .getSetCookie()
+      .map((line) => line.split(";")[0])
+      .join("; ");
+    const response = await app.request(
+      `/auth/discord/callback?code=fixture-code&state=${state}`,
+      { headers: { cookie } },
+      env,
+    );
+    expect(response.headers.get("location")).toBe("/join");
+    expectNothingSaved(response, calls, create);
+  });
+
+  it("goes to /join when the account lookup fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const calls = stubSigninDiscord();
+    const store = createMemorySessionStore();
+    const create = vi.spyOn(store, "create");
+    const failing = roster(async () => {
+      throw new Error("lookup-detail-must-not-escape");
+    });
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: failing.sql });
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.headers.get("location")).toBe("/join?next=%2Fprofile");
+    expectNothingSaved(response, calls, create);
+    expect(warn).toHaveBeenCalledWith("account lookup failed", expect.any(Object));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("lookup-detail-must-not-escape");
+  });
+
+  it("shows the outage page when the database is down", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const calls = stubSigninDiscord();
+    const store = createMemorySessionStore();
+    const create = vi.spyOn(store, "create");
+    const down = roster(async () => {
+      throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+    });
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: down.sql });
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.status).toBe(503);
+    expectNothingSaved(response, calls, create);
+  });
+});
+
+it("signs a returning member in with one click", async () => {
+  const store = createMemorySessionStore();
+  const calls = stubSigninDiscord();
+  const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: knownRoster });
+  await expectIssued(await (await prepareSignin("oauth", env))(), "oauth", store);
+  expect(calls.some((call) => call.startsWith("PUT ") && call.endsWith("/members/42"))).toBe(true);
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated schema)", () => {
+  let fixture: MemberDataFixture;
+  let sql: postgres.Sql;
+  beforeAll(async () => {
+    fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
+    const url = new URL(process.env.DATABASE_URL!);
+    url.searchParams.set("search_path", fixture.schemaName);
+    sql = postgres(url.href, { max: 1, onnotice: () => {} });
+  });
+  afterAll(async () => {
+    await sql?.end({ timeout: 0 });
+    await fixture?.dispose();
+  });
+
+  it("saves nothing at Sign in, saves the account at Join, then signs in with one click", async () => {
+    const users = async () => (await sql`SELECT id FROM users WHERE id = '42'`).length;
+    const store = createMemorySessionStore();
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: sql });
+    stubSigninDiscord();
+
+    const first = await (await prepareSignin("oauth", env))();
+    expect(first.headers.get("location")).toBe("/join?next=%2Fprofile");
+    expect(await users()).toBe(0);
+
+    await expectIssued(await (await prepareSignin("join", env))(), "join", store);
+    expect(await users()).toBe(1);
+
+    await expectIssued(await (await prepareSignin("oauth", env))(), "oauth", store);
+  });
+});

@@ -114,7 +114,7 @@ it.each([
     expect(result.headers.get("cache-control")).toBe("private, no-store");
     expect(result.headers.get("vary")).toBe("Cookie, Accept");
     expect(result.headers.get("location")).toBe(
-      status === 302 ? `/join/discord?next=${encodeURIComponent(path)}` : null,
+      status === 302 ? `/auth/discord?next=${encodeURIComponent(path)}` : null,
     );
     const body = status === 401 && method === "GET" ? '{"error":"unauthenticated"}' : "";
     expect(result.bytes.toString()).toBe(body);

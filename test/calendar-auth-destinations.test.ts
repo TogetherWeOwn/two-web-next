@@ -37,7 +37,7 @@ describe("calendar native authentication destination oracle", () => {
           const entries = links.map((href) => new URL(href, ORIGIN));
           expect(entries[0]!.pathname).toBe("/auth/discord");
           expect(entries[1]!.pathname).toBe("/join");
-          expect(entries.slice(2).every((url) => url.pathname === "/join/discord")).toBe(true);
+          expect(entries.slice(2).every((url) => url.pathname === "/auth/discord")).toBe(true);
           for (const url of entries) {
             expect(url.origin).toBe(ORIGIN);
             expect(url.searchParams.getAll("next")).toEqual([path]);

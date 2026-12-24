@@ -13,6 +13,7 @@ import {
   type SessionStore,
   type Sql,
 } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const SESSION_COOKIE = "__Host-two_session";
@@ -144,7 +145,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("overlapping fresh sign-ins (memory store)", () => {
   it("two overlapping same-user callbacks never leave both fresh tokens inactive", async () => {
     const { store, latch } = latchedStore(createMemorySessionStore());
-    const e = { ...baseEnv, SESSION_STORE: store } as Env;
+    const e = { ...baseEnv, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     mockDiscord();
 
     const callbackA = await startJourney(e, "42");
@@ -171,7 +172,7 @@ describe("overlapping fresh sign-ins (memory store)", () => {
 
   it("control: sequential logins still leave only the newest session live", async () => {
     const store = createMemorySessionStore();
-    const e = { ...baseEnv, SESSION_STORE: store } as Env;
+    const e = { ...baseEnv, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     mockDiscord();
 
     const resA = await (await startJourney(e, "42"))();
@@ -193,7 +194,7 @@ describe("overlapping fresh sign-ins (memory store)", () => {
 
   it("control: overlapping different-user callbacks both stay live (no cross-user sweep or global lock)", async () => {
     const { store, latch } = latchedStore(createMemorySessionStore());
-    const e = { ...baseEnv, SESSION_STORE: store } as Env;
+    const e = { ...baseEnv, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     mockDiscord();
 
     const callbackA = await startJourney(e, "42");
@@ -239,8 +240,8 @@ describe.skipIf(!url)("overlapping fresh sign-ins (Postgres, two connections)", 
     const latch = newLatch();
     const a = latchedStore(createPostgresSessionStore(sqlA), latch);
     const b = latchedStore(createPostgresSessionStore(sqlB), latch);
-    const envA = { ...baseEnv, SESSION_STORE: a.store } as Env;
-    const envB = { ...baseEnv, SESSION_STORE: b.store } as Env;
+    const envA = { ...baseEnv, ROSTER_STORE: knownRoster, SESSION_STORE: a.store } as Env;
+    const envB = { ...baseEnv, ROSTER_STORE: knownRoster, SESSION_STORE: b.store } as Env;
     mockDiscord();
     await (sqlA as unknown as ReturnType<typeof postgres>)`
       delete from web_sessions where user_id in ('42', '43')`;

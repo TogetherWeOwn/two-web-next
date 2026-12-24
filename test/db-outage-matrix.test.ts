@@ -139,7 +139,7 @@ const MATRIX: Case[] = [
     method: "GET",
     route: "/events/:key",
     status: 302,
-    location: `/join/discord?next=%2Fevents%2F${EVENT_KEY}`,
+    location: `/auth/discord?next=%2Fevents%2F${EVENT_KEY}`,
   },
   { method: "POST", route: "/__probe/alert", status: 404, format: "html", body: "{}" },
   { method: "POST", route: "/__probe/voice-move", status: 404, format: "json", body: "{}" },

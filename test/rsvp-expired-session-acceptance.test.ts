@@ -12,7 +12,7 @@ const SESSION_SECRET = "local-fixture-secret-at-least-32-bytes-long";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const NEXT = `/e/${KEY}?attendees=2`;
 const RECOVERY = "/auth/recover?next=" + encodeURIComponent(NEXT);
-const JOIN = "/join/discord?next=" + encodeURIComponent(`/e/${KEY}`);
+const JOIN = "/auth/discord?next=" + encodeURIComponent(`/e/${KEY}`);
 
 const sign = async (token: string) =>
   (

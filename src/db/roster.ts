@@ -29,57 +29,77 @@ const ROSTER_CLEANUP_MARGIN_MS = 250;
 
 /**
  * Refresh before session issuance when healthy; throw on optional failure so
- * the caller can warn and continue. The application bound includes acquiring
- * a connection. Local SQL limits cancel actual work, not just the JS wait,
- * and restore even nonzero pooled settings on commit or rollback.
+ * the caller can warn and continue.
  */
 export async function upsertRosterUser(sql: Sql | null, user: RosterUpsert): Promise<void> {
   if (!sql) return;
+  await withinRosterDeadline(
+    sql,
+    (tx) => tx`INSERT INTO users (id, username, avatar, member, updated_at)
+      VALUES (${user.id}, ${user.username}, ${user.avatar}, ${user.member}, now())
+      ON CONFLICT (id) DO UPDATE SET
+        username = excluded.username, avatar = excluded.avatar,
+        member = excluded.member, updated_at = now()`,
+  );
+}
+
+/** Reads inside a transaction, so a cached answer cannot hide a new or deleted account. */
+export async function rosterUserExists(sql: Sql | null, id: string): Promise<boolean> {
+  if (!sql) return false;
+  const rows = await withinRosterDeadline(
+    sql,
+    (tx) => tx<{ id: string }[]>`SELECT id FROM users WHERE id = ${id}`,
+  );
+  return rows.length > 0;
+}
+
+/**
+ * The application bound includes acquiring a connection. Local SQL limits
+ * cancel actual work, not just the JS wait, and restore even nonzero pooled
+ * settings on commit or rollback.
+ */
+async function withinRosterDeadline<T>(sql: Sql, query: (tx: Sql) => Promise<T>): Promise<T> {
   const store = sql as Sql & {
-    begin?: (run: (tx: Sql) => Promise<void>) => Promise<void>;
+    begin?: (run: (tx: Sql) => Promise<T>) => Promise<T>;
   };
   const deadlineAt = Date.now() + ROSTER_WAIT_MS;
   let expired = false;
   const check = () => {
-    if (expired || Date.now() >= deadlineAt) throw new Error("Roster write deadline elapsed");
+    if (expired || Date.now() >= deadlineAt) throw new Error("Roster deadline elapsed");
   };
-  const insert = async (tx: Sql) => {
+  const run = async (tx: Sql) => {
     check();
-    await tx`INSERT INTO users (id, username, avatar, member, updated_at)
-      VALUES (${user.id}, ${user.username}, ${user.avatar}, ${user.member}, now())
-      ON CONFLICT (id) DO UPDATE SET
-        username = excluded.username, avatar = excluded.avatar,
-        member = excluded.member, updated_at = now()`;
+    const result = await query(tx);
     check();
+    return result;
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       expired = true;
-      reject(new Error("Roster write deadline elapsed"));
+      reject(new Error("Roster deadline elapsed"));
     }, ROSTER_WAIT_MS);
   });
-  const write = (async () => {
+  const work = (async () => {
     if (store.begin) {
-      await store.begin(async (tx) => {
+      return await store.begin(async (tx) => {
         check();
         const remaining = deadlineAt - Date.now() - ROSTER_CLEANUP_MARGIN_MS;
-        if (remaining <= 1) throw new Error("Roster write deadline elapsed");
+        if (remaining <= 1) throw new Error("Roster deadline elapsed");
         const statement = Math.min(ROSTER_STATEMENT_MS, remaining);
         const lock = Math.min(ROSTER_LOCK_MS, statement - 1);
         await tx.unsafe(`SET LOCAL statement_timeout = '${statement}ms'`);
         check();
         await tx.unsafe(`SET LOCAL lock_timeout = '${lock}ms'`);
         if (statement > deadlineAt - Date.now() - ROSTER_CLEANUP_MARGIN_MS)
-          throw new Error("Roster write deadline elapsed");
-        await insert(tx);
+          throw new Error("Roster deadline elapsed");
+        return await run(tx);
       });
-    } else {
-      await insert(sql);
     }
+    return await run(sql);
   })();
   try {
-    await Promise.race([write, deadline]);
+    return await Promise.race([work, deadline]);
   } finally {
     expired = true;
     clearTimeout(timer);

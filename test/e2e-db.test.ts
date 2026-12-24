@@ -3,6 +3,7 @@ import postgres from "postgres";
 import app from "./app";
 import { createPostgresSessionStore, hashToken, migrate, type Sql } from "../src/sessions";
 import type { Env } from "../src/env";
+import { knownRoster } from "./helpers/known-roster";
 
 const url = process.env.DATABASE_URL;
 const cookiesFrom = (res: Response) =>
@@ -24,6 +25,7 @@ describe.skipIf(!url)("login/logout/rotation against Postgres", () => {
     SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
     DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
     SESSION_STORE: createPostgresSessionStore(sql),
+    ROSTER_STORE: knownRoster,
   } as Env;
 
   beforeAll(async () => migrate(sql));

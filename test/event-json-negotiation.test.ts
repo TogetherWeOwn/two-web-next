@@ -9,7 +9,7 @@ const KEY = "01J00000000000000000000002";
 const COLLECTION = "/events.json";
 const DETAIL = `/events/${KEY}`;
 
-const loginFor = (path: string) => `/join/discord?next=${encodeURIComponent(path)}`;
+const loginFor = (path: string) => `/auth/discord?next=${encodeURIComponent(path)}`;
 
 function env(): Env {
   return {

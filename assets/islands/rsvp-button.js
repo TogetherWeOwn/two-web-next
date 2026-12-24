@@ -93,15 +93,15 @@
     var marker = "?next=";
     var at = raw.indexOf(marker);
     var base = at === -1 ? raw : raw.slice(0, at);
-    if (base !== "/join/discord") return fallback;
-    if (at === -1) return "/join/discord";
+    if (base !== "/auth/discord") return fallback;
+    if (at === -1) return "/auth/discord";
     var next;
     try {
       next = decodeURIComponent(raw.slice(at + marker.length));
     } catch {
       return fallback;
     }
-    return "/join/discord?next=" + encodeURIComponent(next);
+    return "/auth/discord?next=" + encodeURIComponent(next);
   }
   function safeRecoveryUrl(raw) {
     var prefix = "/auth/recover?next=";
@@ -114,7 +114,7 @@
   }
   var loginUrl = safeLoginUrl(
     root.getAttribute("data-login-url"),
-    "/join/discord?next=" +
+    "/auth/discord?next=" +
       encodeURIComponent(typeof location !== "undefined" ? location.pathname : "/"),
   );
   function isSameEventPath(pathname) {

@@ -404,11 +404,11 @@ describe("oracle: Hono ordinary sign-in", () => {
     expect(html).not.toContain("/join/discord");
   });
 
-  it("keeps the join journey on the RSVP contract, never the header", () => {
-    expect(loginUrl(SIMPLE_NEXT)).toBe(`/join/discord?next=${encodeURIComponent(SIMPLE_NEXT)}`);
-    expect(loginUrl(null)).toBe("/join/discord");
+  it("signs in through the same address from the header and the RSVP contract", () => {
+    expect(loginUrl(SIMPLE_NEXT)).toBe(`/auth/discord?next=${encodeURIComponent(SIMPLE_NEXT)}`);
+    expect(loginUrl(null)).toBe("/auth/discord");
     const header = honoHeader({ active: "events", loginReturnTo: SIMPLE_NEXT });
-    expect(header).not.toContain(loginUrl(SIMPLE_NEXT));
+    expect(header).toContain(loginUrl(SIMPLE_NEXT));
   });
 });
 
@@ -743,14 +743,14 @@ describe("kit event detail: header and navigation", () => {
 });
 
 describe("kit event detail: join and RSVP entry points keep the join flow", () => {
-  it("keeps the RSVP guest entry on the join journey", () => {
+  it("signs RSVP guests in, never straight into the join approval", () => {
     const joinReturnTo = `/e/${EVENT_KEY}?attendees=2`;
     const html = kit.renderEventDetail(baseDetailModel({ joinReturnTo }));
     const expected = loginUrl(joinReturnTo);
-    expect(expected).toContain("/join/discord?next=");
+    expect(expected).toContain("/auth/discord?next=");
     expect(html).toContain(`data-login-url="${expected}"`);
     expect(html).toContain(`<a href="${expected}">Log in with Discord</a>`);
-    expect(html).not.toContain(`data-login-url="${ordinaryUrl(joinReturnTo)}"`);
+    expect(html).not.toContain("/join/discord");
   });
 
   it("keeps the join pitch on the join funnel with the page destination", () => {

@@ -1580,7 +1580,7 @@ test("Kit guest seat card keeps its no-JS action at desktop and mobile widths", 
       await expect(card.getByRole("heading", { name: "Log in to RSVP" })).toBeVisible();
       await expect(card.getByRole("link", { name: "Log in with Discord" })).toHaveAttribute(
         "href",
-        `/join/discord?next=${encodeURIComponent(eventPath)}`,
+        `/auth/discord?next=${encodeURIComponent(eventPath)}`,
       );
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         viewport.width,
@@ -1590,7 +1590,7 @@ test("Kit guest seat card keeps its no-JS action at desktop and mobile widths", 
       if (viewport.width === 390) {
         await expect(bar.getByRole("link", { name: "Log in with Discord" })).toHaveAttribute(
           "href",
-          `/join/discord?next=${encodeURIComponent(eventPath)}`,
+          `/auth/discord?next=${encodeURIComponent(eventPath)}`,
         );
         await expect(bar.getByRole("link", { name: "Add to calendar" })).toBeVisible();
       }

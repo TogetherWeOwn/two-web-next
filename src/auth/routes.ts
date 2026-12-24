@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { exceptionClass } from "../alerts";
 import { requestBodyLimit } from "../body-limit";
 import { isDatabaseUnavailable } from "../db/errors";
 import { hasOversizedOAuthParams } from "../oauth-code-state-length";
@@ -12,7 +13,7 @@ import {
 } from "../discord";
 import type { Env } from "../env";
 import { publicRateLimitResponse } from "../error-responses";
-import { issueLoginSession } from "../http/login-session";
+import { hasAccount, issueLoginSession } from "../http/login-session";
 import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
 import { safeRequestId } from "../request-log";
 import type { QaIdentity } from "../qa";
@@ -135,6 +136,22 @@ export async function completeDiscordLogin(
       request_id: requestId,
     });
     return redirect(isProviderOutage(meta.kind) ? "/?n=signin_unavailable" : "/?n=signin_failed");
+  }
+
+  // First-time visitors agree on /join before we save them or add them to Discord.
+  const known = await hasAccount(env, user.id).catch((err: unknown) => {
+    if (isDatabaseUnavailable(err)) throw err;
+    console.warn("account lookup failed", {
+      request_id: requestId,
+      exception: exceptionClass(err),
+    });
+    return false;
+  });
+  if (!known) {
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
+    }
+    return redirect(returnTo ? `/join?next=${encodeURIComponent(returnTo)}` : "/join");
   }
 
   const botBlank = (env.DISCORD_BOT_TOKEN ?? "").trim() === "";

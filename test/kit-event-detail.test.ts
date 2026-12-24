@@ -921,7 +921,10 @@ describe("Kit detail presentation", () => {
       const link = nodes.find((node) => attr(node, "data-testid") === id);
       expect(link && attr(link, "href")).toBe(`/join?${query}`);
     }
-    expect(nodes.filter((node) => attr(node, "href") === `/join/discord?${query}`)).toHaveLength(3);
+    expect(nodes.filter((node) => attr(node, "href") === `/join?${query}`).length).toBeGreaterThan(
+      2,
+    );
+    expect(nodes.filter((node) => attr(node, "href")?.startsWith("/join/discord"))).toEqual([]);
     expect(outcome.model.canonical).toBe(`${APP_URL}/e/${KEY}`);
   });
 
@@ -1118,7 +1121,7 @@ describe("Kit detail presentation", () => {
     expect(html).toContain("No one is listed as going yet.");
     expect(html).not.toMatch(/No RSVPs(\.| yet)/);
     expect(html).not.toContain("sign in to be the first");
-    expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(`/e/${KEY}`)}"`);
+    expect(html).toContain(`href="/auth/discord?next=${encodeURIComponent(`/e/${KEY}`)}"`);
     expect(html).not.toContain("0 going —");
   });
 
