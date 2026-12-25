@@ -117,7 +117,7 @@ ${job}
     steps:
       - run: true
         env:
-          VALUE: \${{ ${secret} }}
+          VALUE: ${"${{"} ${secret} }}
 `;
 
 test("each way to bind production passes", () => {
