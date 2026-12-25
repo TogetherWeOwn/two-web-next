@@ -287,6 +287,42 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
   });
 
+  it.each([undefined, "false"] as const)(
+    "stores and withdraws an encoded RSVP once without rotating the session (rollback %s)",
+    async (flag) => {
+      const ev = await seed();
+      const user = PAGE_MEMBER_KEYS[0]!;
+      const cookie = await cookieFor(user);
+      const send = (method: "PUT" | "DELETE") =>
+        app.request(
+          `/events/${ev.eventKey}/%72svp`,
+          {
+            method,
+            headers: { cookie, origin: APP_URL, "content-type": "application/json" },
+            body: method === "PUT" ? JSON.stringify({ status: "going" }) : undefined,
+          },
+          { ...env, KIT_ROUTE_EVENT_WRITES: flag, KIT_ROUTE_RSVP_WRITES: flag },
+        );
+
+      const saved = await send("PUT");
+      expect(saved.status).toBe(201);
+      expect(await answer(saved)).toMatchObject({ status: "going" });
+      expect(await rows(ev.id)).toMatchObject([{ userId: user, status: "going" }]);
+      const removed = await send("DELETE");
+      expect(removed.status).toBe(204);
+      expect(await rows(ev.id)).toEqual([]);
+      for (const response of [saved, removed]) {
+        expect(response.headers.get("set-cookie")).toBeNull();
+        expect(response.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
+      }
+      const [hits] =
+        await client`select count(*)::int as n from web_throttle_hits where bucket = ${"rsvp-write:" + user}`;
+      expect(hits!.n).toBe(2);
+      expect(await client`select * from member_data_access_logs`).toHaveLength(0);
+      expect(await client`select * from activity_log`).toHaveLength(0);
+    },
+  );
+
   it("preserves the same waitlisted RSVP across the RSVP rollback", async () => {
     const ev = await fullWithLine(1);
     const userId = PAGE_MEMBER_KEYS[0]!;
