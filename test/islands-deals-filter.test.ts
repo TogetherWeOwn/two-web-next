@@ -666,10 +666,22 @@ describe("deals filter island", () => {
       view.back(ALL, 2500);
       view.reads[0]!.answer(LONG);
       await settled();
-      view.back(FREE, 300);
+      // This one arrives before the script has learned its place.
+      view.back(FREE, 300, false);
       view.reads[1]!.answer(dealsPage("Free", false));
       await settled();
       expect([view.title(), view.scroll.y]).toEqual(["Free", 300]);
+    });
+
+    it("leaves the scroll alone in a browser that puts it back later", async () => {
+      const view = start(LOW, []);
+      view.scroll.to(0, 100);
+      view.back(ALL, 100);
+      view.scroll.to(0, 2500);
+      view.reads[0]!.answer(LONG);
+      await settled();
+      // As far as the first page went.
+      expect([view.title(), view.scroll.y]).toEqual(["Long", 900]);
     });
 
     it("leaves no empty room behind when the read is lost", async () => {
