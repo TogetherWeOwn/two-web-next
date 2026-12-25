@@ -1,5 +1,4 @@
 // route-inventory: GET /e/:key
-import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,6 +14,7 @@ import type { Env } from "../src/env";
 import type { EventLink, PublicEvent } from "../src/events/reads";
 import { resolveEventState, type EventStateStore } from "../src/kit-event-states";
 import app from "./app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -322,15 +322,19 @@ describe("Kit gone alternatives acceptance", () => {
     expect(missing).toContain('aria-labelledby="error-events-heading"');
   });
 
-  it("pins the served Kit 410 bytes and headers", async () => {
+  it("serves the Kit 410 with private headers, cancellation metadata and a downloadable calendar entry", async () => {
     const response = await servedGone();
     expect(response.status).toBe(410);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-      "0ed453b8b5f4ef27babecf7fc15e2c0096cdb04597669496a4b9b729717cb701",
-    );
+    expect(response.headers.get("x-two-renderer")).toBe("kit");
+    const page = await response.text();
+    expect(page).toContain('name="robots" content="noindex, nofollow"');
+    expect(page).toContain('"eventStatus":"https://schema.org/EventCancelled"');
+    expect(links(page, "event-cancelled-ics")).toEqual([
+      { href: `/events/${KEY}.ics`, text: "Download calendar entry (.ics)" },
+    ]);
+    expect(page).not.toMatch(/rel="canonical"|data-island="rsvp-button"|event-copy-link/);
   });
 
   it("keeps the cancelled page usable with and without alternatives", async () => {
@@ -342,8 +346,8 @@ describe("Kit gone alternatives acceptance", () => {
       "<h1>Chess night</h1>",
       ">See upcoming events</a>",
     ]) {
-      expect(servedHtml).toContain(core);
-      expect(html).toContain(core);
+      expect(withoutSvelteMarkers(servedHtml)).toContain(core);
+      expect(withoutSvelteMarkers(html)).toContain(core);
     }
     expect(servedHtml).not.toContain("Chess finals");
     expect(servedHtml).not.toContain('data-testid="event-cancelled-alternative"');

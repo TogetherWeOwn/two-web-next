@@ -1,3 +1,4 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
@@ -57,13 +58,7 @@ describe("performance CI", () => {
         expect(response.headers.get("location"), path).toBeNull();
         expect(response.headers.get("content-type"), path).toContain("text/html");
         const html = await response.text();
-        if (["/about", "/faq", "/rules"].includes(path)) {
-          expect(html, path).toContain("<style>");
-          expect(html, path).toContain(".content-page");
-          expect(html, path).not.toContain('rel="stylesheet"');
-        } else {
-          expect(html, path).toContain("/styles.css");
-        }
+        expect(html, path).toContain('rel="stylesheet" href="/styles.css"');
         if (path === "/" || path === "/events" || path.startsWith("/e/")) {
           expect(html).toContain("Lighthouse fixture game night");
           expect(html).toContain(fixtureKey);
@@ -89,7 +84,7 @@ describe("performance CI", () => {
             "A local-only community game night used to measure the real event page.",
           );
           expect(html).toContain('data-testid="event-join-pitch"');
-          expect(html).toContain(
+          expect(withoutSvelteMarkers(html)).toContain(
             '<h1 data-waitlist-position="">Lighthouse fixture game night</h1>',
           );
         }
@@ -369,9 +364,9 @@ describe("performance CI", () => {
     ],
     ["missing real app CSS", "/", (html: string) => html.replace("/styles.css", "/missing.css")],
     [
-      "missing inlined leaf CSS",
+      "missing content page stylesheet",
       "/rules",
-      (html: string) => html.replace(/<style>[\s\S]*?<\/style>/, ""),
+      (html: string) => html.replace("/styles.css", "/missing.css"),
     ],
     [
       "external Discord embed",
@@ -379,6 +374,7 @@ describe("performance CI", () => {
       (html: string) =>
         html.replace("</main>", '<iframe src="https://discord.com"></iframe></main>'),
     ],
+    ["hidden page heading", "/about", (html: string) => html.replace("<h1", "<h1 hidden")],
     [
       "static error content",
       "/about",

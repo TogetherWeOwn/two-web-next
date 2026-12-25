@@ -330,7 +330,7 @@ describe("W15 join landing and recovery parity", () => {
     const html = await res.text();
     expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
     expect(html).toContain(
-      `href="/auth/discord?next=${encodeURIComponent(next)}" aria-label="Sign in with Discord" data-testid="signin"`,
+      `href="/auth/discord?next=${encodeURIComponent(next)}" data-testid="signin" aria-label="Sign in with Discord"`,
     );
   });
 
@@ -343,7 +343,7 @@ describe("W15 join landing and recovery parity", () => {
       ).text();
       expect(html).toContain('href="/join/discord"');
       expect(html).toContain(
-        'href="/auth/discord" aria-label="Sign in with Discord" data-testid="signin"',
+        'href="/auth/discord" data-testid="signin" aria-label="Sign in with Discord"',
       );
       expect(html).not.toContain(encodeURIComponent(next));
     },

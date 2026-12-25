@@ -11,7 +11,6 @@ for (const scope of ["overall", "relative"] as const) {
   describe(`kit ${scope} member-board viewer acceptance`, () => {
     it("marks exactly the viewer row without changing its absolute rank", () => {
       const html = renderMemberBoard("kit", scope);
-      expect(html).toContain('href="/schedule-theme.css"');
       const rows = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].map((match) => match[0]);
       const marked = rows.filter((row) => /^<tr\b[^>]*aria-current="true"/.test(row));
       expect(marked).toHaveLength(1);

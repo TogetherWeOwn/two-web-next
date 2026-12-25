@@ -83,7 +83,7 @@ describe("GET /join sign-in notice", () => {
     const html = await (await app.request("/join?notice=start-failed", {}, env)).text();
     const main = html.indexOf('<main id="main"');
     const banner = html.indexOf('data-testid="join-start-notice"');
-    const layout = html.indexOf('class="ember-join');
+    const layout = html.indexOf('<div class="ember-join');
     expect(main).toBeGreaterThan(-1);
     expect(banner).toBeGreaterThan(main);
     expect(layout).toBeGreaterThan(banner);
@@ -310,7 +310,7 @@ describe("acceptance: Kit /join renders the banner", () => {
     const html = renderKitJoin(joinBaseData({ notice: "start-failed" }));
     const main = html.indexOf("<main");
     const banner = html.indexOf('data-testid="join-start-notice"');
-    const layout = html.indexOf("ember-join");
+    const layout = html.indexOf('id="join-heading"');
     expect(main).toBeGreaterThan(-1);
     expect(banner).toBeGreaterThan(main);
     expect(layout).toBeGreaterThan(banner);

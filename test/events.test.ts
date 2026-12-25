@@ -797,6 +797,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       /data-island="rsvp-button"|data-testid="(?:rsvp-|waitlist-|event-going-count)|\/rsvp\b|<form\b/,
     );
     expect(withoutSearch.match(/<button\b[^>]*>/g)).toEqual([
+      expect.stringMatching(/<button\b[^>]*type="button"[^>]*popovertarget="site-menu"/),
       expect.stringMatching(
         /^<button\b(?=[^>]*\stype="button")(?=[^>]*\sdata-copy-feed="true")(?=[^>]*\sdata-copy-link="https:\/\/next\.example\.test\/events\.ics")[^>]*>$/,
       ),

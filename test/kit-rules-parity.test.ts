@@ -60,10 +60,8 @@ async function buildKitRulesBundle(): Promise<{
       `
 import { render } from "svelte/server";
 import Page from ${JSON.stringify(join(worktree, "web/src/routes/rules/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(worktree, "src/leaf-critical-css.ts"))};
 export function renderPage(data) {
-  // Mirror the server load, which merges leafCss into the page data.
-  const { head, body } = render(Page, { props: { data: { ...data, leafCss: LEAF_CRITICAL_CSS } } });
+  const { head, body } = render(Page, { props: { data } });
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 `,
@@ -155,9 +153,7 @@ describe("served Kit /rules contract per date fixture", () => {
       expect(html).toContain('href="/rules.md"');
       expect(html).toContain('data-testid="rules-list"');
       expect(html).toContain('data-testid="rules-join"');
-      expect(html).toContain(
-        '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-      );
+      expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
       if (fixture.iso === null) {
         expect(html).not.toContain("rules-last-updated");
       } else {
@@ -201,9 +197,7 @@ describe("Kit /rules contract", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/faq" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(html).not.toContain("Sign out");
     if (fixture.iso === null) {
       expect(html).not.toContain("rules-last-updated");
@@ -236,7 +230,6 @@ describe("Kit /rules contract", () => {
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     expect(code).toMatch(/rulesPageData\(env\.APP_URL,\s*env\.RULES_LAST_UPDATED\)/);
   });
 });

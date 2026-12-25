@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
-import { transformContentLeafChunk } from "../../src/kit-content-chunk";
 import { RULES } from "../../src/rules-content";
 
 export const RULE_ORIGIN = "https://rules.example.test";
@@ -134,8 +133,7 @@ export async function renderPage(rules, stamp) {
       rows: RuleRows = RULES,
       stamp: string | undefined = "2026-09-01",
     ): Promise<RenderedRules> {
-      const rendered = await kit.renderPage(rows, stamp);
-      return { ...rendered, html: transformContentLeafChunk(rendered.html) };
+      return kit.renderPage(rows, stamp);
     },
     close() {
       rmSync(scratch, { recursive: true, force: true });

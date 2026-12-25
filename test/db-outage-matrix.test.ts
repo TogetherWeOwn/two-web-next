@@ -469,7 +469,7 @@ async function assertResponse(res: Response, row: Case): Promise<void> {
       .toContain(row.format === "json" ? "application/json" : "text/html");
   if (row.format === "html" && row.status >= 400) {
     expect.soft(body).toContain("Together We Own");
-    expect.soft(body).toMatch(/<a class="brand" href="\/(?:admin)?"/);
+    expect.soft(body).toContain('<a class="ember-logo" href="/"');
   }
   if (row.location) {
     const location = res.headers.get("location");

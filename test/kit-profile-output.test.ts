@@ -152,8 +152,6 @@ describe("Kit authenticated public-member profile output", () => {
     expectBrandImage(html);
     expectVisibleProfile(html);
     expect(html).toContain('name="robots" content="noindex, nofollow"');
-    expect(html).toContain('action="/logout"');
-    expect(html).toContain('data-testid="profile-admin-link"');
     expect(html).not.toContain("Edit your profile");
     expect(html).not.toContain("leaderboard_opt_out");
     expect(html).not.toContain("Hide me from the member leaderboard");

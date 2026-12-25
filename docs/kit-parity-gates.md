@@ -1,10 +1,11 @@
 # Kit journey, visual and performance parity gates
 
-Card 9/43 of the SvelteKit migration. These gates prove every migrated Kit
-route renders the Hono contract. SvelteKit owns every page in this table for
-every client and for both GET and HEAD
-([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The gates go away with the
-Hono pages that they compare against.
+SvelteKit owns the pages below for every client on GET and HEAD
+([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The local fixtures exercise
+Kit with different data and bindings. The `hono` target name in the Playwright
+parity suite still identifies the E2E Worker on port 8787. Its page requests
+now reach the Kit adapter through `src/worker.ts`. References to Hono page
+contracts and goldens describe the original migration baseline.
 
 ## Route inventory
 
@@ -52,8 +53,10 @@ including its existing fragment-cookie scope.
 `test/kit-member-auth-documents.test.ts` covers the real dispatch/bridge/audit/SSR
 path; `ci/kit-member-auth-browser.test.mjs` executes two-page Chromium fixtures
 against the minified controller (expiry versus 503, dirty drafts, successful,
-refused and ten-second uncertain sign-out). The `a11y` job TAP-verifies all 15
-browser cases; the Hono-only visual/Lighthouse gates do not exercise Kit routes.
+refused and ten-second uncertain sign-out). The public visual suite and
+accessibility checks exercise Kit pages with local fixtures. Lighthouse
+measures [eight guest pages](performance-budgets.md) with synthetic reads.
+Use the member-auth browser results for cross-tab sign-out and draft recovery.
 
 Add one row per migrated route with its reads class (`public` routes render
 outside the member-read boundary; anything else is member data). The gates
@@ -87,12 +90,13 @@ the fixture confer no data permissions.
 
 ## QA lane ordering
 
-In the `check` job, Kit gates run after shell/runtime basics and before any
-claim of journey parity:
+The migration used the following sequence. Check individual reports for
+execution evidence. The current [CI workflow](../.github/workflows/ci.yml)
+runs type checks and builds without scheduling the full browser sequence.
 
 1. Kit workspace install + `svelte-check` (shell basics)
-2. `node ci/kit-preview-e2e.mjs` (archive route only: section contract,
-   Hono pg-proxy bundle vs Kit SSR bundle, plus the browser shell fixture)
+2. `node ci/kit-preview-e2e.mjs` (Kit archive SSR with synthetic rows,
+   pagination and empty states, plus the browser shell fixture)
 3. `node ci/kit-parity-gates.mjs` (unit by default, preview when both
    preview URLs are set; unit mode exercises the home OAuth and invite-fallback
    states and the hot-zone and member-board branches on fixtures — per-entry
@@ -106,21 +110,16 @@ claim of journey parity:
    contract; API dispatch, cross-origin form refusal, public favicon and the
    native event-read benchmark below)
 
-Steps 1–5 spend no logins. Step 3 runs in unit mode in CI: no workflow sets
-the preview URLs or `KIT_PARITY_QA_TOKEN`. Preview-mode member-board checks
-are an operator-run gate and spend one QA login per base only when the token
-is set. The only authenticated Kit-parity journey in CI is `e2e:kit-parity` in
-`browser-smoke` (member board, one shared QA login); the critical `npm run e2e`
-journeys in the same job log in separately. The parity suite's raw
+Step 3 defaults to unit mode. Preview-mode member-board checks spend one
+QA login per base only when the operator sets `KIT_PARITY_QA_TOKEN`.
+The parity suite's raw
 no-JavaScript API checks fetch all four hot-zone paths on both targets
 (`e2e/kit-parity/parity.spec.ts`, "index and signals serve aggregate grids").
 Its rendered browser journey loads `/hotzones`, follows `/hotzones/joins`, and
 loads `/hotzones/voice` and `/hotzones/games` at desktop (1280×800) and
 mobile (390×844) widths ("hotzones … shows the grids and follows signal nav"),
-asserting the acceptance contract below. CI also covers shared helper
-branches through the canonical `/hotzones` fixture in the step-3 unit contract
-and the hot-zone Vitest suites. Preview fetches are operator-run evidence, not
-CI evidence.
+asserting the acceptance contract below. The step-3 unit contract and
+the hot-zone Vitest suites cover the shared helpers.
 
 ### Native event-read benchmark
 
@@ -163,10 +162,8 @@ The runner writes `artifacts/kit-event-read-benchmark.json`.
 
 ### Voice and games rendered acceptance contract
 
-The public, read-only browser journey in `e2e/kit-parity/parity.spec.ts` pins
-this contract; it adds no new fixture, credential, staging/production data dependency, login, screenshot
-baseline, or route. Run it on both the local Hono worker and built Kit Worker,
-for each viewport above. Assertions are observable rendered-page behavior:
+The public, read-only journey in `e2e/kit-parity/parity.spec.ts` checks both
+local Worker fixtures at each viewport above.
 
 - **Voice page:** direct load `/hotzones/voice` returns 200 HTML and the visible
   heading is `voice hot zone`. These servers have no bot database, so the page
@@ -182,8 +179,9 @@ for each viewport above. Assertions are observable rendered-page behavior:
   horizontal overflow. The joins page covers the scrollable grid.
 - **Public/privacy contract:** each target is guest rendered, has no sign-out
   control or member identifiers, retains `noindex, follow`, a canonical link,
-  and `public, max-age=300`; the Kit response carries the manifest-derived
-  Kit marker (pinned as `kit`) and Hono carries no renderer marker.
+  and `public, max-age=300`. Both local Workers serve these pages with
+  `x-two-renderer: kit`. The old parity assertion that the `hono` target
+  omits the marker predates the page migration.
 - **Failure/empty boundaries:** malformed `?season=bogus` returns 400 before
   a grid, an unknown signal returns 404, and a database outage maps to 503;
   these are status/error contracts, not alternative rendered success screens.
@@ -200,7 +198,7 @@ join-count value.
 
 In `browser-smoke`, after the seed and before any browser journey mutates
 shared state, the dedicated `events-index.visual.spec.ts` captures the Kit
-`/events` page. Kit dependencies/build and this visual run precede the Hono
+`/events` page. Kit dependencies/build and this visual run precede the public-page
 visual suite and critical browser journeys. The full `parity.spec.ts` run stays
 after the critical journeys. Each parity worker spends one shared QA login and
 inserts one ranking RSVP in the disposable test database before the first
@@ -211,15 +209,14 @@ followed by `node ci/check-kit-parity.mjs` (loud ledger).
 One baseline integrator owns `e2e/visual/__screenshots__/` and
 `e2e/visual/__screenshots-kit__/`: parallel migration cards never commit
 baselines directly; they attach `*-actual.png` evidence and the integrator
-reviews and commits. This keeps the 18 Hono baselines attributable.
+reviews and commits. This keeps the 18 public-page baselines attributable.
 
 ## Pure-Hono route parity goldens (`ci/parity/`)
 
-Every later migration card must show it changed no route contract compared
-with **pure Hono**, not with the strangler Kit build: that build already
-differs before its hook runs (trailing-slash 308, method handling, automatic
-304). So the goldens are recorded from root `wrangler.jsonc` (main
-`src/worker.ts`) and never from a Kit or staging Worker.
+The committed goldens capture the old Hono Worker. A new recording with
+root `wrangler.jsonc` runs the current `src/worker.ts`. Build Kit first with
+`npm --prefix web run build`. Keep the old recording for comparisons that
+need the original renderer.
 
 - `ci/parity/record.mjs` runs the target Worker under `wrangler dev --local`
   (never `vite dev`) behind `ci/parity/harness.ts`. Each run gets a fresh clone
@@ -275,14 +272,14 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
   recorded at `9822a6e60c6b2229c8b823bb481c87fb29fa85c9`.
 - `test/fixtures/parity/signed-cookies.json` holds `hono/cookie` vectors for
   every cookie `src/` signs (`node ci/parity/signed-cookies.mjs --write`).
-- `npm run check:route-parity` (the `check` job) records pure Hono twice and
+- `npm run check:route-parity` records the root Worker twice and
   fails on any difference. While the runtime inputs match the committed
   goldens' `index.json`, it also fails if a fresh run differs from them; once
   `src/` moves on it prints a notice instead, and the next parity card
   re-records before comparing. `node ci/parity/compare.mjs --baseline <golden>
   --config <wrangler config>` records any other Worker and compares it.
 
-| Route group | Goldens | Owner today |
+| Route group | Goldens | Owner at the original comparison |
 | --- | --- | --- |
 | Public pages (`/`, `/about`, `/faq`, `/rules`, `/privacy`, `/join`, `/community`, `/discord`, `/login`, `/members`, `/hotzones*`, `/events`, `/events/past`) | `routes/*.json`, `kit/hotzones_*.json` | Hono (Kit for enabled manifest entries on preview/staging only) |
 | Markdown, feeds and SEO (`*.md`, `/events.ics`, `/events.rss`, `/events.json`, `/llms.txt`, `/robots.txt`, `/sitemap_index.xml`, `/.well-known/security.txt`) | `routes/*.json` | Hono |
@@ -394,17 +391,15 @@ session — those journeys ledger as skipped WITH the reason, never as a
 quiet pass. The signed-in non-member 403 cannot be minted by the QA seam
 (both QA identities are members), so it stays pinned hermetically
 (`test/member-leaderboard-seasonal-relative-acceptance.test.ts`,
-`test/kit-members.test.ts`). The same journey executes in CI against the
-local Hono worker and the built Kit Worker in
+`test/kit-members.test.ts`). The journey uses the E2E and Kit Worker fixtures in
 `e2e/kit-parity/parity.spec.ts`, which spends one shared QA login for both
 targets: the session row is shared, and the spec re-signs the bearer token
 with the Kit fixture's own synthetic secret (`ci/kit-worker-dev.mjs`) for
 the Kit target, since the isolated fixture deliberately does not share the
-Hono worker's signing secret. The Kit target answers from the Kit load
+E2E worker's signing secret. The Kit target answers from the Kit load
 itself.
 The spec asserts the `kit` renderer marker on the Kit target for the served
-board, so a fixture that stops owning the route fails the journey instead
-of silently comparing Hono against Hono.
+board to check which renderer answered.
 
 Exit codes mirror the staging gate: 0 pass, 1 journeys failed, 2
 misconfigured (one-sided URLs, non-allowlisted hosts) or all-skipped/empty
@@ -425,21 +420,21 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
 
 ## Visual gates
 
-- The 18 Hono baselines in `e2e/visual/__screenshots__/` remain attributable:
+- The 18 public-page baselines in `e2e/visual/__screenshots__/` remain attributable:
   `playwright.visual.config.ts` keeps `updateSnapshots: "missing"` (CI never
   rewrites an existing baseline) and the wiring test pins the spec's baseline
   directory. See `docs/visual-regression.md` for the accept flow.
 - Kit redesign baselines live in `e2e/visual/__screenshots-kit__/` only.
   `ci/kit-visual-accept.mjs` writes ONLY under that directory — the
   destination is fixed, not derived from artifact paths, so it can never
-  touch the Hono baselines — and reads ONLY the Kit suite's own folders
+  touch the public-page baselines — and reads ONLY the Kit suite's own folders
   (`test-results-kit-visual/`, `test-results-kit-parity/`,
-  `__screenshots-kit__/`), ignoring Hono actuals in the shared failure
+  `__screenshots-kit__/`), ignoring public-page actuals in the shared failure
   artifact. Use `node ci/kit-visual-accept.mjs [--dry-run] [--format json]
   <artifact-root>` for Kit-only acceptance. Actual replacement authority comes
   only from the existing exact `test-results-kit-visual` or
   `test-results-kit-parity` segments inside the artifact; baseline copies
-  retain the existing `e2e/visual/__screenshots-kit__` path. Hono and
+  retain the existing `e2e/visual/__screenshots-kit__` path. Public-page and
   unrelated/lookalike screenshots have no Kit replacement authority. The
   extraction folder's name is not a suite marker. The Kit visual config has
   its own Playwright output directory so the later parity run cannot clear
@@ -492,10 +487,10 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
   The entrypoint captures populated guest `/events` against the built Kit
   Worker at desktop (1280×800) and mobile (390×844), before mutable journeys:
   exactly three seeded upcoming rows and the zero-RSVP count must be present.
-  The imported viewer suite uses offline Hono/Kit SSR fixtures with served CSS,
-  aborts every browser request, and needs no live login or DB. Its 16 snapshot cases
-  cross Hono/Kit × overall/relative × both widths × forced colors none/active.
-  `member-board-viewer-<twin>-<scope>-<viewport>-<forcedColors>.png` is a
+  The imported viewer suite uses offline Kit SSR with served CSS and blocks
+  network requests. Its eight viewer snapshots cover overall and relative
+  boards at both widths with forced colors off and on.
+  `member-board-viewer-kit-<scope>-<viewport>-<forcedColors>.png` is a
   viewport-only capture after scrolling, not a full-page capture. Assertions
   cover a visible viewer marker (a distinct outline/border in forced colors),
   readable sticky headers, opaque headers in normal colors, viewer visibility
@@ -565,15 +560,14 @@ island contract, JSON read staying Hono-owned, normalized calendar-section
 equality), join-landing funnel, auth-recovery outcome, hot-zone grids and
 signal navigation, public feeds/SEO, reserved/API surface, cross-origin
 refusals, and the authenticated member-board journey (guest bounce, member
-views, grammar refusals; one shared QA login) — against both the Hono worker
+views, grammar refusals; one shared QA login) — against both the E2E Worker
 and the built Kit Worker in one run. The fixture-based unit contract and
 hot-zone Vitest suites also run in CI; preview fetch is an operator-run check.
-Bodies are origin-normalized before comparison (Hono pins the virtual
+Bodies are origin-normalized before comparison (the E2E fixture pins the virtual
 staging origin, Kit pins its own `APP_URL`; host strings differ by design).
 The `webcal://` feed origins normalize to a distinct token from the
 `https://` origins, so the subscribe-link scheme stays in the contract,
-sections compare through the shared framework-tolerant treatment, renderer
-expectations are per target (Kit: manifest-derived, Hono: always null), and
+sections compare through the shared framework-tolerant treatment, and
 the archive page is driven at desktop and mobile widths with a horizontal
 overflow assertion and a page-error watch. Seeded rows pin non-empty
 collections so an empty fixture cannot pass silently.

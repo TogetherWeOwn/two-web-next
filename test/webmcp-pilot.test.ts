@@ -1,8 +1,9 @@
 import { serializeSigned } from "hono/utils/cookie";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
+import { discordWidgetHealth, discordWidgetUrl } from "../src/discord-widget";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { isWebmcpPilotPath, webmcpPilotEnabled, WEBMCP_PILOT_SCRIPT } from "../src/webmcp-pilot";
@@ -66,6 +67,12 @@ async function get(path: string, env: TestEnv) {
 }
 
 describe("webmcp pilot flag", () => {
+  beforeAll(() => {
+    // Keep the same widget preview across the anonymous and moderator requests.
+    const widget = vi.spyOn(discordWidgetHealth, "url").mockImplementation(discordWidgetUrl);
+    return () => widget.mockRestore();
+  });
+
   it.each(["true", "1"])("flag %s enables the pilot", (flag) => {
     expect(webmcpPilotEnabled({ WEBMCP_PILOT_ENABLED: flag })).toBe(true);
   });

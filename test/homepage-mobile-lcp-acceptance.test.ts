@@ -67,11 +67,16 @@ describe("homepage mobile LCP acceptance", () => {
     expect(html).not.toContain("@font-face");
   });
 
-  it("preloads just the variable home face and swaps it in when ready", async () => {
+  it("preloads only the variable home face and the italic accent face", async () => {
     const { html } = await homepageHtml();
     const preloads = [...html.matchAll(/<link[^>]*as="font"[^>]*>/g)].map((m) => m[0]);
-    expect(preloads).toHaveLength(1);
-    expect(preloads[0]).toContain("/fonts/ember-home-sans-v1.woff2");
+    expect(preloads).toHaveLength(2);
+    expect(preloads).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("/fonts/ember-home-sans-v1.woff2"),
+        expect.stringContaining("/fonts/instrument-serif-latin-400-italic.woff2"),
+      ]),
+    );
     expect(fontFace).toContain("/fonts/ember-home-sans-v1.woff2");
     expect(fontFace).toContain("font-weight: 400 900");
     expect(fontFace).toContain("font-display: swap");

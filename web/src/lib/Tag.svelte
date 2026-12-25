@@ -28,6 +28,7 @@ let {
     color: var(--t2);
     font-family: var(--font-data);
     font-size: var(--text-label);
+    font-weight: var(--font-weight-regular);
     letter-spacing: var(--tracking-label);
     line-height: 1;
     text-transform: uppercase;

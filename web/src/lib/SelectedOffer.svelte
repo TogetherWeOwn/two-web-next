@@ -24,10 +24,10 @@ const priceText = $derived(
 const current = $derived(offer?.state === "free" || offer?.state === "priced");
 </script>
 
-<section class="selected-offer" aria-labelledby="selected-offer">
+<section class="selected-offer card" aria-labelledby="selected-offer">
   <h2 id="selected-offer">Selected offer</h2>
   {#if offer}
-    <dl>
+    <dl class="fact-list">
       <div><dt>Edition</dt><dd>{offer.edition ?? "Not specified"}</dd></div>
       <div><dt>Platform</dt><dd>{offer.platform ?? "Not specified"}</dd></div>
       <div><dt>Store</dt><dd>{offer.store.charAt(0).toUpperCase() + offer.store.slice(1)} · {offer.region.toUpperCase()}</dd></div>
@@ -43,17 +43,7 @@ const current = $derived(offer?.state === "free" || offer?.state === "priced");
 </section>
 
 <style>
-  .selected-offer {
-    border: 1px solid var(--color-lobby-line);
-    border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
-    padding: 1rem;
-    overflow-wrap: anywhere;
-    margin-block-end: 1rem;
-  }
-  h2, p, dl { margin: 0 0 0.75rem; }
+  section { margin-block-end: 1rem; overflow-wrap: anywhere; }
+  p { margin: 0 0 0.75rem; }
   p:last-child { margin-block-end: 0; }
-  dl div { display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
-  dt { font-weight: 600; }
-  dd { margin: 0; }
 </style>

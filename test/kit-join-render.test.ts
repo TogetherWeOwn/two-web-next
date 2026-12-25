@@ -15,7 +15,7 @@ function joinData(overrides: Record<string, unknown> = {}): Record<string, unkno
     widgetUrl: null,
     widgetSnapshot: null,
     oneClickHref: "/join/discord?next=%2Fevents&source=web-homepage",
-    signInHref: "/auth/discord?next=%2Fevents",
+    returnTo: "/events",
     appUrl: "https://example.test",
     joinResult: null,
     notice: null,

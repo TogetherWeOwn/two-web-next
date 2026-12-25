@@ -1633,7 +1633,7 @@ describe("adjacent auth log paths stay bounded", () => {
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.getSetCookie()).toEqual([]);
     const body = await safeText(res);
-    expect(body).toContain('<a class="brand" href="/"');
+    expect(body).toContain('<a class="ember-logo" href="/"');
     expect(body).not.toMatch(/ECONNREFUSED|postgres:\/\/|db\.internal/);
     expect(body).not.toContain(SECRET);
     const gateLine = recordsFor(logs, "kit session store unavailable");

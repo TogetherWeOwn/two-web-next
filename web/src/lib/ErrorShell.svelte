@@ -1,5 +1,5 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import type { SuggestedEvent } from "../../../src/events/suggestions";
 import { kitErrorCopy, type KitErrorStatus } from "../../../src/kit-errors";
 
@@ -39,15 +39,7 @@ const copy = $derived(
 );
 
 const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
-const isOutage = $derived(OUTAGE_CODES.includes(code) && !ownProfileOnly);
 </script>
-
-{#snippet outageAccount()}
-  <div>
-    <span class="account-caption">Welcome, guest</span>
-    <a class="btn" href="/join" data-testid="signin">Open Discord</a>
-  </div>
-{/snippet}
 
 {#snippet eventSearch()}
   <form action="/events" method="get" role="search" class="error-events-search">
@@ -76,9 +68,9 @@ const isOutage = $derived(OUTAGE_CODES.includes(code) && !ownProfileOnly);
   >
     <h2 id="error-events-heading">Happening soon</h2>
     {#if events.length}
-      <ul class="facts">
+      <ul class="link-rows">
         {#each events as event (event.key)}
-          <li class="card">
+          <li>
             <a href="/e/{encodeURIComponent(event.key)}" data-testid="error-event-suggestion">{event.title}</a>
             <p>
               <time datetime={event.startsAt.toISOString()}>{event.startsAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
@@ -93,23 +85,13 @@ const isOutage = $derived(OUTAGE_CODES.includes(code) && !ownProfileOnly);
   </section>
 {/snippet}
 
-<Shell
+<EmberShell
   title={copy.title}
   robots="noindex, nofollow"
   theme="home"
-  accountChrome={isOutage ? outageAccount : undefined}
+  hideSignIn={OUTAGE_CODES.includes(code) && !ownProfileOnly}
 >
   <section class="hero recovery-hero" aria-labelledby="error-heading">
-    <div class="hero-detail hero-detail-left" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
-    <div class="hero-detail hero-detail-right" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
     <p class="recovery-code" aria-hidden="true">{copy.code}</p>
     <h1 id="error-heading">{copy.title}</h1>
     <p class="lead">{copy.lead}</p>
@@ -186,4 +168,4 @@ const isOutage = $derived(OUTAGE_CODES.includes(code) && !ownProfileOnly);
       </p>
     {/if}
   </section>
-</Shell>
+</EmberShell>

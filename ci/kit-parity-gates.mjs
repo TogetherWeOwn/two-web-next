@@ -525,11 +525,13 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
   }
   if (html.includes("Cross-site POST form submissions"))
     failures.push(`${label}: bare Kit CSRF text (must be the hardened gate)`);
-  const emberHeader = expected.marker === "kit" && (contract === "join" || contract === "events");
+  const mustBeKitHeader =
+    expected.marker === "kit" && (contract === "join" || contract === "events");
   const signInHref = contract === "events" ? "/auth/discord?next=%2Fevents" : "/auth/discord";
   if (
     contract !== "picker" &&
-    !(emberHeader ? hasKitGuestChrome(html, signInHref) : html.includes("Welcome, guest"))
+    !hasKitGuestChrome(html, signInHref) &&
+    (mustBeKitHeader || !html.includes("Welcome, guest"))
   )
     failures.push(`${label}: guest account chrome`);
   if (/<form\b[^>]*\saction="\/logout(?:\/everywhere)?"/i.test(html))

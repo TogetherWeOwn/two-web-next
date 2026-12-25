@@ -125,7 +125,11 @@ async function expectBranded400(res: Response, label: string): Promise<string> {
   expect(body, label).toContain('class="skip-link" href="#main"');
   expect(body, label).toContain('id="main"');
   expect(body, label).toContain("Members only");
-  expect(body, label).not.toContain(VIEWER_NAME);
+  expect(body, label).toContain(`<a class="ember-who" href="/profile">${VIEWER_NAME}</a>`);
+  const main = body.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
+  expect(main, label).toContain("Check the board filters");
+  expect(main, label).not.toContain(VIEWER_NAME);
+  expect(main, label).not.toContain("<table");
   expect(body, label).not.toContain("Welcome, guest");
   expect(body, label).toContain('data-testid="error-board"');
   expect(body, label).toContain('data-testid="error-home"');
