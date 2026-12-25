@@ -4,6 +4,7 @@ import {
   createMemorySessionStore,
   createPostgresSessionStore,
   migrate,
+  REVOKE_ALL_EXCEPT,
   type SessionStore,
   type Sql,
 } from "../src/sessions";
@@ -185,6 +186,30 @@ describe.skipIf(!url)("postgres rotation eligibility", () => {
       }
     },
   );
+
+  it.each([
+    ["sign out everywhere", REVOKE_ALL_EXCEPT],
+    ["a new sign-in", "new-sign-in"],
+  ])("%s also ends a session that a page load is rotating", async (_name, kept) => {
+    const source = session("swept-source");
+    const other = { ...session("other-member"), userId: "another-member" };
+    await store.create(source);
+    await store.create(session("new-sign-in"));
+    await store.create(other);
+    let sweep: Promise<void> | undefined;
+    await sql.begin(async (tx) => {
+      const [holder] = await tx`select pg_backend_pid() as pid`;
+      const rotating = createPostgresSessionStore(tx as unknown as Sql);
+      expect(await rotating.rotate(source.tokenHash, session("swept-successor"))).toBe(true);
+      sweep = store.revokeUserSessions(source.userId, kept);
+      await waitForBlocked(holder!.pid);
+    });
+    await sweep;
+    expect(await store.get("swept-successor")).toBeNull();
+    expect(await store.get(source.tokenHash)).toBeNull();
+    expect(Boolean(await store.get("new-sign-in"))).toBe(kept === "new-sign-in");
+    expect(await store.get(other.tokenHash)).not.toBeNull();
+  });
 
   it.each([false, true])(
     "rechecks wall clock after an unchanged row-lock wait (same hash: %s)",

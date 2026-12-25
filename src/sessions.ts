@@ -441,7 +441,12 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         select 1`;
     },
     async revokeUserSessions(userId, exceptTokenHash) {
-      await sql`with revoked as (
+      // A rotation that already holds its row commits a successor that this statement's
+      // snapshot cannot see. Its grace row gives it away: sweep again until none is left.
+      // Looking only for successors keeps a newer sign-in from being swept here.
+      let missed: unknown[];
+      do {
+        await sql`with revoked as (
           update web_sessions set revoked_at = now()
           where user_id = ${userId} and token_hash != ${exceptTokenHash}
             and revoked_at is null and expires_at > clock_timestamp() returning 1
@@ -452,6 +457,11 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           returning 1
         )
         select 1`;
+        missed = await sql<unknown[]>`select 1 from web_sessions s
+          join web_session_grace g on g.successor_hash = s.token_hash
+          where s.user_id = ${userId} and s.token_hash != ${exceptTokenHash}
+            and s.revoked_at is null and s.expires_at > clock_timestamp() limit 1`;
+      } while (missed.length > 0);
     },
     async sweepExpired(now) {
       const ageCutoff = new Date(now.getTime() - SESSION_ABSOLUTE_MAX_AGE_SECONDS * 1000);
