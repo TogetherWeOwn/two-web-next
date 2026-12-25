@@ -900,6 +900,7 @@ export default {
   // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
   const readRollback = {
     KIT_ROUTE_FEEDS: "false",
+    KIT_ROUTE_EVENT_JSON: "false",
   };
   const honoEntry = join(repo, "src/worker.ts");
   const honoWithSession = await startAdminProbe(
