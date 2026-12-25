@@ -19,13 +19,15 @@ it.each([undefined, "true", "false"])(
       body: "{}",
     };
     const ingress = await site.request("/api/agent-events", init, bindings);
+    const alias = await site.request("/api/agent%2Devents", init, bindings);
     const retry = await site.request("/admin/queue/failed/7/redispatch", init, bindings);
-    for (const response of [ingress, retry]) {
+    for (const response of [ingress, alias, retry]) {
       expect(response.status).toBe(404);
       expect(response.headers.get("x-two-renderer")).toBe(flag === "false" ? null : "kit");
       expect(response.headers.has("set-cookie")).toBe(false);
     }
     expect(await ingress.json()).toMatchObject({ reason: "ingress_disabled" });
+    expect(await alias.json()).toMatchObject({ reason: "ingress_disabled" });
     expect(await retry.json()).toEqual({
       error: "redispatch_disabled",
       request_id: retry.headers.get("x-request-id"),

@@ -9,6 +9,7 @@ import {
   payloadTooLarge,
 } from "./error-responses";
 import { limitRequestBody } from "./http/body-limit";
+import { decodeRoutePath } from "./http/path";
 import { safeRequestId } from "./http/request-log";
 import { QA_HEADER, qaEnabled, qaTokenMatches, refundQaAttempt, takeQaAttempt } from "./qa";
 import { AUTH_THROTTLE_PER_MINUTE, clientKey, throttle } from "./throttle";
@@ -19,6 +20,7 @@ export const KIT_ALERT_PROBE_ROUTE = {
   method: "POST",
   path: "/__probe/alert",
   enabled: true,
+  allowEncoded: true,
   reads: "public",
 } as const;
 
@@ -55,7 +57,7 @@ export function registerAlertProbe(app: Hono<Web>): void {
 
 export async function fetchKitAlertProbe(request: Request, env: Env, requestId?: string) {
   const { method, path } = KIT_ALERT_PROBE_ROUTE;
-  if (request.method !== method || new URL(request.url).pathname !== path)
+  if (request.method !== method || decodeRoutePath(new URL(request.url).pathname) !== path)
     return new Response(null, { status: 404 });
 
   const c = new Context<Web>(request, { env, path });

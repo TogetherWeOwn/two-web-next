@@ -40,7 +40,7 @@ contracts and goldens describe the original migration baseline.
 | `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; says that nobody records which hours people play) | public |
 | `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`). Kit serves event JSON at `/events/:key` and calendars at `/events/:key.ics` by default. | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) |
 | `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: authorization, season/scope/activity parsing, ranking read and `private, no-store`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) |
-| everything else | a Kit endpoint or the Kit fallback for aliases and misses. Some machine requests and explicit rollbacks still reach `honoFetch` | — |
+| everything else | a Kit endpoint or the Kit fallback for aliases and misses. Explicit rollbacks still reach `honoFetch` | — |
 
 The member board and the profile pages reuse the existing auth-status
 controller for stale-tab recovery and bounded sign-out. The dispatch hook adds

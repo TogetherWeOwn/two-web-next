@@ -404,7 +404,7 @@ export default opsFixtureWorker(inner, ${JSON.stringify(opsProbePath)});\n`,
     voice: { throttleReads: 10, sessionReads: 8, outbound: 4 },
   });
   console.log(
-    "PASS Kit /up readiness (200 and 503), /version identity and Hono rollback parity, CSP bounds and sampling, alert admission and staging voice probes",
+    "PASS Kit /up readiness (200 and 503), /version identity and encoded path parity, CSP bounds and sampling, alert admission and staging voice probes",
   );
 
   if (args.length) {

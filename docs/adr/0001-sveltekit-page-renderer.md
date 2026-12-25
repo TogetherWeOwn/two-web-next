@@ -134,8 +134,12 @@ Kit handles admin form and affiliate writes, including encoded aliases.
 Profile aliases follow `KIT_ROUTE_PROFILE_WRITES`. Restoring the previous
 admin write dispatch requires a revert. Kit handles ops overrides, queue
 operations and their aliases and refusals. The queue switches also cover
-aliases. Ops overrides require a revert. Kit handles health, version and
-the literal CSP and probe routes. Some machine requests still reach Hono.
+aliases. Ops overrides require a revert. Kit handles health, version, CSP reports
+and probes, including encoded aliases. Restoring their dispatch requires a
+revert. The MCP and agent event switches cover aliases as well as literal
+paths. Kit passes the original URL to the MCP transport, which still
+requires a literal `/mcp`. Keep the Hono router for explicit rollbacks and
+the dependency for shared middleware and handlers.
 On 2026-12-25 production
 also marked the Discord sign-in and join redirects, auth status, robots,
 sitemap index and `/llms.txt` as Kit. Check the shared auth selector on the
