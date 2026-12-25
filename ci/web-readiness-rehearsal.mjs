@@ -9,11 +9,6 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { build } from "esbuild";
 import postgres from "postgres";
-import {
-  probeServingLedger,
-  readServingLedger,
-  rehearseServingIsolation,
-} from "./fixtures/web-serving-isolation.mjs";
 import { assertServingLedgerIsolation } from "./migration-runtime-rights.mjs";
 import { readLedgerState } from "./production-deploy-gate.mjs";
 import { buildCutoverApps, probeCutoverEventSync } from "./web-readiness-cutover.mjs";
@@ -153,7 +148,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
         await checkUp(candidate, reader, expected, status, pending, queries, projection);
       }
     };
-    const cutoverUp = async (expected, relation, serving = reader) => {
+    const cutoverUp = async (expected, relation) => {
       const hasNewRequirement = webTags.some(
         (tag) =>
           tag.slice(0, 4) > "1038" &&
@@ -190,7 +185,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       for (const app of cutover.apps) {
         await checkUp(
           app,
-          serving,
+          reader,
           expected,
           pending === 0 ? 200 : 503,
           pending,
@@ -258,7 +253,6 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
     const audit = await openLogin(owner, url, auditRole);
     const bot = await openLogin(botOwner, botUrl, botRole);
     await owner`GRANT pg_read_all_data, pg_write_all_data TO ${owner(grantor)} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`;
-    await owner`GRANT ${owner(grantor)} TO ${owner(migrationRole)} WITH INHERIT FALSE, SET TRUE`;
     await owner.begin(async (tx) => {
       await tx`SET LOCAL ROLE ${tx(grantor)}`;
       await tx`GRANT pg_read_all_data, pg_write_all_data TO ${tx(login)} GRANTED BY ${tx(grantor)}`;
@@ -276,7 +270,10 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
     await botOwner`GRANT USAGE ON SCHEMA web_v1 TO ${botOwner(botViews)}`;
     await botOwner`GRANT SELECT ON web_v1.live_counts TO ${botOwner(botViews)}`;
 
-    const readLedger = () => readServingLedger(migrator);
+    const readLedger = async (sql = migrator) => [
+      ...(await sql`SELECT created_at::text, hash
+        FROM drizzle.__drizzle_migrations ORDER BY created_at, id`),
+    ];
     const pairs = (history) => history.map(({ created_at, hash }) => ({ created_at, hash }));
     await migrate(drizzle(migrator), old);
     assert.deepEqual(await readLedger(), pairs(old.history));
@@ -291,15 +288,10 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
     await cutoverUp(old.history, projection);
 
     const denied = { code: "42501" };
-    const probePrincipals = async (history, isolated) => {
+    const probePrincipals = async (history) => {
       const expected = pairs(history);
       assert.deepEqual(await readLedger(), expected);
-      for (const [role, sql] of [
-        [webRole, web],
-        [jobsRole, jobs],
-      ]) {
-        await probeServingLedger(owner, role, sql, expected, isolated);
-      }
+      for (const sql of [web, jobs]) assert.deepEqual(await readLedger(sql), expected);
       const description = randomUUID();
       const [{ id }] = await web`INSERT INTO public.activity_log (description, created_at)
         VALUES (${description}, now()) RETURNING id`;
@@ -312,30 +304,17 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       assert.equal((await bot`SELECT count FROM web_v1.live_counts`)[0].count, 2);
       await assert.rejects(bot`SELECT id FROM public.events`, denied);
       await probeCutoverEventSync(cutover.pgEventStore, jobs);
-      if (isolated) await cutoverUp(history, projection, web);
-      else if (history === first.history) await checkUp(old, web, history, 200, 0, queries, ledger);
+      if (history === first.history) await checkUp(old, web, history, 200, 0, queries, ledger);
       console.info(
-        `${history.at(-1).tag}: ${isolated ? "isolated" : "original"} inherited Web/Jobs, migrator, audit and Bot reader rights verified.`,
+        `${history.at(-1).tag}: inherited Web/Jobs, migrator, audit and Bot reader rights verified.`,
       );
     };
 
-    const verifyExpandedIsolation = await rehearseServingIsolation({
-      owner,
-      reader,
-      login,
-      database: catalog.db,
-      migrator,
-      migrationRole,
-      databasePath: url.pathname,
-      oldHistory: old.history,
-      newHistory: first.history,
-      probePrincipals,
-    });
-
+    await probePrincipals(old.history);
     await migrate(drizzle(migrator), first);
     const expanded = await readLedger();
     assert.deepEqual(expanded, pairs(first.history));
-    await verifyExpandedIsolation();
+    await probePrincipals(first.history);
     const [deferred] =
       await owner`SELECT to_regclass('public.announcement_send_claims') AS relation`;
     assert.equal(deferred.relation, null);

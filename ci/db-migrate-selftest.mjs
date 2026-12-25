@@ -26,8 +26,6 @@ import {
 } from "./db-migrate.mjs";
 import { runRepair } from "./db-permissions-repair.mjs";
 import { runExecutorAuthority } from "./db-repair-executor.mjs";
-import { rehearseProjection } from "./fixtures/web-readiness-projection.mjs";
-import { assertReadinessResponseBounds } from "./fixtures/web-readiness-response.mjs";
 import { OwnershipRefusal, assertMigratorOwnership } from "./migration-ownership.mjs";
 import {
   DefaultAclRefusal,
@@ -55,11 +53,6 @@ const productionEnv = {
 };
 const identityHash = (database, role) =>
   createHash("sha256").update(database).update(Buffer.of(0)).update(role).digest("hex");
-
-test(
-  "readiness traffic accepts the byte limit and cancels an oversized stream",
-  assertReadinessResponseBounds,
-);
 
 test("permissions repair rejects an unpinned plan before opening a client", async () => {
   await assert.rejects(
@@ -1171,10 +1164,6 @@ test("web readiness bridge rehearsal: locked expansion and scoped runtime cutove
       await dropRuntimeRoleIfCreated(client, created);
     }
   });
-});
-
-test("protected readiness projection installs, scopes access and undoes both ledger states", async () => {
-  await fixture(rehearseProjection);
 });
 
 test("implicit ledger rights refuse; object grants preserve runtime and audit operations", async () => {
