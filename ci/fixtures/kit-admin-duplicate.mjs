@@ -177,7 +177,6 @@ export async function assertAdminDuplicateServing({
     [worker, false],
     [worker, true],
   ])) {
-    const owned = target === kit;
     const label = `${target.name} ${direct ? "direct" : "native"} duplicate`;
     const before = await snapshot();
     const post = async (
@@ -195,7 +194,6 @@ export async function assertAdminDuplicateServing({
           "content-type": direct ? "application/json" : "application/x-www-form-urlencoded",
         },
         body,
-        owned,
       });
       assert.equal((await throttleHits()) - previousHits, hits, `${label} ${status} spend`);
       return result;
@@ -259,7 +257,7 @@ export async function assertAdminDuplicateServing({
           .replaceAll(headers.get("x-request-id"), "REQUEST_ID"),
       });
     }
-    const wrongMethod = await visit(target, duplicate, 302, { owned: false });
+    const wrongMethod = await visit(target, duplicate, 302);
     assert.equal(wrongMethod.headers.get("location"), "/auth/discord");
     assert.deepEqual(
       await snapshot(),
@@ -271,7 +269,6 @@ export async function assertAdminDuplicateServing({
     let cookie = moderator;
     if (!direct) {
       const editor = await visit(target, sourcePath, 200, {
-        owned,
         headers: { accept: "text/html", cookie: await newModerator() },
       });
       const forms = [...renderedElements(parseRenderedPage(editor.text), { tag: "form" })];
@@ -384,7 +381,7 @@ async function assertDuplicateRecoveryInBrowser({
           page.getByTestId("duplicate-event").click(),
         ]);
         assert.equal(response.status(), 422);
-        assert.equal(await response.headerValue("x-two-renderer"), worker === kit ? "kit" : null);
+        assert.equal(await response.headerValue("x-two-renderer"), "kit");
         assert.equal(await response.headerValue(dispatchHeader), "0");
         await expect(page).toHaveURL(url);
         await expect(page.getByTestId("error-title")).toHaveText(titleError);

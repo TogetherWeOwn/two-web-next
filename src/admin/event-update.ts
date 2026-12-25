@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
 import { badRequest } from "../errors";
 import { eventKeyAllowed } from "../events/keys";
 import { renderSitePage } from "../site-page";

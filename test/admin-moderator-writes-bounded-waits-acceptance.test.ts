@@ -1,10 +1,10 @@
+import { requestContext } from "../src/http/context";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { asc, eq } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import testApp from "./app";
-import { adminApp } from "../src/admin/routes";
 import {
   createEvent,
   createFeatured,
@@ -27,14 +27,12 @@ import { isDatabaseUnavailable } from "../src/db/errors";
 import { internalErrorHandler } from "../src/errors";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
-import { Hono } from "hono";
 import { cookieFor, env as baseEnv, MODERATOR } from "./helpers/member-data";
 import {
   createMemberDataFixture,
   testDatabaseUrl,
   type MemberDataFixture,
 } from "./helpers/member-data-db";
-import { clearAuditRows } from "./helpers/audit-rows";
 
 vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
 
@@ -249,15 +247,14 @@ describe("moderator write outage mapping (offline, fake Db)", () => {
   it.each([pgError("23505"), pgError("42601"), new TypeError("private bug")])(
     "keeps ordinary store failures off the outage envelope: %s",
     async (error) => {
-      const scratch = new Hono();
-      scratch.onError(internalErrorHandler);
-      scratch.post("/admin/events", () => {
-        throw error;
+      const request = new Request(new URL("/admin/events", baseEnv.APP_URL), {
+        method: "POST",
+        headers: { cookie },
       });
-      const res = await scratch.request(
+      const res = await internalErrorHandler(
+        error,
+        requestContext(request, { env: baseEnv }),
         "/admin/events",
-        { method: "POST", headers: { cookie } },
-        baseEnv,
       );
       expect(res.status).toBe(500);
       expect(await res.text()).not.toContain("private");

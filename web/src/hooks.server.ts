@@ -16,9 +16,8 @@ import { recordBoardView, recordQueuedBoardView } from "../../src/hotzones/board
 import { prepareKitHomePanels } from "../../src/kit-home-panels";
 import { KIT_SECURITY_TXT_ROUTE } from "../../src/kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "../../src/kit-seo-routes";
-import { kitStaticTextFamily } from "../../src/static-public";
+import { KIT_STATIC_TEXT_FAMILY } from "../../src/static-public";
 import { kitAccessSink } from "../../src/kit-access-sink";
-import { preserveHonoDataResponse } from "../../src/kit-worker-facade";
 import { cachedNotFoundSuggestions } from "../../src/not-found-suggestions";
 import {
   kitAdminRenewalFor,
@@ -46,7 +45,10 @@ import {
 import { fetchKitFeed } from "../../src/events/kit-feed-fetch";
 import { KIT_EVENT_COLLECTION_ROUTE, KIT_EVENT_JSON_ROUTE } from "../../src/events/kit-json-routes";
 import { KIT_STATIC_FEED_ROUTES } from "../../src/events/kit-static-feed-routes";
-import { KIT_EVENT_WRITE_ROUTES } from "../../src/events/kit-event-write-routes";
+import {
+  KIT_MODERATOR_EVENT_ROUTES,
+  KIT_RSVP_ROUTES,
+} from "../../src/events/kit-event-write-routes";
 import { refuseKitEventWriteOrigin } from "../../src/events/kit-event-write-fetch";
 import { KIT_PUBLIC_API_ROUTES } from "../../src/public-data/kit-routes";
 import { dispatchEventsRequest } from "../../src/kit-events";
@@ -63,7 +65,6 @@ import { authOriginRefusal, KIT_AUTH_ROUTES } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
 import { opsOriginRefusal } from "#lib/server/ops.ts";
 import { kitMcpFamily } from "#lib/server/mcp.ts";
-import { honoFetch } from "#lib/server/hono.ts";
 import { resolveProfileWrite } from "#lib/server/profile-write.ts";
 import { pendingSitePage, renderKitSitePage } from "#lib/server/site-page.ts";
 import { webmcpPilotEnabled, withWebmcpPilot } from "../../src/webmcp-pilot";
@@ -82,9 +83,9 @@ const admitCapture: Handle = ({ event, resolve }) => {
 };
 
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
-  let honoOwned = false;
   if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
-  const profileWrites = env.KIT_ROUTE_PROFILE_WRITES ?? "true";
+  const eventOriginRefusal = (request: Request, requestId: string) =>
+    refuseKitEventWriteOrigin(request, env, requestId);
   const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: {
@@ -92,7 +93,11 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       deals: env.DEALS_HUB_ENABLED,
       index: env.GAMES_INDEX_ENABLED,
     },
-    sessionSecret: env.SESSION_SECRET,
+    // Public endpoints and CSP reports never restore a write.
+    get sessionSecret() {
+      return env.SESSION_SECRET;
+    },
+    publicEnv: env,
     notFoundPage: async (path) =>
       renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
     admin: { env, completeForm: () => redirect(303, "/admin") },
@@ -106,7 +111,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitAccountGameListFamily(env),
       kitAlertStopFamily(env),
       {
-        flag: env.KIT_ROUTE_AUTH ?? "true",
+        flag: "true",
         routes: KIT_AUTH_ROUTES,
         crossOriginRefusal: authOriginRefusal,
       },
@@ -116,7 +121,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       },
       { flag: gameReviewsEnabled(env) ? "true" : undefined, routes: KIT_GAME_REVIEW_ROUTES },
       {
-        flag: env.KIT_ROUTE_FEEDS ?? "true",
+        flag: "true",
         routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],
         legacySuffix: {
           path: EVENT_CALENDAR_ROUTE,
@@ -125,21 +130,21 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
             fetchKitFeed(request, env, { kind: "event-calendar", key }, requestId),
         },
       },
-      kitStaticTextFamily(env),
-      { flag: env.KIT_ROUTE_EVENT_JSON ?? "true", routes: [KIT_EVENT_JSON_ROUTE] },
-      { flag: env.KIT_ROUTE_PUBLIC_API ?? "true", routes: KIT_PUBLIC_API_ROUTES },
+      KIT_STATIC_TEXT_FAMILY,
+      { flag: "true", routes: [KIT_EVENT_JSON_ROUTE] },
+      { flag: "true", routes: KIT_PUBLIC_API_ROUTES },
       kitMcpFamily(),
       kitEventMarkdownFamily(),
-      { flag: env.KIT_ROUTE_SEO ?? "true", routes: KIT_SEO_ROUTES },
-      { flag: env.KIT_ROUTE_SECURITY_TXT ?? "true", routes: [KIT_SECURITY_TXT_ROUTE] },
+      { flag: "true", routes: KIT_SEO_ROUTES },
+      { flag: "true", routes: [KIT_SECURITY_TXT_ROUTE] },
       {
-        flag: env.KIT_ROUTE_ADMIN_SOURCE_EVIDENCE ?? "true",
+        flag: "true",
         routes: KIT_SOURCE_EVIDENCE_ROUTES,
         crossOriginRefusal: (request, requestId) =>
           refuseSourceEvidenceOrigin(request, env, requestId),
       },
       {
-        flag: profileWrites,
+        flag: "true",
         routes: KIT_PROFILE_WRITE_ROUTES,
         crossOriginRefusal: authOriginRefusal,
       },
@@ -150,22 +155,24 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitAgentEventsFamily(),
       kitQueueRedispatchFamily(env),
       {
-        flag: env.KIT_ROUTE_EVENT_WRITES,
-        routes: KIT_EVENT_WRITE_ROUTES,
-        crossOriginRefusal: (request, requestId) =>
-          refuseKitEventWriteOrigin(request, env, requestId),
+        flag: "true",
+        routes: KIT_RSVP_ROUTES,
+        eventWrites: { kind: "rsvp", env },
+        crossOriginRefusal: eventOriginRefusal,
+      },
+      {
+        flag: "true",
+        routes: KIT_MODERATOR_EVENT_ROUTES,
+        eventWrites: { kind: "event", env },
+        crossOriginRefusal: eventOriginRefusal,
       },
     ],
     versionMetadata: env.CF_VERSION_METADATA,
     featuredImageHosts: env.FEATURED_IMAGE_HOSTS,
-    honoFetch: (request) => {
-      honoOwned = true;
-      return honoFetch(request);
-    },
     resolve: (hookEvent, opts) => {
       const owned = hookEvent as Parameters<typeof resolve>[0];
       const render = () => resolve(owned, opts as Parameters<typeof resolve>[1]);
-      return profileWrites === "true" ? resolveProfileWrite(owned, render, env) : render();
+      return resolveProfileWrite(owned, render, env);
     },
     recoveryPage: (request, render, requestId) =>
       dispatchKitRecovery(request, env, render, requestId),
@@ -194,22 +201,18 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     afterMemberRead: (event, response) =>
       recordQueuedBoardView(event.locals, response.status, recordBoardView),
   }).then(async (result) => {
-    if (event.isDataRequest && !honoOwned) return result;
+    if (event.isDataRequest) return result;
     const referenced = withErrorReference(
       event.request,
       result,
       observation.requestReference(event.request),
     );
-    if (honoOwned || !webmcpPilotEnabled(env)) return referenced;
+    if (!webmcpPilotEnabled(env)) return referenced;
     return withWebmcpPilot(event.request, await referenced);
   });
-  const result =
-    typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
-      ? captureResponse(event.request, env, response)
-      : response;
-  if (!honoOwned || !event.isDataRequest) return result;
-  const carried = preserveHonoDataResponse(event.request, result);
-  return observation.withObservedStatus(carried, result.status);
+  return typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
+    ? captureResponse(event.request, env, response)
+    : response;
 };
 
 const observeResponse: Handle = ({ event, resolve }) =>

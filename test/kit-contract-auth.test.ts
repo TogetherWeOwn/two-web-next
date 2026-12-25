@@ -114,7 +114,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Hono auth callback cap edges", () => {
+describe("Kit auth callback cap edges", () => {
   const rows = ["code", "state"].flatMap((field) =>
     [2048, 2049].flatMap((length) => ACCEPTS.map((accept) => ({ field, length, accept }))),
   );
@@ -160,7 +160,7 @@ describe("Hono auth callback cap edges", () => {
   });
 });
 
-describe("Hono auth signed-cookie HTTP wire", () => {
+describe("Kit auth signed-cookie HTTP wire", () => {
   it.each(KEYS)("emits independently verifiable OAuth and QA cookies with key %s", async (key) => {
     const f = fixture(key);
     const start = await f.request("/auth/discord");

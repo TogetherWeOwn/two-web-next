@@ -1,7 +1,6 @@
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { STAGING_APP_URL } from "../src/qa";
-import { expiredWriteBounce } from "../src/write-recovery";
+import { expiredWriteResponse } from "../src/write-recovery";
 
 const SEED = "seed-calendar-01";
 const env = {
@@ -9,11 +8,15 @@ const env = {
   SESSION_SECRET: "local-fixture-secret-at-least-32-bytes-long",
 };
 
-const app = new Hono();
-app.all("*", (c) => expiredWriteBounce(c, true));
-
 async function destination(path: string, method: string) {
-  const res = await app.request(new URL(path, STAGING_APP_URL), { method }, env);
+  const request = new Request(new URL(path, STAGING_APP_URL), { method });
+  const res = await expiredWriteResponse(
+    request,
+    new URL(request.url).pathname,
+    env,
+    undefined,
+    true,
+  );
   expect(res.status).toBe(401);
   const body = (await res.json()) as { error: string; recovery: string };
   expect(body.error).toBe("unauthenticated");

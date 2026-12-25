@@ -28,7 +28,7 @@ function checkHeaders(response, status, mediaType) {
   assert.ok(headers.get("x-request-id"), "machine response has a request id");
 }
 
-async function checkAgentCreate(post) {
+async function checkAgentCreate(post, path, owner) {
   const db = makeFakeAgentDb();
   const guild = "123456789012345678";
   await db.addGrant(agentCredential, {
@@ -39,7 +39,7 @@ async function checkAgentCreate(post) {
     disabled_at: null,
   });
   const response = await post(
-    "/api/agent-events",
+    path,
     agentCreate,
     { authorization: `Bearer ${agentCredential}` },
     {
@@ -50,6 +50,7 @@ async function checkAgentCreate(post) {
     },
   );
   checkHeaders(response, 201, "application/json");
+  assert.equal(response.headers.get(renderer), owner);
   const { event_key, proof_marker, request_id, ...body } = await response.json();
   assert.match(event_key, ulid);
   assert.ok(proof_marker.startsWith("agent-proof-"));
@@ -252,12 +253,23 @@ async function checkMcpAdmission(send, owner, appUrl) {
     ["PUT", endpoint, 404, { origin: appUrl }],
     ["POST", "/mcp/", 404, { origin: appUrl }],
     ["POST", "/mcp/__data.json", 404, { origin: appUrl }],
-    ["POST", "/m%63p", 404, { origin: appUrl }],
     ["POST", endpoint, 404, { host: "foreign.example.test" }],
   ]) {
     const response = await send(path, { method, headers });
     assert.equal(response.status, status, `${method} ${path}`);
-    assert.equal(response.headers.get(renderer), null, `${method} ${path} stays with Hono`);
+    assert.equal(response.headers.get(renderer), "kit", `${method} ${path} is a Kit miss`);
+    await response.body?.cancel();
+  }
+
+  for (const method of ["POST", "OPTIONS"]) {
+    const response = await send("/m%63p", {
+      method,
+      headers: rpcHeaders,
+      body: method === "POST" ? call : undefined,
+    });
+    assert.equal(response.status, 404, "MCP still sees the original pathname");
+    assert.equal(response.headers.get(renderer), owner);
+    assert.equal(response.headers.has("set-cookie"), false);
     await response.body?.cancel();
   }
 
@@ -343,7 +355,7 @@ async function checkMarkdownErrors(read, expectedOwner) {
   }
 }
 
-export function machineParityWorker(inner, probePath, kit) {
+export function machineParityWorker(inner, probePath) {
   return {
     async fetch(request, env, ctx) {
       if (new URL(request.url).pathname !== probePath) return inner.fetch(request, env, ctx);
@@ -369,35 +381,20 @@ export function machineParityWorker(inner, probePath, kit) {
           fixture,
         );
       const read = (path, method, fixture) => {
-        const bindings = { APP_URL, KIT_ROUTE_EVENT_MARKDOWN: String(kit), ...fixture };
+        const bindings = { APP_URL, ...fixture };
         const input = new Request(new URL(path, APP_URL), {
           method,
           headers: { accept: "application/json", "if-none-match": "*" },
         });
         return withEnv(bindings, () => inner.fetch(input, bindings, ctx));
       };
-      await checkAgentCreate(post);
-      const mcpPost = (path, body, headers, fixture) =>
-        post(path, body, headers, { ...fixture, KIT_ROUTE_MCP: String(kit) });
-      const owner = kit ? "kit" : null;
-      await checkMcpAdmission(
-        (path, init, fixture) => send(path, init, { ...fixture, KIT_ROUTE_MCP: String(kit) }),
-        owner,
-        APP_URL,
-      );
-      await checkMcpStream(mcpPost, owner, false);
-      await checkMcpStream(mcpPost, owner, true);
-      if (kit) {
-        await checkMcpStream(post, "kit", false);
-        for (const flag of ["false", "TRUE"]) {
-          const off = await send("/mcp", { method: "OPTIONS" }, { KIT_ROUTE_MCP: flag });
-          assert.equal(off.status, 200);
-          assert.equal(off.headers.get("access-control-allow-origin"), "*");
-          assert.equal(off.headers.get(renderer), null);
-          await off.text();
-        }
-      }
-      await checkMarkdownErrors(read, kit ? "kit" : null);
+      const owner = "kit";
+      await checkAgentCreate(post, "/api/agent-events", owner);
+      await checkAgentCreate(post, "/api/agent%2Devents", owner);
+      await checkMcpAdmission(send, owner, APP_URL);
+      await checkMcpStream(post, owner, false);
+      await checkMcpStream(post, owner, true);
+      await checkMarkdownErrors(read, owner);
       return Response.json({
         agentCreate: 201,
         mcpAdmission: "verified",
@@ -413,7 +410,7 @@ export function machineParityWorker(inner, probePath, kit) {
 export function machineDisconnectWorker(inner, probePath) {
   const events = [];
   return {
-    async fetch(request, env, ctx) {
+    async fetch(request, _env, ctx) {
       const url = new URL(request.url);
       assert.equal(url.hostname, "127.0.0.1");
       if (request.method === "GET" && url.pathname === probePath) return Response.json(events);
@@ -443,10 +440,9 @@ export function machineDisconnectWorker(inner, probePath) {
         );
         return read;
       });
-      const flag = env.KIT_ROUTE_MCP;
-      const bindings = { APP_URL: url.origin, ADMIN_DB: adminDb, KIT_ROUTE_MCP: flag };
+      const bindings = { APP_URL: url.origin, ADMIN_DB: adminDb };
       const response = await withEnv(bindings, () => inner.fetch(request, bindings, ctx));
-      checkMcpHeaders(response, flag === "false" ? null : "kit");
+      checkMcpHeaders(response, "kit");
       return response;
     },
   };

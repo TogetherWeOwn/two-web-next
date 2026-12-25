@@ -176,10 +176,10 @@ bounds expire with the transaction without changing pooled connection defaults.
 If an inventory statement times out, the read transaction rolls back before
 the existing private, no-store 503 outage response is returned. A refused
 inventory never renders as an empty list: wait briefly, then reload the page.
-On a Kit admin read error, **Retry loading** repeats the current GET, keeping its
+On an admin read error, **Retry loading** repeats the current GET, keeping its
 filters and page. It does not resubmit a form or retry automatically. Missing-row
 404 pages keep their list/dashboard exits instead; malformed page state also
-falls back to those exits. This does not enable any additional Kit route cohort.
+falls back to those exits.
 If the outage continues, use the response's support reference when contacting
 the maintainers.
 
@@ -289,7 +289,7 @@ POST paths are form actions, **not URLs to open or call manually**.
 | GET | `/admin/join-attempts/:id` | Read-only attempt outcome and trace detail. |
 | GET | `/admin/activity-log` | Read-only activity log, subject/causer filters and pagination. |
 
-These are the 21 canonical routes in `src/admin/routes.tsx` (10 GET, 11 POST).
+SvelteKit serves these 21 canonical routes (10 GET, 11 POST) under `web/src/routes/admin/`.
 Five additional GET routes retain legacy bookmarks as 301 redirects:
 
 | Legacy path | Destination |

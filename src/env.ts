@@ -63,7 +63,6 @@ export type Env = AgentEventsEnv & {
   SOURCE_EVIDENCE_VERIFIER_INCIDENT_ID?: string;
   SOURCE_EVIDENCE_VERIFIER_ISSUED_AT?: string;
   SOURCE_EVIDENCE_VERIFIER_EXPIRES_AT?: string;
-  KIT_ROUTE_ADMIN_SOURCE_EVIDENCE?: string;
   INTERNAL_ACTION_QUEUE?: Queue<QueueMessage>;
   CSP_REPORT_SAMPLE_RATE?: string;
   FEATURED_IMAGE_HOSTS?: string;
@@ -73,20 +72,6 @@ export type Env = AgentEventsEnv & {
   KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE?: string;
   SSR_CAPTURE_FIXTURE?: string;
   LIVE_HUB?: DurableObjectNamespace<LiveHub>;
-  KIT_ROUTE_AUTH?: string;
-  KIT_ROUTE_FEEDS?: string;
-  KIT_ROUTE_STATIC_TEXT?: string;
-  KIT_ROUTE_EVENT_JSON?: string;
-  KIT_ROUTE_PUBLIC_API?: string;
-  KIT_ROUTE_MCP?: string;
-  KIT_ROUTE_EVENT_WRITES?: string;
-  KIT_ROUTE_EVENT_MARKDOWN?: string;
-  KIT_ROUTE_SEO?: string;
-  KIT_ROUTE_SECURITY_TXT?: string;
-  KIT_ROUTE_ADMIN_QUEUE_PREVIEW?: string;
-  KIT_ROUTE_PROFILE_WRITES?: string;
-  KIT_ROUTE_ADMIN_QUEUE_REDISPATCH?: string;
-  KIT_ROUTE_AGENT_EVENTS?: string;
   WEBMCP_PILOT_ENABLED?: string;
   E2E_PUBLIC_READ_BUDGET?: string;
 };

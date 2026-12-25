@@ -1,7 +1,7 @@
+import { requestContext } from "../src/http/context";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { kitErrorCopy } from "../src/kit-errors";
@@ -61,18 +61,19 @@ function headingText(html: string): string {
   return innerText(match![1]!);
 }
 
-async function hono403Html(): Promise<{ status: number; html: string; res: Response }> {
+const context = (path: string, accept = BROWSER) =>
+  requestContext(new Request(new URL(path, env.APP_URL), { headers: { accept } }), { env });
+
+async function endpoint403Html(): Promise<{ status: number; html: string; res: Response }> {
   const { forbidden } = await import("../src/errors");
-  const f = new Hono<{ Bindings: Env }>();
-  f.get("/forbidden", (c) => forbidden(c));
-  const res = await f.request("/forbidden", { headers: { accept: BROWSER } }, env);
+  const res = await forbidden(context("/forbidden"));
   const html = await res.text();
   return { status: res.status, html, res };
 }
 
 describe("403 join-to-unlock acceptance: endpoint response", () => {
   it("lead no longer advises re-sign-in; names join-to-unlock and keeps moderator scoping", async () => {
-    const { status, html } = await hono403Html();
+    const { status, html } = await endpoint403Html();
     expect(status).toBe(403);
     const lead = leadText(html);
     expect(lead.toLowerCase()).not.toContain("sign in again");
@@ -83,7 +84,7 @@ describe("403 join-to-unlock acceptance: endpoint response", () => {
   });
 
   it("recovery names + links the unlock path with the pinned testid; invite/home kept", async () => {
-    const { html } = await hono403Html();
+    const { html } = await endpoint403Html();
     expect(html).toContain(TITLE_403);
     expect(headingText(html)).toBe(TITLE_403);
     const link = new RegExp(`<a\\b[^>]*data-testid="${UNLOCK_TESTID}"[^>]*>([\\s\\S]*?)</a>`).exec(
@@ -97,7 +98,7 @@ describe("403 join-to-unlock acceptance: endpoint response", () => {
   });
 
   it("control: no login loop or OAuth start on 403", async () => {
-    const { html } = await hono403Html();
+    const { html } = await endpoint403Html();
     expect(html).not.toContain('href="/auth/discord"');
     expect(html).not.toContain('data-testid="error-join"');
   });
@@ -108,7 +109,7 @@ describe("403 join-to-unlock acceptance: SvelteKit shell", () => {
     const copy = kitErrorCopy(403);
     expect(copy.code).toBe("403");
     expect(copy.title).toBe(TITLE_403);
-    const { html } = await hono403Html();
+    const { html } = await endpoint403Html();
     expect(headingText(html)).toBe(copy.title);
     expect(leadText(html)).toBe(copy.lead);
     expect(copy.lead.toLowerCase()).not.toContain("sign in again");
@@ -132,9 +133,7 @@ describe("403 join-to-unlock acceptance: SvelteKit shell", () => {
 describe("403 join-to-unlock acceptance: JSON envelope byte-stable", () => {
   it("JSON 403 keeps its exact bytes, keys and message", async () => {
     const { forbidden } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/forbidden", (c) => forbidden(c));
-    const res = await f.request("/forbidden", { headers: { accept: "application/json" } }, env);
+    const res = await forbidden(context("/forbidden", "application/json"));
     expect(res.status).toBe(403);
     expect(res.headers.get("content-type") ?? "").toContain("application/json");
     const text = await res.text();
@@ -144,11 +143,9 @@ describe("403 join-to-unlock acceptance: JSON envelope byte-stable", () => {
 });
 
 describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
-  it("Hono 404 keeps its copy and join recovery; no unlock link", async () => {
+  it("Endpoint 404 keeps its copy and join recovery; no unlock link", async () => {
     const { notFoundHandler } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.notFound(notFoundHandler);
-    const res = await f.request("/definitely-not-here", { headers: { accept: BROWSER } }, env);
+    const res = await notFoundHandler(context("/definitely-not-here"));
     expect(res.status).toBe(404);
     const html = await res.text();
     expect(html).toContain("We cannot find that page");
@@ -160,11 +157,9 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html).not.toContain(`data-testid="${UNLOCK_TESTID}"`);
   });
 
-  it("Hono 410 keeps its copy and events recovery; no unlock link", async () => {
+  it("Endpoint 410 keeps its copy and events recovery; no unlock link", async () => {
     const { gone } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/gone", (c) => gone(c));
-    const res = await f.request("/gone", { headers: { accept: BROWSER } }, env);
+    const res = await gone(context("/gone"));
     expect(res.status).toBe(410);
     const html = await res.text();
     expect(html).toContain("This page is gone");
@@ -175,11 +170,9 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html.match(/<main[\s\S]*<\/main>/)?.[0]).not.toContain(`href="${UNLOCK_HREF}"`);
   });
 
-  it("Hono 429 keeps its invite recovery; no unlock link, no OAuth start", async () => {
+  it("Endpoint 429 keeps its invite recovery; no unlock link, no OAuth start", async () => {
     const { rateLimitExceeded } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/throttled", (c) => rateLimitExceeded(c));
-    const res = await f.request("/throttled", { headers: { accept: BROWSER } }, env);
+    const res = await rateLimitExceeded(context("/throttled"));
     expect(res.status).toBe(429);
     const html = await res.text();
     expect(html).toContain("Slow down a little");
@@ -210,8 +203,8 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
 });
 
 describe("403 join-to-unlock acceptance: sessionless error shells", () => {
-  it("Hono 403 renders offline with no cookie and no session/cookie/DB reads", async () => {
-    const { status, html, res } = await hono403Html();
+  it("Endpoint 403 renders offline with no cookie and no session/cookie/DB reads", async () => {
+    const { status, html, res } = await endpoint403Html();
     expect(status).toBe(403);
     expect(html).toContain(TITLE_403);
     expect(res.headers.get("set-cookie")).toBeNull();

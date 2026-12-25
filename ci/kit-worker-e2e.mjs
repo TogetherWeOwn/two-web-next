@@ -7,7 +7,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isLoopbackHostname } from "../lib/loopback-hosts.mjs";
 import { KIT_RUN_WORKER_FIRST } from "./kit-asset-routing.mjs";
-import { STAGING_STATIC_DOCUMENT_READY } from "../src/kit-staging-static.ts";
 import { prepareAdminDuplicateProbe } from "./fixtures/kit-admin-duplicate.mjs";
 import { assertAdminEventRosterParity } from "./fixtures/kit-admin-event-roster.mjs";
 import {
@@ -16,8 +15,9 @@ import {
   assertInstalledJoinAttemptDetail,
   assertKitAdminServing,
   assertKitAttendanceDisabled,
+  assertProtectedDataRedirect,
   assertKitQueuePreviewServing,
-  assertMixedAdminAuthRollback,
+  assertAdminSignIn,
   prepareAdminFixture,
   prepareAdminLifecycleFixture,
 } from "./fixtures/kit-admin-serving.mjs";
@@ -190,23 +190,22 @@ async function launchWorker(name, main, assetsDirectory, sessionSecret, vars, po
 
 async function runAdminRsvpControls() {
   const rsvpKitEntry = join(scratch, "kit-admin-rsvp.mjs");
-  const rsvpHonoEntry = join(scratch, "hono-admin-rsvp.mjs");
+  const rsvpRootEntry = join(scratch, "root-admin-rsvp.mjs");
   const secret = FIXTURE_SECRETS.SESSION_SECRET;
   await prepareAdminRsvpFixture(worker, rsvpKitEntry);
-  await prepareAdminRsvpFixture(join(repo, "src/worker.ts"), rsvpHonoEntry);
-  const [rsvpKit, rsvpHono] = await Promise.all([
+  await prepareAdminRsvpFixture(join(repo, "src/worker.ts"), rsvpRootEntry);
+  const [rsvpKit, rsvpRoot] = await Promise.all([
     startWorker("kit-rsvp-controls", rsvpKitEntry, assets, secret),
-    startWorker("hono-rsvp-controls", rsvpHonoEntry, join(repo, "public"), secret),
+    startWorker("root-rsvp-controls", rsvpRootEntry, join(repo, "public"), secret),
   ]);
   await Promise.all(
-    [rsvpKit, rsvpHono].map((instance) =>
+    [rsvpKit, rsvpRoot].map((instance) =>
       listen(instance.child, instance.origin, () => instance.log),
     ),
   );
   await assertKitAdminRsvpControls({
-    on: { name: "kit admin on", origin: rsvpKit.origin },
-    off: { name: "kit admin off", origin: rsvpKit.origin },
-    hono: rsvpHono,
+    kit: rsvpKit,
+    root: rsvpRoot,
     databaseUrl,
   });
 }
@@ -260,7 +259,6 @@ async function runWorkerParity() {
 
   if (installedBrowser) {
     const secret = FIXTURE_SECRETS.SESSION_SECRET;
-    const { EMBER_CUTOVER_VARS } = await import("./kit-cutover-evidence.mjs");
     const {
       EMBER_FIXTURE_GUILD,
       EMBER_FIXTURE_ORIGIN,
@@ -268,9 +266,9 @@ async function runWorkerParity() {
       verifyEmberCutoverJourney,
     } = await import("./fixtures/kit-ember-cutover-browser.mjs");
     const entry = join(scratch, "kit-ember-cutover.mjs");
-    const honoUndoEntry = join(scratch, "hono-ember-undo.mjs");
+    const rootEmberEntry = join(scratch, "root-ember.mjs");
     await prepareEmberCutoverFixture(entry, worker);
-    await prepareEmberCutoverFixture(honoUndoEntry, join(repo, "src/worker.ts"));
+    await prepareEmberCutoverFixture(rootEmberEntry, join(repo, "src/worker.ts"));
     async function startEmberProfile(name, main, assetsDirectory, vars) {
       const instance = await startWorker(name, main, assetsDirectory, secret, {
         ...vars,
@@ -280,26 +278,21 @@ async function runWorkerParity() {
       await listen(instance.child, instance.origin, () => instance.log);
       return instance;
     }
-    const ember = await startEmberProfile("kit-ember", entry, assets, EMBER_CUTOVER_VARS);
-    const fallback = await startEmberProfile("kit-ember-fallback", entry, assets, {
-      ...EMBER_CUTOVER_VARS,
-      KIT_ROUTE_EMBER_PAGES: "false",
-    });
-    const honoUndo = await startEmberProfile(
-      "hono-ember-undo",
-      honoUndoEntry,
+    const ember = await startEmberProfile("kit-ember", entry, assets, {});
+    const rootEmber = await startEmberProfile(
+      "root-ember",
+      rootEmberEntry,
       join(repo, "public"),
       {},
     );
     await verifyEmberCutoverJourney({
       kitOrigin: ember.origin,
       kitAssets: assets,
-      fallbackOrigin: fallback.origin,
-      honoUndoOrigin: honoUndo.origin,
+      rootOrigin: rootEmber.origin,
       databaseUrl,
       secret,
     });
-    const profiles = [ember, fallback, honoUndo];
+    const profiles = [ember, rootEmber];
     await Promise.all(profiles.map(stopWorker));
     assert.ok(
       profiles.every(({ stopped }) => stopped),
@@ -403,7 +396,7 @@ export default opsFixtureWorker(inner, ${JSON.stringify(opsProbePath)});\n`,
     voice: { throttleReads: 10, sessionReads: 8, outbound: 4 },
   });
   console.log(
-    "PASS Kit /up readiness (200 and 503), /version identity and Hono rollback parity, CSP bounds and sampling, alert admission and staging voice probes",
+    "PASS Kit /up readiness (200 and 503), /version identity and encoded path parity, CSP bounds and sampling, alert admission and staging voice probes",
   );
 
   if (args.length) {
@@ -427,11 +420,10 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
     });
     assert.equal(agentParity.status, 200, "agent events parity probes passed");
     assert.deepEqual(await agentParity.json(), {
-      draftOwners: ["hono", "kit"],
-      replayedBothWays: true,
+      replayed: true,
       dispatches: 0,
     });
-    console.log("PASS installed agent events Hono and Kit admission, replay and zero dispatch");
+    console.log("PASS installed agent events admission, replay and zero dispatch");
 
     const disabled = await fetch(`${origin}/internal/discord-live/v1/ingest`, {
       method: "POST",
@@ -488,14 +480,14 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
     try {
       await assertKitSourceEvidence({
         worker,
-        honoWorker: join(repo, "src/worker.ts"),
+        rootWorker: join(repo, "src/worker.ts"),
         scratch,
         databaseUrl,
         start: async (name, entry, vars) => {
           const instance = await startWorker(
             `source-evidence-${name}`,
             entry,
-            name === "hono" ? join(repo, "public") : assets,
+            name === "root" ? join(repo, "public") : assets,
             FIXTURE_SECRETS.SESSION_SECRET,
             vars,
           );
@@ -543,7 +535,7 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
     assert.equal(
       page.headers.get("cache-control"),
       "public, max-age=3600",
-      `${leaf} keeps the Hono cache contract`,
+      `${leaf} keeps the cache contract`,
     );
     assert.ok(
       (page.headers.get("content-security-policy") ?? "").includes(`'sha256-${leafHash}'`),
@@ -579,8 +571,6 @@ export default {
   const staging = await startWorker("kit-static", stagingEntry, assets, undefined, {
     APP_URL: STAGING_ORIGIN,
     DATABASE_URL: undefined,
-    KIT_ROUTE_ARCHIVE: "true",
-    KIT_ROUTE_STATIC: "true",
   });
   await listen(staging.child, staging.origin, () => staging.log);
   for (const [leaf, marker] of [
@@ -590,12 +580,6 @@ export default {
     ["/rules", 'data-testid="rules-list"'],
   ]) {
     const page = await fetch(`${staging.origin}${leaf}`, { redirect: "manual" });
-    if (STAGING_STATIC_DOCUMENT_READY.get(leaf) === false) {
-      assert.equal(page.status, 200, `${leaf} still serves a document after rollback`);
-      assert.equal(page.headers.get("x-two-renderer"), null, `${leaf} rolls back to Hono`);
-      assert.ok((await page.text()).includes(marker), `${leaf} retains its content on Hono`);
-      continue;
-    }
     const policy = leaf === "/privacy";
     const html = policy ? await page.text() : await assertContentLeaf(page, leaf);
     if (policy) {
@@ -656,11 +640,11 @@ export default {
       fetch(`${hono.origin}/llms.txt`, init),
       fetch(`${origin}/llms.txt`, init),
     ]);
-    assert.equal(fallback.status, direct.status, "Hono fallback status is unchanged");
+    assert.equal(fallback.status, direct.status, "installed Kit status is unchanged");
     assert.equal(
       (await fallback.text()).replaceAll(origin, "ORIGIN"),
       (await direct.text()).replaceAll(hono.origin, "ORIGIN"),
-      "Hono fallback body is unchanged apart from its configured origin",
+      "installed Kit body is unchanged apart from its configured origin",
     );
     assert.equal(
       fallback.headers.get("content-security-policy"),
@@ -730,7 +714,7 @@ export default {
     for (const name of assetHeaders) {
       const expected = direct.get(name);
       const actual = built.get(name);
-      assert.ok(expected, `${label}: Hono is missing ${name}`);
+      assert.ok(expected, `${label}: root build is missing ${name}`);
       assert.ok(actual, `${label}: Kit is missing ${name}`);
       assert.equal(actual, expected, `${label}: ${name}`);
     }
@@ -800,12 +784,8 @@ export default {
   assert.match(missing.headers.get("cache-control") ?? "", /^no-store\b/, `${missingChunk}: cache`);
   console.log("PASS missing immutable chunk reaches the Worker uncached");
 
-  // Slash parity: Hono treats /x and /x/ as distinct paths and never
-  // redirects between them. The Kit Worker must answer every variant exactly as
-  // the direct Hono Worker does on the same fixture database: same status, no
-  // redirect, same security headers, same body, with method, body and query
-  // forwarded through the catch-all. Origins, request ids and nonces are
-  // normalized because they are per-instance or per-request.
+  // Slash variants must not redirect. Compare both Kit builds on the same
+  // database after normalizing per-instance origins, request IDs and nonces.
   const SECURITY_HEADERS = [
     "content-type",
     "cache-control",
@@ -865,23 +845,23 @@ export default {
     return { status: response.status, headers, body, hasRequestId: requestId !== null };
   }
   async function assertParity(label, path, init = {}, options = {}) {
-    const [fromHono, fromKit] = await Promise.all([
+    const [fromRoot, fromKit] = await Promise.all([
       observe(hono, path, init, options),
       observe(kit, path, init, options),
     ]);
     assert.ok(
-      fromHono.status < 300 || fromHono.status >= 400,
-      `${label}: direct Hono does not redirect (got ${fromHono.status})`,
+      fromRoot.status < 300 || fromRoot.status >= 400,
+      `${label}: root build does not redirect (got ${fromRoot.status})`,
     );
     assert.ok(
       fromKit.status < 300 || fromKit.status >= 400,
       `${label}: Kit Worker does not redirect (got ${fromKit.status})`,
     );
-    assert.equal(fromKit.status, fromHono.status, `${label}: status matches direct Hono`);
-    assert.equal(fromKit.hasRequestId, fromHono.hasRequestId, `${label}: request id presence`);
-    assert.deepEqual(fromKit.headers, fromHono.headers, `${label}: headers match direct Hono`);
-    assert.equal(fromKit.body, fromHono.body, `${label}: body matches direct Hono`);
-    return fromHono;
+    assert.equal(fromKit.status, fromRoot.status, `${label}: status matches root build`);
+    assert.equal(fromKit.hasRequestId, fromRoot.hasRequestId, `${label}: request id presence`);
+    assert.deepEqual(fromKit.headers, fromRoot.headers, `${label}: headers match root build`);
+    assert.equal(fromKit.body, fromRoot.body, `${label}: body matches root build`);
+    return fromRoot;
   }
 
   const secret = FIXTURE_SECRETS.SESSION_SECRET;
@@ -891,41 +871,30 @@ export default {
     await prepareAdminDuplicateProbe(source, entry);
     return startWorker(name, entry, directory, secret, vars);
   }
-  // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
-  const rollback = {
-    KIT_ROUTE_PROFILE_WRITES: "false",
-    KIT_ROUTE_SEO: "false",
-    KIT_ROUTE_FEEDS: "false",
-    KIT_ROUTE_EVENT_JSON: "false",
-    KIT_ROUTE_PUBLIC_API: "false",
-    KIT_ROUTE_EVENT_MARKDOWN: "false",
-    KIT_ROUTE_SECURITY_TXT: "false",
-  };
-  const honoEntry = join(repo, "src/worker.ts");
-  const honoWithSession = await startAdminProbe(
-    "hono-session",
+  // Both entry points load the Kit adapter. Compare the root build with installed output.
+  const rootEntry = join(repo, "src/worker.ts");
+  const rootWithSession = await startAdminProbe(
+    "root-session",
     args.length
-      ? await prepareAdminLifecycleFixture(honoEntry, join(scratch, "hono-lifecycle.mjs"))
-      : honoEntry,
+      ? await prepareAdminLifecycleFixture(rootEntry, join(scratch, "root-lifecycle.mjs"))
+      : rootEntry,
     join(repo, "public"),
-    rollback,
   );
   const kitWithSession = await startAdminProbe(
     "kit-session",
     args.length
-      ? await prepareAdminLifecycleFixture(worker, join(scratch, "kit-off-lifecycle.mjs"))
+      ? await prepareAdminLifecycleFixture(worker, join(scratch, "kit-session-lifecycle.mjs"))
       : worker,
     assets,
-    rollback,
   );
   await Promise.all(
-    [honoWithSession, kitWithSession].map((instance) =>
+    [rootWithSession, kitWithSession].map((instance) =>
       listen(instance.child, instance.origin, () => instance.log),
     ),
   );
   if (!args.length) {
     await assertKitAttendanceDisabled(kitWithSession, databaseUrl);
-    await assertMixedAdminAuthRollback({
+    await assertAdminSignIn({
       worker,
       scratch,
       databaseUrl,
@@ -935,8 +904,6 @@ export default {
         return instance.origin;
       },
     });
-    const profile = await startWorker("kit-profile-write", worker, assets, secret);
-    await listen(profile.child, profile.origin, () => profile.log);
     const { assertKitProfileWriteParity } = await import("./fixtures/kit-profile-write-parity.mjs");
     const { prepareKitSteamFixture, fixtureSteamVars } = await import(
       "./fixtures/kit-steam-profile.mjs"
@@ -951,10 +918,9 @@ export default {
     );
     await listen(steam.child, steam.origin, () => steam.log);
     await assertKitProfileWriteParity({
-      kit: profile.origin,
+      kit: kitWithSession.origin,
       steam: steam.origin,
-      off: kitWithSession.origin,
-      hono: honoWithSession.origin,
+      root: rootWithSession.origin,
       databaseUrl,
       secret,
     });
@@ -978,13 +944,9 @@ export default {
     const { assertMembersNotFoundParity } = await import(
       "./fixtures/kit-members-not-found-parity.mjs"
     );
-    const members404 = await startKit("kit-members-not-found", {
-      KIT_ROUTE_MEMBERS_NOT_FOUND: "true",
-    });
     await assertMembersNotFoundParity({
-      hono: honoWithSession,
-      off: kitWithSession,
-      on: members404,
+      root: rootWithSession,
+      kit: kitWithSession,
       databaseUrl,
       secret,
     });
@@ -995,15 +957,13 @@ export default {
       join(scratch, "kit-lifecycle.mjs"),
     );
     const adminStart = startAdminProbe("kit-admin", lifecycleEntry, assets, vars);
-    const bookmarksStart = startKit("kit-admin-bookmarks", {
-      KIT_ROUTE_ADMIN: "true",
-    });
+    const bookmarksStart = startKit("kit-admin-bookmarks", {});
     const [admin, bookmarks] = await Promise.all([adminStart, bookmarksStart]);
     await listen(admin.child, admin.origin, () => admin.log);
     await assertFeaturedUnpublishParity({
       kit: admin,
       off: kitWithSession,
-      hono: honoWithSession,
+      hono: rootWithSession,
       databaseUrl,
     });
     await assertFeaturedDeleteParity({ kit: admin, off: kitWithSession, databaseUrl });
@@ -1012,14 +972,14 @@ export default {
       kit: admin,
       bookmarks,
       off: kitWithSession,
-      hono: honoWithSession,
+      hono: rootWithSession,
       databaseUrl,
     });
     const previewWorkers = [];
     try {
       await assertKitQueuePreviewServing({
         worker,
-        honoWorker: join(repo, "src/worker.ts"),
+        rootWorker: join(repo, "src/worker.ts"),
         scratch,
         databaseUrl,
         start: async (name, entry) => {
@@ -1064,13 +1024,13 @@ export default {
     await assertFeaturedLegacyRedirects({
       on: bookmarks,
       off: kitWithSession,
-      hono: honoWithSession,
+      hono: rootWithSession,
       databaseUrl,
     });
 
-    async function observeDataRedirect(worker, path) {
+    async function observeDocumentRedirect(worker, path) {
       const response = await fetch(`${worker.origin}${path}`, { redirect: "manual" });
-      assert.equal(response.status, 302, `${path}: Hono guest redirect`);
+      assert.equal(response.status, 302, `${path}: Kit guest redirect`);
       assert.equal(response.headers.get("location"), "/auth/discord", `${path}: login location`);
       const cookies = response.headers.getSetCookie();
       assert.equal(cookies.length, 1, `${path}: one intended-login cookie`);
@@ -1078,7 +1038,7 @@ export default {
         cookies[0].startsWith(`__Host-two_login_intended=${encodeURIComponent(path)}.`),
         `${path}: cookie carries the original path and query`,
       );
-      assert.equal(response.headers.get("x-two-renderer"), null, `${path}: not a Kit render`);
+      assert.equal(response.headers.get("x-two-renderer"), "kit", `${path}: Kit response`);
       const requestId = response.headers.get("x-request-id");
       assert.ok(requestId, `${path}: request correlation survives`);
       const headers = [...SECURITY_HEADERS, "vary"].map((name) =>
@@ -1087,27 +1047,24 @@ export default {
       return { headers, cookies, body: await response.text() };
     }
 
-    for (const path of ["/admin/__data.json?tab=events", "/members/__data.json"]) {
+    for (const path of ["/admin/nope?tab=events", "/members/123/"]) {
       const [direct, installed] = await Promise.all([
-        observeDataRedirect(honoWithSession, path),
-        observeDataRedirect(kitWithSession, path),
+        observeDocumentRedirect(rootWithSession, path),
+        observeDocumentRedirect(kitWithSession, path),
       ]);
-      assert.deepEqual(installed, direct, `${path}: installed facade preserves Hono response`);
+      assert.deepEqual(installed, direct, `${path}: installed document redirect parity`);
     }
-    console.log("PASS installed Worker preserves Hono data redirects");
-
-    const kitData = await fetch(`${kitWithSession.origin}/admin/join-attempts/__data.json`, {
-      redirect: "manual",
-    });
-    assert.equal(kitData.status, 200, "Kit-owned data redirect remains a JSON response");
-    assert.deepEqual(await kitData.json(), {
-      type: "redirect",
-      status: 302,
-      location: "/auth/discord?next=%2Fadmin%2Fjoin-attempts",
-    });
+    for (const path of [
+      "/admin/__data.json?tab=events",
+      "/members/__data.json",
+      "/admin/join-attempts/__data.json",
+    ]) {
+      for (const worker of [rootWithSession, kitWithSession])
+        await assertProtectedDataRedirect(worker, path);
+    }
     console.log("PASS installed Worker preserves Kit-owned data redirects");
   }
-  await stopCompletedWorkers(workers, [kit, hono, kitWithSession, honoWithSession]);
+  await stopCompletedWorkers(workers, [kit, hono, kitWithSession, rootWithSession]);
 
   const pagePaths = [
     "/about/",
@@ -1128,7 +1085,7 @@ export default {
       await assertParity(`${method} ${path}`, path, { method }, { jsonShape: isUp });
     }
   }
-  console.log("PASS generated Worker GET/HEAD slash parity with direct Hono");
+  console.log("PASS generated Worker GET/HEAD slash parity with root build");
 
   for (const path of ["/members", "/members/", "/__browser_fixture__?state=server-contract"]) {
     const result = await assertParity(`retired or fixture-only ${path}`, path);
@@ -1139,9 +1096,9 @@ export default {
   for (const path of ["/about/", "/faq/", "/events/past/"]) {
     const res = await fetch(`${origin}${path}`, { redirect: "manual" });
     await res.arrayBuffer();
-    assert.notEqual(res.headers.get("x-two-renderer"), "kit", `${path} stays with Hono`);
+    assert.equal(res.headers.get("x-two-renderer"), "kit", `${path} is a Kit miss`);
   }
-  console.log("PASS generated Worker slash variants stay with Hono");
+  console.log("PASS generated Worker slash variants use Kit");
 
   const jsonHeaders = { "content-type": "application/json" };
   for (const path of ["/api/x", "/api/x/", "/api/x/?a=1", "/members/", "/up/", "/events/past/"]) {
@@ -1154,7 +1111,7 @@ export default {
     }
     await assertParity(`OPTIONS ${path}`, path, { method: "OPTIONS" });
   }
-  await assertParity("POST / stays with Hono", "/", {
+  await assertParity("POST /", "/", {
     method: "POST",
     headers: jsonHeaders,
     body: "{}",
@@ -1164,9 +1121,9 @@ export default {
     headers: jsonHeaders,
     body: "{}",
   });
-  assert.equal(postApiX.status, 404, "POST /api/x/ is an unknown API path answered by Hono");
+  assert.equal(postApiX.status, 404, "POST /api/x/ is an unknown API path answered by Kit");
   assert.match(postApiX.headers["content-type"] ?? "", /text\/html/);
-  console.log("PASS generated Worker unsafe-method slash parity with direct Hono");
+  console.log("PASS generated Worker unsafe-method slash parity with root build");
 
   for (const path of ["/api/agent-events", "/api/agent-events/"]) {
     const small = await assertParity(`POST ${path} small`, path, {
@@ -1198,14 +1155,14 @@ export default {
     assert.equal(refused.status, 403, `${path} cross-origin form POST is refused`);
     assert.match(refused.headers["content-security-policy"] ?? "", /default-src 'self'/);
   }
-  console.log("PASS generated Worker slash security parity with direct Hono");
+  console.log("PASS generated Worker slash security parity with root build");
 
   for (const path of ["/api", "/api/", "/api/events/", "/api/events/past/", "/auth/discord/"]) {
     const res = await assertParity(`GET ${path}`, path);
     assert.ok(res.status < 300 || res.status >= 400, `${path} does not redirect`);
     const viaKit = await fetch(`${origin}${path}`, { redirect: "manual" });
     await viaKit.arrayBuffer();
-    assert.notEqual(viaKit.headers.get("x-two-renderer"), "kit", `${path} is never Kit-rendered`);
+    assert.equal(viaKit.headers.get("x-two-renderer"), "kit", `${path} is a Kit miss`);
   }
   console.log("PASS generated Worker canonical/API boundary parity");
 
@@ -1216,13 +1173,13 @@ export default {
     ["GET", "/version/", 404],
     ["GET", "/version/__data.json", 404],
   ]) {
-    const label = `API families off: ${method} ${path}`;
+    const label = `${method} ${path}`;
     const result = await assertParity(label, path, { method });
     assert.equal(result.status, expected, label);
-    assert.equal(result.headers["x-two-renderer"], undefined, `${label}: Hono owns the response`);
+    assert.equal(result.headers["x-two-renderer"], "kit", `${label}: Kit owns the response`);
   }
-  console.log("PASS generated Worker reserved method/path parity with API families off");
-  await stopCompletedWorkers(workers, [kitWithSession, honoWithSession]);
+  console.log("PASS generated Worker reserved method/path parity");
+  await stopCompletedWorkers(workers, [kitWithSession, rootWithSession]);
 
   async function startKit(name, vars, entry = worker) {
     const instance = await startWorker(name, entry, assets, secret, vars);
@@ -1230,54 +1187,16 @@ export default {
     return instance;
   }
 
-  const [eventWritesOn, eventJsonOn, publicApiOn, feedOn, combinedOn] = await Promise.all([
-    startKit("kit-event-writes-on", { KIT_ROUTE_EVENT_WRITES: "true" }),
-    startKit("kit-event-json-on", {
-      APP_URL: honoWithSession.origin,
-      KIT_ROUTE_FEEDS: "false",
-      KIT_ROUTE_EVENT_JSON: "true",
-      KIT_ROUTE_PUBLIC_API: "false",
-    }),
-    startKit("kit-public-api-on", {
-      APP_URL: honoWithSession.origin,
-      KIT_ROUTE_FEEDS: "false",
-      KIT_ROUTE_EVENT_JSON: "false",
-      KIT_ROUTE_PUBLIC_API: "true",
-    }),
-    startKit("kit-feed-on", {
-      APP_URL: honoWithSession.origin,
-      KIT_ROUTE_FEEDS: "true",
-      KIT_ROUTE_EVENT_JSON: "false",
-      KIT_ROUTE_PUBLIC_API: "false",
-    }),
-    startKit("kit-event-json-and-feeds-on", {
-      APP_URL: honoWithSession.origin,
-      KIT_ROUTE_FEEDS: "true",
-      KIT_ROUTE_EVENT_JSON: "true",
-    }),
-  ]);
-  await assertResponseContracts({ hono: honoWithSession, off: kitWithSession, on: eventWritesOn });
-  await assertEventCreateFormParity({
-    hono: honoWithSession,
-    off: kitWithSession,
-    on: eventWritesOn,
-    databaseUrl,
-  });
-  await assertEventReadsParity({
-    hono: honoWithSession,
-    rollback: kitWithSession,
-    feedOn,
-    combinedOn,
-    eventJsonOn,
-    publicApiOn,
-    databaseUrl,
-  });
-  await stopCompletedWorkers(workers, [kitWithSession, honoWithSession, feedOn]);
+  await assertResponseContracts({ root: rootWithSession, kit: kitWithSession });
+  await assertEventCreateFormParity({ root: rootWithSession, kit: kitWithSession, databaseUrl });
+  // An identical configured origin makes feed UIDs and absolute API links comparable.
+  const reads = await startKit("kit-reads", { APP_URL: rootWithSession.origin });
+  await assertEventReadsParity({ root: rootWithSession, installed: reads, databaseUrl });
 
   await assertStaticFeedParity({
-    hono: honoWithSession,
+    root: rootWithSession,
     kit: kitWithSession,
-    feedOn,
+    installed: reads,
     databaseUrl,
     assertSubscriptionRollback: args.length
       ? async (event) => {
@@ -1292,14 +1211,13 @@ export default {
           });
         }
       : undefined,
-    startKit,
     startSecurityTxtPair: async () => {
       const appUrl = "https://policy.example.test";
       const [direct, enabled] = await Promise.all(
         [
-          ["hono-policy", join(repo, "src/worker.ts"), join(repo, "public"), "false"],
-          ["kit-policy", worker, assets, "true"],
-        ].map(async ([name, main, assetsDirectory, flag]) => {
+          ["root-policy", join(repo, "src/worker.ts"), join(repo, "public")],
+          ["kit-policy", worker, assets],
+        ].map(async ([name, main, assetsDirectory]) => {
           const entry = join(scratch, `${name}.mjs`);
           await writeFile(
             entry,
@@ -1323,7 +1241,6 @@ export default {
           const instance = await startWorker(name, entry, assetsDirectory, undefined, {
             APP_URL: appUrl,
             DATABASE_URL: undefined,
-            KIT_ROUTE_SECURITY_TXT: flag,
           });
           await listen(instance.child, instance.origin, () => instance.log);
           return instance;
@@ -1355,7 +1272,7 @@ export default authFixtureWorker(inner);\n`,
     const fixture = fileURLToPath(new URL("./fixtures/kit-machine-parity.mjs", import.meta.url));
     for (const { name, main, assetsDirectory } of [
       {
-        name: "hono-machine",
+        name: "root-machine",
         main: join(repo, "src/worker.ts"),
         assetsDirectory: join(repo, "public"),
       },
@@ -1366,7 +1283,7 @@ export default authFixtureWorker(inner);\n`,
         entry,
         `import inner from ${JSON.stringify(main)};
 import { machineParityWorker } from ${JSON.stringify(fixture)};
-export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name === "kit-machine"});\n`,
+export default machineParityWorker(inner, ${JSON.stringify(probePath)});\n`,
       );
       const instance = await startWorker(name, entry, assetsDirectory, undefined, {
         DATABASE_URL: undefined,
@@ -1391,18 +1308,17 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
     const { verifyKitMachineDisconnect } = await import("./fixtures/kit-machine-disconnect.mjs");
     await verifyKitMachineDisconnect(worker, scratch);
 
-    const markdownHono = await startWorker(
-      "hono-event-markdown",
+    const markdownRoot = await startWorker(
+      "root-event-markdown",
       join(repo, "src/worker.ts"),
       join(repo, "public"),
       secret,
-      rollback,
     );
-    await listen(markdownHono.child, markdownHono.origin, () => markdownHono.log);
+    await listen(markdownRoot.child, markdownRoot.origin, () => markdownRoot.log);
     const { assertEventMarkdownParity } = await import("./fixtures/kit-event-markdown-parity.mjs");
     const { assertEventDetailRollback } = await import("./fixtures/kit-event-detail-rollback.mjs");
     await assertEventMarkdownParity({
-      hono: markdownHono,
+      root: markdownRoot,
       kit: kitWithSession,
       databaseUrl,
       assertEventDetail: (event) =>

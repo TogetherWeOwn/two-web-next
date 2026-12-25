@@ -1,3 +1,4 @@
+import { siteRoutes } from "./helpers/route-inventory";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
@@ -17,7 +18,7 @@ import {
   isFeaturedPubliclyVisible,
 } from "../src/featured-policy";
 import { createMemorySessionStore, type SessionStore } from "../src/sessions";
-import rawApp from "../src/index";
+
 import app from "./app";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -104,7 +105,7 @@ describe("featured policy statement (pure, DB-free)", () => {
     // the inventory guard (test/helpers/route-inventory.ts) before comparing.
     const mounted = [
       ...new Set(
-        rawApp.routes
+        siteRoutes()
           .filter((r) => r.method === "POST" && r.path.includes("featured"))
           .map((r) => `${r.method} ${r.path}`),
       ),
@@ -117,9 +118,9 @@ describe("featured write surface (DB-free source allowlist)", () => {
   it("registers exactly the four moderator write routes, no public featured writer", () => {
     const writes = [
       ...new Set(
-        adminApp(createMemorySessionStore())
-          .routes.filter((r) => r.method === "POST" && r.path.includes("featured"))
-          .map((r) => `${r.method} ${r.path}`),
+        siteRoutes()
+          .filter((r) => r.method === "POST" && r.path.includes("featured"))
+          .map((r) => `${r.method} ${r.path.replace(/^\/admin/, "")}`),
       ),
     ].sort();
     expect(writes).toEqual([

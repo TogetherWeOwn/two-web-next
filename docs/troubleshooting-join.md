@@ -263,7 +263,7 @@ reset credentials, edit database rows, deploy or restart anything.
 
 This guide describes the implementation, not a live staging certification:
 
-- [Join routes](../src/join/route.ts): journey cookies, ten-minute expiry,
+- [Join routes](../src/join/route-start.ts): journey cookies, ten-minute expiry,
   recovery wording, attempt recording and successful-session issuance.
 - [Join service](../src/join/service.ts): outcomes, safe return validation,
   throttling and the direct Discord add-member call.
@@ -273,10 +273,10 @@ This guide describes the implementation, not a live staging certification:
 - [Write recovery](../src/write-recovery.tsx): expired-write redirects,
   recovery copy and one-shot notice behavior.
 - [Auth routes](../src/auth/routes.ts): `/auth/discord`, its callback, failed
-  auto-join retry and logout; [app routes](../src/index.tsx): `/discord`;
+  auto-join retry and logout; [app routes](../src/http/session.ts): `/discord`;
   [page text](../web/src/routes/): notices, join/recovery pages and FAQ.
 - [Role lookup](../src/roles.ts) and [rate-limit response](../src/error-responses.ts).
-- [Admin routes](../src/admin/routes.tsx), [admin pages](../web/src/routes/admin/),
+- [Admin routes](../src/admin/kit-serving.ts), [admin pages](../web/src/routes/admin/),
   [table queries](../src/admin/table-list.ts), [admin reads](../src/admin/reads.ts)
   and [join-funnel widget](../src/admin/join-funnel.ts): read-only controls,
   retention window, pagination and cached aggregate diagnostics.

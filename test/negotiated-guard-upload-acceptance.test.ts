@@ -1,9 +1,10 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requestBodyLimit } from "../src/body-limit";
 import type { Env } from "../src/env";
 import { forbidden } from "../src/errors";
-import { sameOrigin } from "../src/same-origin";
+import { crossOriginRefusal } from "../src/same-origin";
+import { isSameOriginAllowed } from "../src/route-ownership";
 
 vi.mock("postgres", () => ({
   default: () => {
@@ -60,27 +61,33 @@ async function branded(response: Response, status: number, heading: string) {
 }
 
 function guarded() {
-  const app = new Hono<{ Bindings: Env }>();
   const entered = vi.fn();
-  app.use("*", async (c, next) => {
-    c.header("vary", "Origin, Cookie");
-    await next();
-  });
-  app.use("*", sameOrigin);
-  app.all("*", (c) => {
-    entered();
-    return c.text("accepted");
-  });
+  const app = {
+    async request(path: string, init: RequestInit, env: Env) {
+      const req = new Request(new URL(path, env.APP_URL), init);
+      const c = requestContext(req, { env });
+      c.header("vary", "Origin, Cookie");
+      if (!isSameOriginAllowed(req, env.APP_URL)) return crossOriginRefusal(c);
+      entered();
+      return c.text("accepted");
+    },
+  };
   return { app, entered };
 }
 
-function uploadFixture(path = "/form") {
-  const app = new Hono<{ Bindings: Env }>();
+function uploadFixture() {
   const entered = vi.fn();
-  app.post(path, requestBodyLimit("form"), (c) => {
-    entered();
-    return c.text("accepted");
-  });
+  const app = {
+    async request(input: Request | string, init: RequestInit | undefined, env: Env) {
+      const req =
+        typeof input === "string" ? new Request(new URL(input, env.APP_URL), init) : input;
+      const c = requestContext(req, { env });
+      const refusal = await requestBodyLimit("form")(c, async () => {});
+      if (refusal) return refusal;
+      entered();
+      return c.text("accepted");
+    },
+  };
   return { app, entered };
 }
 
@@ -223,7 +230,7 @@ describe("unreadable uploads refuse as negotiated 400s, never route failures", (
   it.each(["/api/upload", "/events", "/events/fixture/publish"])(
     "%s unreadable machine upload stays JSON even with browser Accept",
     async (path) => {
-      const { app, entered } = uploadFixture(path);
+      const { app, entered } = uploadFixture();
       const response = await app.request(brokenUpload(path, BROWSER), undefined, env);
       expect(response.status).toBe(400);
       expect(entered).not.toHaveBeenCalled();
@@ -235,7 +242,7 @@ describe("unreadable uploads refuse as negotiated 400s, never route failures", (
   it.each(FEEDS)(
     "%s unreadable upload retains plaintext bytes for browser Accept",
     async (path) => {
-      const { app, entered } = uploadFixture(path);
+      const { app, entered } = uploadFixture();
       const response = await app.request(brokenUpload(path, BROWSER), undefined, env);
       expect(response.status).toBe(400);
       expect(response.headers.get("content-type")).toContain("text/plain");
@@ -266,10 +273,9 @@ describe("unreadable uploads refuse as negotiated 400s, never route failures", (
 
 describe("existing forbidden feed bytes stay outside branded negotiation", () => {
   it.each(FEEDS)("%s never turns Forbidden into HTML or JSON", async (path) => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.get(path, (c) => forbidden(c));
     for (const accept of [BROWSER, "application/json"]) {
-      const response = await app.request(path, { headers: { accept } }, env);
+      const req = new Request(new URL(path, env.APP_URL), { headers: { accept } });
+      const response = await forbidden(requestContext(req, { env }));
       expect(response.status).toBe(403);
       expect(response.headers.get("content-type")).toContain("text/plain");
       expect(await response.text()).toBe("Forbidden");

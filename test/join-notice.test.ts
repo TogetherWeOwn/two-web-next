@@ -4,12 +4,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { publishedVersion } from "../ci/legal-page-version.mjs";
 import { aboutPageData } from "../src/about-content";
 import { renderTerms, TERMS_UPDATED } from "../src/ai-friendly/terms";
-import type { Env, Session } from "../src/env";
-import type { PublicEvent } from "../src/events/reads";
+import type { Env } from "../src/env";
+
 import { FAQS } from "../src/faq-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
 import { siteRouteInventory } from "./helpers/route-inventory";
-import honoApp from "../src/index";
+
 import { POLICY_VERSION, renderPolicyPage } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { RULES } from "../src/rules-content";
@@ -107,7 +107,7 @@ describe("no other page shows the notice", () => {
   it("every GET route without parameters", async () => {
     const paths = [
       ...new Set(
-        siteRouteInventory(honoApp)
+        siteRouteInventory()
           .filter(({ method, path }) => method === "GET" && !/[:*]/.test(path))
           .map(({ path }) => path),
       ),

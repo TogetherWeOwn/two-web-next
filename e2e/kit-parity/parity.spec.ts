@@ -5,6 +5,8 @@ import {
   test,
   type APIRequestContext,
   type APIResponse,
+  type BrowserContext,
+  type PlaywrightWorkerArgs,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -41,7 +43,6 @@ import {
   kitFixtureOwnsMemberBoard,
   kitFixtureSessionSecret,
   KIT_ORIGIN,
-  memberBoardDataRows,
   memberBoardTable,
   normalizeOrigin,
   parityTargets,
@@ -54,9 +55,7 @@ import { expectSavedReviewActions } from "../saved-review-actions";
 import {
   KIT_LABELED_VIEWER_CELLS,
   KIT_VIEWER_ROW_NAME,
-  normalizeKitViewerRow,
   SEEDED_VIEWER_CELLS,
-  SEEDED_VIEWER_ROW,
 } from "./member-board-viewer-row.mjs";
 import { postParityQaLogin } from "./parity-qa-login.mjs";
 
@@ -89,6 +88,13 @@ test.beforeAll(async ({ playwright }) => {
 
 test.afterAll(async () => {
   try {
+    const statusHash = kitMember?.statusHash;
+    if (statusHash) {
+      await withSessionDb(async (sql) => {
+        await sql`delete from web_session_grace where status_hash = ${statusHash}`;
+        await sql`delete from web_sessions where status_hash = ${statusHash}`;
+      });
+    }
     const id = memberRsvpId;
     if (id !== null) {
       await withSessionDb(async (sql) => {
@@ -141,29 +147,74 @@ function honoMemberCookie(): Promise<string> {
   return memberCookiePromise;
 }
 
-function signCookieForTarget(source: string, target: ParityTarget): string {
-  if (target.name !== "kit") return source;
-  const eq = source.indexOf("=");
-  const signed = source.slice(eq + 1);
-  const raw = signed.slice(0, signed.lastIndexOf("."));
-  const signature = createHmac("sha256", kitFixtureSessionSecret()).update(raw).digest("base64");
-  return `${source.slice(0, eq + 1)}${raw}.${signature}`;
+// Each full board read rotates its session. Give the second Worker its own
+// lineage for the same QA member so neither Worker retires the other's bearer.
+let kitMember: { cookie: string; statusHash: string } | undefined;
+async function seedKitMember() {
+  const identity = QA_IDENTITIES["qa-member"]!;
+  const bearer = `two_${randomBytes(32).toString("base64url")}`;
+  const statusHash = createHash("sha256").update(bearer).digest("hex");
+  const signature = createHmac("sha256", kitFixtureSessionSecret()).update(bearer).digest("base64");
+  await withSessionDb(async (sql) => {
+    await sql`
+      insert into web_sessions (token_hash, status_hash, user_id, username, member, moderator, expires_at)
+      values (${statusHash}, ${statusHash}, ${identity.discordId}, ${identity.username}, true, false, now() + interval '120 minutes')`;
+  });
+  return { cookie: `__Host-two_session=${bearer}.${signature}`, statusHash };
 }
 
 async function memberCookie(target: ParityTarget): Promise<string> {
-  const pair = await honoMemberCookie();
-  const hono = targets.find((candidate) => candidate.name === "hono")!;
-  const state = await api(hono).storageState();
+  const state = await api(target).storageState();
   const current = state.cookies.find((cookie) => cookie.name === "__Host-two_session");
-  const source = current ? `${current.name}=${current.value}` : pair;
-  return signCookieForTarget(source, target);
+  if (current) return `${current.name}=${current.value}`;
+  if (target.name === "hono") return honoMemberCookie();
+  kitMember ??= await seedKitMember();
+  return kitMember.cookie;
+}
+
+// The QA login context is disposed after setup. Seed the browser directly
+// from the signed session, even when the new API context has an empty jar.
+function browserSession(target: ParityTarget, cookie: string | null) {
+  return {
+    cookies: cookie
+      ? [
+          {
+            name: "__Host-two_session",
+            value: cookie.slice(cookie.indexOf("=") + 1),
+            domain: new URL(target.origin).hostname,
+            path: "/",
+            expires: -1,
+            httpOnly: true,
+            secure: true,
+            sameSite: "Lax" as const,
+          },
+        ]
+      : [],
+    origins: [],
+  };
+}
+
+async function keepBrowserSession(
+  target: ParityTarget,
+  context: BrowserContext,
+  playwright: PlaywrightWorkerArgs["playwright"],
+) {
+  const storageState = await context.storageState();
+  expect(storageState.cookies.some((cookie) => cookie.name === "__Host-two_session")).toBe(true);
+  const replacement = await playwright.request.newContext({
+    baseURL: target.origin,
+    ignoreHTTPSErrors: target.ignoreHTTPSErrors,
+    storageState,
+  });
+  await api(target).dispose();
+  contexts.set(target.name, replacement);
 }
 
 const QA_MODERATOR_DISCORD_ID = "900000000000001397";
 const QA_MODERATOR_USERNAME = "QA Moderator";
 
 let renewalMintCount = 0;
-async function isolatedRenewalCookie(target: ParityTarget): Promise<string> {
+async function isolatedRenewalCookie(): Promise<string> {
   renewalMintCount += 1;
   const bearer = `two_${randomBytes(32).toString("base64url")}`;
   const tokenHash = createHash("sha256").update(bearer).digest("hex");
@@ -182,7 +233,7 @@ async function isolatedRenewalCookie(target: ParityTarget): Promise<string> {
         and predecessor_hash != ${tokenHash} and successor_hash != ${tokenHash}`;
   });
   const signature = createHmac("sha256", kitFixtureSessionSecret()).update(bearer).digest("base64");
-  return signCookieForTarget(`__Host-two_session=${bearer}.${signature}`, target);
+  return `__Host-two_session=${bearer}.${signature}`;
 }
 
 function bearerFromCookie(cookie: string): string {
@@ -253,47 +304,44 @@ function memberGoingRsvp(): Promise<void> {
   return memberRsvpPromise;
 }
 
-function expectNoMarker(headers: Record<string, string>, label: string) {
-  expect(
-    headers["x-two-renderer"] ?? null,
-    `${label}: Hono-owned response carries no Kit marker`,
-  ).toBeNull();
-}
-
 async function compactMenu(page: Page) {
-  if (
-    (page.viewportSize()?.width ?? Infinity) > 820 ||
-    !(await page.locator("header#menu-sheet").count())
-  ) {
-    return null;
-  }
-  const name = { name: "Menu", exact: true };
-  return page.getByRole("button", name).or(page.getByRole("link", name));
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  return (await menu.isVisible()) ? menu : null;
 }
 
 async function closeCompactMenu(page: Page, menu: Awaited<ReturnType<typeof compactMenu>>) {
-  if (menu)
-    await menu
-      .or(page.getByRole("link", { name: "Close menu", exact: true }))
-      .last()
-      .click();
+  if (!menu) return;
+  await menu.click();
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeHidden();
 }
 
 function headerSignOut(page: Page) {
   return page
-    .locator('.header-account form[method="post"][action="/logout"] button[type="submit"]')
+    .locator('.ember-account form[method="post"][action="/logout"] button[type="submit"]')
     .and(page.getByRole("button", { name: "Sign out", exact: true }));
 }
 
-function expectGuestChrome(body: string, marker: string | null, href?: string) {
-  if (marker === "kit") expect(hasKitGuestChrome(body, href)).toBe(true);
-  else expect(body).toContain("Welcome, guest");
+function expectViewerRow(body: string) {
+  const rows = [...renderedElements(parseRenderedPage(body), { tag: "tr" })].filter(
+    (row) => renderedAttribute(row, "aria-current") === "true",
+  );
+  expect(rows).toHaveLength(1);
+  const headers = [...renderedElements(rows[0]!, { tag: "th" })];
+  expect(headers).toHaveLength(1);
+  expect(renderedAttribute(headers[0]!, "scope")).toBe("row");
+  expect(renderedText(headers[0]!).replace(/\s+/g, " ").trim()).toBe("QA Member You");
+  expect(Array.from(renderedElements(rows[0]!, { tag: "td" }), renderedText)).toEqual(["1", "1"]);
 }
 
-test("kit: capture synthetic non-member and account-hidden headers", async ({ browser }) => {
+function expectGuestChrome(body: string, href?: string) {
+  expect(hasKitGuestChrome(body, href)).toBe(true);
+  expect(body).not.toContain("Sign out");
+}
+
+test("kit: capture synthetic non-member and board error headers", async ({ browser }) => {
   test.setTimeout(120_000);
   requireGithubRunner();
-  for (const state of ["non-member", "account-hidden"] as const) {
+  for (const state of ["non-member", "board-error"] as const) {
     for (const width of [1280, 390]) {
       const bearer = `two_${randomBytes(32).toString("base64url")}`;
       const tokenHash = createHash("sha256").update(bearer).digest("hex");
@@ -326,7 +374,7 @@ test("kit: capture synthetic non-member and account-hidden headers", async ({ br
         await withSessionDb(async (sql) => {
           await sql`
             insert into web_sessions (token_hash, status_hash, user_id, username, avatar, member, moderator, expires_at)
-            values (${tokenHash}, ${tokenHash}, ${userId}, 'Synthetic Viewer', null, ${state === "account-hidden"}, false, ${new Date(Date.now() + 120 * 60 * 1000)})`;
+            values (${tokenHash}, ${tokenHash}, ${userId}, 'Synthetic Viewer', null, ${state === "board-error"}, false, ${new Date(Date.now() + 120 * 60 * 1000)})`;
         });
         await context.route("**/*", (route) =>
           new URL(route.request().url()).origin === KIT_ORIGIN
@@ -342,11 +390,15 @@ test("kit: capture synthetic non-member and account-hidden headers", async ({ br
         if (state === "non-member") {
           await expect(page.getByRole("region", { name: "Lifeline" })).toHaveCount(0);
           await (await compactMenu(page))?.click();
-          await expect(page.locator(".header-account .who")).toHaveText("Synthetic Viewer");
+          await expect(page.locator(".ember-account .ember-who")).toHaveText("Synthetic Viewer");
           await expect(headerSignOut(page)).toBeVisible();
-          await expect(page.locator('.main-nav a[href="/leaderboards/members"]')).toHaveCount(0);
+          await expect(page.locator('.ember-nav a[href="/leaderboards/members"]')).toHaveCount(0);
         } else {
-          await expect(page.locator(".header-account")).toHaveCount(0);
+          await (await compactMenu(page))?.click();
+          await expect(page.locator(".ember-account .ember-who")).toHaveText("Synthetic Viewer");
+          await expect(headerSignOut(page)).toBeVisible();
+          await expect(page.getByRole("main")).not.toContainText("Synthetic Viewer");
+          await expect(page.getByRole("main").getByRole("table")).toHaveCount(0);
           await expect(
             page.getByRole("heading", { name: "Check the board filters" }),
           ).toBeVisible();
@@ -360,9 +412,14 @@ test("kit: capture synthetic non-member and account-hidden headers", async ({ br
         expect((await page.goto("/events"))?.headers()["x-two-renderer"]).toBe("kit");
         await (await compactMenu(page))?.click();
         const header = page.getByRole("banner");
-        await expect(header.locator('a[href="/join"]')).toHaveCount(0);
-        if (state === "non-member") await expect(headerSignOut(page)).toHaveCount(1);
-        else await expect(header.getByRole("link", { name: "Open Discord" })).toHaveCount(1);
+        await expect(headerSignOut(page)).toBeVisible();
+        const primary = header.getByRole("navigation", { name: "Primary" });
+        await expect(primary.getByRole("link", { name: "Join", exact: true })).toHaveCount(
+          state === "non-member" ? 1 : 0,
+        );
+        await expect(primary.getByRole("link", { name: "Ladder" })).toHaveCount(
+          state === "non-member" ? 0 : 1,
+        );
       } finally {
         try {
           await context.close();
@@ -392,14 +449,12 @@ for (const target of targets) {
       const response = await api(target).get("/events/past");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      const expectedMarker = target.name === "kit" ? expectedKitMarker("/events/past") : null;
-      expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).toContain('data-testid="past-events"');
       expect(body).toContain("E2E Past Night");
-      expect(body).toContain("Welcome, guest");
-      expect(body).not.toContain("Sign out");
+      expectGuestChrome(body, "/auth/discord?next=%2Fevents%2Fpast");
     });
 
     test("head declares the SVG favicon with PNG fallbacks", async () => {
@@ -432,8 +487,7 @@ for (const target of targets) {
       const response = await api(target).get("/events");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      const expectedMarker = target.name === "kit" ? expectedKitMarker("/events") : null;
-      expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
       expect(response.headers()["cache-control"]).toMatch(/^public, max-age=(?:[1-9]|[1-5]\d|60)$/);
       const eventsVaryTokens = (response.headers()["vary"] ?? "")
         .split(",")
@@ -460,20 +514,21 @@ for (const target of targets) {
       expect(body).toContain('data-testid="events-past-archive-link"');
       expect(body).toContain('data-testid="events-subscribe"');
       expect(body).toContain("E2E Community Night");
-      expectGuestChrome(body, expectedMarker);
-      expect(body).not.toContain("Sign out");
+      expectGuestChrome(body);
     });
 
-    test("the JSON read stays Hono-owned and POST uses the fixture's write owner", async () => {
+    test("the JSON collection follows the feed switch and POST uses the fixture's write owner", async () => {
       const post = await api(target).post("/events", {
         headers: { origin: target.origin },
         data: { title: "Seed swap" },
       });
       expect(post.status()).toBe(401);
-      expect(post.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(post.headers()["x-two-renderer"]).toBe("kit");
       const json = await api(target).get("/events.json");
       expect(json.status()).toBe(401);
-      expect(json.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(json.headers()["x-two-renderer"] ?? null).toBe("kit");
+      expect(json.headers()["cache-control"]).toBe("private, no-store");
+      expect(json.headers()["set-cookie"]).toBeUndefined();
       const requestId = json.headers()["x-request-id"];
       expect(requestId).toBeTruthy();
       expect(await json.json()).toEqual({ error: "unauthenticated", request_id: requestId });
@@ -485,14 +540,12 @@ for (const target of targets) {
       const response = await api(target).get("/join");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      const expectedMarker = target.name === "kit" ? "kit" : null;
-      expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).toContain('data-testid="join-oneclick"');
       expect(body).toContain('data-testid="join-invite"');
-      expectGuestChrome(body, expectedMarker, "/auth/discord");
-      expect(body).not.toContain("Sign out");
+      expectGuestChrome(body, "/auth/discord");
       expect(body).not.toContain("<iframe");
       const hasLoad = body.includes('data-testid="join-widget-load"');
       const hasFallback = body.includes('data-testid="join-widget-fallback"');
@@ -522,8 +575,7 @@ for (const target of targets) {
       const response = await api(target).get("/auth/recover?next=%2Fprofile%3Fedit%3D1");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("text/html");
-      const expectedMarker = target.name === "kit" ? "kit" : null;
-      expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).toContain('id="recovery-heading"');
@@ -531,8 +583,7 @@ for (const target of targets) {
       expect(body).toContain('data-testid="recovery-invite"');
       expect(body).toContain('href="/auth/discord?next=%2Fprofile%3Fedit%3D1"');
       expect(body).toContain('href="/join" data-testid="recovery-invite"');
-      expect(body).toContain("Welcome, guest");
-      expect(body).not.toContain("Sign out");
+      expectGuestChrome(body, "/auth/discord");
       expect(body).not.toContain("<script");
       expect(body).not.toContain("<iframe");
       expect(response.headers()["cache-control"]).toBe("no-store, private");
@@ -548,7 +599,7 @@ for (const target of targets) {
           headers: { "if-none-match": "*" },
         });
         expect(head.status()).toBe(200);
-        expect(head.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
+        expect(head.headers()["x-two-renderer"]).toBe("kit");
         expect(head.headers()["cache-control"]).toBe("no-store, private");
         expect(head.headers()["set-cookie"]).toContain("__Host-two_login_intended=");
         expect(head.headers().etag).toBeUndefined();
@@ -582,27 +633,19 @@ for (const target of targets) {
           expect(response.headers()["content-type"]).toContain("text/html");
           const derived = expectedKitMarker(path);
           expect(derived, `manifest owns ${path} on Kit`).toBe("kit");
-          const expectedMarker = target.name === "kit" ? derived : null;
-          expect(
-            response.headers()["x-two-renderer"] ?? null,
-            `${target.name} ${path} marker`,
-          ).toBe(expectedMarker);
-          if (target.name === "kit")
-            expect(
-              response.headers()["x-two-renderer"] ?? null,
-              `${path} Kit target answers from Kit`,
-            ).toBe("kit");
+          expect(response.headers()["x-two-renderer"], `${target.name} ${path} marker`).toBe(
+            derived,
+          );
           expect(response.headers()["cache-control"]).toBe("public, max-age=300");
           const body = await response.text();
           expect(scrubSecrets(body), `${target.name} ${path} secret scrub`).toEqual([]);
-          expect(body).toContain("<table>");
+          const grids = [...renderedElements(parseRenderedPage(body), { tag: "table" })];
+          expect(grids).toHaveLength(path === "/hotzones" || path === "/hotzones/joins" ? 1 : 0);
           expect(body).toContain('<meta name="robots" content="noindex, follow"');
           const header = body.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
           expect(header).toContain('href="/join"');
-          expect(header).toContain("Open Discord");
-          expect(header).not.toContain("Sign in with Discord");
+          expectGuestChrome(body, `/auth/discord?next=${encodeURIComponent(path)}`);
           expect(header).not.toContain("/join/discord");
-          expect(body).not.toContain("Sign out");
           expect(body).not.toMatch(/discord_id|created_at/i);
           expect(body).toContain('<link rel="canonical"');
         }
@@ -642,13 +685,12 @@ for (const target of targets) {
         for (const path of hotzonePaths) {
           const response = await guest.get(path, { headers: { cookie: "parity-cache=1" } });
           expect(response.status(), `${target.name} ${path}`).toBe(200);
-          expect(response.headers()["cache-control"]).toBe(
-            target.name === "kit" ? "private, no-store" : "public, max-age=300",
-          );
+          expect(response.headers()["cache-control"]).toBe("private, no-store");
           expect(response.headers()["vary"] ?? "").toMatch(/cookie/i);
           const body = await response.text();
           expect(scrubSecrets(body)).toEqual([]);
-          expect(body).toContain("<table>");
+          const grids = [...renderedElements(parseRenderedPage(body), { tag: "table" })];
+          expect(grids).toHaveLength(path === "/hotzones" || path === "/hotzones/joins" ? 1 : 0);
           expect(body).not.toContain('data-testid="auth-error"');
           expect(body).not.toContain("Sign out");
         }
@@ -698,13 +740,13 @@ for (const target of targets) {
       });
     }
 
-    test("unknown signal falls through to the Hono 404", async () => {
+    test("unknown signal returns a 404 without a grid", async () => {
       const response = await api(target).get("/hotzones/bogus");
       expect(response.status()).toBe(404);
       expect(
         response.headers()["x-two-renderer"] ?? null,
-        `${target.name} unknown signal carries no Kit marker`,
-      ).toBeNull();
+        `${target.name} unknown signal is a Kit 404`,
+      ).toBe("kit");
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).not.toContain("<table>");
@@ -728,15 +770,14 @@ for (const target of targets) {
     });
 
     test("member board serves overall, relative, season and activity views privately", async () => {
-      const cookie = await memberCookie(target);
       if (target.name === "kit")
         expect(kitFixtureOwnsMemberBoard(), "Kit fixture owns the member board").toBe(true);
-      const expectedMarker = target.name === "kit" ? "kit" : null;
+      const expectedMarker = "kit";
       await expect
         .poll(
           async () => {
             const ready = await api(target).get("/leaderboards/members", {
-              headers: { cookie },
+              headers: { cookie: await memberCookie(target) },
             });
             return (
               ready.status() === 200 &&
@@ -756,7 +797,9 @@ for (const target of targets) {
         { path: "/leaderboards/members?season=2026", ranked: false },
         { path: "/leaderboards/members?activity=valheim", ranked: false },
       ]) {
-        const response = await api(target).get(path, { headers: { cookie } });
+        const response = await api(target).get(path, {
+          headers: { cookie: await memberCookie(target) },
+        });
         expect(response.status(), `${target.name} ${path}`).toBe(200);
         expect(response.headers()["content-type"]).toContain("text/html");
         expect(response.headers()["x-two-renderer"] ?? null).toBe(expectedMarker);
@@ -770,11 +813,7 @@ for (const target of targets) {
         expect(body).not.toContain("Welcome, guest");
         expect(body).not.toContain('href="/members/');
         if (ranked) {
-          const table = memberBoardTable(body);
-          expect(
-            target.name === "kit" ? normalizeKitViewerRow(table) : table,
-            `${target.name} ${path}: ranked viewer row`,
-          ).toContain(SEEDED_VIEWER_ROW);
+          expectViewerRow(body);
         } else {
           expect(
             memberBoardStatus(body, allowsEndedMemberBoardCopy(path)),
@@ -788,46 +827,37 @@ for (const target of targets) {
           normalized.not.toContain(KIT_LABELED_VIEWER_CELLS);
         }
       }
-      if (target.name === "kit") {
-        const sparks = await api(target).get("/leaderboards/members?board=sparks", {
-          headers: { cookie },
-        });
-        expect(sparks.status()).toBe(200);
-        expect(sparks.headers()["cache-control"]).toBe("private, no-store");
-        expect(sparks.headers()["x-two-renderer"]).toBe(expectedMarker);
-        const sparksHtml = await sparks.text();
-        const headings = renderedElements(parseRenderedPage(sparksHtml), { tag: "h1" });
-        expect(Array.from(headings, renderedText)).toEqual(["Rooms Sparked"]);
-        expect(sparksHtml).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
-      }
+      const sparks = await api(target).get("/leaderboards/members?board=sparks", {
+        headers: { cookie: await memberCookie(target) },
+      });
+      expect(sparks.status()).toBe(200);
+      expect(sparks.headers()["cache-control"]).toBe("private, no-store");
+      expect(sparks.headers()["x-two-renderer"]).toBe(expectedMarker);
+      const sparksHtml = await sparks.text();
+      const headings = renderedElements(parseRenderedPage(sparksHtml), { tag: "h1" });
+      expect(Array.from(headings, renderedText)).toEqual(["Rooms Sparked"]);
+      expect(sparksHtml).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
     });
 
     test("member board data request carries no Discord IDs", async () => {
-      // SvelteKit serves __data.json from the load's return value even with
-      // csr = false, so the Kit payload must carry rank + name + count +
-      // isViewer only: no ranked member's Discord ID, no viewerId. Hono
-      // never served this path, so its body must carry no IDs either.
       const cookie = await memberCookie(target);
       await memberGoingRsvp();
       const response = await api(target).get("/leaderboards/members/__data.json", {
         headers: { cookie },
       });
-      if (target.name === "kit") expect(response.status()).toBe(200);
+      expect(response.status()).toBe(404);
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).not.toContain("userId");
       expect(body).not.toContain("viewerId");
-      if (target.name === "kit") {
-        expect(memberBoardDataRows(body), "Kit __data.json rows").toEqual([
-          { rank: 1, username: "QA Member", count: 1, isViewer: true },
-        ]);
-      }
+      expect(body).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
+      expect(body).not.toContain("QA Member");
     });
 
     test("bad season, scope and activity answer 400 before any board", async () => {
       const cookie = await memberCookie(target);
       for (const path of [
-        ...(target.name === "kit" ? ["/leaderboards/members?board=sparks&scope=relative"] : []),
+        "/leaderboards/members?board=sparks&scope=relative",
         "/leaderboards/members?season=bogus",
         "/leaderboards/members?scope=friends",
         "/leaderboards/members?scope=bogus",
@@ -851,7 +881,7 @@ for (const target of targets) {
     }) => {
       if (target.name === "kit")
         expect(kitFixtureOwnsEventDetail(), "Kit fixture owns the event detail").toBe(true);
-      const expectedMarker = target.name === "kit" ? "kit" : null;
+      const expectedMarker = "kit";
       const guest = await playwright.request.newContext({
         baseURL: target.origin,
         ignoreHTTPSErrors: target.ignoreHTTPSErrors,
@@ -885,27 +915,22 @@ for (const target of targets) {
         expect(body).toContain('rel="canonical"');
         expect(body).toContain(`/events/${EVENT_KEY}.ics`);
         expect(body).not.toContain('data-testid="event-attendees"');
-        expect(body).not.toContain("Sign out");
-        expect(body).toContain("Welcome, guest");
-        if (target.name === "kit") {
-          expect(body).toContain('data-testid="kit-seat-card"');
-          expect(body).toContain("Log in to RSVP");
-          expect(body).toContain("come straight back here.");
-        }
+        expectGuestChrome(body, `/auth/discord?next=${encodeURIComponent(EVENT_PATH)}`);
+        expect(body).toContain('data-testid="kit-seat-card"');
+        expect(body).toContain("Log in to RSVP");
+        expect(body).toContain("come straight back here.");
       } finally {
         await guest.dispose();
       }
     });
 
-    test("member renders the no-JS RSVP form posting to the Hono controller", async ({
-      playwright,
-    }) => {
+    test("member gets a no-JS RSVP form and a renewed session", async ({ playwright, request }) => {
       test.setTimeout(30_000 + qaLoginRetryBudgetMs(1));
       if (target.name === "kit")
         expect(kitFixtureOwnsEventDetail(), "Kit fixture owns the event detail").toBe(true);
-      const expectedMarker = target.name === "kit" ? "kit" : null;
+      const expectedMarker = "kit";
       const cookie =
-        target.name === "kit" ? await isolatedRenewalCookie(target) : await memberCookie(target);
+        target.name === "kit" ? await isolatedRenewalCookie() : await memberCookie(target);
       const prior = await ageSessionNearExpiry(cookie);
       let response: APIResponse | undefined;
       let body = "";
@@ -914,7 +939,11 @@ for (const target of targets) {
         .poll(
           async () => {
             const startedAt = Date.now();
-            const candidate = await api(target).get(EVENT_PATH, { headers: { cookie } });
+            // Keep the isolated moderator's renewal out of the member cookie jar.
+            const candidate =
+              target.name === "kit"
+                ? await request.get(target.origin + EVENT_PATH, { headers: { cookie } })
+                : await api(target).get(EVENT_PATH, { headers: { cookie } });
             const candidateBody = await candidate.text();
             if (
               candidate.status() === 200 &&
@@ -943,11 +972,14 @@ for (const target of targets) {
       expect(body).not.toContain('data-testid="event-join-pitch"');
       expect(body).toContain(`action="/e/${EVENT_KEY}/rsvp"`);
       expect(body).toContain("/islands/rsvp-button.js");
-      if (target.name === "kit") {
-        expect(body).toContain('data-testid="kit-seat-card"');
-        expect(body).toMatch(/\d+ of 10 in/);
-        expect(body).not.toContain("Log in to RSVP");
+      expect(body).toContain('data-testid="kit-seat-card"');
+      // The reference member already signed up. The isolated renewal session has no RSVP.
+      if (target.name === "kit") expect(body).toMatch(/\d+ of 10 in/);
+      else {
+        expect(body).toContain('data-state="saved"');
+        expect(renderedText(parseRenderedPage(body))).toContain("You're in");
       }
+      expect(body).not.toContain("Log in to RSVP");
       expect(body).toContain("Sign out");
       expect(body).not.toContain("Welcome, guest");
       const sessionSets = (await response.headersArray())
@@ -1000,8 +1032,7 @@ for (const target of targets) {
             expect(againBody).not.toContain("Welcome, guest");
           } else {
             expect(againBody).toContain('data-testid="event-join-pitch"');
-            expect(againBody).not.toContain("Sign out");
-            expect(againBody).toContain("Welcome, guest");
+            expectGuestChrome(againBody, `/auth/discord?next=${encodeURIComponent(EVENT_PATH)}`);
           }
         } finally {
           await replay.dispose();
@@ -1009,19 +1040,24 @@ for (const target of targets) {
       }
     });
 
-    test("JSON and ICS stay Hono-owned and the fixture selects Kit for RSVP writes", async () => {
+    test("event JSON and ICS use their own routes and RSVP uses the fixture's write owner", async () => {
       const cookie = await memberCookie(target);
       const json = await api(target).get(`/events/${EVENT_KEY}`, { headers: { cookie } });
       expect(json.status(), `${target.name} event JSON`).toBe(200);
-      expectNoMarker(json.headers(), `${target.name} event JSON`);
+      expect(json.headers()["x-two-renderer"] ?? null).toBe("kit");
+      expect(json.headers()["cache-control"]).toBe("private, no-cache");
+      expect((await json.json()).data.event_key).toBe(EVENT_KEY);
 
       const ics = await api(target).get(`/events/${EVENT_KEY}.ics`);
       expect(ics.status(), `${target.name} event ICS`).toBe(200);
-      expectNoMarker(ics.headers(), `${target.name} event ICS`);
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe("kit");
+      expect(ics.headers()["cache-control"]).toBe("max-age=300, private");
+      expect(ics.headers()["set-cookie"]).toBeUndefined();
+      expect(await ics.text()).toContain(`UID:${EVENT_KEY}@`);
 
       const put = await api(target).put(`/events/${EVENT_KEY}/rsvp`, { data: {} });
       expect([401, 403, 404, 422], `${target.name} RSVP PUT refused`).toContain(put.status());
-      expect(put.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(put.headers()["x-two-renderer"]).toBe("kit");
 
       const post = await api(target).post(EVENT_PATH + "/rsvp", {
         data: "status=going",
@@ -1030,7 +1066,7 @@ for (const target of targets) {
       expect([303, 401, 403], `${target.name} RSVP POST refused/redirected`).toContain(
         post.status(),
       );
-      expect(post.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(post.headers()["x-two-renderer"]).toBe("kit");
     });
   });
 
@@ -1039,11 +1075,17 @@ for (const target of targets) {
       const response = await api(target).get("/sitemap_index.xml");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("application/xml");
-      expectNoMarker(response.headers(), `${target.name} sitemap`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).toContain("<urlset");
       expect(body).toContain("/e/01J00000000000000000000001</loc>");
+    });
+
+    test("missing event calendars stay out of search results", async () => {
+      const response = await api(target).get("/events/01J00000000000000000000999.ics");
+      expect(response.status()).toBe(404);
+      expect(response.headers()["x-robots-tag"]).toBe("noindex, nofollow");
     });
 
     test("RSS and ICS carry the contract envelopes with no cookies", async () => {
@@ -1052,30 +1094,33 @@ for (const target of targets) {
       expect(rss.headers()["content-type"]).toBe("application/rss+xml; charset=utf-8");
       expect(rss.headers()["cache-control"]).toBe("max-age=300, public");
       expect(rss.headers()["set-cookie"] ?? null).toBeNull();
-      expectNoMarker(rss.headers(), `${target.name} rss`);
+      expect(rss.headers()["x-two-renderer"] ?? null).toBe("kit");
       expect(await rss.text()).toContain('<guid isPermaLink="true">');
 
       const ics = await api(target).get("/events.ics");
       expect(ics.status()).toBe(200);
       expect(ics.headers()["content-type"]).toBe("text/calendar; charset=utf-8");
       expect(ics.headers()["set-cookie"] ?? null).toBeNull();
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe("kit");
+      expect(ics.headers()["cache-control"]).toBe("max-age=300, public");
       const icsBody = await ics.text();
       expect(icsBody).toContain("BEGIN:VCALENDAR");
       expect(icsBody).toContain("UID:01J00000000000000000000001@");
     });
   });
 
-  test.describe(`${target.name}: reserved and API surface stays Hono-owned`, () => {
-    test("/up answers without the Kit marker", async () => {
+  test.describe(`${target.name}: reserved and API routes enforce admission`, () => {
+    test("/up answers from Kit without caching", async () => {
       const response = await api(target).get("/up");
       expect(response.status()).toBe(200);
-      expectNoMarker(response.headers(), `${target.name} /up`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
+      expect(response.headers()["cache-control"]).toBe("no-store");
     });
 
-    test("disabled ingress fails closed without the Kit marker", async () => {
+    test("Kit rejects disabled agent ingress", async () => {
       const response = await api(target).post("/api/agent-events", { data: {} });
       expect([401, 403, 404]).toContain(response.status());
-      expectNoMarker(response.headers(), `${target.name} /api/*`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
     });
 
     test("cross-origin form POST is refused by the hardened gate", async () => {
@@ -1113,29 +1158,19 @@ for (const target of targets) {
       { name: "member-board", path: "/leaderboards/members", member: true },
     ];
     for (const state of states) {
-      const hono = targets.find((candidate) => candidate.name === "hono")!;
       if (state.member) {
-        const ready = await api(hono).get("/leaderboards/members", {
-          headers: { cookie: await memberCookie(hono) },
+        const ready = await api(target).get(state.path, {
+          headers: { cookie: await memberCookie(target) },
+          maxRedirects: 0,
         });
         expect(ready.status(), "issued member session reaches the board").toBe(200);
+        expect(ready.headers()["x-two-renderer"]).toBe("kit");
+        expect(await ready.text()).toContain("QA Member");
       }
-      const cookie = state.member ? await memberCookie(target) : null;
       const context = await browser.newContext({
         baseURL: target.origin,
         ignoreHTTPSErrors: target.ignoreHTTPSErrors,
-        storageState: {
-          cookies: cookie
-            ? (await api(hono).storageState()).cookies
-                .filter((session) => session.name === "__Host-two_session")
-                .map((session) => ({
-                  ...session,
-                  domain: new URL(target.origin).hostname,
-                  value: cookie.slice(cookie.indexOf("=") + 1),
-                }))
-            : [],
-          origins: [],
-        },
+        storageState: browserSession(target, state.member ? await memberCookie(target) : null),
       });
       try {
         await context.route("**/*", (route) => {
@@ -1154,33 +1189,29 @@ for (const target of targets) {
           await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
           const response = await page.goto(state.path);
           expect(response?.status()).toBe(200);
-          if (target.name === "kit") {
-            expect(response?.headers()["x-two-renderer"] ?? null).toBe(
-              expectedKitMarker(state.path),
-            );
-          }
-          await page.waitForLoadState("networkidle");
+          expect(response?.headers()["x-two-renderer"]).toBe("kit");
+          await page.evaluate("document.fonts.ready");
           await page.screenshot({
             path: test.info().outputPath(`brand-${target.name}-${state.name}-${width}.png`),
             animations: "disabled",
             caret: "hide",
           });
           const menu = await compactMenu(page);
-          const logo = await page.locator(".brand img:visible").boundingBox();
-          const ember = target.name === "kit" && state.path === "/events";
-          const height = menu ? 32 : ember ? 38 : 50;
-          expect(logo?.height).toBe(height);
-          if (menu || ember) expect(logo?.width).toBeCloseTo((456.86 * height) / 126.34, 1);
-          else expect(logo?.width).toBe(width <= 480 ? 50 : 180);
           const header = page.getByRole("banner");
-          if (ember) await expect(header).toHaveCSS("height", width <= 820 ? "60px" : "68px");
+          const logo = await header.locator(".ember-logo img").boundingBox();
+          expect(logo?.height).toBe(36);
+          await expect(header).toHaveCSS("height", "69px");
+          expect(logo?.width).toBeCloseTo((456.86 * 36) / 126.34, 0);
+          expect(Boolean(menu)).toBe(width <= 980);
           await menu?.click();
-          if (ember)
-            await expect(header.getByRole("link", { name: "Join", exact: true })).toHaveCount(1);
+          const nav = header.getByRole("navigation", { name: "Primary" });
+          await expect(nav.getByRole("link", { name: "Join", exact: true })).toHaveCount(
+            state.member ? 0 : 1,
+          );
           const chrome = (await page.evaluate(`(() => {
-            const account = document.querySelector('.header-account');
-            const button = account.querySelector('.btn, .ember-header-action');
-            const who = account.querySelector('.who');
+            const account = document.querySelector('.ember-account');
+            const button = account.querySelector('[data-testid=signin], [data-testid=signout]');
+            const who = account.querySelector('.ember-who');
             const range = document.createRange();
             if (button) range.selectNodeContents(button);
             return {
@@ -1191,26 +1222,19 @@ for (const target of targets) {
           })()`)) as { overflow: boolean; buttonLines: number; nameClipped: boolean };
           expect(chrome.overflow, `${state.name} @ ${width}: no horizontal overflow`).toBe(false);
           if (state.member) {
-            await expect(page.locator(".header-account .who")).toHaveText("QA Member");
+            await expect(headerSignOut(page)).toBeVisible();
+            await expect(page.locator(".ember-account .ember-who")).toHaveText("QA Member");
             expect(chrome.nameClipped, `${state.name} @ ${width}: full member name`).toBe(false);
           } else {
+            await expect(header.getByTestId("signin")).toBeVisible();
             expect(chrome.buttonLines, `${state.name} @ ${width}: single-line action`).toBe(1);
           }
+          await closeCompactMenu(page, menu);
         }
       } finally {
         try {
-          if (state.member && target.name === "hono") {
-            const storageState = await context.storageState();
-            expect(
-              storageState.cookies.some((cookie) => cookie.name === "__Host-two_session"),
-            ).toBe(true);
-            const replacement = await playwright.request.newContext({
-              baseURL: target.origin,
-              ignoreHTTPSErrors: target.ignoreHTTPSErrors,
-              storageState,
-            });
-            await api(target).dispose();
-            contexts.set(target.name, replacement);
+          if (state.member) {
+            await keepBrowserSession(target, context, playwright);
           }
         } finally {
           await context.close();
@@ -1362,9 +1386,10 @@ for (const target of targets) {
         const response = await page.goto("/hotzones");
         expect(response?.status()).toBe(200);
         await expect(page.getByRole("heading", { name: "Hot zones" })).toBeVisible();
-        await expect(page.getByRole("link", { name: "Joins heatmap" })).toBeVisible();
-        await expect(page.getByRole("link", { name: "Voice heatmap" })).toBeVisible();
-        await expect(page.getByRole("link", { name: "Games heatmap" })).toBeVisible();
+        const signals = page.getByRole("navigation", { name: "Hot zones" });
+        for (const name of ["Joins", "Voice", "Games"]) {
+          await expect(signals.getByRole("link", { name, exact: true })).toBeVisible();
+        }
         const expectContained = async (path: string, regions: number) => {
           const overflow = (await page.evaluate(
             "({ width: document.documentElement.scrollWidth, viewport: window.innerWidth })",
@@ -1391,22 +1416,22 @@ for (const target of targets) {
           }
         };
         await expectContained("/hotzones", 1);
-        await page.getByRole("link", { name: "Joins heatmap" }).click();
+        await signals.getByRole("link", { name: "Joins", exact: true }).click();
         await expect(page).toHaveURL(/\/hotzones\/joins/);
         await page.waitForLoadState("load");
-        await expect(page.getByRole("heading", { name: "joins hot zone" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Hot zones · joins" })).toBeVisible();
         await expect(page.locator("p", { hasText: /Join activity for season/ })).toBeVisible();
         await expect(page.getByText("Successful joins only")).toBeVisible();
         await expectContained("/hotzones/joins", 1);
         for (const signal of ["voice", "games"] as const) {
-          const heatmap = `${signal.charAt(0).toUpperCase()}${signal.slice(1)} heatmap`;
+          const label = signal === "voice" ? "Voice" : "Games";
           await page.goto("/hotzones");
           await page.waitForLoadState("load");
-          await expect(page.getByRole("link", { name: heatmap })).toBeVisible();
-          await page.getByRole("link", { name: heatmap }).click();
+          await expect(signals.getByRole("link", { name: label, exact: true })).toBeVisible();
+          await signals.getByRole("link", { name: label, exact: true }).click();
           await expect(page).toHaveURL(new RegExp(`/hotzones/${signal}`));
           await page.waitForLoadState("load");
-          await expect(page.getByRole("heading", { name: `${signal} hot zone` })).toBeVisible();
+          await expect(page.getByRole("heading", { name: `Hot zones · ${signal}` })).toBeVisible();
         }
         for (const signal of ["voice", "games"] as const) {
           const path = `/hotzones/${signal}`;
@@ -1424,15 +1449,8 @@ for (const target of targets) {
           );
           const derived = expectedKitMarker(path);
           expect(derived, `manifest owns ${path} on Kit`).toBe("kit");
-          const expectedMarker = target.name === "kit" ? derived : null;
-          expect(signalHeaders["x-two-renderer"] ?? null, `${target.name} ${path} marker`).toBe(
-            expectedMarker,
-          );
-          if (target.name === "kit")
-            expect(signalHeaders["x-two-renderer"] ?? null, `${path} Kit answers from Kit`).toBe(
-              "kit",
-            );
-          await expect(page.getByRole("heading", { name: `${signal} hot zone` })).toBeVisible();
+          expect(signalHeaders["x-two-renderer"], `${target.name} ${path} marker`).toBe(derived);
+          await expect(page.getByRole("heading", { name: `Hot zones · ${signal}` })).toBeVisible();
           // These servers have no bot database, so neither page has numbers to show.
           await expect(
             page.getByText(
@@ -1444,28 +1462,26 @@ for (const target of targets) {
             await page.content(),
             `${target.name} ${path} no live joins caption`,
           ).not.toContain("Join activity for season");
-          await expect(page.getByRole("link", { name: "All hot zones" })).toBeVisible();
-          await expect(page.getByRole("link", { name: "joins", exact: true })).toBeVisible();
-          await expect(page.getByRole("link", { name: "voice", exact: true })).toBeVisible();
-          await expect(page.getByRole("link", { name: "games", exact: true })).toBeVisible();
-          expect(await page.getByRole("link", { name: "All hot zones" }).getAttribute("href")).toBe(
-            "/hotzones",
-          );
-          expect(
-            await page.getByRole("link", { name: "joins", exact: true }).getAttribute("href"),
-          ).toBe("/hotzones/joins");
-          expect(
-            await page.getByRole("link", { name: "voice", exact: true }).getAttribute("href"),
-          ).toBe("/hotzones/voice");
-          expect(
-            await page.getByRole("link", { name: "games", exact: true }).getAttribute("href"),
-          ).toBe("/hotzones/games");
+          for (const name of ["All", "Joins", "Voice", "Games"]) {
+            const link = signals.getByRole("link", { name, exact: true });
+            await expect(link).toBeVisible();
+            await expect(link).toHaveAttribute(
+              "href",
+              name === "All" ? "/hotzones" : `/hotzones/${name.toLowerCase()}`,
+            );
+          }
           const menu = await compactMenu(page);
           await menu?.click();
-          const discord = page.getByRole("link", { name: "Open Discord" });
-          await expect(discord).toBeVisible();
-          await expect(discord).toHaveAttribute("href", "/join");
-          await expect(page.getByText("Sign in with Discord")).toHaveCount(0);
+          const header = page.getByRole("banner");
+          const signIn = header.getByRole("link", { name: "Sign in with Discord" });
+          await expect(signIn).toBeVisible();
+          await expect(signIn).toHaveAttribute(
+            "href",
+            `/auth/discord?next=${encodeURIComponent(path)}`,
+          );
+          await expect(
+            header.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Join" }),
+          ).toHaveAttribute("href", "/join");
           await expect(page.getByText("Sign out")).toHaveCount(0);
           await closeCompactMenu(page, menu);
           expect(await page.content(), `${target.name} ${path} no member identifiers`).not.toMatch(
@@ -1981,8 +1997,8 @@ test("cross-target: normalized archive sections match", async () => {
     ).toThrow();
   }
   expect(
-    archiveSectionForComparison(kitSection!, kitOwnsArchive),
-    "Archive section matches Hono under the configured ownership",
+    sectionOf(bodies.get("kit")!, "past-events"),
+    "Both Workers render the same archive, including the Ember state labels",
   ).toBe(sectionOf(bodies.get("hono")!, "past-events"));
 });
 
@@ -2255,8 +2271,7 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
       });
       expect(response.status()).toBe(200);
       const body = await response.text();
-      expectGuestChrome(body, target.name === "kit" ? expectedKitMarker("/events") : null);
-      expect(body).not.toContain("Sign out");
+      expectGuestChrome(body);
       expect(response.headers()["set-cookie"] ?? null).toBeNull();
       bodies.set(target.name, normalizeOrigin(body, target.origin));
     } finally {
@@ -2267,9 +2282,9 @@ test("cross-target: Events schedule behavior matches", async ({ playwright, page
   const kit = await calendarSection(bodies.get("kit")!);
   expect(
     hono.rows.map(({ title }) => title),
-    "Hono carries the seeded row",
+    "E2E carries the seeded row",
   ).toContain("E2E Community Night");
-  expect(kit, "Kit matches the Hono calendar contract").toEqual(hono);
+  expect(kit, "Both Workers serve the same calendar").toEqual(hono);
 });
 
 test("cross-target: normalized member-board tables match", async () => {
@@ -2280,13 +2295,11 @@ test("cross-target: normalized member-board tables match", async () => {
       headers: { cookie: await memberCookie(target) },
     });
     expect(response.status()).toBe(200);
-    const table = memberBoardTable(await response.text());
-    tables.set(target.name, target.name === "kit" ? normalizeKitViewerRow(table) : table);
+    const body = await response.text();
+    expectViewerRow(body);
+    tables.set(target.name, memberBoardTable(body));
   }
-  expect(tables.get("hono"), "Hono table carries the ranked row").toContain(SEEDED_VIEWER_ROW);
-  expect(tables.get("kit"), "Kit table matches Hono table after normalization").toBe(
-    tables.get("hono"),
-  );
+  expect(tables.get("kit"), "Both Workers return the same ranked table").toBe(tables.get("hono"));
 });
 
 test("cross-target: join one-click hrefs agree on the safe next", async () => {
@@ -2301,9 +2314,7 @@ test("cross-target: join one-click hrefs agree on the safe next", async () => {
     hrefs.set(target.name, match?.[1] ?? null);
   }
   expect(hrefs.get("kit"), "Kit one-click href readable").toBe("/join/discord?next=%2Fevents");
-  expect(hrefs.get("kit"), "Kit one-click agrees with Hono on the safe next").toBe(
-    hrefs.get("hono"),
-  );
+  expect(hrefs.get("kit"), "Both Workers agree on the safe next").toBe(hrefs.get("hono"));
 });
 
 const ARCHIVE_VIEWS: Array<{ name: string; path: string; testid: string }> = [
@@ -2387,7 +2398,7 @@ test.describe("kit: archive visuals", () => {
   }
 });
 
-test("hono: populated archive fallback baseline @ desktop and mobile", async ({ browser }) => {
+test("hono: populated Kit archive on the E2E Worker @ desktop and mobile", async ({ browser }) => {
   const hono = targets.find((target) => target.name === "hono")!;
   const context = await browser.newContext({
     baseURL: hono.origin,
@@ -3319,7 +3330,7 @@ test.describe("archive page turns prove successful paging and history", () => {
 
   for (const target of targets) {
     test(`${target.name}: Older, Newer and Back restore the archive pages`, async ({ browser }) => {
-      const expectedMarker = target.name === "kit" ? expectedKitMarker("/events/past") : null;
+      const expectedMarker = "kit";
 
       const pageOneApi = await api(target).get("/events/past", {
         headers: { cookie: ARCHIVE_BYPASS_COOKIE },
@@ -3397,7 +3408,7 @@ test.describe("archive page turns prove successful paging and history", () => {
           "content",
           "noindex, follow",
         );
-        await expect(page.getByText("Welcome, guest")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Sign in with Discord" })).toBeVisible();
         await expect(page.getByText("Sign out")).toHaveCount(0);
         await expect(page.locator('a[data-archive-page]:has-text("Older")')).toBeVisible();
         await expect(page.locator('a[data-archive-page]:has-text("Newer")')).toHaveCount(0);
@@ -3469,7 +3480,7 @@ test.describe("archive page turns prove successful paging and history", () => {
         expect(keys).toContain(archiveTurnKey(24));
         expect(keys).toContain(archiveTurnKey(5));
         expect(keys).not.toContain(ARCHIVE_PAST_NIGHT_KEY);
-        await expect(page.getByText("Welcome, guest")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Sign in with Discord" })).toBeVisible();
         await expect(page.getByText("Sign out")).toHaveCount(0);
         await expectSameDoc();
 
@@ -3506,33 +3517,31 @@ const MEMBER_BOARD_VIEWS: Array<[name: string, path: string]> = [
 
 test.describe("kit: member-board visuals", () => {
   for (const [view, path] of MEMBER_BOARD_VIEWS) {
-    test(`${view} @ desktop and mobile`, async ({ browser }) => {
+    test(`${view} @ desktop and mobile`, async ({ browser, playwright }) => {
       test.setTimeout(120_000);
       const kit = targets.find((target) => target.name === "kit")!;
       const hono = targets.find((target) => target.name === "hono")!;
-      const honoCookie = await memberCookie(hono);
       await expect
         .poll(
           async () => {
             const ready = await api(hono).get("/leaderboards/members", {
-              headers: { cookie: honoCookie },
+              headers: { cookie: await memberCookie(hono) },
             });
             return (
               ready.status() === 200 &&
-              (ready.headers()["x-two-renderer"] ?? null) === null &&
+              ready.headers()["x-two-renderer"] === "kit" &&
               (await ready.text()).includes("Sign out")
             );
           },
-          { message: "Hono member board session becomes visible", timeout: 15000 },
+          { message: "E2E member board session becomes visible", timeout: 15000 },
         )
         .toBe(true);
       await memberGoingRsvp();
-      const cookie = await memberCookie(kit);
       await expect
         .poll(
           async () => {
             const ready = await api(kit).get("/leaderboards/members", {
-              headers: { cookie },
+              headers: { cookie: await memberCookie(kit) },
             });
             return (
               ready.status() === 200 &&
@@ -3547,16 +3556,7 @@ test.describe("kit: member-board visuals", () => {
       const context = await browser.newContext({
         baseURL: kit.origin,
         ignoreHTTPSErrors: kit.ignoreHTTPSErrors,
-        storageState: {
-          cookies: (await api(hono).storageState()).cookies
-            .filter((session) => session.name === "__Host-two_session")
-            .map((session) => ({
-              ...session,
-              domain: new URL(kit.origin).hostname,
-              value: cookie.slice(cookie.indexOf("=") + 1),
-            })),
-          origins: [],
-        },
+        storageState: browserSession(kit, await memberCookie(kit)),
       });
       const pageErrors: string[] = [];
       try {
@@ -3593,6 +3593,7 @@ test.describe("kit: member-board visuals", () => {
               has: page.getByRole("rowheader", { name: KIT_VIEWER_ROW_NAME }),
             });
             await expect(rankedRow).toHaveAttribute("aria-current", "true");
+            await expect(rankedRow.getByRole("rowheader")).toHaveAccessibleName("QA Member You");
             await expect(rankedRow.getByRole("cell")).toHaveText(["1", "1"]);
           } else {
             await expect(
@@ -3614,6 +3615,7 @@ test.describe("kit: member-board visuals", () => {
           });
         }
         expect(pageErrors, "no uncaught page errors").toEqual([]);
+        await keepBrowserSession(kit, context, playwright);
       } finally {
         await context.close();
       }
@@ -4306,7 +4308,7 @@ test.describe("Kit game picker", () => {
   });
 });
 
-test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({
+test("crossplay Markdown is available through the Kit origin and the E2E Worker serves the same compatibility answer", async ({
   request,
 }) => {
   const path = "/tools/crossplay-checker";
@@ -4425,7 +4427,7 @@ test("timezone planner keeps controls readable through focus and date validation
   await expect(date).toHaveCSS("outline-color", highlight);
 });
 
-test("Hono planner shares four regions and copies Discord timestamps without a network request", async ({
+test("E2E planner shares four regions and copies Discord timestamps without a network request", async ({
   page,
 }) => {
   await page.addInitScript(`Object.defineProperty(navigator, "clipboard", {

@@ -95,8 +95,7 @@ export async function dispatchEventsRequest(
   const limited = await guard(request, env, requestId);
   if (limited) return limited;
 
-  // Kit data requests still execute the read guard/load but their JSON payload
-  // is not the HTML representation cached by Hono.
+  // Kit data requests run admission and load but cannot reuse HTML.
   const htmlRequest = url.pathname === "/events";
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
   const edgeDocument =
@@ -131,8 +130,7 @@ export async function dispatchEventsRequest(
         hit.cacheControl.replace(/max-age=\d+/, `max-age=${hit.maxAgeSeconds}`),
       );
       // The entry stores no content type and a string body defaults to
-      // text/plain; name the cached HTML exactly as Hono's c.html() does so
-      // repeat guests render the page instead of its source.
+      // text/plain. Set HTML explicitly on cache hits.
       headers.set("content-type", "text/html; charset=UTF-8");
       if (hit.vary) headers.set("vary", hit.vary);
       if (edgeDocument) headers.set(EVENTS_EDGE_EXPIRY, String(hit.expiresAt));

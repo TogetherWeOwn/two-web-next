@@ -1,11 +1,12 @@
 import { eq, sql } from "drizzle-orm";
-import { Hono, type Handler } from "hono";
+import { requestContext, type Context } from "../src/http/context";
+import { requestReference } from "../src/http/request-observation";
+import { withErrorReference } from "../src/http/error-reference";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccessEntry } from "../src/access-log";
+import type { AccessEntry, AccessSink } from "../src/access-log";
 import { recordAccess } from "../src/admin/store";
 import { memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import { joinAttempts as attempts, profiles, users } from "../src/db/schema";
-import type { Env } from "../src/env";
 import {
   bufferedMemberText,
   declareMemberResult,
@@ -13,7 +14,6 @@ import {
   MemberReadRefused,
   memberReadBoundary,
 } from "../src/member-reads";
-import { requestLog } from "../src/request-log";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
 import { alias } from "drizzle-orm/pg-core";
@@ -25,6 +25,33 @@ import { clearAuditRows } from "./helpers/audit-rows";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const declaration = { resource: "member", action: "list" as const, route: "test.existing-handler" };
+type Handler = (context: Context) => Response | Promise<Response>;
+
+async function memberResponse(
+  render: Handler,
+  write: AccessSink,
+  viewer: string | null = MEMBER.userId,
+  route?: string,
+) {
+  const request = new Request(
+    new URL(route?.replace(":key", "private-key") ?? "/existing", env.APP_URL),
+  );
+  const c = requestContext(request, { env });
+  const requestId = requestReference(request);
+  c.set("requestId", requestId);
+  await memberReadBoundary(
+    c,
+    { ...declaration, viewer },
+    write,
+    async () => {
+      c.res = await render(c);
+    },
+    undefined,
+    route ?? "/existing",
+  );
+  return route ? withErrorReference(request, c.res, requestId) : c.res;
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Postgres)", () => {
@@ -42,19 +69,8 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
   afterEach(() => fixture?.reset());
   afterAll(() => fixture?.dispose());
 
-  const router = (handler: Handler<{ Bindings: Env }>, viewer = MEMBER.userId) => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.use("*", (c, next) =>
-      memberReadBoundary(
-        c,
-        { ...declaration, viewer },
-        (entry) => recordAccess(fixture.db, entry),
-        next,
-      ),
-    );
-    app.get("/existing", handler);
-    return app;
-  };
+  const read = (render: Handler, viewer = MEMBER.userId) =>
+    memberResponse(render, (entry) => recordAccess(fixture.db, entry), viewer);
   const db = () => observeMemberReads(fixture.db);
   const deny = async (res: Response) => {
     expect(res.status).toBe(503);
@@ -66,7 +82,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
   };
 
   it("uses actual user keys, deduplicates/excludes self and writes one row", async () => {
-    const app = router(async (c) => {
+    const res = await read(async (c) => {
       const rows = await keyedMemberRead(() =>
         db().select({ id: users.id, name: users.username }).from(users),
       );
@@ -78,7 +94,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
       );
       return bufferedMemberText(c, rows.map((row) => row.name).join(" "));
     });
-    const res = await app.request("/existing", {}, env);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain(SUBJECT.username);
     expect(await logs()).toMatchObject([
@@ -98,7 +113,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
     "refuses a new %s sensitive query inside an existing handler",
     async (variant) => {
       let sabotage: unknown;
-      const app = router(async (c) => {
+      const res = await read(async (c) => {
         const query = () => db().select({ id: users.id, name: users.username }).from(users);
         if (variant === "extra-in-helper") {
           try {
@@ -121,7 +136,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         }
         return bufferedMemberText(c, PERSONAL_STRINGS[1]!);
       });
-      await deny(await app.request("/existing", {}, env));
+      await deny(res);
       if (variant !== "unwrapped") await assertDenialThrows(Promise.reject(sabotage));
     },
   );
@@ -129,7 +144,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
   it.each(["missing", "wrong-table", "raw"])(
     "refuses %s owner attribution without another identity lookup",
     async (variant) => {
-      const app = router(async (c) => {
+      const res = await read(async (c) => {
         await keyedMemberRead<unknown>(() =>
           variant === "missing"
             ? db().select({ name: users.username }).from(users)
@@ -139,7 +154,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         );
         return bufferedMemberText(c, PERSONAL_STRINGS[1]!);
       });
-      await deny(await app.request("/existing", {}, env));
+      await deny(res);
     },
   );
 
@@ -152,11 +167,11 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         { requestId: "keyed-valid", discordId: SUBJECT.userId, outcome: "joined" },
         { requestId: "keyed-invalid", discordId: key, outcome: "joined" },
       ]);
-      const app = router(async (c) => {
+      const res = await read(async (c) => {
         await keyedMemberRead(() => connection.select().from(joinAttempts));
         return bufferedMemberText(c, PERSONAL_STRINGS[1]!);
       });
-      await deny(await app.request("/existing", {}, env));
+      await deny(res);
     },
   );
 
@@ -169,7 +184,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         .insert(attempts)
         .values({ discordId: null, requestId: "pre-identity", outcome: "denied" });
       const connection = db();
-      const app = router(async (c) => {
+      const res = await read(async (c) => {
         const combined = connection
           .select({ owner: attempts.discordId, trace: attempts.requestId })
           .from(attempts)
@@ -185,7 +200,6 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         const rows = await keyedMemberRead(() => query);
         return bufferedMemberText(c, JSON.stringify(rows));
       });
-      const res = await app.request("/existing", {}, env);
       expect(res.status).toBe(503);
       expect(await res.text()).not.toContain(marker);
       expect(await logs()).toHaveLength(0);
@@ -195,7 +209,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
   it.each(["self", "empty"])(
     "explicit %s keyed result serves buffered contents with no row",
     async (variant) => {
-      const app = router(async (c) => {
+      const res = await read(async (c) => {
         await keyedMemberRead(() =>
           db()
             .select({ id: users.id, name: users.username })
@@ -204,7 +218,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         );
         return bufferedMemberText(c, "empty/self result");
       });
-      expect((await app.request("/existing", {}, env)).status).toBe(200);
+      expect(res.status).toBe(200);
       expect(await logs()).toHaveLength(0);
     },
   );
@@ -213,7 +227,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
     "refuses %s-declared streams before any producer starts",
     async (declared) => {
       let produced = 0;
-      const app = router(async (c) => {
+      const res = await read(async (c) => {
         if (declared)
           await keyedMemberRead(() =>
             db().select({ id: users.id, name: users.username }).from(users),
@@ -232,7 +246,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         );
         return c.res;
       });
-      await deny(await app.request("/existing", {}, env));
+      await deny(res);
       expect(produced).toBe(0);
     },
   );
@@ -243,22 +257,15 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
       .transaction(async (tx) => {
         await tx.execute(sql`alter table member_data_access_logs drop column subject_count`);
         const connection = observeMemberReads(tx as unknown as typeof fixture.db);
-        const app = new Hono<{ Bindings: Env }>();
-        app.use("*", (c, next) =>
-          memberReadBoundary(
-            c,
-            { ...declaration, viewer: MEMBER.userId },
-            (entry) => recordAccess(tx as unknown as typeof fixture.db, entry),
-            next,
-          ),
+        const res = await memberResponse(
+          async (c) => {
+            const rows = await keyedMemberRead(() =>
+              connection.select({ id: users.id, name: users.username }).from(users),
+            );
+            return bufferedMemberText(c, rows.map((row) => row.name).join(" "));
+          },
+          (entry) => recordAccess(tx as unknown as typeof fixture.db, entry),
         );
-        app.get("/existing", async (c) => {
-          const rows = await keyedMemberRead(() =>
-            connection.select({ id: users.id, name: users.username }).from(users),
-          );
-          return bufferedMemberText(c, rows.map((row) => row.name).join(" "));
-        });
-        const res = await app.request("/existing", {}, env);
         expect(res.status).toBe(503);
         expect(await res.text()).not.toContain(SUBJECT.username);
         const diagnostics = JSON.stringify(vi.mocked(console.error).mock.calls);
@@ -296,31 +303,21 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
     };
     type Gate = { arrived: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> };
     const gates = new Map<string, Gate>();
-    const app = new Hono<{ Bindings: Env }>();
-    app.use("/:viewer/:subject", (c, next) =>
-      memberReadBoundary(
-        c,
-        { ...declaration, viewer: c.req.param("viewer")! },
-        (entry) => recordAccess(fixture.db, entry),
-        next,
-      ),
-    );
-    app.get("/:viewer/:subject", async (c) => {
-      const rows = await keyedMemberRead(() =>
-        connection
-          .select({ id: users.id, name: users.username })
-          .from(users)
-          .where(eq(users.id, c.req.param("subject")!)),
-      );
-      const gate = gates.get(`${c.req.param("viewer")}/${c.req.param("subject")}`);
-      if (gate) {
-        gate.arrived.resolve();
-        await withTimeout(gate.release.promise, 5000, `release ${c.req.param("viewer")}`);
-      }
-      return bufferedMemberText(c, rows.map((row) => row.name).join(" "));
-    });
-    const request = (viewer: string, subject: string): Promise<Response> =>
-      Promise.resolve(app.request(`/${viewer}/${subject}`, {}, env));
+    const request = (viewer: string, subject: string) =>
+      read(async (c) => {
+        const rows = await keyedMemberRead(() =>
+          connection
+            .select({ id: users.id, name: users.username })
+            .from(users)
+            .where(eq(users.id, subject)),
+        );
+        const gate = gates.get(`${viewer}/${subject}`);
+        if (gate) {
+          gate.arrived.resolve();
+          await withTimeout(gate.release.promise, 5000, `release ${viewer}`);
+        }
+        return bufferedMemberText(c, rows.map((row) => row.name).join(" "));
+      }, viewer);
     const keyA = `${MEMBER.userId}/${SUBJECT.userId}`;
     const keyB = `${MODERATOR.userId}/${MEMBER.userId}`;
 
@@ -406,14 +403,14 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
       .select({ id: users.id, name: users.username })
       .from(users)
       .prepare("keyed_member_prepared");
-    const app = router(async (c) => {
+    const res = await read(async (c) => {
       await keyedMemberRead(() => prepared.execute());
       try {
         await prepared.execute();
       } catch {}
       return bufferedMemberText(c, PERSONAL_STRINGS[1]!);
     });
-    await deny(await app.request("/existing", {}, env));
+    await deny(res);
   });
 
   it.each([
@@ -432,20 +429,19 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
       const prepared = query.prepare("public_seam_prebuilt");
       const execute = () => (mode === "prepared" ? prepared.execute() : query);
       expect((await execute())[0]!.name).toBe(SUBJECT.username);
-      const allowed = router(async (c) => {
+      const response = await read(async (c) => {
         const rows = await (keyed ? keyedMemberRead(execute) : execute());
         return bufferedMemberText(c, rows[0]!.name!);
       });
-      const response = await allowed.request("/existing", {}, env);
       if (!keyed) return deny(response);
       expect(response.status).toBe(200);
       expect(await logs()).toMatchObject([{ subjectUserIds: [SUBJECT.userId] }]);
       await clearAuditRows(fixture.db, ["member_data_access_logs"]);
-      const unwrapped = router(async (c) => {
+      const unwrapped = await read(async (c) => {
         const rows = await execute();
         return bufferedMemberText(c, rows[0]!.name!);
       });
-      await deny(await unwrapped.request("/existing", {}, env));
+      await deny(unwrapped);
     },
   );
 
@@ -453,7 +449,7 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
     "an aliased relation requires its own owner (projected=%s)",
     async (projectOwner) => {
       const other = alias(users, "other");
-      const app = router(async (c) => {
+      const res = await read(async (c) => {
         const rows = await keyedMemberRead(() =>
           db()
             .select({
@@ -467,17 +463,16 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
         );
         return bufferedMemberText(c, rows[0]!.name!);
       });
-      const response = await app.request("/existing", {}, env);
-      if (!projectOwner) return deny(response);
-      expect(response.status).toBe(200);
-      expect(await response.text()).toContain(SUBJECT.username);
+      if (!projectOwner) return deny(res);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain(SUBJECT.username);
       expect(await logs()).toMatchObject([{ subjectUserIds: [SUBJECT.userId], subjectCount: 1 }]);
     },
   );
 
   it("refuses modifying CTEs before execution and preserves stored event data", async () => {
     const original = (await fixture.db.select().from(events))[0]!;
-    const app = router(async (c) => {
+    const res = await read(async (c) => {
       const connection = db();
       const change = connection
         .$with("change")
@@ -492,30 +487,30 @@ describe.skipIf(!process.env.DATABASE_URL)("keyed member read boundary (real Pos
       } catch {}
       return bufferedMemberText(c, PERSONAL_STRINGS[1]!);
     });
-    await deny(await app.request("/existing", {}, env));
+    await deny(res);
     expect((await fixture.db.select().from(events))[0]!.title).toBe(original.title);
   });
 
   it.each([false, true])("native $count cannot bypass observation (keyed=%s)", async (keyed) => {
     const connection = memberReadDb(fixture.db);
     const count = connection.$count(users, eq(users.id, SUBJECT.userId));
-    const app = router(async (c) => {
+    const res = await read(async (c) => {
       try {
         await (keyed ? keyedMemberRead(() => count) : count);
       } catch {}
       return bufferedMemberText(c, PERSONAL_STRINGS[1]!);
     });
-    await deny(await app.request("/existing", {}, env));
+    await deny(res);
   });
 
   it("transaction descendants cannot bypass classification", async () => {
-    const app = router(async (c) => {
+    const res = await read(async (c) => {
       try {
         await db().transaction((tx) => tx.select().from(users));
       } catch {}
       return bufferedMemberText(c, PERSONAL_STRINGS[1]!);
     });
-    await deny(await app.request("/existing", {}, env));
+    await deny(res);
   });
 });
 
@@ -525,22 +520,16 @@ describe("caught member-read boundary failures", () => {
 
   it("alerts once for a directly caught MemberReadRefused and preserves the plain 503", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = new Hono();
-    app.use("*", requestLog);
-    app.use("/direct/*", (c) =>
-      memberReadBoundary(
-        c,
-        { ...declaration, viewer: null },
-        async () => true,
-        async () => {
-          throw new MemberReadRefused();
-        },
-      ),
+    const response = await memberResponse(
+      () => {
+        throw new MemberReadRefused();
+      },
+      async () => true,
+      null,
+      "/direct/:key",
     );
-    app.get("/direct/:key", (c) => c.text("should not run"));
-
-    const response = await app.request("/direct/private-key", {}, env);
     const requestId = response.headers.get("x-request-id");
+    expect(requestId).toBeTruthy();
     expect(response.status).toBe(503);
     expect(await response.text()).toBe("Member data is temporarily unavailable.");
     const alerts = error.mock.calls
@@ -558,25 +547,19 @@ describe("caught member-read boundary failures", () => {
 
   it("alerts once when the member-read audit write throws and preserves the plain 503", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = new Hono();
-    app.use("*", requestLog);
-    app.use("/audit/*", (c) =>
-      memberReadBoundary(
-        c,
-        { ...declaration, viewer: MEMBER.userId },
-        async () => {
-          throw new TypeError("private audit failure");
-        },
-        async () => {
-          declareMemberResult([SUBJECT.userId]);
-          bufferedMemberText(c, "private member data");
-        },
-      ),
+    const response = await memberResponse(
+      (c) => {
+        declareMemberResult([SUBJECT.userId]);
+        return bufferedMemberText(c, "private member data");
+      },
+      async () => {
+        throw new TypeError("private audit failure");
+      },
+      MEMBER.userId,
+      "/audit/:key",
     );
-    app.get("/audit/:key", (c) => c.text("should not run"));
-
-    const response = await app.request("/audit/private-key", {}, env);
     const requestId = response.headers.get("x-request-id");
+    expect(requestId).toBeTruthy();
     expect(response.status).toBe(503);
     expect(await response.text()).toBe("Member data is temporarily unavailable.");
     const alerts = error.mock.calls
@@ -601,20 +584,13 @@ describe("caught member-read boundary failures", () => {
 describe("buffered member responses", () => {
   it("will not treat an undeclared ordinary Response as classified", async () => {
     const entries: AccessEntry[] = [];
-    const app = new Hono<{ Bindings: Env }>();
-    app.use("*", (c, next) =>
-      memberReadBoundary(
-        c,
-        { ...declaration, viewer: MEMBER.userId },
-        async (entry) => {
-          entries.push(entry);
-          return true;
-        },
-        next,
-      ),
+    const res = await memberResponse(
+      () => new Response("sensitive contents"),
+      async (entry) => {
+        entries.push(entry);
+        return true;
+      },
     );
-    app.get("/unclassified", () => new Response("sensitive contents"));
-    const res = await app.request("/unclassified", {}, env);
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain("sensitive contents");
     expect(entries).toHaveLength(0);

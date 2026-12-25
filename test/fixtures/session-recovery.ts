@@ -1,9 +1,4 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
-import production from "../../src/index";
-import { authStatusScript } from "../../src/auth-status";
-import { expiredWriteBanner } from "../../src/write-recovery";
-import { sameOrigin } from "../../src/same-origin";
+import { serializeSigned } from "../helpers/signed-cookie.mjs";
 import { profilePages } from "../helpers/profiles-app";
 import { createMemoryProfileStore } from "../../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken, type Sql } from "../../src/sessions";
@@ -49,13 +44,7 @@ export function recoveryFixture(
     DISCORD_INVITE_URL: "https://discord.gg/fixture",
     ...extra,
   };
-  const app = new Hono<{ Bindings: Env }>();
-  for (const path of ["/profile", "/members/*"]) {
-    app.use(path, sameOrigin);
-    app.use(path, authStatusScript);
-    app.use(path, expiredWriteBanner);
-  }
-  const pages = profilePages({
+  const app = profilePages({
     sessionStore: sessions,
     store: {
       find: profiles.find,
@@ -71,12 +60,8 @@ export function recoveryFixture(
     },
     throttle: async () => ({ limited: false }),
   });
-  app.route("/", pages.writes);
-  app.route("/", production);
   const request = (path: string, init?: RequestInit) =>
-    !init?.method || ["GET", "HEAD"].includes(init.method)
-      ? pages.request(new URL(path, env.APP_URL), init, env)
-      : app.request(new URL(path, env.APP_URL), init, env);
+    app.request(new URL(path, env.APP_URL), init, env);
   async function login(expiresAt = new Date(Date.now() + 3600_000), moderator = false) {
     const token = newSessionToken();
     const tokenHash = await hashToken(token);

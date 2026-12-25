@@ -15,7 +15,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import {
@@ -159,7 +159,7 @@ describe("Kit admin event edit read refuses malformed keys before the store", ()
   });
 });
 
-describe("Hono admin event writes refuse malformed keys before the store", () => {
+describe("Kit admin event writes refuse malformed keys before the store", () => {
   it.each(SUBSET)("POST edit $label: private 404 with zero statements", async ({ segment }) => {
     const h = harness();
     const res = await h.post(`/events/${segment}`);

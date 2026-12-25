@@ -56,7 +56,7 @@ const baseEnv = {
 
 const key = (n: number): string => String(n).padStart(26, "0");
 
-describe("events index ownership under Kit (failing-first)", () => {
+describe("events index ownership under Kit", () => {
   it("matches Cookie as an exact case-insensitive Vary token", () => {
     expectCookieVaryToken("Cookie, X-Two-Island");
     expectCookieVaryToken("cOoKiE, X-Two-Island");
@@ -78,9 +78,9 @@ describe("events index ownership under Kit (failing-first)", () => {
     expect(decideOwner(new Request("https://next.example.test/events"))).toBe("kit");
   });
 
-  it("keeps POST /events and GET /events.json on Hono", () => {
-    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/events.json" })).toBe("hono");
+  it("keeps POST /events and GET /events.json out of the page manifest", () => {
+    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/events.json" })).toBe("unmatched");
     expect(
       ROUTE_MANIFEST.some(
         (entry) => entry.method === "POST" && entry.path === "/events" && entry.enabled,
@@ -100,7 +100,7 @@ describe("events index ownership under Kit (failing-first)", () => {
       url: new URL(request.url),
       route: { id: "/events" },
     };
-    const honoFetch = vi.fn(async () => new Response("hono", { status: 200 }));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched", { status: 200 }));
     const resolve = vi.fn(
       async () =>
         new Response("<main>kit list</main>", {
@@ -111,16 +111,16 @@ describe("events index ownership under Kit (failing-first)", () => {
 
     const response = await dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
     });
 
     expect(resolve).toHaveBeenCalledOnce();
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   });
 
-  it("sends POST /events to Hono with the body unread and no Kit marker", async () => {
+  it("leaves the POST /events body unread without endpoint families", async () => {
     const body = JSON.stringify({ title: "Seed swap" });
     const request = new Request("https://next.example.test/events", {
       method: "POST",
@@ -136,53 +136,53 @@ describe("events index ownership under Kit (failing-first)", () => {
       route: { id: "/events" },
     };
     let usedAtHandoff: boolean | null = null;
-    const honoFetch = vi.fn(async (req: Request) => {
+    const resolveUnmatched = vi.fn(async (req: Request) => {
       usedAtHandoff = req.bodyUsed;
-      return new Response("hono-post", { status: 200 });
+      return new Response("unmatched-post", { status: 200 });
     });
     const resolve = vi.fn(async () => new Response("kit", { status: 200 }));
     expect(request.bodyUsed).toBe(false);
 
     const response = await dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
     });
 
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(usedAtHandoff).toBe(false);
     expect(resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono-post");
+    expect(await response.text()).toBe("unmatched-post");
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 
-  it("sends GET /events.json to Hono with no Kit marker", async () => {
+  it("leaves GET /events.json unmatched without endpoint families", async () => {
     const request = new Request("https://next.example.test/events.json", {
       headers: { host: "next.example.test" },
     });
     const event = {
       request,
       url: new URL(request.url),
-      route: { id: "/[...path]" },
+      route: { id: "/events.json" },
     };
-    const honoFetch = vi.fn(async () => new Response("hono-json", { status: 200 }));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched-json", { status: 200 }));
     const resolve = vi.fn(async () => new Response("kit", { status: 200 }));
 
     const response = await dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
     });
 
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono-json");
+    expect(await response.text()).toBe("unmatched-json");
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 });
 
-describe("Hono /events write and JSON stay Hono-owned (no Kit marker)", () => {
-  it("answers guest POST /events unauthenticated without the Kit marker", async () => {
+describe("Kit events write and JSON endpoints", () => {
+  it("refuses guest POST /events with the Kit marker", async () => {
     const res = await app.request(
       "/events",
       {
@@ -193,14 +193,21 @@ describe("Hono /events write and JSON stay Hono-owned (no Kit marker)", () => {
       baseEnv,
     );
     expect(res.status).toBe(401);
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+    expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+    expect(await res.json()).toEqual({
+      error: "unauthenticated",
+      request_id: res.headers.get("x-request-id"),
+    });
   });
 
-  it("answers guest GET /events.json unauthenticated JSON without the Kit marker", async () => {
+  it("refuses guest GET /events.json with the Kit marker", async () => {
     const res = await app.request("/events.json", {}, baseEnv);
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthenticated" });
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+    expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+    expect(await res.json()).toEqual({
+      error: "unauthenticated",
+      request_id: res.headers.get("x-request-id"),
+    });
   });
 });
 

@@ -36,7 +36,7 @@ function spentBudget() {
   return { store, query, env: { ...baseEnv, THROTTLE_STORE: store } as unknown as Env };
 }
 
-describe("Hono machine HTTP contracts", () => {
+describe("Kit machine HTTP contracts", () => {
   it("caps an MCP batch before a spent budget is consulted", async () => {
     const budget = spentBudget();
     const storeRead = vi.fn(() => {
@@ -121,7 +121,11 @@ describe("Hono machine HTTP contracts", () => {
     expect(await response.json()).toEqual({
       jsonrpc: "2.0",
       id: null,
-      error: { code: -32000, message: "Invalid Origin: foreign.example.test" },
+      error: {
+        code: -32000,
+        message: "Invalid Origin: foreign.example.test",
+        data: { request_id: response.headers.get("x-request-id") },
+      },
     });
   });
 

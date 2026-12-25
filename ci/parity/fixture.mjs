@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import { EVENT_KEY, MEMBER_ID } from "./vectors.mjs";
 
 export const FIXTURE_SECRETS = {
@@ -44,12 +44,10 @@ async function hashToken(value) {
 
 export async function identityCookies() {
   const signed = async (value) => {
-    const header = await generateSignedCookie(
-      SESSION_COOKIE,
-      value,
-      FIXTURE_SECRETS.SESSION_SECRET,
-      { path: "/", secure: true },
-    );
+    const header = await serializeSigned(SESSION_COOKIE, value, FIXTURE_SECRETS.SESSION_SECRET, {
+      path: "/",
+      secure: true,
+    });
     return header.split(";")[0];
   };
   return {
@@ -163,6 +161,6 @@ export async function resetState(sql) {
 export async function fixtureSession(secret) {
   const token = `two_${randomBytes(32).toString("base64url")}`;
   const ref = createHash("sha256").update(token).digest("hex");
-  const signed = await generateSignedCookie(SESSION_COOKIE, token, secret, { secure: true });
+  const signed = await serializeSigned(SESSION_COOKIE, token, secret, { secure: true });
   return { ref, cookie: signed.split(";", 1)[0] };
 }

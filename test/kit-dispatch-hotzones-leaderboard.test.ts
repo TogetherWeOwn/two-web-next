@@ -25,7 +25,7 @@ const eventFor = (path: string, method = "GET") => {
 const depsFor = () => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: vi.fn(async () => new Response("kit")),
 });
 
@@ -34,6 +34,8 @@ describe("generic hot-zone signal family", () => {
     ["/hotzones/bogus", "GET", 404, "Unknown hot zone signal"],
     ["/hotzones/bogus?season=invalid", "GET", 400, "That season did not match"],
     ["/hotzones/bogus", "HEAD", 404, ""],
+    ["/hotzones/bogus?season=&season=all", "HEAD", 400, ""],
+    ["/hotzones/bogus?%73eason=2026-Q4&season=", "GET", 404, "Unknown hot zone signal"],
     ["/hotzones/%", "GET", 404, "Unknown hot zone signal"],
     ["/hotzones/%FF?season=invalid", "GET", 400, "That season did not match"],
     ["/hotzones/%5F%5Fdata.json", "GET", 404, "Unknown hot zone signal"],
@@ -52,12 +54,13 @@ describe("generic hot-zone signal family", () => {
     expect(response.status).toBe(status);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
+    expect(response.headers.get("content-type")).toMatch(/^text\/html; charset=utf-8$/i);
     const body = await response.text();
     if (copy) expect(body).toContain(copy);
     else expect(body).toBe("");
     expect(deps.resolve).not.toHaveBeenCalled();
     expect(deps.hotzones).not.toHaveBeenCalled();
-    expect(deps.honoFetch).not.toHaveBeenCalled();
+    expect(deps.resolveUnmatched).not.toHaveBeenCalled();
   });
 });
 
@@ -89,8 +92,8 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
   it("lets HEAD follow the GET entry and keeps POST on Hono", () => {
     expect(resolveRouteOwner({ method: "HEAD", path: "/hotzones" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/leaderboards/members" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/hotzones" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "POST", path: "/leaderboards/members" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/hotzones" })).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "POST", path: "/leaderboards/members" })).toBe("unmatched");
   });
 
   it("treats Kit data requests like their pages", () => {
@@ -109,7 +112,7 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     const deps = depsFor();
     const response = await dispatchHookRequest(event, deps);
     expect(deps.resolve).toHaveBeenCalledOnce();
-    expect(deps.honoFetch).not.toHaveBeenCalled();
+    expect(deps.resolveUnmatched).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(await response.text()).toBe("kit");
   });
@@ -140,7 +143,7 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     const response = await dispatchHookRequest(eventFor("/hotzones"), deps);
     expect(response.status).toBe(200);
     expect(deps.resolve).toHaveBeenCalledOnce();
-    expect(deps.honoFetch).not.toHaveBeenCalled();
+    expect(deps.resolveUnmatched).not.toHaveBeenCalled();
     expect(recordBoardViewFn).toHaveBeenCalledExactlyOnceWith(
       db,
       {
@@ -156,7 +159,7 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     expect(accessSink).not.toHaveBeenCalled();
   });
 
-  it("dispatches the member board to resolve and an unowned path to honoFetch", async () => {
+  it("dispatches the member board to resolve and an unowned path to resolveUnmatched", async () => {
     const board = eventFor("/leaderboards/members");
     const boardDeps = {
       ...depsFor(),
@@ -177,14 +180,14 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     };
     const served = await dispatchHookRequest(board, boardDeps);
     expect(boardDeps.resolve).toHaveBeenCalledOnce();
-    expect(boardDeps.honoFetch).not.toHaveBeenCalled();
+    expect(boardDeps.resolveUnmatched).not.toHaveBeenCalled();
     expect(served.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(await served.text()).toBe("kit");
 
     const control = eventFor("/unowned");
     const controlDeps = depsFor();
     const hono = await dispatchHookRequest(control, controlDeps);
-    expect(controlDeps.honoFetch).toHaveBeenCalledOnce();
+    expect(controlDeps.resolveUnmatched).toHaveBeenCalledOnce();
     expect(controlDeps.resolve).not.toHaveBeenCalled();
     expect(hono.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });

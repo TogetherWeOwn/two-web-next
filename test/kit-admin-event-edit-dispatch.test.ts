@@ -75,7 +75,7 @@ const editResolve = () => async () => {
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: editResolve(),
   manifest: editManifest(),
   sessionFor: vi.fn(async () => localsFor("authenticated", MOD_ID)),
@@ -103,7 +103,7 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
     expect(entries[0]?.route).toBe("admin.events.edit");
   });
 
-  it("the edit update and every transition POST keep one Hono authority", async () => {
+  it("leaves registered POSTs to the fallback when the form dispatcher is absent", async () => {
     for (const path of [
       "/admin/events/EVT1",
       "/admin/events/EVT1/publish",
@@ -119,23 +119,24 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
         { request, url: new URL(request.url), route: { id: "/admin/events/[key]" } },
         depsFor(),
       );
-      expect(await res.text()).toBe("hono");
+      expect(await res.text()).toBe("unmatched");
       expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
     }
   });
 
-  it("no event delete exists: mutating deletes stay Hono-owned like every other method", async () => {
+  it("gates unregistered event deletes before returning a miss", async () => {
     for (const method of ["DELETE", "POST"]) {
       const request = new Request(`${APP_URL}/admin/events/EVT1/delete`, {
         method,
-        headers: { host: "next.example.test" },
+        headers: { host: "next.example.test", origin: APP_URL, accept: "application/json" },
       });
       const res = await dispatchHookRequest(
         { request, url: new URL(request.url), route: { id: "/admin/events/[key]" } },
-        depsFor(),
+        depsFor({ publicEnv: fixtureEnv, notFoundPage: async () => "not found" }),
       );
-      expect(await res.text()).toBe("hono");
-      expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+      expect(res.status).toBe(401);
+      expect(await res.json()).toMatchObject({ error: "unauthenticated" });
+      expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     }
   });
 
@@ -192,10 +193,12 @@ describe("legacy event edit alias dispatch", () => {
     const accessSink = vi.fn(async () => null);
     const adminRenewalFor = vi.fn(async () => null);
     const sessionFor = vi.fn(async () => locals);
-    const honoFetch = vi.fn(async () => new Response("hono"));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched"));
     const response = dispatchHookRequest(event, {
       appUrl,
       manifest,
+      publicEnv: { ...fixtureEnv, APP_URL: appUrl },
+      notFoundPage: async () => "not found",
       admin: {
         env: { ...fixtureEnv, APP_URL: appUrl },
         completeForm: () => {
@@ -203,12 +206,20 @@ describe("legacy event edit alias dispatch", () => {
         },
       },
       resolve,
-      honoFetch,
+      resolveUnmatched,
       sessionFor,
       accessSink,
       adminRenewalFor,
     });
-    return { response, request, resolve, honoFetch, sessionFor, accessSink, adminRenewalFor };
+    return {
+      response,
+      request,
+      resolve,
+      resolveUnmatched,
+      sessionFor,
+      accessSink,
+      adminRenewalFor,
+    };
   }
 
   it.each(["GET", "HEAD"])("releases an admitted %s without a subject read", async (method) => {
@@ -222,7 +233,7 @@ describe("legacy event edit alias dispatch", () => {
     expect(result.resolve).toHaveBeenCalledOnce();
     expect(result.adminRenewalFor).toHaveBeenCalledTimes(method === "GET" ? 1 : 0);
     expect(result.accessSink).not.toHaveBeenCalled();
-    expect(result.honoFetch).not.toHaveBeenCalled();
+    expect(result.resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it.each([STAGING_APP_URL, apex])("releases the bookmark on %s", async (appUrl) => {
@@ -231,7 +242,7 @@ describe("legacy event edit alias dispatch", () => {
     expect(response.status).toBe(301);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(result.resolve).toHaveBeenCalledOnce();
-    expect(result.honoFetch).not.toHaveBeenCalled();
+    expect(result.resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -247,7 +258,7 @@ describe("legacy event edit alias dispatch", () => {
       expect(response.headers.get("location")).toBe(status === 302 ? "/auth/discord" : null);
       expect(result.resolve).not.toHaveBeenCalled();
       expect(result.adminRenewalFor).not.toHaveBeenCalled();
-      expect(result.honoFetch).not.toHaveBeenCalled();
+      expect(result.resolveUnmatched).not.toHaveBeenCalled();
     },
   );
 
@@ -259,10 +270,14 @@ describe("legacy event edit alias dispatch", () => {
     ["encoded key on the original request", { requestPath: "/admin/events/EV%54/edit" }],
     ["malformed key", { path: "/admin/events/%ZZ/edit" }],
     ["POST", { method: "POST" }],
-  ] as const)("hands the original request to Hono for %s", async (_label, options) => {
+  ] as const)("checks the original request in Kit for %s", async (_label, options) => {
     const result = dispatchAlias(options);
-    expect(await (await result.response).text()).toBe("hono");
-    expect(result.honoFetch).toHaveBeenCalledExactlyOnceWith(result.request);
+    const response = await result.response;
+    const post = result.request.method === "POST";
+    expect(response.status).toBe(post ? 403 : 302);
+    expect(response.headers.get("location")).toBe(post ? null : "/auth/discord");
+    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+    expect(result.resolveUnmatched).not.toHaveBeenCalled();
     expect(result.sessionFor).not.toHaveBeenCalled();
     expect(result.resolve).not.toHaveBeenCalled();
   });

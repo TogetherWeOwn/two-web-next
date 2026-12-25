@@ -19,6 +19,7 @@ fmt-check:
 	npx biome format .
 
 lint:
+	node ci/check-no-hono.mjs
 	npm run lint
 	node ci/check-script-paths.mjs
 	node ci/check-events-badge-layout.mjs

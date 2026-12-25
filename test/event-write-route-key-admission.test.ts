@@ -3,16 +3,15 @@
 // route-inventory: POST /events/:key/cancel
 // route-inventory: POST /events/:key/rsvp-pause
 // route-inventory: POST /events/:key/rsvp-reopen
-import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { NotFoundError, patchEvent, setRsvpOpen, transitionEvent } from "../src/admin/store";
 import { dispatchWriteBack } from "../src/admin/writeback";
 import type { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import type { Env, Session } from "../src/env";
+import type { Session } from "../src/env";
 import { getPublicEvent, withGoingCount } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 import { STAGING_APP_URL } from "../src/qa";
 
 vi.mock("../src/admin/store", async (importOriginal) => ({
@@ -89,12 +88,7 @@ const moderator: Session = {
 };
 
 let currentSession: Session | null = moderator;
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => currentSession,
-  async () => currentSession,
-);
+const app = eventWrites(async () => currentSession);
 
 const asPublic = { ...row, goingCount: 0, goingOccupancy: 0 };
 
@@ -129,7 +123,7 @@ function expectWritersSilent() {
   expect(dispatchWriteBack).not.toHaveBeenCalled();
 }
 
-// Path segments as they arrive on the wire; Hono decodes the :key param, so
+// Path segments as they arrive on the wire; Kit decodes the key, so
 // %00 reaches the handler as a real NUL and %2F as a slash inside the key.
 const MALFORMED = [
   { label: "embedded NUL", segment: "AB%00CD" },

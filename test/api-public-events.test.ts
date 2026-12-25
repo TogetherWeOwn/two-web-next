@@ -1,6 +1,6 @@
 // route-inventory: GET /api/public/events
 // route-inventory: GET /api/public/events/:key
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
 import { updateEvent } from "../src/admin/store-event-writes";
