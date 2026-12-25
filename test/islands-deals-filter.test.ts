@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const island = readFileSync(
   new NodeURL("../public/islands/deals-filter.js", import.meta.url),
@@ -18,17 +18,24 @@ class Node {
   className = "";
   tabIndex = 0;
   focused = false;
+  parent: Node | null = null;
   listeners = new Map<string, (event: unknown) => void>();
   constructor(
     readonly name: string,
-    readonly href = "",
+    public href = "",
   ) {}
   append(...nodes: Node[]) {
+    for (const node of nodes) node.parent = this;
     this.childNodes.push(...nodes);
   }
   prepend(...nodes: Node[]) {
+    for (const node of nodes) node.parent = this;
     this.childNodes.unshift(...nodes);
   }
+  remove() {
+    if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((n) => n !== this);
+  }
+  scrollIntoView() {}
   replaceChildren(...nodes: Node[]) {
     this.childNodes = nodes;
   }
@@ -106,14 +113,19 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   let wall = 1_800_000_000_000;
   let run = age * 1000;
   const timeOrigin = wall - run;
-  let popstate = () => {};
+  const heard = new Map<string, () => void>();
   const location = Object.assign(new URL(path, ORIGIN), {
     assign: (to: string) => assigned.push(to),
     reload: () => assigned.push("reload"),
   });
   const assigned: string[] = [];
   const pushed: string[] = [];
-  const reads: { path: string; answer: (body: ReturnType<typeof dealsPage> | null) => void }[] = [];
+  const reads: {
+    path: string;
+    answer: (body: ReturnType<typeof dealsPage> | null) => void;
+    /** No answer: the connection dropped, or the browser cancelled the read. */
+    lose: () => void;
+  }[] = [];
   runInNewContext(island, {
     document: page,
     location,
@@ -123,10 +135,12 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
         location.href = new URL(to, ORIGIN).href;
       },
     },
-    fetch: (to: string) =>
-      new Promise((resolve) => {
+    fetch: (to: string, { signal }: { signal: AbortSignal }) =>
+      new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
         reads.push({
           path: to,
+          lose: () => reject(new TypeError("Load failed")),
           answer: (body) =>
             resolve({ ok: body !== null, redirected: false, text: async () => body }),
         });
@@ -144,8 +158,11 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     setTimeout,
     clearTimeout,
     scrollTo: () => {},
-    addEventListener: (_type: string, listener: () => void) => {
-      popstate = listener;
+    addEventListener: (type: string, listener: () => void) => {
+      heard.set(type, listener);
+    },
+    removeEventListener: (type: string, listener: () => void) => {
+      if (heard.get(type) === listener) heard.delete(type);
     },
   });
   const wait = (seconds: number) => {
@@ -157,12 +174,15 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   };
   const back = (to: string) => {
     location.href = new URL(to, ORIGIN).href;
-    popstate();
+    heard.get("popstate")!();
   };
-  const click = (href: string) => {
+  /** Back to another page, Reload or a new address. */
+  const leave = () => heard.get("beforeunload")?.();
+  const retry = () => main.childNodes.find((node) => node.className === "notice")?.childNodes[0];
+  const click = (to: string | Node) => {
     let prevented = false;
     page.listeners.get("click")!({
-      target: main.childNodes.find((node) => node.href === href),
+      target: typeof to === "string" ? main.childNodes.find((node) => node.href === to) : to,
       button: 0,
       preventDefault: () => {
         prevented = true;
@@ -176,8 +196,23 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     page.listeners.get("visibilitychange")?.({});
   };
   const has = (name: string) => main.childNodes.some((node) => node.name === name);
-  const title = () => main.childNodes[0]!.textContent;
-  return { main, click, has, pushed, assigned, reads, title, wait, setClock, back, setHidden };
+  const title = () => main.querySelector("h1")!.textContent;
+  const clocks = { wait, setClock };
+  const exits = { leave, hearsLeaving: () => heard.has("beforeunload") };
+  return {
+    main,
+    click,
+    has,
+    pushed,
+    assigned,
+    reads,
+    title,
+    back,
+    setHidden,
+    retry,
+    ...exits,
+    ...clocks,
+  };
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -387,6 +422,92 @@ describe("deals filter island", () => {
     view.reads[0]!.answer(answer);
     await settled();
     expect([view.assigned, view.title(), view.pushed]).toEqual([[FREE], "Start", []]);
+  });
+
+  it("falls back to a page load when no answer comes in time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const view = start(LOW, [FREE]);
+      view.click(FREE);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(view.assigned).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect([view.assigned, view.retry()]).toEqual([[FREE], undefined]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Firefox and Safari cancel a read when the visitor leaves the page.
+  describe.each(["click", "back"] as const)("when a read by %s is lost", (visit) => {
+    const lose = async () => {
+      const view = start(LOW, [FREE, HUMBLE]);
+      view[visit](FREE);
+      view.reads[0]!.lose();
+      await settled();
+      return view;
+    };
+
+    it("loads no page, so the visitor can leave", async () => {
+      const view = await lose();
+      expect([view.assigned, view.pushed, view.title()]).toEqual([[], [], "Start"]);
+      expect(view.main.getAttribute("aria-busy")).toBeNull();
+    });
+
+    it("offers to try again", async () => {
+      const view = await lose();
+      expect(view.retry()?.href).toBe(FREE);
+      view.click(view.retry()!);
+      expect([view.retry(), view.reads.length]).toEqual([undefined, 2]);
+      view.reads[1]!.answer(dealsPage("Free", false));
+      await settled();
+      expect([view.title(), view.pushed]).toEqual(["Free", visit === "click" ? [FREE] : []]);
+    });
+
+    it("drops the offer when the visitor picks another filter", async () => {
+      const view = await lose();
+      view.click(HUMBLE);
+      expect(view.retry()).toBeUndefined();
+    });
+  });
+
+  describe("when the visitor leaves while a view is loading", () => {
+    const ways = {
+      "Back, Reload or a new address": (view: ReturnType<typeof start>) => view.leave(),
+      "a link to another page": (view: ReturnType<typeof start>) => view.click("/about"),
+    };
+    const answers = { "a refusal": null, "a filter page": dealsPage("Free", false) };
+
+    // A page that always listens for this may not be kept for Back.
+    it("listens for it only until the view arrives", async () => {
+      const view = start(LOW, [FREE]);
+      expect(view.hearsLeaving()).toBe(false);
+      view.click(FREE);
+      expect(view.hearsLeaving()).toBe(true);
+      view.reads[0]!.answer(answers["a filter page"]);
+      await settled();
+      expect([view.title(), view.hearsLeaving()]).toEqual(["Free", false]);
+    });
+
+    describe.each(Object.entries(ways))("by %s", (_way, go) => {
+      it.each(Object.entries(answers))("ignores %s for a filter", async (_name, answer) => {
+        const view = start(LOW, [FREE, "/about"]);
+        view.click(FREE);
+        go(view);
+        view.reads[0]!.answer(answer);
+        await settled();
+        expect([view.assigned, view.pushed, view.title()]).toEqual([[], [], "Start"]);
+      });
+
+      it("does not reload when the view for Back is refused", async () => {
+        const view = start(LOW, ["/about"]);
+        view.back(FREE);
+        go(view);
+        view.reads[0]!.answer(null);
+        await settled();
+        expect([view.assigned, view.retry()?.href]).toEqual([[], FREE]);
+      });
+    });
   });
 
   it("leaves offers, other pages and the old directory to the browser", () => {

@@ -16,6 +16,8 @@
   status.className = "sr-only";
   status.setAttribute("role", "status");
   document.body.append(status);
+  var notice = document.createElement("p");
+  notice.className = "notice";
 
   function address() {
     return location.pathname + location.search;
@@ -51,7 +53,9 @@
   function settle() {
     if (pending) pending.abort();
     pending = null;
+    removeEventListener("beforeunload", leave);
     status.textContent = "";
+    notice.remove();
     main.removeAttribute("aria-busy");
     main.style.opacity = "";
   }
@@ -83,14 +87,15 @@
     status.textContent = count ? count + (count === 1 ? " deal" : " deals") : "No deals";
   }
 
+  // Resolves to nothing when the answer is not a filter page, and rejects when none came.
   async function read(path, signal) {
     var wall = Date.now();
     var run = performance.now();
     var response = await fetch(path, { headers: { accept: "text/html" }, signal: signal });
-    if (!response.ok || response.redirected) throw new Error("Deals unavailable");
+    if (!response.ok || response.redirected) return;
     var page = new DOMParser().parseFromString(await response.text(), "text/html");
     // Only filter pages carry this script.
-    if (!page.querySelector("script[data-fresh]")) throw new Error("Unexpected page");
+    if (!page.querySelector("script[data-fresh]")) return;
     keep(path, page, wall, run);
     return page;
   }
@@ -103,6 +108,23 @@
     if (pending) pending.again();
   }
 
+  // The visitor is going elsewhere, so a late answer must not add a history entry. Back
+  // has already moved the address: its answer may still be shown, but must not load a page.
+  function leave() {
+    if (address() === shown) settle();
+    else if (pending) pending.leaving = true;
+  }
+
+  function offerRetry(path) {
+    var link = document.createElement("a");
+    link.href = path;
+    link.textContent = "Try again";
+    notice.textContent = status.textContent = "These deals did not load. ";
+    notice.append(link);
+    main.prepend(notice);
+    notice.scrollIntoView({ block: "nearest" });
+  }
+
   // control is the link or button that was used; Back and Forward pass none.
   async function go(path, control) {
     settle();
@@ -111,19 +133,28 @@
       var request = new AbortController();
       request.again = () => void go(path, control);
       pending = request;
+      // Not every phone browser sends this. It is heard only while loading, because a page
+      // that always listens may not be kept for Back.
+      addEventListener("beforeunload", leave);
       main.setAttribute("aria-busy", "true");
       main.style.opacity = "0.6";
       status.textContent = "Loading deals";
       var timer = setTimeout(() => request.abort(), DEADLINE_MS);
+      var lost = false;
       try {
         page = await read(path, request.signal);
-      } catch {}
+      } catch {
+        lost = !request.signal.aborted;
+      }
       clearTimeout(timer);
       if (pending !== request || document.hidden) return;
       settle();
-      // Anything unexpected becomes the ordinary page load it would have been.
       if (!page) {
-        if (control) location.assign(path);
+        // Firefox and Safari cancel a read when the visitor leaves, which looks the same as
+        // a lost connection. Loading a page then would bring them back here.
+        if (lost || request.leaving) offerRetry(path);
+        // Any other answer, or none in time, becomes the page load it would have been.
+        else if (control) location.assign(path);
         else location.reload();
         return;
       }
@@ -144,9 +175,7 @@
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     var path = main.contains(link) && filterPath(link.href);
     if (!path) {
-      // Leaving: a late answer must not add a history entry. Back has already moved
-      // the address, so its answer must still arrive.
-      if (address() === shown) settle();
+      leave();
       return;
     }
     event.preventDefault();
