@@ -41,6 +41,10 @@
   background: var(--two-color-live);
   box-shadow: 0 0 8px var(--two-color-live);
 }
+.ember-home-main .hero .strap.frozen::before {
+  background: var(--two-color-state-warn);
+  box-shadow: none;
+}
 .ember-home-main .hero.kit-home h1 {
   margin: 0;
   font-size: clamp(36px, 5.2vw, 68px);

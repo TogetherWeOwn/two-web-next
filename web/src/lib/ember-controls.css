@@ -287,8 +287,10 @@
   border-radius: var(--two-radius-s);
   background: var(--two-color-bg-surface);
 }
+/* The links fill the switch at every width, so a page can stretch it. */
 .ember-shell .segments > a {
   display: inline-flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -325,7 +327,6 @@
     flex: 1 1 100%;
   }
   .ember-shell .segments > a {
-    flex: 1 1 auto;
     padding: 0 8px;
   }
 }
