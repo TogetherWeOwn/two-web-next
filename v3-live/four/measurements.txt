@@ -1,0 +1,136 @@
+Event rows, voice card, hot zones and leaderboard: the approved v3 design next to a local build of 771482572.
+The data is made up. It copies the design's event titles, times, rooms, counts and heat numbers. The people's names are invented on both sides.
+Each line shows design -> build. Values that match are left out.
+Two that are not real differences: colours written as color(srgb ...) are the design's rgba value in another notation, and the home row's padding and gap sit on the link inside it.
+
+## home, 1440 px, scrolls sideways: False
+voice: h 153 -> 91; backgroundColor rgba(0, 0, 0, 0) -> rgb(28, 22, 20); backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> none; borderTopColor rgba(255, 236, 220, 0.16) -> rgba(255, 236, 220, 0.08); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none; padding 20px 22px -> 6px
+voiceH: h 25 -> 18; fontSize 16px -> 15px; lineHeight 24.8px -> 18px
+voiceTag: in the design only (Live)
+voiceNote: h 37 -> 31; lineHeight 18.6px -> 16.8px; color rgb(168, 154, 142) -> rgb(210, 199, 189); padding 0px -> 0px 14px 14px
+voiceLink: in the design only (View open voice rooms →)
+panel: backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98))
+agendaTime: h 20 -> 40
+agendaTitle: not measured on the build
+row: h 83 -> 81; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); padding 16px 20px -> 0px; gap 14px -> normal
+rowTime: h 20 -> 35; lineHeight 20.15px -> 17.55px
+rowH: h 25 -> 19; lineHeight 24.8px -> 19.2px; letterSpacing normal -> -0.32px
+rowP: h 22 -> 19
+rowGoing: same
+rowPill: backgroundColor rgba(36, 28, 25, 0.92) -> color(srgb 0.141176 0.109804 0.0980392 / 0.92)
+
+## home, 390 px, scrolls sideways: False
+voice: h 153 -> 91; backgroundColor rgba(0, 0, 0, 0) -> rgb(28, 22, 20); backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> none; borderTopColor rgba(255, 236, 220, 0.16) -> rgba(255, 236, 220, 0.08); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none; padding 20px 22px -> 6px
+voiceH: h 25 -> 18; fontSize 16px -> 15px; lineHeight 24.8px -> 18px
+voiceTag: in the design only (Live)
+voiceNote: h 37 -> 31; lineHeight 18.6px -> 16.8px; color rgb(168, 154, 142) -> rgb(210, 199, 189); padding 0px -> 0px 14px 14px
+voiceLink: in the design only (View open voice rooms →)
+panel: h 187 -> 162; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98))
+agendaTime: same
+agendaTitle: not measured on the build
+row: h 180 -> 175; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); padding 16px 20px -> 0px; gap 8px -> normal
+rowTime: h 20 -> 18; lineHeight 20.15px -> 17.55px
+rowH: h 25 -> 19; lineHeight 24.8px -> 19.2px; letterSpacing normal -> -0.32px
+rowP: h 22 -> 19
+rowGoing: same
+rowPill: backgroundColor rgba(36, 28, 25, 0.92) -> color(srgb 0.141176 0.109804 0.0980392 / 0.92)
+
+## home-member, 1440 px, scrolls sideways: False
+voice: h 256 -> 219; backgroundColor rgba(0, 0, 0, 0) -> rgb(28, 22, 20); backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> none; borderTopColor rgba(255, 236, 220, 0.16) -> rgba(255, 236, 220, 0.08); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none; padding 20px 22px -> 6px
+voiceH: h 25 -> 18; fontSize 16px -> 15px; lineHeight 24.8px -> 18px
+voiceTag: in the design only (Mic-on)
+voiceNote: h 19 -> 31; lineHeight 18.6px -> 16.8px; color rgb(168, 154, 142) -> rgb(210, 199, 189); padding 0px -> 0px 14px 14px
+voiceLink: in the design only (View event schedule →)
+room: h 68 -> 64; backgroundColor rgba(22, 41, 31, 0.32) -> rgb(36, 28, 25); borderTopWidth 1px -> 0px; borderTopColor rgba(95, 211, 154, 0.4) -> rgb(246, 241, 234); borderRadius 12px -> 10px; padding 12px 14px -> 14px; gap 12px -> 8px
+roomH: h 22 -> 19; fontSize 14px -> 16px; lineHeight 21.7px -> 19.2px; gap 8px -> normal
+roomSub: h 19 -> 17; lineHeight 18.6px -> 16.8px; color rgb(168, 154, 142) -> rgb(210, 199, 189)
+panel: backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98))
+agendaTime: h 20 -> 40
+agendaTitle: not measured on the build
+agendaTag: not measured on the build
+row: h 83 -> 81; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); padding 16px 20px -> 0px; gap 14px -> normal
+rowTime: h 20 -> 35; lineHeight 20.15px -> 17.55px
+rowH: h 25 -> 19; lineHeight 24.8px -> 19.2px; letterSpacing normal -> -0.32px
+rowP: h 22 -> 19
+rowGoing: same
+rowPill: backgroundColor rgba(36, 28, 25, 0.92) -> color(srgb 0.141176 0.109804 0.0980392 / 0.92)
+
+## home-member, 390 px, scrolls sideways: False
+voice: h 293 -> 219; backgroundColor rgba(0, 0, 0, 0) -> rgb(28, 22, 20); backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> none; borderTopColor rgba(255, 236, 220, 0.16) -> rgba(255, 236, 220, 0.08); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none; padding 20px 22px -> 6px
+voiceH: h 25 -> 18; fontSize 16px -> 15px; lineHeight 24.8px -> 18px
+voiceTag: in the design only (Mic-on)
+voiceNote: h 19 -> 31; lineHeight 18.6px -> 16.8px; color rgb(168, 154, 142) -> rgb(210, 199, 189); padding 0px -> 0px 14px 14px
+voiceLink: in the design only (View event schedule →)
+room: h 87 -> 64; backgroundColor rgba(22, 41, 31, 0.32) -> rgb(36, 28, 25); borderTopWidth 1px -> 0px; borderTopColor rgba(95, 211, 154, 0.4) -> rgb(246, 241, 234); borderRadius 12px -> 10px; padding 12px 14px -> 14px; gap 12px -> 8px
+roomH: h 22 -> 19; fontSize 14px -> 16px; lineHeight 21.7px -> 19.2px; gap 8px -> normal
+roomSub: h 37 -> 17; lineHeight 18.6px -> 16.8px; color rgb(168, 154, 142) -> rgb(210, 199, 189)
+panel: h 187 -> 162; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98))
+agendaTime: same
+agendaTitle: not measured on the build
+agendaTag: not measured on the build
+row: h 180 -> 175; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); padding 16px 20px -> 0px; gap 8px -> normal
+rowTime: h 20 -> 18; lineHeight 20.15px -> 17.55px
+rowH: h 25 -> 19; lineHeight 24.8px -> 19.2px; letterSpacing normal -> -0.32px
+rowP: h 22 -> 19
+rowGoing: same
+rowPill: backgroundColor rgba(36, 28, 25, 0.92) -> color(srgb 0.141176 0.109804 0.0980392 / 0.92)
+
+## events, 1440 px, scrolls sideways: False
+row: h 86 -> 90; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); borderTopColor rgba(255, 236, 220, 0.16) -> color(srgb 1 0.360784 0.494118 / 0.45)
+rowTime: lineHeight 20.15px -> 19.5px
+rowH: h 27 -> 22; lineHeight 24.8px -> 21.6px; letterSpacing normal -> -0.16px
+rowTag: h 25 -> 23; fontWeight 600 -> 400; lineHeight 17.05px -> 15.4px; color rgb(95, 211, 154) -> color(srgb 1 0.833804 0.868471); backgroundColor rgba(22, 41, 31, 0.92) -> rgb(58, 26, 34); borderTopColor rgba(95, 211, 154, 0.45) -> color(srgb 1 0.360784 0.494118 / 0.45); gap 5px -> normal
+rowP: h 22 -> 19
+rowGoing: same
+rowPill: h 31 -> 36; lineHeight 18.6px -> 16.8px; backgroundColor rgba(36, 28, 25, 0.92) -> color(srgb 0.141176 0.109804 0.0980392 / 0.92); padding 5px 12px -> 0px 14px
+
+## events, 390 px, scrolls sideways: False
+row: backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); borderTopColor rgba(255, 236, 220, 0.16) -> color(srgb 1 0.360784 0.494118 / 0.45)
+rowTime: lineHeight 20.15px -> 19.5px
+rowH: h 52 -> 22; lineHeight 24.8px -> 21.6px; letterSpacing normal -> -0.16px
+rowTag: h 25 -> 23; fontWeight 600 -> 400; lineHeight 17.05px -> 15.4px; color rgb(95, 211, 154) -> color(srgb 1 0.833804 0.868471); backgroundColor rgba(22, 41, 31, 0.92) -> rgb(58, 26, 34); borderTopColor rgba(95, 211, 154, 0.45) -> color(srgb 1 0.360784 0.494118 / 0.45); gap 5px -> normal
+rowP: h 43 -> 19
+rowGoing: same
+rowPill: h 31 -> 36; lineHeight 18.6px -> 16.8px; backgroundColor rgba(36, 28, 25, 0.92) -> color(srgb 0.141176 0.109804 0.0980392 / 0.92); padding 5px 12px -> 0px 14px
+
+## hotzones-voice, 1440 px, scrolls sideways: False
+table: h 286 -> 331; lineHeight 18.6px -> 16.8px; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> none; borderTopWidth 1px -> 0px; borderTopColor rgba(255, 236, 220, 0.16) -> rgb(246, 241, 234); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none
+th: lineHeight 18.6px -> 16.8px; padding 8px 6px -> 9px 5px; textTransform none -> uppercase
+day: lineHeight 18.6px -> 16.8px; backgroundColor rgba(0, 0, 0, 0) -> rgb(28, 22, 20); padding 8px 6px 8px 12px -> 9px 12px 9px 16px
+td: lineHeight 18.6px -> 16.8px; backgroundColor rgba(255, 156, 54, 0.03) -> rgba(0, 0, 0, 0); padding 8px 6px -> 9px 5px
+
+## hotzones-voice, 390 px, scrolls sideways: False
+table: h 286 -> 348; lineHeight 18.6px -> 16.8px; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> none; borderTopWidth 1px -> 0px; borderTopColor rgba(255, 236, 220, 0.16) -> rgb(246, 241, 234); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none
+th: lineHeight 18.6px -> 16.8px; padding 8px 6px -> 9px 5px; textTransform none -> uppercase
+day: lineHeight 18.6px -> 16.8px; backgroundColor rgba(0, 0, 0, 0) -> rgb(28, 22, 20); padding 8px 6px 8px 12px -> 9px 12px 9px 16px
+td: lineHeight 18.6px -> 16.8px; backgroundColor rgba(255, 156, 54, 0.03) -> rgba(0, 0, 0, 0); padding 8px 6px -> 9px 5px
+
+## leaderboard, 1440 px, scrolls sideways: False
+table: h 284 -> 312; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none
+th: h 42 -> 40; fontWeight 700 -> 400; lineHeight 18.6px -> 16.8px
+rank: same
+name: h 22 -> 48; borderTopWidth 0px -> 1px; borderTopColor rgb(246, 241, 234) -> rgba(255, 236, 220, 0.16); padding 0px -> 11px 14px
+count: same
+me: h 50 -> 48
+tag: h 25 -> 22; fontSize 11px -> 12px; lineHeight 17.05px -> 12px; letterSpacing normal -> 0.48px; color rgb(95, 211, 154) -> rgb(255, 156, 54); backgroundColor rgba(22, 41, 31, 0.92) -> rgba(0, 0, 0, 0); borderTopWidth 1px -> 0px; borderTopColor rgba(95, 211, 154, 0.45) -> rgb(255, 156, 54); borderRadius 999px -> 6px; boxShadow none -> color(srgb 1 0.611765 0.211765 / 0.45) 0px 0px 0px 1px inset; padding 3px 9px -> 5px 7px; textTransform none -> uppercase; gap 5px -> 8px
+
+## leaderboard, 390 px, scrolls sideways: False
+table: h 327 -> 333; backgroundImage linear-gradient(rgba(36, 28, 25, 0.95) 0%, rgba(28, 22, 20, 0.98) 100%) -> linear-gradient(color(srgb 0.141176 0.109804 0.0980392 / 0.95), color(srgb 0.109804 0.0862745 0.0784314 / 0.98)); boxShadow rgba(0, 0, 0, 0.5) 0px 22px 54px 0px, rgba(255, 236, 220, 0.07) 0px 1px 0px 0px inset -> none
+th: h 60 -> 40; fontWeight 700 -> 400; lineHeight 18.6px -> 16.8px
+rank: same
+name: h 22 -> 48; borderTopWidth 0px -> 1px; borderTopColor rgb(246, 241, 234) -> rgba(255, 236, 220, 0.16); padding 0px -> 11px 14px
+count: same
+me: h 75 -> 48
+tag: h 25 -> 22; fontSize 11px -> 12px; lineHeight 17.05px -> 12px; letterSpacing normal -> 0.48px; color rgb(95, 211, 154) -> rgb(255, 156, 54); backgroundColor rgba(22, 41, 31, 0.92) -> rgba(0, 0, 0, 0); borderTopWidth 1px -> 0px; borderTopColor rgba(95, 211, 154, 0.45) -> rgb(255, 156, 54); borderRadius 999px -> 6px; boxShadow none -> color(srgb 1 0.611765 0.211765 / 0.45) 0px 0px 0px 1px inset; padding 3px 9px -> 5px 7px; textTransform none -> uppercase; gap 5px -> 8px
+
+## Heat colours, design -> build
+1: rgba(255, 156, 54, 0.03) -> rgba(255, 156, 54, 0.04)
+2: rgba(255, 156, 54, 0.07) -> rgba(255, 156, 54, 0.07)
+3: rgba(255, 156, 54, 0.1) -> rgba(255, 156, 54, 0.11)
+4: rgba(255, 156, 54, 0.14) -> rgba(255, 156, 54, 0.14)
+5: rgba(255, 156, 54, 0.17) -> rgba(255, 156, 54, 0.18)
+6: rgba(255, 156, 54, 0.21) -> rgba(255, 156, 54, 0.21)
+7: rgba(255, 156, 54, 0.24) -> rgba(255, 156, 54, 0.25)
+8: linear-gradient(135deg, rgba(255, 156, 54, 0.52), rgba(255, 14, 82, 0.34)) -> linear-gradient(135deg, rgba(255, 156, 54, 0.46), rgba(255, 14, 82, 0.34))
+9: linear-gradient(135deg, rgba(255, 156, 54, 0.584), rgba(255, 14, 82, 0.38)) -> linear-gradient(135deg, rgba(255, 156, 54, 0.51), rgba(255, 14, 82, 0.38))
+10: linear-gradient(135deg, rgba(255, 156, 54, 0.65), rgba(255, 14, 82, 0.42)) -> linear-gradient(135deg, rgba(255, 156, 54, 0.56), rgba(255, 14, 82, 0.42))
