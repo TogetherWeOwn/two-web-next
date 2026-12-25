@@ -11,6 +11,7 @@
   var DATA = 'script[type="application/ld+json"]';
   var pages = new Map();
   var pending = null;
+  var opening = false;
   var shown = address();
   var status = document.createElement("p");
   status.className = "sr-only";
@@ -127,6 +128,9 @@
 
   // control is the link or button that was used; Back and Forward pass none.
   async function go(path, control) {
+    // As with ordinary links, the last click wins over a page that is still opening.
+    if (opening) stop();
+    opening = false;
     settle();
     var page = kept(path);
     if (!page) {
@@ -176,6 +180,7 @@
     var path = main.contains(link) && filterPath(link.href);
     if (!path) {
       leave();
+      opening = true;
       return;
     }
     event.preventDefault();

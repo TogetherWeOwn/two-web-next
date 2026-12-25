@@ -120,6 +120,8 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   });
   const assigned: string[] = [];
   const pushed: string[] = [];
+  /** How many reads had started each time the script stopped the browser's own loading. */
+  const stopped: number[] = [];
   const reads: {
     path: string;
     answer: (body: ReturnType<typeof dealsPage> | null) => void;
@@ -158,6 +160,7 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     setTimeout,
     clearTimeout,
     scrollTo: () => {},
+    stop: () => stopped.push(reads.length),
     addEventListener: (type: string, listener: () => void) => {
       heard.set(type, listener);
     },
@@ -205,6 +208,7 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     has,
     pushed,
     assigned,
+    stopped,
     reads,
     title,
     back,
@@ -508,6 +512,20 @@ describe("deals filter island", () => {
         expect([view.assigned, view.retry()?.href]).toEqual([[], FREE]);
       });
     });
+  });
+
+  it("lets a filter replace a page that is still opening", async () => {
+    const view = start(LOW, [FREE, HUMBLE, "/about"]);
+    view.click(FREE);
+    expect(view.stopped).toEqual([]);
+    view.click("/about");
+    view.click(HUMBLE);
+    // Stopped before the new read, which it would cancel.
+    expect([view.stopped, view.reads.length]).toEqual([[1], 2]);
+    view.reads[1]!.answer(dealsPage("Humble", true, [FREE]));
+    await settled();
+    view.click(FREE);
+    expect([view.title(), view.stopped]).toEqual(["Humble", [1]]);
   });
 
   it("leaves offers, other pages and the old directory to the browser", () => {
