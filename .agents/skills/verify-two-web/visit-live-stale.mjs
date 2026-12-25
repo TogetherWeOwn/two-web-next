@@ -29,6 +29,8 @@ const [ANA, BO, CY, DI] = ["ana", "bo", "cy", "di"].map((name, index) => ({
   username: `synth-${name}`,
   avatar: `${name}`.padEnd(8, `${index}`),
 }));
+const FACE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#7a2bd1" d="M0 0h24v24H0z"/><circle cx="12" cy="12" r="6" fill="#fff"/></svg>`;
 /** The slowest way out: 30 seconds until the page asks again, then a request that hangs for 10. */
 const LIMIT_MS = 42_000;
 const WATCH_MS = 45_000;
@@ -41,6 +43,16 @@ async function stillNamed(page, people) {
     [id, username, avatar].some((part) => html.includes(part) || spoken.includes(part)),
   );
 }
+
+/** How each avatar in the page's voice rooms is drawn. An avatar without a size is not seen. */
+const drawnAvatars = (page) =>
+  page.locator("[data-live-names] .directory-avatar").evaluateAll((avatars) =>
+    avatars.map((avatar) => {
+      const { width, height } = avatar.getBoundingClientRect();
+      return { width, height, picture: avatar.querySelector("img")?.naturalWidth > 0 };
+    }),
+  );
+const AVATAR = { width: 24, height: 24, picture: true };
 
 const late = [];
 /** How long each open page keeps naming someone it no longer may. */
@@ -125,6 +137,10 @@ try {
           if (page.fault === "no answer") return;
           return route.fallback();
         });
+        // Discord cannot be reached here, so one drawing stands in for every picture.
+        await tab.route("https://cdn.discordapp.com/avatars/**", (route) =>
+          route.fulfill({ contentType: "image/svg+xml", body: FACE }),
+        );
         await tab.goto(path);
         return page;
       }
@@ -231,6 +247,13 @@ try {
         let guestReads = 0;
         guest.on("request", (r) => (guestReads += r.headers()["x-two-island"] === "live" ? 1 : 0));
         await guest.goto("/");
+        // The homepage shows every room, and the event page only its own.
+        const named = { homepage: [ANA, BO, CY, DI], "event page": [ANA, BO] };
+        for (const [name, people] of Object.entries(named)) {
+          const { tab } = pages[name];
+          await tab.getByText("2 people", { exact: true }).scrollIntoViewIfNeeded();
+          await expect.poll(() => drawnAvatars(tab), name).toEqual(people.map(() => AVATAR));
+        }
         await capture(pages["event page"].tab, "event-names");
 
         // The person behind the change is on every page. Each page breaks in its own way.
@@ -250,8 +273,16 @@ try {
         ]);
         await capture(pages["homepage, 503"].tab, "home-503");
         await capture(cancelled.tab, "event-410");
-        for (const name of ["homepage", "event page"])
-          await expect(pages[name].tab.locator("body")).toContainText(BO.username);
+        for (const [name, [, ...others]] of Object.entries(named)) {
+          const { tab } = pages[name];
+          await expect(tab.locator("body")).toContainText(BO.username);
+          assert.deepEqual(
+            await drawnAvatars(tab),
+            others.map(() => AVATAR),
+            name,
+          );
+        }
+        await capture(pages["event page"].tab, "event-hidden");
 
         // Everything works again. One more person hid while the pages could not read.
         for (const page of Object.values(pages)) await setFault(page, false);

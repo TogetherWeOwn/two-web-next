@@ -6,7 +6,7 @@ An open page shows how many people are in voice, how many members are online and
 
 - `live-guest` shows a visitor the total in voice, never a name.
 - `live-member` shows a member how many people are in each room they can see. It names them only once the bot says who is hidden, and never anyone who is or who has no site profile.
-- `live-event` shows the event's voice room on its page and keeps the member signed in.
+- `live-event` shows the event's voice room on its page, with an avatar for each name, and keeps the member signed in.
 - `live-visitor` keeps both going counts on a visitor's event page current.
 - `live-pace` turns a rush of changes into one event page update every 8 seconds, and keeps the page's "Updated" age true while it waits.
 - `live-join` shows who is online on `/join`.
@@ -42,7 +42,7 @@ two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live-stale.mjs" "$p
 two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live-stale.mjs" --frozen "$proof/frozen" | tee "$proof/frozen.log"
 ```
 
-- **Stale.** Expect every name to be gone within 42 seconds and each count to stay. Expect the names of people who may still be shown to return after the repair, and a page without names to ask nothing extra.
+- **Stale.** Expect every name to be gone within 42 seconds and each count to stay. Expect the names of people who may still be shown to return after the repair, and a page without names to ask nothing extra. Each name on the homepage and the event page has a 24-pixel avatar with its picture, and the avatar leaves with the name.
 
 ## Gotchas
 
