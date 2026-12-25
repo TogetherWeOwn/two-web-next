@@ -1339,11 +1339,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           list: "wishlist",
           addedAt: old,
         });
-        await pool.db.insert(memberAlertEmails).values({
-          memberId: SUBJECT.userId,
-          address: "fixture@example.invalid",
-          confirmedAt: old,
-          expiresAt: old,
+        await seedAlertEmails(pruneClient, {
+          confirmed: [{ memberId: SUBJECT.userId, confirmedAt: old, expiresAt: old }],
+          unconfirmed: [{ memberId: MEMBER.userId, expiresAt: "2100-01-01" }],
         });
         await pool.db.insert(accountRetention).values({ userId: SUBJECT.userId, protectedAt: old });
         await expect(prune(1)).resolves.toMatchObject(none);
@@ -1372,6 +1370,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await pool.db.insert(accountRetention).values({ userId: SUBJECT.userId, protectedAt: old });
         await pruneClient.unsafe(start);
         await expect(prune(1)).resolves.toMatchObject(none);
+        expect(await pool.db.$count(memberAlertEmails)).toBe(2);
       });
 
       it("keeps older editions through the verified start's twelve-month anniversary", async () => {

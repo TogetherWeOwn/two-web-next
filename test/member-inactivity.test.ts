@@ -13,6 +13,8 @@ type Seed = (sql: postgres.Sql, member: string, at: string) => PromiseLike<unkno
 
 const AWAY = "100000000000000401";
 const AUTHOR = "100000000000000402";
+// Everything about them is as old, but no sign-in date was recorded, so their saves must stay.
+const UNDATED = "100000000000000403";
 const LAST_SIGN_IN = "2020-01-01T00:00:00Z";
 
 const SEEDS: Record<AccountTable, Seed> = {
@@ -24,7 +26,10 @@ const SEEDS: Record<AccountTable, Seed> = {
       values (${member}, 1, 'steam', '440', 'GB', ${at})`,
   member_alert_emails: (sql, member, at) =>
     seedAlertEmails(sql, {
-      confirmed: [{ memberId: member, confirmedAt: at, expiresAt: at }],
+      confirmed: [
+        { memberId: member, confirmedAt: at, expiresAt: at },
+        { memberId: UNDATED, confirmedAt: at, expiresAt: at },
+      ],
       unconfirmed: [{ memberId: AUTHOR, expiresAt: at }],
     }),
   game_reviews: (sql, member, at) =>
@@ -49,9 +54,14 @@ useEventReadFixture(async (created) => {
   fixture = created;
   const sql = fixture.client;
   await sql`insert into games (igdb_id, slug) values (1, 'synthetic-game')`;
-  for (const id of [AWAY, AUTHOR])
+  for (const id of [AWAY, AUTHOR, UNDATED])
     await sql`insert into users (id, username, member, updated_at)
       values (${id}, ${`synthetic-${id}`}, true, ${LAST_SIGN_IN})`;
+  await sql`insert into account_retention_start (started_at) values (${LAST_SIGN_IN})`;
+  await sql`insert into account_retention (user_id, protected_at)
+    select id, ${LAST_SIGN_IN} from users where id <> ${UNDATED}`;
+  await SEEDS.member_game_lists(sql, UNDATED, LAST_SIGN_IN);
+  await SEEDS.member_game_editions(sql, UNDATED, LAST_SIGN_IN);
   await SEEDS.game_reviews(sql, AUTHOR, LAST_SIGN_IN);
   for (const table of Object.keys(SEEDS) as AccountTable[])
     await SEEDS[table](sql, AWAY, LAST_SIGN_IN);
@@ -72,12 +82,12 @@ const accountKeys = () => fixture.client<{ table: string; column: string }[]>`
   select relation::regclass::text as "table", key as "column"
   from account where relation <> 'users'::regclass order by 1`;
 
-async function rowsOfAwayMember() {
+async function rowsOf(member: string) {
   const rows: Record<string, number> = {};
   for (const { table, column } of await accountKeys()) {
     const sql = fixture.client;
     const [found] = await sql`select count(*)::int as count from ${sql(table)}
-      where ${sql(column)} = ${AWAY}`;
+      where ${sql(column)} = ${member}`;
     rows[table] = found!.count;
   }
   return rows;
@@ -87,18 +97,7 @@ const alertAddresses = () => fixture.client<{ member: string; confirmed: boolean
   select member_id as member, confirmed_at is not null as confirmed
   from member_alert_emails order by member_id`;
 
-it("deletes the old row in every account table of an inactive member, unless a rule keeps it", async () => {
-  const tables = Object.keys(AFTER_INACTIVITY).sort();
-  expect(
-    await rowsOfAwayMember(),
-    "every table that belongs to a member needs a rule in AFTER_INACTIVITY (src/jobs/retention.ts)",
-  ).toEqual(Object.fromEntries(tables.map((table) => [table, 1])));
-
-  expect(await alertAddresses()).toEqual([
-    { member: AWAY, confirmed: true },
-    { member: AUTHOR, confirmed: false },
-  ]);
-
+async function prune() {
   const url = new URL(process.env.DATABASE_URL!);
   url.searchParams.set("search_path", fixture.schemaName);
   await handleScheduled(
@@ -109,9 +108,31 @@ it("deletes the old row in every account table of an inactive member, unless a r
       GAME_REVIEWS_ENABLED: "true",
     } as unknown as JobsEnv,
   );
+}
+
+it("deletes the old row in every account table of an inactive member, unless a rule keeps it", async () => {
+  const tables = Object.keys(AFTER_INACTIVITY).sort();
+  expect(
+    await rowsOf(AWAY),
+    "every table that belongs to a member needs a rule in AFTER_INACTIVITY (src/jobs/retention.ts)",
+  ).toEqual(Object.fromEntries(tables.map((table) => [table, 1])));
+
+  expect(await alertAddresses()).toEqual([
+    { member: AWAY, confirmed: true },
+    { member: AUTHOR, confirmed: false },
+    { member: UNDATED, confirmed: true },
+  ]);
+  const undated = await rowsOf(UNDATED);
+  expect(undated).toMatchObject({
+    member_game_lists: 1,
+    member_game_editions: 1,
+    member_alert_emails: 1,
+  });
+
+  await prune();
 
   expect(
-    await rowsOfAwayMember(),
+    await rowsOf(AWAY),
     "1 means the table outlived its member's last sign-in: add its delete to pgPruneStores " +
       "(src/jobs/postgres.ts) beside memberGameLists",
   ).toEqual(
@@ -122,5 +143,16 @@ it("deletes the old row in every account table of an inactive member, unless a r
   expect(
     await alertAddresses(),
     "an old address outlived the prune: true was confirmed long ago, false expired unconfirmed",
-  ).toEqual([]);
+  ).toEqual([{ member: UNDATED, confirmed: true }]);
+  expect(await rowsOf(UNDATED), "a member without a sign-in date lost saves").toEqual(undated);
+
+  // Only the missing date kept them: with an old one, the next prune deletes the same rows.
+  await fixture.client`insert into account_retention (user_id, protected_at)
+    values (${UNDATED}, ${LAST_SIGN_IN})`;
+  await prune();
+  expect(await rowsOf(UNDATED)).toMatchObject({
+    member_game_lists: 0,
+    member_game_editions: 0,
+    member_alert_emails: 0,
+  });
 });

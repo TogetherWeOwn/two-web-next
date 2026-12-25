@@ -8,6 +8,7 @@ import type { JobsEnv } from "../src/env";
 import { PRUNE_CRON } from "../src/jobs/constants";
 import { handleScheduled } from "../src/jobs/worker";
 import { createPostgresSessionStore, migrate, type Sql } from "../src/sessions";
+import { seedAlertEmails } from "./helpers/alert-emails";
 import { createJobsFixture } from "./helpers/jobs-db";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import {
@@ -156,6 +157,8 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
 
   it.each(["create", "replace"])("refuses %s when recording the sign-in fails", async (method) => {
     const store = createPostgresSessionStore(session as unknown as Sql);
+    const { userId: owner, username } = identity("oauth");
+    await seed(owner);
     const prior = method === "replace" ? await priorSession(store) : null;
     const invoke = await prepareSignin(
       "oauth",
@@ -169,12 +172,42 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
     expect(response.headers.getSetCookie().some((c) => c.startsWith("__Host-two_session="))).toBe(
       false,
     );
-    const owner = identity("oauth").userId;
-    expect(await shared`select 1 from users where id = ${owner}`).toHaveLength(1);
+    expect(await row(owner), "the roster refresh came first and stays").toMatchObject({
+      username,
+      member: true,
+    });
     expect(await shared`select 1 from account_retention where user_id = ${owner}`).toHaveLength(0);
     expect(await shared`select 1 from web_sessions where user_id = ${owner}`).toHaveLength(0);
     if (prior) expect(await store.get(prior.hash)).not.toBeNull();
   });
+
+  it.each(["create", "replace"])(
+    "sends a first-time visitor to /join undated, where %s is refused when recording fails",
+    async (method) => {
+      const store = createPostgresSessionStore(session as unknown as Sql);
+      const { userId: owner, username } = identity("join");
+      const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: asSql() });
+      const prior = method === "replace" ? await priorSession(store) : null;
+      expectSentToJoin(await (await prepareSignin("oauth", env, prior?.cookie))());
+      expect(await row(owner)).toBeUndefined();
+      const dates = () => shared`select 1 from account_retention where user_id = ${owner}`;
+      expect(await dates()).toHaveLength(0);
+
+      await shared`alter table account_retention add constraint reject_date check (false) not valid`;
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const refused = await (await prepareSignin("join", env, prior?.cookie))();
+      expect(refused.status).toBe(500);
+      expect(refused.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
+      expect(await row(owner)).toMatchObject({ username, member: true });
+      expect(await dates()).toHaveLength(0);
+      expect(await shared`select 1 from web_sessions where user_id = ${owner}`).toHaveLength(0);
+      if (prior) expect(await store.get(prior.hash)).not.toBeNull();
+
+      await shared`alter table account_retention drop constraint reject_date`;
+      await expectIssued(await (await prepareSignin("join", env, prior?.cookie))(), "join", store);
+      expect(await dates()).toHaveLength(1);
+    },
+  );
 
   it.each(CALLERS)(
     "%s finishes and cancels the upsert while a users-row holder is still parked",
@@ -476,8 +509,15 @@ it.skipIf(!url)(
         select id, 1, 'wishlist', '2020-01-01', 100, true, '2020-01-01' from users`;
       await sql`insert into member_game_editions (member_id, igdb_id, store, product_id, region, added_at)
         select id, 1, 'steam', '1', 'us', '2020-01-01' from users`;
-      await sql`insert into member_alert_emails (member_id, address, confirmed_at, expires_at)
-        select id, 'fixture@example.invalid', '2020-01-01', '2020-01-02' from users`;
+      await sql`insert into users (id, username) values ('unconfirmed', 'new')`;
+      const confirmed = { confirmedAt: "2020-01-01", expiresAt: "2020-01-02" };
+      await seedAlertEmails(sql, {
+        confirmed: [
+          { memberId: owner, ...confirmed },
+          { memberId: "inactive", ...confirmed },
+        ],
+        unconfirmed: [{ memberId: "unconfirmed", expiresAt: "2020-01-02" }],
+      });
       const store = createPostgresSessionStore(sql as unknown as Sql);
       const invoke = await prepareSignin(
         "oauth",
