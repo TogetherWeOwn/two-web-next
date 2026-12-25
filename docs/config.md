@@ -366,11 +366,13 @@ These names are deliberately **not** extra rows in the marked inventory:
   have no default and must not be used as test credentials. Their procedures
   are outside this reference.
 
-The Hono Worker serves `public/` through `assets.directory` with the named
-`ASSETS` binding and `run_worker_first: true`, so static requests pass the
-Worker host guard before any asset lookup. The Kit Worker serves its files
-from the edge instead, with headers from `web/_headers`. Queue consumer names, cron expressions, the Hyperdrive resource
-ID and route configuration are deployment metadata, not additional `Env` keys.
+The root `wrangler.jsonc` runs the SvelteKit adapter through `src/worker.ts`.
+It binds `public/` as `ASSETS` and sets `run_worker_first: true`, so static
+requests pass the Worker host guard before asset lookup. The staging and
+production configurations in `web/` set `run_worker_first: false`. The edge
+serves files from the built Kit output with headers from `web/_headers`.
+Queue consumer names, cron expressions, the Hyperdrive resource ID and route
+configuration are deployment metadata.
 
 ## Configuration checks
 
@@ -380,8 +382,8 @@ npm run config:check
 
 [`ci/check-config-docs.mjs`](../ci/check-config-docs.mjs) uses the locked
 TypeScript 7 native API to resolve `Env` and `JobsEnv` properties (including
-intersections/inheritance) and checks Wrangler variables and bindings for Hono,
-Kit and the jobs Worker, including named environments. It separately resolves Tail
+intersections/inheritance) and checks Wrangler variables and bindings for the root, local,
+jobs and `web/` configurations, including named environments. It separately resolves Tail
 `TailEnv` keys from
 `tail/worker.ts`, Tail vars (names only) from `tail/wrangler.jsonc` top level
 and named environments without assuming inheritance, Tail worker service names

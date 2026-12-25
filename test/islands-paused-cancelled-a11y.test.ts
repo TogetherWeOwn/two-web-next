@@ -4,6 +4,7 @@ import { renderAdminPage, renderEvents } from "./helpers/admin-pages";
 import { eventGoneModel } from "../src/kit-event-states";
 import { inject } from "vitest";
 import { withoutSvelteMarkers } from "./helpers/html-text";
+import { MODERATOR } from "./helpers/member-data";
 const { renderEventGone } = await import(/* @vite-ignore */ inject("sitePages"));
 
 import type { PublicEvent } from "../src/events/reads";
@@ -149,6 +150,20 @@ describe("paused RSVP member states announce politely and keep focus put", () =>
 });
 
 describe("cancelled event member notices announce politely and never as alerts", () => {
+  it("announces cancellation without taking focus on the moderator review page", async () => {
+    const html = withoutSvelteMarkers(
+      await renderEventPage({
+        e: publicEvent({ status: "cancelled" }),
+        appUrl: APP_URL,
+        review: true,
+        session: { ...MODERATOR, id: MODERATOR.userId, avatar: null },
+      }),
+    );
+    expect(html).toContain(`role="status" data-testid="${EVENT_CANCELLED_TESTID}">Cancelled</p>`);
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain("autofocus");
+  });
+
   it("gone page announces Cancelled as status with a way back and no alert", () => {
     const html = String(
       withoutSvelteMarkers(
