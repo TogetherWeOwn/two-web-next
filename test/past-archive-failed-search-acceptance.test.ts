@@ -145,7 +145,7 @@ describe("Overlong search on the served Kit pages", () => {
     expect(source.statements).toEqual([]);
     const body = await response.text();
     expect(body).toContain(EVENTS_SEARCH_TOO_LONG_COPY);
-    expect(body).toContain('<a href="/events">Back to events</a>');
+    expect(body).toContain('href="/events">Back to events</a>');
     expect(body).not.toContain("events422probe");
   });
 });

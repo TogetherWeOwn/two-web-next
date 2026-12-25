@@ -26,7 +26,6 @@ import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from 
 import { resolveKitProfile } from "../src/profiles/kit";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import type { KitRequestSession } from "../src/kit-session";
-import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import { POLICY_VERSION, renderPolicyPage } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { rulesPageData } from "../src/rules-content";
@@ -465,14 +464,13 @@ async function kitProfileData(isOwner: boolean): Promise<Record<string, unknown>
 
 function kitLeafData(): Record<string, Record<string, unknown>> {
   return {
-    about: { ...aboutPageData(APP_URL), leafCss: LEAF_CRITICAL_CSS },
-    faq: { ...faqPageData(APP_URL), leafCss: LEAF_CRITICAL_CSS },
-    rules: { ...rulesPageData(APP_URL, undefined), leafCss: LEAF_CRITICAL_CSS },
+    about: { ...aboutPageData(APP_URL) },
+    faq: { ...faqPageData(APP_URL) },
+    rules: { ...rulesPageData(APP_URL, undefined) },
     privacy: {
       html: renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
       version: POLICY_VERSION,
       appUrl: APP_URL,
-      leafCss: LEAF_CRITICAL_CSS,
     },
     join: {
       inviteUrl: "https://discord.gg/configured",

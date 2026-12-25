@@ -54,10 +54,7 @@ const defines = {
   __SVELTEKIT_TRACK__: "undefined",
 };
 
-const lazy = (file?: string) =>
-  file ? `() => import(${JSON.stringify(resolve(web, file))})` : "undefined";
-
-async function generated(): Promise<Record<string, string>> {
+async function generated() {
   const { validate_config, process_config } = await kitModule<{
     validate_config: (config: unknown) => unknown;
     process_config: (config: unknown, cwd: string) => { extensions: string[] };
@@ -70,64 +67,88 @@ async function generated(): Promise<Record<string, string>> {
   }>("core/sync/create_manifest_data/index.js");
   const config = process_config(validate_config({ csrf: { trustedOrigins: ["*"] } }), web);
   const data = createManifest(config, web);
-  const template = readFileSync(join(web, "src/app.html"), "utf8");
-  const nodes = data.nodes.map(
-    (node, index) => `async () => {
-      const [component, universal, server] = [${lazy(node.component)}, ${lazy(node.universal)}, ${lazy(node.server)}];
-      return {
-        index: ${index}, imports: [], stylesheets: [], fonts: [],
-        universal_id: ${JSON.stringify(node.universal)}, server_id: ${JSON.stringify(node.server)},
-        component: component && (async () => (await component()).default),
-        universal: await universal?.(), server: await server?.(),
-      };
-    }`,
-  );
-  const routes = data.routes
-    .filter((route) => route.page || route.endpoint)
-    .map(
-      (route) => `{
-      id: ${JSON.stringify(route.id)}, pattern: ${route.pattern}, params: ${JSON.stringify(route.params)},
-      page: ${JSON.stringify(route.page)}, endpoint: ${lazy(route.endpoint?.file)} ?? null,
-      endpoint_id: ${JSON.stringify(route.endpoint?.file)},
-    }`,
-    );
-  return {
+  // Keep filenames and route data out of JS source. Only numeric slots become import specifiers.
+  const files: string[] = [];
+  const slot = (file?: string) => (file ? files.push(resolve(web, file)) - 1 : null);
+  const metadata = {
+    params: slot(data.params),
+    nodes: data.nodes.map(({ component, universal, server }) => ({
+      component: slot(component),
+      universal: slot(universal),
+      server: slot(server),
+      universal_id: universal,
+      server_id: server,
+    })),
+    routes: data.routes
+      .filter((route) => route.page || route.endpoint)
+      .map(({ id, pattern, params, page, endpoint }) => ({
+        id,
+        pattern: pattern.source,
+        flags: pattern.flags,
+        params,
+        page,
+        endpoint: slot(endpoint?.file),
+        endpoint_id: endpoint?.file,
+      })),
+  };
+  const loaders = files.map((_, index) => `() => import("kit-fixture:${index}")`);
+  const modules: Record<string, string> = {
+    "routes.json": JSON.stringify(metadata),
     "server.js": `
+      import template from "./src/app.html";
       export const options = {
         app_template_contains_nonce: false,
         csp: { mode: "auto", directives: {}, reportOnly: {} },
         csrf_trusted_origins: ["*"],
         service_worker_options: null,
         templates: {
-          app: ({ head, body }) => ${JSON.stringify(template)}
+          app: ({ head, body }) => template
             .replace("%sveltekit.head%", () => head).replace("%sveltekit.body%", () => body),
           error: ({ status, message }) => status + " " + message,
         },
       };
-      export const get_hooks = () => import(${JSON.stringify(join(web, "src/hooks.server.ts"))});`,
+      export const get_hooks = () => import("./src/hooks.server.ts");`,
     "env/config.js":
       "export const variables = {}, dynamic_private_env = {}, explicit_public_env = {}, rendered_env = {}; export function set_env() {}",
     "app-manifest.js": "export const immutable = [], prerendered = [], assets = [], routes = [];",
-    "manifest.js": `export const manifest = {
-      app_dir: "_app", app_path: "_app", assets: new Set(), mime_types: {},
-      client: { start: "_app/start.js", app: "_app/app.js", imports: [], stylesheets: [], fonts: [], uses_env_dynamic_public: false },
-      server_assets: {}, prerendered_routes: new Set(), remotes: {},
-      matchers: async () => ${data.params ? `(await import(${JSON.stringify(resolve(web, data.params))})).params` : "({})"},
-      nodes: [${nodes.join(",\n")}],
-      routes: [${routes.join(",\n")}],
-    };`,
+    "manifest.js": `
+      import data from "<sveltekit:generated>/routes.json";
+      const loaders = [${loaders.join(",\n")}];
+      export const manifest = {
+        app_dir: "_app", app_path: "_app", assets: new Set(), mime_types: {},
+        client: { start: "_app/start.js", app: "_app/app.js", imports: [], stylesheets: [], fonts: [], uses_env_dynamic_public: false },
+        server_assets: {}, prerendered_routes: new Set(), remotes: {},
+        matchers: async () => data.params === null ? {} : (await loaders[data.params]()).params,
+        nodes: data.nodes.map((node, index) => async () => {
+          const component = loaders[node.component];
+          return {
+            index, imports: [], stylesheets: [], fonts: [],
+            universal_id: node.universal_id, server_id: node.server_id,
+            component: component && (async () => (await component()).default),
+            universal: await loaders[node.universal]?.(), server: await loaders[node.server]?.(),
+          };
+        }),
+        routes: data.routes.map(({ pattern, flags, endpoint, ...route }) => ({
+          ...route, pattern: new RegExp(pattern, flags), endpoint: loaders[endpoint] ?? null,
+        })),
+      };`,
   };
+  return { modules, files };
 }
 
-const kitPlugin = (modules: Record<string, string>): Plugin => ({
+const kitPlugin = ({ modules, files }: Awaited<ReturnType<typeof generated>>): Plugin => ({
   name: "kit-app",
   setup(plugin) {
+    plugin.onResolve({ filter: /^kit-fixture:\d+$/ }, ({ path }) => ({
+      path: files[Number(path.slice("kit-fixture:".length))]!,
+    }));
     plugin.onResolve({ filter: /^<sveltekit:generated>\// }, ({ path }) => ({
       path: path.slice("<sveltekit:generated>/".length),
       namespace: "kit-generated",
     }));
     plugin.onLoad({ filter: /.*/, namespace: "kit-generated" }, ({ path }) => ({
       contents: modules[path] ?? "",
+      loader: path.endsWith(".json") ? "json" : "js",
       resolveDir: web,
     }));
     plugin.onResolve({ filter: /^\$app\// }, ({ path }) => ({
@@ -140,7 +161,8 @@ const kitPlugin = (modules: Record<string, string>): Plugin => ({
       namespace: "asset-url",
     }));
     plugin.onLoad({ filter: /.*/, namespace: "asset-url" }, ({ path }) => ({
-      contents: `export default ${JSON.stringify(path)}`,
+      contents: path,
+      loader: "text",
     }));
     plugin.onResolve({ filter: /^cloudflare:/ }, ({ path }) => ({ path, external: true }));
     plugin.onResolve({ filter: /.*/ }, async ({ path, pluginData, ...args }) => {
@@ -170,7 +192,7 @@ export async function buildKitApp(): Promise<{ path: string; cleanup: () => void
     const entry = join(scratch, "app.mjs");
     writeFileSync(
       entry,
-      `import { create_server } from ${JSON.stringify(join(kit, "runtime/server/index.js"))};
+      `import { create_server } from "#kit-server";
        import { manifest } from "<sveltekit:generated>/manifest.js";
        export const server = create_server(manifest);`,
     );
@@ -184,11 +206,11 @@ export async function buildKitApp(): Promise<{ path: string; cleanup: () => void
       outdir,
       define: defines,
       conditions: ["production"],
-      loader: { ".css": "empty", ".ttf": "binary" },
+      loader: { ".html": "text", ".css": "empty", ".ttf": "binary" },
       logLevel: "error",
       absWorkingDir: web,
       nodePaths: [join(web, "node_modules"), join(root, "node_modules")],
-      alias: { "#lib": join(web, "src/lib/") },
+      alias: { "#lib": join(web, "src/lib/"), "#kit-server": join(kit, "runtime/server/index.js") },
       plugins: [kitPlugin(await generated())],
     });
     return { path: join(outdir, "app.js"), cleanup };
@@ -210,6 +232,7 @@ export async function buildFixtureWorker(
     const adapter = resolve("web/node_modules/@sveltejs/adapter-cloudflare/files/worker.js");
     const bundle = await build({
       entryPoints: [entryPoint],
+      alias: { SERVER: appPath ?? app!.path },
       bundle: true,
       write: false,
       format: "esm",
@@ -228,7 +251,6 @@ export async function buildFixtureWorker(
             }));
             plugin.onLoad({ filter: /adapter-cloudflare\/files\/worker\.js$/ }, () => ({
               contents: readFileSync(adapter, "utf8")
-                .replace("'SERVER'", JSON.stringify(appPath ?? app!.path))
                 .replace("BASE_PATH", '""')
                 .replaceAll("APP_PATH", '"_app"')
                 .replace("MANIFEST_ASSETS", "new Set()")

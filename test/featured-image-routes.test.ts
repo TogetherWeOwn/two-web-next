@@ -151,7 +151,7 @@ describe("featured preview response image policy (local fixtures)", () => {
         expect(html).toContain(`src="${imageUrl}"`);
         const imgSrc = csp.split(";").find((directive) => directive.trim().startsWith("img-src "))!;
         expect(imgSrc.split(/\s+/)).toContain(allowedOrigin);
-      } else expect(html).not.toContain("<img");
+      } else expect(html.slice(html.indexOf("<main"))).not.toContain("<img");
     }
   });
 });

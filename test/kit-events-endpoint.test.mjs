@@ -271,7 +271,7 @@ describe("Kit events endpoint flash-consumption controls", () => {
     expect(body).toContain("&lt;drill");
     expect(body).not.toContain("<drill>");
     expect(body).not.toContain("not-public");
-    expect(body).toContain('<link rel="stylesheet" href="/schedule-theme.css"');
+    expect(body).not.toContain("/schedule-theme.css");
     expect(body).toContain('<link rel="stylesheet" href="/kit-events-controls.css"');
     expect(body).toContain('src="/islands/events-calendar.js"');
     expect(body).not.toMatch(/<script\b[^>]*\btype="module"/);

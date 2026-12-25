@@ -101,21 +101,10 @@ function renderShell(code: KitErrorStatus): { head: string; body: string } {
   }
 }
 
-function headerAccount(body: string, label: string): string {
-  const matches = body.match(/<nav[^>]*class="header-account"[^>]*>[\s\S]*?<\/nav>/g);
-  expect(matches, `${label} renders exactly one account nav`).toHaveLength(1);
+function siteHeader(body: string, label: string): string {
+  const matches = body.match(/<header\b[^>]*>[\s\S]*?<\/header>/g);
+  expect(matches, `${label} renders exactly one header`).toHaveLength(1);
   return matches![0]!;
-}
-
-function signinCta(header: string, label: string): { href: string; text: string } {
-  const matches = header.match(/<a\b[^>]*data-testid="signin"[^>]*>[\s\S]*?<\/a>/g);
-  expect(matches, `${label} header keeps exactly one signin CTA`).toHaveLength(1);
-  const anchor = matches![0]!;
-  expect(anchor, `${label} signin CTA keeps the button class`).toMatch(/class="[^"]*\bbtn\b/);
-  const href = /href="([^"]*)"/.exec(anchor)?.[1];
-  expect(href, `${label} signin CTA has an href`).toBeDefined();
-  const text = /<a\b[^>]*>([\s\S]*?)<\/a>/.exec(anchor)?.[1]?.replace(/\s+/g, " ").trim();
-  return { href: href!, text: text ?? "" };
 }
 
 function searchForms(body: string): string[] {
@@ -129,18 +118,11 @@ function mainHtml(body: string, label: string): string {
 }
 
 describe("acceptance: outage headers point at the join page, never the OAuth start", () => {
-  it.each(OUTAGE)("%d header renders the invite Open Discord CTA", (code) => {
+  it.each(OUTAGE)("%d header offers Join and never links the OAuth start", (code) => {
     const { body } = renderShell(code);
-    const header = headerAccount(body, `${code}`);
-    expect(header).toContain("Welcome, guest");
-    const cta = signinCta(header, `${code}`);
-    expect(cta.href).toBe("/join");
-    expect(cta.text).toBe("Open Discord");
-  });
-
-  it.each(OUTAGE)("%d header never links the OAuth start", (code) => {
-    const { body } = renderShell(code);
-    const header = headerAccount(body, `${code}`);
+    const header = siteHeader(body, `${code}`);
+    expect(header).toContain('<a class="ember-join" href="/join">Join</a>');
+    expect(header).not.toContain('data-testid="signin"');
     expect(header).not.toContain("/join/discord");
     expect(header).not.toContain("/auth/discord");
   });
@@ -240,18 +222,9 @@ describe("acceptance: Kit 404 restores the event search form", () => {
 });
 
 describe("controls: sign-in statuses, selectors, indexes and read budget stay put", () => {
-  it.each(SIGNIN)("%d header keeps the sign-in CTA", (code) => {
-    const { body } = renderShell(code);
-    const header = headerAccount(body, `${code}`);
-    expect(header).toContain("Welcome, guest");
-    const cta = signinCta(header, `${code}`);
-    expect(cta.href).toBe("/auth/discord");
-    expect(cta.text).toBe("Sign in with Discord");
-  });
-
-  it.each(ALL)("%d header CTA keeps data-testid signin", (code) => {
-    const { body } = renderShell(code);
-    signinCta(headerAccount(body, `${code}`), `${code}`);
+  it.each(SIGNIN)("%d header keeps ordinary sign-in", (code) => {
+    const header = siteHeader(renderShell(code).body, `${code}`);
+    expect(header).toContain('href="/auth/discord" data-testid="signin"');
   });
 
   it.each(ALL)("%d stays out of search indexes", (code) => {

@@ -179,7 +179,7 @@ describe("avatar load-failure fallback render", () => {
     const html = await getHtml("/profile");
     const expected = profileAvatarSrcset(ALICE_ID, AVATAR_HASH)!;
     expect(html).toContain(
-      `data-testid="${PROFILE_AVATAR_TESTID}" data-avatar="" aria-hidden="true" class="avatar `,
+      `data-testid="${PROFILE_AVATAR_TESTID}" data-avatar="" aria-hidden="true" class="avatar"`,
     );
     expect(html).toContain(`src="${expected.src}"`);
     expect(html).toContain(`srcset="${expected.srcset}"`);
@@ -197,7 +197,7 @@ describe("avatar load-failure fallback render", () => {
     const html = await getHtml(`/members/${BOB_ID}`);
     const expected = profileAvatarSrcset(BOB_ID, AVATAR_HASH)!;
     expect(html).toContain(
-      `data-testid="${PROFILE_AVATAR_TESTID}" data-avatar="" aria-hidden="true" class="avatar `,
+      `data-testid="${PROFILE_AVATAR_TESTID}" data-avatar="" aria-hidden="true" class="avatar"`,
     );
     expect(html).toContain(`src="${expected.src}"`);
     expect(html).toContain(`srcset="${expected.srcset}"`);

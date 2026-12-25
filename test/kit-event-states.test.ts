@@ -18,6 +18,7 @@ import type { EventLink, PublicEvent } from "../src/events/reads";
 import type { SuggestedEvent } from "../src/events/suggestions";
 import { resolveEventState, type EventStateStore } from "../src/kit-event-states";
 import app from "./helpers/site-app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -338,12 +339,19 @@ describe("Kit /e/:key response contract", () => {
     expect(member.status).toBe(410);
     const guestHtml = await guest.text();
     const memberHtml = await member.text();
-    expect(memberHtml).toBe(guestHtml);
-    expect(guest.headers.get("cache-control")).toBe("private, no-store");
-    expect(guest.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-    expect(guestHtml).toContain('data-testid="event-cancelled">Cancelled');
-    expect(guestHtml).toContain("https://schema.org/EventCancelled");
-    expect(guestHtml).not.toMatch(/rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link/);
+    expect(guestHtml).not.toContain('action="/logout"');
+    expect(memberHtml).toContain('action="/logout"');
+    for (const response of [guest, member]) {
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    }
+    for (const html of [guestHtml, memberHtml]) {
+      expect(html).toContain('data-testid="event-cancelled">Cancelled');
+      expect(html).toContain("https://schema.org/EventCancelled");
+      expect(html).not.toMatch(
+        /rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link|data-island="rsvp-button"/,
+      );
+    }
   });
 
   it("301s a lowercase ULID key and preserves the query string", async () => {
@@ -442,7 +450,7 @@ export function renderMissing(model) {
 function heroSectionOf(html: string): string {
   const match = html.match(/<section[^>]*aria-label="Cancelled event"[\s\S]*?<\/section>/);
   if (!match) throw new Error("cancelled hero section is missing");
-  return normalizeSection(match[0].replace(/<!---->/g, ""));
+  return normalizeSection(withoutSvelteMarkers(match[0]));
 }
 
 describe("Kit cancelled presentation", () => {
@@ -469,7 +477,7 @@ describe("Kit cancelled presentation", () => {
     const { renderGone } = await buildKitEventStatesBundle();
     const html = renderGone(outcome.model as unknown as Record<string, unknown>);
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
-    expect(html).toContain("<h1>Chess night</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Chess night</h1>");
     expect(html).toContain(`href="/events/${KEY}.ics"`);
     expect(html).toContain('data-testid="event-cancelled-ics"');
     expect(html).toContain("Chess finals");

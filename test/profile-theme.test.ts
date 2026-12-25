@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { participationFixture } from "./helpers/profile-participation";
 import { renderProfile } from "./helpers/profile-view";
 import type { MemberView } from "../src/profiles/store";
 import type { MemberStats } from "../src/profiles/stats";
@@ -33,9 +34,10 @@ const render = (overrides = {}) =>
 describe("member profile base theme", () => {
   it("loads the base tokens and profile-only layout on the profile shell", () => {
     const html = render();
-    expect(html).toMatch(/class="base-theme profile-theme[^"]*" data-theme="profile"/);
+    expect(html).toMatch(/class="ember-shell base-theme profile-theme[^"]*" data-theme="profile"/);
     expect(html).toContain('rel="stylesheet" href="/theme.css"');
-    expect(html).toContain('rel="stylesheet" href="/profile-theme.css"');
+    expect(html).not.toContain('href="/profile-theme.css"');
+    expect(html).toContain("data-kit-site-header");
   });
 
   it("groups identity, about and games while escaping every member value", () => {
@@ -50,23 +52,18 @@ describe("member profile base theme", () => {
     expect(html).not.toContain("<script>");
   });
 
-  it("carries sign-out for everyone and the moderator admin shortcut only when asked", () => {
-    const member = render();
-    expect(member).toContain(
-      '<form method="post" action="/logout" data-testid="profile-signout"><button type="submit" class="link">Sign out</button></form>',
-    );
-    expect(member).not.toContain('data-testid="profile-admin-link"');
-    expect(member).not.toContain('href="/admin"');
-    expect(render({ isModerator: false })).not.toContain('href="/admin"');
-    const moderator = render({ isModerator: true });
-    expect(moderator).toContain(
-      'href="/admin" data-testid="profile-admin-link">Moderator admin</a>',
-    );
-    expect(moderator).toContain('action="/logout"');
-    const other = render({ isOwner: false, isModerator: true });
-    expect(other).toContain('data-testid="profile-admin-link"');
-    expect(other).toContain('data-testid="profile-signout"');
-  });
+  it.each(["completed owner", "other member", "moderator"] as const)(
+    "offers sign-out to %s and the admin shortcut only to moderators",
+    async (viewer) => {
+      const fixture = await participationFixture(viewer);
+      const response = await fixture.request();
+      expect(response.status).toBe(200);
+      const header = (await response.text()).match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1];
+      expect(header).toContain('<form method="post" action="/logout">');
+      expect(header).toContain('data-testid="signout">Sign out</button>');
+      expect(header?.includes('href="/admin"')).toBe(viewer === "moderator");
+    },
+  );
 
   it("keeps optional stats absent rather than fabricating empty tiles", () => {
     const html = render();
@@ -188,15 +185,15 @@ describe("member profile base theme", () => {
   });
 
   it("keeps styling external, compact and responsive for dynamic island lists/notices", () => {
-    const css = readFileSync(new URL("../public/profile-theme.css", import.meta.url), "utf8");
+    const css = readFileSync(new URL("../web/src/lib/profile.css", import.meta.url), "utf8");
     expect(css.length).toBeLessThan(8500);
-    expect(css).toContain("@media (max-width: 48rem)");
-    expect(css).toContain("@media (max-width: 30rem)");
-    expect(css).toContain("grid-template-columns: 1fr");
-    expect(css).toContain("[data-testid='profile-games'] li");
-    expect(css).toContain("[role='alert']");
-    expect(css).toContain("[role='status']");
-    expect(css).toContain("[hidden] { display: none; }");
+    expect(css).toContain("@media (max-width: 600px)");
+    expect(css).toContain("@media (forced-colors: active)");
+    expect(css).toMatch(/\.profile-name\s*\{[^}]*flex-basis: 100%/);
+    expect(css).toContain(".profile-games li");
+    expect(css).toContain('[role="alert"]');
+    expect(css).toContain('[role="status"]');
+    expect(css).toMatch(/\.profile-theme \[hidden\]\s*\{\s*display: none;/);
     expect(css).not.toMatch(/@import|https:\/\//);
     expect(render()).not.toMatch(/<style|\sstyle=/);
   });

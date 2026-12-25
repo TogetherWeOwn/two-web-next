@@ -1,13 +1,10 @@
 <script lang="ts">
-import "./home-presentation.css";
-import "./home-ember.css";
-import Button from "#lib/Button.svelte";
-import { dealsLink } from "#lib/catalog-nav.ts";
-import EmberFooter from "#lib/EmberFooter.svelte";
+import "./home.css";
+import AccentFont from "#lib/AccentFont.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import LiveFeed from "#lib/LiveFeed.svelte";
 import LiveSentence from "#lib/LiveSentence.svelte";
-import SiteMetadata from "#lib/SiteMetadata.svelte";
 import VoicePanel from "#lib/VoicePanel.svelte";
 import { seatAvailability } from "../../../src/events/pages-calendar-row";
 import type { HomeUpcomingRow } from "../../../src/events/reads";
@@ -17,7 +14,6 @@ import type { HomeNotice } from "../../../src/home-copy";
 import {
   SPOTS_LEFT_TESTID,
   cardTimeLabel,
-  goingAnnouncementText,
   goingCountText,
   isValidZone,
 } from "../../../src/islands/contracts";
@@ -25,10 +21,8 @@ import { canonicalUrl } from "../../../src/seo";
 import { siteJsonLd } from "../../../src/seo-json-ld";
 import type { PageProps } from "./$types";
 import HomeGuestIntro from "./HomeGuestIntro.svelte";
-import "./home-join-band.css";
 
 let { data }: PageProps = $props();
-const dealsLinked = dealsLink();
 const {
   session,
   sessionUnavailable,
@@ -76,6 +70,11 @@ const nextOwnEvent = $derived(
         .sort((a, b) => a.event.startsAt.getTime() - b.event.startsAt.getTime())[0]
     : undefined,
 );
+const rsvpLabel = { going: "Going", waitlisted: "Waitlisted" };
+function eventHref(event: HomeUpcomingRow) {
+  if (event.source === "canonical") return `/e/${encodeURIComponent(event.eventKey)}`;
+  return session?.member ? inviteUrl : "/join";
+}
 const heroRsvp = $derived(!sessionUnavailable && !eventsUnavailable ? nextOwnEvent : undefined);
 const nextPublicEvent = $derived(
   upcomingEvents.find((event: HomeUpcomingRow) => event.startsAt > renderTime),
@@ -102,28 +101,24 @@ const nextVoiceEvent = $derived.by(() => {
 });
 </script>
 
-{#snippet primaryLinks()}
-  <nav aria-label="Primary">
-    <a href="/events">Events</a>
-    {#if session?.member}<a href="/leaderboards/members">Leaderboard</a>{/if}
-    {#if dealsLinked()}<a href="/deals">Game deals</a>{/if}
-    <a href="/about">About</a>
-  </nav>
-{/snippet}
-
 {#snippet teaserTime(event: HomeUpcomingRow)}
   <time datetime={event.startsAt.toISOString()}>{cardTimeLabel(event.startsAt, event.timezone)} ({isValidZone(event.timezone) ? event.timezone : "UTC"})</time>
 {/snippet}
 
+{#snippet rsvpTag(status: "going" | "waitlisted")}
+  <span class="home-tag" data-status={status}>{rsvpLabel[status]}</span>
+{/snippet}
+
 {#snippet schedulePanel()}
   <aside class="ember-home-panel" aria-labelledby="home-panel-heading">
-    <h2 id="home-panel-heading">{heroRsvp ? "Your RSVP" : "On the schedule"}</h2>
+    <div class="panel-top">
+      <h2 id="home-panel-heading">{heroRsvp ? "Your RSVP" : "On the schedule"}</h2>
+      {#if heroRsvp}{@render rsvpTag(heroRsvp.status)}{:else if heroEvent}<span class="home-tag">Next up</span>{/if}
+    </div>
     {#if heroEvent}
       <p><strong>{heroEvent.title}</strong></p>
-      <p><time datetime={heroEvent.startsAt.toISOString()}>{cardTimeLabel(heroEvent.startsAt, heroEvent.timezone)} ({isValidZone(heroEvent.timezone) ? heroEvent.timezone : "UTC"})</time></p>
-      {#if heroRsvp}<p>{goingAnnouncementText(heroRsvp.status)}</p>{/if}
-      {#if heroEvent.source === "discord"}<a href={session?.member ? inviteUrl : "/join"}>Open Discord</a>
-      {:else}<a href={`/e/${encodeURIComponent(heroEvent.eventKey)}`}>View event details</a>{/if}
+      {@render teaserTime(heroEvent)}
+      <a href={eventHref(heroEvent)}>{heroEvent.source === "discord" ? "Open Discord" : "View event details"}</a>
     {:else}
       <p><strong>{eventsUnavailable ? "Schedule unavailable" : "No upcoming game nights"}</strong></p>
       <a href={session?.member ? "/discord" : "/join"}>Find us on Discord</a>
@@ -209,7 +204,7 @@ const nextVoiceEvent = $derived.by(() => {
 {#snippet homeFeatured()}
   {#if featured.length > 0}
     <section aria-labelledby="featured-heading" data-testid="featured-content">
-      <h2 id="featured-heading">From the community team</h2>
+      <div class="band-head"><h2 id="featured-heading">From the community team</h2></div>
       <div class="facts">
         {#each featured as item (item.id)}
           {@const src = item.imageUrl ? featuredImageSrc(item.imageUrl, appUrl, imageHosts) : null}
@@ -237,9 +232,11 @@ const nextVoiceEvent = $derived.by(() => {
 
 {#snippet homeLadder()}
   <section aria-label="Community ladder" class="community-ladder" data-live="home-ladder">
-    <h2>Prospect → Member</h2>
-    <p>Staff can make you a Member, no game required.</p>
-    <dl class="facts rank-stack" data-testid="rank-stack">
+    <div class="band-head">
+      <h2>Prospect → Member</h2>
+      <p>Staff can make you a Member, no game required.</p>
+    </div>
+    <dl class="rank-stack" data-testid="rank-stack">
       {#each ranks as rank (rank.key)}
         <div class="card" data-rank={rank.key}>
           <dt>{rank.label}</dt>
@@ -269,10 +266,9 @@ const nextVoiceEvent = $derived.by(() => {
             {@const status = ownRsvp(event)}
             <li>
               {@render teaserTime(event)}
-              <div>
-                <strong>{event.title}</strong>
-                {#if status}<span class="schedule-rsvp">{goingAnnouncementText(status)}</span>{/if}
-              </div>
+              <strong>{event.title}</strong>
+              {#if status}{@render rsvpTag(status)}
+              {:else}<a href={eventHref(event)} aria-label={`${event.source === "discord" ? "Open Discord" : "Details"}: ${event.title}`}>{event.source === "discord" ? "Open Discord" : "Details"}</a>{/if}
             </li>
           {/each}
         </ul>
@@ -291,14 +287,14 @@ const nextVoiceEvent = $derived.by(() => {
         {#if import.meta.env?.SSR !== false}
           {#each groupedEvents as group (group.key)}
             <li class="home-events-group" data-testid={"home-events-group-" + group.key}>
-              <h3 class="strap">{group.label}</h3>
+              <h3>{group.label}</h3>
               <ul class="schedule-rows" role="list">
                 {#each group.events as event (event.source === "discord" ? `discord-${event.discordId}` : `canonical-${event.eventKey}`)}
                   {@const status = ownRsvp(event)}
                   <li class="card" data-source={event.source}>
                     <a
                       class="home-event-link"
-                      href={event.source === "discord" ? (session?.member ? inviteUrl : "/join") : `/e/${encodeURIComponent(event.eventKey)}`}
+                      href={eventHref(event)}
                       data-testid={event.source === "discord" ? "home-event-discord" : undefined}
                     >
                       {@render teaserTime(event)}
@@ -310,7 +306,7 @@ const nextVoiceEvent = $derived.by(() => {
                         {/if}
                         {#if event.location}<p>{event.location}</p>{/if}
                         {#if status}
-                          <p data-testid="home-event-own-rsvp"><span class="schedule-rsvp">{goingAnnouncementText(status)}</span></p>
+                          <div data-testid="home-event-own-rsvp">{@render rsvpTag(status)}</div>
                         {/if}
                       </div>
                       {#if event.source === "discord"}
@@ -376,31 +372,32 @@ const nextVoiceEvent = $derived.by(() => {
   {@render homeFeatured()}
   {#if showMemberDetails}
     <section id="community-heading" class="standing-band" aria-labelledby="home-standing-heading" data-testid="home-standing">
-      <div class="standing-card">
+      <div class="band-head">
         <h2 id="home-standing-heading">Where you stand.</h2>
-        <dl>
-          <div>
-            <dt>Next RSVP</dt>
-            <dd>
-              {#if eventsUnavailable}
-                <p>We couldn’t load your next RSVP.</p>
-                <a href="/discord">Check Discord for game nights</a>
-              {:else if heroRsvp}
-                <a href={`/e/${encodeURIComponent(heroRsvp.event.eventKey)}`}>{heroRsvp.event.title}</a>
-                <p>{@render teaserTime(heroRsvp.event)}</p>
-                <p><span class="schedule-rsvp">{goingAnnouncementText(heroRsvp.status)}</span></p>
-              {:else}
-                <p>No upcoming RSVP in this preview.</p>
-                <a href="/events">Browse all events</a>
-              {/if}
-            </dd>
-          </div>
-          <div>
-            <dt>Leaderboard</dt>
-            <dd><a href="/leaderboards/members?scope=relative">See where you place</a></dd>
-          </div>
-        </dl>
+        <p>Your next RSVP and your place on the leaderboard.</p>
       </div>
+      <dl class="standing-card">
+        <div>
+          <dt>Next RSVP</dt>
+          <dd>
+            {#if eventsUnavailable}
+              <p>We couldn’t load your next RSVP.</p>
+              <a href="/discord">Check Discord for game nights</a>
+            {:else if heroRsvp}
+              <a href={eventHref(heroRsvp.event)}>{heroRsvp.event.title}</a>
+              <p>{@render teaserTime(heroRsvp.event)}</p>
+              <p>{@render rsvpTag(heroRsvp.status)}</p>
+            {:else}
+              <p>No upcoming RSVP in this preview.</p>
+              <a href="/events">Browse all events</a>
+            {/if}
+          </dd>
+        </div>
+        <div>
+          <dt>Leaderboard</dt>
+          <dd><a href="/leaderboards/members?scope=relative">See where you place</a></dd>
+        </div>
+      </dl>
     </section>
   {/if}
   {#if !session?.member}
@@ -425,45 +422,20 @@ const nextVoiceEvent = $derived.by(() => {
   {/if}
   <JsonLd testid="site-jsonld" json={siteGraph} />
 {/snippet}
-<SiteMetadata
+<AccentFont />
+<EmberShell
+  restoredWrite={data.restoredWrite}
   title="The lobby is open"
   exactTitle="Together We Own — the lobby is open"
   {canonical}
   description="We spent most of our life private. Now you can just turn up."
   theme="home"
   homeFont
-/>
-<div class="base-theme homepage-theme ember-home" data-theme="home">
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="ember-home-top" data-kit-site-header>
-    <div class="ember-home-row">
-      <a class="brand" href="/" aria-current="page"><img src="/logo.svg" width="140" height="39" alt="Together We Own" /></a>
-      <div class="ember-home-desktop">{@render primaryLinks()}</div>
-      <nav class="ember-home-account" aria-label="Account">
-        {#if session}
-          <form method="post" action="/logout">
-            <span class="sr-only">Signed in</span>
-            <span class="who">{session.username}</span>
-            <Button size="sm" type="submit">Sign out</Button>
-          </form>
-        {:else}
-          <span class="sr-only">Welcome, guest</span>
-          <a href="/auth/discord" aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
-          <Button size="sm" variant="primary" href="/join">Join</Button>
-        {/if}
-      </nav>
-      <details class="ember-home-menu">
-        <summary>Menu</summary>
-        {@render primaryLinks()}
-      </details>
-    </div>
-  </header>
-  <main class="ember-home-main" id="main" tabindex="-1">
-    {#if data.restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}
-    {@render homeContent()}
-  </main>
-  <EmberFooter />
-</div>
+  activeNav="home"
+  mainClass="ember-home-main"
+>
+  {@render homeContent()}
+</EmberShell>
 <LiveFeed live={data.live} />
 
 <style>

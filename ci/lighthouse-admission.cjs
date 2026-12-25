@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const { parseRenderedPage, renderedElements, renderedText } = require("./rendered-page.mjs");
 
 const origin = "http://127.0.0.1:8787";
 const key = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -17,19 +18,7 @@ function assertFixtureContent(path, response, html, before, after) {
   assert.equal(response.status, 200, `${path}: fixture status`);
   assert.equal(response.redirected, false, `${path}: fixture redirect`);
   assert.match(response.headers.get("content-type") || "", /text\/html/, `${path}: HTML required`);
-  if (["/about", "/faq", "/rules"].includes(path)) {
-    assert.match(
-      html,
-      /<style>[\s\S]*\.content-page[\s\S]*<\/style>/,
-      `${path}: real app stylesheet`,
-    );
-  } else {
-    assert.match(
-      html,
-      /<link rel="stylesheet" href="\/styles\.css"/,
-      `${path}: real app stylesheet`,
-    );
-  }
+  assert.match(html, /<link rel="stylesheet" href="\/styles\.css"/, `${path}: real app stylesheet`);
   let populated;
   if (path === "/") {
     assert.doesNotMatch(
@@ -66,9 +55,11 @@ function assertFixtureContent(path, response, html, before, after) {
   } else if (path === `/e/${key}`) {
     populated = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
     assert.ok(populated, "Event detail main content required");
-    assert.match(
-      populated,
-      /<h1\b[^>]*>Lighthouse fixture game night<\/h1>/,
+    const [heading] = renderedElements(parseRenderedPage(populated), { tag: "h1" });
+    assert.ok(heading, "Event detail fixture heading");
+    assert.equal(
+      renderedText(heading).trim(),
+      "Lighthouse fixture game night",
       "Event detail fixture heading",
     );
     assert.match(
@@ -84,13 +75,10 @@ function assertFixtureContent(path, response, html, before, after) {
     assert.match(populated, /data-testid="event-join-pitch"/, "Anonymous detail fixture required");
   } else {
     assert.ok(paths.includes(path), "Unknown fixture path");
-    const heading = /<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1];
-    assert.equal(
-      heading?.replace(/<[^>]+>/g, "").trim(),
-      staticHeadings[path],
-      `${path}: real page heading`,
-    );
-    if (path === "/join") assert.doesNotMatch(html, /<iframe\b/, "Fixture must not embed Discord");
+    const [heading] = renderedElements(parseRenderedPage(html), { tag: "h1" });
+    assert.ok(heading, `${path}: real page heading required`);
+    assert.equal(renderedText(heading).trim(), staticHeadings[path], `${path}: real page heading`);
+    if (path === "/join") assert.doesNotMatch(html, /<iframe\b/i, "Fixture must not embed Discord");
   }
   if (populated) {
     assert.ok(

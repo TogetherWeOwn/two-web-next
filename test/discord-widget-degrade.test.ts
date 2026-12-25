@@ -231,8 +231,8 @@ describe("home shell during a Discord outage", () => {
     expect(res.headers.get("content-security-policy")).toContain("frame-src 'none';");
     const html = await res.text();
     expect(html).not.toContain("<iframe");
-    expect(html).toContain('<a href="/join#join-heading" data-testid="home-widget-link">');
-    expect(html).toContain('<a href="/join" data-testid="home-discord-invite">');
+    expect(html).toContain('href="/join#join-heading" data-testid="home-widget-link"');
+    expect(html).toContain('href="/join" data-testid="join-band-join"');
     expect(calls.filter((url) => url.includes("/widget"))).toEqual([]);
   });
 });
