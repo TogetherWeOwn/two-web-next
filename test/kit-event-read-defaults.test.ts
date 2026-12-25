@@ -145,6 +145,27 @@ describe.skipIf(!process.env.DATABASE_URL)("event read defaults on the installed
     },
   );
 
+  it("rolls static and event Markdown back independently", async () => {
+    for (const [flag, staticOwner, eventOwner] of [
+      ["KIT_ROUTE_STATIC_TEXT", null, "kit"],
+      ["KIT_ROUTE_EVENT_MARKDOWN", "kit", null],
+    ] as const) {
+      const bindings = { ...env, ADMIN_DB: fixture.db, [flag]: "false" };
+      for (const [path, owner] of [
+        ["/about.md", staticOwner],
+        ["/events.md", eventOwner],
+        ["/e/" + EVENT_KEY + ".md", eventOwner],
+      ] as const) {
+        for (const method of ["GET", "HEAD"]) {
+          const res = await site.request(path, { method }, bindings);
+          expect(res.status).toBe(200);
+          expect(res.headers.get("x-two-renderer"), method + " " + path).toBe(owner);
+          expect((await res.text()).length > 0).toBe(method === "GET");
+        }
+      }
+    }
+  });
+
   it("keeps hidden event Markdown private and canonical redirects intact", async () => {
     const hidden = await compare("/e/" + draft + ".md", "KIT_ROUTE_EVENT_MARKDOWN", 403, member);
     expect(hidden.body).not.toContain(draftTitle);
