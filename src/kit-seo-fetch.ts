@@ -11,6 +11,8 @@ export async function fetchKitSeo(
 ): Promise<Response | null> {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const { pathname } = new URL(request.url);
+  if (pathname === KIT_SEO_PATHS.alias)
+    return new Response(null, { status: 301, headers: { location: KIT_SEO_PATHS.sitemap } });
   if (pathname !== KIT_SEO_PATHS.robots && pathname !== KIT_SEO_PATHS.sitemap) return null;
 
   const id = safeRequestId(requestId);
