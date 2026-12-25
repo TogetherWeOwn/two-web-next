@@ -2,7 +2,7 @@ Browser scripts that CI does not run. One worker each, headless Chromium, 25 Dec
 
 calendar-navigation (38 checks)
   old #3668 59cf881cb   36 pass, 2 fail. "390: calendar status badges keep whole words within their cells" fails,
-                        and one timing failure (see below)
+                        and "1280: keyboard Hide" failed once. It passed in 4 repeats.
   new #3685 a61feb223   38 pass, 0 fail
 
 calendar-game-recovery (69 checks)

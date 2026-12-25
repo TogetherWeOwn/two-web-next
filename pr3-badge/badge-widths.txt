@@ -1,1 +1,36 @@
-
+FAIL main 320 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways true  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 360 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 390 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 430 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 768 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 99 px, least room in chip 0.0 px, 13.6px
+ok   main 1440 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 166 px, least room in chip 27.8 px, 13.6px
+FAIL main 320 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways true  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 360 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 390 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 430 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 0.0 px, 12px
+ok   main 768 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 99 px, least room in chip 0.0 px, 13.6px
+ok   main 1440 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 166 px, least room in chip 26.8 px, 13.6px
+FAIL old #3668 320 px web fonts  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 360 px web fonts  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 390 px web fonts  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 430 px web fonts  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 768 px web fonts  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 100 px, least room in chip 8.0 px, 11px
+ok   old #3668 1440 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 150 px, least room in chip 24.5 px, 11px
+FAIL old #3668 320 px no fonts, no script  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 360 px no fonts, no script  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 390 px no fonts, no script  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 430 px no fonts, no script  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 8.0 px, 11px
+FAIL old #3668 768 px no fonts, no script  Happening now: 8 badges in 7 columns, split 8, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 100 px, least room in chip 8.0 px, 11px
+ok   old #3668 1440 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 150 px, least room in chip 24.5 px, 11px
+ok   new #3685 320 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 360 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 390 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 430 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 768 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 100 px, least room in chip 5.3 px, 11px
+ok   new #3685 1440 px web fonts  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 150 px, least room in chip 28.5 px, 11px
+ok   new #3685 320 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 360 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 390 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 430 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 96 px, least room in chip 1.2 px, 11px
+ok   new #3685 768 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 100 px, least room in chip 5.3 px, 11px
+ok   new #3685 1440 px no fonts, no script  Happening now: 8 badges in 7 columns, split 0, text outside badge 0, badge outside chip 0, outside cell 0  page sideways false  cell 150 px, least room in chip 28.5 px, 11px
