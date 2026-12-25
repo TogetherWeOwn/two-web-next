@@ -21,10 +21,15 @@ import { readSignedCookie } from "./signed-cookie";
 type EnvWithStore = Env & { SESSION_STORE?: SessionStore };
 
 export async function storeForEnv(env: Env): Promise<SessionStore> {
+  return (await persistentSessionStore(env)) ?? createMemorySessionStore();
+}
+
+// Protected routes must refuse a missing store, even when given a signed token.
+export async function persistentSessionStore(env: Env): Promise<SessionStore | null> {
   const injected = (env as EnvWithStore).SESSION_STORE;
   if (injected) return injected;
   const url = databaseUrl(env);
-  if (!url) return createMemorySessionStore();
+  if (!url) return null;
   // Short-lived per-request client; Hyperdrive pools underneath in the Worker.
   // Keep it alive while the store uses it; idle_timeout closes idle sockets.
   const sql = postgres(url, databaseOptions) as unknown as Sql;
@@ -127,7 +132,7 @@ export async function readSession(
   token: unknown,
   env: Env,
   storeFor: () => Promise<SessionStore>,
-  mode: SessionReadMode,
+  mode: SessionReadMode | "member" | "moderator",
 ): Promise<SessionRead | null> {
   if (!isValidSessionToken(token)) return null;
   const store = await storeFor();
@@ -151,10 +156,14 @@ export async function readSession(
   }
   // Abortable calendar fragments validate expiry/revocation but must not delete
   // the browser's current token: an aborted response cannot deliver a replacement.
-  if (!mode) return { store, row, renewal: null };
+  if (!mode || (typeof mode === "string" && !row[mode])) return { store, row, renewal: null };
 
   const facts = sessionReadFacts(storedRow, tokenHash);
-  const statusKey = facts ? facts.statusHash : await store.statusHash(tokenHash);
+  // The protected gates rotate only a current bearer with the required role.
+  // A concurrent request may have retired it during the role check.
+  const statusKey =
+    facts && typeof mode !== "string" ? facts.statusHash : await store.statusHash(tokenHash);
+  if (typeof mode === "string" && !statusKey) return { store, row, renewal: null };
   const replacement = newSessionToken();
   let rotated: boolean;
   try {

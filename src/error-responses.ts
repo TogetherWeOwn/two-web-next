@@ -418,7 +418,7 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
   );
 }
 
-function isFeedErrorPath(path: string): boolean {
+export function isFeedErrorPath(path: string): boolean {
   return /\.rss$|\.ics$|\.md$|^\/llms\.txt$/.test(path);
 }
 

@@ -19,7 +19,8 @@ The [server hook](../web/src/hooks.server.ts) consults the
 [route manifest](../src/route-ownership.ts). Svelte renders the pages and
 HTML error and refusal responses. Kit handles public misses, including
 unknown public API paths, and checks the host before looking up assets.
-Explicit rollbacks, some URL variants and unmatched protected paths
+Kit checks the session and role on protected misses and old bookmarks.
+Explicit rollbacks, some write variants and machine or operator endpoints
 still reach [the Hono app](../src/index.tsx).
 
 The Hono app applies these global middleware in order.
@@ -268,10 +269,12 @@ Read from: [web/package.json](../web/package.json),
   ([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The hook
   ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) matches the request
   against [src/route-ownership.ts](../src/route-ownership.ts).
-  [Kit’s public fallback](../src/kit-public-fallback.ts) handles encoded event
-  reads and public misses. It leaves protected paths such as `/admin/nope`
-  to the [in-process Hono app](../web/src/lib/server/hono.ts) so the usual
-  access checks still run.
+  [Kit’s fallback](../src/kit-public-fallback.ts) handles encoded reads
+  and public misses. On paths such as `/admin/nope`, the
+  [protected request handler](../src/http/protected-request.ts) checks
+  roles before returning a private response. Queue operations, some writes
+  and explicit rollbacks can still use the
+  [in-process Hono app](../web/src/lib/server/hono.ts).
 - [spike/](../spike/) holds the Hyperdrive-semantics probe only. Status:
   the live Hyperdrive-to-Neon staging run on 2026-10-01 passed 3/3 after an
   earlier pre-SQL refusal was fixed, per the "Live Hyperdrive → Neon staging

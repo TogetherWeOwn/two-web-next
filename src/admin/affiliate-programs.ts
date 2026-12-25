@@ -157,6 +157,12 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
   });
 }
 
+export function readAffiliatePrograms(db: Db) {
+  return nonSensitiveRead("affiliate-programs", () =>
+    db.select().from(stores).orderBy(asc(stores.storeKey)).limit(100),
+  );
+}
+
 export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
   const db = await dbFor(c);
   c.set("access", {
@@ -166,9 +172,7 @@ export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
     ...(db && { auditWithoutSubjects: true }),
   });
   if (!db) return bufferedMemberJson(c, { error: "unavailable" }, 503);
-  const programs = await nonSensitiveRead("affiliate-programs", () =>
-    db.select().from(stores).orderBy(asc(stores.storeKey)).limit(100),
-  );
+  const programs = await readAffiliatePrograms(db);
   return bufferedMemberJson(c, { programs });
 }
 
