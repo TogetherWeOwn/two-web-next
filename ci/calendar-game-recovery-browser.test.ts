@@ -247,7 +247,7 @@ async function open(
         // The native filter shows only its select, with the label kept for
         // screen readers, so it has nothing to align.
         views: "flex",
-        border: native ? "1px solid rgb(168, 154, 142)" : "1px solid rgb(133, 118, 107)",
+        border: "1px solid rgb(133, 118, 107)",
         filter: native ? "block" : "flex",
         alignment: native ? "normal" : "center",
         label: native ? "absolute" : "static",
