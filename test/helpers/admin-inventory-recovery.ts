@@ -147,6 +147,7 @@ export function compileInventoryKit(): Promise<KitRuntime> {
       platform: "node",
       format: "esm",
       write: false,
+      loader: { ".css": "empty" },
       logLevel: "warning",
       tsconfigRaw: { compilerOptions: {} },
       nodePaths: [resolve(root, "web/node_modules"), resolve(root, "node_modules")],

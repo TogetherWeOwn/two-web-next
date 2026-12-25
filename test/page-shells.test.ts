@@ -132,7 +132,7 @@ describe("operational HTML shells with an exact local upstream fixture", () => {
         const html = await response.text();
         assertLandmarks(html);
         expect(withoutSvelteMarkers(html)).toMatch(
-          /<body>\s*<div class="kit-admin[^"]*">\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+          /<body>\s*<div class="ember-shell base-theme kit-admin">\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
         );
         expect(html).toContain('rel="stylesheet" href="/styles.css"');
         expect(html).toContain("control-token holders only");

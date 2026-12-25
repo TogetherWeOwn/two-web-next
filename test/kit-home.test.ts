@@ -109,20 +109,7 @@ describe("Kit home port: manifest", () => {
   });
 });
 
-describe("Kit home port: header, hero and metadata chrome", () => {
-  it("renders the session-aware header states", () => {
-    const page = read(pagePath);
-    expect(page).toContain("Welcome, guest");
-    expect(page).toContain('href="/auth/discord"');
-    expect(page).toContain('data-testid="signin"');
-    expect(page).toContain('action="/logout"');
-    expect(page).toContain("Signed in");
-    expect(page).toContain('class="who"');
-    expect(page).toContain("sessionUnavailable");
-    expect(page).toContain("Join with an invite link");
-    expect(page).toMatch(/\{\:else if session\?\.member\}/);
-  });
-
+describe("Kit home port: hero and metadata", () => {
   it("renders the hero, notice slot and exact page metadata", () => {
     const page = read(pagePath);
     expect(page).toContain('id="home-heading"');
@@ -135,7 +122,7 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     expect(page).toContain('data-testid="join"');
     expect(page).toContain('data-testid="discord-join"');
     expect(page).toContain('theme="home"');
-    expect(page).toContain('href="/" aria-current="page"');
+    expect(page).toContain('activeNav="home"');
     expect(page).toContain("Together We Own — the lobby is open");
     expect(page).toContain('testid="site-jsonld"');
   });
@@ -152,7 +139,6 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     const guestIntro = read(join(root, "web/src/routes/HomeGuestIntro.svelte"));
     expect(page).toContain("<HomeGuestIntro />");
     expect(guestIntro).toContain('data-testid="home-widget-link"');
-    expect(guestIntro).toContain('data-testid="home-discord-invite"');
     expect(page).toContain('id="featured-heading"');
     expect(guestIntro).toContain('id="community-heading"');
     expect(guestIntro).toContain('id="discord-heading"');

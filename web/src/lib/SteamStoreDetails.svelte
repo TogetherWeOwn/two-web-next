@@ -54,7 +54,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
     <h2 id="game-steam-store">Steam store details</h2>
 
     {#if facts.length || store.metacritic}
-      <dl class="store-facts">
+      <dl class="fact-tiles">
         {#if store.metacritic}
           <div>
             <dt>Metacritic</dt>
@@ -70,7 +70,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
     {#if languages.interface.length}
       <details>
         <summary>Languages · {numbers.format(languages.interface.length)}</summary>
-        <dl class="store-facts">
+        <dl class="fact-tiles">
           <div><dt>Supported languages</dt><dd>{breakSqlVerbs(languages.interface.join(", "))}</dd></div>
           {#if languages.audio.length}
             <div><dt>Full audio</dt><dd>{breakSqlVerbs(languages.audio.join(", "))}</dd></div>
@@ -87,45 +87,12 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
       </details>
     {/each}
 
-    <p class="source">Data: <a href={steamUrl} rel="noreferrer">{name} on Steam</a>.{#if store.metacritic}{" Metacritic score as listed on Steam."}{/if}</p>
+    <p class="muted">Data: <a href={steamUrl} rel="noreferrer">{name} on Steam</a>.{#if store.metacritic}{" Metacritic score as listed on Steam."}{/if}</p>
   </section>
 {/if}
 
 <style>
-  .store-facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-    gap: 0.75rem;
-  }
-
-  dt, .source {
-    color: var(--color-lobby-muted);
-  }
-
-  dd {
-    margin: 0;
-  }
-
-  details {
-    margin-block: 0.75rem;
-  }
-
-  summary {
-    cursor: pointer;
-    font-weight: 600;
-  }
-
-  details h3 {
-    margin-block: 0.75rem 0.25rem;
-    font: inherit;
-    font-weight: 600;
-    letter-spacing: normal;
-    text-transform: none;
-  }
-
-  .lines {
-    display: grid;
-    gap: 0.25rem;
-    padding-inline-start: 1.25rem;
-  }
+  details { margin-block: 0.75rem; }
+  details h3 { margin-block: 0.75rem 0.25rem; font-size: var(--text-ui); }
+  .lines { display: grid; gap: 0.25rem; padding-inline-start: 1.25rem; }
 </style>
