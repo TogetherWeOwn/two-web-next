@@ -13,6 +13,7 @@ import { protectKitWorkerResponse } from "../src/kit-worker-response";
 import { adminSchema, schema } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createPostgresSessionStore, type Sql } from "../src/sessions";
+import { noHiddenMembers } from "../test/helpers/bot-reads";
 
 export default {
   async fetch(
@@ -57,6 +58,7 @@ export default {
           drizzle(client, { schema: { ...schema, ...adminSchema } }),
           readState,
         ),
+        BOT_READS: noHiddenMembers(env.DISCORD_GUILD_ID),
         SESSION_STORE: createPostgresSessionStore(sessionClient as unknown as Sql),
         DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       };

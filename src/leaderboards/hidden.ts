@@ -41,6 +41,21 @@ export async function readHiddenMembers(
 /** Hermetic tests inject a bot handle here, as they do with ADMIN_DB. */
 type EnvWithBotReads = Env & { BOT_READS?: Db };
 
+/** The members the bot hides, or null when no bot database can say. Unknown hides throw. */
+export async function loadHiddenMembers(env: Env): Promise<string[] | null> {
+  const read = (bot: Pick<Db, "execute">) => readHiddenMembers(bot, env.DISCORD_GUILD_ID);
+  const injected = (env as EnvWithBotReads).BOT_READS;
+  if (injected) return read(memberReadDb(injected));
+  const url = botDatabaseUrl(env);
+  if (!url) return null;
+  const client = installPerRequestStatementBound(postgres(url, databaseOptions));
+  try {
+    return await read(memberReadDb(drizzle(client) as unknown as Db));
+  } finally {
+    await closeClient(client, 0);
+  }
+}
+
 /** The events ranking, or null when nothing can say who is hidden. */
 export async function loadEventsRanking(
   env: Env,
@@ -50,24 +65,6 @@ export async function loadEventsRanking(
   scope: MemberScope = "overall",
   viewerId?: string,
 ): Promise<RankedMember[] | null> {
-  if (!db) return null;
-  const rank = async (bot: Pick<Db, "execute">) =>
-    loadMemberRanking(
-      db,
-      await readHiddenMembers(bot, env.DISCORD_GUILD_ID),
-      window,
-      game,
-      scope,
-      viewerId,
-    );
-  const injected = (env as EnvWithBotReads).BOT_READS;
-  if (injected) return rank(memberReadDb(injected));
-  const url = botDatabaseUrl(env);
-  if (!url) return null;
-  const client = installPerRequestStatementBound(postgres(url, databaseOptions));
-  try {
-    return await rank(memberReadDb(drizzle(client) as unknown as Db));
-  } finally {
-    await closeClient(client, 0);
-  }
+  const hidden = db && (await loadHiddenMembers(env));
+  return hidden && loadMemberRanking(db, hidden, window, game, scope, viewerId);
 }

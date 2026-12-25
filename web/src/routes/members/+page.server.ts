@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import type { PageServerLoad } from "./$types";
 import { memberPageLoad, refuseMemberPage } from "#lib/server/member-page.ts";
 import { dbFor } from "../../../../src/admin/db";
+import { loadHiddenMembers } from "../../../../src/leaderboards/hidden";
 import {
   parseDirectorySelection,
   readMembersDirectory,
@@ -17,8 +18,10 @@ export const load: PageServerLoad = ({ locals, url, cookies, setHeaders }) =>
     const access = await memberPageAccess(session, url.href, env.SESSION_SECRET);
     if (access.kind !== "ok") refuseMemberPage(access, { cookies, setHeaders });
     const db = await dbFor({ env });
-    if (!db) error(503, "Member data is temporarily unavailable.");
-    const directory = await readMembersDirectory(db, parseDirectorySelection(url.searchParams));
+    const hidden = db && (await loadHiddenMembers(env));
+    if (!hidden) error(503, "Member data is temporarily unavailable.");
+    const selection = parseDirectorySelection(url.searchParams);
+    const directory = await readMembersDirectory(db, hidden, selection);
     setHeaders({ "cache-control": "private, no-store" });
     return { ...directory, viewerId: access.viewer.userId, appUrl: env.APP_URL };
   });

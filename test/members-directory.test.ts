@@ -97,7 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
         .values({ userId: id(n), games: ["A", "B", "C", "D"], leaderboardOptOut: hidden });
   };
   const read = (query = "") =>
-    readMembersDirectory(fixture.db, parseDirectorySelection(new URLSearchParams(query)), NOW);
+    readMembersDirectory(fixture.db, [], parseDirectorySelection(new URLSearchParams(query)), NOW);
   const names = (rows: { name: string }[]) => rows.map(({ name }) => name);
 
   beforeAll(async () => {

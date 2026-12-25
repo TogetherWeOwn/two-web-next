@@ -76,9 +76,12 @@ boundary. A page shows names, avatars, up to three profile games and the month
 each member joined. Its links carry Discord IDs, as profile addresses do.
 
 The list uses the member board's rule, applied in SQL before the limit:
-`users.member` is true and `leaderboard_opt_out` is not set. `users.member` is
+`users.member` is true, `leaderboard_opt_out` is not set and the bot does not
+hide the member. The bot hides members who chose it in Discord, opted out of
+analytics or were hidden by staff. `loadHiddenMembers` reads that list first.
+While it is unknown, the page answers 503 and reads no member. `users.member` is
 server membership at the last sign-in, so a member who has left stays listed
-until the account is removed. A hide chosen only in Discord does not apply here.
+until the account is removed.
 
 ## QA lane ordering
 

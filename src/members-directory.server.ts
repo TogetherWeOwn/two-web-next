@@ -34,12 +34,17 @@ const fields = {
   games: profiles.games,
 };
 
-/** The member leaderboard's rule: current members who did not ask to be hidden. */
-const listed = (match?: SQL) =>
+/**
+ * The member leaderboard's rule: current members nobody hides. `hidden` lists the members
+ * the bot hides; the website's own flag is applied here. Both filter the query, so a hidden
+ * member is on no page, in no search and not in the access log.
+ */
+const listed = (hidden: readonly string[], match?: SQL) =>
   and(
     eq(users.member, true),
     ne(users.username, ""),
     or(isNull(profiles.leaderboardOptOut), eq(profiles.leaderboardOptOut, false)),
+    sql`${users.id} <> all(string_to_array(${hidden.join(",")}, ','))`,
     match,
   );
 
@@ -51,6 +56,7 @@ function dayText(joinedAt: Date, now: Date): string {
 
 export async function readMembersDirectory(
   connection: Db,
+  hidden: readonly string[],
   { q, page }: DirectorySelection,
   now = new Date(),
 ) {
@@ -61,7 +67,7 @@ export async function readMembersDirectory(
   const [rows, recent] = await Promise.all([
     keyedMemberRead(() =>
       select()
-        .where(listed(q ? ilike(users.username, `%${escapeLikeTerm(q)}%`) : undefined))
+        .where(listed(hidden, q ? ilike(users.username, `%${escapeLikeTerm(q)}%`) : undefined))
         .orderBy(sql`lower(${users.username})`, asc(users.id))
         .limit(DIRECTORY_PAGE_SIZE + 1)
         .offset((page - 1) * DIRECTORY_PAGE_SIZE),
@@ -70,7 +76,7 @@ export async function readMembersDirectory(
       ? []
       : keyedMemberRead(() =>
           select()
-            .where(listed(gte(users.createdAt, weekAgo)))
+            .where(listed(hidden, gte(users.createdAt, weekAgo)))
             .orderBy(desc(users.createdAt), asc(users.id))
             .limit(NEWCOMER_LIMIT),
         ),

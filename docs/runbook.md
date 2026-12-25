@@ -485,8 +485,11 @@ one serves, also for part of the traffic, Discord's boards answer "unavailable"
 and sending the list again does not help. They return when a version with that
 route serves everyone.
 
-Two other things make a leaderboard unavailable on purpose. The boards here stay
-withheld until staff confirm that earlier support hides are recorded ("Confirm
+The member list at `/members` needs no gate, because every version that has the
+page applies the hides.
+
+Two other things make a leaderboard unavailable on purpose. The boards and the
+member list here stay withheld until staff confirm that earlier support hides are recorded ("Confirm
 support coverage" in the two-bot-next runbook). Discord's boards stay withheld while
 `/leaderboards/discord-sync` answers `{"list":null}` or fails, which means a choice
 saved here has not reached the bot. The next 10-minute run of the jobs Worker sends it.
