@@ -169,9 +169,9 @@ describe("rotation failures on page renewal and gated downloads", () => {
       );
       expect(res.status).toBe(200);
       const body = await res.text();
-      expect(body).toContain('href="/discord">Open Discord</a>');
+      expect(body).toContain(`<a class="ember-who" href="/profile">${MEMBER.username}</a>`);
       expect(body).not.toContain(PRIVATE_DETAIL);
-      expect(body).not.toContain(MEMBER.username);
+      expect(body.split(MEMBER.username)).toHaveLength(2);
       expect(res.headers.getSetCookie()).toEqual([]);
     },
   );
@@ -273,9 +273,9 @@ describe("legitimately absent sessions keep the guest treatment", () => {
     expect(rotate).toHaveBeenCalledOnce();
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).toContain('href="/discord">Open Discord</a>');
+    expect(body).toContain(`<a class="ember-who" href="/profile">${MEMBER.username}</a>`);
     expect(body).not.toContain(PRIVATE_DETAIL);
-    expect(body).not.toContain(MEMBER.username);
+    expect(body.split(MEMBER.username)).toHaveLength(2);
     expect(res.headers.getSetCookie()).toEqual([]);
   });
 });

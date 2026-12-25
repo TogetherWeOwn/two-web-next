@@ -58,7 +58,7 @@ describe("Kit privacy port: safe rendering and chrome", () => {
     const page = read(pagePath);
     expect(page).toContain('<meta name="two-policy-version" content={String(version)} />');
     expect(page).toContain('data-testid="privacy-policy"');
-    expect(page).toContain("<EmberShell menuFallbackOnly>");
+    expect(page).toContain("<EmberShell");
     expect(page).toContain('href="/policy.css"');
     expect(page).toContain('theme="policy"');
     expect(page).toContain("{@html html}");

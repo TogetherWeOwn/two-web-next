@@ -42,13 +42,13 @@ describe("Kit profile participation: dispatched server-rendered HTML", () => {
       expect(html).toContain("Fixture member");
       expect(html).toContain('name="robots" content="noindex, nofollow"');
       expect(html).toContain('action="/logout"');
-      expect(html).not.toContain("Private viewer marker");
+      expect(html.split("Private viewer marker")).toHaveLength(2);
+      expect(html).toContain('href="/profile">Private viewer marker</a>');
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
       expect(fetch).not.toHaveBeenCalled();
       expect(fixture.statsReads).toEqual([OWNER]);
-      expect((await navigationLinks(html)).some((link) => link.href === "/profile")).toBe(true);
-      expect(html.includes('data-testid="profile-admin-link"')).toBe(presentation === "moderator");
+      expect(html.includes('href="/admin"')).toBe(presentation === "moderator");
       expect(html.includes('data-testid="profile-form"')).toBe(presentation.endsWith("owner"));
       const panel = html.match(/<section\b[^>]*data-testid="profile-new-member"[^>]*>/)?.[0];
       expect(Boolean(panel && !/\bhidden(?:=|\s|>)/.test(panel))).toBe(

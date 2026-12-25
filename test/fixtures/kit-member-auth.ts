@@ -47,7 +47,6 @@ export async function memberAuthRenderers(): Promise<MemberAuthRenderers> {
     admin,
     `<script>import Shell from ${JSON.stringify(join(root, "web/src/lib/AdminShell.svelte"))};</script><Shell title="Fixture"><h1>Moderator control</h1></Shell>`,
   );
-  const leafCssImport = `import { LEAF_CRITICAL_CSS as leafCss } from ${JSON.stringify(join(root, "src/leaf-critical-css.ts"))};`;
   const entry = join(scratch, "render.mjs");
   writeFileSync(
     entry,
@@ -61,12 +60,11 @@ import About from ${JSON.stringify(join(root, "web/src/routes/about/+page.svelte
 import Faq from ${JSON.stringify(join(root, "web/src/routes/faq/+page.svelte"))};
 import { aboutPageData } from ${JSON.stringify(join(root, "src/about-content.ts"))};
 import { faqPageData } from ${JSON.stringify(join(root, "src/faq-content.ts"))};
-${leafCssImport}
 import { load as rootLoad } from ${JSON.stringify(join(root, "web/src/routes/+layout.server.ts"))};
-function documentFor(component, props, authorStyles = true) {
-  const { head, body } = render(component, { props });
-  const styles = authorStyles ? '<link rel="stylesheet" href="/styles.css">' : '';
-  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + styles + head + '</head><body>' + body + '</body></html>';
+import { siteContext } from ${JSON.stringify(join(root, "web/src/lib/site-context.ts"))};
+function documentFor(component, props) {
+  const { head, body } = render(component, { props, context: siteContext({ viewer: props.data?.viewer ?? null }) });
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css">' + head + '</head><body>' + body + '</body></html>';
 }
 export const board = data => documentFor(Board, { data });
 export const profile = data => documentFor(Profile, { data });
@@ -74,9 +72,9 @@ export const other = data => documentFor(Other, { data });
 export const admin = () => documentFor(Admin, {});
 export const root = locals => rootLoad({ locals });
 export const about = (appUrl, locals) =>
-  documentFor(About, { data: { ...rootLoad({ locals }), ...aboutPageData(appUrl), leafCss } }, false);
+  documentFor(About, { data: { ...rootLoad({ locals }), ...aboutPageData(appUrl) } });
 export const faq = (appUrl, locals) =>
-  documentFor(Faq, { data: { ...rootLoad({ locals }), ...faqPageData(appUrl), leafCss } }, false);
+  documentFor(Faq, { data: { ...rootLoad({ locals }), ...faqPageData(appUrl) } });
 `,
   );
   const outfile = join(scratch, "rendered.mjs");
@@ -87,6 +85,9 @@ export const faq = (appUrl, locals) =>
       bundle: true,
       platform: "node",
       format: "esm",
+      loader: { ".css": "file" },
+      assetNames: "[name]",
+      publicPath: "/",
       absWorkingDir: root,
       logLevel: "warning",
       nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],

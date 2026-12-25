@@ -1,3 +1,4 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { describe, expect, it } from "vitest";
@@ -95,7 +96,7 @@ describe("event-key canonical letter case (fixture-only)", () => {
     const response = await fixture().request();
     const html = await response.text();
     expect(response.status).toBe(200);
-    expect(html).toContain(">Chess night</h1>");
+    expect(withoutSvelteMarkers(html)).toContain(">Chess night</h1>");
   });
 
   it("preserves the query string across the canonical redirect", async () => {

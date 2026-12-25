@@ -1,13 +1,11 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
-import SiteMetadata from "#lib/SiteMetadata.svelte";
 import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
 </script>
 
-<SiteMetadata title="Stop price alerts" theme="join" robots="noindex" />
-<EmberShell hideAccount menuFallbackOnly>
+<EmberShell title="Stop price alerts" theme="join" robots="noindex">
   <section class="hero recovery-hero" aria-labelledby="alert-stop-heading">
     {#if form?.confirmed}
       <h1 id="alert-stop-heading">Email confirmed</h1>

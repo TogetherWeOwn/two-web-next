@@ -32,6 +32,7 @@ function compiledKitRenderer() {
       platform: "node",
       format: "esm",
       write: false,
+      loader: { ".css": "empty" },
       logLevel: "silent",
       tsconfigRaw: {},
       nodePaths: [path.join(root, "web/node_modules"), path.join(root, "node_modules")],

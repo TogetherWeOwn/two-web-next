@@ -21,14 +21,14 @@ const checkedTime = new Intl.DateTimeFormat("en", {
 });
 </script>
 
-<article class="deal-card">
+<article class="deal-card card">
   {#if showGame && deal.coverUrl}
     {@const cover = deal.coverUrl.replace("/t_cover_big/", "/t_cover_small/")}
     {@const retinaCover = deal.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")}
     <img src={cover} srcset={`${cover} 1x, ${retinaCover} 2x`} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
   {/if}
   {#if showGame}
-    <h2>
+    <h2 class="deal-title">
       {#if linkGame}<a href={dealGameHref(deal)}>{deal.game}</a>{:else}{deal.game}{/if}
     </h2>
     <p>{deal.store}</p>
@@ -53,66 +53,30 @@ const checkedTime = new Intl.DateTimeFormat("en", {
 
 <style>
   .deal-card {
-    border: 1px solid var(--color-lobby-line);
-    border-radius: var(--radius-m);
-    background: var(--color-lobby-raised);
-    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    background-color: var(--two-color-bg-surface);
     overflow-wrap: anywhere;
-    container-type: inline-size;
   }
-
-  /* Zoomed cards narrower than this keep the full title size. */
-  @container (inline-size >= 13.75rem) {
-    .deal-card h2 {
-      font-size: min(clamp(1.6rem, 3vw, 2.7rem), 10cqi);
-    }
-  }
-
   img {
     display: block;
     width: 5rem;
     height: auto;
     aspect-ratio: 264 / 374;
     object-fit: contain;
-    border-radius: 0.25rem;
+    border-radius: var(--radius-s);
     margin-block-end: 0.75rem;
   }
-
-  h2, h3, p {
-    margin: 0 0 0.5rem;
-  }
-
-  .price {
-    color: var(--color-lobby-ink);
-    font-size: 1.25rem;
-    font-weight: 700;
-  }
-
-  .regular {
-    color: var(--color-lobby-muted);
-    font-size: 0.875rem;
-    font-weight: 400;
-  }
-
-  .off {
-    font-size: 0.875rem;
-  }
-
-  .deal-actions {
-    margin-block-start: 0.75rem;
-  }
-
-  .deal-actions .btn {
-    box-sizing: border-box;
-    min-height: 44px;
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--text-ui);
-    text-transform: none;
-  }
-
-  .deal-actions p {
-    color: var(--color-lobby-muted);
-    font-size: 0.875rem;
-    margin-block: 0.5rem 0;
-  }
+  h2, h3, p { margin: 0 0 0.375rem; }
+  .deal-title { font-size: 1.125rem; letter-spacing: -0.01em; }
+  .deal-title a { color: inherit; }
+  p { color: var(--t3); font-size: var(--text-small); }
+  .deal-card .price { color: var(--t1); font-size: 1.375rem; font-weight: var(--font-weight-semibold); }
+  .regular { color: var(--t3); font-size: var(--text-small); font-weight: var(--font-weight-regular); }
+  .off { color: var(--ok); font: var(--text-label) / 1 var(--font-data); }
+  .deal-actions { margin-block-start: auto; padding-block-start: 0.75rem; }
+  .deal-actions .btn { min-height: 44px; padding: 0 16px; font-size: var(--text-small); }
+  .deal-actions p { margin-block: 0.625rem 0; }
 </style>

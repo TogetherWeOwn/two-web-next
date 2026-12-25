@@ -4,6 +4,7 @@ import { WEEKDAY_NAMES } from "../../../src/hotzones/weekday-names";
 let { cells, caption }: { cells: number[][]; caption: string } = $props();
 
 const labelled = $derived(`${caption} (hours in UTC)`);
+const peak = $derived(Math.max(1, ...cells.flat()));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex: the wide table scrolls
@@ -21,7 +22,7 @@ const labelled = $derived(`${caption} (hours in UTC)`);
       {#each WEEKDAY_NAMES as day, weekday (day)}
         <tr>
           <th scope="row">{day}</th>
-          {#each cells[weekday] as count, hour (hour)}<td>{count}</td>{/each}
+          {#each cells[weekday] as count, hour (hour)}<td data-heat={Math.ceil((count / peak) * 10)}>{count}</td>{/each}
         </tr>
       {/each}
     </tbody>

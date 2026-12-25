@@ -21,7 +21,7 @@ const week = (over: (dow: number, hour: number) => Record<string, unknown> = () 
   });
 
 describe("voice hours from the bot", () => {
-  it("puts Monday 20:00 under Monday and Sunday 21:00 under Sunday", async () => {
+  it("puts Monday 20:00 under Monday and Sunday 21:00 under Sunday", () => {
     const hours = voiceHours(
       week((dow, hour) => ({
         avg_in_voice: dow === 0 && hour === 20 ? 6.25 : dow === 6 && hour === 21 ? 9 : 0,
@@ -34,7 +34,7 @@ describe("voice hours from the bot", () => {
     expect(voiceHtml(hours)).toContain("over the four weeks to December 23, 2026.");
   });
 
-  it("shows no grid until the bot has four full weeks", async () => {
+  it("shows no grid until the bot has four full weeks", () => {
     const hours = voiceHours(week(() => ({ source: "insufficient", avg_in_voice: null })));
     expect(hours).toEqual({ state: "counting" });
     expect(voiceHtml(hours)).not.toContain("<table");
