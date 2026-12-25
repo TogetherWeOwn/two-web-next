@@ -93,18 +93,25 @@ async function runBoundStatement<T>(
 ): Promise<T> {
   const connection = await reserve();
   try {
-    return await runReservedStatement(connection, text, statement);
+    const outcome = await runReservedStatement(connection, text, statement);
+    if (outcome.kind === "ok") return outcome.value;
+    throw outcome.error;
   } finally {
     connection.release();
   }
 }
+
+type StatementOutcome<T> =
+  | { kind: "ok"; value: T }
+  | { kind: "failed"; error: unknown }
+  | { kind: "connection-lost"; error: unknown; loss: unknown };
 
 async function runReservedStatement<T>(
   connection: BoundConnection,
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
   begin = "begin",
-): Promise<T> {
+): Promise<StatementOutcome<T>> {
   const pipelined = pipelinableRead(text);
   let open = false;
   let committing = false;
@@ -121,14 +128,21 @@ async function runReservedStatement<T>(
       committing = true;
       await connection.unsafe("commit");
     }
-    return results[1] as T;
+    return { kind: "ok", value: results[1] as T };
   } catch (error) {
+    if (isConnectionLost(error)) {
+      return { kind: "connection-lost", error, loss: error };
+    }
     if (open && !committing && (error as { index?: number }).index !== 2) {
       try {
         await connection.unsafe("rollback");
-      } catch {}
+      } catch (rollbackError) {
+        return { kind: "connection-lost", error, loss: rollbackError };
+      }
+    } else if (open) {
+      return { kind: "connection-lost", error, loss: error };
     }
-    throw error;
+    return { kind: "failed", error };
   }
 }
 
@@ -167,6 +181,17 @@ const groupableRead = (text: string) =>
     text.replaceAll('"', ""),
   );
 
+type GroupOutcome =
+  | { kind: "ok" }
+  | { kind: "read-failed"; culprit: QueuedRead; error: unknown; remaining: QueuedRead[] }
+  | {
+      kind: "connection-lost";
+      loss: unknown;
+      unexplained: boolean;
+      culprit?: { read: QueuedRead; error: unknown } | undefined;
+      remaining: QueuedRead[];
+    };
+
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
   let current: ReadQueue = { waiting: [], leases: 0 };
   // A new lease would queue behind later writes and `begin`, so without one left the reads reject.
@@ -177,22 +202,29 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
   // A read runs here once: only reads not yet started go back when the connection is lost.
   const runAlone = async (connection: BoundConnection, reads: QueuedRead[], queue: ReadQueue) => {
     for (const [i, read] of reads.entries()) {
-      try {
-        read.resolve(await runReservedStatement(connection, read.text, read.statement, read.begin));
-      } catch (error) {
-        read.reject(error);
-        if (isConnectionLost(error)) {
-          queue.waiting.unshift(...reads.slice(i + 1));
-          rejectStranded(queue, error);
+      const outcome = await runReservedStatement(connection, read.text, read.statement, read.begin);
+      switch (outcome.kind) {
+        case "ok":
+          read.resolve(outcome.value);
           break;
-        }
+        case "failed":
+          read.reject(outcome.error);
+          break;
+        case "connection-lost":
+          read.reject(outcome.error);
+          queue.waiting.unshift(...reads.slice(i + 1));
+          rejectStranded(queue, outcome.loss);
+          connection.release();
+          return;
       }
     }
     connection.release();
   };
-  const runGroup = async (connection: BoundConnection, group: QueuedRead[], queue: ReadQueue) => {
+  const executeGroup = async (
+    connection: BoundConnection,
+    group: [QueuedRead, ...QueuedRead[]],
+  ): Promise<GroupOutcome> => {
     let open = false;
-    let retry: QueuedRead | undefined;
     try {
       // Read only: after a lost COMMIT reply these reads can run again, so none may write.
       for (const read of group) read.begin = "begin read only";
@@ -206,27 +238,70 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
         connection.unsafe("commit"),
       ]);
       group.forEach((read, i) => read.resolve(results[i + 1]));
+      return { kind: "ok" };
     } catch (error) {
       const at = (error as { index?: number }).index;
-      let lost = isConnectionLost(error);
-      if (open && !lost && at !== group.length + 1) {
+      const [leader] = group;
+      if (isConnectionLost(error)) {
+        const unexplained = isUnexplainedLoss(error);
+        const named = at === undefined || unexplained ? undefined : group[at - 1];
+        return {
+          kind: "connection-lost",
+          loss: error,
+          unexplained,
+          culprit: named ? { read: named, error } : undefined,
+          remaining: group.filter((read) => read !== named),
+        };
+      }
+      const culprit = (at === undefined ? undefined : group[at - 1]) ?? leader;
+      const remaining = group.filter((read) => read !== culprit);
+      if (open && at === group.length + 1) {
+        return {
+          kind: "connection-lost",
+          loss: error,
+          unexplained: false,
+          culprit: { read: culprit, error },
+          remaining,
+        };
+      }
+      if (open) {
         try {
           await connection.unsafe("rollback");
-        } catch {
-          lost = true;
+        } catch (rollbackError) {
+          return {
+            kind: "connection-lost",
+            loss: rollbackError,
+            unexplained: isUnexplainedLoss(rollbackError),
+            culprit: { read: culprit, error },
+            remaining,
+          };
         }
       }
-      const [leader] = group;
-      if (isUnexplainedLoss(error)) queue.alone = true;
-      const named = at === undefined || queue.alone ? undefined : group[at - 1];
-      // A connection lost outside a read is no read's fault.
-      const culprit = named ?? (lost ? undefined : leader);
-      culprit?.reject(error);
-      if (!lost && leader !== culprit) retry = leader;
-      queue.waiting.unshift(...group.filter((read) => read !== culprit && read !== retry));
-      rejectStranded(queue, error);
+      return { kind: "read-failed", culprit, error, remaining };
     }
-    await runAlone(connection, retry ? [retry] : [], queue);
+  };
+  const runGroup = async (
+    connection: BoundConnection,
+    group: [QueuedRead, ...QueuedRead[]],
+    queue: ReadQueue,
+  ) => {
+    const outcome = await executeGroup(connection, group);
+    switch (outcome.kind) {
+      case "ok":
+        connection.release();
+        return;
+      case "read-failed":
+        outcome.culprit.reject(outcome.error);
+        await runAlone(connection, outcome.remaining, queue);
+        return;
+      case "connection-lost":
+        outcome.culprit?.read.reject(outcome.culprit.error);
+        if (outcome.unexplained) queue.alone = true;
+        queue.waiting.unshift(...outcome.remaining);
+        rejectStranded(queue, outcome.loss);
+        connection.release();
+        return;
+    }
   };
   return {
     fence: () => {
@@ -246,9 +321,14 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
         reserve().then(
           (connection) => {
             queue.leases--;
-            const group = queue.waiting.splice(0);
-            if (group.length > 1 && !queue.alone) void runGroup(connection, group, queue);
-            else void runAlone(connection, group, queue);
+            const [first, ...rest] = queue.waiting.splice(0);
+            if (!first) {
+              connection.release();
+              return;
+            }
+            const reads: [QueuedRead, ...QueuedRead[]] = [first, ...rest];
+            if (rest.length > 0 && !queue.alone) void runGroup(connection, reads, queue);
+            else void runAlone(connection, reads, queue);
           },
           (error: unknown) => {
             queue.leases--;
