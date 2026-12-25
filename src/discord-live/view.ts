@@ -14,13 +14,15 @@ export type VoiceView =
   | { audience: "member"; snapshot: (Age & { rooms: readonly ShownRoom[] }) | null };
 
 /**
- * The live voice rooms for one page, with how many people are in each but not
- * who. Undefined while live data is switched off.
+ * The live voice rooms for one page. Undefined while live data is switched off.
+ * An event's page passes `eventKey` and gets only that event's rooms. Call it
+ * inside the page's member-read boundary, which records whose names were read.
  */
 export async function voiceView(
   live: LiveReading | null,
   member: boolean,
-  _openDb: () => Promise<Db | null>,
+  openDb: () => Promise<Db | null>,
+  eventKey?: string,
 ): Promise<VoiceView | undefined> {
   if (!live) return undefined;
   const audience = member ? "member" : "guest";
@@ -29,8 +31,11 @@ export async function voiceView(
   const age = { freshness: live.freshness, ageMs: live.ageMs };
   if (voice.audience === "guest")
     return { audience: "guest", snapshot: { ...age, count: voice.count, rooms: voice.rooms } };
-  // Without a database nobody is named. The site cannot see yet who hid in Discord, by an
-  // analytics opt-out or through staff.
-  const rooms = await nameOccupants(null, voice.rooms);
-  return { audience: "member", snapshot: { ...age, rooms } };
+  const rooms = eventKey ? voice.rooms.filter((room) => room.eventKey === eventKey) : voice.rooms;
+  // A frozen picture cannot tell who has hidden since, so it names nobody.
+  const named = live.freshness !== "frozen" && rooms.some((room) => room.nameableIds?.length);
+  return {
+    audience: "member",
+    snapshot: { ...age, rooms: await nameOccupants(named ? await openDb() : null, rooms) },
+  };
 }

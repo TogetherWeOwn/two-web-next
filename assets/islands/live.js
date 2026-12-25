@@ -12,11 +12,16 @@ const SILENCE_MS = 45_000;
 const FETCH_TIMEOUT_MS = 10_000;
 // Without a socket the page checks for itself, at the slowest retry pace.
 const POLL_AFTER_FAILURES = 3;
+// A hide may change nothing else this page hears of, and the message about it can get lost. So
+// names stay only while the site confirms them, and a page without names asks nothing extra.
+const NAMES = "[data-live-names]";
+const NAMES_MS = 30_000;
 
 // One address may make 60 event reads a minute, and an event page spends up to three on each
 // update. At this pace two open pages leave room to browse. Other pages spend none.
 const REFRESH_GAP_MS = document.querySelector('[data-island="going-count"]') ? 8_000 : 0;
 
+const all = (selector) => document.querySelectorAll(selector);
 const feed = document.querySelector("[data-live-rev]");
 let shownRev = feed.dataset.liveRev;
 let socket;
@@ -25,7 +30,7 @@ let retry;
 let silence;
 let fetching = false;
 let wanted;
-let nextRefreshAt = 0;
+let askedAt = -REFRESH_GAP_MS;
 let ageMs = Number(feed.dataset.liveAge || NaN);
 let agedAt = performance.now();
 
@@ -60,7 +65,7 @@ function setAge(value) {
 function showAge() {
   if (Number.isNaN(ageMs)) return;
   const text = ageLabel(ageMs + performance.now() - agedAt);
-  for (const node of document.querySelectorAll("[data-live-age-text]"))
+  for (const node of all("[data-live-age-text]"))
     if (node.textContent !== text) node.textContent = text;
 }
 
@@ -70,9 +75,9 @@ async function refresh(rev) {
   fetching = true;
   try {
     while (wanted !== shownRev) {
-      const wait = nextRefreshAt - performance.now();
+      const wait = askedAt + REFRESH_GAP_MS - performance.now();
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-      nextRefreshAt = performance.now() + REFRESH_GAP_MS;
+      askedAt = performance.now();
       const target = wanted;
       const response = await fetch(location.href, {
         cache: "no-store",
@@ -81,15 +86,18 @@ async function refresh(rev) {
       });
       if (!response.ok || response.redirected) throw new Error("Page unavailable");
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
-      for (const part of document.querySelectorAll("[data-live]")) {
+      for (const part of all("[data-live]")) {
         const next = page.querySelector(`[data-live="${part.dataset.live}"]`);
-        if (next && part.isConnected) morph(part, document.importNode(next, true));
+        if (!part.isConnected) continue;
+        if (next) morph(part, document.importNode(next, true));
+        // For example the voice rooms of an event that has ended.
+        else part.replaceChildren();
       }
       const latest = page.querySelector("[data-live-rev]");
       // Without it live data has been switched off, and the counts stay as they are.
       if (latest) {
         const row = JSON.parse(latest.dataset.liveGoing ?? "null");
-        for (const { dataset } of document.querySelectorAll('[data-island="going-count"]'))
+        for (const { dataset } of all('[data-island="going-count"]'))
           document.dispatchEvent(
             new CustomEvent("going-count-updated", { detail: { eventKey: dataset.eventKey, row } }),
           );
@@ -99,11 +107,19 @@ async function refresh(rev) {
       showAge();
     }
   } catch {
-    // The next frame or reconnect asks again.
+    // The next frame or reconnect asks again. Until then nobody knows who still wants to be named.
     shownRev = null;
+    for (const names of all(NAMES)) names.remove();
   } finally {
     fetching = false;
   }
+}
+
+function everySecond() {
+  showAge();
+  if (fetching || !all(NAMES).length || performance.now() - askedAt < NAMES_MS) return;
+  shownRev = null;
+  void refresh(wanted);
 }
 
 function lost(from) {
@@ -154,11 +170,10 @@ document.addEventListener(
   },
   true,
 );
-for (const image of document.querySelectorAll(AVATARS))
-  if (image.complete && !image.naturalWidth) image.remove();
+for (const image of all(AVATARS)) if (image.complete && !image.naturalWidth) image.remove();
 
 connect();
-setInterval(showAge, 1_000);
+setInterval(everySecond, 1_000);
 window.addEventListener("online", connect);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) connect();

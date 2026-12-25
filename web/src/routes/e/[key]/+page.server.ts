@@ -73,7 +73,9 @@ export const load: PageServerLoad = async ({
     ),
     ...(model.status === "published" &&
       !model.isEnded &&
-      !model.review && { voice: await voiceView(live, model.viewerMember, () => dbFor({ env })) }),
+      !model.review && {
+        voice: await voiceView(live, model.viewerMember, () => dbFor({ env }), model.eventKey),
+      }),
   };
   if (!model.viewerMember || model.review || (model.status !== "published" && !model.isEnded)) {
     return page;

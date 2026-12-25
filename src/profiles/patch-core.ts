@@ -1,3 +1,4 @@
+import { retireHomeGuestCache } from "../home-cache";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
@@ -73,7 +74,8 @@ export async function saveProfilePatch(
 
   if (!profileTrapTripped(input, Date.now())) {
     try {
-      await store.save(owner, result.attrs);
+      // Open pages may name this member in voice. A failed save can still have changed the choice.
+      await store.save(owner, result.attrs).finally(retireHomeGuestCache);
     } catch (error) {
       return { kind: "saveFailed", error };
     }
