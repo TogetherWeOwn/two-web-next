@@ -425,6 +425,7 @@ export interface HookDispatchDeps {
   sessionFor?: (event: HookEventLike) => Promise<KitLocals>;
   homePanelsFor?: (request: Request, viewer: Promise<string | null>) => Promise<KitHomePanels>;
   homeRenewalFor?: (event: HookEventLike) => Promise<string | null>;
+  eventsRenewalFor?: (event: HookEventLike) => Promise<string[] | null>;
   authStatusCookieFor?: (
     event: HookEventLike,
     releasedAccountDocument?: boolean,
@@ -603,6 +604,21 @@ function releasedEventDetailRenewsSession(
   if (isBackgroundRefresh(event.request)) return false;
   const locals = event.locals as Partial<KitLocals> | undefined;
   return locals?.status === "authenticated";
+}
+
+function releasedEventsPageRenewsSession(
+  route: OwnedRoute,
+  { request }: HookEventLike,
+  response: Response,
+): boolean {
+  return (
+    route.path === "/events" &&
+    request.method === "GET" &&
+    request.headers.has("cookie") &&
+    request.headers.get("x-two-island") !== "events-calendar" &&
+    response.status === 200 &&
+    !!response.headers.get("content-type")?.includes("text/html")
+  );
 }
 
 function releasedAdminRenewsSession(
@@ -1057,13 +1073,17 @@ async function dispatchKitRequest(
     ? deps.eventDetailRotationFor
     : renewHome || releasedAccountDocument
       ? deps.homeRenewalFor
-      : undefined;
+      : releasedEventsPageRenewsSession(route, event, response)
+        ? deps.eventsRenewalFor
+        : undefined;
   if (documentRotationFor) {
     try {
-      const cookie = await documentRotationFor(event);
-      if (cookie) {
+      const cookies = await documentRotationFor(event);
+      if (cookies) {
         const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
+        for (const cookie of typeof cookies === "string" ? [cookies] : cookies) {
+          headers.append("set-cookie", cookie);
+        }
         response = new Response(response.body, {
           status: response.status,
           statusText: response.statusText,
