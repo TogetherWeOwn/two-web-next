@@ -1,26 +1,20 @@
 import { PLANNER_PATH } from "./timezone-planner";
 import type { Context, Next } from "hono";
-import { setSignedCookie } from "hono/cookie";
+import { firstQueryValue } from "./auth/discord-redirect";
+import type { Env } from "./env";
+import { publicRateLimitResponse } from "./error-responses";
 import { canonicalEventKey, eventKeyAllowed } from "./events/keys";
-import { publicReadGuard, type Ctx as ReadContext } from "./events/routes-shared";
+import { fetchPublicReadGuard } from "./events/routes-shared";
 import { exceedsUtf8ByteLimit } from "./http/length-limit";
 import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
 import { MAX_RETURN_DESTINATION_BYTES, safeNext } from "./join/service";
 import { acceptsJson, isJsonMediaType } from "./media-type";
 import { refusalBody } from "./json-refusal";
-import { AUTH_THROTTLE_PER_MINUTE, throttleGuard } from "./throttle";
+import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle } from "./throttle";
 import type { RecoveryModel } from "./recovery-outcome";
 
 export const EXPIRED_WRITE_COOKIE = "__Host-two_expired_write";
-const INTENDED_COOKIE = "__Host-two_login_intended";
 export const WRITE_RECOVERY_TTL_SECONDS = 600;
-const OPTIONS = {
-  path: "/",
-  secure: true,
-  httpOnly: true,
-  sameSite: "Lax" as const,
-  maxAge: WRITE_RECOVERY_TTL_SECONDS,
-};
 type Ctx = Context<any>;
 
 export const recoveryUrl = (next: string) =>
@@ -96,34 +90,39 @@ export async function expiredWriteResponse(
 
 export const RECOVERY_LANDING_HEADERS = { "cache-control": "no-store, private", vary: "Cookie" };
 
-export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryModel | Response> {
-  const publicRefusal = await publicReadGuard(c);
+export async function prepareRecoveryLanding(
+  request: Request,
+  env: Env,
+  requestId: string,
+): Promise<{ next: string; model: RecoveryModel } | Response> {
+  const publicRefusal = await fetchPublicReadGuard(request, env, requestId);
   if (publicRefusal) return publicRefusal;
-  const raw = c.req.query("next");
+  const raw = firstQueryValue(new URL(request.url).search, "next");
   const next = safeNext(raw) ?? "/profile";
   const oversized =
     typeof raw === "string" && exceedsUtf8ByteLimit(raw, MAX_RETURN_DESTINATION_BYTES);
   if (!oversized) {
-    const limited = await throttleGuard(c, "login-recover", AUTH_THROTTLE_PER_MINUTE);
-    if (limited) return limited;
+    const verdict = await checkRequestThrottle(
+      request,
+      env,
+      "login-recover",
+      AUTH_THROTTLE_PER_MINUTE,
+    );
+    if (verdict.limited) return publicRateLimitResponse(request, requestId, verdict.retryAfter);
   }
-  await setSignedCookie(c, INTENDED_COOKIE, next, c.env.SESSION_SECRET, OPTIONS);
   return {
-    title: "Your session expired",
-    message:
-      "Your earlier changes were not saved. Sign in again, then review and submit them when you are ready.",
-    retryUrl: `/auth/discord?next=${encodeURIComponent(next)}`,
-    retryLabel: "Log in with Discord",
+    next,
+    model: {
+      title: "Your session expired",
+      message:
+        "Your earlier changes were not saved. Sign in again, then review and submit them when you are ready.",
+      retryUrl: `/auth/discord?next=${encodeURIComponent(next)}`,
+      retryLabel: "Log in with Discord",
+    },
   };
 }
 
-export async function consumeExpiredWrite(c: Ctx): Promise<string | null> {
-  const { next, cookie } = await takeExpiredWrite(c.req.raw, c.env.SESSION_SECRET);
-  c.header("set-cookie", cookie, { append: true });
-  return next;
-}
-
-/** Fetch form of consumeExpiredWrite: the pending destination plus its clearing Set-Cookie. */
+/** Return the pending destination together with its clearing Set-Cookie. */
 export async function takeExpiredWrite(request: Request, secret: string) {
   const raw = await readSignedCookie(request, EXPIRED_WRITE_COOKIE, secret);
   const next = raw?.startsWith("pending|") ? safeNext(raw.slice(8)) : null;

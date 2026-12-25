@@ -1,21 +1,18 @@
 import { generateSignedCookie, getSignedCookie } from "hono/cookie";
 import type { Context, Next } from "hono";
-import postgres from "postgres";
 import type { Env } from "../env";
 import { databaseUnavailable, forbidden, notFoundHandler } from "../errors";
-import { databaseOptions, databaseUrl, withPerRequestStatementBound } from "../db/connection";
+import { persistentSessionStore } from "../http/session";
 import { bounceToLogin } from "../return-journey";
 import { prepareAuthStatus } from "../auth-status";
 import {
   createMemorySessionStore,
-  createPostgresSessionStore,
   hashToken,
   isValidSessionToken,
   newSessionToken,
   SESSION_TTL_SECONDS,
   type DbSessionRow,
   type SessionStore,
-  type Sql,
 } from "../sessions";
 import { refreshSessionRoles, roleRecheckConfigFor } from "../session-role-refresh";
 import { dbFor } from "./db";
@@ -25,15 +22,8 @@ import { SESSION_COOKIE } from "../session-cookie";
 
 export type Actor = { id: string; username: string };
 
-type EnvWithStore = Env & { SESSION_STORE?: SessionStore };
-
-export async function sessionStoreFor(c: { env: Env }): Promise<SessionStore | null> {
-  const injected = (c.env as EnvWithStore).SESSION_STORE;
-  if (injected) return injected;
-  const url = databaseUrl(c.env);
-  if (!url) return null;
-  const sql = postgres(url, databaseOptions) as unknown as Sql;
-  return createPostgresSessionStore(withPerRequestStatementBound(sql));
+export function sessionStoreFor(c: { env: Env }): Promise<SessionStore | null> {
+  return persistentSessionStore(c.env);
 }
 
 export function memoryStoreForTests(): SessionStore {

@@ -876,7 +876,13 @@ async function dispatchPublicFallback(
   const result = await fetchPublicFallback(request, publicEnv, id, trusted, notFoundPage);
   if (!result) return deps.honoFetch(request);
   setObservedRoute(request, result.path);
-  const response = await finishKitResponse(result.response, event, deps, id);
+  // An auth data miss is not the callback. Apply credential and referrer
+  // rules to the address the browser actually requested, including its query.
+  const source =
+    event.isDataRequest && isInNamespace(decodeRoutePath(event.url.pathname), "/auth")
+      ? { ...event, url: new URL(request.url) }
+      : event;
+  const response = await finishKitResponse(result.response, source, deps, id);
   writeHttpRequestLog(request, id, result.path, response.status, started);
   return event.isDataRequest ? withErrorReference(request, response, id) : response;
 }
@@ -933,7 +939,7 @@ async function dispatchFromManifest(
     event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
     route?.path === ADMIN_EVENT_CREATE_REDIRECT
   ) {
-    return deps.honoFetch(event.request);
+    return dispatchUnmatched(event, deps);
   }
   if (route && !eventMarkdownShadowsPage(event, route))
     return dispatchKitRequest(event, deps, route);
@@ -1003,7 +1009,7 @@ async function dispatchKitRequest(
   }
   if (route.path === "/auth/recover") {
     if (event.isDataRequest || event.route?.id !== route.path || !deps.recoveryPage)
-      return deps.honoFetch(event.request);
+      return dispatchPublicFallback(event, deps, true);
 
     const started = performance.now();
     setReleaseMetadata(deps.versionMetadata);
@@ -1231,6 +1237,7 @@ interface KitApiFamily {
 }
 
 interface KitApiRoute extends OwnedRoute {
+  allowEncoded?: true;
   reads: RouteReads;
   dynamic?: {
     id: string;
@@ -1358,6 +1365,7 @@ function familyRouteFor(
           id !== decoded ||
           route.path !== decoded ||
           (pathname !== decoded &&
+            !route.allowEncoded &&
             (method !== "GET" || route.reads !== "public" || !ENCODED_PUBLIC_READS.has(decoded))) ||
           decoded.includes("[") ||
           decoded.includes(":") ||

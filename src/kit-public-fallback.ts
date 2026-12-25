@@ -1,3 +1,9 @@
+import { affiliateIndex } from "./admin/kit-affiliate-programs";
+import { adminBookmark } from "./admin/kit-featured-legacy";
+import { isAdminFormWrite } from "./admin/kit-serving";
+import { fetchKitQaLogin } from "./auth/qa-login";
+import { serveProtectedRequest } from "./http/protected-request";
+import { memberReadActive, refuseMemberRead } from "./member-reads";
 import { EVENTS_MARKDOWN_PATH } from "./ai-friendly/kit-event-markdown-routes";
 import {
   opsCrossOriginResponse,
@@ -36,18 +42,20 @@ export const PUBLIC_READ_PATHS: ReadonlySet<string> = new Set([
 
 // These mounts can still authenticate, redirect, audit or perform a write
 // even when Kit found no endpoint. Never replace their decision with a 404.
-function needsLegacyHandler(method: string, path: string): boolean {
+function needsLegacyHandler(method: string, path: string, env: Env): boolean {
   if (
-    /^\/(?:admin|members)(?:\/|$)/.test(path) ||
-    path === "/profile" ||
-    path === "/leaderboards/members"
+    /^\/admin\/queue(?:\/|$)/.test(path) ||
+    path === "/admin/ops-overrides" ||
+    (method === "POST" && isAdminFormWrite(path)) ||
+    (method === "PATCH" && /^\/admin\/affiliate-programs\/[^/]+$/.test(path)) ||
+    ((method === "POST" || method === "PATCH") && /^\/members\/[^/]+$/.test(path))
   )
     return true;
+  const authRollback = (env.KIT_ROUTE_AUTH ?? "true") !== "true";
   if (method === "GET" || method === "HEAD") {
     return (
-      path.startsWith("/auth/") ||
-      path === "/join/discord" ||
-      path === "/join/callback" ||
+      (authRollback &&
+        (path.startsWith("/auth/") || path === "/join/discord" || path === "/join/callback")) ||
       // Registered reads left over after Kit selection include explicit rollback.
       PUBLIC_READ_PATHS.has(path) ||
       /^\/events\/.+\.ics$/.test(path) ||
@@ -61,9 +69,8 @@ function needsLegacyHandler(method: string, path: string): boolean {
       path === "/api/agent-events" ||
       path === "/csp-reports" ||
       path.startsWith("/__probe/") ||
-      path.startsWith("/auth/qa/") ||
-      path === "/logout" ||
-      path === "/logout/everywhere")
+      (authRollback &&
+        (path.startsWith("/auth/qa/") || path === "/logout" || path === "/logout/everywhere")))
   );
 }
 
@@ -89,12 +96,55 @@ async function publicMiss(
     const response = publicApiNotFound(id);
     return request.method === "HEAD" ? new Response(null, response) : response;
   }
-  if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
-    const asset = await env.ASSETS.fetch(request);
-    if (asset.status !== 404)
-      return withPinnedAssetCache(request.url, new Response(asset.body, asset));
+  const raw = new URL(request.url).pathname;
+  if (request.method === "POST" && /^\/auth\/qa\/[^/]+$/.test(path))
+    return fetchKitQaLogin(
+      request,
+      env,
+      decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1)),
+      id,
+    );
+
+  const read = request.method === "GET" || request.method === "HEAD";
+  const miss = async () => {
+    if (env.ASSETS && read) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.status !== 404) {
+        // A static file is not a classified member response.
+        if (memberReadActive()) refuseMemberRead();
+        return withPinnedAssetCache(request.url, new Response(asset.body, asset));
+      }
+    }
+    return brandedNotFoundFallback(request, () => notFoundPage(path));
+  };
+  if (/^\/admin(?:\/|$)/.test(path)) {
+    const target =
+      read &&
+      (path === "/admin/affiliate-programs" ? affiliateIndex(env) : adminBookmark(env, path, raw));
+    return serveProtectedRequest(
+      request,
+      env,
+      id,
+      path,
+      "moderator",
+      target || {
+        access: { resource: "not-found", action: "view", route: "admin.not-found" },
+        render: miss,
+      },
+    );
   }
-  return brandedNotFoundFallback(request, () => notFoundPage(path));
+  if (read && (path === "/members" || path === "/members/")) return miss();
+  if (path === "/profile" || path === "/leaderboards/members" || /^\/members(?:\/|$)/.test(path)) {
+    return serveProtectedRequest(request, env, id, path, "member", {
+      access: {
+        resource: "profile",
+        action: "view",
+        route: path === "/profile" ? "profile" : "profiles.show",
+      },
+      render: miss,
+    });
+  }
+  return miss();
 }
 
 export async function fetchPublicFallback(
@@ -121,7 +171,7 @@ export async function fetchPublicFallback(
   // decoding failure. Classify the original path before reading a parameter.
   const raw = new URL(request.url).pathname;
   const path = decodeRoutePath(raw);
-  if (needsLegacyHandler(request.method, path)) return;
+  if (needsLegacyHandler(request.method, path, env)) return;
   const read = request.method === "GET" || request.method === "HEAD";
   const detail = read && /^\/(api\/public\/)?events\/[^/]+$/.exec(path);
   const route = detail
