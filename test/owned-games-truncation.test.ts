@@ -1,7 +1,22 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  vi,
+} from "vitest";
 import { games } from "../src/db/catalog-schema";
 import { memberSteamGames, memberSteamLinks } from "../src/db/schema";
-import { accountGameLists, MAX_OWNED_GAMES_READ } from "../src/games/account-lists";
+import {
+  type AccountGameLists,
+  accountGameLists,
+  MAX_OWNED_GAMES_READ,
+  type OwnedGameList,
+} from "../src/games/account-lists";
 import { createMemorySessionStore } from "../src/sessions";
 import { htmlText, withoutSvelteMarkers } from "./helpers/html-text";
 import { cookieFor, env, MEMBER, seed, SUBJECT } from "./helpers/member-data";
@@ -14,6 +29,11 @@ const STALE_AT = new Date("2026-12-08T00:00:00Z");
 const pad = (n: number) => String(n).padStart(3, "0");
 const cutOffNote = `Showing the first ${MAX_OWNED_GAMES_READ} games by playtime.`;
 const moreOwnedNote = "More owned games are not shown.";
+
+it("requires narrowing owned completeness before reading the game array", () => {
+  expectTypeOf<AccountGameLists["owned"]>().toEqualTypeOf<OwnedGameList>();
+  expectTypeOf<keyof OwnedGameList>().toEqualTypeOf<"complete">();
+});
 
 describe.skipIf(!process.env.DATABASE_URL)("owned Steam games list cap on profile", () => {
   let fixture: MemberDataFixture;
@@ -123,12 +143,14 @@ describe.skipIf(!process.env.DATABASE_URL)("owned Steam games list cap on profil
     await seedOwned(SUBJECT.userId, "76561197960265730", MAX_OWNED_GAMES_READ + 1);
 
     statements.length = 0;
-    await accountGameLists(fixture.db).read(MEMBER.userId);
+    const read500 = await accountGameLists(fixture.db).read(MEMBER.userId);
     expect(statements).toHaveLength(2);
     expect(ownedQueries(statements)).toHaveLength(1);
+    expect(read500.owned.complete).toBe(true);
+    if (read500.owned.complete) expect(read500.owned.games).toHaveLength(MAX_OWNED_GAMES_READ);
 
     const { section, queries } = await loadProfile(memberCookie);
-    expect(queries).toHaveLength(7);
+    expect(queries).toHaveLength(6);
     expect(ownedQueries(queries)).toHaveLength(1);
     expect(section).toMatch(/^<h3 id="account-games-owned">Owned on Steam<\/h3>\s*<ul\b/);
     expect(section).toContain('<ul aria-labelledby="account-games-owned">');
@@ -148,9 +170,11 @@ describe.skipIf(!process.env.DATABASE_URL)("owned Steam games list cap on profil
     await seedOwned(SUBJECT.userId, "76561197960265730", MAX_OWNED_GAMES_READ + 1);
 
     statements.length = 0;
-    await accountGameLists(fixture.db).read(SUBJECT.userId);
+    const read501 = await accountGameLists(fixture.db).read(SUBJECT.userId);
     expect(statements).toHaveLength(2);
     expect(ownedQueries(statements)).toHaveLength(1);
+    expect(read501.owned.complete).toBe(false);
+    if (!read501.owned.complete) expect(read501.owned.shown).toHaveLength(MAX_OWNED_GAMES_READ);
 
     const before = await loadProfile(memberCookie);
     const over = await loadProfile(subjectCookie);

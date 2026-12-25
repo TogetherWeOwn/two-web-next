@@ -451,7 +451,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(me)).toEqual({
           wishlist: [entry(1, "alpha")],
           ignored: [entry(2, "beta")],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],
@@ -465,7 +465,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(me)).toEqual({
           wishlist: [],
           ignored: [entry(1, "alpha")],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],
@@ -473,7 +473,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(SUBJECT.userId)).toEqual({
           wishlist: [],
           ignored: [],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],
@@ -849,15 +849,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { memberId: me, appId: 440, playtimeMinutes: 90 },
           { memberId: me, appId: 570, playtimeMinutes: 10 },
         ]);
-        expect((await store.read(me)).owned).toEqual([entry(1, "alpha")]);
-        expect((await store.read(OUTSIDER.userId)).owned).toEqual([]);
+        expect((await store.read(me)).owned).toEqual({
+          complete: true,
+          games: [entry(1, "alpha")],
+        });
+        expect((await store.read(OUTSIDER.userId)).owned).toEqual({ complete: true, games: [] });
         await fixture.db
           .insert(memberSteamLinks)
           .values({ memberId: SUBJECT.userId, steamId64: "76561197960265730", syncOptIn: false });
         await fixture.db
           .insert(memberSteamGames)
           .values({ memberId: SUBJECT.userId, appId: 440, playtimeMinutes: 5 });
-        expect((await store.read(SUBJECT.userId)).owned).toEqual([]);
+        expect((await store.read(SUBJECT.userId)).owned).toEqual({ complete: true, games: [] });
       });
 
       it("caps new rows per account but still moves an existing entry", async () => {
@@ -926,7 +929,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(me)).toEqual({
           wishlist: [],
           ignored: [entry(2, "beta")],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],

@@ -25,7 +25,11 @@ export type SavedEdition = AccountGame &
   };
 export type PriceAlert = { belowCents: number; email: boolean; discord: boolean };
 export const MAX_ALERT_CENTS = 100_000;
-export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]> & {
+export type OwnedGameList =
+  | { complete: true; games: AccountGame[] }
+  | { complete: false; shown: AccountGame[] };
+export type AccountGameLists = Record<GameListKind | "hidden", AccountGame[]> & {
+  owned: OwnedGameList;
   alerts: Record<string, PriceAlert>;
   unpriced: string[];
 };
@@ -179,7 +183,7 @@ export function accountGameLists(db: Db) {
           .orderBy(desc(lists.addedAt), games.igdbId)
           .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
       );
-      const owned = await keyedMemberRead(() =>
+      const ownedRows = await keyedMemberRead(() =>
         db
           .select({ memberId: memberSteamLinks.memberId, ...gameFields })
           .from(memberSteamLinks)
@@ -193,8 +197,12 @@ export function accountGameLists(db: Db) {
             ),
           )
           .orderBy(desc(memberSteamGames.playtimeMinutes), games.igdbId)
-          .limit(MAX_OWNED_GAMES_READ),
+          .limit(MAX_OWNED_GAMES_READ + 1),
       );
+      const owned: OwnedGameList =
+        ownedRows.length > MAX_OWNED_GAMES_READ
+          ? { complete: false, shown: ownedRows.slice(0, MAX_OWNED_GAMES_READ).map(game) }
+          : { complete: true, games: ownedRows.map(game) };
       const shown = listed.filter((r) => r.allowlisted && r.fetchedAt !== null);
       const alerting = shown.some((r) => r.list === "wishlist" && r.belowCents !== null);
       const current = alerting
@@ -216,7 +224,7 @@ export function accountGameLists(db: Db) {
       return {
         wishlist: shown.filter((row) => row.list === "wishlist").map(game),
         ignored: shown.filter((row) => row.list === "ignored").map(game),
-        owned: owned.map(game),
+        owned,
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
         unpriced: shown
           .filter((row) => row.list === "wishlist" && row.steamAppId === null)

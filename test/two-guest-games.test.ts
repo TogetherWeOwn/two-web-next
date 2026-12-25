@@ -105,7 +105,7 @@ function simulatedAccount(members: string[]) {
   });
   const page = (memberId: string): AccountGameLists => ({
     ...lists(memberId),
-    owned: [],
+    owned: { complete: true, games: [] },
     alerts: {},
     unpriced: [],
   });
