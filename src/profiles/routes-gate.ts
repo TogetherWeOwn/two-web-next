@@ -1,5 +1,5 @@
+import { readSignedCookie, signedCookieHeader } from "../http/signed-cookie";
 import type { Next } from "hono";
-import { generateSignedCookie, getSignedCookie } from "hono/cookie";
 import { sessionStoreFor } from "../admin/guard";
 import { prepareAuthStatus } from "../auth-status";
 import { alertRequestError } from "../alerts";
@@ -50,7 +50,7 @@ export function memberGate(deps: ProfileDeps) {
   return async (c: Ctx, next: Next) => {
     const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
     c.header("cache-control", "private, no-store");
-    const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
+    const token = await readSignedCookie(c.req.raw, SESSION_COOKIE, c.env.SESSION_SECRET);
     if (!isValidSessionToken(token)) return bounceToLogin(c);
     let viewer: Viewer | null = null;
     let rotatedSession: {
@@ -87,17 +87,11 @@ export function memberGate(deps: ProfileDeps) {
               row = graceRow;
             } else {
               const attachStatus = await prepareAuthStatus(c, sessions, replacementHash, statusKey);
-              const sessionCookie = await generateSignedCookie(
+              const sessionCookie = await signedCookieHeader(
                 SESSION_COOKIE,
                 replacement,
                 c.env.SESSION_SECRET,
-                {
-                  path: "/",
-                  secure: true,
-                  httpOnly: true,
-                  sameSite: "Lax",
-                  maxAge: SESSION_TTL_SECONDS,
-                },
+                SESSION_TTL_SECONDS,
               );
               rotatedSession = {
                 sessions,

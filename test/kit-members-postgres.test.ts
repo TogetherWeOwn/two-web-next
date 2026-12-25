@@ -34,11 +34,13 @@ import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/accou
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
+import { ownerGamesFor } from "../src/games/owner-games";
 import { gameReviewStore, reviewSection } from "../src/games/reviews";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
 import { type AddressExpiryDecisions, pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
+import { seedAlertEmails } from "./helpers/alert-emails";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
   createMemberDataFixture,
@@ -986,6 +988,42 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ]);
       });
 
+      it("serves the owner's profile with an active price alert until it is cancelled", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 2000, email: false, discord: true };
+        const flags = {
+          ADMIN_DB: fixture.db,
+          ACCOUNT_GAME_LISTS_ENABLED: "true",
+          ACCOUNT_PRICE_ALERTS_ENABLED: "true",
+          IGDB_GAMES_ENABLED: "true",
+          STEAM_LINKING_ENABLED: "true",
+        } as never;
+        const profile = async () => {
+          const response = await memberReadResponse(
+            { method: "GET", route: "/profile" },
+            { resource: "profile", action: "view", route: "profile", viewer: me },
+            (access) => recordAccess(fixture.db, access),
+            async () =>
+              Response.json(
+                await ownerGamesFor(flags, me, new URL("https://next.example.test/profile")),
+              ),
+          );
+          expect(response.status).toBe(200);
+          return (await response.json()) as { version: string; lists: { alerts: object } };
+        };
+        await store.set(me, 1, "wishlist");
+        expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+        const shown = await profile();
+        expect(shown.lists.alerts).toEqual({ alpha: alert });
+        expect(await store.steamApps(me, ["alpha"])).toEqual(new Map([["alpha", "440"]]));
+        expect(await store.steamApps(SUBJECT.userId, ["alpha"])).toEqual(new Map());
+        expect(await store.setAlert(me, "alpha", null)).toBe(true);
+        const cancelled = await profile();
+        expect(cancelled.lists.alerts).toEqual({});
+        expect(cancelled.version).not.toBe(shown.version);
+      });
+
       it("reads through the member-read boundary with the owner key audited", async () => {
         const store = accountGameLists(memberReadDb(fixture.db));
         await accountGameLists(fixture.db).set(MEMBER.userId, 1, "wishlist");
@@ -1289,15 +1327,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         expect(await pool.db.$count(memberGameLists)).toBe(5);
         expect(await pool.db.$count(memberGameEditions)).toBe(5);
-        const ids = [MEMBER.userId, MODERATOR.userId, SUBJECT.userId, OUTSIDER.userId, staleRoster];
-        await pool.db.insert(memberAlertEmails).values(
-          ids.map((memberId) => ({
-            memberId,
-            address: "fixture@example.test",
-            confirmedAt: memberId === OUTSIDER.userId ? null : old,
-            expiresAt: edge,
-          })),
-        );
+        const confirmed = (memberId: string) => ({ memberId, confirmedAt: old, expiresAt: edge });
+        await seedAlertEmails(pruneClient, {
+          confirmed: [confirmed(MEMBER.userId), ...protectedOwners.map(confirmed)],
+          unconfirmed: [{ memberId: OUTSIDER.userId, expiresAt: edge }],
+        });
         const stores = pgPruneStores(pruneClient, {
           accountRetention: true,
           addressExpiry: async () => granted,
@@ -1377,12 +1411,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
         firstRun: "granted",
         recurringGranted: false,
       };
-      const addressAged = (memberId: string, hours: number, confirmed = false) => ({
-        memberId,
-        address: "fixture@example.test",
-        expiresAt: sql`clock_timestamp() + make_interval(hours => ${168 - hours})`,
-        confirmedAt: confirmed ? sql`clock_timestamp()` : null,
-      });
+      // The prune compares expiry with the database clock, so ages are measured on it too.
+      const databaseNow = async () => {
+        const [row] = await pruneClient`
+          select floor(extract(epoch from clock_timestamp()) * 1000)::float8 as ms`;
+        return Number(row!.ms);
+      };
 
       describe.each([true, false])("with account retention %s", (accountRetention) => {
         it.each<[string, unknown, boolean]>([
@@ -1437,14 +1471,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
             false,
           ],
         ])("expires unconfirmed addresses only when granted: %s", async (_, decisions, deletes) => {
-          await pool.db
-            .insert(memberAlertEmails)
-            .values([
-              addressAged(MEMBER.userId, 167),
-              addressAged(MODERATOR.userId, 168),
-              addressAged(SUBJECT.userId, 169),
-              addressAged(OUTSIDER.userId, 720, true),
-            ]);
+          const now = await databaseNow();
+          const aged = (memberId: string, hours: number) => ({
+            memberId,
+            expiresAt: new Date(now + (168 - hours) * 3_600_000),
+          });
+          await seedAlertEmails(pruneClient, {
+            confirmed: [{ ...aged(OUTSIDER.userId, 720), confirmedAt: new Date(now) }],
+            unconfirmed: [
+              aged(MEMBER.userId, 167),
+              aged(MODERATOR.userId, 168),
+              aged(SUBJECT.userId, 169),
+            ],
+          });
           const stores = pgPruneStores(pruneClient, {
             accountRetention,
             ...(decisions !== undefined && {
@@ -1472,8 +1511,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
       it("rereads the address decisions before every batch and keeps the rest on a stop", async () => {
         await pruneClient`insert into users (id, username)
           select 'backlog-' || n, 'backlog' from generate_series(0, ${PRUNE_DELETE_BATCH_SIZE}::int) n`;
-        await pruneClient`insert into member_alert_emails (member_id, address, expires_at)
-          select id, 'fixture@example.test', now() from users where username = 'backlog'`;
+        const expiresAt = new Date(await databaseNow());
+        const backlog = (n: number) => ({ memberId: `backlog-${n}`, expiresAt });
+        await seedAlertEmails(pruneClient, {
+          confirmed: [{ memberId: MEMBER.userId, confirmedAt: expiresAt, expiresAt }],
+          unconfirmed: [
+            backlog(0),
+            ...Array.from({ length: PRUNE_DELETE_BATCH_SIZE }, (_, n) => backlog(n + 1)),
+          ],
+        });
         let stopped = false;
         const { memberAlertEmails: store } = pgPruneStores(pruneClient, {
           addressExpiry: async () => ({ ...granted, stopped }),
@@ -1482,7 +1528,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.pruneOlderThan(new Date())).toBe(PRUNE_DELETE_BATCH_SIZE);
         stopped = true;
         expect(await store.pruneOlderThan(new Date())).toBe(0);
-        expect(await pool.db.$count(memberAlertEmails)).toBe(1);
+        const kept = await pool.db.select().from(memberAlertEmails);
+        expect(kept.map(({ confirmedAt }) => confirmedAt !== null).sort()).toEqual([false, true]);
       });
 
       it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {

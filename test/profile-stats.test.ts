@@ -6,7 +6,8 @@ import type { Db } from "../src/db/index";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { AccessEntry } from "../src/access-log";
 import { readKitVoiceSeeding } from "../src/profiles/kit-voice-stats";
-import { profilesApp, type ProfileDeps } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
+import { type ProfileDeps } from "../src/profiles/routes";
 import {
   MEMBER_MILESTONES_CAP,
   MEMBER_STATS_BUDGET_MS,
@@ -33,7 +34,7 @@ const fullMember = {
   member_id: MEMBER,
   joined_at: "2025-01-01T00:00:00Z",
   tenure_days: "637",
-  rank_key: "community_regular",
+  rank_key: "member",
   is_current_member: true,
 };
 const milestones = [
@@ -56,7 +57,10 @@ function fixture(
   memberRows: Record<string, unknown>[] = [fullMember],
   milestoneRows: Record<string, unknown>[] = milestones,
 ) {
-  const execute = vi.fn().mockResolvedValueOnce(memberRows).mockResolvedValueOnce(milestoneRows);
+  const execute = vi
+    .fn(async (_query: unknown): Promise<unknown> => [])
+    .mockResolvedValueOnce(memberRows)
+    .mockResolvedValueOnce(milestoneRows);
   const session = {
     prepareQuery: (query: unknown) => ({ execute: () => execute(query) }),
   } as unknown as PgSession;
@@ -76,7 +80,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     expect(await readMemberStats(db, MEMBER)).toEqual({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestonesTruncated: false,
       milestones: milestones.map((row) => ({
@@ -122,7 +126,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const stats = await readMemberStats(db, MEMBER, undefined, undefined, readKitVoiceSeeding);
-    expect(stats?.rankKey).toBe("community_regular");
+    expect(stats?.rankKey).toBe("member");
     expect(stats?.milestones).toHaveLength(2);
     expect(stats).not.toHaveProperty("voiceSeeding");
     expect(warn).toHaveBeenCalledExactlyOnceWith(
@@ -192,7 +196,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestones: [],
       milestonesTruncated: false,
@@ -257,7 +261,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestones: [],
       milestonesTruncated: false,
@@ -292,7 +296,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
         });
       else
         expect(await pending).toEqual(
-          outcome === "success" ? expect.objectContaining({ rankKey: "community_regular" }) : null,
+          outcome === "success" ? expect.objectContaining({ rankKey: "member" }) : null,
         );
       expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
       if (outcome === "already aborted") expect(execute).not.toHaveBeenCalled();
@@ -336,7 +340,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
 async function harness(db: Db, deps: Pick<ProfileDeps, "stats"> = {}) {
   const sessions = createMemorySessionStore();
   const log: AccessEntry[] = [];
-  const app = profilesApp({
+  const app = profilePages({
     ...deps,
     sessionStore: sessions,
     throttle: async () => ({ limited: false }),
@@ -392,16 +396,16 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('data-testid="profile-stats"');
-    expect(html).toContain("Community Regular");
+    expect(html).toContain('data-testid="profile-rank">Member</dd>');
     expect(html).toContain("637 days");
     expect(html).toContain("1 Jan 2025");
     expect(html).toContain("Current member");
-    expect(html).toContain('<dl class="profile-stats-grid">');
-    expect(html).toContain("<dt>Milestones</dt><dd>2</dd>");
+    expect(html).toContain('<dl class="profile-stats-grid');
+    expect(html).toContain("<dt>Milestones</dt> <dd>2</dd>");
     expect(html.indexOf("<strong>First Event</strong>")).toBeLessThan(
       html.indexOf("<strong>Joined</strong>"),
     );
-    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("&lt;script>alert(1)&lt;/script>");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(log).toHaveLength(1);
@@ -428,8 +432,8 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     );
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain(`<dt>Milestones</dt><dd>${MEMBER_MILESTONES_CAP}+</dd>`);
-    expect(html).not.toContain(`<dt>Milestones</dt><dd>${MEMBER_MILESTONES_CAP}</dd>`);
+    expect(html).toContain(`<dt>Milestones</dt> <dd>${MEMBER_MILESTONES_CAP}+</dd>`);
+    expect(html).not.toContain(`<dt>Milestones</dt> <dd>${MEMBER_MILESTONES_CAP}</dd>`);
   });
 
   it.each([undefined, "invalid-owner", "123"])(
@@ -491,7 +495,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     const response = await pending;
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.text()).toContain("<dt>Milestones</dt><dd>2</dd>");
+    expect(await response.text()).toContain("<dt>Milestones</dt> <dd>2</dd>");
     expect(execute).toHaveBeenCalledTimes(3);
     expect(warn).toHaveBeenCalledWith(
       "Member voice seeding unavailable; keeping other stats.",
@@ -505,12 +509,14 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
 
   it.each([
     { rank: null, joined: null },
-    { rank: "community_regular", joined: null },
+    { rank: "member", joined: null },
+    { rank: "soldier", joined: null, hidden: true },
     { rank: null, joined: fullMember.joined_at },
   ])(
     "keeps rank stats-only and preserves the joined fallback for partial stats ($rank / $joined)",
-    async ({ rank, joined }) => {
-      const { db } = fixture([{ ...fullMember, rank_key: rank, joined_at: joined }], []);
+    async ({ rank: key, joined, hidden }) => {
+      const rank = hidden ? null : key;
+      const { db } = fixture([{ ...fullMember, rank_key: key, joined_at: joined }], []);
       const { app, cookieFor, bindings } = await harness(db);
       const res = await app.request(
         `/members/${MEMBER}`,
@@ -520,7 +526,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       const html = await res.text();
       expect(res.status).toBe(200);
       expect(html).toContain('data-testid="profile-stats"');
-      if (rank) expect(html).toContain("Community Regular");
+      if (rank) expect(html).toContain('data-testid="profile-rank">Member</dd>');
       else expect(html).not.toContain('data-testid="profile-rank"');
       expect(html).toContain(joined ? "1 Jan 2025" : "Joined June 2024");
       expect(html.match(/data-testid="profile-rank"/g) ?? []).toHaveLength(rank ? 1 : 0);
@@ -608,7 +614,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       const html = await res.text();
       expect(res.status).toBe(422);
       expect(html).toContain("Choose a valid IANA timezone");
-      expect(html).toContain("New &lt;bio&gt;");
+      expect(html).toContain("New &lt;bio>");
       expect(html).toContain("Chess\nGo");
       expect(html).toContain('value="Invalid/Zone"');
       expect(html).toContain(outcome === "full stats" ? "1 Jan 2025" : "Joined June 2024");
@@ -677,10 +683,10 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       expect(html).toContain('data-testid="profile-stats"');
       expect(html).toMatch(/unavailable/i);
       if (failure === "missing milestones") {
-        expect(html).toContain("Community Regular");
+        expect(html).toContain('data-testid="profile-rank">Member</dd>');
         expect(html).toContain("1 Jan 2025");
       } else {
-        expect(html).not.toContain("Community Regular");
+        expect(html).not.toContain('data-testid="profile-rank">Member</dd>');
       }
       expect(log).toHaveLength(1);
     },
@@ -692,7 +698,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     for (const path of ["/profile", `/members/${MEMBER}`]) {
       const guest = await app.request(path, {}, bindings);
       expect(guest.status).toBe(302);
-      expect(await guest.text()).not.toContain("Community Regular");
+      expect(await guest.text()).not.toContain('data-testid="profile-rank">Member</dd>');
       expect(
         (await app.request(path, { headers: { cookie: await cookieFor(VIEWER, false) } }, bindings))
           .status,
@@ -727,7 +733,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     const cookie = (
       await serializeSigned("__Host-two_session", token, SECRET, { path: "/", secure: true })
     ).split(";")[0]!;
-    const app = profilesApp({
+    const app = profilePages({
       sessionStore: sessions,
       store: createMemoryProfileStore([
         { id: MEMBER, username: "alice", avatar: null, bio: null, games: [], timezone: null },
@@ -743,6 +749,6 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       { ...env, ADMIN_DB: db },
     );
     expect(res.status).toBe(503);
-    expect(await res.text()).not.toContain("Community Regular");
+    expect(await res.text()).not.toContain('data-testid="profile-rank">Member</dd>');
   });
 });

@@ -143,7 +143,7 @@ describe.each(["/events.json", "/events/01ARZ3NDEKTSV4RRFFQ69G5FAV"])(
         const res = await app.request(target, { headers: { accept } }, baseEnv);
         expect(res.status).toBe(302);
         const location = new URL(res.headers.get("location")!, APP_URL);
-        expect(location.pathname).toBe("/join/discord");
+        expect(location.pathname).toBe("/auth/discord");
         expect(location.searchParams.get("next")).toBe(target);
         expect(res.headers.get("cache-control")).toBe("private, no-store");
       },
@@ -797,6 +797,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       /data-island="rsvp-button"|data-testid="(?:rsvp-|waitlist-|event-going-count)|\/rsvp\b|<form\b/,
     );
     expect(withoutSearch.match(/<button\b[^>]*>/g)).toEqual([
+      expect.stringMatching(/<button\b[^>]*type="button"[^>]*popovertarget="site-menu"/),
       expect.stringMatching(
         /^<button\b(?=[^>]*\stype="button")(?=[^>]*\sdata-copy-feed="true")(?=[^>]*\sdata-copy-link="https:\/\/next\.example\.test\/events\.ics")[^>]*>$/,
       ),

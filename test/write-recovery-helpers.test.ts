@@ -1,13 +1,13 @@
+import siteApp from "./helpers/site-app";
 import { type Context, Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
 import {
-  consumeExpiredWrite,
+  takeExpiredWrite,
   EXPIRED_WRITE_COOKIE,
   expiredWriteBanner,
   expiredWriteBounce,
   expiredWriteCookie,
-  recoveryLanding,
   recoveryUrl,
 } from "../src/write-recovery";
 
@@ -42,54 +42,40 @@ describe("recoveryUrl", () => {
   });
 });
 
-describe("consumeExpiredWrite", () => {
-  const app = new Hono();
-  app.get("/consume", async (c) => c.json({ next: await consumeExpiredWrite(c) }));
+describe("takeExpiredWrite", () => {
+  const consume = (cookie?: string) =>
+    takeExpiredWrite(new Request(APP_URL, { headers: cookie ? { cookie } : {} }), SECRET);
 
   it("returns the pending destination and clears the cookie", async () => {
-    const res = await app.request(
-      "/consume",
-      { headers: { cookie: await signed("pending|/profile?edit=1") } },
-      env,
-    );
-    expect(await res.json()).toEqual({ next: "/profile?edit=1" });
-    expect(cleared(res)).toBe(true);
+    const { next, cookie } = await consume(await signed("pending|/profile?edit=1"));
+    expect(next).toBe("/profile?edit=1");
+    expect(cookie).toContain(EXPIRED_WRITE_COOKIE + "=; Max-Age=0");
   });
 
-  it.each(["pending|https://evil.example/", "pending|//evil.example/", "pending|"])(
-    "refuses hostile or empty pending value %s while still clearing it",
-    async (value) => {
-      const res = await app.request("/consume", { headers: { cookie: await signed(value) } }, env);
-      expect(await res.json()).toEqual({ next: null });
-      expect(cleared(res)).toBe(true);
-    },
-  );
-
-  it.each(["restored|/profile", "pending", "restored"])(
-    "ignores wrong-prefix or empty value %s",
-    async (value) => {
-      const res = await app.request("/consume", { headers: { cookie: await signed(value) } }, env);
-      expect(await res.json()).toEqual({ next: null });
-    },
-  );
+  it.each([
+    "pending|https://evil.example/",
+    "pending|//evil.example/",
+    "pending|",
+    "restored|/profile",
+    "pending",
+    "restored",
+  ])("ignores unsafe, expired or empty destinations and clears %s", async (value) => {
+    const { next, cookie } = await consume(await signed(value));
+    expect(next).toBeNull();
+    expect(cookie).toContain(EXPIRED_WRITE_COOKIE + "=; Max-Age=0");
+  });
 
   it("ignores a forged unsigned cookie", async () => {
-    const res = await app.request(
-      "/consume",
-      { headers: { cookie: EXPIRED_WRITE_COOKIE + "=forged" } },
-      env,
-    );
-    expect(await res.json()).toEqual({ next: null });
+    expect((await consume(EXPIRED_WRITE_COOKIE + "=forged")).next).toBeNull();
   });
 
   it("returns null when no cookie is present", async () => {
-    const res = await app.request("/consume", {}, env);
-    expect(await res.json()).toEqual({ next: null });
+    expect((await consume()).next).toBeNull();
   });
 });
 
 describe("expiredWriteCookie", () => {
-  const banner = new Hono();
+  const banner = new Hono<{ Bindings: import("../src/env").Env }>();
   banner.use("*", expiredWriteBanner);
   banner.get(
     "/page",
@@ -122,9 +108,8 @@ describe("expiredWriteCookie", () => {
   });
 });
 
-describe("recoveryLanding", () => {
-  const app = new Hono();
-  app.get("/auth/recover", (c) => recoveryLanding(c));
+describe("GET /auth/recover", () => {
+  const app = siteApp;
 
   it("carries a safe destination into the intended cookie and the login link, arming no pending notice", async () => {
     const res = await app.request("/auth/recover?next=%2Fprofile%3Fedit%3D1", {}, env);
@@ -152,8 +137,9 @@ describe("recoveryLanding", () => {
 
 describe("expiredWriteBounce", () => {
   const bounce = (jsonOnly: boolean) => {
-    const app = new Hono();
-    const handler = (c: Context) => expiredWriteBounce(c, jsonOnly);
+    const app = new Hono<{ Bindings: import("../src/env").Env }>();
+    const handler = (c: Context<{ Bindings: import("../src/env").Env }>) =>
+      expiredWriteBounce(c, jsonOnly);
     app.post("/probe", handler);
     app.get("/probe", handler);
     app.post("/members/123", handler);
@@ -305,7 +291,7 @@ describe("expiredWriteBounce", () => {
 
 describe("expiredWriteBanner", () => {
   const bannerApp = (body: string, status = 200, contentType = "text/html") => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: import("../src/env").Env }>();
     app.use("*", expiredWriteBanner);
     app.get(
       "/page",

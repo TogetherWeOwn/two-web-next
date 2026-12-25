@@ -2,6 +2,7 @@ import type { Db } from "../db/index";
 import { isDatabaseUnavailable } from "../db/errors";
 import { alertRequestError } from "../alerts";
 import { eventKeyAllowed } from "../events/keys";
+import type { AdminEventEditPage } from "../site-page";
 import {
   parseRosterQuery,
   ROSTER_PAGE_SIZE,
@@ -19,12 +20,8 @@ import {
 } from "./table-list";
 import { isKnownTimezone, utcToWall } from "./validation-wall-time";
 import { eventSaveBaseline, SAVE_BASELINE_FIELD, type EventSaveSnapshot } from "./save-baseline";
-import { renderRsvpPauseReviewHtml } from "./rsvp-review";
 import { rosterWaitlistHint } from "./roster-copy";
 import { formatAdminTime } from "./chronology";
-import { renderSavedEventNoticeHtml } from "./pages/event-form-review";
-import { EventRosterSection } from "./pages/event-form-roster";
-import { EventEditableFields } from "./pages/event-editable-fields";
 
 export type KitEventEditValues = {
   [SAVE_BASELINE_FIELD]: string;
@@ -85,11 +82,11 @@ export type KitEventEditRosterView = {
   searchAction: string;
 };
 
-export type KitEventEditView = {
+export type EventEditorView = {
   key: string;
   title: string;
   status: string;
-  values: KitEventEditValues;
+  values: Record<string, string>;
   errors: Record<string, string>;
   hasErrors: boolean;
   isDraft: boolean;
@@ -98,11 +95,15 @@ export type KitEventEditView = {
   rsvpAction: "rsvp-pause" | "rsvp-reopen" | null;
   seriesNote: string | null;
   endsAt: string;
+  savedNotice?: boolean;
+  saveRefused?: { reason: "stale" | "unverified"; savedAt: string | null };
+  roster?: KitEventEditRosterView;
+  rosterHiddenNotice?: boolean;
+};
+
+export type KitEventEditView = EventEditorView & {
+  values: KitEventEditValues;
   roster: KitEventEditRosterView;
-  rosterHtml: string;
-  pauseReviewHtml: string | null;
-  savedNoticeHtml: string | null;
-  fieldsHtml: string;
 };
 
 export type KitEventEditOutcome =
@@ -150,6 +151,62 @@ function sortHeader(eventKey: string, query: RosterQuery, key: RosterSort, label
   };
 }
 
+function eventEditorView<Values extends Record<string, string>>(
+  row: KitEventEditRow,
+  values: Values,
+  errors: Record<string, string>,
+  now: Date,
+) {
+  const hasErrors = Object.keys(errors).length > 0;
+  const endFinite = Number.isFinite(row.endsAt.getTime());
+  const rsvpAction: EventEditorView["rsvpAction"] =
+    row.status === "published" && endFinite && row.endsAt > now
+      ? row.rsvpOpen
+        ? "rsvp-pause"
+        : "rsvp-reopen"
+      : null;
+  return {
+    key: row.eventKey,
+    title: row.title,
+    status: row.status,
+    values,
+    errors,
+    hasErrors,
+    isDraft: hasErrors,
+    showPublish: row.status === "draft",
+    showCancel: row.status === "draft" || row.status === "published",
+    rsvpAction,
+    seriesNote: row.recurrenceFrequency
+      ? `Part of a ${row.recurrenceFrequency} series. Moving this event moves the not-yet-started occurrences by the same amount.`
+      : null,
+    endsAt: endFinite ? row.endsAt.toISOString() : "",
+  };
+}
+
+/** The editor of an event whose save, publish or duplicate was refused. */
+export function refusedEventEditorView(
+  page: Omit<AdminEventEditPage, "kind" | "row"> & { row: KitEventEditRow },
+  now = new Date(),
+): EventEditorView {
+  const { row, errors, saveRefused, rosterHiddenNotice } = page;
+  const values: Record<string, string> = {};
+  for (const [name, value] of Object.entries(page.values)) {
+    if (typeof value === "string") values[name] = value;
+  }
+  const view = eventEditorView(row, values, errors, now);
+  if (!saveRefused) return { ...view, rosterHiddenNotice };
+  const savedAt = row.updatedAt;
+  return {
+    ...view,
+    isDraft: true,
+    rosterHiddenNotice,
+    saveRefused: {
+      reason: saveRefused,
+      savedAt: savedAt && Number.isFinite(savedAt.getTime()) ? savedAt.toISOString() : null,
+    },
+  };
+}
+
 export async function resolveKitEventEdit(
   rawKey: string,
   rawQuery: ListParams,
@@ -163,8 +220,8 @@ export async function resolveKitEventEdit(
   try {
     row = await deps.get(deps.db, rawKey);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     alertRequestError(err, { method: "GET", route: "/admin/events/:key" });
+    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     throw err;
   }
   if (!row) return { kind: "notFound" };
@@ -173,8 +230,8 @@ export async function resolveKitEventEdit(
   try {
     roster = await deps.list(deps.db, row.eventKey, query);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     alertRequestError(err, { method: "GET", route: "/admin/events/:key" });
+    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     throw err;
   }
   const now = deps.now ?? new Date();
@@ -189,12 +246,6 @@ export async function resolveKitEventEdit(
   const hasPrev = query.page > 1;
   const hasNext = query.page * ROSTER_PAGE_SIZE < roster.total;
   const endFinite = Number.isFinite(row.endsAt.getTime());
-  const rsvpAction: "rsvp-pause" | "rsvp-reopen" | null =
-    row.status === "published" && endFinite && row.endsAt > now
-      ? row.rsvpOpen
-        ? "rsvp-pause"
-        : "rsvp-reopen"
-      : null;
   const recovery = rosterRecovery(row.eventKey, query, entries.length, roster.total);
   const knownTimezone = isKnownTimezone(row.timezone);
   const startFinite = Number.isFinite(row.startsAt.getTime());
@@ -216,34 +267,8 @@ export async function resolveKitEventEdit(
   return {
     kind: "ok",
     view: {
-      key: row.eventKey,
-      title: row.title,
-      status: row.status,
-      savedNoticeHtml:
-        rawQuery.saved === "1" && row.status === "draft"
-          ? renderSavedEventNoticeHtml(row.eventKey)
-          : null,
-      values,
-      fieldsHtml: String(EventEditableFields({ values, errors: {} })),
-      errors: {},
-      hasErrors: false,
-      isDraft: false,
-      showPublish: row.status === "draft",
-      showCancel: row.status === "draft" || row.status === "published",
-      rsvpAction,
-      seriesNote: row.recurrenceFrequency
-        ? `Part of a ${row.recurrenceFrequency} series. Moving this event moves the not-yet-started occurrences by the same amount.`
-        : null,
-      endsAt: endFinite ? row.endsAt.toISOString() : "",
-      rosterHtml: String(
-        EventRosterSection({
-          eventKey: row.eventKey,
-          action: `/admin/events/${row.eventKey}`,
-          roster: roster.rows,
-          rosterTotal: roster.total,
-          rosterQuery: query,
-        }),
-      ),
+      ...eventEditorView(row, values, {}, now),
+      savedNotice: rawQuery.saved === "1" && row.status === "draft",
       roster: {
         total: roster.total,
         query,
@@ -276,8 +301,6 @@ export async function resolveKitEventEdit(
         waitlistHint: rosterWaitlistHint,
         searchAction: `/admin/events/${row.eventKey}#rsvp-roster`,
       },
-      pauseReviewHtml:
-        rsvpAction === "rsvp-pause" ? renderRsvpPauseReviewHtml(row.title, row.eventKey) : null,
     },
   };
 }

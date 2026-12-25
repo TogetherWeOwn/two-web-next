@@ -1,7 +1,8 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";
-import app from "../src/index";
+import rawApp from "../src/index";
+import app from "./app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import {
@@ -10,7 +11,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
-import { routeInventory } from "./helpers/route-inventory";
+import { siteRouteInventory } from "./helpers/route-inventory";
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -92,7 +93,7 @@ function emptyDb() {
 }
 
 describe("admin guide audit: route table matches the mounted inventory", () => {
-  const inventory = routeInventory(app);
+  const inventory = siteRouteInventory(rawApp);
   const byKey = new Map(inventory.map((route) => [`${route.method} ${route.path}`, route]));
 
   it("mounts the 21 canonical routes (10 GET, 11 POST), all moderator-guarded", () => {
@@ -129,9 +130,7 @@ describe("admin guide audit: moderator guard on every claimed route (no DB)", ()
   it.each([...CANONICAL_GET, ...Object.keys(LEGACY_GET)])(
     "guests at GET %s go to Discord sign-in",
     async (path) => {
-      const route = path.includes(":key")
-        ? path.replace(":key", "some-key").replace(":id", "1")
-        : path;
+      const route = path.replace(":key", "some-key").replace(":id", "1");
       const res = await request(route, envFor(createMemorySessionStore()));
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe("/auth/discord");
@@ -192,25 +191,26 @@ describe("admin guide audit: moderator guard on every claimed route (no DB)", ()
   it.each([
     ...CANONICAL_GET.filter(
       (p) => !["/admin", "/admin/events/new", "/admin/featured/new"].includes(p),
-    ),
-    ...CANONICAL_POST,
-  ])("moderator %s exists past the guard (503 without a database, never 404)", async (path) => {
-    const store = createMemorySessionStore();
-    const cookie = await cookieFor(store, true);
-    const route = path.replace(":key", "some-key").replace(":id", "1");
-    const [method, routePath] = CANONICAL_POST.includes(path)
-      ? (["POST", route] as const)
-      : (["GET", route] as const);
-    const res = await request(
-      routePath,
-      envFor(store),
-      method === "POST"
-        ? { method, headers: { cookie, origin: APP_URL } }
-        : { headers: { cookie } },
-    );
-    expect(res.status, `${method} ${routePath}`).toBe(503);
-    expect(await res.text()).toBe("Admin temporarily unavailable");
-  });
+    ).map((path) => ["GET", path] as const),
+    ...CANONICAL_POST.map((path) => ["POST", path] as const),
+  ])(
+    "moderator %s %s exists past the guard (503 without a database, never 404)",
+    async (method, path) => {
+      const store = createMemorySessionStore();
+      const cookie = await cookieFor(store, true);
+      const routePath = path.replace(":key", "01J0000000000000000000000A").replace(":id", "1");
+      const res = await request(
+        routePath,
+        envFor(store),
+        method === "POST"
+          ? { method, headers: { cookie, origin: APP_URL } }
+          : { headers: { cookie } },
+      );
+      expect(res.status, `${method} ${routePath}`).toBe(503);
+      if (method === "POST") expect(await res.text()).toBe("Admin temporarily unavailable");
+      else expect(await res.text()).toContain("Admin temporarily unavailable");
+    },
+  );
 });
 
 describe("admin guide audit: legacy bookmarks 301 with queries dropped (no DB)", () => {

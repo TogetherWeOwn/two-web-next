@@ -13,7 +13,7 @@ import {
   PROFILE_OPENED_AT_FIELD,
   profileClientErrors,
 } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -65,7 +65,7 @@ async function setup(leaderboardOptOut = false) {
   };
   const store = createMemoryProfileStore([member]);
   const save = vi.spyOn(store, "save");
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async () => true,
@@ -127,8 +127,8 @@ function expectCodePointForm(html: string, formKind: "GET" | "native POST 422") 
   expect(html).toContain('type="submit" data-testid="profile-save"');
   if (formKind === "native POST 422") {
     const cancelControls = html.match(/<[^>]*\bdata-testid="profile-cancel"[^>]*>/g);
-    expect(cancelControls).toEqual([
-      `<a class="btn profile-secondary" href="/members/${ID}" data-testid="profile-cancel">`,
+    expect(cancelControls?.map((tag) => tag.replace(/ svelte-\w+/, ""))).toEqual([
+      `<a class="btn secondary" href="/members/${ID}" data-testid="profile-cancel">`,
     ]);
     expect(cancelControls?.[0]).not.toMatch(/\btype\s*=\s*["']reset["']/i);
   } else {

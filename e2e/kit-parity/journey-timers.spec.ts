@@ -28,7 +28,7 @@ async function guestContext(browser: Browser): Promise<BrowserContext> {
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== KIT_ORIGIN) return route.abort("blockedbyclient");
-    if (url.pathname !== "/auth/discord") return route.continue();
+    if (!["/auth/discord", "/join/discord"].includes(url.pathname)) return route.continue();
     // Redirect hops are never routed, so answer Discord's authorize step here:
     // keep the real response and its state cookies, and send an
     // already-authorized user straight to the callback.
@@ -94,8 +94,10 @@ test.describe("CX journey timers", () => {
       const context = await guestContext(browser);
       const page = await context.newPage();
       try {
+        // The unrecorded first run creates the account. Later runs sign in with it.
+        const entry = run === 0 ? "/join/discord" : "/auth/discord";
         const started = performance.now();
-        await page.goto("/auth/discord?next=%2Fprofile", { waitUntil: "commit", timeout: 15_000 });
+        await page.goto(`${entry}?next=%2Fprofile`, { waitUntil: "commit", timeout: 15_000 });
         await page
           .getByRole("heading", { level: 1, name: MEMBER_NAME, exact: true })
           .waitFor({ timeout: 15_000 });

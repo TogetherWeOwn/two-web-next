@@ -17,7 +17,7 @@ import type { AccessEntry } from "../../src/access-log";
 
 const viewer = "100000000000000102";
 const subject = "100000000000000101";
-const app = new Hono();
+const app = new Hono<{ Bindings: import("../../src/env").Env }>();
 app.get("/:mode", async (c) => {
   const mode = c.req.param("mode");
   let executions = 0;
@@ -64,7 +64,7 @@ app.get("/:mode", async (c) => {
     .where(eq(users.id, subject));
   const prepared = query.prepare("prebuilt_workerd");
   const count = db.$count(users, eq(users.id, subject));
-  const router = new Hono();
+  const router = new Hono<{ Bindings: import("../../src/env").Env }>();
   router.use("*", (ctx, next) =>
     memberReadBoundary(
       ctx,

@@ -62,20 +62,25 @@ async function compare(
     if (!candidate) throw new Error("The SEO adapter declined an admitted route");
     return candidate;
   });
-  const honoFetch = vi.fn((req: Request) => fetchApp(req, env));
+  const resolveUnmatched = vi.fn((req: Request) => fetchApp(req, env));
   const sessionFor = vi.fn().mockRejectedValue(new Error("SEO dispatch read a session"));
   const response = await dispatchHookRequest(
-    { request, url, route: { id: dataRoute ?? url.pathname }, isDataRequest: !!dataRoute },
+    {
+      request,
+      url,
+      route: { id: dataRoute ?? decodeURI(url.pathname) },
+      isDataRequest: !!dataRoute,
+    },
     {
       appUrl: env.APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
       sessionFor,
       apiFamilies: [{ flag, routes: KIT_SEO_ROUTES }],
     },
   );
   expect(resolve).toHaveBeenCalledTimes(fallback ? 0 : 1);
-  expect(honoFetch).toHaveBeenCalledTimes(fallback ? 1 : 0);
+  expect(resolveUnmatched).toHaveBeenCalledTimes(fallback ? 1 : 0);
   expect(sessionFor).not.toHaveBeenCalled();
   expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(fallback ? null : KIT_RENDERER_VALUE);
   expect(response.status).toBe(baseline.status);
@@ -249,20 +254,52 @@ it("refuses a throttled sitemap before DB acquisition on GET and HEAD", async ()
   expect(acquire).not.toHaveBeenCalled();
 });
 
-it("preserves Hono ownership with the flag off and for aliases, foreign hosts and other methods", async () => {
+it.each(["GET", "HEAD"])(
+  "redirects %s /sitemap.xml without using the read budget",
+  async (method) => {
+    for (const flag of ["true", "false"]) {
+      const { response, body } = await compare("/sitemap.xml?crawler=1", baseEnv, {
+        flag,
+        init: { method },
+        fallback: flag === "false",
+      });
+      expect(response.status).toBe(301);
+      expect(response.headers.get("location")).toBe(SITEMAP);
+      expect(body).toBe("");
+    }
+    expect(checkJoinThrottle).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ["/%72obots.txt", 200],
+  ["/sitemap%5Findex.xml", 200],
+  ["/site%6dap.xml", 301],
+] as const)("serves %s through Kit unless rolled back", async (path, status) => {
+  for (const method of ["GET", "HEAD"]) {
+    for (const flag of ["true", "false"]) {
+      const { response } = await compare(path, baseEnv, {
+        flag,
+        init: { method },
+        fallback: flag === "false",
+      });
+      expect(response.status).toBe(status);
+    }
+  }
+});
+
+it("keeps the flag, host, path and method guards on SEO routes", async () => {
   for (const path of [ROBOTS, SITEMAP]) {
-    expect(resolveRouteOwner({ method: "GET", path })).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path })).toBe("unmatched");
     for (const flag of ["false", "TRUE"]) {
       const { response } = await compare(path, baseEnv, { flag, fallback: true });
       expect(response.status).toBe(200);
     }
   }
   for (const [path, status] of [
-    ["/%72obots.txt", 200],
-    ["/sitemap%5Findex.xml", 200],
+    ["/%2572obots.txt", 404],
     ["/robots.txt/", 404],
     ["/sitemap_index.xml/", 404],
-    ["/sitemap.xml", 301],
     ["/robots.txt/__data.json", 404],
     ["https://foreign.example.test/sitemap_index.xml", 404],
   ] as const) {
@@ -285,7 +322,7 @@ it("preserves Hono ownership with the flag off and for aliases, foreign hosts an
     fetchKitSeo(new Request(new URL(ROBOTS, baseEnv.APP_URL), { method: "POST" }), baseEnv),
   ).resolves.toBeNull();
   await expect(
-    fetchKitSeo(new Request(new URL("/%72obots.txt", baseEnv.APP_URL)), baseEnv),
+    fetchKitSeo(new Request(new URL("/%2572obots.txt", baseEnv.APP_URL)), baseEnv),
   ).resolves.toBeNull();
 });
 

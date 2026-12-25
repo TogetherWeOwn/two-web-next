@@ -2,13 +2,7 @@ import { mkdirSync, readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  FIXED_NOW,
-  ORIGIN,
-  OWNER,
-  participationFixture,
-  type Renderer,
-} from "./helpers/profile-participation";
+import { FIXED_NOW, ORIGIN, OWNER, participationFixture } from "./helpers/profile-participation";
 
 const START = new Date("2026-07-15T19:00:00.000Z");
 const compare = (page: Page) =>
@@ -75,7 +69,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
     }
 
     async function open(
-      renderer: Renderer,
       artifact: "source" | "shipped",
       zone: string | null = "Europe/London",
       noIntl = false,
@@ -115,7 +108,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
           });
         if (url.pathname !== fixture.path && url.pathname !== `/members/${OWNER}`)
           return route.fulfill({ status: 204 });
-        const response = await fixture.request(renderer, url.pathname, {
+        const response = await fixture.request(url.pathname, {
           method: request.method(),
           headers: request.headers(),
           body: request.postData() ?? undefined,
@@ -181,143 +174,141 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       expect(fixture.errors).toEqual([]);
     }
 
-    async function capture(page: Page, renderer: Renderer, artifact: string, state: string) {
+    async function capture(page: Page, artifact: string, state: string) {
       const dir = process.env.PROFILE_TIME_SAVE_EVIDENCE_DIR;
       if (!dir || artifact !== "shipped") return;
       mkdirSync(dir, { recursive: true });
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
         await page.screenshot({
-          path: join(dir, `${state}-${renderer.toLowerCase()}-${width}.png`),
+          path: join(dir, `${state}-kit-${width}.png`),
         });
       }
     }
 
-    for (const renderer of ["Hono", "Kit"] as const) {
-      for (const artifact of ["source", "shipped"] as const) {
-        it(`${renderer}/${artifact} changing the saved zone discards the old result until requested again`, async () => {
-          const fixture = await open(renderer, artifact);
-          await compare(fixture.page).click();
-          expect(await result(fixture.page).innerText()).toContain("Europe/London");
+    for (const artifact of ["source", "shipped"] as const) {
+      it(`Kit/${artifact} changing the saved zone discards the old result until requested again`, async () => {
+        const fixture = await open(artifact);
+        await compare(fixture.page).click();
+        expect(await result(fixture.page).innerText()).toContain("Europe/London");
+        await save(fixture.page, "Asia/Tokyo");
+        expect(fixture.store.rows.get(OWNER)!.timezone).toBe("Asia/Tokyo");
+        expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(
+          "Asia/Tokyo",
+        );
+        expect(await result(fixture.page).count()).toBe(0);
+        await tokyo(fixture);
+        expect(fixture.writes).toEqual([200]);
+        await capture(fixture.page, artifact, "saved");
+      });
+      it(`Kit/${artifact} clearing a saved zone removes the action and stale result`, async () => {
+        const fixture = await open(artifact);
+        await compare(fixture.page).click();
+        expect(await result(fixture.page).count()).toBe(1);
+        await save(fixture.page, "");
+        expect(fixture.store.rows.get(OWNER)!.timezone).toBeNull();
+        expect(await compare(fixture.page).count()).toBe(0);
+        expect(await result(fixture.page).count()).toBe(0);
+        expect(fixture.writes).toEqual([200]);
+        expect(fixture.errors).toEqual([]);
+        await capture(fixture.page, artifact, "cleared");
+      });
+      for (const initial of [null, "", "Mars/Olympus"]) {
+        it(`Kit/${artifact} adding a first valid zone after ${JSON.stringify(initial)} enables comparison without reload`, async () => {
+          const fixture = await open(artifact, initial);
+          expect(await compare(fixture.page).count()).toBe(0);
           await save(fixture.page, "Asia/Tokyo");
-          expect(fixture.store.rows.get(OWNER)!.timezone).toBe("Asia/Tokyo");
-          expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(
-            "Asia/Tokyo",
-          );
           expect(await result(fixture.page).count()).toBe(0);
           await tokyo(fixture);
           expect(fixture.writes).toEqual([200]);
-          await capture(fixture.page, renderer, artifact, "saved");
-        });
-        it(`${renderer}/${artifact} clearing a saved zone removes the action and stale result`, async () => {
-          const fixture = await open(renderer, artifact);
-          await compare(fixture.page).click();
-          expect(await result(fixture.page).count()).toBe(1);
-          await save(fixture.page, "");
-          expect(fixture.store.rows.get(OWNER)!.timezone).toBeNull();
-          expect(await compare(fixture.page).count()).toBe(0);
-          expect(await result(fixture.page).count()).toBe(0);
-          expect(fixture.writes).toEqual([200]);
-          expect(fixture.errors).toEqual([]);
-          await capture(fixture.page, renderer, artifact, "cleared");
-        });
-        for (const initial of [null, "", "Mars/Olympus"]) {
-          it(`${renderer}/${artifact} adding a first valid zone after ${JSON.stringify(initial)} enables comparison without reload`, async () => {
-            const fixture = await open(renderer, artifact, initial);
-            expect(await compare(fixture.page).count()).toBe(0);
-            await save(fixture.page, "Asia/Tokyo");
-            expect(await result(fixture.page).count()).toBe(0);
-            await tokyo(fixture);
-            expect(fixture.writes).toEqual([200]);
-          });
-        }
-        it(`${renderer}/${artifact} a save with no timezone change keeps the requested snapshot`, async () => {
-          const fixture = await open(renderer, artifact);
-          await compare(fixture.page).click();
-          const snapshot = await result(fixture.page).innerText();
-          await pageAdvance(fixture.page);
-          await save(fixture.page, "Europe/London");
-          expect(await result(fixture.page).innerText()).toBe(snapshot);
-          expect(fixture.writes).toEqual([200]);
-        });
-        it(`${renderer}/${artifact} an accepted older save advances comparison without consuming a newer draft`, async () => {
-          const fixture = await open(renderer, artifact);
-          const { page } = fixture;
-          let release!: () => void;
-          let arrived!: () => void;
-          const gate = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          const seen = new Promise<void>((resolve) => {
-            arrived = resolve;
-          });
-          await page.route("**/members/*", async (route) => {
-            if (route.request().method() !== "PATCH") return route.fallback();
-            arrived();
-            await gate;
-            return route.fallback();
-          });
-          try {
-            await edit(page, "Asia/Tokyo");
-            await page.getByTestId("profile-save").click();
-            await seen;
-            await page.locator('[name="timezone"]').fill("America/Los_Angeles");
-            await compare(page).click();
-            expect(await result(page).innerText()).toContain("Europe/London");
-          } finally {
-            release();
-          }
-          await page.getByTestId("profile-saved").waitFor({ state: "visible" });
-          await tokyo(fixture);
-          expect(await page.locator('[name="timezone"]').inputValue()).toBe("America/Los_Angeles");
-          expect(await page.locator('[name="timezone"]').getAttribute("value")).toBe("Asia/Tokyo");
-          expect(fixture.writes).toEqual([200]);
-        });
-        it(`${renderer}/${artifact} invalid draft refusal cannot advance the comparison`, async () => {
-          const fixture = await open(renderer, artifact);
-          await compare(fixture.page).click();
-          const snapshot = await result(fixture.page).innerText();
-          await edit(fixture.page, "Mars/Olympus");
-          await fixture.page.getByTestId("profile-save").click();
-          await fixture.page.getByTestId("profile-error").waitFor();
-          expect(await result(fixture.page).innerText()).toBe(snapshot);
-          expect(fixture.store.rows.get(OWNER)!.timezone).toBe("Europe/London");
-          expect(fixture.writes).toEqual([]);
-          expect(fixture.errors).toEqual([]);
-        });
-        it(`${renderer}/${artifact} losing Intl after activation removes the stale result and hides the action`, async () => {
-          const fixture = await open(renderer, artifact);
-          const { page } = fixture;
-          await compare(page).click();
-          expect(await result(page).innerText()).toContain("Member (Europe/London)");
-          const timezone = await page.getByTestId("profile-timezone").innerText();
-          expect(timezone).toContain("Europe/London");
-          const requests = fixture.requests.slice();
-          const operations = fixture.operations.slice();
-          await page.evaluate("globalThis.Intl = undefined");
-          await compare(page).click();
-          await settle(page);
-          expect(fixture.errors).toEqual([]);
-          expect(await result(page).count()).toBe(0);
-          expect(await page.locator("[data-local-time-compare] button").count()).toBe(1);
-          expect(await page.locator("[data-local-time-compare] button").isHidden()).toBe(true);
-          expect(await page.getByTestId("profile-timezone").innerText()).toBe(timezone);
-          expect(fixture.requests).toEqual(requests);
-          expect(fixture.operations).toEqual(operations);
-          expect(fixture.writes).toEqual([]);
-        });
-        it(`${renderer}/${artifact} losing Intl during a save keeps the ordinary text only`, async () => {
-          const fixture = await open(renderer, artifact, null, true);
-          await save(fixture.page, "Asia/Tokyo");
-          expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(
-            "Asia/Tokyo",
-          );
-          expect(await compare(fixture.page).count()).toBe(0);
-          expect(await result(fixture.page).count()).toBe(0);
-          expect(fixture.writes).toEqual([200]);
-          expect(fixture.errors).toEqual([]);
         });
       }
+      it(`Kit/${artifact} a save with no timezone change keeps the requested snapshot`, async () => {
+        const fixture = await open(artifact);
+        await compare(fixture.page).click();
+        const snapshot = await result(fixture.page).innerText();
+        await pageAdvance(fixture.page);
+        await save(fixture.page, "Europe/London");
+        expect(await result(fixture.page).innerText()).toBe(snapshot);
+        expect(fixture.writes).toEqual([200]);
+      });
+      it(`Kit/${artifact} an accepted older save advances comparison without consuming a newer draft`, async () => {
+        const fixture = await open(artifact);
+        const { page } = fixture;
+        let release!: () => void;
+        let arrived!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const seen = new Promise<void>((resolve) => {
+          arrived = resolve;
+        });
+        await page.route("**/members/*", async (route) => {
+          if (route.request().method() !== "PATCH") return route.fallback();
+          arrived();
+          await gate;
+          return route.fallback();
+        });
+        try {
+          await edit(page, "Asia/Tokyo");
+          await page.getByTestId("profile-save").click();
+          await seen;
+          await page.locator('[name="timezone"]').fill("America/Los_Angeles");
+          await compare(page).click();
+          expect(await result(page).innerText()).toContain("Europe/London");
+        } finally {
+          release();
+        }
+        await page.getByTestId("profile-saved").waitFor({ state: "visible" });
+        await tokyo(fixture);
+        expect(await page.locator('[name="timezone"]').inputValue()).toBe("America/Los_Angeles");
+        expect(await page.locator('[name="timezone"]').getAttribute("value")).toBe("Asia/Tokyo");
+        expect(fixture.writes).toEqual([200]);
+      });
+      it(`Kit/${artifact} invalid draft refusal cannot advance the comparison`, async () => {
+        const fixture = await open(artifact);
+        await compare(fixture.page).click();
+        const snapshot = await result(fixture.page).innerText();
+        await edit(fixture.page, "Mars/Olympus");
+        await fixture.page.getByTestId("profile-save").click();
+        await fixture.page.getByTestId("profile-error").waitFor();
+        expect(await result(fixture.page).innerText()).toBe(snapshot);
+        expect(fixture.store.rows.get(OWNER)!.timezone).toBe("Europe/London");
+        expect(fixture.writes).toEqual([]);
+        expect(fixture.errors).toEqual([]);
+      });
+      it(`Kit/${artifact} losing Intl after activation removes the stale result and hides the action`, async () => {
+        const fixture = await open(artifact);
+        const { page } = fixture;
+        await compare(page).click();
+        expect(await result(page).innerText()).toContain("Member (Europe/London)");
+        const timezone = await page.getByTestId("profile-timezone").innerText();
+        expect(timezone).toContain("Europe/London");
+        const requests = fixture.requests.slice();
+        const operations = fixture.operations.slice();
+        await page.evaluate("globalThis.Intl = undefined");
+        await compare(page).click();
+        await settle(page);
+        expect(fixture.errors).toEqual([]);
+        expect(await result(page).count()).toBe(0);
+        expect(await page.locator("[data-local-time-compare] button").count()).toBe(1);
+        expect(await page.locator("[data-local-time-compare] button").isHidden()).toBe(true);
+        expect(await page.getByTestId("profile-timezone").innerText()).toBe(timezone);
+        expect(fixture.requests).toEqual(requests);
+        expect(fixture.operations).toEqual(operations);
+        expect(fixture.writes).toEqual([]);
+      });
+      it(`Kit/${artifact} losing Intl during a save keeps the ordinary text only`, async () => {
+        const fixture = await open(artifact, null, true);
+        await save(fixture.page, "Asia/Tokyo");
+        expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(
+          "Asia/Tokyo",
+        );
+        expect(await compare(fixture.page).count()).toBe(0);
+        expect(await result(fixture.page).count()).toBe(0);
+        expect(fixture.writes).toEqual([200]);
+        expect(fixture.errors).toEqual([]);
+      });
     }
     async function pageAdvance(page: Page) {
       await setBrowserTime(page, new Date("2026-07-15T20:00:00.000Z"));

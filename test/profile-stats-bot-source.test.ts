@@ -28,7 +28,7 @@ const memberRow = {
   member_id: MEMBER,
   joined_at: "2025-01-01T00:00:00Z",
   tenure_days: "637",
-  rank_key: "community_regular",
+  rank_key: "member",
   is_current_member: true,
 };
 const milestoneRows = [
@@ -91,7 +91,7 @@ describe("profile stats bot source", () => {
       MEMBER,
     );
     expect(state.urls).toEqual(["postgres://fixture.test/bot"]);
-    expect(stats).toMatchObject({ rankKey: "community_regular", tenureDays: 637 });
+    expect(stats).toMatchObject({ rankKey: "member", tenureDays: 637 });
   });
 
   it("falls back to the BOT_DB binding without touching the web DB", async () => {
@@ -107,7 +107,7 @@ describe("profile stats bot source", () => {
       MEMBER,
     );
     expect(state.urls).toEqual(["postgres://fixture.test/bot-binding"]);
-    expect(stats).toMatchObject({ rankKey: "community_regular" });
+    expect(stats).toMatchObject({ rankKey: "member" });
   });
 
   it("never connects when only web sources exist: stats stay hidden", async () => {

@@ -4,7 +4,7 @@ import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { listUpcoming, rankUpcoming } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { registerEventRoutes } from "./helpers/events-app";
 import { EVENTS_UPCOMING_PAGE_SIZE } from "../src/islands/contracts";
 import { createMemberDataFixture, testDatabaseUrl } from "./helpers/member-data-db";
 

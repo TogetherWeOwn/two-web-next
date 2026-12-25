@@ -255,8 +255,10 @@ and bridge `/up` results before and after narrowing the synthetic login, and
 checks scoped app and audit access and the unchanged journal. This is database
 compatibility evidence, not staging or deployed Worker rollback qualification.
 
-The rehearsal also builds the current Kit server hook and the standalone Hono
-Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Both require the
+The [readiness rehearsal](../ci/web-readiness-cutover.mjs) builds the Kit
+server hook and the Worker entry point in `src/worker.ts` with
+`__TWO_WEB_1033_COMPAT__` defined at build time. The Worker wraps the built
+SvelteKit adapter. Both paths require the
 canonical web prefix through `1033` and accept the additive `1034`–`1037`
 transition. The documented dormant suffix can remain absent, including the
 default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
@@ -310,7 +312,7 @@ owners or role memberships itself.
 ## Install or remove the readiness projection
 
 The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
-steps as a separately authorized operator action after the [production release gate](../CONTRIBUTING.md#production-release-gate).
+steps as a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
 It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
 journal, and accepts only `1033_session-roles-checked-at` or `1037_waitlist-offers`
 as the exact ledger end. Keep `1038` deferred.

@@ -39,7 +39,7 @@ const guard = 'typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTU
 function captureHookSource(): string {
   const text = readFileSync("web/src/hooks.server.ts", "utf8");
   const statements = parse(text, { sourceType: "module", plugins: ["typescript"] }).program.body;
-  return ["admitCapture", "dispatchWithSecurity", "observeResponse", "handle"]
+  return ["admitCapture", "dispatchWithSecurity", "observeResponse", "serveVisitor", "handle"]
     .map((name) => {
       for (const statement of statements) {
         const declaration =
@@ -103,6 +103,8 @@ import * as observation from ${JSON.stringify(resolve("src/http/request-observat
 import { dealsHubLinked } from ${JSON.stringify(resolve("src/games/routes.ts"))};
 export const stamp = (request, env) => ${guard} ? renderDate(request, env).toISOString() : "live";
 let env;
+const pendingSitePage = () => undefined;
+const serveLive = ({ event, resolve }) => resolve(event);
 ${captureHookSource()}
 export const respond = (request, bindings, resolve) => {
   env = bindings;
@@ -214,8 +216,6 @@ export const respond = (request, bindings, resolve) => {
   it("keeps literal compile-time guards at every capture importing boundary", () => {
     for (const path of [
       "src/index.tsx",
-      "src/events/routes-calendar.tsx",
-      "src/events/routes-detail.tsx",
       "src/kit-past-events.ts",
       "web/src/hooks.server.ts",
       "web/src/routes/e/[key]/+page.server.ts",

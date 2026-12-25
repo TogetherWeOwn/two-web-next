@@ -1,8 +1,9 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { activityLog, featuredContents } from "../src/db/admin-schema";
 import { listVisibleFeatured } from "../src/featured";
@@ -326,7 +327,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
         SESSION_STORE: createMemorySessionStore(),
       } as EnvWithAdminDb);
       expect(res.status).toBe(200);
-      const html = await res.text();
+      const html = withoutSvelteMarkers(await res.text());
       for (const title of ["Inside", "Open", "Start exact"])
         expect(html).toContain(`<h3>${title}</h3>`);
       for (const title of ["Draft", "Future", "Past", "End exact"])

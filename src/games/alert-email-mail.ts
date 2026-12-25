@@ -4,7 +4,7 @@ import { accountPriceAlertsEnabled } from "./account-list-route";
 import { alertEmailToken } from "./alert-email";
 import { ALERT_STOP_PATH, alertStopConfigured } from "./alert-stop";
 
-const postalAddress = "TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA";
+const operator = "TWO Gaming LLC";
 
 type MailEnv = Parameters<typeof accountPriceAlertsEnabled>[0] &
   Pick<Env, "ACCOUNT_GAME_RETENTION_ENABLED" | "PRICE_ALERT_MAILER" | "ALERT_STOP_SECRET">;
@@ -39,7 +39,7 @@ type Mail = {
 };
 
 const withUnsubscribe = (body: string, url: string) =>
-  `${body}\n\nUnsubscribe from email price alerts: ${url}\n${postalAddress}`;
+  `${body}\n\nUnsubscribe from email price alerts: ${url}\n${operator}`;
 
 async function submitMail(mailer: Fetcher, path: "confirm" | "send", mail: Mail) {
   try {

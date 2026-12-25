@@ -24,7 +24,7 @@ describe("admission diagnostics do not inspect arbitrary error properties", () =
     [{ name: PRIVATE, constructor: { name: PRIVATE } }, "unknown"],
   ])("projects %s to a fixed category", async (error, category) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.get("/", (c) => {
       c.set("requestId", ULID);
       warnAdmissionStoreFailure(c, "join", error);
@@ -55,7 +55,7 @@ describe("admission diagnostics do not inspect arbitrary error properties", () =
             stack: { get: reads },
           });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.get("/", (c) => {
       warnAdmissionStoreFailure(c, "profile-write", error);
       return c.body(null, 204);

@@ -295,7 +295,7 @@ export const httpCases: HttpCase[] = [
       html,
     ],
     status: 422,
-    draft: { errors: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." } },
+    draft: { errors: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." } },
   },
   {
     name: "preserves the definite native save failure",

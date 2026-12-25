@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("hono/utils/cookie", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("hono/utils/cookie")>()),
-  serializeSigned: async () => {
+vi.mock("../src/http/signed-cookie", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/http/signed-cookie")>()),
+  signedCookieHeader: async () => {
     throw new Error("signer down");
   },
 }));

@@ -7,13 +7,10 @@ import { resolveKitFeaturedEdit } from "../src/admin/kit-featured-edit";
 import { featuredSaveBaseline } from "../src/admin/save-baseline";
 import { CHECKED_AT, savedFeatured } from "./helpers/featured-saved-content-cases";
 import { renderSavedKit } from "./helpers/featured-saved-content-render";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+import { type FeaturedFormPage, renderSitePage, type SitePage } from "../src/site-page";
 
-const source = readFileSync(
-  fileURLToPath(
-    new URL("../web/src/routes/admin/featured/[id]/+page.svelte", import.meta.url).href,
-  ),
-  "utf8",
-);
+const source = await renderSavedKit(savedFeatured());
 const load = readFileSync(
   fileURLToPath(
     new URL("../web/src/routes/admin/featured/[id]/+page.server.ts", import.meta.url).href,
@@ -24,8 +21,8 @@ const load = readFileSync(
 describe("Kit featured-edit page contract", () => {
   it("posts plain no-JS forms to the Hono-owned edit and delete endpoints", () => {
     expect(source).toContain('method="post"');
-    expect(source).toContain("/admin/featured/");
-    expect(source).toContain("/delete");
+    expect(source).toContain('action="/admin/featured/41"');
+    expect(source).toContain('action="/admin/featured/41/delete"');
     expect(source).not.toContain("on:submit");
     expect(source).not.toContain("onsubmit");
   });
@@ -51,7 +48,7 @@ describe("Kit featured-edit page contract", () => {
     }
   });
 
-  it("keeps the Hono edit controls, hints, actions and delete affordance the E2E suite drives", () => {
+  it("keeps the edit controls, hints, actions and delete affordance the E2E suite drives", () => {
     expect(source).toContain('data-testid="save-featured"');
     expect(source).toContain('data-testid="delete-featured"');
     expect(source).toContain('href="/admin/featured"');
@@ -98,13 +95,14 @@ describe("Kit featured-edit page contract", () => {
     expect(source.indexOf("/islands/admin-save-baseline.js")).toBeLessThan(
       source.indexOf("/islands/admin-event-editor.js"),
     );
-    expect(source).toContain('name="saved_baseline" value={data.view.values.saved_baseline}');
+    expect(source).toMatch(/name="saved_baseline" value="[0-9a-f]{64}"/);
+    expect(source).not.toContain("data-event-draft");
     expect(source).not.toMatch(/on:[a-z]+=/);
   });
 
   it("renders inside the admin chrome with the edited title and ships no hydration bundle", () => {
-    expect(source).toContain("AdminShell");
-    expect(source).toContain("Edit ");
+    expect(source).toContain('class="admin-home" href="/admin"');
+    expect(source).toContain(`<title>Edit ${savedFeatured().title} — TWO admin</title>`);
     expect(load).toContain("csr = false");
   });
 
@@ -113,7 +111,7 @@ describe("Kit featured-edit page contract", () => {
     expect(load).toContain("private, no-store");
   });
 
-  it("maps a missing database and a missing row to the Hono 503/404 outcomes", () => {
+  it("maps a missing database and a missing row to the 503/404 outcomes", () => {
     expect(load).toContain("503");
     expect(load).toContain("404");
     expect(load).toContain("Featured content not found");
@@ -126,7 +124,7 @@ describe("Kit featured-edit page contract", () => {
 });
 
 describe("Kit featured-edit route ownership", () => {
-  it("registers a disabled GET entry with the Hono edit reads", async () => {
+  it("registers a GET entry for featured edit reads", async () => {
     const { ROUTE_MANIFEST } = await import("../src/route-ownership");
     const entry = ROUTE_MANIFEST.find(
       (r) => r.method === "GET" && r.path === "/admin/featured/:id",
@@ -134,7 +132,7 @@ describe("Kit featured-edit route ownership", () => {
     expect(entry).toMatchObject({
       method: "GET",
       path: "/admin/featured/:id",
-      enabled: false,
+      enabled: true,
       reads: {
         resource: "featured_contents",
         action: "view",
@@ -186,7 +184,7 @@ describe("resolveKitFeaturedEdit", () => {
     },
   );
 
-  it("answers unavailable with no database, like the Hono dbOr503 503", async () => {
+  it("answers unavailable with no database", async () => {
     const get = vi.fn(async () => baseRow);
     await expect(resolveKitFeaturedEdit("7", { db: null, get })).resolves.toEqual({
       kind: "unavailable",
@@ -217,7 +215,7 @@ describe("resolveKitFeaturedEdit", () => {
     ).rejects.toBe(boom);
   });
 
-  it("returns the Hono edit view: values, shared status and ISO datetimes", async () => {
+  it("returns the edit view: values, shared status and ISO datetimes", async () => {
     const outcome = await resolveKitFeaturedEdit("7", {
       db: {} as never,
       get: async () => baseRow,
@@ -310,5 +308,100 @@ describe("resolveKitFeaturedEdit", () => {
     if (outcome.kind !== "ok") throw new Error("expected ok");
     expect(outcome.view.imageSrc).toBe("/photo.png");
     expect(outcome.view.imageAlt).toBe("Game night");
+  });
+});
+
+const render = async (sitePage: SitePage) => withoutSvelteMarkers(await renderSitePage(sitePage));
+const page = (patch: Partial<FeaturedFormPage> = {}): FeaturedFormPage => ({
+  kind: "featured-form",
+  values: { title: 'Draft <b> & "q"', body: "Draft\n<i>", position: "-1", is_published: "on" },
+  errors: {},
+  appUrl: "https://community.example.test",
+  ...patch,
+});
+const errors = {
+  title: "Give it a headline.",
+  image_alt: "Describe <this>.",
+  global: "Retry & go.",
+};
+const control = (html: string, name: string) =>
+  html
+    .match(/<(?:input|textarea)(?:\s+[\w-]+(?:="[^"]*")?)*\s*\/?>/g)
+    ?.find((tag) => tag.includes(` name="${name}"`)) ?? "";
+const preview = (html: string) =>
+  html.split('data-testid="featured-preview"')[1]!.split("<form")[0]!;
+
+describe("refused featured form", () => {
+  it("keeps a refused new draft, links each error to its field and marks the draft", async () => {
+    const html = await render(page({ errors }));
+    expect(html).toContain("<title>New featured slot — TWO admin</title>");
+    expect(control(html, "title")).toContain('value="Draft &lt;b> &amp; &quot;q&quot;"');
+    expect(control(html, "title")).toContain(
+      'aria-invalid="true" aria-describedby="f-title-error"',
+    );
+    expect(control(html, "image_alt")).toContain(
+      'aria-describedby="f-image-alt-hint f-image-alt-error"',
+    );
+    expect(control(html, "url")).not.toContain("aria-invalid");
+    expect(control(html, "is_published")).toContain("checked");
+    expect(html).toContain('id="f-image-alt-error" class="error" role="alert"');
+    expect(html).toContain('<a href="#f-title">Headline: Give it a headline.</a>');
+    expect(html).toContain("<li>Retry &amp; go.</li>");
+    expect(html).toContain('data-event-draft=""');
+    for (const absent of [
+      "saved_baseline",
+      "stale-save",
+      "featured-preview",
+      "delete-featured",
+      "/islands/auth-status.js",
+      "<b>",
+      "<this>",
+    ])
+      expect(html).not.toContain(absent);
+  });
+
+  it("previews the saved slot, not the refused draft, and submits the draft's own baseline", async () => {
+    const html = await render(
+      page({
+        row: savedFeatured(),
+        errors,
+        values: { ...page().values, saved_baseline: "a".repeat(64) },
+      }),
+    );
+    expect(html).toContain(`<title>Edit ${savedFeatured().title} — TWO admin</title>`);
+    expect(preview(html)).toContain(savedFeatured().body);
+    expect(preview(html)).not.toContain("Draft &lt;b");
+    expect(preview(html)).toContain("the card and eligibility still show the");
+    expect(control(html, "saved_baseline")).toContain(`value="${"a".repeat(64)}"`);
+    expect(html).toContain('data-testid="form-errors"');
+    expect(html.indexOf("/islands/admin-save-baseline.js")).toBeLessThan(
+      html.indexOf("/islands/admin-event-editor.js"),
+    );
+    expect(html).not.toContain("/islands/auth-status.js");
+  });
+
+  it.each([
+    ["stale", "Someone else saved this featured slot after you opened it."],
+    ["unverified", "This form’s saved version could not be verified."],
+  ] as const)(
+    "explains a %s save once and keeps the session watcher",
+    async (saveRefused, copy) => {
+      const html = await render(page({ row: savedFeatured(), saveRefused, errors }));
+      expect(html).toContain(copy);
+      expect(html).toContain("Latest save: <time");
+      expect(html).toContain("Also fix before saving:");
+      expect(html).toContain('href="/admin/featured/41" target="_blank" rel="noopener"');
+      expect(html).toContain('data-testid="stale-discard-draft"');
+      expect(html).not.toContain('data-testid="form-errors"');
+      expect(html.match(/data-admin-validation-summary/g)).toHaveLength(1);
+      expect(html).toContain('data-event-draft=""');
+      expect(html).toContain("/islands/auth-status.js");
+    },
+  );
+
+  it("ignores submitted values that are not text", async () => {
+    const html = await render(page({ values: { title: ["x"], position: 3 } }));
+    expect(control(html, "title")).toContain('value=""');
+    expect(control(html, "position")).toContain('value="0"');
   });
 });

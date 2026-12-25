@@ -8,6 +8,7 @@
   var last = 0;
   var expired = false;
   var storageKey = "two:auth-recheck";
+  var profileStorageKey = "two:profile-recheck";
 
   function recoveryUrl() {
     return "/auth/recover?next=" + encodeURIComponent(location.pathname + location.search);
@@ -85,12 +86,20 @@
       Math.max(100, 1000 - (Date.now() - last)),
     );
   }
+  function recheckProfile() {
+    window.dispatchEvent(new CustomEvent("two:auth-recheck"));
+  }
+  function recheck() {
+    // Let private views hide immediately, before the throttled status check.
+    recheckProfile();
+    schedule();
+  }
   function connect() {
     if (channel || typeof BroadcastChannel === "undefined") return;
     try {
       channel = new BroadcastChannel("two:auth");
       channel.onmessage = function (event) {
-        if (event.data === "recheck") schedule();
+        if (event.data === "recheck") recheck();
       };
     } catch {
       channel = null;
@@ -108,7 +117,8 @@
     if (document.visibilityState === "visible") schedule();
   });
   window.addEventListener("storage", function (event) {
-    if (event.key === storageKey && event.newValue) schedule();
+    if (event.key === storageKey && event.newValue) recheck();
+    if (event.key === profileStorageKey && event.newValue) recheckProfile();
   });
   window.addEventListener("pagehide", function () {
     if (channel) {
@@ -160,8 +170,21 @@
       fetch("/logout", { method: "POST", credentials: "same-origin", redirect: "manual" })
         .then(function (response) {
           clearTimeout(deadline);
-          if (timedOut) return;
-          if (response.type === "opaqueredirect" || response.status === 303) {
+          var confirmed = response.type === "opaqueredirect" || response.status === 303;
+          if (timedOut) {
+            // The member may have signed in again since, so profiles recheck instead of closing.
+            // Other windows are told only that, because an auth recheck can reload them.
+            if (confirmed) {
+              recheckProfile();
+              try {
+                localStorage.setItem(profileStorageKey, String(Date.now()));
+              } catch {}
+            }
+            return;
+          }
+          if (confirmed) {
+            // publish() reaches other tabs. Unsaved edits can cancel this tab's navigation.
+            window.dispatchEvent(new CustomEvent("two:signed-out"));
             publish();
             location.assign("/");
           } else {

@@ -14,7 +14,6 @@ export async function assertTagStyles(page) {
     const variants = {
       neutral: "--t2",
       live: "--live",
-      you: "--ember",
       echo: "--echo",
       ok: "--ok",
       warn: "--warn",

@@ -9,7 +9,7 @@ import type { Env } from "../src/env";
 import { GAMES_GENRE_PAGES } from "../src/games/collection-pages";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
-import { JOIN_INTRO } from "../src/pages";
+import { JOIN_INTRO } from "../src/home-copy";
 import { dispatchHookRequest } from "../src/route-ownership";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -476,7 +476,7 @@ describe("Kit sitemap catalog and read admission", () => {
             if (!response) throw new Error("Unmapped catalog sitemap");
             return response;
           },
-          honoFetch: () => {
+          resolveUnmatched: () => {
             throw new Error("Catalog sitemap must resolve in Kit");
           },
         },
@@ -709,7 +709,7 @@ describe("share meta static leaves", () => {
     ["/about", "About — Together We Own"],
     ["/faq", "FAQ — Together We Own"],
     ["/rules", "House rules — Together We Own"],
-    ["/privacy", "Privacy policy — Together We Own"],
+    ["/privacy", "Privacy Policy — Together We Own"],
   ])("%s carries its title, one canonical and feed autodiscovery", async (path, title) => {
     const html = await (await harness([]).request(path)).text();
     expect(html).toContain(`<title>${title}</title>`);

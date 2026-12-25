@@ -1,0 +1,108 @@
+language js
+
+or {
+  or {
+    `$body.json()`,
+    `$body?.json()`,
+    `$body.json<$_>()`,
+    `$body?.json<$_>()`,
+    `$body.text()`,
+    `$body?.text()`,
+    `$body.arrayBuffer()`,
+    `$body?.arrayBuffer()`,
+    `$body.bytes()`,
+    `$body?.bytes()`,
+    `$body.blob()`,
+    `$body?.blob()`,
+    `$body.formData()`,
+    `$body?.formData()`
+  } as $read where {
+    // A byte array that a bounded reader already filled.
+    ! $body <: `new Response($_.subarray($...))`,
+    // Pages this app rendered, one local buffer, and two replies with no body stream. Add nothing else.
+    ! or {
+      and { $filename <: r".*/src/auth-status\.ts", $read <: `c.res.clone().text()` },
+      and {
+        $filename <: r".*/src/kit-(?:past-)?events\.ts",
+        $read <: `cleanResponse.clone().text()`
+      },
+      and {
+        $filename <: r".*/src/(?:freeze-banner\.ts|kit-worker-response\.ts|route-ownership\.ts|webmcp-pilot\.ts|write-recovery\.tsx)",
+        $read <: `response.clone().text()`
+      },
+      and {
+        $filename <: r".*/ci/check-worker-startup\.mjs",
+        $read <: `new Response(bytes, $_).formData()`
+      },
+      and { $filename <: r".*/src/bot/client-transport\.ts", $read <: `res.text()` },
+      and { $filename <: r".*/src/bot/event-read\.ts", $read <: `response.text()` }
+    },
+    // Files that already read whole bodies when this rule was added. Remove a file once it uses the
+    // shared reader.
+    ! $filename <: or {
+      r".*/bin/json-smoke\.mjs",
+      r".*/bin/smoke\.mjs",
+      r".*/ci/check-auth-perf\.mjs",
+      r".*/ci/gradual-promote-proof/probe\.mjs",
+      r".*/ci/kit-client-ratchet\.mjs",
+      r".*/ci/kit-offline-browser\.mjs",
+      r".*/ci/kit-parity-gates\.mjs",
+      r".*/ci/kit-preview-e2e\.mjs",
+      r".*/ci/kit-worker-e2e\.mjs",
+      r".*/ci/lighthouse-admission\.cjs",
+      r".*/ci/lighthouse-origin-lib\.cjs",
+      r".*/ci/lighthouse-origin-run\.mjs",
+      r".*/ci/parity/upload-rehearsal\.mjs",
+      r".*/ci/pqc-release-check\.mjs",
+      r".*/ci/session-recovery-browser\.mjs",
+      r".*/ci/shadow-compare\.mjs",
+      r".*/ci/web-readiness-rehearsal\.mjs",
+      r".*/src/admin/ops-overrides\.ts",
+      r".*/src/discord-widget\.ts",
+      r".*/src/discord\.ts",
+      r".*/src/events/routes-rsvp\.tsx",
+      r".*/src/member-reads\.ts",
+      r".*/src/profiles/kit-write\.ts",
+      r".*/src/roles\.ts",
+      r".*/tail/worker\.ts",
+      r".*/web/src/lib/server/game-share-image\.ts",
+      r".*/web/src/routes/games/\[slug\]/share\.png/\+server\.ts"
+    }
+  },
+  or {
+    `$body.getReader($...)`,
+    `$body?.getReader($...)`
+  } where {
+    // The shared reader, and files that already had their own bounded one when this rule was added.
+    ! $filename <: or {
+      r".*/lib/response-body\.mjs",
+      r".*/bin/refresh-game-subscriptions\.ts",
+      r".*/bin/revision-check\.mjs",
+      r".*/bin/version-check\.mjs",
+      r".*/ci/check-auth-perf\.mjs",
+      r".*/ci/check-production-triggers\.mjs",
+      r".*/ci/db-readiness-projection\.mjs",
+      r".*/ci/github-metadata-json\.mjs",
+      r".*/ci/kit-cutover-evidence\.mjs",
+      r".*/ci/kit-cutover-staging\.mjs",
+      r".*/ci/post-deploy-watch\.mjs",
+      r".*/ci/production-deploy-gate\.mjs",
+      r".*/ci/rollback-target\.mjs",
+      r".*/ci/rum-check\.mjs",
+      r".*/ci/staging-forward\.mjs",
+      r".*/ci/staging-provenance\.mjs",
+      r".*/ci/staging-soak-receipt\.mjs",
+      r".*/ci/web-standards\.mjs",
+      r".*/src/bot/attendance-read\.ts",
+      r".*/src/bot/client-transport\.ts",
+      r".*/src/bot/event-read\.ts",
+      r".*/src/discord-http\.ts",
+      r".*/src/events/discord-transients-live\.ts",
+      r".*/src/steam/provider\.ts",
+      r".*/tail/worker\.ts"
+    }
+  }
+} where {
+  ! $body <: r"(?i)[\s\S]*\breq(?:uest)?(?:\.raw)?(?:\??\.clone\(\))?(?:[?!]?\.body)?!?",
+  register_diagnostic(span=$body, message="This reads a whole response into memory, however large it is. Use readResponseText or readResponseJson from lib/response-body.mjs, which stop at a byte limit.", severity="error")
+}

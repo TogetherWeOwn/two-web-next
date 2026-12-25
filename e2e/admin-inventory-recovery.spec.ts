@@ -8,7 +8,6 @@ import {
   origin,
   renderInventory,
   type Inventory,
-  type Renderer,
 } from "../test/helpers/admin-inventory-recovery";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,12 +20,7 @@ test.beforeAll(async () => {
   kitStyles = node.stylesheets;
 });
 
-async function mount(
-  context: BrowserContext,
-  renderer: Renderer,
-  inventory: Inventory,
-  initial: string,
-) {
+async function mount(context: BrowserContext, inventory: Inventory, initial: string) {
   const gets: URL[] = [];
   const unexpected: string[] = [];
   await context.route("**/*", async (route) => {
@@ -39,11 +33,8 @@ async function mount(
     if (url.pathname === `/admin/${inventory}`) {
       gets.push(url);
       const rows = url.search === initial ? [] : [inventoryRow(inventory)];
-      const result = await renderInventory(renderer, inventory, url.search, rows);
-      const html =
-        renderer === "Kit"
-          ? `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${kitStyles.map((href) => `<link rel="stylesheet" href="/${href}">`).join("")}</head><body>${result.html}</body></html>`
-          : result.html;
+      const result = await renderInventory(inventory, url.search, rows);
+      const html = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1">${kitStyles.map((href) => `<link rel="stylesheet" href="/${href}">`).join("")}</head><body>${result.html}</body></html>`;
       return route.fulfill({ status: result.status, contentType: "text/html", body: html });
     }
     for (const assetRoot of [
@@ -86,83 +77,81 @@ async function activateByKeyboard(page: Page, control: Locator) {
   throw new Error("Native inventory navigation was not reachable using Tab");
 }
 
-for (const renderer of ["Hono", "Kit"] as Renderer[]) {
-  for (const inventory of ["events", "featured"] as Inventory[]) {
-    for (const javaScriptEnabled of [false, true]) {
-      for (const width of [390, 1280]) {
-        const suffix = `${renderer} ${inventory}, JS=${javaScriptEnabled}, ${width}px`;
-        for (const recovery of ["Clear filters", "First page of these results"] as const) {
-          test(`${suffix}: ${recovery} is visible and keyboard navigable`, async ({ browser }) => {
-            const context = await browser.newContext({
-              javaScriptEnabled,
-              viewport: { width, height: 844 },
-              serviceWorkers: "block",
-            });
-            try {
-              const initial =
-                inventory === "events"
-                  ? "?q=Caf%C3%A9+%26+%22games%22&status=published&series=child&fill=has_seats&rsvp_open=0&sort=title&order=asc&page=87"
-                  : "?q=Caf%C3%A9+%26+%22games%22&published=0&sort=updated_at&order=desc&page=87";
-              const journal = await mount(context, renderer, inventory, initial);
-              const page = await context.newPage();
-              await page.goto(`${origin}/admin/${inventory}${initial}`);
-              await activateByKeyboard(
-                page,
-                page.getByRole("link", { name: new RegExp(`^${recovery}(?:$|\\s)`) }),
-              );
-              await expect(page.getByText("Inventory fixture 1", { exact: true })).toBeVisible();
-              const destination = new URL(page.url());
-              expect(destination.origin).toBe(origin);
-              expect(destination.pathname).toBe(`/admin/${inventory}`);
-              expect(Number(destination.searchParams.get("page") ?? "1")).toBe(1);
-              destination.searchParams.delete("page");
-              const sort =
-                inventory === "events"
-                  ? { sort: "title", order: "asc" }
-                  : { sort: "updated_at", order: "desc" };
-              const filters =
-                inventory === "events"
-                  ? {
-                      q: 'Café & "games"',
-                      status: "published",
-                      series: "child",
-                      fill: "has_seats",
-                      rsvp_open: "0",
-                    }
-                  : { q: 'Café & "games"', published: "0" };
-              expect(Object.fromEntries(destination.searchParams)).toEqual(
-                recovery === "Clear filters" ? sort : { ...filters, ...sort },
-              );
-              expect(journal.gets).toHaveLength(2);
-              expect(journal.unexpected).toEqual([]);
-            } finally {
-              await context.close();
-            }
+for (const inventory of ["events", "featured"] as Inventory[]) {
+  for (const javaScriptEnabled of [false, true]) {
+    for (const width of [390, 1280]) {
+      const suffix = `Kit ${inventory}, JS=${javaScriptEnabled}, ${width}px`;
+      for (const recovery of ["Clear filters", "First page of these results"] as const) {
+        test(`${suffix}: ${recovery} is visible and keyboard navigable`, async ({ browser }) => {
+          const context = await browser.newContext({
+            javaScriptEnabled,
+            viewport: { width, height: 844 },
+            serviceWorkers: "block",
           });
-        }
+          try {
+            const initial =
+              inventory === "events"
+                ? "?q=Caf%C3%A9+%26+%22games%22&status=published&series=child&fill=has_seats&rsvp_open=0&sort=title&order=asc&page=87"
+                : "?q=Caf%C3%A9+%26+%22games%22&published=0&sort=updated_at&order=desc&page=87";
+            const journal = await mount(context, inventory, initial);
+            const page = await context.newPage();
+            await page.goto(`${origin}/admin/${inventory}${initial}`);
+            await activateByKeyboard(
+              page,
+              page.getByRole("link", { name: new RegExp(`^${recovery}(?:$|\\s)`) }),
+            );
+            await expect(page.getByText("Inventory fixture 1", { exact: true })).toBeVisible();
+            const destination = new URL(page.url());
+            expect(destination.origin).toBe(origin);
+            expect(destination.pathname).toBe(`/admin/${inventory}`);
+            expect(Number(destination.searchParams.get("page") ?? "1")).toBe(1);
+            destination.searchParams.delete("page");
+            const sort =
+              inventory === "events"
+                ? { sort: "title", order: "asc" }
+                : { sort: "updated_at", order: "desc" };
+            const filters =
+              inventory === "events"
+                ? {
+                    q: 'Café & "games"',
+                    status: "published",
+                    series: "child",
+                    fill: "has_seats",
+                    rsvp_open: "0",
+                  }
+                : { q: 'Café & "games"', published: "0" };
+            expect(Object.fromEntries(destination.searchParams)).toEqual(
+              recovery === "Clear filters" ? sort : { ...filters, ...sort },
+            );
+            expect(journal.gets).toHaveLength(2);
+            expect(journal.unexpected).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        });
       }
     }
-    test(`CONTROL: ${renderer} ${inventory} Previous still works by keyboard without JavaScript`, async ({
-      browser,
-    }) => {
-      const context = await browser.newContext({
-        javaScriptEnabled: false,
-        viewport: { width: 390, height: 844 },
-      });
-      try {
-        const journal = await mount(context, renderer, inventory, "?q=missing&page=3");
-        const page = await context.newPage();
-        await page.goto(`${origin}/admin/${inventory}?q=missing&page=3`);
-        await activateByKeyboard(page, page.getByRole("link", { name: "Previous", exact: true }));
-        await expect(page.getByText("Inventory fixture 1", { exact: true })).toBeVisible();
-        const destination = new URL(page.url());
-        expect(destination.searchParams.get("q")).toBe("missing");
-        expect(destination.searchParams.get("page")).toBe("2");
-        expect(journal.gets).toHaveLength(2);
-        expect(journal.unexpected).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    });
   }
+  test(`CONTROL: Kit ${inventory} Previous still works by keyboard without JavaScript`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      const journal = await mount(context, inventory, "?q=missing&page=3");
+      const page = await context.newPage();
+      await page.goto(`${origin}/admin/${inventory}?q=missing&page=3`);
+      await activateByKeyboard(page, page.getByRole("link", { name: "Previous", exact: true }));
+      await expect(page.getByText("Inventory fixture 1", { exact: true })).toBeVisible();
+      const destination = new URL(page.url());
+      expect(destination.searchParams.get("q")).toBe("missing");
+      expect(destination.searchParams.get("page")).toBe("2");
+      expect(journal.gets).toHaveLength(2);
+      expect(journal.unexpected).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 }

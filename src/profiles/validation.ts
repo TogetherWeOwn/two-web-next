@@ -97,7 +97,7 @@ export function validateProfile(
   if (tzRaw !== null && typeof tzRaw !== "string") errors.timezone = "Timezone must be text.";
   else if (typeof tzRaw === "string" && tzRaw !== "") {
     if (isIanaTimeZone(tzRaw)) timezone = tzRaw;
-    else errors.timezone = "Choose a valid IANA timezone, e.g. Europe/London.";
+    else errors.timezone = "Choose a valid IANA timezone, e.g. America/Chicago.";
   }
 
   const optRaw = input.leaderboard_opt_out;

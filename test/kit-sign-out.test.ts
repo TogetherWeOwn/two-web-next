@@ -83,12 +83,12 @@ describe("detached sign-out parity", () => {
     for (const method of ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"] as const) {
       const init = { ...post(f, live.cookie, "*/*"), method };
       const request = new Request(new URL(PATH, f.env.APP_URL), init);
-      expect(decideOwner(request)).toBe("hono");
+      expect(decideOwner(request)).toBe("unmatched");
       expect(await fetchKitSignOut(request, f.env)).toBeNull();
       await expectFrozenResponse(await responders.Hono(f, init), vectors[method]);
     }
     expect(decideOwner(new Request(new URL(PATH, f.env.APP_URL), post(f, live.cookie)))).toBe(
-      "hono",
+      "unmatched",
     );
     for (const path of ["/profile", "/logout/everywhere"]) {
       const unsupported = new Request(new URL(path, f.env.APP_URL), post(f, live.cookie));

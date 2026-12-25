@@ -5,11 +5,11 @@ import { hasOversizedOAuthParams } from "../oauth-code-state-length";
 import { publicRateLimitResponse } from "../error-responses";
 import { issueLoginSession, type LoginSessionIo } from "../http/login-session";
 import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
-import { inviteDestination } from "../invite";
-import { renderJoinRecovery } from "../recovery-hono";
+import { renderSitePage } from "../site-page";
 import { joinResultCookie } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
 import { type DbSessionRow, hashToken, type SessionStore } from "../sessions";
+import { expiredWriteCookie, takeExpiredWrite } from "../write-recovery";
 import { finishJoin, liveBotAdd, recordAttempt, safeNext, sanitizeSource } from "./service";
 import {
   JOIN_NEXT_COOKIE,
@@ -39,12 +39,7 @@ export function createDiscordJoinCallback(
     if (!oversizedParams) {
       const verdict = await joinThrottleVerdict(request, env, requestId);
       if (verdict.limited) {
-        return publicRateLimitResponse(
-          request,
-          env.DISCORD_INVITE_URL,
-          requestId,
-          verdict.retryAfter,
-        );
+        return publicRateLimitResponse(request, requestId, verdict.retryAfter);
       }
     }
     const sql = await joinStoreFor(env);
@@ -60,7 +55,6 @@ export function createDiscordJoinCallback(
       await readSignedCookie(request, JOIN_SOURCE_COOKIE, env.SESSION_SECRET),
     );
     const next = safeNext(await readSignedCookie(request, JOIN_NEXT_COOKIE, env.SESSION_SECRET));
-    const invite = inviteDestination(env.DISCORD_INVITE_URL);
     const retryUrl =
       next && source
         ? `/join/discord?next=${encodeURIComponent(next)}&source=${encodeURIComponent(source)}`
@@ -69,18 +63,25 @@ export function createDiscordJoinCallback(
           : source
             ? `/join/discord?source=${encodeURIComponent(source)}`
             : "/join/discord";
-    const recover = (title: string, message: string, status: 200 | 503 = 200) =>
-      renderJoinRecovery(
-        {
+    const recover = async (title: string, message: string, status: 200 | 503 = 200) => {
+      const body = await renderSitePage({
+        kind: "recovery",
+        recovery: {
           title,
           message,
           retryUrl,
           retryLabel: "Try again",
-          inviteUrl: invite,
           supportReference: requestId,
         },
+      });
+      return new Response(body, {
         status,
-      );
+        headers: {
+          "cache-control": "no-store, private",
+          "content-type": "text/html; charset=UTF-8",
+        },
+      });
+    };
 
     const expected = await readSignedCookie(request, JOIN_STATE_COOKIE, env.SESSION_SECRET);
     if (oversizedParams) {
@@ -247,6 +248,10 @@ export function createDiscordJoinCallback(
     });
     if (done.outcome === "added" || done.outcome === "already_member") {
       appendCookie(await joinResultCookie(done.outcome, env.SESSION_SECRET));
+    }
+    const { next: expiredWrite } = await takeExpiredWrite(request, env.SESSION_SECRET);
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("restored", expiredWrite, env.SESSION_SECRET));
     }
     const location = /[^\x00-\xFF]/.test(done.redirect) ? encodeURI(done.redirect) : done.redirect;
     return new Response(null, { status: 302, headers: { location } });

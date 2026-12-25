@@ -451,7 +451,7 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
     const answer = await f.post(lower(UNKNOWN_KEY), "going", MEMBER);
     expect(answer.status).toBe(404);
     const html = await answer.text();
-    expect(html).toContain(`<h1>${RSVP_COPY.failedTitle.replaceAll("'", "&#39;")}</h1>`);
+    expect(html).toContain(`<h1>${RSVP_COPY.failedTitle}</h1>`);
     expect(html).toContain('role="alert"');
     expect(html).toContain(`href="/e/${UNKNOWN_KEY}"`);
     expect(html).not.toContain(MEMBER);
@@ -509,7 +509,7 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
       const res = await f.post(lower(KEY), status, null);
       expect(res.status, status).toBe(303);
       expect(res.headers.get("location"), status).toBe(
-        `/join/discord?next=${encodeURIComponent(`/e/${KEY}`)}`,
+        `/auth/discord?next=${encodeURIComponent(`/e/${KEY}`)}`,
       );
     }
     expect(f.fake.transactions()).toBe(0);

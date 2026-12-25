@@ -16,10 +16,15 @@ function event(raw: string, normalized: string, method = "GET", host = "example.
 }
 
 async function dispatch(e: ReturnType<typeof event>) {
-  const honoFetch = vi.fn(async () => new Response("hono"));
+  const resolveUnmatched = vi.fn(async () => new Response("hono"));
   const resolve = vi.fn(async () => new Response("kit"));
-  const response = await dispatchHookRequest(e, { appUrl: origin, manifest, honoFetch, resolve });
-  return { response, honoFetch, resolve };
+  const response = await dispatchHookRequest(e, {
+    appUrl: origin,
+    manifest,
+    resolveUnmatched,
+    resolve,
+  });
+  return { response, resolveUnmatched, resolve };
 }
 
 describe("Kit event URL boundaries", () => {
@@ -35,15 +40,15 @@ describe("Kit event URL boundaries", () => {
 
   it("does not turn a disabled data page into a Kit route", async () => {
     const e = event("/events/past/__data.json", "/events/past");
-    const honoFetch = vi.fn(async () => new Response("hono"));
+    const resolveUnmatched = vi.fn(async () => new Response("hono"));
     const resolve = vi.fn(async () => new Response("kit"));
     await dispatchHookRequest(e, {
       appUrl: origin,
       manifest: [{ method: "GET", path: "/events/past", enabled: false }],
-      honoFetch,
+      resolveUnmatched,
       resolve,
     });
-    expect(honoFetch).toHaveBeenCalledWith(e.request);
+    expect(resolveUnmatched).toHaveBeenCalledWith(e.request);
     expect(resolve).not.toHaveBeenCalled();
   });
 
@@ -51,7 +56,7 @@ describe("Kit event URL boundaries", () => {
     for (const path of ["/events/past/%5F%5Fdata.json", "/events/past/"]) {
       const e = event(path, path);
       const result = await dispatch(e);
-      expect(result.honoFetch).toHaveBeenCalledWith(e.request);
+      expect(result.resolveUnmatched).toHaveBeenCalledWith(e.request);
       expect(result.resolve).not.toHaveBeenCalled();
     }
   });
@@ -62,7 +67,7 @@ describe("Kit event URL boundaries", () => {
       event("/events/past", "/events/past", "GET", "other.example"),
     ]) {
       const result = await dispatch(e);
-      expect(result.honoFetch).toHaveBeenCalledWith(e.request);
+      expect(result.resolveUnmatched).toHaveBeenCalledWith(e.request);
       expect(result.resolve).not.toHaveBeenCalled();
     }
   });
@@ -79,17 +84,17 @@ describe("Kit event URL boundaries", () => {
       ["/e/KEY", "/e/[key]", "true", "kit"],
     ] as const) {
       const e = { ...event(path, path), route: { id } };
-      const honoFetch = vi.fn(async () => new Response("hono"));
+      const resolveUnmatched = vi.fn(async () => new Response("hono"));
       const resolve = vi.fn(async () => new Response("kit"));
       const response = await dispatchHookRequest(e, {
         appUrl: origin,
         manifest: [{ method: "GET", path: "/e/:key", enabled: true, reads: "public" }],
         apiFamilies: [{ flag, routes: KIT_EVENT_MARKDOWN_ROUTES }],
-        honoFetch,
+        resolveUnmatched,
         resolve,
       });
       expect(await response.text(), path).toBe(owner);
-      expect(honoFetch, path).toHaveBeenCalledTimes(owner === "hono" ? 1 : 0);
+      expect(resolveUnmatched, path).toHaveBeenCalledTimes(owner === "hono" ? 1 : 0);
       expect(resolve, path).toHaveBeenCalledTimes(owner === "kit" ? 1 : 0);
     }
   });
@@ -143,8 +148,10 @@ describe("Kit event URL boundaries", () => {
       [collection, "/events.md", "HEAD", "true", "example.com", "kit"],
       [collection, "/events.md", "HEAD", undefined, "example.com", "hono"],
       [collection, "/events.md", "POST", "true", "example.com", "hono"],
-      ["/%65vents.md", "/events.md", "GET", "true", "example.com", "hono"],
-      ["/events%2Emd", "/events.md", "HEAD", "true", "example.com", "hono"],
+      ["/%65vents.md", "/events.md", "GET", "true", "example.com", "kit"],
+      ["/events%2Emd", "/events.md", "HEAD", "true", "example.com", "kit"],
+      ["/events%2Emd", "/[...path]", "GET", "true", "example.com", "hono"],
+      ["/events%2Emd", "/events.md", "POST", "true", "example.com", "hono"],
       [nested, "/[...path]", "GET", "true", "example.com", "legacy"],
       [alias, "/e/[key].md", "HEAD", "true", "example.com", "legacy"],
       ["/e/bad%ZZ.md", null, "GET", "true", "example.com", "legacy"],
@@ -158,7 +165,7 @@ describe("Kit event URL boundaries", () => {
     ] as const;
     for (const [path, id, method, flag, host, owner] of cases) {
       const requestEvent = { ...event(path, path, method, host), route: { id } };
-      const honoFetch = vi.fn(async () => new Response("hono"));
+      const resolveUnmatched = vi.fn(async () => new Response("hono"));
       const resolve = vi.fn(async () => new Response("kit"));
       const read = vi.fn(async () => new Response("legacy"));
       const response = await dispatchHookRequest(requestEvent, {
@@ -171,11 +178,11 @@ describe("Kit event URL boundaries", () => {
             legacySuffix: { path: EVENT_MARKDOWN_PATH, keyFor: legacyEventMarkdownKey, read },
           },
         ],
-        honoFetch,
+        resolveUnmatched,
         resolve,
       });
       expect(await response.text(), path).toBe(owner);
-      expect(honoFetch, path).toHaveBeenCalledTimes(owner === "hono" ? 1 : 0);
+      expect(resolveUnmatched, path).toHaveBeenCalledTimes(owner === "hono" ? 1 : 0);
       expect(resolve, path).toHaveBeenCalledTimes(owner === "kit" ? 1 : 0);
       expect(read, path).toHaveBeenCalledTimes(owner === "legacy" ? 1 : 0);
       if (owner === "legacy") {

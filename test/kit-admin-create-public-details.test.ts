@@ -158,7 +158,7 @@ it("retains all four serialized details through the real Hono validation respons
   }
 });
 
-it("preserves the native draft action, recurrence, timezone and disabled Kit ownership", () => {
+it("preserves the native draft action, recurrence and timezone", () => {
   const html = render(values);
   const form = nativeForm(html);
   expect(form.attrs.method).toBe("post");
@@ -179,10 +179,6 @@ it("preserves the native draft action, recurrence, timezone and disabled Kit own
   expect(html).toContain("/islands/admin-event-text-limits.js");
   expect(html).toContain("/islands/admin-event-editor.js");
   expect(form.attrs).not.toHaveProperty("data-event-draft");
-  for (const method of ["GET", "HEAD", "POST"]) {
-    const path = method === "POST" ? "/admin/events" : "/admin/events/new";
-    expect(decideOwner(new Request(`${env.APP_URL}${path}`, { method }))).toBe("hono");
-  }
   expect(ROUTE_MANIFEST.find((entry) => entry.path === "/admin/events/new")?.reads).toEqual({
     resource: "events",
     action: "view",

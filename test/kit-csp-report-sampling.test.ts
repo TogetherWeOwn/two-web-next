@@ -170,7 +170,7 @@ async function samplingFixture() {
             { request, url, route: { id: PATH } },
             {
               appUrl: env.APP_URL,
-              honoFetch(req) {
+              resolveUnmatched(req) {
                 fallbackCalls++;
                 return fetchApp(req, env);
               },
@@ -234,11 +234,17 @@ it("shares the CSP warning budget between Hono and the admitted Kit adapter", as
   expect(await send("Kit enabled", REPORT, "1", 0.5)).toEqual({ ...QUIET, shed: 1, draws: 0 });
 });
 
-it("declines other methods and nonliteral paths at the detached CSP boundary", async () => {
+it("accepts single-encoded CSP aliases and declines other methods or paths", async () => {
   const { fetchKitCspReports } = await import("../src/kit-csp-reports-fetch");
+  const accepted = await fetchKitCspReports(
+    new Request(new URL("/%63sp-reports", baseEnv.APP_URL), { method: "POST" }),
+    baseEnv,
+  );
+  expect(accepted?.status).toBe(204);
   for (const [method, path] of [
     ["GET", PATH],
-    ["POST", "/%63sp-reports"],
+    ["POST", "/%2563sp-reports"],
+    ["POST", "/csp-reports%2f"],
     ["POST", `${PATH}/`],
   ] as const) {
     expect(

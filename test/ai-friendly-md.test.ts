@@ -92,8 +92,9 @@ describe("md builders (pure, DB-free)", () => {
       "What is Together We Own?",
       "How do I join?",
       "Your first week",
-      "Ranks and rewards",
-      "Prospect → Member → Soldier → Veteran → Legend",
+      "Ranks and XP",
+      "Two, in order: Prospect → Member.",
+      "You don't have to play a game",
       "Events",
       "Game picker",
       "Support tickets",
@@ -122,19 +123,19 @@ describe("md builders (pure, DB-free)", () => {
 
   it("privacy serves the policy source with its version, never member data", () => {
     const body = mdPrivacy(APP_URL);
-    expect(body).toContain("\nVersion 15\n");
-    expect(body).toContain('writing to TWO Gaming LLC at the address under "Who we are"');
-    expect(body).toContain("We never ask Discord for your email address");
+    expect(body).toContain("\n<!-- two-policy-version: 18 -->\n");
+    expect(body).toContain("Last updated: December 23, 2026\n\n## 1. Who we are");
+    expect(body).toContain("TWO Gaming LLC in Texas, USA, decides how we use your information.");
     expect(body).toContain(`${APP_URL}/privacy`);
     for (const leak of ["@example.com", "user_id", "discord_event_id", "web_session"])
       expect(body).not.toContain(leak);
   });
 
-  it("join is a Discord handoff: one-click URL, invite fallback, no OAuth tools", () => {
+  it("join is a Discord handoff: the page with the notice, invite fallback, no OAuth tools", () => {
     const body = mdJoin(APP_URL, "https://discord.gg/test-invite");
     for (const phrase of [
       "Approve once with Discord and we will add you to the server.",
-      `${APP_URL}/join/discord`,
+      `[the one-click join](${APP_URL}/join)`,
       "https://discord.gg/test-invite",
       `${APP_URL}/events`,
     ])
@@ -255,7 +256,8 @@ describe("md builders (pure, DB-free)", () => {
     expect(body).not.toMatch(/training/i);
     expect(body).not.toMatch(/member directory/i);
     expect(body).toContain("profiles are members-only and never appear here");
-    expect(body).toContain("website RSVPs, Discord reminders");
+    expect(body).toContain("website RSVPs, calendar reminders");
+    expect(body).not.toContain("Discord reminders");
     expect(body).not.toMatch(/Steam|\/u\/|waitlist/i);
   });
 
@@ -349,7 +351,12 @@ describe("static .md routes (DB-free)", () => {
     ["/rules.md", ["18+ only", "1 September 2026"]],
     [
       "/privacy.md",
-      ["Version 15", "email address", "our network status page", "## Discord bot: music"],
+      [
+        "Last updated: December 23, 2026",
+        "legal@two.gg",
+        "our network status page",
+        "## 8. Deleting your data",
+      ],
     ],
     ["/join.md", ["Approve once with Discord"]],
     ["/llms.txt", ["about.md", "faq.md", "rules.md", "privacy.md", "join.md", "events.md"]],
@@ -379,9 +386,13 @@ describe("static .md routes (DB-free)", () => {
   it("matches HTML copy on every static leaf (content parity)", async () => {
     const pairs: Array<[string, string, string[]]> = [
       ["/about", "/about.md", ["Voice-first", "No application, no interview"]],
-      ["/faq", "/faq.md", ["How do I join?", "no invite code"]],
+      [
+        "/faq",
+        "/faq.md",
+        ["How do I join?", "You can join without a personal invite or a referral."],
+      ],
       ["/rules", "/rules.md", ["Play fair", "Moderators have the last word"]],
-      ["/privacy", "/privacy.md", ["never ask Discord for your email"]],
+      ["/privacy", "/privacy.md", ["that can count toward Rooms Sparked"]],
       ["/join", "/join.md", ["Approve once with Discord"]],
     ];
     for (const [html, md, phrases] of pairs) {

@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "./http/context";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { safeRequestId } from "./request-log";
 
@@ -20,7 +20,7 @@ export function refusalBody(error: RefusalCode, id: unknown) {
 }
 
 export function jsonRefusal(
-  c: Context<any>,
+  c: Context,
   error: RefusalCode,
   status: ContentfulStatusCode,
   extra: Record<string, unknown> = {},

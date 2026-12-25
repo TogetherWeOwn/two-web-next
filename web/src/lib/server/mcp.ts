@@ -6,12 +6,12 @@ import { safeRequestId } from "../../../../src/http/request-log";
 import { handleMcp } from "../../../../src/mcp/routes";
 
 const routes = [
-  { method: "POST", path: "/mcp", enabled: true, reads: "public" },
-  { method: "OPTIONS", path: "/mcp", enabled: true, reads: "public" },
+  { method: "POST", path: "/mcp", enabled: true, allowEncoded: true, reads: "public" },
+  { method: "OPTIONS", path: "/mcp", enabled: true, allowEncoded: true, reads: "public" },
 ] as const;
 
 export function kitMcpFamily() {
-  return { flag: env.KIT_ROUTE_MCP, routes };
+  return { flag: "true", routes };
 }
 
 export const respondToMcp: RequestHandler = async ({ request, locals }) => {
@@ -30,6 +30,6 @@ export const respondToMcp: RequestHandler = async ({ request, locals }) => {
     return await handleMcp(request, env, requestId);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return unhandledEndpointError(error, request, "/mcp", env.DISCORD_INVITE_URL, requestId);
+    return unhandledEndpointError(error, request, "/mcp", requestId);
   }
 };

@@ -298,8 +298,13 @@ function mockDiscord({
         return Response.json({ access_token: USER_TOKEN });
       }
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42") && (init as RequestInit)?.method === "PUT")
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042") && (init as RequestInit)?.method === "PUT")
         return new Response(null, {
           status: joinStatus,
           headers:
@@ -307,7 +312,7 @@ function mockDiscord({
               ? { "retry-after": String(retryAfterSeconds) }
               : {},
         });
-      if (url.includes("/members/42"))
+      if (url.includes("/members/100000000000000042"))
         return Response.json({ roles: [], joined_at: "2024-01-01T00:00:00Z" });
       return new Response("unexpected", { status: 500 });
     }),
@@ -316,7 +321,8 @@ function mockDiscord({
 }
 
 const botAdds = (calls: { url: string; init?: RequestInit }[]) =>
-  calls.filter((c) => c.url.includes("/members/42") && c.init?.method === "PUT").length;
+  calls.filter((c) => c.url.includes("/members/100000000000000042") && c.init?.method === "PUT")
+    .length;
 
 async function startJoin(e: Env, query = "") {
   const res = await app.request(`/join/discord${query}`, {}, e);
@@ -652,7 +658,7 @@ describe("join callback with a never-settling analytics INSERT", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Join cancelled");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(sessionCookies(res)).toEqual([]);
     expect(calls).toHaveLength(0);
     expect(fake.attemptInsertTries).toBe(1);
@@ -806,8 +812,8 @@ describe("join callback with a never-settling analytics INSERT", () => {
     const res = await driveBounded(finishJoinCb(e, state!, cookie), fake);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain("We couldn't add you automatically");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(res.headers.get("retry-after")).toBeNull();
     expect(sessionCookies(res)).toEqual([]);
     expect(botAdds(calls)).toBe(1);
@@ -885,7 +891,7 @@ describe("recordAttempt with a never-settling INSERT (direct)", () => {
         outcome: "added",
         source: "web-homepage",
         requestId: VALID_REQUEST_ID,
-        discordId: "42",
+        discordId: "100000000000000042",
       }),
       fake,
     );
@@ -1079,7 +1085,7 @@ describe("analytics driver lifecycle", () => {
           outcome: "added",
           source: null,
           requestId: null,
-          discordId: "42",
+          discordId: "100000000000000042",
         }),
       )
       .then(() => {
@@ -1135,7 +1141,7 @@ describe("analytics driver lifecycle", () => {
       outcome: "added",
       source: null,
       requestId: null,
-      discordId: "42",
+      discordId: "100000000000000042",
     }).then(() => {
       finished = true;
     });
@@ -1196,7 +1202,12 @@ describe("positive controls (green before the build)", () => {
     expect(res.headers.get("location")).toBe("/?n=joined");
     expect(sessionCookies(res)).toHaveLength(1);
     expect(fake.attempts).toEqual([
-      { outcome: "added", source: "web-homepage", requestId: null, discordId: "42" },
+      {
+        outcome: "added",
+        source: "web-homepage",
+        requestId: null,
+        discordId: "100000000000000042",
+      },
     ]);
   });
 
@@ -1208,7 +1219,9 @@ describe("positive controls (green before the build)", () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("retry-after")).toBe("9");
     expect(await res.text()).toContain("Discord throttled the automatic add");
-    expect(fake.attempts).toMatchObject([{ outcome: "rate_limited", discordId: "42" }]);
+    expect(fake.attempts).toMatchObject([
+      { outcome: "rate_limited", discordId: "100000000000000042" },
+    ]);
   });
 
   it("immediately rejecting INSERT: outage keeps 503 and success still signs in", async () => {
@@ -1238,7 +1251,7 @@ describe("positive controls (green before the build)", () => {
         outcome: "added",
         source: null,
         requestId: null,
-        discordId: "42",
+        discordId: "100000000000000042",
       }),
     ).resolves.toBeUndefined();
     expect(healthy.attempts).toHaveLength(1);
@@ -1250,7 +1263,7 @@ describe("positive controls (green before the build)", () => {
         outcome: "added",
         source: null,
         requestId: null,
-        discordId: "42",
+        discordId: "100000000000000042",
       }),
     ).resolves.toBeUndefined();
     expect(throwing.attemptInsertTries).toBe(1);

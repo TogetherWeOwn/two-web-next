@@ -84,13 +84,13 @@ describe("branded error handlers on a scratch app", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   function scratch() {
-    const scratchApp = new Hono();
+    const scratchApp = new Hono<{ Bindings: Env }>();
     scratchApp.notFound((c) => notFoundHandler(c));
     scratchApp.onError((err, c) => internalErrorHandler(err, c));
     scratchApp.get("/throttled", (c) =>
       rateLimitExceeded(c, Number(c.req.query("retry_after") ?? 60)),
     );
-    scratchApp.get("/down", maintenanceHandler("https://discord.gg/invite"));
+    scratchApp.get("/down", maintenanceHandler());
     scratchApp.get("/boom", () => {
       throw new Error("kaboom with secret internals");
     });
@@ -102,7 +102,7 @@ describe("branded error handlers on a scratch app", () => {
     expect(res.status).toBe(404);
     const html = await res.text();
     expect(html).toContain("We cannot find that page");
-    expect(html).toContain("come in and say hello");
+    expect(html).toContain("The link may be old or mistyped");
     expect(html).toContain('href="/auth/discord"');
     expect(html).toContain("Back to the homepage");
     expect(html).toContain('name="robots" content="noindex, nofollow"');
@@ -131,7 +131,7 @@ describe("branded error handlers on a scratch app", () => {
     expect(res.headers.get("Retry-After")).toBe("42");
     const html = await res.text();
     expect(html).toContain("Slow down a little");
-    expect(html).toContain("the lobby is not going anywhere");
+    expect(html).toContain("Wait a moment and try again");
   });
 
   it("429: JSON callers get the rate_limited envelope with Retry-After", async () => {
@@ -159,13 +159,13 @@ describe("branded error handlers on a scratch app", () => {
     expect(await zero.json()).toMatchObject({ retry_after: 1 });
   });
 
-  it("503: invite CTA points at the invite URL directly, never /auth/discord", async () => {
+  it("503: invite CTA points at the join page, never /auth/discord", async () => {
     const res = await scratch().request("/down");
     expect(res.status).toBe(503);
     const html = await res.text();
     expect(html).toContain("We will be right back");
     expect(html).toContain("The site is temporarily unavailable");
-    expect(html).toContain('href="https://discord.gg/invite"');
+    expect(html).toContain('href="/join"');
     expect(html).toContain("Use the Discord invite instead");
     expect(html).not.toContain('href="/auth/discord"');
     expect(html).toContain("Back to the homepage");

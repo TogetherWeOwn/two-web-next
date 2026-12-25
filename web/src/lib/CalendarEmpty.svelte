@@ -33,13 +33,13 @@ let {
   state,
   gameFilter,
   past,
-  inviteUrl,
+  joinHref,
 }: {
   kind: "never" | "gap" | "error" | "partial" | "miss";
   state: CalendarState;
   gameFilter: string | null;
   past: GapEvent[];
-  inviteUrl: string;
+  joinHref: string;
 } = $props();
 </script>
 
@@ -47,7 +47,7 @@ let {
   <div data-testid={EVENTS_EMPTY_NEVER_TESTID}>
     <h2>{EVENTS_EMPTY_COPY.neverTitle}</h2>
     <p>{EVENTS_EMPTY_COPY.neverBody}</p>
-    <p><a href={inviteUrl} data-testid={DISCORD_JOIN_TESTID}>{EVENTS_EMPTY_COPY.join}</a></p>
+    <p><a href={joinHref} data-testid={DISCORD_JOIN_TESTID}>{EVENTS_EMPTY_COPY.join}</a></p>
   </div>
 {:else if kind === "gap"}
   <div data-testid={EVENTS_EMPTY_GAP_TESTID}>
@@ -68,7 +68,7 @@ let {
 {:else if kind === "error" || kind === "partial"}
   <div data-testid={kind === "error" ? EVENTS_EMPTY_ERROR_TESTID : EVENTS_PARTIAL_TESTID}>
     {#if kind === "error"}<h2>{EVENTS_EMPTY_COPY.errorTitle}</h2><p>{EVENTS_EMPTY_COPY.errorBody}</p>{:else}<p>{EVENTS_PARTIAL_COPY.notice}</p>{/if}
-    <div class="schedule-recovery-actions"><a href={calendarUrl(state)} data-testid={EVENTS_RETRY_TESTID}>{EVENTS_EMPTY_COPY.retry}</a><a href={inviteUrl} data-testid={DISCORD_JOIN_TESTID}>{EVENTS_EMPTY_COPY.join}</a></div>
+    <div class="schedule-recovery-actions"><a href={calendarUrl(state)} data-testid={EVENTS_RETRY_TESTID}>{EVENTS_EMPTY_COPY.retry}</a><a href={joinHref} data-testid={DISCORD_JOIN_TESTID}>{EVENTS_EMPTY_COPY.join}</a></div>
   </div>
 {:else}
   <div data-testid={EVENTS_EMPTY_SEARCH_TESTID}>

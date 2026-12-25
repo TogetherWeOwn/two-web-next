@@ -5,15 +5,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { projectPublicEcho } from "../../src/events/echo-public";
-import { MemberLeaderboardPage } from "../../src/leaderboards/pages";
 import type { FrozenSeasonStandings } from "../../web/src/lib/season-standings";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const webRequire = createRequire(new URL("../../web/package.json", import.meta.url));
-export type Twin = "hono" | "kit" | "season";
+export type Twin = "kit" | "season";
 export type Scope = "overall" | "relative";
 export const VIEWER = "Fixture viewer";
-const viewerId = "100000000000000202";
 
 const { label: echoLabel } = projectPublicEcho({
   eventId: 1,
@@ -147,37 +145,22 @@ export function renderMemberBoard(
   const size = empty ? 0 : scope === "overall" ? 60 : 11;
   const viewerIndex = scope === "overall" ? 8 : 5;
   const rows = Array.from({ length: size }, (_, index) => ({
-    userId: index === viewerIndex && viewerPresent ? viewerId : `fixture-member-${index}`,
     username:
       index === viewerIndex ? VIEWER : `Fixture member ${String(index + 1).padStart(2, "0")}`,
     count: 100 - index,
     rank: scope === "overall" ? index + 1 : index + 36,
     isViewer: index === viewerIndex && viewerPresent,
   }));
-  if (twin !== "hono") {
-    return (twin === "kit" ? kit : seasonBoard).renderPage({
-      season: "all",
-      scope,
-      activity: null,
-      rows: rows.map(({ username, count, rank, isViewer }) => ({
-        username,
-        count,
-        rank,
-        isViewer,
-      })),
-      viewerUsername: VIEWER,
-      available: true,
-      appUrl: "https://example.test",
-      ...overrides,
-    });
-  }
-  return MemberLeaderboardPage({
-    appUrl: "https://example.test",
-    session: { id: viewerId, username: VIEWER, avatar: null, member: true, moderator: false },
-    query: { season: "all", scope, activity: null },
+  return (twin === "kit" ? kit : seasonBoard).renderPage({
+    season: "all",
+    scope,
+    activity: null,
     rows,
+    viewerUsername: VIEWER,
     available: true,
-  })!.toString() as string;
+    appUrl: "https://example.test",
+    ...overrides,
+  });
 }
 
 export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = {}) {
@@ -185,17 +168,11 @@ export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = 
   const candidates = [...html.matchAll(/class="([^"]+)"/g)].flatMap((match) =>
     match[1]!.split(/\s+/),
   );
-  const sheets =
-    twin === "hono"
-      ? ["styles", "theme-tokens", "theme", "schedule-theme"]
-      : ["styles", "theme", "schedule-theme"];
+  const sheets = ["styles", "theme", "schedule-theme"];
   const css = sheets
     .map((name) => readFileSync(join(root, `public/${name}.css`), "utf8"))
     .join("\n");
-  const styles =
-    twin === "hono"
-      ? css
-      : `${css}\n${(twin === "kit" ? kit : seasonBoard).css.build(candidates)}\n${readFileSync(join(root, "web/src/lib/site-header.css"), "utf8")}`;
+  const styles = `${css}\n${(twin === "kit" ? kit : seasonBoard).css.build(candidates)}\n${readFileSync(join(root, "web/src/lib/site-header.css"), "utf8")}`;
   if (styles.includes("</style")) throw new Error("Fixture CSS must not close its style tag");
   const head = html.match(/<head[^>]*>([\s\S]*?)<\/head>/)?.[1] ?? "";
   const bodyMatch = html.match(/<body([^>]*)>([\s\S]*?)<\/body>/);
@@ -292,13 +269,10 @@ export function memberBoardDocument(twin: Twin, scope: Scope, overrides: Data = 
     }
     return out;
   };
-  const content =
-    twin !== "hono"
-      ? inert(body).replaceAll(
-          'src="/logo.svg"',
-          `src="data:image/svg+xml;base64,${readFileSync(join(root, "public/logo.svg")).toString("base64")}"`,
-        )
-      : inert(body);
+  const content = inert(body).replaceAll(
+    'src="/logo.svg"',
+    `src="data:image/svg+xml;base64,${readFileSync(join(root, "public/logo.svg")).toString("base64")}"`,
+  );
   const fixtureStyles =
     twin === "season" && "echo" in overrides
       ? styles.replaceAll(/url\(\/fonts\/([a-z0-9-]+\.woff2)\)/g, (_, filename: string) => {

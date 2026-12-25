@@ -129,13 +129,13 @@ export function contentExpectations(scenario) {
     ];
   }
   if (scenario.route === "/") {
-    const values = unavailable ? ["", "", "", "", ""] : ["4", "50", "20", "10", "unclaimed"];
+    const values = unavailable ? ["", ""] : ["4", "50"];
     return [
       unavailable
         ? { selector: '[data-testid="member-count"]', count: 0 }
         : { selector: '[data-testid="member-count"]', text: "84 members · 12 online" },
-      { selector: '[data-testid="rank-stack"] > div', count: 5 },
-      ...["prospect", "member", "soldier", "veteran", "legend"].map((rank, i) => ({
+      { selector: '[data-testid="rank-stack"] > div', count: 2 },
+      ...["prospect", "member"].map((rank, i) => ({
         selector: `[data-rank="${rank}"] dd`,
         text: values[i],
       })),
@@ -222,7 +222,7 @@ export function contentExpectations(scenario) {
   return [
     { selector: stats },
     { selector: `${stats} h2`, text: "Member stats" },
-    { selector: `${stats} [data-testid="profile-rank"]`, text: other ? "Prospect" : "Veteran" },
+    { selector: `${stats} [data-testid="profile-rank"]`, text: other ? "Prospect" : "Member" },
     { selector: `${stats} dl`, includes: other ? "1 day" : "637 days" },
     { selector: `${stats} dl`, includes: other ? "Former member" : "Current member" },
     {

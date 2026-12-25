@@ -26,7 +26,7 @@ function session(actor, moderator) {
   return { moderator, token, hash, actor };
 }
 
-export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }) {
+export async function assertEventCreateFormParity({ root, kit, databaseUrl }) {
   const sql = postgres(databaseUrl, { max: 1 });
   const actorPrefix = `900000193${String(randomInt(100_000_000)).padStart(8, "0")}`;
   const moderator = session(`${actorPrefix}0`, true);
@@ -80,7 +80,7 @@ export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }
       });
       const text = await response.text();
       assert.equal(response.status, status, context);
-      assert.equal(response.headers.get("x-two-renderer"), worker === on ? "kit" : null, context);
+      assert.equal(response.headers.get("x-two-renderer"), "kit", context);
       assert.equal(response.headers.get("content-type"), "application/json", context);
       assert.equal(response.headers.get("location"), null, context);
       assert.equal(response.headers.get("set-cookie"), null, context);
@@ -96,7 +96,7 @@ export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }
 
     const atLimit = formAtSize(formLimit);
     const oversized = formAtSize(formLimit + 1);
-    for (const worker of [hono, off, on]) {
+    for (const worker of [root, kit]) {
       for (const [label, status, options, expected] of [
         [
           "foreign oversized form",
@@ -140,7 +140,7 @@ export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }
       [form, "valid unpadded form"],
       [atLimit, "valid form at the 32 KiB limit"],
     ];
-    for (const worker of [hono, off, on]) {
+    for (const worker of [root, kit]) {
       for (const [body, label] of successCases) {
         const { context, payload } = await post(worker, { label, body, status: 201 });
         const key = payload.data?.event_key;
@@ -202,5 +202,5 @@ export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }
       await sql.end();
     }
   }
-  console.log("PASS Worker POST /events form admission, draft output and default-off fallback");
+  console.log("PASS Worker POST /events form admission, draft output on both Kit entry points");
 }

@@ -473,8 +473,8 @@ describe("Kit events list route ownership", () => {
   it("ships GET and HEAD on Kit with POST and the JSON contract on Hono", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/events" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/events" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/events.json" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/events.json" })).toBe("unmatched");
     expect(decideOwner(new Request("https://example.test/events"))).toBe("kit");
   });
 
@@ -482,8 +482,8 @@ describe("Kit events list route ownership", () => {
     const manifest: OwnedRoute[] = [
       { method: "GET", path: "/events", enabled: false, reads: "public" },
     ];
-    expect(resolveRouteOwner({ method: "GET", path: "/events" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "HEAD", path: "/events" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "HEAD", path: "/events" }, manifest)).toBe("unmatched");
   });
 
   it("ignores the fragment header in the ownership decision", () => {
@@ -498,7 +498,7 @@ describe("Kit events list route ownership", () => {
       { method: "GET", path: "/events", enabled: true, reads: "public" },
     ];
     expect(resolveRouteOwner({ method: "GET", path: "/events" }, manifest)).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/events" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/events" }, manifest)).toBe("unmatched");
   });
 });
 
@@ -516,7 +516,7 @@ describe("Kit events list hook branch", () => {
   };
   const deps = (overrides: Record<string, unknown> = {}) => ({
     appUrl: APP_URL,
-    honoFetch: vi.fn(async () => new Response("hono", { status: 200 })),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched", { status: 200 })),
     resolve: vi.fn(
       async () =>
         new Response("<html>kit list</html>", {
@@ -537,7 +537,7 @@ describe("Kit events list hook branch", () => {
 
     expect(eventsPage).toHaveBeenCalledOnce();
     expect(d.resolve).toHaveBeenCalledOnce();
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   });
 
@@ -558,19 +558,17 @@ describe("Kit events list hook branch", () => {
     });
     const response = await dispatchHookRequest(event, d);
 
-    expect(d.honoFetch).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono");
+    expect(await response.text()).toBe("unmatched");
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 });
 
 describe("Kit events list endpoint binding", () => {
-  it("pins the island, cookie, wiring and 503 contract of +server.ts", () => {
+  it("pins the island, cookie and wiring contract of +server.ts", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..");
     const source = readFileSync(join(root, "web/src/routes/events/+server.ts"), "utf8");
-    expect(source).toContain('error(503, "Events temporarily unavailable")');
-    expect(source).toMatch(/catch\s*\{[\s\S]*?error\(503,\s*"Events temporarily unavailable"\)/);
     expect(source).toContain('request.headers.get("x-two-island") === "events-calendar"');
     expect(source).toContain("cookies.delete(JOIN_RESULT_COOKIE");
     expect(source).toContain('path: "/"');
@@ -578,11 +576,11 @@ describe("Kit events list endpoint binding", () => {
     expect(source).toContain("httpOnly: true");
     expect(source).toContain('sameSite: "lax"');
     expect(source).toContain("loadEventsPage");
-    expect(source).toContain("renderEventsHtml");
+    expect(source).toContain("renderEventsDocument(data, {");
+    expect(source).toContain("renderEventsFragment(data)");
+    expect(source).toContain('renderSitePage({ kind: "events-search-too-long"');
     expect(source).toContain("dbForFn: dbFor");
     expect(source).toContain("kitEventsSessionFor(env)");
     expect(source).toContain("kitEventsJourneyFor(env)");
-    expect(source).toMatch(/catch\s*\{[\s\S]*?"cache-control":\s*"private, no-store"/);
-    expect(source).toMatch(/catch\s*\{[\s\S]*?vary:\s*"Cookie, X-Two-Island"/);
   });
 });

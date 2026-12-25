@@ -26,7 +26,7 @@ const profilePath = `/members/${owner}`;
 const base = "Synthetic saved profile";
 const draft = "Synthetic rejected draft <example>";
 const updated = "Synthetic native-form save";
-const fallbackBio = "Synthetic fallback form save";
+const repeatedBio = "Synthetic repeated form save";
 const requestId = "0123456789abcdef";
 const viewports = [
   { width: 1280, height: 800 },
@@ -71,14 +71,23 @@ async function envelope(response) {
   };
 }
 
-async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasLiveOwnerSession }) {
+async function nativeForm({
+  kit,
+  root,
+  cookie,
+  moderatorCookie,
+  readProfile,
+  hasLiveOwnerSession,
+}) {
   const directory = process.env.KIT_PROFILE_WRITE_EVIDENCE_DIR;
   if (directory) await mkdir(directory, { recursive: true });
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ javaScriptEnabled: false });
     await context.route("**/*", (route) =>
-      [kit, off].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort(),
+      [kit, root].includes(new URL(route.request().url()).origin)
+        ? route.continue()
+        : route.abort(),
     );
     const [name, value] = cookie.split(/=(.*)/s);
     await context.addCookies([
@@ -161,7 +170,7 @@ async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasL
 
     const get = await page.goto(kit + profilePath);
     assert.equal(get.status(), 200);
-    assert.equal(get.headers()["x-two-renderer"], undefined);
+    assert.equal(get.headers()["x-two-renderer"], "kit");
     assert.equal(await form.getAttribute("action"), profilePath);
     assert.equal(await form.locator('[name="_method"]').inputValue(), "PATCH");
     assert.equal(await bio.inputValue(), base);
@@ -209,59 +218,57 @@ async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasL
     await assertSaved(updated);
 
     // Both Workers share a loopback hostname. Keep the context's live bearer
-    // through document rotations as the browser moves to the flag-off Worker.
+    // through document rotations as the browser moves to the root Worker.
     await assertLiveBearer();
-    const fallbackPage = await page.goto(off + profilePath);
-    assert.equal(fallbackPage.status(), 200);
-    assert.equal(fallbackPage.headers()["x-two-renderer"], undefined);
+    const repeatedPage = await page.goto(root + profilePath);
+    assert.equal(repeatedPage.status(), 200);
+    assert.equal(repeatedPage.headers()["x-two-renderer"], "kit");
     assert.equal(await bio.inputValue(), updated);
     assert.equal(await timezone.inputValue(), "Europe/London");
     assert.equal(await hide.isChecked(), true);
-    await bio.fill(fallbackBio);
+    await bio.fill(repeatedBio);
     await waitForFill();
     await assertLiveBearer();
-    const fallback = await submit(off);
-    assert.equal(fallback.status(), 303);
-    assert.equal(fallback.headers()["x-two-renderer"], undefined);
-    assert.equal(fallback.headers().location, profilePath);
+    const repeated = await submit(root);
+    assert.equal(repeated.status(), 303);
+    assert.equal(repeated.headers()["x-two-renderer"], "kit");
+    assert.equal(repeated.headers().location, profilePath);
     await page.waitForLoadState("load");
-    assert.equal(page.url(), off + profilePath);
+    assert.equal(page.url(), root + profilePath);
     assert.equal(
       await page.getByTestId("profile-edit").getAttribute("data-saved-bio"),
-      fallbackBio,
+      repeatedBio,
     );
-    const beforeDenial = await assertSaved(fallbackBio);
+    const beforeDenial = await assertSaved(repeatedBio);
 
-    const fallbackBody = fallback.request().postData();
-    assert.ok(fallbackBody, "the fallback submitted a native form body");
-    const deniedForm = new URLSearchParams(fallbackBody);
-    deniedForm.set("bio", "Synthetic denied fallback draft");
-    const denied = await send(off, profilePath, {
+    const repeatedBody = repeated.request().postData();
+    assert.ok(repeatedBody, "the root Worker received a native form body");
+    const deniedForm = new URLSearchParams(repeatedBody);
+    deniedForm.set("bio", "Synthetic denied repeated draft");
+    const denied = await send(root, profilePath, {
       method: "POST",
       body: deniedForm,
       headers: { accept: "text/html" },
       cookie: moderatorCookie,
     });
     assert.equal(denied.status, 403);
-    assert.equal(denied.headers.get("x-two-renderer"), null);
+    assert.equal(denied.headers.get("x-two-renderer"), "kit");
     assert.equal(denied.headers.get("location"), null);
     assert.equal(denied.headers.get("vary"), "Accept");
     const denialPage = parseRenderedPage(await denied.text());
     const ownProfileLink = [...renderedElements(denialPage, { tag: "a" })].find(
       (link) => renderedAttribute(link, "data-testid") === "error-own-profile",
     );
-    assert.ok(ownProfileLink, "fallback reached the owner-only denial");
+    assert.ok(ownProfileLink, "root Worker reached the owner-only denial");
     assert.equal(renderedAttribute(ownProfileLink, "href"), "/profile");
     assert.deepEqual(await readProfile(), beforeDenial);
-    console.log(
-      "PASS installed Kit native profile save, same-session Hono fallback and write denial",
-    );
+    console.log("PASS installed Kit native profile save, same-session root save and write denial");
   } finally {
     await browser.close();
   }
 }
 
-export async function assertKitProfileWriteParity({ kit, steam, off, hono, databaseUrl, secret }) {
+export async function assertKitProfileWriteParity({ kit, steam, root, databaseUrl, secret }) {
   const sql = postgres(databaseUrl, { max: 1 });
   async function readProfile() {
     const [row] = await sql`select *, xmin::text as version from profiles where user_id = ${owner}`;
@@ -362,41 +369,41 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       assert.equal(kitResponse.headers.getSetCookie().length, 0);
       const [actual, legacy] = await Promise.all([
         envelope(kitResponse),
-        send(hono, profilePath, init).then(envelope),
+        send(root, profilePath, init).then(envelope),
       ]);
       assert.deepEqual(actual, legacy);
     }
     const guest = { method: "POST", body: "_method=PATCH", headers: form };
-    const [guestKit, guestHono] = await Promise.all(
-      [kit, hono].map((origin) => send(origin, profilePath, guest).then(envelope)),
+    const [guestKit, guestRoot] = await Promise.all(
+      [kit, root].map((origin) => send(origin, profilePath, guest).then(envelope)),
     );
     assert.equal(guestKit.status, 303);
     assert.equal(guestKit.headers[4], "/auth/recover?next=%2Fprofile");
     assert.equal(guestKit.cookies.length, 1);
     assert.match(guestKit.cookies[0], /^__Host-two_expired_write=/);
-    assert.deepEqual(guestKit, guestHono);
+    assert.deepEqual(guestKit, guestRoot);
 
     const escapedOwner = `/members/%39${owner.slice(1)}`;
     const encoded = { method: "PATCH", body: "{", headers: json, cookie };
-    const [encodedKit, encodedHono] = await Promise.all(
-      [kit, hono].map(async (origin) => {
+    const [encodedKit, encodedRoot] = await Promise.all(
+      [kit, root].map(async (origin) => {
         const response = await send(origin, escapedOwner, encoded);
-        if (origin === kit) assert.equal(response.headers.get("x-two-renderer"), "kit");
+        assert.equal(response.headers.get("x-two-renderer"), "kit");
         return envelope(response);
       }),
     );
     assert.equal(encodedKit.status, 400);
-    assert.deepEqual(encodedKit, encodedHono);
+    assert.deepEqual(encodedKit, encodedRoot);
 
     const deniedFeed = { method: "PATCH", body: "{}", headers: json, cookie: outsiderCookie };
-    const [feedKit, feedHono] = await Promise.all(
-      [kit, hono].map((origin) =>
+    const [feedKit, feedRoot] = await Promise.all(
+      [kit, root].map((origin) =>
         send(origin, "/members/synthetic%2Emd", deniedFeed).then(envelope),
       ),
     );
     assert.equal(feedKit.status, 403);
     assert.equal(feedKit.body, "Forbidden");
-    assert.deepEqual(feedKit, feedHono);
+    assert.deepEqual(feedKit, feedRoot);
     for (const [path, accept] of [
       [profilePath, "*/*"],
       [`${profilePath}?/unknown`, "text/html"],
@@ -416,7 +423,7 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       const editor = [...renderedElements(document, { tag: "form" })].find(
         (candidate) => renderedAttribute(candidate, "data-testid") === "profile-form",
       );
-      assert.ok(editor, "fallback response contains a parsed editor form");
+      assert.ok(editor, "repeated response contains a parsed editor form");
       assert.equal(renderedAttribute(editor, "method"), "post");
       assert.equal(renderedAttribute(editor, "action"), profilePath);
       const [bio] = renderedElements(editor, { tag: "textarea", id: "profile-bio" });
@@ -436,7 +443,7 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
         headers: { ...headers, origin: "https://outside.invalid" },
       };
       const [native, legacy] = await Promise.all(
-        [kit, hono].map((origin) => send(origin, profilePath, init).then(envelope)),
+        [kit, root].map((origin) => send(origin, profilePath, init).then(envelope)),
       );
       assert.equal(native.status, 403);
       assert.equal(native.headers[1], "Accept");
@@ -449,36 +456,36 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       headers: { ...form, origin: "https://outside.invalid" },
     };
     const [suffixNative, suffixLegacy] = await Promise.all(
-      [kit, hono].map((origin) => send(origin, `${profilePath}.md`, suffixInit).then(envelope)),
+      [kit, root].map((origin) => send(origin, `${profilePath}.md`, suffixInit).then(envelope)),
     );
     assert.equal(suffixNative.status, 403);
     assert.equal(suffixNative.body.error, "cross_origin");
     assert.deepEqual(suffixNative, suffixLegacy);
-    const disabled = await send(off, profilePath, {
+    const disabled = await send(root, profilePath, {
       method: "PATCH",
       body: "{",
       headers: json,
       cookie,
     });
-    assert.equal(disabled.headers.get("x-two-renderer"), null);
+    assert.equal(disabled.headers.get("x-two-renderer"), "kit");
     assert.equal(disabled.status, 400);
     await disabled.body.cancel();
 
     for (const path of ["/members", "/members/"]) {
       for (const method of ["GET", "HEAD"]) {
         const results = await Promise.all(
-          [kit, hono].map((origin) => send(origin, path, { method, cookie })),
+          [kit, root].map((origin) => send(origin, path, { method, cookie })),
         );
         for (const response of results) {
           assert.equal(response.status, 404);
-          assert.equal(response.headers.get("x-two-renderer"), null);
+          assert.equal(response.headers.get("x-two-renderer"), "kit");
           assert.equal(response.headers.getSetCookie().length, 0);
         }
         assert.deepEqual(await envelope(results[0]), await envelope(results[1]));
       }
     }
 
-    await nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasLiveOwnerSession });
+    await nativeForm({ kit, root, cookie, moderatorCookie, readProfile, hasLiveOwnerSession });
     // Document navigation rotates the browser's bearer. Issue a fresh token
     // for the independent PATCH probe so it cannot rely on predecessor grace.
     const patchCookie = await session(owner);
@@ -523,10 +530,8 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       select count(*)::int as total from member_data_access_logs
       where viewer_discord_id in ${sql(viewers)}`;
     assert.equal(audit.total, 0);
-    await assertSteamProfile({ steam, off, newCookie: () => session(owner), sql, owner });
-    console.log(
-      "PASS profile write flag, admission, wire parity, native drafts and editor payload",
-    );
+    await assertSteamProfile({ steam, off: root, newCookie: () => session(owner), sql, owner });
+    console.log("PASS profile write, admission, wire parity, native drafts and editor payload");
   } finally {
     try {
       await sql.begin(async (tx) => {

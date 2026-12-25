@@ -459,7 +459,7 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
   const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
     appUrl: APP_URL,
     featuredImageHosts: "",
-    honoFetch: vi.fn(async () => new Response("hono", { status: 200 })),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched", { status: 200 })),
     resolve: vi.fn(async () => new Response("kit", { status: 200 })),
     ...overrides,
   });
@@ -477,17 +477,17 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
     const { token } = await seedSession(store);
     const sessionFor = vi.fn(async (_event: HookEventLike) => guestLocals());
     const event = eventFor(
-      "/privacy",
+      "/unowned",
       [await pair(SESSION_COOKIE, token)],
       "next.example.test",
-      "/privacy",
+      "/[...path]",
     );
     const deps = depsFor({ sessionFor });
     const res = await dispatchHookRequest(event, deps);
     expect(sessionFor).not.toHaveBeenCalled();
-    expect(deps.honoFetch).toHaveBeenCalledTimes(1);
+    expect(deps.resolveUnmatched).toHaveBeenCalledTimes(1);
     expect(deps.resolve).not.toHaveBeenCalled();
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
     expect(res.headers.getSetCookie()).toEqual([]);
   });
 
@@ -568,7 +568,7 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
     const deps = depsFor({ manifest: KIT_MANIFEST, sessionFor });
     await dispatchHookRequest(event, deps);
     expect(sessionFor).not.toHaveBeenCalled();
-    expect(deps.honoFetch).toHaveBeenCalledTimes(1);
+    expect(deps.resolveUnmatched).toHaveBeenCalledTimes(1);
   });
 
   it("without a bridge the dispatch merges only the correlation id (no session locals)", async () => {
@@ -701,7 +701,7 @@ describe("kitSessionBridge (production hook composition)", () => {
     const audited: AccessEntry[] = [];
     const res = await dispatchHookRequest(event, {
       appUrl: "https://next.example.test",
-      honoFetch: async () => new Response("hono", { status: 200 }),
+      resolveUnmatched: async () => new Response("unmatched", { status: 200 }),
       resolve,
       manifest: [
         {
@@ -744,7 +744,7 @@ describe("kitSessionBridge (production hook composition)", () => {
     const audited: AccessEntry[] = [];
     const res = await dispatchHookRequest(event, {
       appUrl: "https://next.example.test",
-      honoFetch: async () => new Response("hono", { status: 200 }),
+      resolveUnmatched: async () => new Response("unmatched", { status: 200 }),
       manifest: ROUTE_MANIFEST,
       resolve: async () =>
         new Response(

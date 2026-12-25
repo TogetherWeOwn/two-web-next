@@ -1,26 +1,14 @@
-import { build } from "esbuild";
-import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
+import { kitWorkerBundle } from "./helpers/kit-worker-bundle";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 describe("keyed admin/event handlers in workerd", () => {
   let mf: Miniflare;
   beforeAll(async () => {
-    const bundle = await build({
-      entryPoints: ["test/fixtures/keyed-admin-event-worker.ts"],
-      bundle: true,
-      write: false,
-      format: "esm",
-      platform: "browser",
-      target: "es2022",
-      conditions: ["workerd", "worker", "browser"],
-      external: ["node:*", "cloudflare:*"],
-      plugins: [workerNodeBuiltins],
-    });
     mf = new Miniflare(
       convertV4MiniflareOptions({
         modules: true,
-        script: bundle.outputFiles![0]!.text,
+        script: await kitWorkerBundle(false, "test/fixtures/keyed-admin-event-worker.ts"),
         compatibilityDate: "2026-09-29",
         compatibilityFlags: ["nodejs_compat"],
         outboundService: async () => {

@@ -51,24 +51,18 @@ export function withEventMarkdownDatabaseCleanup(run, sql, sessionHash, buckets)
 }
 
 export async function assertEventMarkdownParity({
-  hono,
+  root,
   kit,
   startKit,
   assertEventDetail,
   databaseUrl,
   connectDatabase = postgres,
 }) {
-  const [off, on] = await Promise.all(
-    ["false", "true"].map((flag) =>
-      startKit(`kit-event-markdown-${flag}`, {
-        APP_URL: hono.origin,
-        KIT_ROUTE_EVENT_MARKDOWN: flag,
-        KIT_ROUTE_PUBLIC_API: flag,
-        KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
-        E2E_PUBLIC_READ_BUDGET: "3",
-      }),
-    ),
-  );
+  const limited = await startKit("kit-event-markdown", {
+    APP_URL: root.origin,
+    KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
+    E2E_PUBLIC_READ_BUDGET: "3",
+  });
   const sql = connectDatabase(databaseUrl, { max: 1 });
   const token = `two_${randomBytes(32).toString("base64url")}`;
   const sessionHash = createHash("sha256").update(token).digest("hex");
@@ -79,17 +73,17 @@ export async function assertEventMarkdownParity({
     return { "cf-connecting-ip": ip, "x-forwarded-for": ip };
   }
 
-  async function request(target, path, { status, owner = null, method = "GET", headers = {} }) {
+  async function request(target, path, { status, method = "GET", headers = {} }) {
     const label = `${target.name}: ${method} ${path}`;
     const result = await fetch(`${target.origin}${path}`, {
       method,
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
-      headers: { origin: hono.origin, ...headers },
+      headers: { origin: root.origin, ...headers },
     });
     const body = await result.text();
     assert.equal(result.status, status, label);
-    assert.equal(result.headers.get("x-two-renderer"), owner, `${label}: route owner`);
+    assert.equal(result.headers.get("x-two-renderer"), "kit", `${label}: route owner`);
     assert.ok(result.headers.get("x-request-id"), `${label}: request correlation`);
     assert.ok(result.headers.get("content-security-policy"), `${label}: security policy`);
     assert.deepEqual(result.headers.getSetCookie(), [], `${label}: no cookie effects`);
@@ -97,26 +91,21 @@ export async function assertEventMarkdownParity({
     return { body, headers: result.headers };
   }
 
-  async function parity(path, { native = true, headers = {}, ...options }) {
+  async function parity(path, { headers = {}, ...options }) {
     const init = { ...options, headers: { ...fixtureClient(), ...headers } };
-    const direct = await request(hono, path, init);
-    for (const target of [off, on]) {
-      const result = await request(target, path, {
-        ...init,
-        owner: target === on && native ? "kit" : null,
-      });
-      const normalize = ({ body, headers }) =>
-        body
-          .replaceAll(headers.get("x-request-id"), "REQUEST_ID")
-          .replace(/nonce="[^"]+"/g, 'nonce="NONCE"');
-      assert.equal(normalize(result), normalize(direct), `${target.name}: ${path} body`);
-      for (const name of wireHeaders)
-        assert.equal(
-          result.headers.get(name),
-          direct.headers.get(name),
-          `${target.name}: ${path} ${name}`,
-        );
-    }
+    const direct = await request(root, path, init);
+    const result = await request(limited, path, init);
+    const normalize = ({ body, headers }) =>
+      body
+        .replaceAll(headers.get("x-request-id"), "REQUEST_ID")
+        .replace(/nonce="[^"]+"/g, 'nonce="NONCE"');
+    assert.equal(normalize(result), normalize(direct), `${limited.name}: ${path} body`);
+    for (const name of wireHeaders)
+      assert.equal(
+        result.headers.get(name),
+        direct.headers.get(name),
+        `${limited.name}: ${path} ${name}`,
+      );
     return direct;
   }
 
@@ -160,8 +149,12 @@ export async function assertEventMarkdownParity({
           assert.equal(result.headers.get(name), initial.headers.get(name), `${path}: 304 ${name}`);
         assert.equal(result.headers.get("content-type"), null, `${path}: 304 media type`);
       }
-      const absent = await request(kit, path, { status: 200, headers: fixtureClient() });
-      assert.equal(absent.headers.get("content-type"), markdownType, `${path}: binding absent`);
+      const installed = await request(kit, path, { status: 200, headers: fixtureClient() });
+      assert.equal(
+        installed.headers.get("content-type"),
+        markdownType,
+        `${path}: default configuration`,
+      );
     }
 
     for (const [status, name, body] of [
@@ -192,14 +185,13 @@ export async function assertEventMarkdownParity({
 
     const path = detail(keys.published);
     const query = "?crawler=%2F&crawler=2";
-    await parity(`/%65vents.md${query}`, { status: 200, native: false });
+    await parity(`/%65vents.md${query}`, { status: 200 });
     await parity(`/events%2Emd${query}`, {
       status: 304,
-      native: false,
       method: "HEAD",
       headers: { "if-none-match": "*" },
     });
-    await parity("/events.md", { status: 404, native: false, method: "POST" });
+    await parity("/events.md", { status: 404, method: "POST" });
     const redirected = await parity(`${detail(keys.published.toLowerCase())}${query}`, {
       status: 301,
     });
@@ -237,9 +229,13 @@ export async function assertEventMarkdownParity({
       assert.equal(error.headers.get("x-robots-tag"), "noindex, nofollow", spelling);
     }
     await parity(`${nested}${query}`, { status: 404, method: "HEAD" });
-    const absent = await request(kit, nested, { status: 404, headers: fixtureClient() });
-    assert.equal(absent.headers.get("content-type"), markdownType, `${nested}: binding absent`);
-    const lineBreak = await parity(detail("bad%0Akey"), { status: 404, native: false });
+    const installed = await request(kit, nested, { status: 404, headers: fixtureClient() });
+    assert.equal(
+      installed.headers.get("content-type"),
+      markdownType,
+      `${nested}: default configuration`,
+    );
+    const lineBreak = await parity(detail("bad%0Akey"), { status: 404 });
     assert.match(lineBreak.headers.get("content-type"), /^text\/html/);
     for (const miss of [
       `${nested}/`,
@@ -249,33 +245,28 @@ export async function assertEventMarkdownParity({
       "/e/a/b.MD",
       "/api/e/a/b.md",
     ]) {
-      const error = await parity(miss, { status: 404, native: false });
+      const error = await parity(miss, { status: 404 });
       assert.match(error.headers.get("content-type"), /^text\/html/, miss);
     }
-    await parity(nested, { status: 404, native: false, method: "POST" });
+    await parity(nested, { status: 404, method: "POST" });
     const rsvp = await parity(`/e/${keys.published}/rsvp`, {
       status: 303,
-      native: false,
       method: "POST",
     });
-    assert.equal(rsvp.headers.get("location"), `/join/discord?next=%2Fe%2F${keys.published}`);
-    await parity(`${path}/`, { status: 404, native: false });
-    await parity(`${path}/__data.json`, { status: 404, native: false });
-    await parity(path, { status: 404, native: false, method: "POST" });
-    for (const target of [off, on]) {
-      const page = await request(target, `/e/${keys.published}`, {
-        status: 200,
-        owner: "kit",
-        headers: fixtureClient(),
-      });
-      assert.match(page.headers.get("content-type"), /^text\/html/);
-      const bare = await request(target, "/e/.md", {
-        status: 404,
-        owner: "kit",
-        headers: fixtureClient(),
-      });
-      assert.match(bare.headers.get("content-type"), /^text\/html/);
-    }
+    assert.equal(rsvp.headers.get("location"), `/auth/discord?next=%2Fe%2F${keys.published}`);
+    await parity(`${path}/`, { status: 404 });
+    await parity(`${path}/__data.json`, { status: 404 });
+    await parity(path, { status: 404, method: "POST" });
+    const page = await request(limited, `/e/${keys.published}`, {
+      status: 200,
+      headers: fixtureClient(),
+    });
+    assert.match(page.headers.get("content-type"), /^text\/html/);
+    const bare = await request(limited, "/e/.md", {
+      status: 404,
+      headers: fixtureClient(),
+    });
+    assert.match(bare.headers.get("content-type"), /^text\/html/);
 
     async function hits(bucket, expected) {
       const [{ count }] =
@@ -288,38 +279,34 @@ export async function assertEventMarkdownParity({
     ]) {
       const headers = { ...fixtureClient(), accept: "application/json" };
       const bucket = buckets.at(-1);
-      await request(off, "/events.md", { status: 200, headers });
+      await request(limited, "/events.md", { status: 200, headers });
       await hits(bucket, 1);
-      await request(on, conditionalPath, {
+      await request(limited, conditionalPath, {
         status: 304,
-        owner: "kit",
         headers: { ...headers, "if-none-match": "*" },
       });
       await hits(bucket, 2);
-      await request(on, "/api/public/events", { status: 200, owner: "kit", headers });
+      await request(limited, "/api/public/events", { status: 200, headers });
       await hits(bucket, 3);
-      for (const target of [off, on]) {
-        const result = await request(target, limitedPath, {
-          status: 429,
-          method,
-          owner: target === on ? "kit" : null,
-          headers: { ...headers, "if-none-match": "*" },
-        });
-        assert.match(result.headers.get("retry-after"), /^[1-9]\d*$/);
-        assert.equal(result.headers.get("cache-control"), "no-store, private");
-        assert.equal(result.headers.get("content-type"), "text/plain; charset=UTF-8");
-        assert.equal(result.headers.get("vary"), "Accept");
-        assert.equal(result.headers.get("etag"), null);
-        assert.equal(result.headers.get("location"), null);
-        if (method === "GET") assert.equal(result.body, "Too many requests");
-      }
+      const result = await request(limited, limitedPath, {
+        status: 429,
+        method,
+        headers: { ...headers, "if-none-match": "*" },
+      });
+      assert.match(result.headers.get("retry-after"), /^[1-9]\d*$/);
+      assert.equal(result.headers.get("cache-control"), "no-store, private");
+      assert.equal(result.headers.get("content-type"), "text/plain; charset=UTF-8");
+      assert.equal(result.headers.get("vary"), "Accept");
+      assert.equal(result.headers.get("etag"), null);
+      assert.equal(result.headers.get("location"), null);
+      if (method === "GET") assert.equal(result.body, "Too many requests");
       await hits(bucket, 3);
     }
     console.log(
       "PASS installed Worker legacy event Markdown suffix, redirects and neighboring routes",
     );
     console.log(
-      "PASS installed Worker event Markdown fallback, wire parity, suffix precedence and shared read budget",
+      "PASS installed Worker event Markdown, wire parity, suffix precedence and shared read budget",
     );
     await assertEventDetail({ key: keys.past, title: titleFor("past"), headers: fixtureClient() });
   };

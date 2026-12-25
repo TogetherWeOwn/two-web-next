@@ -15,6 +15,7 @@ import {
   SESSION_ROLE_RECHECK_SECONDS,
 } from "../src/sessions";
 import app from "./app";
+import site from "./helpers/site-app";
 import contract from "./fixtures/bot-site-contract-v2.json";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
@@ -246,6 +247,40 @@ const proofPath = "/__probe/voice-move/session";
 const pins = { discord_id: memberId, channel_ids: [target, source] };
 const version = { id: "12345678-1234-4321-8123-123456789abc", tag: "a".repeat(40) };
 const throttleStore = vi.fn();
+it("matches the dedicated session and sends one move through encoded Kit paths", async () => {
+  const post = (path: string, body: unknown) =>
+    site.request(
+      path,
+      {
+        method: "POST",
+        headers: { cookie, origin: STAGING_APP_URL, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      probeEnv({ CF_VERSION_METADATA: version }),
+    );
+  const path = "/__probe/voice%2Dmove";
+  const matched = await post(path + "/ses%73ion", pins);
+  expect(matched.headers.get("x-two-renderer")).toBe("kit");
+  expect(matched.headers.has("set-cookie")).toBe(false);
+  expect(await matched.json()).toMatchObject({
+    matched: true,
+    revision: { version_id: version.id, commit: version.tag },
+  });
+  expect(outbound).not.toHaveBeenCalled();
+  const receipt = success(move.results.moved);
+  outbound.mockResolvedValueOnce(Response.json(receipt));
+  const result = await post(path, { channel_id: target });
+  expect(result.headers.get("x-two-renderer")).toBe("kit");
+  expect(result.headers.has("set-cookie")).toBe(false);
+  expect(await result.json()).toEqual(receipt);
+  expect(outbound).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(outbound.mock.calls[0]![1]?.body))).toEqual({
+    action: "voice.move_member",
+    discord_id: memberId,
+    channel_id: target,
+  });
+});
+
 type ProofRequest = {
   bindings?: Partial<Env>;
   headers?: HeadersInit;

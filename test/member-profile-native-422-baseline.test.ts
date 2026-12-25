@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Browser, BrowserContext, Page } from "playwright";
 import type { Env } from "../src/env";
 import { PROFILE_HONEY_FIELD, PROFILE_OPENED_AT_FIELD } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { registerProfileParticipationBrowserCases } from "./helpers/profile-participation-browser";
@@ -65,7 +65,7 @@ async function setup(saveFailure?: Error) {
   const store = createMemoryProfileStore([member]);
   const save = vi.spyOn(store, "save");
   if (saveFailure) save.mockRejectedValue(saveFailure);
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async () => true,

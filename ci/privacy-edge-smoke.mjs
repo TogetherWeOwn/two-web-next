@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { POLICY_VERSION } from "../src/privacy.ts";
 import { readGitHubMetadataJson } from "./github-metadata-json.mjs";
 import { rollbackTarget } from "./gradual-promote/gradual-promote.mjs";
+import { publishedVersion } from "./legal-page-version.mjs";
 import { APEX_ORIGIN } from "./operator-constants.mjs";
 import {
   assertProductionHold,
@@ -12,6 +13,7 @@ import {
   assertProductionRequest,
   autoApproveEnabled,
 } from "./production-deploy-gate.mjs";
+import { readResponseJson, readResponseText } from "../lib/response-body.mjs";
 
 export async function verifyActivation(env, fetchImpl) {
   assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
@@ -71,7 +73,7 @@ export async function verifyServing(deployments, expected, fetchImpl) {
     signal: AbortSignal.timeout(10_000),
   });
   assert.equal(up.status, 200);
-  const { revision } = await up.json();
+  const { revision } = await readResponseJson(up);
   assert.equal(revision?.commit, expected);
   assert.equal(revision?.version_id, versionId);
 }
@@ -92,23 +94,21 @@ export async function verifyPrivacy(mode, send) {
     });
   const markdown = await request(`${path}.md`, { "cache-control": "no-cache" });
   assert.equal(markdown.statusCode, 200);
-  const version = (await markdown.body.text()).match(/^Version ([1-9]\d*)\r?$/m)?.[1];
-  assert.ok(version, "privacy Markdown must identify the published version");
-  if (mode === "attached") assert.equal(version, String(POLICY_VERSION));
-  const marker = new RegExp(`>\\s*Version ${version}, current policy\\s*<`);
+  const version = publishedVersion("/privacy.md", await readResponseText(markdown.body));
+  if (mode === "attached") assert.equal(version, POLICY_VERSION);
   const header = "x-two-privacy-cache";
   const expectedState = mode === "attached" ? "hit" : undefined;
   let html;
   let page;
   for (let attempt = 0; attempt < 8; attempt++) {
     page = await request(path);
-    html = await page.body.text();
+    html = await readResponseText(page.body);
     if (page.statusCode === 200 && page.headers[header] === expectedState) break;
     await delay(1000);
   }
   assert.equal(page.statusCode, 200);
   assert.equal(page.headers[header], expectedState);
-  assert.ok(marker.test(html), "unexpected document policy version");
+  assert.equal(publishedVersion("/privacy", html), version, "unexpected document policy version");
   assert.ok(html.includes(`rel="canonical" href="${path}"`));
   assert.match(page.headers["content-security-policy"] ?? "", /script-src 'self'/);
   assert.equal(page.headers["x-content-type-options"], "nosniff");
@@ -126,7 +126,11 @@ export async function verifyPrivacy(mode, send) {
       const bypass = await request(url, headers);
       assert.equal(bypass.statusCode, 200);
       assert.equal(bypass.headers[header], undefined);
-      assert.ok(marker.test(await bypass.body.text()), "unexpected bypass policy version");
+      assert.equal(
+        publishedVersion("/privacy", await readResponseText(bypass.body)),
+        version,
+        "unexpected bypass policy version",
+      );
     }
   }
   console.log(`Privacy edge ${mode}; published policy version ${version}.`);

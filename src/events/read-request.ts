@@ -1,6 +1,6 @@
 import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 import type { Env } from "../env";
-import { renderNotFoundDocument } from "../error-pages";
+import { renderNotFoundDocument } from "../error-responses";
 import {
   databaseUnavailable,
   endpointFailure,
@@ -9,7 +9,7 @@ import {
 } from "../error-responses";
 import { BRANDED_NOT_FOUND } from "../http/not-found";
 import { safeRequestId } from "../http/request-log";
-import { fetchPublicReadGuard, publicReadGuard, type Ctx } from "./routes-shared";
+import { fetchPublicReadGuard, publicReadGuard } from "./routes-shared";
 
 export interface EventReadWire {
   env: Env;
@@ -81,8 +81,7 @@ export async function fetchEventRead(
         status: BRANDED_NOT_FOUND.status,
         headers: withHeaders(BRANDED_NOT_FOUND.headers),
       }),
-    databaseUnavailable: () =>
-      endpointFailure(request, env.DISCORD_INVITE_URL, requestId, headers, true),
+    databaseUnavailable: () => endpointFailure(request, requestId, headers, true),
     admit: () => fetchPublicReadGuard(request, env, requestId, format),
   };
   let response: Response;
@@ -90,19 +89,12 @@ export async function fetchEventRead(
     response = await read(input);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    response = await unhandledEndpointError(
-      error,
-      request,
-      route,
-      env.DISCORD_INVITE_URL,
-      requestId,
-      headers,
-    );
+    response = await unhandledEndpointError(error, request, route, requestId, headers);
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
 }
 
-export function honoReadWire(c: Ctx): EventReadWire {
+export function honoReadWire(c: import("hono").Context<{ Bindings: Env }>): EventReadWire {
   return {
     env: c.env,
     req: c.req,

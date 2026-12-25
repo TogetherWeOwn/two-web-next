@@ -33,7 +33,7 @@ function fixture() {
   router.get("/503-db", () => {
     throw outage();
   });
-  router.get("/503-maintenance", maintenanceHandler(INVITE));
+  router.get("/503-maintenance", maintenanceHandler());
   return router;
 }
 

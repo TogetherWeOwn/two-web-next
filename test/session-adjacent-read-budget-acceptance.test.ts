@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AUTH_STATUS_COOKIE } from "../src/auth-status";
 import type { Env } from "../src/env";
 import { PUBLIC_EVENT_READS_PER_MINUTE } from "../src/events/routes-shared";
-import production from "../src/index";
+import app from "./app";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { Sql } from "../src/sessions";
@@ -46,8 +46,6 @@ function fixture() {
   );
   const sessions = createMemorySessionStore();
   const eventStore = vi.fn(() => null);
-  const app = new Hono<{ Bindings: Env }>();
-  app.route("/", production);
   const env = {
     APP_URL,
     SESSION_SECRET: SECRET,

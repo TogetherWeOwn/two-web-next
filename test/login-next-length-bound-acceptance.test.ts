@@ -14,6 +14,7 @@ import {
 } from "../src/return-journey";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
+import { knownRoster } from "./helpers/known-roster";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -285,6 +286,7 @@ function isolated() {
   const store = createMemorySessionStore();
   const fullEnv = {
     ...env,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fakeSql() },
   } as unknown as Env;

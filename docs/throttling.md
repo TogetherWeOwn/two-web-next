@@ -80,8 +80,8 @@ differs by call site:
   except a classified transport/server outage (see
   [`isDatabaseUnavailable`](../src/db/errors.ts)), which it rethrows so the
   global handler renders the shared 503 envelope (see
-  [`internalErrorHandler`](../src/error-responses.tsx), or
-  [`unhandledEndpointError`](../src/error-responses.tsx) for Kit's join start). The outage matrix pins
+  [`internalErrorHandler`](../src/error-responses.ts), or
+  [`unhandledEndpointError`](../src/error-responses.ts) for Kit's join start). The outage matrix pins
   the classified case: `GET /join/discord` and `GET /join/callback` answer 503
   on a refused Postgres socket (see
   [`test/db-outage-matrix.test.ts`](../test/db-outage-matrix.test.ts)). Non-error
@@ -114,7 +114,7 @@ RSVP writes use
 | Budget | Value | Constant | Buckets and routes |
 | --- | --- | --- | --- |
 | Auth | 10 / 60 s | `AUTH_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | `login-redirect` (`GET /auth/discord`) in [`src/auth/discord-login.ts`](../src/auth/discord-login.ts), `login-callback` (`GET /auth/discord/callback`), `qa-login` (`POST /auth/qa/:identity`) in [`src/auth/routes.ts`](../src/auth/routes.ts) and [`src/auth/qa-login.ts`](../src/auth/qa-login.ts), `login-recover` (`GET /auth/recover`, oversized `?next=` skips spend) in [`src/write-recovery.tsx`](../src/write-recovery.tsx), `alert-probe` in [`src/alert-probe.ts`](../src/alert-probe.ts) |
-| Join | 10 / 60 s | `JOIN_THROTTLE_PER_MINUTE` with `JOIN_THROTTLE_BUCKET = "join"` in [`src/join/service.ts`](../src/join/service.ts) | `join:<clientKey>` shared by `GET /join/discord` and `GET /join/callback` in [`src/join/route-shared.ts`](../src/join/route-shared.ts) (`GET /join` lives in [`src/join/route-page.ts`](../src/join/route-page.ts)) |
+| Join | 10 / 60 s | `JOIN_THROTTLE_PER_MINUTE` with `JOIN_THROTTLE_BUCKET = "join"` in [`src/join/service.ts`](../src/join/service.ts) | `join:<clientKey>` shared by `GET /join/discord` and `GET /join/callback` in [`src/join/route-shared.ts`](../src/join/route-shared.ts) (`GET /join` lives in [`web/src/routes/join/+page.server.ts`](../web/src/routes/join/+page.server.ts)) |
 | Write | 30 / 60 s | `WRITE_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | `logout` (`POST /logout` and `POST /logout/everywhere`) in [`src/auth/routes.ts`](../src/auth/routes.ts) and [`src/kit-sign-out.ts`](../src/kit-sign-out.ts) shares one budget across both routes and renderers. `event-write` on `POST /events`, `PATCH /events/:key` and `POST /events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}` in [`src/events/routes-writes.ts`](../src/events/routes-writes.ts). The default-off Kit event endpoints use the same bucket via [`src/events/kit-event-write-fetch.ts`](../src/events/kit-event-write-fetch.ts). |
 | Admin write | 30 / 60 s | `WRITE_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | `admin-write:<clientKey>` shared by [`src/admin/routes.tsx`](../src/admin/routes.tsx) (`POST /admin/queue/failed/:id/redispatch`, `POST /admin/events`, `POST /admin/events/:key`, `POST /admin/events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}`, `POST /admin/featured`, `POST /admin/featured/:id`, `POST /admin/featured/:id/unpublish`, `POST /admin/featured/:id/delete`, `PATCH /admin/affiliate-programs/:store`), the Kit event create, update, publish, cancel, duplicate, RSVP pause and RSVP reopen submissions in [`src/admin/event-form.tsx`](../src/admin/event-form.tsx), the Kit featured create, update, delete and unpublish submissions in [`src/admin/featured-actions.ts`](../src/admin/featured-actions.ts), Kit affiliate admission in [`src/admin/kit-affiliate-programs.ts`](../src/admin/kit-affiliate-programs.ts), Kit game review decisions (`POST /admin/game-reviews/:id`) in [`src/admin/kit-game-reviews.ts`](../src/admin/kit-game-reviews.ts), the staging Kit redispatch endpoint in [`src/admin/kit-queue-redispatch.ts`](../src/admin/kit-queue-redispatch.ts), and the loopback-only Kit fixture's `POST /admin/reconciliation/:key` in [`src/admin/kit-reconciliation-write.ts`](../src/admin/kit-reconciliation-write.ts) |
 | Profile write | 30 / 60 s | `PROFILE_WRITE_THROTTLE_PER_MINUTE` in [`src/profiles/routes-admission.ts`](../src/profiles/routes-admission.ts) | `profile-write:<viewerId>` per member on `PATCH /members/:user` and form-override `POST /members/:user` in [`src/profiles/routes-writes.tsx`](../src/profiles/routes-writes.tsx) via [`admitWrite`](../src/profiles/routes-admission.ts) |
@@ -180,7 +180,7 @@ charge the bucket. Failed guesses are not free, though: both QA-token gates
 draw on the per-client, per-isolate attempt budget in
 [`src/qa.ts`](../src/qa.ts) (`QA_ATTEMPT_CAPACITY` attempts, refilling one
 per second, the ops-token shape in
-[`src/admin/ops-overrides.tsx`](../src/admin/ops-overrides.tsx)). A presented
+[`src/admin/ops-overrides.ts`](../src/admin/ops-overrides.ts)). A presented
 token takes an attempt before the digest comparison and a match refunds it,
 so only failures drain a client; an exhausted budget answers the same 404
 before any comparison runs. It is DB-free and is not a `web_throttle_hits`

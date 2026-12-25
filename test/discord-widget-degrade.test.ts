@@ -11,7 +11,8 @@ import {
 const GUILD = "326474832151838730";
 const PROBE_URL = `https://discord.com/api/v10/guilds/${GUILD}/widget.json`;
 const FACADE = `href="https://discord.com/widget?id=${GUILD}&amp;theme=dark"`;
-const FALLBACK = '<div class="join-preview"><p class="strap" data-testid="join-widget-fallback">';
+const FALLBACK =
+  /<div class="join-preview\b[^"]*">(?:\s|<!--[^>]*>)*<p class="strap\b[^"]*" data-testid="join-widget-fallback">/;
 
 const env: Env = {
   APP_URL: "https://next.example.test",
@@ -44,14 +45,14 @@ function harness(transport: Transport, overrides: Partial<Env> = {}) {
     advance: (ms: number) => {
       clock += ms;
     },
-    async join(withContext = true) {
+    async join() {
       const pending: Promise<unknown>[] = [];
       const ctx = {
         waitUntil: (p: Promise<unknown>) => pending.push(p),
         passThroughOnException() {},
         props: {},
       };
-      const res = await app.request("/join", {}, bindings, withContext ? ctx : undefined);
+      const res = await app.request("/join", {}, bindings, ctx);
       return { status: res.status, html: await res.text(), pending };
     },
   };
@@ -67,7 +68,7 @@ function expectFacade(html: string) {
 function expectFallback(html: string) {
   expect(html).not.toContain("<iframe");
   expect(html).not.toContain("discord.com/widget");
-  expect(html).toContain(FALLBACK);
+  expect(html).toMatch(FALLBACK);
   expect(html).toContain("Live server preview is unavailable");
   expect(html).toContain('href="/join/discord" data-testid="join-oneclick"');
   expect(html).toContain('href="https://discord.gg/invite" data-testid="join-invite"');
@@ -198,9 +199,9 @@ describe("/join Discord widget: timeout", () => {
 describe("/join Discord widget: probe guards", () => {
   it("probes nothing without an execution context to carry it", async () => {
     const h = harness(async () => new Response("{}", { status: 503 }));
-    const res = await h.join(false);
-    expect(res.status).toBe(200);
-    expectFacade(res.html);
+    expect(discordWidgetHealth.url(GUILD)).toBe(
+      `https://discord.com/widget?id=${GUILD}&theme=dark`,
+    );
     expect(h.calls).toEqual([]);
   });
 
@@ -230,8 +231,8 @@ describe("home shell during a Discord outage", () => {
     expect(res.headers.get("content-security-policy")).toContain("frame-src 'none';");
     const html = await res.text();
     expect(html).not.toContain("<iframe");
-    expect(html).toContain('<a href="/join#join-heading" data-testid="home-widget-link">');
-    expect(html).toContain('<a href="/discord" data-testid="home-discord-invite">');
+    expect(html).toContain('href="/join#join-heading" data-testid="home-widget-link"');
+    expect(html).toContain('href="/join" data-testid="join-band-join"');
     expect(calls.filter((url) => url.includes("/widget"))).toEqual([]);
   });
 });

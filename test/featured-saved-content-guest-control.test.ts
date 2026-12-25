@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db";
 import { listPublishedFeatured, listVisibleFeatured } from "../src/featured";
 import { CHECKED_AT, savedFeatured } from "./helpers/featured-saved-content-cases";
-import { renderSavedHono, renderSavedKit } from "./helpers/featured-saved-content-render";
+import { renderSavedKit } from "./helpers/featured-saved-content-render";
 
 function queryFixture() {
   const calls: { sql: string; params: unknown[] }[] = [];
@@ -62,9 +62,7 @@ describe("saved preview: unchanged guest query and effect controls", () => {
     try {
       const row = savedFeatured();
       const before = structuredClone(row);
-      const hono = await renderSavedHono(row);
       const kit = await renderSavedKit(row);
-      expect(hono).toContain('data-status="live"');
       expect(kit).toContain('data-status="live"');
       expect(row).toEqual(before);
       expect(requests).toBe(0);

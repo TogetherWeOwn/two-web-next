@@ -9,6 +9,7 @@ import {
   unhandledEndpointError,
 } from "../error-responses";
 import { limitRequestBody } from "../http/body-limit";
+import { decodeRoutePath } from "../http/path";
 import { safeRequestId } from "../http/request-log";
 import { readSession, type SessionReadMode, storeForEnv } from "../http/session";
 import { signedCookiePairs, verifySignedCookie } from "../http/signed-cookie";
@@ -25,8 +26,20 @@ const WORKER_VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export const STAGING_VOICE_MOVE_PATH = "/__probe/voice-move";
 export const STAGING_VOICE_SESSION_PATH = "/__probe/voice-move/session";
 export const KIT_STAGING_VOICE_ROUTES = [
-  { method: "POST", path: STAGING_VOICE_MOVE_PATH, enabled: true, reads: "public" },
-  { method: "POST", path: STAGING_VOICE_SESSION_PATH, enabled: true, reads: "public" },
+  {
+    method: "POST",
+    path: STAGING_VOICE_MOVE_PATH,
+    enabled: true,
+    allowEncoded: true,
+    reads: "public",
+  },
+  {
+    method: "POST",
+    path: STAGING_VOICE_SESSION_PATH,
+    enabled: true,
+    allowEncoded: true,
+    reads: "public",
+  },
 ] as const;
 type Web = { Bindings: Env };
 type Receipt = Awaited<ReturnType<typeof send>>;
@@ -230,7 +243,7 @@ export function registerStagingVoiceMove(app: Hono<Web>): void {
 }
 
 export async function fetchKitStagingVoiceProbe(request: Request, env: Env, requestId?: string) {
-  const path = new URL(request.url).pathname;
+  const path = decodeRoutePath(new URL(request.url).pathname);
   if (
     request.method !== "POST" ||
     (path !== STAGING_VOICE_MOVE_PATH && path !== STAGING_VOICE_SESSION_PATH)
@@ -241,7 +254,7 @@ export async function fetchKitStagingVoiceProbe(request: Request, env: Env, requ
   try {
     const refusal = stagingVoiceAdmission(request, env);
     if (refusal === 404) return voiceRefusal("not_found", 404, id);
-    if (refusal === 403) return await opsCrossOriginResponse(request, env.DISCORD_INVITE_URL, id);
+    if (refusal === 403) return await opsCrossOriginResponse(request, id);
     const limited = await limitRequestBody(request, "action");
     if (!limited.ok) return await probeUploadRefusal(request, limited.status, id);
     if (path === STAGING_VOICE_SESSION_PATH) return await matchSession(limited.request, env, id);
@@ -251,10 +264,9 @@ export async function fetchKitStagingVoiceProbe(request: Request, env: Env, requ
       "staging-voice-move",
       AUTH_THROTTLE_PER_MINUTE,
     );
-    if (verdict.limited)
-      return await publicRateLimitResponse(request, env.DISCORD_INVITE_URL, id, verdict.retryAfter);
+    if (verdict.limited) return await publicRateLimitResponse(request, id, verdict.retryAfter);
     return await moveMember(limited.request, env, id);
   } catch (err) {
-    return unhandledEndpointError(err, request, path, env.DISCORD_INVITE_URL, id);
+    return unhandledEndpointError(err, request, path, id);
   }
 }

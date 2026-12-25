@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEALS_EDGE_FILL, dealsEdgeDocumentTtl } from "../src/deals-edge-policy";
 import { GDA_BATCH_MAX, type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
 import {
   discoveryDealCards,
@@ -88,6 +89,7 @@ function client(
   return { gda, fetcher };
 }
 const lastLog = () => info.mock.calls.at(-1)?.[0];
+const hoursAgo = (hours: number) => new Date(Date.parse(NOW) - hours * 3_600_000).toISOString();
 
 describe("GDA read path", () => {
   it("uses a single official Steam batch for discovery prices and recorded lows", async () => {
@@ -98,6 +100,7 @@ describe("GDA read path", () => {
       game: `Game ${id}`,
       coverUrl: null,
       sponsored: false,
+      historicalLowMinor: null,
     });
     const lows = {
       currency: "USD",
@@ -132,6 +135,251 @@ describe("GDA read path", () => {
       { slug: "game-2", price: "USD\u00a00.00", free: true, recentLow: false },
       { slug: "game-1", price: "USD\u00a012.49", free: false, recentLow: true },
     ]);
+  });
+
+  it("keeps a discount on its shelf until a newer store check shows another price", async () => {
+    const checkedAgo: Record<string, number> = { "1": 4, "2": 4, "3": 73 };
+    const { gda } = client((appId) => priced({}, hoursAgo(checkedAgo[appId] ?? 0)));
+    const offer = (id: string, amount: number) => ({
+      ...steam(id, amount),
+      observedAt: hoursAgo(0.1),
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+      historicalLowMinor: null,
+    });
+    const cards = await discoveryDealCards(gda, [
+      offer("1", 12.49),
+      offer("2", 9.99),
+      offer("3", 12.49),
+    ]);
+    expect(cards).toMatchObject([
+      { slug: "game-1", price: "USD\u00a012.49", regularPrice: "USD\u00a024.99" },
+    ]);
+  });
+
+  it.each([
+    ["a fresh quote", 0],
+    ["an older quote that still agrees", 4],
+  ])("drops only the low claim our own record contradicts, on %s", async (_, checked) => {
+    const lows = {
+      currency: "USD",
+      allTime: { since: hoursAgo(48), sinceExact: true, finalMinor: 1249 },
+    };
+    const { gda } = client(() => ({ ...priced({}, hoursAgo(checked)), lows }));
+    const offer = (id: string, historicalLowMinor: number | null) => ({
+      ...steam(id, 12.49),
+      observedAt: hoursAgo(0.1),
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+      historicalLowMinor,
+    });
+    const cards = await discoveryDealCards(gda, [
+      offer("1", 499),
+      offer("2", 1248),
+      offer("3", 1249),
+      offer("4", null),
+      { ...offer("5", 499), slug: "game-3", store: "Humble Bundle", href: humble.href },
+      { ...offer("6", 499), slug: "game-3", currency: "EUR" },
+    ]);
+    const sale = { price: "USD\u00a012.49", regularPrice: "USD\u00a024.99" };
+    expect(cards).toMatchObject([
+      { slug: "game-1", ...sale, recentLow: false },
+      { slug: "game-2", ...sale, recentLow: false },
+      { slug: "game-3", ...sale, recentLow: true },
+      { slug: "game-4", ...sale, recentLow: true },
+    ]);
+    expect(cards).toHaveLength(4);
+  });
+
+  it("compares our recorded low with the quoted price when the store check is behind", async () => {
+    const lows = {
+      currency: "USD",
+      allTime: { since: "2026-12-02T00:00Z", sinceExact: true, finalMinor: 1249 },
+    };
+    const { gda } = client(() => ({ ...priced(), lows }));
+    const offer = (id: string, amount: number, historicalLowMinor: number) => ({
+      ...steam(id, amount),
+      isHistoricalLow: Math.round(amount * 100) === historicalLowMinor,
+      slug: `game-${id}`,
+      game: `Game ${id}`,
+      coverUrl: null,
+      sponsored: false,
+      historicalLowMinor,
+    });
+    const cards = await discoveryDealCards(gda, [offer("1", 19.99, 1499), offer("2", 4.99, 499)]);
+    expect(cards).toMatchObject([
+      { slug: "game-1", price: "USD\u00a012.49", recentLow: true },
+      { slug: "game-2", price: "USD\u00a012.49", recentLow: false },
+    ]);
+  });
+
+  const refreshed = (over: object = {}) => ({
+    ...steam("1", 12.49),
+    price: "USD\u00a012.49",
+    observedAt: hoursAgo(0.1),
+    validUntil: hoursAgo(-0.4),
+    slug: "hades",
+    game: "Hades",
+    coverUrl: null,
+    sponsored: false,
+    historicalLowMinor: null,
+    ...over,
+  });
+
+  it("shows the discount /games shows on /deals after a newer store check agrees", async () => {
+    const offer = refreshed();
+    const { gda } = client(() => priced({}, hoursAgo(4)));
+
+    expect(await gdaDeals(gda, [offer], "/deals")).toEqual({
+      deals: [
+        {
+          ...offer,
+          regularPrice: "USD\u00a024.99",
+          percentOff: 50,
+          discountUntil: offer.validUntil,
+        },
+      ],
+      outcome: "upstream_success",
+    });
+    expect(await discoveryDealCards(gda, [offer])).toMatchObject([
+      { price: offer.price, regularPrice: "USD\u00a024.99" },
+    ]);
+  });
+
+  it.each<[string, object, object?]>([
+    ["an older conflicting price", priced({ finalMinor: 999 }, hoursAgo(4))],
+    ["a future check time", priced({}, hoursAgo(-0.1))],
+    ["no check time", { ...priced(), checkedAt: undefined }],
+    ["a check 72 hours old", priced({}, hoursAgo(72))],
+    ["another currency", priced({ currency: "EUR" }, hoursAgo(4))],
+    ["another exponent", priced({ exponent: 3 }, hoursAgo(4))],
+    ["an expired store offer", priced({}, hoursAgo(4)), { validUntil: hoursAgo(0) }],
+    ["another store", priced({}, hoursAgo(4)), { store: "Humble Bundle" }],
+  ])("takes no discount on either page from %s", async (_case, entry, over) => {
+    const offer = refreshed(over);
+    const { gda } = client(() => entry);
+
+    expect((await gdaDeals(gda, [offer], "/deals")).deals).toEqual([offer]);
+    expect(await discoveryDealCards(gda, [offer])).toEqual([]);
+  });
+
+  it("takes no discount on either page from another Steam app's quote", async () => {
+    const offer = refreshed();
+    const { gda, fetcher } = client();
+    const prices = [{ region: "us", ...priced({}, hoursAgo(4)) }];
+    fetcher.mockImplementation(async () =>
+      Response.json({
+        store: "steam",
+        region: "us",
+        items: [{ store: "steam", productId: "2", prices }],
+      }),
+    );
+
+    expect((await gdaDeals(gda, [offer], "/deals")).deals).toEqual([offer]);
+    expect(await discoveryDealCards(gda, [offer])).toEqual([]);
+  });
+
+  it("lets only a newer quote end a sale, and keeps free offers", async () => {
+    const serve = async (offer: ReturnType<typeof refreshed>, entry: object) =>
+      (await gdaDeals(client(() => entry).gda, [offer], "/deals")).deals.map((deal) => ({
+        price: deal.price,
+        observedAt: deal.observedAt,
+        discounted: Boolean(deal.regularPrice || deal.percentOff),
+      }));
+    const sale = refreshed();
+    const free = refreshed({ amount: 0, price: "USD\u00a00.00" });
+    const kept = ({ price, observedAt }: typeof sale) => [{ price, observedAt, discounted: false }];
+
+    expect(await serve(sale, priced({ initialMinor: 1249 }))).toEqual([]);
+    expect(await serve(sale, priced({ initialMinor: 1249 }, hoursAgo(4)))).toEqual(kept(sale));
+    expect(await serve(free, priced({ finalMinor: 0 }, hoursAgo(4)))).toEqual(kept(free));
+    expect(await serve(free, priced({}, hoursAgo(4)))).toEqual(kept(free));
+  });
+
+  it.each<[string, number, number, string | null, number | undefined]>([
+    ["has an hour left", 3600, 3600, "60", 67],
+    ["has 6.5 seconds left", 6.5, 3600, "5", 67],
+    ["has half a second left", 0.5, 3600, null, 67],
+    ["has expired", 0, 3600, "60", undefined],
+    ["outlives the store offer", 30, 10, "9", 67],
+  ])("caches /deals no longer than a discount whose older quote %s", async (...row) => {
+    const [, quoteSeconds, offerSeconds, ttl, percentOff] = row;
+    const inSeconds = (seconds: number) => hoursAgo(-seconds / 3600);
+    const offer = refreshed({
+      amount: 5,
+      price: "USD\u00a05.00",
+      validUntil: inSeconds(offerSeconds),
+    });
+    const checkedAt = inSeconds(quoteSeconds - 72 * 3600);
+    const { gda } = client(() => priced({ initialMinor: 1500, finalMinor: 500 }, checkedAt));
+    const { deals } = await gdaDeals(gda, [offer], "/deals");
+
+    const { price, observedAt, validUntil, historicalLow, isHistoricalLow } = offer;
+    expect(deals).toMatchObject([
+      { price, observedAt, validUntil, historicalLow, isHistoricalLow },
+    ]);
+    expect(deals[0]?.percentOff).toBe(percentOff);
+    for (const url of ["https://two.example/deals", "https://two.example/deals?store=steam"]) {
+      const fill = new Request(url, { headers: { [DEALS_EDGE_FILL]: "1" } });
+      expect(dealsEdgeDocumentTtl(fill, "https://two.example", deals)).toBe(ttl);
+    }
+  });
+
+  it("reconciles low labels and discounts on both pages after one store refresh", async () => {
+    const sale = "$12.49, was $24.99";
+    const low = `${sale}, recent low`;
+    const half = `${sale}, 50% off`;
+    // Our price and recorded low, the API's price and its check's age in hours, then /games and /deals.
+    // We rechecked every offer 6 minutes ago, and the API calls each of its prices a recent low.
+    const cases: [string, number, number, number, number, string, string][] = [
+      ["unchanged", 1249, 1249, 1249, 4, low, half],
+      ["unchanged, once lower", 1249, 499, 1249, 4, sale, half],
+      ["unchanged, once free", 1249, 0, 1249, 4, sale, half],
+      ["risen", 1249, 999, 999, 4, "hidden", "$12.49"],
+      ["fallen", 999, 999, 1249, 4, "hidden", "$9.99"],
+      ["free", 0, 0, 0, 4, "$0.00, was $24.99, recent low", "$0.00"],
+      ["now free", 0, 0, 1249, 4, "hidden", "$0.00"],
+      ["no longer free", 1249, 0, 0, 4, "hidden", "$12.49"],
+      ["newer quote", 1999, 1499, 1249, 0, low, half],
+      ["newer quote, once lower", 1999, 499, 1249, 0, sale, half],
+    ];
+    const { gda } = client((appId) => {
+      const [, , , finalMinor, age] = cases[Number(appId) - 1]!;
+      const allTime = { since: hoursAgo(48), sinceExact: true, finalMinor };
+      return { ...priced({ finalMinor }, hoursAgo(age)), lows: { currency: "USD", allTime } };
+    });
+    const offers = cases.map(([slug, minor, historicalLowMinor], i) => {
+      const amount = minor / 100;
+      const price = `USD\u00a0${amount.toFixed(2)}`;
+      return refreshed({ slug, href: href(String(i + 1)), amount, price, historicalLowMinor });
+    });
+    const cards = await discoveryDealCards(gda, offers);
+    const { deals } = await gdaDeals(gda, offers, "/deals");
+
+    const show = (
+      offer?: { price: string; regularPrice?: string | null },
+      note?: string | false | null,
+    ) =>
+      offer
+        ? [offer.price, offer.regularPrice && `was ${offer.regularPrice}`, note]
+            .filter(Boolean)
+            .join(", ")
+            .replaceAll("USD\u00a0", "$")
+        : "hidden";
+    const shown = cases.map(([slug]) => {
+      const card = cards.find((entry) => entry.slug === slug);
+      const deal = deals.find((entry) => entry.slug === slug);
+      return [
+        slug,
+        show(card, card?.recentLow && "recent low"),
+        show(deal, deal?.percentOff ? `${deal.percentOff}% off` : null),
+      ];
+    });
+    expect(shown).toEqual(cases.map(([slug, , , , , games, onDeals]) => [slug, games, onDeals]));
   });
 
   it("serves verified local offers on both pages until the cooldown expires", async () => {

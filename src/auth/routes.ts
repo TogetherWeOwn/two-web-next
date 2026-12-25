@@ -1,6 +1,8 @@
 import { type Context, Hono } from "hono";
+import { exceptionClass } from "../alerts";
 import { requestBodyLimit } from "../body-limit";
-import { isDatabaseUnavailable } from "../db/errors";
+import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
+import { RosterTimeout } from "../db/roster";
 import { hasOversizedOAuthParams } from "../oauth-code-state-length";
 import { AUTH_STATUS_COOKIE, authStatus } from "../auth-status";
 import {
@@ -12,7 +14,7 @@ import {
 } from "../discord";
 import type { Env } from "../env";
 import { publicRateLimitResponse } from "../error-responses";
-import { issueLoginSession } from "../http/login-session";
+import { hasAccount, issueLoginSession } from "../http/login-session";
 import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
 import { safeRequestId } from "../request-log";
 import type { QaIdentity } from "../qa";
@@ -26,12 +28,12 @@ import {
   throttle,
 } from "../throttle";
 import { publicReadGuard } from "../events/routes-shared";
-import { expiredWriteCookie, recoveryLanding, takeExpiredWrite } from "../write-recovery";
+import { expiredWriteCookie, takeExpiredWrite } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
 import { startDiscordLogin } from "./discord-login";
 import { discordRedirectLocation, firstQueryValue } from "./discord-redirect";
-import { admitQaLogin, issueQaLogin } from "./qa-login";
-import { signOut, signOutEverywhere } from "./sign-out";
+import { admitQaLogin, qaSession } from "./qa-login";
+import { signOut } from "./sign-out";
 import { discordCallbackUri, STATE_COOKIE } from "./state";
 
 export { SESSION_COOKIE };
@@ -81,7 +83,7 @@ export async function completeDiscordLogin(
     AUTH_THROTTLE_PER_MINUTE,
   );
   if (verdict.limited) {
-    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+    return publicRateLimitResponse(request, requestId, verdict.retryAfter);
   }
   const expected = await readSignedCookie(request, STATE_COOKIE, env.SESSION_SECRET);
   const store = state && state === expected ? await storeFor().catch(() => null) : null;
@@ -137,6 +139,34 @@ export async function completeDiscordLogin(
     return redirect(isProviderOutage(meta.kind) ? "/?n=signin_unavailable" : "/?n=signin_failed");
   }
 
+  const keepForRetry = async () => {
+    if (returnTo) appendCookie(await loginIntendedCookie(returnTo, env.SESSION_SECRET));
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
+    }
+  };
+
+  // First-time visitors agree on /join before we save them or add them to Discord.
+  const known = await hasAccount(env, user.id).catch(async (err: unknown) => {
+    const details = { request_id: requestId, exception: exceptionClass(err) };
+    // A slow lookup leaves us unsure, so treat them as new. Join also signs in returning members.
+    if (isDatabaseQueryCancellation(err) || err instanceof RosterTimeout) {
+      console.warn("account lookup timed out", details);
+      return false;
+    }
+    await keepForRetry();
+    if (isDatabaseUnavailable(err)) throw err;
+    console.warn("account lookup failed", details);
+    return null;
+  });
+  if (known === null) return redirect("/?n=signin_failed");
+  if (!known) {
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
+    }
+    return redirect(returnTo ? `/join?next=${encodeURIComponent(returnTo)}` : "/join");
+  }
+
   const botBlank = (env.DISCORD_BOT_TOKEN ?? "").trim() === "";
   const add = botBlank
     ? { result: "failed" as const }
@@ -172,10 +202,7 @@ export async function completeDiscordLogin(
     moderator,
   });
   if (join !== "joined" && join !== "already_member") {
-    if (returnTo) appendCookie(await loginIntendedCookie(returnTo, env.SESSION_SECRET));
-    if (expiredWrite) {
-      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
-    }
+    await keepForRetry();
     if (joinRetryAfter !== undefined) headers.set("Retry-After", String(joinRetryAfter));
     return redirect("/?n=join_failed");
   }
@@ -190,14 +217,15 @@ export function registerLogoutRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHo
     "/logout",
     requestBodyLimit("action"),
     throttle("logout", WRITE_THROTTLE_PER_MINUTE),
-    (c) => signOut(c, () => hooks.storeFor(c)),
+    (c) => signOut(c.req.raw, c.env, () => hooks.storeFor(c), "/logout", c.get("requestId")),
   );
 
   app.post(
     "/logout/everywhere",
     requestBodyLimit("action"),
     throttle("logout", WRITE_THROTTLE_PER_MINUTE),
-    (c) => signOutEverywhere(c, () => hooks.storeFor(c)),
+    (c) =>
+      signOut(c.req.raw, c.env, () => hooks.storeFor(c), "/logout/everywhere", c.get("requestId")),
   );
 }
 
@@ -230,8 +258,6 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHook
 
   registerLogoutRoutes(app, hooks);
 
-  app.get("/auth/recover", recoveryLanding);
-
   registerQaAuthRoute(app, hooks);
 }
 
@@ -239,13 +265,17 @@ function registerQaAuthRoute(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
   app.post(
     "/auth/qa/:identity",
     async (c, next) => {
-      const fixture = await admitQaLogin(c, c.req.param("identity"));
+      const fixture = await admitQaLogin(c.req.raw, c.env, c.req.param("identity"));
       if (!fixture) return c.notFound();
       c.set("qaFixture", fixture);
       await next();
     },
     requestBodyLimit("action"),
     throttle("qa-login", AUTH_THROTTLE_PER_MINUTE),
-    (c) => issueQaLogin(c, c.get("qaFixture"), hooks),
+    async (c) => {
+      const store = await hooks.storeFor(c);
+      await hooks.issueSession(c, store, qaSession(c.get("qaFixture")));
+      return c.body(null, 204);
+    },
   );
 }

@@ -4,7 +4,7 @@ import type { PageServerLoad } from "./$types";
 import { dbFor } from "../../../../src/admin/db";
 import { alertRequestError } from "../../../../src/alerts";
 import { loadHotzonesIndexData } from "../../../../src/kit-hotzones";
-import { renderHotzoneGrid, renderPeriodPicker } from "../../../../src/hotzones/pages";
+import { utcPeriodShortcuts } from "../../../../src/hotzones/season";
 
 export const csr = false;
 
@@ -19,23 +19,13 @@ export const load: PageServerLoad = async ({ url, locals, setHeaders }) => {
     });
     return {
       season: data.season,
-      joinsHtml: await renderHotzoneGrid(
-        data.joins.cells,
-        `Join activity for season ${data.season}`,
-      ),
+      joins: data.joins.cells,
       joinsTotal: data.joins.total,
       eventCount: data.joins.eventCount,
-      voiceHtml: await renderHotzoneGrid(
-        data.voice.cells,
-        "Season-independent seeded estimate of voice activity",
-      ),
-      gamesHtml: await renderHotzoneGrid(
-        data.games.cells,
-        "Season-independent seeded estimate of games activity",
-      ),
+      voice: data.voice,
       retentionNote: data.retentionNote,
       appUrl: data.appUrl,
-      periodPickerHtml: renderPeriodPicker("/hotzones", data.season),
+      shortcuts: utcPeriodShortcuts(),
     };
   } catch (err) {
     const status = (err as { status?: number })?.status;

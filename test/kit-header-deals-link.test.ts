@@ -13,19 +13,16 @@ import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render"
 const ON = { requestId: undefined, restoredWrite: false, dealsLinked: true };
 const OFF = { requestId: undefined, restoredWrite: false };
 
-let renderHeader: RenderPage;
 let renderError: RenderPage;
 let renderHome: RenderPage;
 let cleanups: Array<() => void> = [];
 
 beforeAll(async () => {
-  const header = await createKitSsrRenderer("test/fixtures/kit-header-deals.svelte");
   const error = await createKitSsrRenderer("test/fixtures/kit-header-deals-error.svelte");
-  renderHeader = header.renderPage;
   const home = await createKitSsrRenderer("test/fixtures/kit-header-deals-home.svelte");
   renderError = error.renderPage;
   renderHome = home.renderPage;
-  cleanups = [header.cleanup, error.cleanup, home.cleanup];
+  cleanups = [error.cleanup, home.cleanup];
 });
 
 afterAll(() => {
@@ -52,100 +49,24 @@ function primaryNav(html: string): { markup: string; links: Link[] } {
   return { markup: nav, links };
 }
 
-const variants = [
-  { name: "classic header", header: {}, board: "Leaderboard" },
-  { name: "ember header", header: { ember: true }, board: "Ladder" },
-] as const;
-
-describe.each(variants)("$name deals link", ({ header, board }) => {
-  it("adds Game deals to the Primary nav when the layout enables it, once, inside the menu sheet", () => {
-    const html = renderHeader(ON, { header });
-    const { links } = primaryNav(html);
-    expect(links.filter((link) => link.href === "/deals")).toEqual([
-      { href: "/deals", text: "Game deals", current: null },
-    ]);
-    expect(html.match(/href="\/deals"/g)).toHaveLength(1);
-    const at = html.indexOf('href="/deals"');
-    expect(html.indexOf('class="menu-toggle"')).toBeLessThan(
-      html.indexOf('<div class="menu-sheet"'),
-    );
-    expect(html.indexOf('<div class="menu-sheet"')).toBeLessThan(at);
-    expect(at).toBeLessThan(html.indexOf('class="menu-close"'));
-  });
-
-  it("keeps keyboard order: Home, Events, member board, Game deals, About (ember only)", () => {
-    const labels = (data: unknown, props: Record<string, unknown>) =>
-      primaryNav(
-        renderHeader(data as Record<string, unknown>, { header: { ...header, ...props } }),
-      ).links.map((link) => link.text);
-    const tail = "ember" in header ? ["Game deals", "About"] : ["Game deals"];
-    expect(labels(ON, {})).toEqual(["Home", "Events", ...tail]);
-    expect(labels(ON, { member: true })).toEqual(["Home", "Events", board, ...tail]);
-    const html = renderHeader(ON, { header });
-    expect(html.indexOf('href="/deals"')).toBeLessThan(html.indexOf('aria-label="Account"'));
-    expect(html).not.toMatch(/tabindex="[1-9]/);
-  });
-
-  it("marks only the Game deals link current when it is the active page", () => {
-    const { links } = primaryNav(renderHeader(ON, { header: { ...header, activeNav: "deals" } }));
-    expect(links.filter((link) => link.current)).toEqual([
-      { href: "/deals", text: "Game deals", current: "page" },
-    ]);
-  });
-
-  it("leaves aria-current on the existing links when another page is active", () => {
-    const events = primaryNav(
-      renderHeader(ON, { header: { ...header, activeNav: "events" } }),
-    ).links;
-    expect(events.filter((link) => link.current)).toEqual([
-      { href: "/events", text: "Events", current: "page" },
-    ]);
-    const event = primaryNav(renderHeader(ON, { header: { ...header, activeNav: "event" } })).links;
-    expect(event.filter((link) => link.current)).toEqual([
-      { href: "/events", text: "Events", current: "location" },
-    ]);
-  });
-
-  it("renders exactly as before when the bit is off, absent or there is no layout", () => {
-    const baseline = markup(renderHeader({}, { header, bare: true }));
-    for (const html of [
-      renderHeader(OFF, { header }),
-      renderHeader(undefined as never, { header }),
-    ]) {
-      expect(markup(html)).toBe(baseline);
-    }
-    expect(baseline).not.toContain("/deals");
-    expect(baseline).not.toContain("Game deals");
-    for (const activeNav of ["home", "events", "event", "leaderboard"] as const) {
-      const props = { header: { ...header, activeNav, member: true } };
-      expect(markup(renderHeader(OFF, props))).toBe(
-        markup(renderHeader({}, { ...props, bare: true })),
-      );
-      expect(renderHeader(OFF, props)).not.toContain("/deals");
-    }
-  });
-
-  it("is the only difference between the flag-on and flag-off header", () => {
-    const off = markup(renderHeader(OFF, { header }));
-    const on = markup(renderHeader(ON, { header }));
-    const spaced = (html: string) => html.replace(/\s+/g, " ");
-    expect(spaced(on.replace('<a href="/deals">Game deals</a>', ""))).toBe(spaced(off));
-  });
-});
-
 describe("error pages", () => {
   const nav = (data: unknown) => primaryNav(renderError(data as Record<string, unknown>));
 
   it("keep the header exactly as before while the bit is off", () => {
     for (const data of [OFF, undefined]) {
       const { links, markup } = nav(data);
-      expect(links.map((link) => link.text)).toEqual(["Home", "Events"]);
+      expect(links.map((link) => link.text)).toEqual(["Events", "About", "Join"]);
       expect(markup).not.toContain("/deals");
     }
   });
 
   it("follow the same deploy-wide bit as the footer when it is on", () => {
-    expect(nav(ON).links.map((link) => link.text)).toEqual(["Home", "Events", "Game deals"]);
+    expect(nav(ON).links.map((link) => link.text)).toEqual([
+      "Events",
+      "Game deals",
+      "About",
+      "Join",
+    ]);
     expect(renderError(ON)).toMatch(/<footer\b[\s\S]*href="\/deals"[\s\S]*<\/footer>/);
   });
 });
@@ -172,25 +93,13 @@ describe("home page header", () => {
     imageHosts: "",
     homeCopy: { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO },
   };
-  const navs = (layout: unknown) =>
-    [
-      ...renderHome({ layout, page }).matchAll(
-        /<nav\b[^>]*aria-label="Primary"[^>]*>[\s\S]*?<\/nav>/g,
-      ),
-    ].map(([nav = ""]) =>
-      [...nav.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].map(([, text = ""]) => text),
-    );
+  const labels = (layout: unknown) =>
+    primaryNav(renderHome({ layout, page })).links.map((link) => link.text);
 
-  it("adds Game deals to both Primary navs (bar and menu) only when the bit is on", () => {
-    expect(navs(ON)).toEqual([
-      ["Events", "Game deals", "About"],
-      ["Events", "Game deals", "About"],
-    ]);
+  it("adds Game deals to the Primary nav only when the bit is on", () => {
+    expect(labels(ON)).toEqual(["Events", "Game deals", "About", "Join"]);
     for (const layout of [OFF, undefined]) {
-      expect(navs(layout)).toEqual([
-        ["Events", "About"],
-        ["Events", "About"],
-      ]);
+      expect(labels(layout)).toEqual(["Events", "About", "Join"]);
       expect(renderHome({ layout, page })).not.toContain('href="/deals"');
     }
   });
@@ -224,9 +133,9 @@ describe("events document header", () => {
 
   it("shows Game deals in the Primary nav only when the endpoint passes the bit", async () => {
     const labels = (html: string) => primaryNav(html).links.map((link) => link.text);
-    expect(labels(await events(true))).toEqual(["Home", "Events", "Game deals", "About"]);
+    expect(labels(await events(true))).toEqual(["Events", "Game deals", "About", "Join"]);
     const off = await events(false);
-    expect(labels(off)).toEqual(["Home", "Events", "About"]);
+    expect(labels(off)).toEqual(["Events", "About", "Join"]);
     expect(off).not.toContain('href="/deals"');
     expect(markup(await events())).toBe(markup(off));
     const footer = (html: string) => html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0] ?? "";

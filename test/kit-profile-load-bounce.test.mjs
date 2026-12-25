@@ -1,9 +1,17 @@
+import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { Hono } from "hono";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { runInNewContext } from "node:vm";
+import { parse } from "parse5";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ownerGamesFor } from "../src/games/owner-games";
 import { kitProfileDeps, resolveKitProfile } from "../src/profiles/kit";
+import { createMemoryProfileStore } from "../src/profiles/store";
 import { consumeLoginReturn, LOGIN_INTENDED_COOKIE } from "../src/return-journey";
+import { dispatchHookRequest, ROUTE_MANIFEST } from "../src/route-ownership";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const APP = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -74,6 +82,10 @@ beforeAll(async () => {
       [
         modelImport,
         "export const kitProfileDeps = (env) => globalThis.__profileLoadDeps(env); export const resolveKitProfile = (...args) => globalThis.__profileLoadResolve(...args);",
+      ],
+      [
+        "../../../../src/games/owner-games",
+        "export const ownerGamesFor = (...args) => globalThis.__profileLoadGames(...args);",
       ],
     ]);
     loads.set(route, (await bundledModule(entry, modules)).load);
@@ -161,3 +173,88 @@ for (const route of ["/profile", `/members/${USER}`]) {
     });
   });
 }
+
+describe("/profile real response for its owner", () => {
+  let page;
+  beforeAll(async () => {
+    page = await createKitSsrRenderer("web/src/routes/profile/+page.svelte");
+  });
+  afterAll(() => {
+    page?.cleanup();
+    for (const seam of ["Deps", "Resolve", "Games"]) delete globalThis[`__profileLoad${seam}`];
+  });
+
+  function respond(method) {
+    const env = {
+      ADMIN_DB: drizzle(async () => ({ rows: [] })),
+      ACCOUNT_GAME_LISTS_ENABLED: "true",
+      IGDB_GAMES_ENABLED: "true",
+      STEAM_LINKING_ENABLED: "true",
+    };
+    const member = { id: USER, username: "alice", avatar: null, bio: null, games: [] };
+    const store = createMemoryProfileStore([{ ...member, timezone: null }]);
+    globalThis.__profileLoadDeps = () => ({ storeFor: async () => store, statsFor: () => null });
+    globalThis.__profileLoadResolve = resolveKitProfile;
+    globalThis.__profileLoadGames = (_env, id, url) => ownerGamesFor(env, id, url);
+    const url = new URL("/profile", APP);
+    return dispatchHookRequest(
+      { request: new Request(url, { method }), url, route: { id: "/profile" } },
+      {
+        appUrl: APP,
+        manifest: ROUTE_MANIFEST.map((entry) =>
+          entry.path === "/profile" ? { ...entry, enabled: true } : entry,
+        ),
+        resolveUnmatched: async () => new Response(null, { status: 500 }),
+        sessionFor: async () => ({
+          status: "authenticated",
+          session: { userId: USER, username: "alice", member: true, moderator: false },
+        }),
+        accessSink: async () => async () => true,
+        resolve: async ({ locals, request }) => {
+          const headers = new Headers({ "content-type": "text/html" });
+          const data = await loads.get("/profile")({
+            locals,
+            request,
+            url,
+            setHeaders: (values) => {
+              for (const [name, value] of Object.entries(values)) headers.set(name, value);
+            },
+          });
+          return new Response(method === "HEAD" ? null : page.renderPage(data), { headers });
+        },
+      },
+    );
+  }
+
+  it("lets the shipped script show the page it was sent", async () => {
+    const response = await respond("GET");
+    expect(response.status).toBe(200);
+    const attributes = (node) => [
+      ...(node.attrs ?? []),
+      ...(node.childNodes ?? []).flatMap(attributes),
+    ];
+    const sent = attributes(parse(await response.text())).find(
+      ({ name }) => name === "data-profile-version",
+    );
+    expect(sent?.value).toBeTruthy();
+    const profile = { hidden: true, dataset: { profileVersion: sent.value } };
+    const window = new EventTarget();
+    const checks = [];
+    runInNewContext(readFileSync("public/islands/member-profile.js", "utf8"), {
+      window,
+      document: Object.assign(new EventTarget(), {
+        querySelector: () => ({ closest: () => profile, querySelector: () => null }),
+      }),
+      location: { hash: "" },
+      fetch: (_path, { method }) => {
+        const check = respond(method);
+        checks.push(check);
+        return check;
+      },
+      AbortController,
+    });
+    window.dispatchEvent(new Event("pageshow"));
+    expect((await checks[0]).status).toBe(200);
+    await vi.waitFor(() => expect(profile.hidden).toBe(false));
+  });
+});

@@ -1,3 +1,4 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Hono } from "hono";
@@ -5,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { registerEventRoutes } from "../src/events/routes";
+import { registerEventRoutes } from "./helpers/events-app";
 import {
   addCalendarMonth,
   calendarMonthLabel,
@@ -232,7 +233,7 @@ describe("bounded calendar years", () => {
   );
 });
 
-describe("calendar year-boundary Hono SSR", () => {
+describe("calendar year-boundary server render", () => {
   it.each([
     ["0001-01", "January 1", "0001-01", "0001-02"],
     ["0099-01", "January 99", "0098-12", "0099-02"],
@@ -258,7 +259,7 @@ describe("calendar year-boundary Hono SSR", () => {
         html,
       )![1]!;
       expect(eventCell).toContain("data-cal-jump");
-      expect(eventCell).toContain(
+      expect(withoutSvelteMarkers(eventCell)).toContain(
         '>12:00 UTC Boundary fixture <span data-testid="event-schedule-availability">Discord-managed</span></a>',
       );
       expect(eventCell).toContain('aria-label="12:00 UTC Boundary fixture Discord-managed, ');
@@ -317,10 +318,10 @@ describe("calendar year-boundary Hono SSR", () => {
     const html = await response.text();
     const cell = /<td[^>]*data-date="\+010000-01-01"[^>]*>([\s\S]*?)<\/td>/.exec(html)![1]!;
     expect(cell).toContain("data-cal-jump");
-    expect(cell).toContain(
+    expect(withoutSvelteMarkers(cell)).toContain(
       '>00:30 Etc/GMT-1 Boundary fixture <span class="schedule-badge" data-testid="event-ongoing">Happening now</span> <span data-testid="event-schedule-availability">Discord-managed</span></a>',
     );
-    expect(cell).toContain(
+    expect(withoutSvelteMarkers(cell)).toContain(
       'aria-label="00:30 Etc/GMT-1 Boundary fixture Happening now Discord-managed, ',
     );
     expect(

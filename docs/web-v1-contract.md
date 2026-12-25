@@ -65,9 +65,9 @@ Ranks are a separate read, not invented columns on `live_counts`.
 
 | Column | SQL value contract | Consumer meaning |
 | --- | --- | --- |
-| `rank_key` | non-null text, stable unique key | Rank identity (`prospect`, `member`, `soldier`, `veteran`, `legend`). |
+| `rank_key` | non-null text, stable unique key | Rank identity. The site shows `prospect` and `member` and ignores every other key. |
 | `rank_label` | non-null text | Public display label; rendered as escaped text, never HTML. |
-| `member_count` | nullable nonnegative integer / bigint | Members whose **highest rank held** is this rank. Do not substitute cumulative `holders_count`; stacked roles would double-count. |
+| `member_count` | nullable nonnegative integer / bigint | Members whose **highest rank held** is this rank. Do not substitute cumulative `holders_count`; it would double-count. |
 | `rank_order` | non-null integer, ascending ladder order | Used by SQL `ORDER BY`; not selected into the page model. |
 
 ```sql
@@ -93,13 +93,31 @@ counts, including null and zero; no clipped labels or partial-overflow totals ar
 shown. These defensive bounds allow four times the normal ladder size without
 changing the bot-owned views or adding migrations.
 
-The normal ladder is Prospect → Member → Soldier → Veteran → Legend. Returned
-rows render in SQL order; a partial nonempty result is not padded with invented
-rungs. Positive counts render as numbers, zero renders **unclaimed**, and null
-renders the label only. An empty/missing/unreadable rank view renders all five
-fallback labels without numbers or an `unclaimed` claim. There is no rank
+The ladder is Prospect → Member. The home page, public API and MCP always get
+those two rows in that order, whether the view returns two rows, the older five,
+or none. Counts for retired ranks are dropped, not added to Member. Known counts
+render as numbers, including zero. A missing row, a null count or an
+empty/missing/unreadable view leaves the count unknown: the label renders alone
+on the page and `member_count` is null in the API. There is no rank
 snapshot timestamp in the frozen consumer contract; a stale live snapshot does
 not hide independently readable ranks.
+
+## `web_v1.voice_heat`
+
+`/hotzones` and `/hotzones/voice` show the average number of people in voice for
+each hour of the week, over the last four full weeks. `src/hotzones/voice.ts`
+reads one row for each of the 168 hours, with Monday as day 0.
+
+| Column | Consumer meaning |
+| --- | --- |
+| `dow`, `hour` | The UTC weekday (0 is Monday) and hour. |
+| `avg_in_voice` | The average for that hour. Shown with one decimal. |
+| `measured_through` | The last observation, shown as "the four weeks to" that date. |
+| `source` | `measured` when the bot has enough data for the whole grid. Any other value shows "Not enough data yet" and no numbers. |
+
+A missing hour, a missing average or a failed read shows "Voice activity is
+unavailable right now". The site never fills in a number. The bot does not record
+which hours people play games, so the games section shows no grid.
 
 ## Connection, cache, and failure boundary
 

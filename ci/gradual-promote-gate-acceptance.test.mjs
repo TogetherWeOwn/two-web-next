@@ -21,7 +21,7 @@ const fixtures = {
   "/about": [200, "text/html", "<h1>About Together We Own</h1>"],
   "/faq": [200, "text/html", "<h1>Frequently asked questions</h1>"],
   "/rules": [200, "text/html", '<h1 id="rules-heading">House rules</h1>'],
-  "/privacy": [200, "text/html", "<h1>Privacy policy</h1>"],
+  "/privacy": [200, "text/html", "<h1>Privacy Policy</h1>"],
   "/events": [200, "text/html", '<h1 id="events-heading">Events</h1>'],
   "/events/past": [200, "text/html", '<h1 id="past-events-heading">Past events</h1>'],
   "/join": [

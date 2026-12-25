@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import type { Db } from "../db";
 import {
+  closeClientOrThrow,
   databaseOptions,
   databaseUrl,
   PER_REQUEST_STATEMENT_TIMEOUT_LOCAL,
@@ -97,7 +98,7 @@ export async function handleCommunityRanksScheduled(controller: ScheduledControl
   try {
     await refreshCommunityRanks(sql);
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 

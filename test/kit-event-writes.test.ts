@@ -47,7 +47,7 @@ function fixture(flag: string | null = "true") {
   const hono = new Hono<{ Bindings: Env }>();
   hono.use("*", sameOrigin);
   registerRsvpRoutes(hono, session);
-  const honoFetch = vi.fn(async (request: Request) => hono.fetch(request, env));
+  const resolveUnmatched = vi.fn(async (request: Request) => hono.fetch(request, env));
   const resolve = vi.fn((event: HookEventLike) => {
     const locals = event.locals as { requestId?: string };
     return fetchKitEventWrite(event.request, env, locals.requestId, session);
@@ -60,7 +60,7 @@ function fixture(flag: string | null = "true") {
     queueSend,
     session,
     moderatorThrottle,
-    honoFetch,
+    resolveUnmatched,
     resolve,
     readKitPageSession,
     request(request: Request, id: string) {
@@ -68,7 +68,7 @@ function fixture(flag: string | null = "true") {
         { request, url: new URL(request.url), route: { id } },
         {
           appUrl: APP_URL,
-          honoFetch,
+          resolveUnmatched,
           resolve,
           sessionFor: readKitPageSession,
           apiFamilies: [
@@ -102,7 +102,7 @@ describe("Kit event-write admission", () => {
       const response = await f.request(request, "/events/[key]/rsvp");
       expect(response.status).toBe(403);
       expect(response.headers.get("x-two-renderer")).toBeNull();
-      expect(f.honoFetch).toHaveBeenCalledExactlyOnceWith(request);
+      expect(f.resolveUnmatched).toHaveBeenCalledExactlyOnceWith(request);
       expect(f.resolve).not.toHaveBeenCalled();
       expect(f.readKitPageSession).not.toHaveBeenCalled();
     },
@@ -135,7 +135,7 @@ describe("Kit event-write admission", () => {
       }
       expect(f.session).not.toHaveBeenCalled();
       expect(f.transaction).not.toHaveBeenCalled();
-      expect(f.honoFetch).not.toHaveBeenCalled();
+      expect(f.resolveUnmatched).not.toHaveBeenCalled();
     },
   );
 
@@ -193,7 +193,7 @@ describe("Kit event-write admission", () => {
     expect(response.headers.get("x-two-renderer")).toBe("kit");
     expect(request.bodyUsed).toBe(false);
     expect(f.resolve).not.toHaveBeenCalled();
-    expect(f.honoFetch).not.toHaveBeenCalled();
+    expect(f.resolveUnmatched).not.toHaveBeenCalled();
     expect(f.session).not.toHaveBeenCalled();
     expect(f.transaction).not.toHaveBeenCalled();
   });
@@ -205,7 +205,7 @@ describe("Kit event-write admission", () => {
     f.session.mockResolvedValue({ ...MEMBER, member: false });
     const request = () => form(path, "POST", body, { accept: "text/html" });
     const kit = await f.request(request(), "/e/[key]/rsvp");
-    const hono = await f.honoFetch(request());
+    const hono = await f.resolveUnmatched(request());
     expect(kit.status).toBe(403);
     expect(kit.headers.get("content-type")).toContain("text/html");
     const html = await kit.text();

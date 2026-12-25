@@ -1184,12 +1184,9 @@ test("recovery contract proves the shared shell, safe retry hrefs and private no
   const goodCases = [
     [
       "expired session",
-      shell("/auth/discord?next=%2Fprofile", "/discord", "Your session expired", "Sign in again."),
+      shell("/auth/discord?next=%2Fprofile", "/join", "Your session expired", "Sign in again."),
     ],
-    [
-      "join denied",
-      shell("/join/discord", "https://discord.gg/i", "Join cancelled", "You cancelled."),
-    ],
+    ["join denied", shell("/join/discord", "/join", "Join cancelled", "You cancelled.")],
   ];
   for (const [name, html] of goodCases) {
     const failures = assertRouteContract({
@@ -1209,7 +1206,7 @@ test("recovery contract proves the shared shell, safe retry hrefs and private no
       (html) => html.replace('href="/auth/discord?next=%2Fprofile"', 'href="https://evil.test/"'),
     ],
     ["no-invite", (html) => html.replace('data-testid="recovery-invite"', 'data-testid="x"')],
-    ["javascript-invite", (html) => html.replace('href="/discord"', 'href="javascript:alert(1)"')],
+    ["javascript-invite", (html) => html.replace('href="/join"', 'href="javascript:alert(1)"')],
   ];
   for (const [name, mutate] of mutants) {
     const failures = assertRouteContract({
@@ -1316,8 +1313,8 @@ globalThis.fetch = async (input) => {
   if (url.pathname === "/up") return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   const kit = url.hostname.startsWith("kit.");
   const join = kit
-    ? '<a href="/discord" data-testid="discord-join">Join with an invite link</a>'
-    : '<a data-testid="join" href="/auth/discord">Join with Discord</a>';
+    ? '<a href="/join" data-testid="discord-join">Join with an invite link</a>'
+    : '<a data-testid="join" href="/join">Join with Discord</a>';
   const html = '<link rel="canonical" href="https://next.togetherweown.com/">' +
     '<a class="skip-link" href="#main">Skip</a><nav aria-label="Primary"></nav>' +
     '<main id="main">' + (kit ? '<h1 id="home-heading">Next game night: <em>Fixture</em>. <span>Come play with us.</span></h1>' : '<h1>The lobby is open.</h1>') + join +
