@@ -2253,8 +2253,8 @@ Never revive a compromised old secret merely to make a code rollback succeed, an
 set QA credentials on production. Credential refusal is a blocker, not a reason to hunt
 for another.
 
-This changes secrets on the production web Worker. `Deploy production` with
-`operation=rotate-web-secrets` deploys `main` as usual, with the new values in the uploaded
+This changes secrets on the production web Worker and replaces the old `provision_secrets`
+path. `Deploy production` with `operation=rotate-web-secrets` deploys `main` as usual, with the new values in the uploaded
 version: same commit tag, same 5% → 50% → 100% promotion, smoke and error-rate checks. Do not
 run `wrangler secret put` on this Worker: it puts a new version live at once and strips the
 commit tag. Jobs Worker secrets have
