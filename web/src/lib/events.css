@@ -436,9 +436,9 @@ section.events-page {
 .events-page [data-cal-jump] .schedule-badge {
   display: block;
   width: fit-content;
-  max-width: 100%;
   margin-top: 4px;
-  padding: 1px 6px;
+  padding: 1px 4px;
+  overflow-wrap: normal;
 }
 
 @container (width < 42rem) {
