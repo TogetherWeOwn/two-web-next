@@ -39,6 +39,7 @@ it.each([
       ["PATCH", event, 401, moderatorOwner],
       ["POST", `${event}/publish`, 401, moderatorOwner],
       ["POST", "/events/%/publish", 401, moderatorOwner],
+      ["POST", `${event}/%72svp-pause`, 401, moderatorOwner],
       ["POST", "/events/", 404, moderatorOwner],
       ["PATCH", `${event}/`, 404, moderatorOwner],
       ["DELETE", event, 404, moderatorOwner],
@@ -105,3 +106,24 @@ it.each(["%2572svp", "%2Frsvp", "rsvp%3F", "rsvp%ZZ"])(
     expect(response.headers.get("allow")).toBeNull();
   },
 );
+
+it("checks assets before the branded GET miss and never serves one for a write", async () => {
+  const methods: string[] = [];
+  const ASSETS = {
+    async fetch(input: RequestInfo | URL) {
+      methods.push(new Request(input).method);
+      return new Response("asset");
+    },
+  };
+  const bindings = { ...env, ASSETS };
+  const read = await site.request(form, {}, bindings);
+  expect(read.status).toBe(200);
+  expect(await read.text()).toBe("asset");
+  const write = await site.request(
+    form,
+    { method: "PUT", headers: { origin: env.APP_URL } },
+    bindings,
+  );
+  expect(write.status).toBe(404);
+  expect(methods).toEqual(["GET"]);
+});

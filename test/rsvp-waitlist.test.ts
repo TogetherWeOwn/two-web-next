@@ -315,8 +315,10 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
         expect(response.headers.get("set-cookie")).toBeNull();
         expect(response.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
       }
+      await assertTracked([ev.eventKey], saved.headers.get("x-request-id")!);
+      const bucket = `rsvp-write:${user}`;
       const [hits] =
-        await client`select count(*)::int as n from web_throttle_hits where bucket = ${"rsvp-write:" + user}`;
+        await client`select count(*)::int as n from web_throttle_hits where bucket = ${bucket}`;
       expect(hits!.n).toBe(2);
       expect(await client`select * from member_data_access_logs`).toHaveLength(0);
       expect(await client`select * from activity_log`).toHaveLength(0);
