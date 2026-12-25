@@ -14,10 +14,7 @@ export const ARTIFACTS = [
   "web/src/error.html",
 ];
 
-export const SCHEDULE_CONSUMERS = [
-  "public/kit-events-controls.css",
-  "public/kit-events-schedule.css",
-];
+export const SCHEDULE_CONSUMERS = ["public/kit-events-controls.css"];
 export const HONO_CONSUMERS = [
   "assets/styles.css",
   "assets/theme.css",
@@ -264,38 +261,6 @@ export function generate(root = ROOT) {
     if (alias.startsWith("line-height-")) return alias.replace("line-height-", "leading-");
     return alias;
   };
-  const heroAliases = new Set([
-    "space-5",
-    "space-8",
-    "space-10",
-    "space-11",
-    "space-inset-room",
-    "space-inset-card-lg",
-    "radius-pill",
-    "text-hero",
-    "text-ui",
-    "tracking-display",
-    "font-weight-display",
-    "font-width-display",
-    "leading-display",
-    "leading-body",
-  ]);
-  const heroTokens = new Map(
-    roles
-      .filter(([alias]) => heroAliases.has(utility(alias)))
-      .map(([alias, , value]) => [utility(alias), value]),
-  );
-  if (heroTokens.size !== heroAliases.size) throw new Error("missing or duplicate hero alias");
-  const heroSource = readFileSync(join(root, "assets/kit-home-hero.css"), "utf8");
-  const usedHeroAliases = new Set();
-  const heroCss = heroSource.replace(/var\(\s*--([\w-]+)\s*\)/g, (match, alias) => {
-    if (alias === "font-display") return match;
-    const value = heroTokens.get(alias);
-    if (value === undefined) throw new Error(`unknown hero alias --${alias}`);
-    usedHeroAliases.add(alias);
-    return `var(--${alias},${value})`;
-  });
-  if (usedHeroAliases.size !== heroAliases.size) throw new Error("unused hero alias");
   const rankColors = [1, 2, 3, 4, 5, "off"]
     .map((arc) => `--two-color-rank-arc-${arc}:${get(`color-rank-arc-${arc}`)};`)
     .join("");
@@ -310,7 +275,7 @@ export function generate(root = ROOT) {
     [ARTIFACTS[0], compact(facade)],
     [ARTIFACTS[1], compact(roleCss + source)],
     [ARTIFACTS[2], kitCss],
-    [ARTIFACTS[3], compact(sharedSource + sharedCss + heroCss)],
+    [ARTIFACTS[3], compact(sharedSource + sharedCss)],
     [ARTIFACTS[4], fallbackModule],
     [ARTIFACTS[5], fallbackHtml],
   ]);

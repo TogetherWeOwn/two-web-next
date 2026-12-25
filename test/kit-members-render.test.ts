@@ -11,6 +11,7 @@ import {
   prepareSeasonBoardFixtures,
   renderMemberBoard,
 } from "./fixtures/member-board-viewer";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
@@ -45,9 +46,11 @@ beforeAll(async () => {
     entry,
     `
 import { render } from "svelte/server";
+import { siteContext } from ${JSON.stringify(join(root, "web/src/lib/site-context.ts"))};
 import Page from ${JSON.stringify(join(root, "web/src/routes/leaderboards/members/+page.svelte"))};
 export function renderPage(data) {
-  const { head, body } = render(Page, { props: { data } });
+  const viewer = { username: "Vic", member: true, moderator: false };
+  const { head, body } = render(Page, { props: { data }, context: siteContext({ viewer }) });
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 `,
@@ -177,11 +180,13 @@ afterAll(() => {
 
 describe("Kit member board render", () => {
   it("renders Rooms Sparked counts with their own navigation and empty and unavailable states", () => {
-    const html = renderPage(baseData({ sparks: true }));
+    const html = withoutSvelteMarkers(renderPage(baseData({ sparks: true })));
     expect(html).toContain("<h1>Rooms Sparked</h1>");
     expect(html).toContain('href="/leaderboards/members?board=sparks" aria-current="page"');
     expect(html).toContain('<th scope="col">Rooms Sparked</th>');
-    expect(html).toContain('<td>1</td><th scope="row">Vic (you)</th><td>3</td>');
+    expect(html).toMatch(
+      /<td>1<\/td><th scope="row">Vic <span[^>]*>\s*You\s*<\/span><\/th><td>3<\/td>/,
+    );
     expect(html).not.toMatch(/Board scope|Filter the leaderboard|href="\/members\//);
     expect(renderPage(baseData({ sparks: true, rows: [] }))).toContain(
       "Nobody is ranked for Rooms Sparked yet.",
@@ -192,41 +197,39 @@ describe("Kit member board render", () => {
   });
 
   it.each([false, true])("labels only the current member (Rooms Sparked: %s)", (sparks) => {
-    const html = renderPage(
-      baseData({
-        sparks,
-        rows: [
-          { username: "Vic", count: 8, rank: 1, isViewer: false },
-          { username: "Vic", count: 3, rank: 2, isViewer: true },
-        ],
-      }),
+    const html = withoutSvelteMarkers(
+      renderPage(
+        baseData({
+          sparks,
+          rows: [
+            { username: "Vic", count: 8, rank: 1, isViewer: false },
+            { username: "Vic", count: 3, rank: 2, isViewer: true },
+          ],
+        }),
+      ),
     );
     expect(html).toContain('<tr><td>1</td><th scope="row">Vic</th><td>8</td></tr>');
-    expect(html).toContain(
-      '<tr aria-current="true"><td>2</td><th scope="row">Vic (you)</th><td>3</td></tr>',
+    expect(html).toMatch(
+      /<tr aria-current="true"><td>2<\/td><th scope="row">Vic <span[^>]*>\s*You\s*<\/span><\/th><td>3<\/td><\/tr>/,
     );
-    expect(html.match(/Vic \(you\)/g)).toHaveLength(1);
+    expect(html.match(/>\s*You\s*</g)).toHaveLength(1);
   });
 
-  it("serves member chrome (Signed in, viewer name, Sign out), never guest chrome", () => {
+  it("names the viewer and offers Sign out, never sign-in", () => {
     const html = renderPage(baseData());
     expect(html).toContain('<form method="post" action="/logout">');
-    expect(html).toContain('<span class="account-caption">Signed in</span>');
-    expect(html).toContain('<span class="who">Vic</span>');
+    expect(html).toContain('<a class="ember-who" href="/profile">Vic</a>');
     expect(html).toContain("Sign out");
-    expect(html).not.toContain("Welcome, guest");
     expect(html).not.toContain("Sign in with Discord");
     expect(html).toContain('aria-current="true"');
   });
 
-  it("links the board in the Primary nav as the current page, as Hono does, not Events", () => {
+  it("links the board in the Primary nav as the current page, not Events", () => {
     const nav = renderPage(baseData()).match(
       /<nav[^>]*aria-label="Primary"[^>]*>([\s\S]*?)<\/nav>/,
     );
     expect(nav).not.toBeNull();
-    expect(nav![1]).toContain(
-      '<a href="/leaderboards/members" aria-current="page">Leaderboard</a>',
-    );
+    expect(nav![1]).toContain('<a href="/leaderboards/members" aria-current="page">Ladder</a>');
     expect(nav![1]).toContain('<a href="/events">Events</a>');
   });
 });

@@ -1,46 +1,23 @@
 # Performance gates
 
-CI runs two independent jobs in `.github/workflows/ci.yml`:
+[Pull request CI](../.github/workflows/ci.yml) runs `make build` when the
+change calls for a build. That builds Kit and produces a local Wrangler dry
+run. The following commands measure different parts of the site separately.
+A green `Check` alone does not establish that these measurements ran.
 
-- `bundle-budget`: Node-only checker + offline selftest. Checks the exact minified
-  `public/islands/**/*.js` (including top-level islands) and every top-level
-  `public/*.css` file, raw and default-level gzip. A new island, nested helper,
-  or top-level stylesheet without an explicit ceiling fails closed. The job
-  first rebuilds the served files from `assets/` with
-  `ci/minify-assets.mjs --check` and fails on drift.
-- `lighthouse`: pinned `@lhci/cli`, actual `wrangler dev --local`, three samples per
-  page, mobile performance assertions, desktop Lighthouse category scores, and a
-  web-standards check. Incomplete collection, desktop accessibility, best
-  practices and SEO misses, and web-standards failures still fail the CI job.
-  Reports and assertion results (also on failure) are uploaded as the `lighthouse-<sha>` GitHub
-  artifact for 14 days in the repository artifact store, not a public LHCI server.
-- main Worker bundle: the `check` job dry-runs the Hono Worker
-  (`npx wrangler deploy --dry-run --outdir dist`, no deploy) and gates
-  `dist/worker.js` against `ci/worker-bundle-budget.json` with
-  `node ci/check-worker-bundle.mjs`. Served-asset and Kit budgets are untouched.
-
-The required `ci-ok` job is the result gate. The standalone `check` job waits for
-`scope` and `dependency-admission`, not the accessibility or performance jobs.
-`ci-ok` aggregates those results alongside `docs-links`. For an in-scope,
-non-draft run, both `lighthouse` and `bundle-budget` must succeed. A failed or
-cancelled selected job, an unexpected skip, a non-success result from `scope`,
-`dependency-admission`, `check` or `docs-links`, or an invalid scope verdict
-fails `ci-ok`.
-A skipped audit or performance job passes only when `scope` marks it out of
-scope or the PR is a draft. `ci-ok` runs unless the workflow is cancelled; a
-cancelled run must be followed by a run with a successful `ci-ok` result before
-merge. Since GitHub can treat a skipped required check as mergeable, `ci-ok`
-validates the selected job results and scope verdict instead of relying on check
-skips to enforce the gate.
-`test/performance-ci.test.ts` sends synthetic over-budget LCP, CLS and TTFB reports
-through the real LHCI assertion command, verifies the warnings and zero exit, and
-pins the workflow wiring. `npm run gate:selftest` covers result-state handling offline.
+- `npm run budget` checks the raw and gzip sizes of the minified islands
+  under `public/islands/` and top-level `public/*.css`. A new file needs an
+  explicit ceiling. Use `npm run build:assets:check` to check for asset drift.
+- `npm run lighthouse` collects three mobile samples for each guest page
+  from the local Kit fixture. Desktop collection and web standards checks
+  have separate reports.
+- `npm run worker-budget` checks `dist/worker.js` from the root dry run.
+  The Kit output has [separate budgets](kit-parity-gates.md).
 
 ## Main Worker bundle
 
-The main app Worker (`src/worker.ts` via `wrangler.jsonc`) previously had
-dry-run builds in CI (`ci.yml` `check` job) with no size assertion.
-`ci/check-worker-bundle.mjs` gates the dry-run output `dist/worker.js`
+The root Worker (`src/worker.ts` via `wrangler.jsonc`) wraps the built Kit
+adapter. `ci/check-worker-bundle.mjs` measures the dry-run output `dist/worker.js`
 (raw and default-level gzip) against `ci/worker-bundle-budget.json`.
 It exits **0** when the bundle fits, **1** on breach, **2** when it cannot
 enforce (invalid plan or missing evidence). Every failure prints a remediation
@@ -108,11 +85,13 @@ setup; a dependency's lower minimum does not establish repository support.
 
 ```sh
 npm ci --include=dev
+npm ci --prefix web --include=dev
 npm run build:assets:selftest
 npm run build:assets:check
 npm run budget:selftest
 npm run budget
 npm run worker-budget:selftest
+npm --prefix web run build
 npx wrangler deploy --dry-run --outdir dist
 npm run worker-budget
 # Chrome/Chromium must be installed; point CHROME_PATH at its executable.
@@ -137,8 +116,8 @@ runner's flow with the mobile config. It reruns the whole `lhci autorun` once
 when any planned URL is short of its three samples, and never when full
 evidence failed an assertion. Every run writes `.lighthouseci/perf-collect.log`
 and, on failure, `.lighthouseci/perf-collect-diagnosis.md` (COLLECT FAILURE,
-BUDGET BREACH or an unclassified step failure). Both ship in the
-`lighthouse-<sha>` artifact. In that artifact, `mobile-fixture/` holds the raw
+BUDGET BREACH or an unclassified step failure). In historical
+`lighthouse-<sha>` artifacts, `mobile-fixture/` holds the raw
 `lhr-*.json` reports and available `assertion-results.json` from the final mobile
 attempt, copied before desktop collection. The top-level LHRs are desktop; the
 mobile `reports/` manifest points to representative reports, not independent
@@ -149,11 +128,12 @@ reports: a short collect retries, and an LCP over budget records a warning witho
 LHCI starts/stops the fixture worker itself, listening only on `127.0.0.1:8787`.
 Do not run another service on that port. The dedicated Wrangler config has no
 Hyperdrive, database, queue, cron, remote service or deployment route. The fixture
-worker discards runtime bindings, injects a read-only Drizzle proxy and in-memory
-sessions, and serves the old Hono pages with the production public assets.
-Production no longer serves these pages, so the result says nothing about the
-live site.
-It refuses OAuth, writes, authenticated requests and routes outside the audit set.
+worker discards runtime bindings and supplies a read-only Drizzle proxy and
+in-memory sessions. `npm run dev:lighthouse` builds SvelteKit and serves its
+pages and assets locally. The eight guest routes below exercise the same
+renderer as production with synthetic data. Check `x-two-renderer: kit` on
+the HTML responses to `/`, `/events` and `/rules` to verify the fixture.
+The fixture refuses OAuth, writes, authenticated requests and routes outside the audit set.
 The proxy admits only complete anonymous-read SQL statements with the expected
 parameters. Homepage read callbacks use fresh local read-only proxies, with only
 the production transaction-local 400ms/400ms or 250ms/250ms timeout settings;
@@ -189,9 +169,8 @@ Measured as a guest:
 
 This is a rendering/assets regression gate, **not** staging acceptance, live DB
 latency, Discord widget availability, authenticated/member/admin coverage or an
-RSVP mutation test. It never tests production or staging databases. A session
-cookie minter is unnecessary for these guest pages; do not interpret that as
-coverage of the legacy authenticated performance surfaces.
+RSVP mutation test. It never tests production or staging databases. For signed-in coverage, see the
+[authenticated session-cookie journeys](#authenticated-session-cookie-journeys).
 
 ## Read-only evidence lookup
 
@@ -204,13 +183,13 @@ executed gates. For screenshot/spec discovery, see the
 | --- | --- | --- |
 | `worker.bundle`, `worker.bundle.dist/worker.js` | `node ci/check-worker-bundle.mjs --dry-run --format json` | Existing `dist/worker.js` plus `ci/worker-bundle-budget.json`; versioned JSON with measured bytes, `ok`, `exitCode`, and `error.code` / `error.next_action` on refusal |
 | `kit.worker`, `kit.server.js`, `kit.client.js`, `kit.client.css` | `node ci/check-kit-perf.mjs --dry-run --format json` | Existing `web/.svelte-kit/` build outputs plus the `ci/budgets/kit/` fragments; the same versioned budget-report shape |
-| Web standards route/check IDs | `node ci/web-standards.mjs --dry-run --format json` | Planned routes and stable check IDs only, not an execution verdict; real local Hono Lighthouse reports use `lighthouse-<sha>` from `ci.yml` |
+| Web standards route/check IDs | `node ci/web-standards.mjs --dry-run --format json` | Planned routes and stable check IDs only, not an execution verdict; see the local collection logs above for execution results |
 
-The Hono Worker checker exits 0 for a fit and 1 for a breach. Kit exits 0 for a fit or
+The root Worker checker exits 0 for a fit and 1 for a breach. Kit exits 0 for a fit or
 advisory byte/count overages with measurements and ceilings; both exit 2 if unable to enforce. `--dry-run` reads the same existing bytes as normal measurement;
 it does not create missing evidence or prove that a build belongs to HEAD. If
 outputs are missing or stale, build the checked-out revision using the existing
-[Hono bundle command](#local-verification) or
+[root Worker bundle command](#local-verification) or
 [Kit build procedure](kit-parity-gates.md),
 then measure again; never report a fit from an absent or unrelated build.
 `npm run worker-budget:selftest` and `npm run kit-perf:selftest` exercise local

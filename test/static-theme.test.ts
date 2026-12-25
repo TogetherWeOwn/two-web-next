@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import app from "./app";
 import { withoutSvelteMarkers } from "./helpers/html-text";
@@ -34,7 +36,6 @@ it.each(paths)(
   "%s shares the base theme without reading any database or session binding",
   async (path) => {
     const policy = path === "/privacy";
-    const linked = policy || path === "/join";
     const readStore = vi.fn(() => {
       throw new Error("static leaves must not read persistence");
     });
@@ -58,27 +59,21 @@ it.each(paths)(
     expect(readStore).not.toHaveBeenCalled();
     expect(response.headers.getSetCookie()).toHaveLength(0);
     const html = withoutSvelteMarkers(await response.text());
-    expect(html).toMatch(/<div class="base-theme\b[^"]*"[^>]*>\s*<a class="skip-link"/);
-    if (!linked) expect(html).toContain('class="base-theme content-theme"');
+    expect(html).toMatch(/<div class="ember-shell base-theme\b[^"]*"[^>]*>\s*<a class="skip-link"/);
+    expect(html).toContain(
+      `data-theme="${policy ? "policy" : path === "/join" ? "join" : "content"}"`,
+    );
     if (policy) expect(html).toContain('rel="stylesheet" href="/policy.css"');
-    if (path === "/join") expect(html).toMatch(/class="ember-join\b/);
+    if (path === "/join") expect(html).toContain('<div class="ember-join');
     else expect(fetch).not.toHaveBeenCalled();
-    if (linked) {
-      expect(html).toContain('rel="stylesheet" href="/theme.css"');
-    } else {
-      expect(html).toContain("<style>");
-      expect(html).toContain(".content-page");
-      expect(html).not.toContain('rel="stylesheet"');
-    }
-    if (linked) {
-      expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
-    } else {
-      expect(html).not.toContain('.woff2" as="font"');
-    }
-    expect(html).toContain('class="bar site-header');
-    expect(html).toContain('src="/logo.svg" width="180" height="50"');
+    expect(html).toContain('rel="stylesheet" href="/theme.css"');
+    expect(html).toContain('rel="stylesheet" href="/_app/ember-shell.css"');
+    expect(html).not.toContain("<style>");
+    expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
+    expect(html).toContain('<header class="ember-top" data-kit-site-header');
+    expect(html).toContain('src="/logo.svg" width="130" height="36"');
     expect(html).toContain('aria-label="Primary"');
-    expect(html).toContain(`aria-label="${linked ? "Footer" : "Site"}"`);
+    expect(html).toContain('aria-label="Footer"');
     expect(html).toContain(`<link rel="canonical" href="${env.APP_URL}${path}"`);
     expect(html).not.toContain('<meta name="robots"');
     expect(html.match(/<script\b[^>]*>/gi) ?? []).toEqual(
@@ -86,7 +81,8 @@ it.each(paths)(
     );
     expect(html).not.toContain('action="/logout"');
     if (path !== "/join") {
-      if (!policy) expect(html).toContain(`<a href="${path}" aria-current="page">`);
+      expect(html).toContain('class="content-page"');
+      expect(html).toContain(`<a href="${path}" aria-current="page">`);
       expect(html).not.toContain("<iframe");
       expect(response.headers.get("content-security-policy")).toContain("frame-src 'none'");
     }
@@ -106,8 +102,9 @@ it("keeps versioned privacy HTML and the rules date unchanged inside the content
 
 it("/faq skips rendering offscreen sections until scrolled near (LCP)", async () => {
   const html = await (await app.request("/faq", {}, env)).text();
-  const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
-  expect(style).toContain("contain-intrinsic-size:auto 20rem");
+  expect(html).toContain('rel="stylesheet" href="/theme.css"');
+  expect(withoutSvelteMarkers(html)).toContain('data-testid="faq-list"><section');
+  const style = readFileSync(new URL("../public/theme.css", import.meta.url), "utf8");
   expect(style).toMatch(
     /\[data-testid=["']?faq-list["']?\]>section\s*\{[^}]*content-visibility:\s*auto/,
   );
@@ -120,7 +117,7 @@ it("keeps the join targets, guarded return path, widget and fallback in the auth
   const next = "/events?month=2026-10";
   const html = await (await app.request(`/join?next=${encodeURIComponent(next)}`, {}, env)).text();
   expect(html).toContain(
-    `href="/auth/discord?next=${encodeURIComponent(next)}" aria-label="Sign in with Discord" data-testid="signin"`,
+    `href="/auth/discord?next=${encodeURIComponent(next)}" data-testid="signin" aria-label="Sign in with Discord"`,
   );
   expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
   expect(html).toContain('href="https://discord.gg/fixture" data-testid="join-invite"');

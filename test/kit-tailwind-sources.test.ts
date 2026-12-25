@@ -22,6 +22,9 @@ const localClasses = new Set([
   "admin-table",
   "actions",
   "support-reference",
+  "admin-back",
+  "secondary",
+  "record",
 ]);
 
 type Node = { type?: string; [key: string]: unknown };
@@ -41,8 +44,7 @@ const excluded = [
 ];
 const targets = excluded.map((name) => [name, targetMatcher(name)] as const);
 
-const metadataStyle = '{@html leafCss ? `<style>${leafCss}</style>` : ""}';
-const classUses = (source: string, limits = defaults, allowMetadataStyle = false) => {
+const classUses = (source: string, limits = defaults) => {
   if (Buffer.byteLength(source, "utf8") > limits.bytes) throw new Error("source byte limit");
   const tokens = new Set<string>();
   const unknown: string[] = [];
@@ -91,12 +93,7 @@ const classUses = (source: string, limits = defaults, allowMetadataStyle = false
     } else if (node.type === "RenderTag") {
       unknown.push("rendered snippet");
     } else if (node.type === "HtmlTag") {
-      if (
-        !allowMetadataStyle ||
-        source.slice(Number(node.start), Number(node.end)) !== metadataStyle
-      ) {
-        unknown.push("raw HTML");
-      }
+      unknown.push("raw HTML");
     }
     const native = node.type === "RegularElement" || node.type === "SvelteElement";
     for (const [key, child] of Object.entries(node)) {
@@ -107,8 +104,8 @@ const classUses = (source: string, limits = defaults, allowMetadataStyle = false
   return { tokens, unknown, matched };
 };
 
-const localViolations = (source: string, limits = defaults, allowMetadataStyle = false) => {
-  const { tokens, unknown } = classUses(source, limits, allowMetadataStyle);
+const localViolations = (source: string, limits = defaults) => {
+  const { tokens, unknown } = classUses(source, limits);
   return [...[...tokens].filter((token) => !localClasses.has(token)), ...unknown];
 };
 
@@ -158,12 +155,7 @@ describe("Kit utility source boundary", () => {
     expect(files.length).toBeGreaterThan(3);
     for (const path of files) {
       const source = readFileSync(path, "utf8");
-      const metadata = path === "web/src/lib/SiteMetadata.svelte";
-      if (metadata) {
-        expect(source.split(metadataStyle)).toHaveLength(2);
-        expect(source.indexOf(metadataStyle)).toBeGreaterThan(source.indexOf("<svelte:head>"));
-      }
-      expect(localViolations(source, defaults, metadata), path).toEqual([]);
+      expect(localViolations(source), path).toEqual([]);
     }
   });
 
@@ -223,7 +215,6 @@ describe("Kit utility source boundary", () => {
       '<p class="hint {value}">x</p>',
       "<p {...rest}>x</p>",
       "{@html content}",
-      metadataStyle,
     ])
       expect(localViolations(markup), markup).not.toEqual([]);
     expect(
@@ -289,8 +280,6 @@ describe("Kit utility source boundary", () => {
       expect(() => classUses(source, { ...defaults, [limit]: boundary })).not.toThrow();
       expect(() => classUses(source, { ...defaults, [limit]: boundary - 1 })).toThrow();
     }
-    expect(localViolations(metadataStyle, defaults, true)).toEqual([]);
-    expect(localViolations("{@html content}", defaults, true)).toContain("raw HTML");
   });
 
   it("keeps the metadata exclusion limited to class-free head content", () => {

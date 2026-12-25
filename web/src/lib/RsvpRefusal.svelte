@@ -1,5 +1,6 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
+import "./event-detail.css";
 
 let {
   title,
@@ -12,11 +13,11 @@ let {
 } = $props();
 </script>
 
-<Shell title={title} exactTitle="{title} — Together We Own" theme="event" activeNav="event" hideAccount>
+<EmberShell title={title} exactTitle="{title} — Together We Own" theme="event" activeNav="event" hideSignIn hideJoin>
   <nav class="event-back" aria-label="Event calendar">
     <a href="/events">← All events</a>
   </nav>
   <h1>{title}</h1>
-  <p role="alert">{message}</p>
-  <a href={returnPath}>Return to the event</a>
-</Shell>
+  <p class="notice" role="alert">{message}</p>
+  <p class="recovery-actions"><a class="btn" href={returnPath}>Return to the event</a></p>
+</EmberShell>

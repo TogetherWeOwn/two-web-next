@@ -1,4 +1,4 @@
-import { withoutSvelteMarkers } from "./helpers/html-text";
+import { htmlText, withoutSvelteMarkers } from "./helpers/html-text";
 import { renderCalendarPage } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
 
@@ -119,24 +119,8 @@ const ariaOf = (attrs: string): string | null => /aria-label="([^"]*)"/.exec(att
 
 // WCAG 2.5.3: speech-input users say the visible words, so the name must start with them.
 function expectNameLeadsWithVisible(name: string, link: GridLink): void {
-  let words = "";
-  let rest = link.visible;
-  for (;;) {
-    const open = rest.indexOf("<");
-    if (open === -1) {
-      words += rest;
-      break;
-    }
-    words += rest.slice(0, open);
-    const close = rest.indexOf(">", open + 1);
-    if (close === -1) {
-      words += rest.slice(open);
-      break;
-    }
-    rest = rest.slice(close + 1);
-  }
-  const lead = words.replace(/…$/, "");
-  expect(name.slice(0, lead.length)).toBe(lead);
+  const lead = htmlText(link.visible).replace(/…$/, "");
+  expect(htmlText(name).slice(0, lead.length)).toBe(lead);
 }
 
 describe("month grid accessible names", () => {
@@ -170,7 +154,7 @@ describe("month grid accessible names", () => {
     ] as const) {
       const name = ariaOf(link.attrs)!;
       expect(name).toContain(e.title);
-      expect(name.length).toBeGreaterThan(link.visible.replace(/<[^>]+>/g, "").length);
+      expect(name.length).toBeGreaterThan(htmlText(link.visible).length);
       expectNameLeadsWithVisible(name, link);
       expect(name).toContain(wallTimeHm(e.startsAt, ZONE));
       expect(name).toContain(cardDayLabel(e.startsAt, ZONE));

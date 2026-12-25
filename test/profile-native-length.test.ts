@@ -128,7 +128,7 @@ function expectCodePointForm(html: string, formKind: "GET" | "native POST 422") 
   if (formKind === "native POST 422") {
     const cancelControls = html.match(/<[^>]*\bdata-testid="profile-cancel"[^>]*>/g);
     expect(cancelControls?.map((tag) => tag.replace(/ svelte-\w+/, ""))).toEqual([
-      `<a class="btn profile-secondary" href="/members/${ID}" data-testid="profile-cancel">`,
+      `<a class="btn secondary" href="/members/${ID}" data-testid="profile-cancel">`,
     ]);
     expect(cancelControls?.[0]).not.toMatch(/\btype\s*=\s*["']reset["']/i);
   } else {

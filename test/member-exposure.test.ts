@@ -369,14 +369,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(member.status).toBe(200);
       expect(moderator.status).toBe(200);
       const html = await member.text();
-      const adminLink =
-        '<a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">Moderator admin</a>';
+      const adminLink = '<a href="/admin">Admin</a>';
       const moderatorHtml = await moderator.text();
       expect(html).not.toContain("/admin");
       expect(moderatorHtml).toContain(adminLink);
-      expect(withoutSvelteMarkers(moderatorHtml.replace(adminLink, ""))).toBe(
-        withoutSvelteMarkers(html),
-      );
+      const memberLink = `href="/profile">${MEMBER.username}</a>`;
+      const moderatorLink = `href="/profile">${MODERATOR.username}</a>`;
+      expect(html).toContain(memberLink);
+      expect(moderatorHtml).toContain(moderatorLink);
+      const normalized = moderatorHtml.replace(adminLink, "").replace(moderatorLink, memberLink);
+      expect(withoutSvelteMarkers(normalized)).toBe(withoutSvelteMarkers(html));
       for (const personal of PERSONAL_STRINGS) expect(html).toContain(personal);
       expect(html).not.toContain("Edit your profile");
       expect(html).toContain('name="robots" content="noindex, nofollow"');

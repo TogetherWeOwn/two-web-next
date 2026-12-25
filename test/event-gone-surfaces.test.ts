@@ -1,6 +1,7 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /events.json
 // route-inventory: GET /events/:file{.+\.ics}
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./helpers/site-app";
@@ -145,7 +146,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event gone surfaces (agent-testdb)",
       expect(res.headers.get("cache-control"), who).toBe("private, no-store");
     }
     const html = await (await apex(`/e/${CANCELLED}`)).text();
-    expect(html).toContain("<h1>Friday night games</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Friday night games</h1>");
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
     expect(html.match(/data-testid="event-cancelled"/g)).toHaveLength(1);
     expect(html).not.toContain('data-testid="rsvp-closed"');

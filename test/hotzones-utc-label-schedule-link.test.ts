@@ -47,7 +47,9 @@ describe("hot-zone grid UTC labelling", () => {
     cells[1]![20] = 7;
     cells[6]![0] = 3;
     const html = renderKitGrid(cells, "Join activity for season all");
-    const tds = [...html.matchAll(/<td>(\d+)<\/td>/g)].map((m) => Number(m[1]));
+    const tds = [...html.matchAll(/<td(?: data-heat="\d+")?>(\d+)<\/td>/g)].map((m) =>
+      Number(m[1]),
+    );
     expect(tds).toHaveLength(168);
     expect(tds.reduce((a, b) => a + b, 0)).toBe(10);
     expect(tds[1 * 24 + 20]).toBe(7);

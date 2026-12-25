@@ -515,7 +515,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
         ["/admin", "Back to the dashboard"],
       ]);
       expect(page).not.toContain("<form");
-      const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0];
+      const footer = html.match(/<footer class="ember-foot">[\s\S]*?<\/footer>/)?.[0];
       expect(footer).toContain("© TWO Gaming LLC");
       expect(footer).toContain('<a href="/privacy">Privacy</a>');
       expect(footer).toContain('<a href="/terms">Terms</a>');

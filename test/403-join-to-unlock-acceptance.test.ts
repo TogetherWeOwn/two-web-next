@@ -172,7 +172,7 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html).toContain('data-testid="error-events"');
     expect(html).toContain('data-testid="error-home"');
     expect(html).not.toContain(`data-testid="${UNLOCK_TESTID}"`);
-    expect(html).not.toContain(`href="${UNLOCK_HREF}"`);
+    expect(html.match(/<main[\s\S]*<\/main>/)?.[0]).not.toContain(`href="${UNLOCK_HREF}"`);
   });
 
   it("Hono 429 keeps its invite recovery; no unlock link, no OAuth start", async () => {

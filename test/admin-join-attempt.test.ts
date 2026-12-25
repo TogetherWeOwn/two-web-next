@@ -110,8 +110,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       }
       expect(html).toContain(`Join attempt ${row.id}`);
       expect(html).toContain('href="/admin/join-attempts"');
-      expect(html).toContain("Attempted at (UTC)");
-      expect(html).not.toMatch(/<form|<input|<button/);
+      const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
+      expect(main).toContain("Attempted at (UTC)");
+      expect(main).not.toMatch(/<form|<input|<button/i);
       const entries = await logs();
       expect(entries).toHaveLength(1);
       expect(entries[0]).toMatchObject({
@@ -255,10 +256,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         requestId: '<img src=x onerror="alert(1)">',
       });
       const html = await (await read(row.id)).text();
-      expect(html).toContain("&lt;script>");
-      expect(html).toContain("&lt;img");
-      expect(html).not.toContain("<script>");
-      expect(html).not.toContain("<img");
+      const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
+      expect(main).toContain("&lt;script>");
+      expect(main).toContain("&lt;img");
+      expect(main).not.toMatch(/<(?:script|img)\b/i);
+      expect(html).not.toMatch(/<img\b[^>]*\bonerror=/i);
     });
 
     it.each([true, false])(
