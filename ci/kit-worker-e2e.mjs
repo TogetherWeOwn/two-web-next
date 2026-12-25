@@ -674,9 +674,10 @@ export default {
     headers: { "content-type": "application/json" },
     body: "{}",
   });
-  assert.equal(api.status, 404, "disabled fixture ingress fails closed at the Hono API route");
+  assert.equal(api.status, 404, "disabled fixture ingress fails closed");
+  assert.equal(api.headers.get("x-two-renderer"), "kit");
   assert.equal((await api.json()).reason, "ingress_disabled");
-  console.log("PASS generated Worker Hono API dispatch");
+  console.log("PASS generated Worker disabled agent ingress on Kit");
 
   const form = await fetch(`${origin}/events/past`, {
     method: "POST",
@@ -1181,7 +1182,7 @@ export default {
     });
     if (path === "/api/agent-events") {
       assert.equal(small.status, 404, "small body reaches the disabled ingress");
-      assert.equal(big.status, 413, "oversized body is forwarded and refused by Hono");
+      assert.equal(big.status, 413, "oversized body is refused before ingress");
     }
   }
   console.log("PASS generated Worker body forwarding");
