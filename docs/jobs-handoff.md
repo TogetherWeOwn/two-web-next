@@ -82,7 +82,8 @@ staging and the production guild on production, never both.
 
 Prices come from the Game Data API. If the deals sync has checked the same
 Steam app since then, its US price is used instead, and it is read again right
-before each message.
+before each message. The Game Data API has no price for a free game, so such an
+alert needs a current zero price from the deals sync.
 
 ### Email delivery
 

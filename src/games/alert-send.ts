@@ -162,7 +162,7 @@ export async function deliverPriceAlerts(deps: Deps) {
       const quote = await usSteamQuote(gda, steamAppId, clock()).catch(() => null);
       if (quote) quotes.push({ igdbId, steamAppId, ...quote });
     }
-    tally.priced = quotes.length;
+    tally.priced = quotes.filter((q) => q.cents !== null).length;
     if (quotes.length === 0 || clock() - now > ALERT_RUN_BUDGET_MS) return tally;
     const members = await store.dueMembers(quotes, ALERT_MEMBERS_PER_RUN);
     for (const memberId of members) {

@@ -90,7 +90,7 @@ function account(gda: GdaClient | null = recordedGda(NOON).gda) {
     active().flatMap((g) => {
       const quote = quotes.find((q) => q.igdbId === g.igdbId && q.steamAppId === g.steamAppId);
       const below = saved.get(g.slug)?.belowCents ?? -1;
-      return quote && below >= quote.cents
+      return quote && quote.cents !== null && below >= quote.cents
         ? [
             {
               igdbId: g.igdbId,

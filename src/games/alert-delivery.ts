@@ -9,7 +9,13 @@ const QUOTE_TTL_MS = 72 * 3_600_000;
 const MAX_DM_CHARS = 2_000;
 
 export type DueGame = { igdbId: number; slug: string; name: string; steamAppId: string };
-export type Quote = { igdbId: number; steamAppId: string; cents: number; checkedAt: string };
+/** `cents` and `checkedAt` are null when Game Data API lists the game without a price. */
+export type Quote = {
+  igdbId: number;
+  steamAppId: string;
+  cents: number | null;
+  checkedAt: string | null;
+};
 export type Fired = {
   igdbId: number;
   slug: string;
@@ -24,6 +30,7 @@ const activeAlert = sql`l.list = 'wishlist'
   AND l.alert_set_at > l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
 // The jobs Worker checks Steam more often than Game Data API does, so its newer price wins.
+// Game Data API never prices a free game. As on /deals, a current zero from our check stands then.
 const matching = (quotes: Quote[], where: SQL) => sql`
   FROM ${lists} l JOIN ${games} g ON g.igdb_id = l.igdb_id
   JOIN (VALUES ${sql.join(
@@ -36,7 +43,8 @@ const matching = (quotes: Quote[], where: SQL) => sql`
     ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
   CROSS JOIN LATERAL (SELECT coalesce((SELECT d.price_minor FROM ${gameDeals} d
     WHERE d.store_key = 'steam' AND d.offer_key = q.app_id::text AND d.currency = 'USD'
-      AND d.observed_at > q.checked_at), q.cents) AS cents) p
+      AND CASE WHEN q.checked_at IS NULL THEN d.price_minor = 0 AND d.valid_until > now()
+        ELSE d.observed_at > q.checked_at END), q.cents) AS cents) p
   WHERE ${published} AND l.alert_below_cents >= p.cents AND ${where}`;
 
 async function redacted<T>(work: () => Promise<T>): Promise<T> {
@@ -161,10 +169,14 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
   };
 }
 
-/** The US Steam price in cents, or null for a failed, unpriced, stale, non-USD or out-of-range quote. */
+/**
+ * The US Steam price in cents, with no cents for a game listed without a price, or null for a
+ * failed, unavailable, stale, non-USD or out-of-range quote.
+ */
 export async function usSteamQuote(gda: GdaClient, appId: string, now: number) {
   const result = await gda.steamPrices(appId, "us");
   const entry = result.ok ? result.data.prices[0] : undefined;
+  if (entry?.status === "no_price") return { cents: null, checkedAt: null };
   if (entry?.status !== "priced") return null;
   const { currency, exponent, finalMinor } = entry.price;
   const checked = Date.parse(entry.checkedAt ?? "");
