@@ -11,6 +11,7 @@ import { assertCompletionDeclarations } from "./helpers/route-kit-completion";
 import {
   assertRouteInventory,
   routeInventory,
+  siteRouteInventory,
   type RouteInventoryEntry,
 } from "./helpers/route-inventory";
 
@@ -58,11 +59,11 @@ function assertMapCoverage(actual: RouteInventoryEntry[], map: unknown) {
 
 describe("proposed Kit route snapshot", () => {
   it("matches mounted registration methods, paths and reviewed auth labels", () => {
-    assertMapCoverage(routeInventory(app), snapshot);
+    assertMapCoverage(siteRouteInventory(app), snapshot);
   });
 
   it("preserves label selection for every mounted registration pattern", () => {
-    for (const { method, path } of routeInventory(app)) {
+    for (const { method, path } of siteRouteInventory(app)) {
       const patterns = ["/*", path];
       const expected = path.endsWith("*") ? "unmatched" : path;
       expect(selectRouteLabel(patterns, 1), `${method} ${path}: responder`).toBe(expected);
@@ -107,7 +108,7 @@ describe("proposed Kit route snapshot", () => {
 
 describe("completion declarations", () => {
   it("keeps the planning map free of completion claims", () => {
-    assertMapCoverage(routeInventory(app), snapshot);
+    assertMapCoverage(siteRouteInventory(app), snapshot);
     if (
       !snapshot ||
       typeof snapshot !== "object" ||

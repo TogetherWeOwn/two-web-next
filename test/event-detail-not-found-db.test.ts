@@ -3,7 +3,7 @@ import type { EnvWithAdminDb } from "../src/admin/db";
 import { events } from "../src/db/admin-schema";
 import * as suggestions from "../src/events/suggestions";
 import { NOT_FOUND_SUGGESTIONS_TTL_MS } from "../src/not-found-suggestions";
-import app from "./app";
+import app from "./helpers/site-app";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const APP_URL = "https://next.example.test";

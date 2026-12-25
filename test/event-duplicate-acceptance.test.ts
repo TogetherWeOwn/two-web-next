@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { getEvent } from "../src/admin/store";
 import { newEventKey } from "../src/admin/validation";
 import { dispatchWriteBack } from "../src/admin/writeback";

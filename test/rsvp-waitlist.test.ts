@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { adminApp } from "../src/admin/routes";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { events, rsvps } from "../src/db/admin-schema";
@@ -777,9 +777,7 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     expect(html).toContain(`href="/members/${PAGE_MEMBER_KEYS[0]}">Current holder</a>`);
     expect(html).toContain(`href="/e/${previous.eventKey}" rel="prev"`);
     expect(html).toContain(`href="/e/${next.eventKey}" rel="next"`);
-    expect(html).toContain(
-      'datetime="2099-01-02T01:00:00.000Z">Thursday, 1 January 2099 at 20:00 GMT-05:00',
-    );
+    expect(html).toContain('datetime="2099-01-02T01:00:00.000Z">Fri 2 Jan, 01:00 UTC');
     expect(html).not.toContain('data-testid="event-related-join"');
     const guest = await (await request(`/e/${ev.eventKey}`, null)).text();
     expect(guest).toContain('data-waitlist-position=""');

@@ -1,3 +1,4 @@
+import siteApp from "./helpers/site-app";
 import { type Context, Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
@@ -7,7 +8,6 @@ import {
   expiredWriteBanner,
   expiredWriteBounce,
   expiredWriteCookie,
-  recoveryLanding,
   recoveryUrl,
 } from "../src/write-recovery";
 
@@ -122,9 +122,8 @@ describe("expiredWriteCookie", () => {
   });
 });
 
-describe("recoveryLanding", () => {
-  const app = new Hono();
-  app.get("/auth/recover", (c) => recoveryLanding(c));
+describe("GET /auth/recover", () => {
+  const app = siteApp;
 
   it("carries a safe destination into the intended cookie and the login link, arming no pending notice", async () => {
     const res = await app.request("/auth/recover?next=%2Fprofile%3Fedit%3D1", {}, env);

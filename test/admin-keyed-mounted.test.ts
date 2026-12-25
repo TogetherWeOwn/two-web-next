@@ -4,7 +4,7 @@ import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import * as reads from "../src/admin/reads";
-import * as store from "../src/admin/store";
+import * as store from "../src/admin/store-featured";
 import { featuredContents, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { joinAttempts, users } from "../src/db/schema";
@@ -42,8 +42,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           SESSION_STORE: sessions,
         },
       );
-    const denial = async (response: Response, checkRows = true) => {
-      expect(response.status).toBe(503);
+    const denial = async (response: Response, { checkRows = true, status = 503 } = {}) => {
+      expect(response.status).toBe(status);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       const body = await response.text();
       for (const token of [
@@ -99,7 +99,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const response = await request(`/events/${EVENT_KEY}`);
       expect(execute).toHaveBeenCalledOnce();
       const body = await response.clone().text();
-      await denial(response);
+      await denial(response, { status: 500 });
       expect(body).not.toContain("No RSVPs yet.");
       expect(body).not.toContain("No RSVPs match this member search.");
       expect(body).not.toContain('data-testid="rsvp-roster"');
@@ -222,7 +222,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       try {
         const response = await request("/join-attempts");
         const body = await response.clone().text();
-        await denial(response, false);
+        await denial(response, { checkRows: false });
         expect(body).not.toContain("pre-identity-trace");
       } finally {
         await fixture.db.execute(
@@ -359,8 +359,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       },
     );
 
-    it.each(["/", `/events/${EVENT_KEY}`])(
-      "refuses an undeclared/declared stream replacement on %s before producer pull",
+    it.each(["/featured-contents/invalid/edit", "/featured-contents/1/edit"])(
+      "refuses a stream replacement on a missing legacy bookmark %s before producer pull",
       async (path) => {
         let pulls = 0;
         vi.spyOn(memberReads, "bufferedMemberHtml").mockImplementationOnce(async (c) => {
@@ -384,8 +384,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("a controlled not-found shell cannot erase a prior unwrapped sensitive read", async () => {
       let sabotage: unknown;
-      const original = reads.listRoster;
-      vi.spyOn(reads, "listRoster").mockImplementationOnce(async (db, key) => {
+      const original = store.getFeaturedIdByLegacyId;
+      vi.spyOn(store, "getFeaturedIdByLegacyId").mockImplementationOnce(async (db, key) => {
         const rows = await original(db, key);
         try {
           await db.select().from(users);
@@ -397,7 +397,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       vi.spyOn(memberReads, "bufferedMemberHtml").mockImplementationOnce(async (c) =>
         notFoundResponse(c),
       );
-      await denial(await request(`/events/${EVENT_KEY}`));
+      await denial(await request("/featured-contents/1/edit"));
       await assertDenialThrows(Promise.reject(sabotage));
     });
 
@@ -406,7 +406,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         c.res = new Response(PERSONAL_STRINGS[1], { status: 404 });
         return c.res;
       });
-      await denial(await request(`/events/${EVENT_KEY}`));
+      await denial(await request("/featured-contents/1/edit"));
     });
 
     it("a REAL failed roster audit INSERT still refuses contents with enforcement flag off", async () => {
@@ -414,7 +414,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture.db
         .transaction(async (tx) => {
           await tx.execute(sql`alter table member_data_access_logs drop column subject_count`);
-          await denial(await request(`/events/${EVENT_KEY}`, tx as unknown as Db), false);
+          await denial(await request(`/events/${EVENT_KEY}`, tx as unknown as Db), {
+            checkRows: false,
+          });
           const diagnostics = JSON.stringify(vi.mocked(console.error).mock.calls);
           expect(diagnostics).toContain("DrizzleQueryError");
           for (const token of [
@@ -475,7 +477,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .transaction(async (tx) => {
             await tx.execute(sql`alter table member_data_access_logs drop column subject_count`);
             const refused = await get(tx as unknown as Db);
-            await denial(refused, false);
+            await denial(refused, { checkRows: false });
             apply(refused);
             expect(jar.get(JOIN_RESULT_COOKIE)).toBe(flash);
             throw rollback;
@@ -553,10 +555,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture.db
         .transaction(async (tx) => {
           await tx.execute(sql`alter table join_attempts drop column request_id`);
-          await denial(
-            await request(`/join-attempts?q=${SUBJECT.userId}`, tx as unknown as Db),
-            false,
-          );
+          await denial(await request("/join-attempts?q=private-search", tx as unknown as Db), {
+            checkRows: false,
+            status: 500,
+          });
           const calls = vi.mocked(console.error).mock.calls;
           const alerts = calls
             .map(([line]) =>
@@ -570,10 +572,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
             method: "GET",
           });
           expect(alerts[0].request_id).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
-          expect(console.error).toHaveBeenCalledWith("Member request failed; refusing contents.", {
-            exception: "DrizzleQueryError",
-            request_id: alerts[0].request_id,
-          });
+          expect(alerts[0].route).toBe("/admin/join-attempts");
+          expect(console.error).toHaveBeenCalledOnce();
           const diagnostics = JSON.stringify(calls);
           expect(diagnostics).toContain("DrizzleQueryError");
           for (const token of [
@@ -582,6 +582,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             MODERATOR.userId,
             "select",
             "params:",
+            "private-search",
             "column",
             "does not exist",
             "of relation",

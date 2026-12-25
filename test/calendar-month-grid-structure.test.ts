@@ -1,16 +1,14 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderMonthGrid } from "./helpers/event-pages";
 import { defaultTreeAdapter, parseFragment, serialize } from "parse5";
 import { expect, it } from "vitest";
-import { MonthGrid } from "../src/events/pages-calendar-grid";
-import { monthGrid } from "../src/islands/contracts";
 
 it("keeps the month table inside the focusable region after the jump form", async () => {
-  const html = await jsx(MonthGrid, {
+  const html = renderMonthGrid({
     state: { view: "calendar", month: "2030-01", q: "", game: "", past: false, page: 1 },
-    weeks: monthGrid<never>("2030-01", "2030-01-15", new Map()),
+    rows: [],
     zone: "UTC",
     now: new Date("2030-01-15T12:00:00Z"),
-  }).toString();
+  });
 
   const { isElementNode } = defaultTreeAdapter;
   const [calendar] = parseFragment(html).childNodes.filter(isElementNode);

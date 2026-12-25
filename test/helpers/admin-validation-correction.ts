@@ -1,14 +1,12 @@
-import { build } from "esbuild";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { svelteServerBundle } from "./kit-ssr-render";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { EventFormPage, FeaturedFormPage } from "../../src/admin/pages";
 import type { EventRow, FeaturedRow } from "../../src/admin/store";
 import { buildEventCreateView } from "../../src/admin/kit-event-create";
-import { resolveKitEventEdit } from "../../src/admin/kit-event-edit";
-import { resolveKitFeaturedEdit } from "../../src/admin/kit-featured-edit";
+import { refusedEventEditorView, resolveKitEventEdit } from "../../src/admin/kit-event-edit";
+import { featuredFormView, resolveKitFeaturedEdit } from "../../src/admin/kit-featured-edit";
 import { parseEventForm, parseFeaturedForm, ValidationError } from "../../src/admin/validation";
 import { parseRecurrenceForm } from "../../src/admin/recurrence";
 
@@ -143,7 +141,6 @@ export type FormFixture = {
   name: string;
   kind: "event" | "featured";
   mode: "new" | "edit";
-  kit: boolean;
   path: string;
   action: string;
   html: string;
@@ -151,49 +148,41 @@ export type FormFixture = {
   targets: Record<string, string>;
 };
 
+export const formNames = [
+  "Kit event new",
+  "Kit featured new",
+  "Kit event edit",
+  "Kit featured edit",
+];
+
 export async function compileKitForms() {
   const scratch = mkdtempSync(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "validation-correction-"),
   );
-  const webRequire = createRequire(join(root, "web/package.json"));
-  const { compile } = webRequire("svelte/compiler");
   const paths = ["events/new", "events/[key]", "featured/new", "featured/[id]"];
+  const entry = join(scratch, "entry.mjs");
   const outfile = join(scratch, "forms.mjs");
   try {
-    await build({
-      stdin: {
-        contents: `import { render } from 'svelte/server';\n${paths.map((p, i) => `import P${i} from ${JSON.stringify(join(root, `web/src/routes/admin/${p}/+page.svelte`))};`).join("\n")}\nconst pages=[P0,P1,P2,P3]; export const renderForm=(i,data)=>render(pages[i],{props:{data}}).body;`,
-        resolveDir: root,
-        sourcefile: "acceptance-forms.mjs",
-      },
-      bundle: true,
-      platform: "node",
-      format: "esm",
-      outfile,
-      logLevel: "silent",
-      absWorkingDir: root,
-      nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
-      alias: { "#lib": join(root, "web/src/lib") },
-      plugins: [
-        {
-          name: "acceptance-kit-ssr",
-          setup(plugin) {
-            plugin.onLoad({ filter: /\.svelte$/ }, ({ path }) => ({
-              contents: compile(readFileSync(path, "utf8"), {
-                generate: "server",
-                dev: false,
-                filename: path,
-              }).js.code,
-              loader: "js",
-              resolveDir: dirname(path),
-            }));
-          },
-        },
-      ],
-    });
-    const { renderForm } = await import(pathToFileURL(outfile).href);
+    const imports = paths.map(
+      (path, i) =>
+        `import P${i} from ${JSON.stringify(join(root, `web/src/routes/admin/${path}/+page.svelte`))};`,
+    );
+    writeFileSync(
+      entry,
+      `
+      import { render } from "svelte/server";
+      import FeaturedForm from "#lib/FeaturedForm.svelte";
+      ${imports.join("\n")}
+      const pages = [P0, P1, P2, P3];
+      export const renderForm = (i, data) => render(pages[i], { props: { data } }).body;
+      export const renderFeatured = props => render(FeaturedForm, { props }).body;
+    `,
+    );
+    await svelteServerBundle(entry, outfile);
+    const { renderForm, renderFeatured } = await import(pathToFileURL(outfile).href);
     return {
       renderForm: renderForm as (i: number, data: unknown) => string,
+      renderFeatured: renderFeatured as (props: ReturnType<typeof featuredFormView>) => string,
       dispose: () => rmSync(scratch, { recursive: true, force: true }),
     };
   } catch (error) {
@@ -216,17 +205,6 @@ export async function formFixtures(
       ? { ...eventErrors, ...(mode === "new" ? recurrenceErrors : {}), global: globalError }
       : {};
     const targets = { ...eventTargets, ...(mode === "new" ? recurrenceTargets : {}) };
-    result.push({
-      name: `Hono event ${mode}`,
-      kind: "event",
-      mode,
-      kit: false,
-      path: eventPath,
-      action: eventAction,
-      html: await EventFormPage({ mode, row: eventRow, values: eventValues, errors })!.toString(),
-      errors,
-      targets,
-    });
     const view = await resolveKitEventEdit(
       key,
       {},
@@ -254,7 +232,6 @@ export async function formFixtures(
       name: `Kit event ${mode}`,
       kind: "event",
       mode,
-      kit: true,
       path: eventPath,
       action: eventAction,
       html: kit.renderForm(mode === "new" ? 0 : 1, data),
@@ -262,25 +239,18 @@ export async function formFixtures(
       targets,
     });
     const fErrors = rejected ? { ...featuredErrors, global: globalError } : {};
-    result.push({
-      name: `Hono featured ${mode}`,
-      kind: "featured",
-      mode,
-      kit: false,
-      path: featuredPath,
-      action: featuredAction,
-      html: await FeaturedFormPage({
+    if (rejected) {
+      result.push({
+        name: `Kit featured ${mode}`,
+        kind: "featured",
         mode,
-        row: featuredRow,
-        values: featuredValues,
+        path: featuredPath,
+        action: featuredAction,
+        html: featuredDraft(kit, mode, featuredValues, fErrors),
         errors: fErrors,
-        now,
-        appUrl: "https://example.test",
-      })!.toString(),
-      errors: fErrors,
-      targets: featuredTargets,
-    });
-    if (!rejected) {
+        targets: featuredTargets,
+      });
+    } else {
       const featured = await resolveKitFeaturedEdit("7", {
         db: {} as never,
         get: async () => ({ ...featuredRow, startsAtText: null, endsAtText: null }),
@@ -291,7 +261,6 @@ export async function formFixtures(
         name: `Kit featured ${mode}`,
         kind: "featured",
         mode,
-        kit: true,
         path: featuredPath,
         action: featuredAction,
         html: kit.renderForm(mode === "new" ? 2 : 3, mode === "new" ? {} : { view: featured.view }),
@@ -324,23 +293,34 @@ export function validationErrors(
   return errors;
 }
 
-export async function rejectedHtml(
+function featuredDraft(
+  kit: Awaited<ReturnType<typeof compileKitForms>>,
+  mode: "new" | "edit",
+  values: Record<string, string>,
+  errors: Record<string, string>,
+) {
+  return kit.renderFeatured(
+    featuredFormView({
+      row: mode === "new" ? undefined : { ...featuredRow, startsAtText: null, endsAtText: null },
+      values,
+      errors,
+      appUrl: "https://example.test",
+    }),
+  );
+}
+
+export function rejectedHtml(
+  kit: Awaited<ReturnType<typeof compileKitForms>>,
   kind: "event" | "featured",
   mode: "new" | "edit",
   values: Record<string, string>,
-): Promise<string> {
+): string {
   const errors = validationErrors(kind, mode, values);
   if (!Object.keys(errors).length) throw new Error("fixture POST must really fail validation");
-  return kind === "event"
-    ? await EventFormPage({ mode, row: eventRow, values, errors })!.toString()
-    : await FeaturedFormPage({
-        mode,
-        row: featuredRow,
-        values,
-        errors,
-        now,
-        appUrl: "https://example.test",
-      })!.toString();
+  if (kind === "featured") return featuredDraft(kit, mode, values, errors);
+  return mode === "new"
+    ? kit.renderForm(0, buildEventCreateView(values, errors))
+    : kit.renderForm(1, { view: refusedEventEditorView({ row: eventRow, values, errors }) });
 }
 
 export function summaryFragment(html: string): string {

@@ -56,12 +56,12 @@ function transport(count: number) {
   } as unknown as Env;
   const session = async () => null;
   const journey = async () => null;
-  async function request(twin: "Hono" | "Kit", path: string, fragment: boolean) {
+  async function request(adapter: "served page" | "component", path: string, fragment: boolean) {
     return at(MID, async () => {
       const req = new Request(new URL(path, ORIGIN), {
         headers: fragment ? { "x-two-island": "events-calendar" } : {},
       });
-      if (twin === "Hono") return app.request(req, undefined, env);
+      if (adapter === "served page") return app.request(req, undefined, env);
       return dispatchEventsRequest(
         req,
         env,
@@ -99,15 +99,15 @@ function transport(count: number) {
 beforeEach(() => __resetAnonEventCacheForTests());
 afterEach(() => vi.restoreAllMocks());
 
-for (const twin of ["Hono", "Kit"] as const) {
+for (const adapter of ["served page", "component"] as const) {
   for (const view of ["list", "calendar"] as const) {
-    describe(`${twin} ${view} ongoing read bounds`, () => {
+    describe(`${adapter} ${view} ongoing read bounds`, () => {
       for (const count of [1, 12]) {
         for (const fragment of [false, true]) {
           it(`${count} rows, ${fragment ? "fragment" : "document"}: ongoing SSR uses existing query count`, async () => {
             const fixture = transport(count);
             const path = view === "calendar" ? "/events?view=calendar&month=2035-10" : "/events";
-            const response = await fixture.request(twin, path, fragment);
+            const response = await fixture.request(adapter, path, fragment);
             expect(response.status).toBe(200);
             const html = await response.text();
             expect(fixture.queries).toHaveLength(view === "calendar" ? 9 : 6);
@@ -125,13 +125,13 @@ for (const twin of ["Hono", "Kit"] as const) {
     });
   }
 
-  it(`${twin} CONTROL: anonymous cache and its public policy are unchanged`, async () => {
+  it(`${adapter} CONTROL: anonymous cache and its public policy are unchanged`, async () => {
     const fixture = transport(12);
-    const first = await fixture.request(twin, "/events", false);
+    const first = await fixture.request(adapter, "/events", false);
     expect(first.status).toBe(200);
     const html = await first.text();
     expect(fixture.queries).toHaveLength(6);
-    const cached = await fixture.request(twin, "/events", false);
+    const cached = await fixture.request(adapter, "/events", false);
     expect(cached.status).toBe(200);
     expect(await cached.text()).toBe(html);
     expect(cached.headers.get("cache-control")).toBe("public, max-age=60");

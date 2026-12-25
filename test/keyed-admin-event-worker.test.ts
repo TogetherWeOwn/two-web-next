@@ -1,26 +1,14 @@
-import { build } from "esbuild";
-import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
+import { kitWorkerBundle } from "./helpers/kit-worker-bundle";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 describe("keyed admin/event handlers in workerd", () => {
   let mf: Miniflare;
   beforeAll(async () => {
-    const bundle = await build({
-      entryPoints: ["test/fixtures/keyed-admin-event-worker.ts"],
-      bundle: true,
-      write: false,
-      format: "esm",
-      platform: "browser",
-      target: "es2022",
-      conditions: ["workerd", "worker", "browser"],
-      external: ["node:*", "cloudflare:*"],
-      plugins: [workerNodeBuiltins],
-    });
     mf = new Miniflare(
       convertV4MiniflareOptions({
         modules: true,
-        script: bundle.outputFiles![0]!.text,
+        script: await kitWorkerBundle(false, "test/fixtures/keyed-admin-event-worker.ts"),
         compatibilityDate: "2026-09-29",
         compatibilityFlags: ["nodejs_compat"],
         outboundService: async () => {
@@ -144,7 +132,7 @@ describe("keyed admin/event handlers in workerd", () => {
     const response = await request("missing", "moderator");
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.text()).toContain('"code":404');
+    expect(await response.text()).toContain("We cannot find that page");
     expect(entries(response)).toEqual([]);
   });
   it("an explicitly non-sensitive admin form has no member-key row", async () => {

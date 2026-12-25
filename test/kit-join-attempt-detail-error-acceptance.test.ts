@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { decideKitAdminGuard } from "../src/admin/kit-guard";
 import type { AccessEntry } from "../src/access-log";
 import type { KitLocals } from "../src/kit-session";
@@ -60,7 +60,7 @@ function requireDetailErrorBoundary(): Boundary {
 }
 
 describe("acceptance: an admin error boundary covers the join-attempt detail", () => {
-  it("exists under web/src/routes/admin/ (today nothing does, so the root public shell answers)", () => {
+  it("exists under web/src/routes/admin/", () => {
     expect(
       findDetailErrorBoundary(),
       `expected one of ${BOUNDARY_CANDIDATES.join(", ")} to exist`,
@@ -325,7 +325,7 @@ describe("acceptance: the hook boundary releases error renders with their status
   );
 });
 
-describe("controls: guard, root boundary, load pairing and Hono output stay unchanged", () => {
+describe("controls: guard, root boundary, load pairing and Kit output stay unchanged", () => {
   const read = (p: string): string => readFileSync(join(root, p), "utf8");
 
   it("guest still bounces to OAuth with the detail page as a safe next", () => {
@@ -394,7 +394,7 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(load).toContain('setHeaders({ "cache-control": "private, no-store" })');
   });
 
-  it("Hono detail still 404s an invalid id in its own ErrorPage", async () => {
+  it("Kit detail renders an invalid id as a 404 in admin chrome", async () => {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MODERATOR);
     const res = await adminApp(sessions).request(
@@ -409,7 +409,7 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(body).toContain("Back to the dashboard");
   });
 
-  it("Hono detail still 503s without a database, never a render", async () => {
+  it("Kit detail renders a 503 without a database", async () => {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MODERATOR);
     const res = await adminApp(sessions).request("/join-attempts/7", { headers: { cookie } }, env);

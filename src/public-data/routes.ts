@@ -27,7 +27,7 @@ import {
 import { inviteDestination } from "../invite";
 import { wallDateIso, wallTimeHm } from "../islands/contracts";
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION } from "../mcp/identity";
-import { JOIN_INTRO } from "../screens/join";
+import { JOIN_INTRO } from "../home-copy";
 import {
   API_PUBLIC_BOUNDS,
   PUBLIC_API_GAME_MAX_LENGTH,

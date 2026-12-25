@@ -21,20 +21,13 @@ or {
     ! $body <: `new Response($_.subarray($...))`,
     // Pages this app rendered, one local buffer, and two replies with no body stream. Add nothing else.
     ! or {
-      and {
-        $filename <: r".*/src/(?:auth-status|webmcp-pilot)\.ts",
-        $read <: `c.res.clone().text()`
-      },
+      and { $filename <: r".*/src/auth-status\.ts", $read <: `c.res.clone().text()` },
       and {
         $filename <: r".*/src/kit-(?:past-)?events\.ts",
         $read <: `cleanResponse.clone().text()`
       },
       and {
-        $filename <: r".*/src/events/routes-calendar\.tsx",
-        $read <: `pastResponse.clone().text()`
-      },
-      and {
-        $filename <: r".*/src/(?:events/routes-calendar\.tsx|freeze-banner\.ts|kit-worker-response\.ts|route-ownership\.ts|write-recovery\.tsx)",
+        $filename <: r".*/src/(?:freeze-banner\.ts|kit-worker-response\.ts|route-ownership\.ts|webmcp-pilot\.ts|write-recovery\.tsx)",
         $read <: `response.clone().text()`
       },
       and {

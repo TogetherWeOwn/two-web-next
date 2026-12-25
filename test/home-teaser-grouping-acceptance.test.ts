@@ -239,7 +239,7 @@ function groupTeaserRow(html: string, key: TeaserGroupKey, eventKey: string): st
   return hit.split("</li>")[0]!;
 }
 
-describe("teaser grouping acceptance: Hono grouped render", () => {
+describe("teaser grouping acceptance: served homepage", () => {
   it("groups three upcoming rows into Tonight / This week / Later in start order", async () => {
     freezeNow();
     const f = fixture([
@@ -523,14 +523,7 @@ describe("teaser grouping acceptance: shared module pins", () => {
     expect(helper as string).toContain("groupTeaserEvents");
   });
 
-  it("shares the helper between the Hono screen and the Kit home page", () => {
-    const home = rootFile("src/screens/home.tsx");
-    expect(
-      home,
-      "src/screens/home.tsx must import groupTeaserEvents from the shared module",
-    ).toMatch(
-      /import\s*\{[^}]*groupTeaserEvents[^}]*\}\s*from\s*["'][^"']*teaser-groups[^"']*["']/,
-    );
+  it("uses the shared helper on the Kit home page", () => {
     const page = rootFile("web/src/routes/+page.svelte");
     expect(
       page,

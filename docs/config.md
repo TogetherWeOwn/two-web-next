@@ -27,8 +27,8 @@ PRs, logs or command arguments.
   The `staging` Environment supplies deployment-scoped values; it is not a
   human approval gate or Wrangler named environment. Worker
   name is `two-web-next`; Hyperdrive's resource name is not a Worker selector
-  or isolation guarantee. `wrangler.jsonc` remains the Hono config and the
-  production config (never the staging target).
+  or isolation guarantee. The root `wrangler.jsonc` uses `src/worker.ts`,
+  which wraps the built Kit adapter.
 - **prod (live):** [`wrangler.jsonc`](../wrangler.jsonc)
   declares a named **`env.production`** block (isolated Worker name, apex
   route, producer-only queues, Hyperdrive binding and explicit vars; bindings
@@ -36,7 +36,9 @@ PRs, logs or command arguments.
   declares the jobs **`env.production`** block (both production consumers and
   both production crons; see
   [production-jobs-handoff.md](./production-jobs-handoff.md)).
-  Every merge to `main` deploys it: [`deploy-production.yml`](../.github/workflows/deploy-production.yml)
+  For the site, [`scripts/deploy.sh`](../scripts/deploy.sh) prepares the upload
+  configuration from [`web/wrangler.production.jsonc`](../web/wrangler.production.jsonc).
+  On a merge to `main`, [`deploy-production.yml`](../.github/workflows/deploy-production.yml)
   runs `scripts/deploy.sh` on the `production` Environment, which admits only
   `main` and has no reviewers. The script applies this commit's migrations,
   uploads a Version and promotes it 5/50/100% with smoke checks, rolling back on
@@ -51,9 +53,8 @@ PRs, logs or command arguments.
   Production DNS and database/queue provisioning stay separately gated. There is no
   `env.staging` block. Do not infer isolation from a var's name or these labels.
 
-`dev/staging/prod` in the table means the setting is applicable in each, with
-production still planned. Optional settings are not supplied by Wrangler unless
-stated. Required TypeScript fields do **not** imply runtime startup validation;
+`dev/staging/prod` in the table means the setting is applicable in each.
+Optional settings are not supplied by Wrangler unless stated. Required TypeScript fields do **not** imply runtime startup validation;
 there is no central startup validator; `/up` readiness is the gate (absent
 secrets fail `config: "missing"`, a weak `SESSION_SECRET` fails
 `config: "weak"`). Absence and connection/API failure
@@ -69,11 +70,11 @@ an actual code fallback or a checked-in Wrangler value, not a recommended value.
 | Name | Kind | Environments | Default | Failure behaviour |
 | --- | --- | --- | --- | --- |
 | `APP_URL` | Public var, required | dev/staging/prod | Main and Kit staging Wrangler: `https://next.togetherweown.com`; local config: `http://localhost:8787`; no code fallback | Used for callback/canonical URLs, exact Origin checks, and the TrustHosts request-host allowlist: only this hostname is admitted, others get the branded DB-free 404. Bad configuration can break those paths; invalid/nonproduction origins are noindexed. |
-| `ASSETS` | Optional Fetcher binding | dev/staging/prod | Hono main/local Wrangler: `ASSETS` bound to `./public`; Kit staging/production configs: `.svelte-kit/cloudflare` | Hono: static requests pass the Worker host guard before any asset lookup (`run_worker_first: true`), and its guarded 404 fallback serves admitted GET/HEAD misses from `ASSETS`. Kit (`run_worker_first: false`): existing `/_app` and `public/` files are served from the edge with `web/_headers`; every other path, including a missing file, runs the Worker ([`ci/kit-asset-routing.mjs`](../ci/kit-asset-routing.mjs)). Refused hosts get the branded DB-free 404 with no asset read. Where unbound, Hono skips the lookup and keeps the branded 404. |
+| `ASSETS` | Optional Fetcher binding | dev/staging/prod | [Local Wrangler](../wrangler.local.jsonc) binds `./web/.svelte-kit/cloudflare` after `npm run dev` builds Kit. Root `wrangler.jsonc` binds `./public`. Kit staging and production bind `.svelte-kit/cloudflare` relative to `web/`. | Local and root configs run the Worker first. Kit staging and production serve existing `/_app` and public files from the edge with `web/_headers`. Other requests, including asset misses, reach the Worker ([routing checks](../ci/kit-asset-routing.mjs)). |
 | `CF_VERSION_METADATA` | Optional Worker Version Metadata binding | staging + production | Kit staging config: `version_metadata` binding `CF_VERSION_METADATA`; root Wrangler also declares it at top level and in `env.production` (bindings are not inherited); jobs Wrangler declares it at top level; never in local config | Absent binding, or one without a string `id`, leaves `/up` unchanged (no `revision` key) and structured log lines carry `build_sha`/`release: null`. When present, `/up` adds `revision: { version_id, commit }`: the Worker Version ID that `wrangler rollback` takes, and the deploy commit parsed from the version tag (a full lowercase 40-hex SHA, or the first component of production's `<sha>-<run-id>-<attempt>` tag), else `null`; the same parsed commit tags every structured log line. Informational: it never changes the HTTP status. |
 | `DISCORD_CLIENT_ID` | Public var, required | dev/staging/prod | Main and Kit staging Wrangler: configured Owen application ID; local config: blank; no code fallback | Missing/wrong ID breaks OAuth exchange: ordinary login redirects with `signin_failed`; join shows recovery (503). |
 | `DISCORD_GUILD_ID` | Public var, required | dev/staging/prod | Main, Kit staging and jobs (`wrangler.jobs.jsonc`) Wrangler top level (staging guild `1545644954272137297`): staging guild; env.production in `wrangler.jsonc` and `wrangler.jobs.jsonc` (guild `326474832151838730`): production guild; jobs preview: unset; local config: blank | Invalid snowflake hides the join widget; auto-join/lookup failures deny member/moderator status without blocking ordinary sign-in. Scheduled-event reads degrade. |
-| `DISCORD_INVITE_URL` | Public var, required | dev/staging/prod | Main and Kit staging Wrangler and invite helper: configured WEB-HOMEPAGE campaign invite; local config: blank (helper uses fallback) | `/discord`, join recovery, both join pages (Hono and Kit) and the `/join.md` alternate reject non-HTTPS/non-Discord URLs, warn and use the built-in invite. Every rendered invite link uses the floor. |
+| `DISCORD_INVITE_URL` | Public var, required | dev/staging/prod | Main and Kit staging Wrangler and invite helper: configured WEB-HOMEPAGE campaign invite; local config: blank (helper uses fallback) | `/discord`, join recovery, the Kit join page and the `/join.md` alternate reject non-HTTPS/non-Discord URLs, warn and use the built-in invite. Every rendered invite link uses the floor. |
 | `RULES_LAST_UPDATED` | Optional public var (`YYYY-MM-DD`) | dev/staging/prod | Unset; no stamp | Empty hides the stamp; invalid syntax or impossible month/day combinations warn and hide it. Checks month lengths and Gregorian leap years while preserving four-digit year strings. |
 | `FAQ_LAST_REVIEWED` | Optional public var (`YYYY-MM-DD`) | dev/staging/prod | Unset; no stamp | Empty hides the stamp; invalid syntax or impossible month/day combinations warn and hide it. Checks month lengths and Gregorian leap years while preserving four-digit year strings, mirroring `RULES_LAST_UPDATED`. |
 | `DB` | Optional Hyperdrive binding | dev: omitted in local config; staging/prod: provisioned database binding | Main and Kit staging Wrangler: configured `DB` Hyperdrive binding; local config: unbound | Web falls back to this when the explicit URL is empty/absent. Missing both sources yields guest-only nonpersistent sessions and unavailable DB features. Connection failures do not retry another source. |
@@ -152,7 +153,6 @@ an actual code fallback or a checked-in Wrangler value, not a recommended value.
 | `KIT_ROUTE_FEEDS` | Optional Kit route-rollout var | Kit Worker | Unset in deployed configurations | Only `true` selects Kit for GET and HEAD on `/events.ics`, `/events.rss`, Hono-matched per-event ICS paths and `/events.json`. Missing or any other value sends these reads to Hono. Calendar and RSS responses can remain fresh for up to five minutes after rollback. Successful JSON responses use `private, no-cache`. [Production activation requires separate approval](operations/03_release.md#production-release-gate). |
 | `KIT_ROUTE_EVENT_JSON` | Optional Kit route-rollout var | Kit Worker | Unset in deployed configurations | Only `true` selects Kit for GET and HEAD on single-segment `/events/<key>` JSON reads. The route retains the non-rotating session check and private cache policy. Feed paths use their own flag. |
 | `KIT_ROUTE_PUBLIC_API` | Optional Kit route-rollout var | Kit Worker | Unset in deployed configurations | Only `true` selects Kit for GET and HEAD on `/api/public/events`, `/api/public/events/<key>`, `/api/public/community`, `/api/public/join` and `/openapi.json`. Fresh cached responses can survive rollback for up to one minute on the API and up to an hour on OpenAPI. |
-| `KIT_ROUTE_HOTZONE_SIGNAL` | Optional Kit route-rollout var | Kit Worker | Unset in deployed configurations | Only `true` selects Kit for generic Hotzones signal refusals on GET and HEAD. Clearing the binding restores Hono for those refusals. The three concrete signal selectors have their own ownership. |
 | `KIT_ROUTE_MCP` | Optional Kit route-rollout var | Kit Worker | Unset in deployed configurations | Only `true` selects Kit for POST and OPTIONS on exact `/mcp`. Clearing the binding restores Hono. [Production activation requires separate approval](operations/03_release.md#production-release-gate). |
 | `KIT_ROUTE_EVENT_MARKDOWN` | Optional Kit route-rollout var | Kit Worker | Unset in deployed configurations | Only `true` selects Kit for GET and HEAD on `/events.md` and paths matching Hono's `/e/:file{.+\.md}` suffix route. Clearing the binding restores Hono, subject to the existing five-minute public cache lifetime. [Production activation requires separate approval](operations/03_release.md#production-release-gate). |
 | `KIT_ROUTE_SEO` | Optional Kit route-rollout var | Kit Worker | On in shared staging and in the protected production catalog profile | Only `true` selects Kit for GET and HEAD on `/robots.txt` and `/sitemap_index.xml`. Missing or any other value sends these reads to Hono. Successful responses keep `public, max-age=3600`. Fresh cached responses can survive the flag being cleared for up to an hour. [Production activation requires separate approval](operations/03_release.md#production-release-gate). |

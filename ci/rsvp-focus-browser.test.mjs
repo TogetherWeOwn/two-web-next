@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { build } from "esbuild";
+import { createKitSsrRenderer } from "../test/helpers/kit-ssr-render.ts";
 import { chromium } from "playwright";
 import { AUDIT_BROWSER_OPTIONS } from "./a11y-lifecycle.mjs";
 
@@ -34,7 +32,7 @@ describe("RSVP outcome focus in Chromium", {
   skip: process.env.RSVP_FOCUS_BROWSER_TESTS !== "true",
   timeout: 120000,
 }, () => {
-  let scratch;
+  let renderer;
   let server;
   let origin;
   let browser;
@@ -42,31 +40,34 @@ describe("RSVP outcome focus in Chromium", {
   const holderPages = {};
 
   before(async () => {
-    scratch = await mkdtemp(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "rsvp-focus-"));
-    const bundled = await build({
-      stdin: {
-        contents: `import { RsvpButton } from ${JSON.stringify(resolve("src/events/rsvp-button.tsx"))};\nexport const renderRsvp = (props) => String(RsvpButton(props));`,
-        loader: "ts",
-        resolveDir: process.cwd(),
-      },
-      bundle: true,
-      write: false,
-      platform: "node",
-      format: "esm",
-      jsx: "automatic",
-      jsxImportSource: "hono/jsx",
-      logLevel: "silent",
-    });
-    const renderer = join(scratch, "render.mjs");
-    await writeFile(renderer, bundled.outputFiles[0].text);
-    const { renderRsvp } = await import(pathToFileURL(renderer).href);
+    renderer = await createKitSsrRenderer("web/src/lib/EventRsvp.svelte");
+    const renderRsvp = ({ e, member, answer, returnTo, waitlistPosition = null }) =>
+      renderer
+        .renderPage(
+          {},
+          {
+            model: {
+              eventKey: e.eventKey,
+              capacity: e.capacity,
+              goingOccupancy: e.goingCount,
+              rsvpOpen: e.rsvpOpen,
+              rsvpClosed: null,
+              answer,
+              waitlistPosition,
+              viewerMember: member,
+              joinReturnTo: returnTo,
+              attendeesPaging: { page: 1, prevHref: null, nextHref: null },
+            },
+          },
+        )
+        .split("<body>")[1]
+        .split("</body>")[0];
     html = pageHtml(
       renderRsvp({
         e: event,
         member: true,
         answer: null,
         returnTo: "/e/raid/one",
-        now: new Date("2029-01-01T00:00:00Z"),
       }),
     );
     const holder = (rsvpOpen, status) =>
@@ -77,7 +78,6 @@ describe("RSVP outcome focus in Chromium", {
           answer: { status, syncedToDiscordAt: null },
           returnTo: "/e/raid/one",
           waitlistPosition: status === "waitlisted" ? 2 : null,
-          now: new Date("2029-01-01T00:00:00Z"),
         }),
       );
     holderPages["/paused-going"] = holder(false, "going");
@@ -105,7 +105,7 @@ describe("RSVP outcome focus in Chromium", {
   after(async () => {
     await browser?.close();
     await new Promise((closed) => server?.close(closed));
-    await rm(scratch, { recursive: true, force: true });
+    renderer?.cleanup();
   });
 
   async function openMember(path = "/") {

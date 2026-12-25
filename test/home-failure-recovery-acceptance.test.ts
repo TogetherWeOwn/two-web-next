@@ -1,25 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "esbuild";
-import { jsx } from "hono/jsx/jsx-runtime";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Session } from "../src/env";
-import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
-import { Home, type Notice } from "../src/pages";
+import { describe, expect, it } from "vitest";
+import { HOME_NOTICES } from "../src/home-copy";
+import { renderHome } from "./helpers/home-page";
+import { htmlText } from "./helpers/html-text";
 
 const INVITE_URL = "https://discord.gg/invite";
 const APP_URL = "https://next.example.test";
-
-const honoMember: Session = {
-  id: "member-1",
-  username: "Member",
-  avatar: null,
-  member: true,
-  moderator: false,
-};
 
 const kitMember = {
   userId: "member-1",
@@ -29,50 +14,12 @@ const kitMember = {
   moderator: false,
 };
 
-async function renderHono(
-  session: Session | null,
-  notice: Notice,
-  eventsUnavailable = false,
-): Promise<string> {
-  return await jsx(Home, {
-    session,
-    notice,
-    inviteUrl: INVITE_URL,
-    appUrl: APP_URL,
-    counts: { memberCount: null, onlineCount: null, ranks: [] },
-    upcomingEvents: [],
-    eventsUnavailable,
-    featured: [],
-  }).toString();
-}
-
-// Hono escapes text nodes; the notice sentences only need the apostrophe.
-const honoText = (sentence: string): string => sentence.replaceAll("'", "&#39;");
-
 const NOTICE_RETRY_ANCHOR = /<a\b[^>]*data-testid="notice-retry"[^>]*>([\s\S]*?)<\/a>/g;
 const EMPTY_LINK_ANCHOR = /<a\b[^>]*data-testid="home-events-empty-link"[^>]*>([\s\S]*?)<\/a>/g;
 const GUEST_CTA_ANCHOR = /<a\b[^>]*data-testid="home-events-join"[^>]*>([\s\S]*?)<\/a>/g;
 
 function anchorHref(anchor: string): string | null {
   return anchor.match(/href="([^"]*)"/)?.[1] ?? null;
-}
-
-function anchorText(anchor: string): string {
-  let stripped = "";
-  for (let i = 0; i < anchor.length; ) {
-    if (anchor[i] === "<") {
-      const close = anchor.indexOf(">", i + 1);
-      if (close === -1) {
-        stripped += anchor.slice(i);
-        break;
-      }
-      i = close + 1;
-    } else {
-      stripped += anchor[i];
-      i += 1;
-    }
-  }
-  return stripped.replaceAll("&amp;", "&").trim();
 }
 
 function emptyCardScope(html: string, state: "empty" | "unavailable"): string {
@@ -99,19 +46,8 @@ function emptyCardScope(html: string, state: "empty" | "unavailable"): string {
   return scope;
 }
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const webRequire = createRequire(join(root, "web/package.json"));
-const { compile } = webRequire("svelte/compiler") as {
-  compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
-};
-
-type RenderPage = (data: Record<string, unknown>) => string;
-
-let renderKit: RenderPage;
-let scratch = "";
-
-function baseData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
+function render(overrides: Record<string, unknown>) {
+  return renderHome({
     nowMs: Date.UTC(2030, 6, 19, 12),
     session: null,
     sessionUnavailable: false,
@@ -124,89 +60,9 @@ function baseData(overrides: Record<string, unknown> = {}): Record<string, unkno
     eventsUnavailable: false,
     featured: [],
     imageHosts: "",
-    homeCopy: { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO },
     ...overrides,
-  };
-}
-
-beforeAll(async () => {
-  scratch = mkdtempSync(join(tmpdir(), "kit-home-recovery-acceptance-"));
-  const entry = join(scratch, "kit-home-recovery-entry.mjs");
-  writeFileSync(
-    entry,
-    `
-import { render } from "svelte/server";
-import Page from ${JSON.stringify(join(root, "web/src/routes/+page.svelte"))};
-export function renderPage(data) {
-  const { head, body } = render(Page, { props: { data } });
-  return "<head>" + head + "</head><body>" + body + "</body>";
-}
-`,
-  );
-  const outfile = join(scratch, "kit-home-recovery-bundle.mjs");
-  await build({
-    entryPoints: [entry],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    outfile,
-    logLevel: "warning",
-    absWorkingDir: root,
-    nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
-    alias: { "#lib": join(root, "web/src/lib/") },
-    plugins: [
-      {
-        name: "kit-home-recovery-svelte-ssr",
-        setup(plugin) {
-          plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
-            const source = readFileSync(args.path, "utf8");
-            const { js } = compile(source, {
-              generate: "server",
-              dev: false,
-              filename: args.path,
-            });
-            return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
-          });
-        },
-      },
-    ],
   });
-  const mod = (await import(pathToFileURL(outfile).href)) as unknown as {
-    renderPage: RenderPage;
-  };
-  renderKit = mod.renderPage;
-}, 60000);
-
-afterAll(() => {
-  if (scratch) rmSync(scratch, { recursive: true, force: true });
-});
-
-const RETRY_NOTICES = ["signin_failed", "signin_denied", "signin_unavailable"] as const;
-
-describe("acceptance: signin failure notices offer a retry (Hono)", () => {
-  it.each([
-    { notice: "signin_failed" as const, viewer: "guest", session: null },
-    { notice: "signin_failed" as const, viewer: "member", session: honoMember },
-    { notice: "signin_denied" as const, viewer: "guest", session: null },
-    { notice: "signin_denied" as const, viewer: "member", session: honoMember },
-    { notice: "signin_unavailable" as const, viewer: "guest", session: null },
-    { notice: "signin_unavailable" as const, viewer: "member", session: honoMember },
-  ])(
-    "?n=$notice shows one /auth/discord retry under the notice ($viewer)",
-    async ({ notice, session }) => {
-      const html = await renderHono(session, notice);
-      expect(html).toContain('data-testid="notice"');
-      expect(html).toContain(honoText(HOME_NOTICES[notice]));
-      const retries = [...html.matchAll(NOTICE_RETRY_ANCHOR)].map((m) => m[0]);
-      expect(retries).toHaveLength(1);
-      expect(anchorHref(retries[0]!)).toBe("/auth/discord");
-      expect(html.indexOf('data-testid="notice"')).toBeLessThan(
-        html.indexOf('data-testid="notice-retry"'),
-      );
-      expect(anchorText(retries[0]!)).toBe("Try signing in again");
-    },
-  );
-});
+}
 
 describe("acceptance: signin failure notices offer a retry (Kit)", () => {
   it.each([
@@ -219,7 +75,7 @@ describe("acceptance: signin failure notices offer a retry (Kit)", () => {
   ])(
     "?n=$notice shows one /auth/discord retry under the notice ($viewer)",
     ({ notice, session }) => {
-      const html = renderKit(baseData({ notice, session }));
+      const html = render({ notice, session });
       expect(html).toContain('data-testid="notice"');
       expect(html).toContain(HOME_NOTICES[notice]);
       const retries = [...html.matchAll(NOTICE_RETRY_ANCHOR)].map((m) => m[0]);
@@ -228,38 +84,7 @@ describe("acceptance: signin failure notices offer a retry (Kit)", () => {
       expect(html.indexOf('data-testid="notice"')).toBeLessThan(
         html.indexOf('data-testid="notice-retry"'),
       );
-      expect(anchorText(retries[0]!)).toBe("Try signing in again");
-    },
-  );
-});
-
-describe("acceptance: empty schedule card links recovery (Hono)", () => {
-  it.each([
-    { state: "empty" as const, href: "/join", viewer: "guest", session: null },
-    { state: "empty" as const, href: "/join", viewer: "member", session: honoMember },
-    { state: "unavailable" as const, href: "/join", viewer: "guest", session: null },
-    { state: "unavailable" as const, href: "/discord", viewer: "member", session: honoMember },
-  ])(
-    'data-state="$state" links $href inside the card ($viewer)',
-    async ({ state, href, session, viewer }) => {
-      const html = await renderHono(session, null, state === "unavailable");
-      const scope = emptyCardScope(html, state);
-      const links = [...scope.matchAll(EMPTY_LINK_ANCHOR)].map((m) => m[0]);
-      expect(links).toHaveLength(1);
-      expect(anchorHref(links[0]!)).toBe(href);
-      expect(anchorText(links[0]!)).toBe(state === "empty" ? "Join the Discord" : "The Discord");
-      const sentence =
-        state === "empty"
-          ? "Game nights get posted here. Join the Discord and you’ll hear about the next one."
-          : "We couldn’t load the schedule. The Discord is still open — check there for the next game night.";
-      expect(anchorText(scope).replace(/\s+/g, " ").trim()).toContain(sentence);
-      if (viewer === "guest") {
-        const ctas = [...html.matchAll(GUEST_CTA_ANCHOR)].map((m) => m[0]);
-        expect(ctas).toHaveLength(1);
-        expect(anchorHref(ctas[0]!)).toBe("/join");
-      } else {
-        expect(html).not.toContain('data-testid="home-events-join"');
-      }
+      expect(htmlText(retries[0]!)).toBe("Try signing in again");
     },
   );
 });
@@ -273,17 +98,17 @@ describe("acceptance: empty schedule card links recovery (Kit)", () => {
   ])(
     'data-state="$state" links $href inside the card ($viewer)',
     ({ state, href, session, viewer }) => {
-      const html = renderKit(baseData({ session, eventsUnavailable: state === "unavailable" }));
+      const html = render({ session, eventsUnavailable: state === "unavailable" });
       const scope = emptyCardScope(html, state);
       const links = [...scope.matchAll(EMPTY_LINK_ANCHOR)].map((m) => m[0]);
       expect(links).toHaveLength(1);
       expect(anchorHref(links[0]!)).toBe(href);
-      expect(anchorText(links[0]!)).toBe(state === "empty" ? "Join the Discord" : "The Discord");
+      expect(htmlText(links[0]!)).toBe(state === "empty" ? "Join the Discord" : "The Discord");
       const sentence =
         state === "empty"
           ? "Game nights get posted here. Join the Discord and you’ll hear about the next one."
           : "We couldn’t load the schedule. The Discord is still open — check there for the next game night.";
-      expect(anchorText(scope).replace(/\s+/g, " ").trim()).toContain(sentence);
+      expect(htmlText(scope)).toContain(sentence);
       if (viewer === "guest") {
         const ctas = [...html.matchAll(GUEST_CTA_ANCHOR)].map((m) => m[0]);
         expect(ctas).toHaveLength(1);
@@ -297,19 +122,9 @@ describe("acceptance: empty schedule card links recovery (Kit)", () => {
 
 describe("acceptance: other notices gain no retry link", () => {
   it.each(["joined", "already_member"] as const)(
-    "Hono ?n=%s renders its sentence with no retry",
-    async (notice) => {
-      const html = await renderHono(null, notice);
-      expect(html).toContain('data-testid="notice"');
-      expect(html).toContain(honoText(HOME_NOTICES[notice]));
-      expect(html).not.toContain('data-testid="notice-retry"');
-    },
-  );
-
-  it.each(["joined", "already_member"] as const)(
     "Kit ?n=%s renders its sentence with no retry",
     (notice) => {
-      const html = renderKit(baseData({ notice }));
+      const html = render({ notice });
       expect(html).toContain('data-testid="notice"');
       expect(html).toContain(HOME_NOTICES[notice]);
       expect(html).not.toContain('data-testid="notice-retry"');
@@ -318,23 +133,9 @@ describe("acceptance: other notices gain no retry link", () => {
 
   it.each([
     { viewer: "guest", session: null },
-    { viewer: "member", session: honoMember },
-  ])(
-    "Hono ?n=join_failed keeps its invite link and gains no retry ($viewer)",
-    async ({ session }) => {
-      const html = await renderHono(session, "join_failed");
-      expect(html).toContain(honoText(HOME_NOTICES.join_failed));
-      expect(html).toContain("Join with an invite link instead");
-      expect(html).toMatch(/href="\/join">Join with an invite link instead/);
-      expect(html).not.toContain('data-testid="notice-retry"');
-    },
-  );
-
-  it.each([
-    { viewer: "guest", session: null },
     { viewer: "member", session: kitMember },
   ])("Kit ?n=join_failed keeps its invite link and gains no retry ($viewer)", ({ session }) => {
-    const html = renderKit(baseData({ notice: "join_failed", session }));
+    const html = render({ notice: "join_failed", session });
     expect(html).toContain(HOME_NOTICES.join_failed);
     expect(html).toContain("Join with an invite link instead");
     expect(html).toMatch(/href="\/join">Join with an invite link instead/);
@@ -355,6 +156,5 @@ describe("acceptance: notice copy is byte-identical", () => {
       signin_unavailable:
         "Discord did not answer just now, so we could not sign you in. This is on Discord, not you — please try again in a minute.",
     });
-    expect(RETRY_NOTICES).toEqual(["signin_failed", "signin_denied", "signin_unavailable"]);
   });
 });

@@ -10,9 +10,7 @@ import {
   kitReviewData,
   pathFor,
   pauseActionFor,
-  renderHonoReview,
   reopenActionFor,
-  type Presentation,
   type Surface,
 } from "../test/helpers/admin-rsvp-pause-review";
 
@@ -33,12 +31,7 @@ type FixtureOptions = {
   title?: string;
 };
 
-async function openFixture(
-  browser: Browser,
-  presentation: Presentation,
-  surface: Surface,
-  options: FixtureOptions = {},
-) {
+async function openFixture(browser: Browser, surface: Surface, options: FixtureOptions = {}) {
   const context = await browser.newContext({
     javaScriptEnabled: options.javaScriptEnabled ?? false,
     serviceWorkers: "block",
@@ -46,21 +39,14 @@ async function openFixture(
   });
   const page = await context.newPage();
   const rsvpOpen = options.rsvpOpen ?? true;
-  const html =
-    presentation === "hono"
-      ? renderHonoReview(surface, {
-          rsvpOpen,
-          rejectedSave: options.rejectedSave,
-          title: options.title,
-        })
-      : kit.render(
-          surface,
-          await kitReviewData(surface, {
-            rsvpOpen,
-            rejectedSave: options.rejectedSave,
-            title: options.title,
-          }),
-        );
+  const html = kit.render(
+    surface,
+    await kitReviewData(surface, {
+      rsvpOpen,
+      rejectedSave: options.rejectedSave,
+      title: options.title,
+    }),
+  );
   const mutations: { path: string; body: string }[] = [];
   const documents: string[] = [];
   const expectedAction = rsvpOpen ? pauseActionFor(surface) : reopenActionFor(surface);
@@ -135,144 +121,138 @@ async function nativeReview(page: Page, surface: Surface, title = SAVED_TARGET) 
   return { review, summary, final };
 }
 
-for (const presentation of ["hono", "kit"] as const) {
-  for (const surface of SURFACES) {
-    test(`${presentation} ${surface}: positive control renders safe real markup and existing pause POST`, async ({
-      browser,
-    }) => {
-      const f = await openFixture(browser, presentation, surface);
-      try {
-        await expect(f.page.locator(`form[action="${pauseActionFor(surface)}"]`)).toHaveCount(1);
-        await expect(f.page.locator("form form")).toHaveCount(0);
-        await expect(f.page.locator("img[onerror]")).toHaveCount(0);
-        await expect(f.page.locator("body")).toContainText(SAVED_TARGET);
-        if (surface !== "event-list") {
-          await expect(f.page.locator('input[name="title"]')).toHaveValue(SAVED_TARGET);
-        }
-        expect(f.mutations).toEqual([]);
-      } finally {
-        await f.context.close();
+for (const surface of SURFACES) {
+  test(`Kit ${surface}: positive control renders safe real markup and existing pause POST`, async ({
+    browser,
+  }) => {
+    const f = await openFixture(browser, surface);
+    try {
+      await expect(f.page.locator(`form[action="${pauseActionFor(surface)}"]`)).toHaveCount(1);
+      await expect(f.page.locator("form form")).toHaveCount(0);
+      await expect(f.page.locator("img[onerror]")).toHaveCount(0);
+      await expect(f.page.locator("body")).toContainText(SAVED_TARGET);
+      if (surface !== "event-list") {
+        await expect(f.page.locator('input[name="title"]')).toHaveValue(SAVED_TARGET);
       }
-    });
-
-    test(`${presentation} ${surface}: quoted title cannot inject review attributes, elements or handlers`, async ({
-      browser,
-    }) => {
-      const f = await openFixture(browser, presentation, surface, {
-        title: ATTRIBUTE_BREAKOUT_TARGET,
-      });
-      try {
-        const form = f.page.locator(`form[action="${pauseActionFor(surface)}"]`);
-        const review = f.page.locator("details").filter({ has: form });
-        const summary = review.locator(":scope > summary");
-        await expect(summary).toHaveCount(1);
-        await expect(summary).not.toHaveAttribute("data-injected");
-        await expect(f.page.locator("[data-injected]")).toHaveCount(0);
-        await expect(review.locator("img, script, iframe, object, embed")).toHaveCount(0);
-        const handlers = await review.evaluate((node) =>
-          [node, ...node.querySelectorAll("*")].flatMap((element) =>
-            element.getAttributeNames().filter((name) => /^on/i.test(name)),
-          ),
-        );
-        expect(handlers).toEqual([]);
-        await nativeReview(f.page, surface, ATTRIBUTE_BREAKOUT_TARGET);
-        await expect(review).toContainText(ATTRIBUTE_BREAKOUT_TARGET);
-        if (surface === "event-edit") {
-          await expect(f.page.locator('input[name="title"]')).toHaveValue(
-            ATTRIBUTE_BREAKOUT_TARGET,
-          );
-        }
-        expect(f.mutations).toEqual([]);
-      } finally {
-        await f.context.close();
-      }
-    });
-
-    test(`${presentation} ${surface}: reopen stays one-click with no review wrapper`, async ({
-      browser,
-    }) => {
-      const f = await openFixture(browser, presentation, surface, { rsvpOpen: false });
-      try {
-        const reopen = f.page.locator(`form[action="${reopenActionFor(surface)}"]`);
-        await expect(reopen).toHaveCount(1);
-        await expect(f.page.locator(`form[action="${pauseActionFor(surface)}"]`)).toHaveCount(0);
-        const wrapped = f.page.locator("details").filter({ has: reopen });
-        expect(await wrapped.count(), "reopen must not be wrapped in a review").toBe(0);
-        const submit = reopen.getByRole("button", { name: /reopen/i });
-        await expect(submit).toHaveCount(1);
-        await submit.click();
-        await expect(f.page.locator("h1")).toHaveText("Fixture pause result");
-        expect(f.mutations).toEqual([{ path: reopenActionFor(surface), body: "" }]);
-        expect(new URL(f.page.url()).pathname).toBe(reopenActionFor(surface));
-      } finally {
-        await f.context.close();
-      }
-    });
-
-    for (const viewport of [
-      { label: "desktop", width: 1280, height: 800 },
-      { label: "mobile", width: 390, height: 844 },
-    ]) {
-      test(`${presentation} ${surface}: no-JS ${viewport.label} keyboard review/abandon makes zero POSTs; final posts once`, async ({
-        browser,
-      }) => {
-        const f = await openFixture(browser, presentation, surface, viewport);
-        try {
-          const { review, summary, final } = await nativeReview(f.page, surface);
-          await expect(final).toBeHidden();
-          await summary.focus();
-          await expect(summary).toBeFocused();
-          await summary.press("Enter");
-          await expect(final).toBeVisible();
-          await expect(review).toContainText(SAVED_TARGET);
-          await expect(review).toContainText(/sign[- ]?ups? close|close.*sign[- ]?ups?|paused/i);
-          await expect(review).toContainText(/freez|frozen/i);
-          await expect(review.locator("img[onerror]")).toHaveCount(0);
-          expect(f.mutations).toEqual([]);
-          expect(f.documents).toEqual([pathFor(surface)]);
-          await summary.press("Space");
-          await expect(final).toBeHidden();
-          await expect(summary).toBeFocused();
-          expect(f.mutations).toEqual([]);
-          expect(f.documents).toEqual([pathFor(surface)]);
-          await summary.press("Enter");
-          await final.focus();
-          await expect(final).toBeFocused();
-          await final.press("Enter");
-          await expect(f.page.locator("h1")).toHaveText("Fixture pause result");
-          expect(f.mutations).toEqual([{ path: pauseActionFor(surface), body: "" }]);
-          expect(new URL(f.page.url()).pathname).toBe(pauseActionFor(surface));
-        } finally {
-          await f.context.close();
-        }
-      });
+      expect(f.mutations).toEqual([]);
+    } finally {
+      await f.context.close();
     }
+  });
 
-    test(`${presentation} ${surface}: rejected-Save draft keeps the saved target in review`, async ({
+  test(`Kit ${surface}: quoted title cannot inject review attributes, elements or handlers`, async ({
+    browser,
+  }) => {
+    const f = await openFixture(browser, surface, {
+      title: ATTRIBUTE_BREAKOUT_TARGET,
+    });
+    try {
+      const form = f.page.locator(`form[action="${pauseActionFor(surface)}"]`);
+      const review = f.page.locator("details").filter({ has: form });
+      const summary = review.locator(":scope > summary");
+      await expect(summary).toHaveCount(1);
+      await expect(summary).not.toHaveAttribute("data-injected");
+      await expect(f.page.locator("[data-injected]")).toHaveCount(0);
+      await expect(review.locator("img, script, iframe, object, embed")).toHaveCount(0);
+      const handlers = await review.evaluate((node) =>
+        [node, ...node.querySelectorAll("*")].flatMap((element) =>
+          element.getAttributeNames().filter((name) => /^on/i.test(name)),
+        ),
+      );
+      expect(handlers).toEqual([]);
+      await nativeReview(f.page, surface, ATTRIBUTE_BREAKOUT_TARGET);
+      await expect(review).toContainText(ATTRIBUTE_BREAKOUT_TARGET);
+      if (surface === "event-edit") {
+        await expect(f.page.locator('input[name="title"]')).toHaveValue(ATTRIBUTE_BREAKOUT_TARGET);
+      }
+      expect(f.mutations).toEqual([]);
+    } finally {
+      await f.context.close();
+    }
+  });
+
+  test(`Kit ${surface}: reopen stays one-click with no review wrapper`, async ({ browser }) => {
+    const f = await openFixture(browser, surface, { rsvpOpen: false });
+    try {
+      const reopen = f.page.locator(`form[action="${reopenActionFor(surface)}"]`);
+      await expect(reopen).toHaveCount(1);
+      await expect(f.page.locator(`form[action="${pauseActionFor(surface)}"]`)).toHaveCount(0);
+      const wrapped = f.page.locator("details").filter({ has: reopen });
+      expect(await wrapped.count(), "reopen must not be wrapped in a review").toBe(0);
+      const submit = reopen.getByRole("button", { name: /reopen/i });
+      await expect(submit).toHaveCount(1);
+      await submit.click();
+      await expect(f.page.locator("h1")).toHaveText("Fixture pause result");
+      expect(f.mutations).toEqual([{ path: reopenActionFor(surface), body: "" }]);
+      expect(new URL(f.page.url()).pathname).toBe(reopenActionFor(surface));
+    } finally {
+      await f.context.close();
+    }
+  });
+
+  for (const viewport of [
+    { label: "desktop", width: 1280, height: 800 },
+    { label: "mobile", width: 390, height: 844 },
+  ]) {
+    test(`Kit ${surface}: no-JS ${viewport.label} keyboard review/abandon makes zero POSTs; final posts once`, async ({
       browser,
     }) => {
-      if (surface === "event-list") {
-        const f = await openFixture(browser, presentation, surface);
-        try {
-          const { review } = await nativeReview(f.page, surface);
-          await expect(review).toContainText(SAVED_TARGET);
-        } finally {
-          await f.context.close();
-        }
-        return;
-      }
-      const f = await openFixture(browser, presentation, surface, { rejectedSave: true });
+      const f = await openFixture(browser, surface, viewport);
       try {
-        await expect(f.page.locator('input[name="title"]')).toHaveValue("Unsaved editor headline");
-        const { review, summary } = await nativeReview(f.page, surface);
+        const { review, summary, final } = await nativeReview(f.page, surface);
+        await expect(final).toBeHidden();
+        await summary.focus();
+        await expect(summary).toBeFocused();
         await summary.press("Enter");
+        await expect(final).toBeVisible();
         await expect(review).toContainText(SAVED_TARGET);
-        await expect(review).not.toContainText("Unsaved editor headline");
-        await expect(f.page.locator('input[name="title"]')).toHaveValue("Unsaved editor headline");
+        await expect(review).toContainText(/sign[- ]?ups? close|close.*sign[- ]?ups?|paused/i);
+        await expect(review).toContainText(/freez|frozen/i);
+        await expect(review.locator("img[onerror]")).toHaveCount(0);
         expect(f.mutations).toEqual([]);
+        expect(f.documents).toEqual([pathFor(surface)]);
+        await summary.press("Space");
+        await expect(final).toBeHidden();
+        await expect(summary).toBeFocused();
+        expect(f.mutations).toEqual([]);
+        expect(f.documents).toEqual([pathFor(surface)]);
+        await summary.press("Enter");
+        await final.focus();
+        await expect(final).toBeFocused();
+        await final.press("Enter");
+        await expect(f.page.locator("h1")).toHaveText("Fixture pause result");
+        expect(f.mutations).toEqual([{ path: pauseActionFor(surface), body: "" }]);
+        expect(new URL(f.page.url()).pathname).toBe(pauseActionFor(surface));
       } finally {
         await f.context.close();
       }
     });
   }
+
+  test(`Kit ${surface}: rejected-Save draft keeps the saved target in review`, async ({
+    browser,
+  }) => {
+    if (surface === "event-list") {
+      const f = await openFixture(browser, surface);
+      try {
+        const { review } = await nativeReview(f.page, surface);
+        await expect(review).toContainText(SAVED_TARGET);
+      } finally {
+        await f.context.close();
+      }
+      return;
+    }
+    const f = await openFixture(browser, surface, { rejectedSave: true });
+    try {
+      await expect(f.page.locator('input[name="title"]')).toHaveValue("Unsaved editor headline");
+      const { review, summary } = await nativeReview(f.page, surface);
+      await summary.press("Enter");
+      await expect(review).toContainText(SAVED_TARGET);
+      await expect(review).not.toContainText("Unsaved editor headline");
+      await expect(f.page.locator('input[name="title"]')).toHaveValue("Unsaved editor headline");
+      expect(f.mutations).toEqual([]);
+    } finally {
+      await f.context.close();
+    }
+  });
 }

@@ -78,7 +78,6 @@ export type Env = AgentEventsEnv & {
   KIT_ROUTE_STATIC_TEXT?: string;
   KIT_ROUTE_EVENT_JSON?: string;
   KIT_ROUTE_PUBLIC_API?: string;
-  KIT_ROUTE_HOTZONE_SIGNAL?: string;
   KIT_ROUTE_MCP?: string;
   KIT_ROUTE_EVENT_WRITES?: string;
   KIT_ROUTE_EVENT_MARKDOWN?: string;

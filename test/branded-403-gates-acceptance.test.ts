@@ -8,10 +8,10 @@ import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { AccessEntry } from "../src/access-log";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { events, memberDataAccessLogs } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import {
   createMemorySessionStore,
@@ -127,7 +127,7 @@ function profileHarness() {
   const sessions = createMemorySessionStore();
   const store = createMemoryProfileStore(seedMembers());
   const log: AccessEntry[] = [];
-  const profileApp = profilesApp({
+  const profileApp = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async (e) => {

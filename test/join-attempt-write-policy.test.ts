@@ -7,7 +7,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import rawApp from "../src/index";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
+import { siteRouteInventory } from "./helpers/route-inventory";
 import { joinAttempts, users } from "../src/db/schema";
 import { createMemorySessionStore } from "../src/sessions";
 import { UNSAFE_METHODS } from "../src/same-origin";
@@ -53,21 +54,12 @@ describe("join-attempt write policy: admin surface exposes zero write routes", (
     expect(touching).toEqual([]);
   });
 
-  it("admin sub-app registers exactly the two read-only join viewers", () => {
-    const routes = adminApp(createMemorySessionStore())
-      .routes.filter((r) => r.path.includes("join-attempts"))
-      .map((r) => `${r.method} ${r.path}`)
-      .sort();
-    expect(routes).toEqual(["GET /join-attempts", "GET /join-attempts/:id"]);
-  });
-
-  it("mounted worker keeps both join viewers as moderator GETs", () => {
-    for (const path of ["/admin/join-attempts", "/admin/join-attempts/:id"] as const) {
-      expect(
-        rawApp.routes.some((r) => r.method === "GET" && r.path === path),
-        path,
-      ).toBe(true);
-    }
+  it("the only join viewers are moderator GETs", () => {
+    const routes = siteRouteInventory(rawApp).filter((r) => r.path.includes("join-attempts"));
+    expect(routes).toEqual([
+      { method: "GET", path: "/admin/join-attempts", auth: "moderator" },
+      { method: "GET", path: "/admin/join-attempts/:id", auth: "moderator" },
+    ]);
   });
 });
 
