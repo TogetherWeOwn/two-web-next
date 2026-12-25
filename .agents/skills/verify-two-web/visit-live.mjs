@@ -8,10 +8,9 @@ import {
   PROFILE_SAVE_TESTID,
 } from "../../../src/islands/contracts-member-profile.ts";
 import { createPostgresSessionStore } from "../../../src/sessions.ts";
-import { botFeed, feedRequest, GUILD, KEY } from "../../../test/fixtures/discord-live.ts";
+import { GUILD, KEY } from "../../../test/fixtures/discord-live.ts";
 import { createMemberDataFixture } from "../../../test/helpers/member-data-db.ts";
 import {
-  cookieFor,
   env,
   EVENT_KEY,
   MEMBER,
@@ -19,36 +18,13 @@ import {
   seed,
   SUBJECT,
 } from "../../../test/helpers/member-data.ts";
+import { signIn, startBot } from "./live-fixture.mjs";
 import { driveOfflineWorker } from "./offline-worker.mjs";
 
 const [output] = process.argv.slice(2);
 assert.ok(output, "Usage: visit-live.mjs NEW_DIRECTORY");
 assert.ok(process.env.DATABASE_URL, "Set DATABASE_URL to a disposable test database");
 const DOWN = "Voice numbers are not available right now.";
-
-/** Posts the whole picture after each change, like the real bot, and also every two seconds. */
-function startBot(origin) {
-  let picture = botFeed({ guild_id: GUILD });
-  let connected = true;
-  const post = async () => {
-    if (!connected) return;
-    // The Worker is away during a restart. The next post repairs it.
-    await fetch(feedRequest({ ...picture, seq: Date.now() }, { origin })).catch(() => {});
-  };
-  const heartbeat = setInterval(post, 2_000);
-  return {
-    async change(edit) {
-      picture = structuredClone(picture);
-      edit(picture);
-      await post();
-    },
-    connect(value) {
-      connected = value;
-      return post();
-    },
-    stop: () => clearInterval(heartbeat),
-  };
-}
 
 const setVoice = (people) => (picture) => {
   const [room, hidden] = picture.voice.rooms;
@@ -57,15 +33,6 @@ const setVoice = (people) => (picture) => {
   picture.voice.total_in_voice = people.length;
 };
 const others = ["900000000000000301", "900000000000000302", "900000000000000303"];
-
-async function signIn(open, sessions, actor) {
-  const context = await open();
-  const [name, value] = (await cookieFor(sessions, actor)).split(/=(.*)/s);
-  await context.addCookies([
-    { name, value, domain: "127.0.0.1", path: "/", secure: true, httpOnly: true },
-  ]);
-  return context.newPage();
-}
 
 const database = await createMemberDataFixture(process.env.DATABASE_URL);
 const url = new URL(process.env.DATABASE_URL);
