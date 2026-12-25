@@ -901,6 +901,7 @@ export default {
   const readRollback = {
     KIT_ROUTE_FEEDS: "false",
     KIT_ROUTE_EVENT_JSON: "false",
+    KIT_ROUTE_PUBLIC_API: "false",
   };
   const honoEntry = join(repo, "src/worker.ts");
   const honoWithSession = await startAdminProbe(
