@@ -46,11 +46,10 @@ describe("Kit privacy port: single policy source", () => {
     expect(server).toContain("csr = false");
   });
 
-  it("registers a public, Hono-owned manifest entry", () => {
+  it("registers a public manifest entry", () => {
     const manifest = read(manifestPath);
     expect(manifest).toMatch(/path:\s*"\/privacy"/);
     expect(manifest).toMatch(/\/privacy"[^}]*reads:\s*"public"/);
-    expect(manifest).toMatch(/\/privacy"[^}]*enabled:\s*false/);
   });
 });
 
@@ -59,7 +58,7 @@ describe("Kit privacy port: safe rendering and chrome", () => {
     const page = read(pagePath);
     expect(page).toContain('<meta name="two-policy-version" content={String(version)} />');
     expect(page).toContain('data-testid="privacy-policy"');
-    expect(page).toContain("<EmberShell menuFallbackOnly>");
+    expect(page).toContain("<EmberShell");
     expect(page).toContain('href="/policy.css"');
     expect(page).toContain('theme="policy"');
     expect(page).toContain("{@html html}");

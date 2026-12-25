@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "../src/index";
+import app from "./app";
+import rawApp from "../src/index";
+import { siteRouteInventory } from "./helpers/route-inventory";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { internalErrorHandler, maintenanceHandler, rateLimitExceeded } from "../src/errors";
 import {
   concretePath,
@@ -13,15 +16,20 @@ import {
   pageShellFixture,
 } from "./helpers/page-shells";
 
-function assertShell(html: string, inlineContentCss = true) {
+function assertLandmarks(html: string) {
   expect(html.match(/<main\b[^>]*>/g)).toHaveLength(1);
   expect(html.match(/\bid="main"/g)).toHaveLength(1);
   const main = html.match(/<main\b[^>]*>/)![0];
   expect(main).toContain('id="main"');
   expect(main).toContain('tabindex="-1"');
   expect(html.match(/<a\b[^>]*href="#main"[^>]*>/g)).toHaveLength(1);
+  for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) expect(nav).toMatch(/aria-label="[^"]+"/);
+}
+
+function assertShell(html: string, path?: string) {
+  assertLandmarks(html);
   expect(html).toMatch(
-    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event|recovery|policy)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+    /<body[^>]*>(?:\s|<!--[^>]*>|<div\b[^>]*>)*<a class="skip-link" href="#main">Skip to content<\/a>/,
   );
   const svgIcon = html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml"');
   const pngIcon = html.indexOf(
@@ -32,23 +40,22 @@ function assertShell(html: string, inlineContentCss = true) {
   expect(html).toContain(
     '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180"',
   );
-  for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) expect(nav).toMatch(/aria-label="[^"]+"/);
-  if (inlineContentCss && html.includes("base-theme content-theme")) {
+  if (path !== "/terms" && html.includes("base-theme content-theme")) {
     expect(html).toContain("<style>");
     expect(html).toContain(".content-page");
     expect(html).not.toContain('rel="stylesheet"');
-  } else if (html.includes("<style>")) {
-    expect(html).toContain("base-theme homepage-theme");
-    expect(html).toContain(".hero h1");
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
+  } else if (html.includes("base-theme homepage-theme")) {
+    expect(html).not.toContain("<style>");
+    expect(html).toContain('rel="stylesheet" href="/theme.css"');
+    const font = path === "/" ? "ember-home-sans-v1" : "mona-sans-latin-wght";
+    expect(html).toContain(`href="/fonts/${font}.woff2" as="font"`);
   } else {
     expect(html).toContain('rel="stylesheet" href="/styles.css"');
   }
 }
 
 function assertInventory(router: { routes: { method: string; path: string }[] }) {
-  const actual = router.routes
+  const actual = siteRouteInventory(router)
     .filter((route) => route.method === "GET")
     .map((route) => route.path)
     .sort();
@@ -70,8 +77,8 @@ afterEach(() => {
 });
 
 it("classifies every mounted GET route, so new HTML pages cannot escape coverage", () => {
-  assertInventory(app);
-  const changed = new Hono().route("/", app);
+  assertInventory(rawApp);
+  const changed = new Hono().route("/", rawApp);
   changed.get("/new-page", (c) => c.html("uncovered"));
   expect(() => assertInventory(changed)).toThrow();
 });
@@ -83,7 +90,7 @@ describe("every GET HTML route uses an accessible page shell (local fixtures)", 
       const response = await pageShellFixture().request(concretePath(pattern));
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("text/html");
-      assertShell(await response.text(), pattern !== "/terms");
+      assertShell(await response.text(), pattern);
     },
   );
 });
@@ -124,7 +131,13 @@ describe("operational HTML shells with an exact local upstream fixture", () => {
         expect(outbound.headers.get("authorization")).toBe(`Bearer ${token}`);
         expect(response.headers.get("cache-control")).toBe("private, no-store");
         expect(response.headers.get("content-type")).toContain("text/html");
-        assertShell(await response.text());
+        const html = await response.text();
+        assertLandmarks(html);
+        expect(withoutSvelteMarkers(html)).toMatch(
+          /<body>\s*<div class="ember-shell base-theme kit-admin">\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+        );
+        expect(html).toContain('rel="stylesheet" href="/styles.css"');
+        expect(html).toContain("control-token holders only");
       } finally {
         vi.stubGlobal("fetch", forbiddenFetch);
       }
@@ -140,23 +153,26 @@ it.each([
 ])("%s opts into the shared schedule theme without vendor scripts", async (path) => {
   const html = await (await pageShellFixture().request(path)).text();
   assertShell(html);
-  expect(html).toContain('<body class="base-theme schedule-theme">');
+  expect(html).toContain('class="ember-shell base-theme schedule-theme" data-theme="schedule"');
   expect(html).toContain('rel="stylesheet" href="/theme.css"');
-  expect(html).toContain('rel="stylesheet" href="/schedule-theme.css"');
-  expect(html).toContain('class="bar site-header"');
+  expect(html).not.toContain('href="/schedule-theme.css"');
+  if (path !== "/events/past") {
+    expect(html).toContain('href="/theme-tokens.css"');
+    expect(html).toContain('href="/kit-events-controls.css"');
+  }
+  expect(html).toContain('<header class="ember-top" data-kit-site-header');
   expect(html).toContain('<a href="/events" aria-current="page">Events</a>');
-  expect(html).toContain('<nav aria-label="Site">');
+  expect(html).toContain('<nav aria-label="Footer">');
   expect(html).toContain('class="schedule-heading"');
   const scripts =
     path === "/events/past"
       ? [
-          '<script src="/islands/copy-link.js" defer="">',
-          '<script src="/islands/past-events.js" defer="">',
+          '<script src="/islands/copy-link.js" defer>',
+          '<script src="/islands/past-events.js" defer>',
         ]
       : [
-          '<script src="/islands/copy-link.js" defer="">',
-          '<script src="/islands/events-calendar.js" defer="">',
-          '<script src="/islands/auth-status.js" defer data-testid="auth-tab-sync">',
+          '<script src="/islands/copy-link.js" defer>',
+          '<script src="/islands/events-calendar.js" defer>',
         ];
   expect(html.match(/<script(?=[\t\n\f\r />])[^>]*>/gi)).toEqual(scripts);
 });
@@ -193,7 +209,9 @@ it.each([
 
 it("keeps event detail on its own theme, outside the schedule-only sheet", async () => {
   const html = await (await pageShellFixture().request(`/e/${EVENT_KEY}`)).text();
-  expect(html).toContain('href="/event-theme.css"');
+  expect(html).toContain('class="ember-shell base-theme event-theme" data-theme="event"');
+  expect(html).toContain('class="event-layout');
+  expect(html).not.toContain('href="/event-theme.css"');
   expect(html).not.toContain('href="/schedule-theme.css"');
   expect(html).not.toContain('class="events-page"');
 });

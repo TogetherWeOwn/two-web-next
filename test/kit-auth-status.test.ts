@@ -23,7 +23,7 @@ async function signed(name: string, value: string): Promise<string> {
 async function expectParity(f: Fixture, cookie: string, authenticated: boolean, status = 200) {
   const headers = { cookie, accept: "text/html", "cf-ray": REQUEST_ID };
   const [hono, kit] = await Promise.all([
-    f.request(PATH, { headers }),
+    f.app.request(new URL(PATH, f.env.APP_URL), { headers }, f.env),
     kitAuthStatusResponse(new Request(KIT_URL, { headers }), f.env, REQUEST_ID),
   ]);
   for (const response of [hono, kit]) {

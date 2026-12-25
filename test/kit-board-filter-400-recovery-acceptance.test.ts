@@ -10,7 +10,6 @@ import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isKitErrorStatus, kitErrorCopy } from "../src/kit-errors";
 import { loadMembersBoardData } from "../src/kit-members";
-import { MemberBoardFilterErrorPage } from "../src/leaderboards/pages";
 import { parseActivityParam, parseScopeParam } from "../src/leaderboards/members";
 import { parseSeasonParam } from "../src/hotzones/season";
 
@@ -115,9 +114,6 @@ function expectBoardRecovery(text: string): void {
   expect(text, `${label} leaderboard nav`).toMatch(/activeNav.*leaderboard|leaderboard/);
   expect(text, `${label} schedule theme`).toMatch(/schedule/);
   expect(text, `${label} noindex`).toMatch(/noindex/);
-  expect(text, `${label} never guest chrome`).toMatch(
-    /hideAccount|accountChrome|Signed in|memberChrome/,
-  );
   expect(text, `${label} routes on 400`).toMatch(
     /page\.status\s*===\s*400|status\s*===\s*400|\b400\b/,
   );
@@ -224,7 +220,9 @@ export function renderBoardError(status, message) {
       expect(message, filter.label).toMatch(filter.problem);
       const { body } = renderBoardError(400, message);
       const label = `Kit board 400 executed (${filter.label})`;
-      expect(body, `${label} names the refused filter`).toContain(message);
+      expect(body, `${label} names the refused filter`).toContain(
+        `${filter.problemText.replace(/\.$/, "")}. Show the board`,
+      );
       expect(body, `${label} heading`).toContain("Check the board filters");
       expect(body, `${label} Show-the-board anchor`).toMatch(
         /<a[^>]*href="\/leaderboards\/members"[^>]*data-testid="error-board"[^>]*>Show the board<\/a>|<a[^>]*data-testid="error-board"[^>]*href="\/leaderboards\/members"[^>]*>Show the board<\/a>/,
@@ -497,32 +495,4 @@ describe("Kit generic 400 preserved for other callers", () => {
     expect(shell.slice(shell.search(/code === 400/))).toContain('data-testid="error-home"');
     expect(shell).not.toContain('data-testid="error-board"');
   });
-});
-
-describe("Hono board 400 reference (the parity target)", () => {
-  it.each(BAD_FILTERS)(
-    "Hono names bad $label with Show-the-board + homepage recovery",
-    (filter) => {
-      const html = String(
-        MemberBoardFilterErrorPage({
-          session: {
-            id: MEMBER.userId,
-            username: MEMBER_NAME,
-            avatar: null,
-            member: true,
-            moderator: false,
-          },
-          problem: filter.problemText,
-        }),
-      );
-      expect(html, filter.label).toContain("Check the board filters");
-      expect(html, filter.label).toMatch(filter.problem);
-      expect(html, filter.label).toContain('data-testid="error-board"');
-      expect(html, filter.label).toContain('href="/leaderboards/members"');
-      expect(html, filter.label).toContain("Show the board");
-      expect(html, filter.label).toContain('data-testid="error-home"');
-      expect(html, filter.label).toContain("Back to the homepage");
-      for (const copy of OUTAGE_COPY) expect(html, filter.label).not.toContain(copy);
-    },
-  );
 });

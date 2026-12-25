@@ -8,40 +8,30 @@ import { registerAuthRoutes } from "./auth/routes";
 import { authHooks, issueSession, storeFor } from "./auth/session-hooks";
 import { registerAgentEventsRoute } from "./agent-events/hono-route";
 import { registerAlertProbe } from "./alert-probe";
-import { readCounts } from "./counts";
-import { isDatabaseUnavailable } from "./db/errors";
 import { readContextSession as readSession } from "./session-hono";
-import type { Env, Session } from "./env";
+import type { Env } from "./env";
 import { operatorImageHosts } from "./config-warn";
-import { Join, Home, type Notice } from "./pages";
 import { internalErrorHandler, registerErrorHandlers } from "./errors";
 import { registerEventRoutes } from "./events/routes";
-import { registerHotzoneRoutes } from "./hotzones/routes";
-import { discordEventsSource } from "./events/discord-transients";
-import { dbFor } from "./admin/db";
-import { cachedFeatured, cachedHomeUpcoming } from "./home-cache";
 import { callbackNoReferrer, leafInlineStyleCsp, robotsTag, SECURITY_HEADERS } from "./headers";
 import { registerJoinRoutes } from "./join/route";
 import { registerAiFriendlyRoutes } from "./ai-friendly/routes";
 import { registerSeoLeaves } from "./seo-leaves";
 import { registerStaticLeaves } from "./static-leaves";
-import { safeNext } from "./join/service";
 import { profilesApp } from "./profiles/routes";
 import { registerMcpRoutes } from "./mcp/hono-route";
 import { registerPublicApiRoutes } from "./public-data/routes";
-import { takeJoinResult } from "./return-journey";
 import { buildSecurityTxt } from "./security-txt";
 import { readinessResponse } from "./up-response";
 import { deployVersionResponse } from "./version";
 import { discordSyncResponse, KIT_DISCORD_SYNC_ROUTE } from "./leaderboards/discord-sync";
-import { requestLog, safeRequestId } from "./request-log";
+import { requestLog } from "./request-log";
 import { sameOrigin } from "./same-origin";
 import { trustHosts } from "./trust-hosts";
 import { authStatusScript } from "./auth-status";
 import { expiredWriteBanner } from "./write-recovery";
 import { freezeBanner } from "./freeze-banner";
 import { withStreamedBody } from "./html-stream";
-import { webmcpPilot } from "./webmcp-pilot";
 import { registerStagingVoiceMove } from "./probes/staging-voice-move";
 
 export { faqLastReviewed } from "./faq-last-reviewed";
@@ -145,7 +135,6 @@ if (typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === tr
 app.use("*", authStatusScript);
 app.use("*", expiredWriteBanner);
 app.use("*", freezeBanner);
-app.use("*", webmcpPilot);
 
 registerAuthRoutes(app, authHooks);
 
@@ -154,111 +143,12 @@ export { FALLBACK_INVITE, inviteDestination } from "./invite";
 export { FRESH_LOGIN_LOCK_WAIT_MS, withFreshLoginUserLock } from "./http/session";
 export { storeForEnv } from "./http/session";
 
-const NOTICES = new Set([
-  "joined",
-  "already_member",
-  "join_failed",
-  "signin_failed",
-  "signin_denied",
-  "signin_unavailable",
-]);
-
-app.get("/", async (c) => {
-  const n = c.req.query("n");
-  const notice = (n && NOTICES.has(n) ? n : null) as Notice;
-  const sessionPromise: Promise<{ session: Session | null; unavailable: boolean }> = readSession(
-    c,
-  ).then(
-    (session) => ({ session, unavailable: false }),
-    (err) => {
-      if (err instanceof Error && err.name !== "Error" && !isDatabaseUnavailable(err)) throw err;
-      // Driver messages can contain DSNs or session identifiers; only a fixed diagnostic is safe.
-      console.warn("Home session unavailable; serving as guest.", {
-        exception: "SessionReadFailure",
-      });
-      return { session: null as Session | null, unavailable: true };
-    },
-  );
-  const countsPromise = readCounts(c.env);
-  const flashedPromise = takeJoinResult(c);
-  const homeUpcomingPromise = cachedHomeUpcoming(
-    c.env,
-    () => dbFor(c),
-    () => discordEventsSource(c.env),
-    new Date(),
-    c.get("requestId"),
-  );
-  const featuredPromise = cachedFeatured(c.env, () => dbFor(c), new Date(), c.get("requestId"));
-  const [{ session, unavailable: sessionUnavailable }, counts, flashed, homeUpcoming, featured] =
-    await Promise.all([
-      sessionPromise,
-      countsPromise,
-      flashedPromise,
-      homeUpcomingPromise,
-      featuredPromise,
-    ]);
-  const joinResult = [
-    "join_failed",
-    "signin_failed",
-    "signin_denied",
-    "signin_unavailable",
-  ].includes(notice ?? "")
-    ? null
-    : flashed;
-  c.header("cache-control", "private, no-store");
-  return c.html(
-    <Home
-      session={session}
-      sessionUnavailable={sessionUnavailable}
-      notice={notice}
-      joinResult={joinResult}
-      inviteUrl={c.env.DISCORD_INVITE_URL}
-      appUrl={c.env.APP_URL}
-      counts={counts}
-      upcomingEvents={homeUpcoming.items}
-      eventsUnavailable={homeUpcoming.unavailable}
-      featured={featured}
-      imageHosts={c.env.FEATURED_IMAGE_HOSTS}
-    />,
-  );
-});
-
 registerStaticLeaves(app);
 
 registerSeoLeaves(app);
+registerJoinRoutes(app, { storeFor, issueSession });
 
 registerAiFriendlyRoutes(app);
-
-registerJoinRoutes(
-  app,
-  { storeFor, issueSession },
-  {
-    joinPage: async (c, props) => {
-      const joinResult = await takeJoinResult(c);
-      c.header(
-        "cache-control",
-        joinResult
-          ? "private, no-store"
-          : props.widgetSnapshot
-            ? "no-store"
-            : "public, max-age=3600",
-      );
-      c.header("vary", "Cookie");
-      return c.html(
-        <Join
-          inviteUrl={props.inviteUrl}
-          widgetUrl={props.widgetUrl}
-          widgetSnapshot={props.widgetSnapshot}
-          next={props.next}
-          source={props.source}
-          appUrl={c.env.APP_URL}
-          joinResult={joinResult}
-          notice={props.notice}
-        />,
-      );
-    },
-  },
-);
 
 app.get("/.well-known/security.txt", (c) => {
   c.header("content-type", "text/plain; charset=utf-8");
@@ -282,8 +172,6 @@ registerEventRoutes(
   async (c) => readSession(c),
   async (c) => readSession(c, false),
 );
-
-registerHotzoneRoutes(app);
 
 registerPublicApiRoutes(app);
 

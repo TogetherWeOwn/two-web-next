@@ -7,7 +7,7 @@
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import {
@@ -408,7 +408,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await stale.text()).toContain("Old night");
 
       writeAnonCache(
-        anonPastKey("GET", 1),
+        anonPastKey("GET", 1, "kit"),
         anonCacheSource(env),
         {
           status: 200,

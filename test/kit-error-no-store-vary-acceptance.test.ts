@@ -19,13 +19,10 @@ import type { Env } from "../src/env";
 import { MAX_QUERY_LENGTH } from "../src/events/search-log";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import type { KitRequestSession } from "../src/kit-session";
-import { registerCalendarRoutes } from "../src/events/routes-calendar";
-import { registerDetailRoutes } from "../src/events/routes-detail";
-import type { SessionReader } from "../src/events/routes-shared";
 import type { EventAttendee, EventLink, EventNeighbors, PublicEvent } from "../src/events/reads";
 import type { SuggestedEvent } from "../src/events/suggestions";
 import { databaseUnavailable, forbidden, gone, notFoundResponse } from "../src/error-responses";
-import { registerHotzoneRoutes } from "../src/hotzones/routes";
+import siteApp from "./helpers/site-app";
 import { loadPastArchivePage } from "../src/kit-past-events";
 import { resolveEventState, type EventStateStore } from "../src/kit-event-states";
 import { loadHotzoneSignalData, loadHotzonesIndexData } from "../src/kit-hotzones";
@@ -149,8 +146,6 @@ const memberBoardSession = (member: boolean) => ({
   username: "member",
   member,
 });
-
-const dummyReader = (async () => null) as unknown as SessionReader;
 
 function leafEnv() {
   const refuse = (): never => {
@@ -779,14 +774,11 @@ describe("Kit past-archive headers", () => {
   });
 });
 
-describe("Hono hotzones twins", () => {
-  const hotzones = new Hono<{ Bindings: Env }>();
-  registerHotzoneRoutes(hotzones);
-
+describe("Hotzone page headers", () => {
   it.each(["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/games"])(
     "GREEN: %s serves public TTL with Vary: Cookie",
     async (path) => {
-      const response = await hotzones.request(path, {}, env);
+      const response = await siteApp.request(path, {}, env);
 
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("public, max-age=300");
@@ -884,11 +876,8 @@ describe("Hono error-envelope twins", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("GREEN: Hono /e/:key HTML 301 keeps its boundary headers — redirect behavior is out of scope", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    registerDetailRoutes(app, dummyReader, dummyReader);
-
-    const response = await app.request(`/e/${KEY.toLowerCase()}`, {}, env);
+  it("GREEN: Kit /e/:key HTML 301 keeps its boundary headers — redirect behavior is out of scope", async () => {
+    const response = await siteApp.request(`/e/${KEY.toLowerCase()}`, {}, env);
 
     expect(response.status).toBe(301);
     expect(response.headers.get("location")).toBe(`/e/${KEY}`);
@@ -896,10 +885,7 @@ describe("Hono error-envelope twins", () => {
   });
 
   it("GREEN: Hono JSON canonical 301 stays cacheable — 301s are excluded from no-store", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    registerDetailRoutes(app, dummyReader, dummyReader);
-
-    const response = await app.request(`/events/${KEY.toLowerCase()}`, {}, env);
+    const response = await siteApp.request(`/events/${KEY.toLowerCase()}`, {}, env);
 
     expect(response.status).toBe(301);
     expect(response.headers.get("location")).toBe(`/events/${KEY}`);
@@ -907,45 +893,37 @@ describe("Hono error-envelope twins", () => {
   });
 });
 
-describe("Hono past-archive twins", () => {
-  it("GREEN: overlong query 422 carries no-store, private", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    registerCalendarRoutes(app, dummyReader, dummyReader);
-
-    const response = await app.request(
+describe("Past archive page headers", () => {
+  it("GREEN: overlong query 422 carries private, no-store", async () => {
+    const response = await siteApp.request(
       `/events/past?q=${encodeURIComponent("q".repeat(MAX_QUERY_LENGTH + 1))}`,
       {},
       env,
     );
 
     expect(response.status).toBe(422);
-    expect(response.headers.get("cache-control")).toBe("no-store, private");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  const pastApp = (): Hono<{ Bindings: Env }> => {
-    const app = new Hono<{ Bindings: Env }>();
-    registerCalendarRoutes(app, dummyReader, dummyReader);
-    return app;
-  };
   const pastEnv = {
     APP_URL,
     ADMIN_DB: drizzle(async () => ({ rows: [] })) as unknown as Db,
   } as unknown as Env;
 
   it("RED: browsing render is public and varies on Cookie", async () => {
-    const response = await pastApp().request("/events/past", {}, pastEnv);
+    const response = await siteApp.request("/events/past", {}, pastEnv);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("public, max-age=300");
     expect(response.headers.get("vary")).toContain("Cookie");
   });
 
-  it("GREEN: searching render stays private no-store with no Vary", async () => {
-    const response = await pastApp().request("/events/past?q=chess", {}, pastEnv);
+  it("GREEN: search results stay private and vary by cookie", async () => {
+    const response = await siteApp.request("/events/past?q=chess", {}, pastEnv);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(response.headers.get("vary")).toBeNull();
+    expect(response.headers.get("vary")).toBe("Cookie");
   });
 });
 
@@ -1056,26 +1034,6 @@ describe("Kit/Hono no-store equality", () => {
     expectSameDirectives(seen[0]?.["cache-control"], hono);
   });
 
-  it("RED: hotzones 400 equals the Hono bad-season directive set", async () => {
-    const seen: Record<string, string>[] = [];
-    await expect(
-      loadHotzonesIndexData({
-        env,
-        seasonParam: "bogus",
-        setHeaders: (headers) => seen.push(headers),
-        dbForFn: noRead as () => Promise<Db | null>,
-      }),
-    ).rejects.toMatchObject({ status: 400 });
-    const app = new Hono<{ Bindings: Env }>();
-    registerHotzoneRoutes(app);
-    const hono = (await app.request("/hotzones?season=bogus", {}, env)).headers.get(
-      "cache-control",
-    );
-
-    expect(hono).toBe("no-store, private");
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
-  });
-
   it("RED: member-board 403 equals the Hono 403 directive set", async () => {
     const seen: Record<string, string>[] = [];
     await expect(
@@ -1142,31 +1100,6 @@ describe("Kit/Hono no-store equality", () => {
       }),
     ).rejects.toMatchObject({ status: 503 });
     const hono = await honoHeader((app) => app.get("/t", (c) => databaseUnavailable(c)), "/t");
-
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
-  });
-
-  it("GREEN: past 422 already equals the Hono 422 directive set", async () => {
-    const seen: Record<string, string>[] = [];
-    await expect(
-      loadPastArchivePage({
-        env,
-        pageParam: null,
-        queryParam: "q".repeat(MAX_QUERY_LENGTH + 1),
-        setHeaders: (headers) => seen.push(headers),
-        dbForFn: noRead as () => Promise<Db | null>,
-        listPastFn: async () => ({ rows: [], hasMore: false, totalPages: 0 }),
-      }),
-    ).rejects.toMatchObject({ status: 422 });
-    const app = new Hono<{ Bindings: Env }>();
-    registerCalendarRoutes(app, dummyReader, dummyReader);
-    const hono = (
-      await app.request(
-        `/events/past?q=${encodeURIComponent("q".repeat(MAX_QUERY_LENGTH + 1))}`,
-        {},
-        env,
-      )
-    ).headers.get("cache-control");
 
     expectSameDirectives(seen[0]?.["cache-control"], hono);
   });

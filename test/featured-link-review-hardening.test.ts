@@ -1,8 +1,7 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { resolveKitFeaturedEdit } from "../src/admin/kit-featured-edit";
-import { FeaturedFormPage } from "../src/admin/pages";
+import { renderAdminPage } from "./helpers/admin-pages";
 import type { FeaturedRow } from "../src/admin/store";
 import { parseFeaturedForm, ValidationError } from "../src/admin/validation";
 import type { Db } from "../src/db/index";
@@ -88,8 +87,8 @@ function previewRow(url: string | null): FeaturedRow {
     imageAlt: null,
     isPublished: true,
     position: 0,
-    startsAt: before,
-    endsAt: new Date(PREVIEW_NOW.getTime() + 1),
+    startsAt: null,
+    endsAt: null,
     createdBy: "moderator",
     createdAt: before,
     updatedAt: before,
@@ -97,16 +96,13 @@ function previewRow(url: string | null): FeaturedRow {
 }
 
 function previewArticle(url: string | null): string {
-  const html = String(
-    jsx(FeaturedFormPage, {
-      mode: "edit",
-      row: previewRow(url),
-      values: {},
-      errors: {},
-      now: PREVIEW_NOW,
-      appUrl: PREVIEW_APP_URL,
-    }),
-  );
+  const html = renderAdminPage({
+    kind: "featured-form",
+    row: { ...previewRow(url), startsAtText: null, endsAtText: null },
+    values: {},
+    errors: {},
+    appUrl: PREVIEW_APP_URL,
+  });
   const articles = html.match(/<article\b[\s\S]*?<\/article>/g);
   expect(articles, "live slot keeps its preview article").toHaveLength(1);
   return articles![0]!;
@@ -129,7 +125,7 @@ const UNSAFE_STORED = [
 ];
 const SAFE_STORED = ["/events", "https://example.test/games"];
 
-describe("featured link review hardening: Hono Homepage preview judges stored links", () => {
+describe("featured link review hardening: Homepage preview judges stored links", () => {
   it.each(UNSAFE_STORED)("renders stored %s with title and body but no anchor", (raw) => {
     const article = previewArticle(raw);
     expect(article).toContain("Stored evening");

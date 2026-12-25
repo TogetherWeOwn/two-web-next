@@ -7,11 +7,9 @@ import { exceedsUtf8ByteLimit } from "./http/length-limit";
 import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
 import { MAX_RETURN_DESTINATION_BYTES, safeNext } from "./join/service";
 import { acceptsJson, isJsonMediaType } from "./media-type";
-import { jsonRefusal } from "./json-refusal";
+import { refusalBody } from "./json-refusal";
 import { AUTH_THROTTLE_PER_MINUTE, throttleGuard } from "./throttle";
-import { renderHtmlOutcome } from "./html-outcome";
-import { honoRecoveryRenderer } from "./recovery-hono";
-import { recoveryOutcome, type RecoveryModel } from "./recovery-outcome";
+import type { RecoveryModel } from "./recovery-outcome";
 
 export const EXPIRED_WRITE_COOKIE = "__Host-two_expired_write";
 const INTENDED_COOKIE = "__Host-two_login_intended";
@@ -28,16 +26,16 @@ type Ctx = Context<any>;
 export const recoveryUrl = (next: string) =>
   `/auth/recover?next=${encodeURIComponent(safeNext(next) ?? "/profile")}`;
 
-function writeReturn(c: Ctx): string {
-  const key = c.req.path.match(/^\/(?:events|e)\/([^/]+)(?:\/|$)/)?.[1];
+function writeReturn(request: Request, path: string, appUrl: string): string {
+  const key = path.match(/^\/(?:events|e)\/([^/]+)(?:\/|$)/)?.[1];
   const eventReturn =
-    key && eventKeyAllowed(key, c.env.APP_URL) ? `/e/${canonicalEventKey(key) ?? key}` : "/events";
+    key && eventKeyAllowed(key, appUrl) ? `/e/${canonicalEventKey(key) ?? key}` : "/events";
   const fallback =
-    adminWriteReturn(c.req.path) ?? (c.req.path.startsWith("/members/") ? "/profile" : eventReturn);
+    adminWriteReturn(path) ?? (path.startsWith("/members/") ? "/profile" : eventReturn);
   try {
-    const ref = new URL(c.req.header("referer") ?? "");
+    const ref = new URL(request.headers.get("referer") ?? "");
     const originOnly = ref.pathname === "/" && !ref.search;
-    if (ref.origin === new URL(c.env.APP_URL).origin && !originOnly)
+    if (ref.origin === new URL(appUrl).origin && !originOnly)
       return safeNext(ref.pathname + ref.search) ?? fallback;
   } catch {}
   return fallback;
@@ -62,19 +60,38 @@ function adminWriteReturn(path: string): string | null {
   return "/admin";
 }
 
-export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Response> {
-  const next = writeReturn(c);
-  c.header("cache-control", "no-store, private");
-  c.header("vary", "Cookie");
+export function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Response> {
+  return expiredWriteResponse(c.req.raw, c.req.path, c.env, c.get("requestId"), jsonOnly);
+}
+
+export async function expiredWriteResponse(
+  request: Request,
+  path: string,
+  env: { APP_URL: string; SESSION_SECRET: string },
+  requestId?: string,
+  jsonOnly = false,
+): Promise<Response> {
+  const next = writeReturn(request, path, env.APP_URL);
+  const recovery = recoveryUrl(next);
+  const headers = { "cache-control": "no-store, private", vary: "Cookie" };
   if (
     jsonOnly ||
-    acceptsJson(c.req.header("accept")) ||
-    isJsonMediaType(c.req.header("content-type"))
+    acceptsJson(request.headers.get("accept")) ||
+    isJsonMediaType(request.headers.get("content-type"))
   ) {
-    return jsonRefusal(c, "unauthenticated", 401, { recovery: recoveryUrl(next) });
+    return Response.json(
+      { ...refusalBody("unauthenticated", requestId), recovery },
+      { status: 401, headers },
+    );
   }
-  await setSignedCookie(c, EXPIRED_WRITE_COOKIE, `pending|${next}`, c.env.SESSION_SECRET, OPTIONS);
-  return c.redirect(recoveryUrl(next), 303);
+  return new Response(null, {
+    status: 303,
+    headers: {
+      ...headers,
+      location: recovery,
+      "set-cookie": await expiredWriteCookie("pending", next, env.SESSION_SECRET),
+    },
+  });
 }
 
 export const RECOVERY_LANDING_HEADERS = { "cache-control": "no-store, private", vary: "Cookie" };
@@ -98,15 +115,6 @@ export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryMo
     retryUrl: `/auth/discord?next=${encodeURIComponent(next)}`,
     retryLabel: "Log in with Discord",
   };
-}
-
-export async function recoveryLanding(c: Ctx): Promise<Response> {
-  const result = await prepareRecoveryLanding(c);
-  if (result instanceof Response) return result;
-  return renderHtmlOutcome(
-    c,
-    recoveryOutcome(result, honoRecoveryRenderer, { headers: RECOVERY_LANDING_HEADERS }),
-  );
 }
 
 export async function consumeExpiredWrite(c: Ctx): Promise<string | null> {

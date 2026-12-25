@@ -31,13 +31,19 @@ const stubs: [RegExp, string][] = [
   [
     /src\/throttle$/,
     `export const WRITE_THROTTLE_PER_MINUTE = 10;
-     export const throttleGuard = (...a) => globalThis.accountGamesSeams.ipGuard(...a);
+     export const checkRequestThrottle = (...a) => globalThis.accountGamesSeams.ipGuard(...a);
      export const throttleStore = async () => ({});`,
   ],
-  [/src\/http\/throttle$/, "export const checkWebThrottle = async () => ({ limited: false });"],
+  [
+    /src\/http\/throttle$/,
+    "export const checkWebThrottle = (...a) => globalThis.accountGamesSeams.memberGuard(...a);",
+  ],
   [/src\/http\/session$/, "export const storeForEnv = async () => ({});"],
   [/src\/session-role-refresh$/, "export const roleRecheckConfigFor = () => undefined;"],
-  [/src\/errors$/, "export const rateLimitExceeded = () => new Response(null, { status: 429 });"],
+  [
+    /src\/error-responses$/,
+    'export const publicRateLimitResponse = (request, ref, seconds) => new Response(null, { status: 429, headers: { "retry-after": String(seconds) } });',
+  ],
   [
     /src\/http\/signed-cookie$/,
     `export const signedCookiePairs = () => new Map([["s", "t"]]);
@@ -85,7 +91,8 @@ beforeEach(() => {
       status: "authenticated",
       session: { member: false, userId: "1234567890" },
     })),
-    ipGuard: vi.fn(async () => undefined),
+    ipGuard: vi.fn(async () => ({ limited: false })),
+    memberGuard: vi.fn(async () => ({ limited: false })),
     steamApps: vi.fn(
       async (_memberId: string, slugs: string[]) => new Map(slugs.map((slug) => [slug, "10"])),
     ),
@@ -180,10 +187,34 @@ it("saves no alert on a Steam app Game Data API does not track, and clears one w
   expect(s.setAlert).toHaveBeenCalledWith("1234567890", "alpha", null);
 });
 
+it("charges the member bucket after sign-in and before saving a list", async () => {
+  const s = seams.accountGamesSeams;
+  s.session = vi.fn(async () => ({
+    status: "authenticated",
+    session: { member: true, userId: "1234567890" },
+  }));
+  s.memberGuard = vi.fn(async () => ({ limited: true, retryAfter: 31 }));
+  const response = await POST({ request: post("game=alpha&list=wishlist") });
+  expect(response.status).toBe(429);
+  expect(response.headers.get("retry-after")).toBe("31");
+  expect(s.ipGuard).toHaveBeenCalledOnce();
+  expect(s.memberGuard).toHaveBeenCalledWith(
+    expect.anything(),
+    "account-games-member:1234567890",
+    10,
+  );
+  expect(s.dbFor).not.toHaveBeenCalled();
+});
+
 it("refuses a throttled request before resolving the session", async () => {
   const s = seams.accountGamesSeams;
-  s.ipGuard = vi.fn(async () => new Response(null, { status: 429 }));
-  expect((await POST({ request: post("game=alpha&list=wishlist") })).status).toBe(429);
+  s.ipGuard = vi.fn(async () => ({ limited: true, retryAfter: 17 }));
+  const request = post("game=alpha&list=wishlist");
+  const response = await POST({ request });
+  expect(response.status).toBe(429);
+  expect(response.headers.get("retry-after")).toBe("17");
+  expect(s.ipGuard).toHaveBeenCalledWith(request, expect.anything(), "account-games", 10);
+  expect(s.memberGuard).not.toHaveBeenCalled();
   expect(s.session).not.toHaveBeenCalled();
   expect(s.dbFor).not.toHaveBeenCalled();
 });

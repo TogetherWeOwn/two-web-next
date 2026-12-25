@@ -5,10 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as adminDb from "../src/admin/db";
 import type { Env } from "../src/env";
 import { databaseUnavailable } from "../src/errors";
-import { registerCalendarRoutes } from "../src/events/routes-calendar";
 import { requestLog } from "../src/request-log";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
 import { cookieFor, MEMBER } from "./helpers/member-data";
 
 const ORIGIN = "https://outage.example.test";
@@ -199,28 +198,6 @@ describe("preservation controls", () => {
       else assertRecoveryDocument(await response.text());
     },
   );
-
-  it("existing calendar session failure uses the shared envelope without a second read", async () => {
-    vi.spyOn(adminDb, "dbFor").mockResolvedValue({} as never);
-    const readSession = vi.fn(async () => {
-      throw new Error("private fixture failure");
-    });
-    const readFragment = vi.fn(async () => null);
-    const routes = new Hono<{ Bindings: Env }>();
-    routes.use("*", requestLog);
-    registerCalendarRoutes(routes, readSession, readFragment);
-    const response = await routes.request(
-      `${ORIGIN}/events`,
-      {
-        headers: { accept: "application/json", "cf-ray": REQUEST_ID },
-      },
-      ENV,
-    );
-    expect(readSession).toHaveBeenCalledTimes(1);
-    expect(readFragment).not.toHaveBeenCalled();
-    assertUnavailableHeaders(response, "application/json");
-    expect(await response.json()).toEqual(JSON_BODY);
-  });
 });
 
 describe.each([

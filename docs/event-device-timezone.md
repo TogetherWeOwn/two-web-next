@@ -58,8 +58,7 @@ wording without gaining a clock or timezone.
 
 Audience: guests and members comparing the start or end instant without
 losing the host schedule. Primary action: **Show in my device timezone**.
-Existing references are [Hono detail](../src/events/pages-detail.tsx),
-[Kit detail](../web/src/lib/EventDetail.svelte) and the
+Existing references are [Kit detail](../web/src/lib/EventDetail.svelte) and the
 [event theme](../public/event-theme.css). This is an existing-stack
 extension, not a new visual direction.
 
@@ -74,26 +73,27 @@ instants with per-instant offsets. Retain the current typography and
 color tokens; wrap long zones/dates inside the metadata cell and retain the
 existing mobile single-column grid. Do not move focus or convert on page load.
 Hide the actions until JavaScript binds them; no-JS keeps the host presentation.
-The Kit detail route is server-rendered with `csr=false`, so it uses the same
-deferred native island as Hono, not a hydration handler. Navigating to another
+The Kit detail route is server-rendered with `csr=false`, so it uses a
+deferred native island. Navigating to another
 event loads a fresh comparison.
 
-Required evidence: desktop 1280×800 and mobile 390×844 before/default,
-converted and unavailable states in Hono and Kit, for Starts
+The original comparison called for desktop 1280×800 and mobile 390×844
+captures of the default, converted and unavailable states in Hono and Kit for Starts
 ([evidence](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/evidence/event-device-timezone/README.md)) and Ends
 ([evidence](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/evidence/event-device-timezone-ends/README.md)). The Ends bundle
-currently omits the required unavailable-state images at both widths in both
-renderers; its browser tests cover the behavior, not that visual evidence.
-Those captures remain outstanding. Hono a11y/Lighthouse/visual gates do not
-exercise the Kit route; Kit needs its own
-real-browser fixture proof and release-build budget check. Visual baseline
-updates require reviewed CI failure artifacts; no wider masks or threshold
-changes are part of this feature.
+lacks the unavailable-state images at both widths for both original renderers.
 
-The shared native-Intl formatter is bundled once into the native island used by
-both renderers. The Kit client graph does not duplicate conversion logic.
+For current changes, capture the three states on the SvelteKit event page
+at both widths. The local accessibility, Lighthouse and visual fixtures
+exercise Kit pages, but a default event view cannot demonstrate the result
+of timezone conversion or an unavailable device timezone. Keep the browser
+checks and release-build budget check. Visual baseline updates require
+reviewed CI failure artifacts.
+
+The event island bundles the native Intl formatter once. The Kit client
+graph does not duplicate conversion logic.
 The island keeps its 2048-byte raw / 1024-byte gzip ceiling; no existing
 asset ceiling changes. The independent acceptance suites run 30 browser cases
-each in CI (Starts and Ends), including DST folds, rollover, same-zone,
+each (Starts and Ends), including DST folds, rollover, same-zone,
 side-effect guards, keyboard activation and Intl failures. Additional formatter
 cases cover UTC, fractional offsets and unsupported offset formatting.

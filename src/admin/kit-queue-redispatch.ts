@@ -2,7 +2,6 @@ import { Context } from "hono";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
-import { STAGING_APP_URL } from "../qa";
 import { crossOriginRefusal } from "../same-origin";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { adminGuard } from "./guard";
@@ -33,7 +32,7 @@ const routes = [
 
 export function kitQueueRedispatchFamily(env: Env) {
   return {
-    flag: env.APP_URL === STAGING_APP_URL ? env.KIT_ROUTE_ADMIN_QUEUE_REDISPATCH : undefined,
+    flag: env.KIT_ROUTE_ADMIN_QUEUE_REDISPATCH ?? "true",
     routes,
     crossOriginRefusal(request: Request, requestId: string) {
       const context = new Context<QueuePreviewVars>(request, { env, path });

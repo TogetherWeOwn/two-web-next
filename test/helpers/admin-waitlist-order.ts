@@ -8,15 +8,7 @@ import * as reads from "../../src/admin/reads";
 import { parseRosterQuery } from "../../src/admin/table-list";
 import { createMemberDataFixture } from "./member-data-db";
 import { clearAuditRows } from "./audit-rows";
-import {
-  compileRosterKit,
-  key,
-  readRoster,
-  rosterHtml,
-  row,
-  text,
-  type Renderer,
-} from "./admin-roster-status";
+import { compileRosterKit, key, readRoster, rosterHtml, row, text } from "./admin-roster-status";
 
 export { key };
 
@@ -96,18 +88,13 @@ export function queueQuery(extra: Record<string, string> = {}) {
   });
 }
 
-export async function capturedRoster(
-  fixture: WaitlistFixture,
-  raw: Record<string, string> = {},
-  renderer: Renderer = "Hono",
-) {
+export async function capturedRoster(fixture: WaitlistFixture, raw: Record<string, string> = {}) {
   await clearAuditRows(fixture.db, ["member_data_access_logs"]);
   const spy = vi.spyOn(reads, "listRoster");
   fixture.kit.configure({ listRoster: spy });
   try {
     fixture.statements.length = 0;
     const response = await readRoster(
-      renderer,
       fixture,
       new URLSearchParams({
         roster_sort: "waitlist",

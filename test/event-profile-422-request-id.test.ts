@@ -481,7 +481,7 @@ describe("profile JSON 422 request_id", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("x-request-id")).toBe(RAY);
     const html = await res.text();
-    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(html).toContain("&lt;b>x&lt;/b>");
     expect(html).not.toContain("<b>x</b>");
     expect(save).not.toHaveBeenCalled();
   });

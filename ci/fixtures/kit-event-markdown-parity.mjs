@@ -160,8 +160,8 @@ export async function assertEventMarkdownParity({
           assert.equal(result.headers.get(name), initial.headers.get(name), `${path}: 304 ${name}`);
         assert.equal(result.headers.get("content-type"), null, `${path}: 304 media type`);
       }
-      const absent = await request(kit, path, { status: 200, headers: fixtureClient() });
-      assert.equal(absent.headers.get("content-type"), markdownType, `${path}: binding absent`);
+      const rollback = await request(kit, path, { status: 200, headers: fixtureClient() });
+      assert.equal(rollback.headers.get("content-type"), markdownType, `${path}: rollback enabled`);
     }
 
     for (const [status, name, body] of [
@@ -237,8 +237,8 @@ export async function assertEventMarkdownParity({
       assert.equal(error.headers.get("x-robots-tag"), "noindex, nofollow", spelling);
     }
     await parity(`${nested}${query}`, { status: 404, method: "HEAD" });
-    const absent = await request(kit, nested, { status: 404, headers: fixtureClient() });
-    assert.equal(absent.headers.get("content-type"), markdownType, `${nested}: binding absent`);
+    const rollback = await request(kit, nested, { status: 404, headers: fixtureClient() });
+    assert.equal(rollback.headers.get("content-type"), markdownType, `${nested}: rollback enabled`);
     const lineBreak = await parity(detail("bad%0Akey"), { status: 404, native: false });
     assert.match(lineBreak.headers.get("content-type"), /^text\/html/);
     for (const miss of [

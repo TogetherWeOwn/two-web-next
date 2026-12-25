@@ -2,7 +2,7 @@
 // route-inventory: GET /events/past
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -23,9 +23,6 @@ import {
   ARCHIVE_NOW,
   archiveReadFixture,
   archiveRow,
-  archiveTwins,
-  compileArchiveKit,
-  type ArchiveTwin,
 } from "./helpers/past-archive-search-acceptance";
 
 vi.mock("../src/events/search-log", async (original) => ({
@@ -178,11 +175,6 @@ function timeParagraph(card: string): string {
   return match![1]!;
 }
 
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-beforeAll(async () => {
-  kit = await compileArchiveKit();
-}, 60_000);
-afterAll(() => kit?.dispose());
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(ARCHIVE_NOW);
@@ -192,7 +184,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("RED: visible search scope on the Hono calendar", () => {
+describe("Visible search scope on the calendar", () => {
   it("ties the search input to its hint via aria-describedby", async () => {
     const { request } = calendarFixture([], []);
     const html = await (await request("/events")).text();
@@ -243,8 +235,8 @@ describe("RED: visible search scope on the Hono calendar", () => {
   );
 });
 
-describe("RED: past-card zone and location on both twins", () => {
-  it("Hono past card shows zone + location in the upcoming shape", async () => {
+describe("Past card zone and location", () => {
+  it("Past card shows zone and location in the upcoming shape", async () => {
     const source = archiveReadFixture();
     source.replaceRows(venueRows());
     const response = await app.request(
@@ -261,47 +253,11 @@ describe("RED: past-card zone and location on both twins", () => {
     expect(time.indexOf(PAST_TZ)).toBeLessThan(time.indexOf(PAST_LOCATION));
   });
 
-  it("Kit past card shows the identical zone + location for the shared fixture", async () => {
-    const source = archiveReadFixture();
-    source.replaceRows(venueRows());
-    const [hono, kitResponse] = await Promise.all([
-      app.request(new Request("https://archive.example.test/events/past"), {}, source.env),
-      (async () => {
-        const { dispatchPastArchiveRequest } = await import("../src/kit-past-events");
-        return dispatchPastArchiveRequest(
-          new Request("https://archive.example.test/events/past"),
-          source.env,
-          () => kit.request(new Request("https://archive.example.test/events/past"), source.env),
-        );
-      })(),
-    ]);
-    expect(hono.status).toBe(200);
-    expect(kitResponse.status).toBe(200);
-    const honoTime = stripTags(timeParagraph(cardBlock(await hono.text(), VENUE_KEY)));
-    const kitTime = stripTags(timeParagraph(cardBlock(await kitResponse.text(), VENUE_KEY)));
-    for (const [name, text] of [
-      ["Hono", honoTime],
-      ["Kit", kitTime],
-    ] as const) {
-      expect(text, `${name} shows the zone label`).toContain(PAST_TZ);
-      expect(text, `${name} shows the location`).toContain(PAST_LOCATION);
-      expect(text.indexOf(PAST_TZ)).toBeLessThan(text.indexOf(PAST_LOCATION));
-    }
-  });
-
-  it.each(archiveTwins)("a missing location renders cleanly on %s", async (twin: ArchiveTwin) => {
+  it("a missing location renders cleanly", async () => {
     const source = archiveReadFixture();
     source.replaceRows(venueRows());
     const url = "https://archive.example.test/events/past";
-    const response =
-      twin === "Hono"
-        ? await app.request(new Request(url), {}, source.env)
-        : await (async () => {
-            const { dispatchPastArchiveRequest } = await import("../src/kit-past-events");
-            return dispatchPastArchiveRequest(new Request(url), source.env, () =>
-              kit.request(new Request(url), source.env),
-            );
-          })();
+    const response = await app.request(new Request(url), {}, source.env);
     expect(response.status).toBe(200);
     const card = cardBlock(await response.text(), BARE_KEY);
     expect(stripTags(timeParagraph(card))).toContain(BARE_TZ);
@@ -366,19 +322,11 @@ describe("CONTROL: preserved calendar + archive contract", () => {
     expect(html).toContain("data-cal-feedback");
   });
 
-  it.each(archiveTwins)("renders the shared archive fixtures on %s", async (twin: ArchiveTwin) => {
+  it("renders the shared archive fixtures", async () => {
     const source = archiveReadFixture();
     source.replaceRows(venueRows());
     const url = "https://archive.example.test/events/past";
-    const response =
-      twin === "Hono"
-        ? await app.request(new Request(url), {}, source.env)
-        : await (async () => {
-            const { dispatchPastArchiveRequest } = await import("../src/kit-past-events");
-            return dispatchPastArchiveRequest(new Request(url), source.env, () =>
-              kit.request(new Request(url), source.env),
-            );
-          })();
+    const response = await app.request(new Request(url), {}, source.env);
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain(`data-event-key="${VENUE_KEY}"`);

@@ -6,11 +6,11 @@
 import { parseSigned, serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { AccessEntry } from "../src/access-log";
 import type { Env } from "../src/env";
 import { kitAuthStatusCookieFor, resolveRequestSession } from "../src/kit-session";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -140,7 +140,7 @@ async function discordLogin(env: Env, presented: string) {
 
 function profileHarness(store: SessionStore) {
   const log: AccessEntry[] = [];
-  return profilesApp({
+  return profilePages({
     sessionStore: store,
     store: createMemoryProfileStore([
       {
@@ -269,7 +269,7 @@ describe("admin guard", () => {
   );
 });
 
-describe("Hono readSession (homepage)", () => {
+describe("Kit session bridge (homepage)", () => {
   it.each(MALFORMED)(
     "malformed bearer renders as guest without acquiring the store: %s",
     async (_label, value) => {

@@ -3,17 +3,13 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { getTableColumns } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pg-proxy";
 import { build, type PluginBuild } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
 import { events } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../../src/events/kit-detail";
 import type { EventLink } from "../../src/events/reads";
-import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
-import app from "../app";
+import { createMemorySessionStore } from "../../src/sessions";
 
 export const SHARE_ORIGIN = "https://events.example.test";
 export const SHARE_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -23,7 +19,7 @@ export const SHARE_CANONICAL = "https://events.example.test/e/01ARZ3NDEKTSV4RRFF
 export const PRIVATE_NAME = "private-member-fixture";
 export const PRIVATE_ID = "100000000000000003";
 export const SHARE_QUERY = "?attendees=2&next=%2Fprofile&source=private-context#account-context";
-export const SHARE_VIEWS = ["Hono", "Kit"] as const;
+export const SHARE_VIEWS = ["Kit"] as const;
 export type ShareView = (typeof SHARE_VIEWS)[number];
 type Viewer = "guest" | "member" | "moderator";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -133,7 +129,7 @@ export function render${name}(model) { const {head,body}=render(${name},{props:{
 }
 
 export async function nativeShareFixture(
-  view: ShareView,
+  _view: ShareView,
   options: {
     viewer?: Viewer;
     status?: string;
@@ -160,69 +156,6 @@ export async function nativeShareFixture(
     SESSION_SECRET: SECRET,
     SESSION_STORE: store,
   } as unknown as Env;
-  if (view === "Hono") {
-    const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
-    const db = drizzle(async (sql) => {
-      if (sql.includes("row_number()")) return { rows: [] };
-      if (sql.includes('from "rsvps"') && sql.includes("count(")) return { rows: [[1, 1]] };
-      if (sql.includes('from "rsvps"') && sql.includes('inner join "users"'))
-        return {
-          rows: [Object.assign([PRIVATE_ID, PRIVATE_NAME], { id: PRIVATE_ID, name: PRIVATE_NAME })],
-        };
-      if (sql.includes('from "rsvps"'))
-        return {
-          rows: [
-            Object.assign([PRIVATE_ID, "going", null], {
-              userId: PRIVATE_ID,
-              status: "going",
-              syncedToDiscordAt: null,
-            }),
-          ],
-        };
-      if (sql.includes('"event_key" ='))
-        return {
-          rows: missing
-            ? []
-            : [
-                columns.map((key) =>
-                  row[key] instanceof Date ? (row[key] as Date).toISOString() : row[key],
-                ),
-              ],
-        };
-      return { rows: [] };
-    });
-    Object.assign(db, {
-      transaction: async (run: (tx: Db) => Promise<unknown>) => run(db as unknown as Db),
-    });
-    Object.assign(env, { ADMIN_DB: db });
-    let cookie = "";
-    if (member) {
-      const token = newSessionToken();
-      await store.create({
-        tokenHash: await hashToken(token),
-        userId: PRIVATE_ID,
-        username: PRIVATE_NAME,
-        avatar: null,
-        member: true,
-        moderator,
-        expiresAt: new Date(Date.now() + 3600_000),
-      });
-      cookie = (
-        await serializeSigned("__Host-two_session", token, SECRET, {
-          path: "/",
-          secure: true,
-          httpOnly: true,
-          sameSite: "Lax",
-        })
-      ).split(";")[0]!;
-    }
-    const response = await app.request(
-      SHARE_PATH + search.split("#")[0],
-      { headers: { cookie } },
-      env,
-    );
-    return { html: await response.text(), status: response.status };
-  }
   const data: KitEventDetailStore = {
     dbForFn: async () => ({}) as Db,
     getEventFn: async () => (missing ? null : { ...row, goingCount: 1, goingOccupancy: 1 }),

@@ -8,10 +8,13 @@ import { build } from "esbuild";
 import type { DefaultTreeAdapterMap } from "parse5";
 import { beforeAll, describe, expect, it } from "vitest";
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
-import { parseRenderedPage, renderedElements, renderedText } from "../ci/rendered-page.mjs";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../ci/rendered-page.mjs";
 import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP, aboutPageData } from "../src/about-content";
-import { transformContentLeafChunk } from "../src/kit-content-chunk";
-import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 import { canonicalUrl } from "../src/seo";
 import app from "./app";
@@ -56,10 +59,8 @@ async function buildKitAboutBundle(): Promise<{
       `
 import { render } from "svelte/server";
 import Page from ${JSON.stringify(join(worktree, "web/src/routes/about/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(worktree, "src/leaf-critical-css.ts"))};
 export function renderPage(data) {
-  // Mirror the server load, which merges leafCss into the page data.
-  const { head, body } = render(Page, { props: { data: { ...data, leafCss: LEAF_CRITICAL_CSS } } });
+  const { head, body } = render(Page, { props: { data } });
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 `,
@@ -105,21 +106,10 @@ export function renderPage(data) {
   }
 }
 
-// The content section both renderers must agree on, extracted by the stable
-// aria-labelledby anchor (the section carries no testid on either side) and
-// compared through the shared framework-tolerant treatment. Svelte's empty
-// `<!---->` snippet/if anchors have no Hono counterpart, so they are excised
-// first: zero-width hydration markers, serializer-owned like the markers the
-// shared treatment already strips — never content.
 function contentSectionOf(html: string): string {
   const match = html.match(/<section[^>]*aria-labelledby="about-heading"[\s\S]*?<\/section>/);
   if (!match) throw new Error("about content section is missing");
   return normalizeSection(match[0].replace(/<!---->/g, ""));
-}
-
-async function honoAbout() {
-  const res = await app.request("/about", {}, env);
-  return { res, html: await res.text() };
 }
 
 describe("about manifest ownership", () => {
@@ -132,7 +122,7 @@ describe("about manifest ownership", () => {
     });
   });
 
-  it("owns /about on Kit with Hono as the rollback", () => {
+  it("owns /about on Kit", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/about" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/about" })).toBe("kit");
     expect(resolveRouteOwner({ method: "POST", path: "/about" })).toBe("hono");
@@ -145,7 +135,7 @@ describe("about manifest ownership", () => {
 });
 
 describe("about shared content source", () => {
-  it("shares the About copy between renderers", () => {
+  it("loads the shared About copy", () => {
     expect(ABOUT_STRAP).toBe("18+ · Mostly evenings");
     expect(ABOUT_LEAD).toContain("An adult gaming community");
     expect(ABOUT_FACTS.map(([term]) => term)).toEqual(FACT_TERMS);
@@ -159,28 +149,21 @@ describe("about shared content source", () => {
       "Forum years, then voice years — duos, trios, quads, squads. Today: doors open.",
     );
   });
-
-  it("pins the Hono screen to the shared module, not a copied sentence", () => {
-    const raw = readFileSync(new URL("../src/screens/about.tsx", import.meta.url), "utf8");
-    expect(raw).toContain("ABOUT_FACTS");
-    expect(raw).toContain("ABOUT_LEAD");
-    expect(raw).toContain("ABOUT_STRAP");
-    expect(raw).toContain("../about-content");
-  });
 });
 
-describe("Hono /about contract", () => {
+describe("served Kit /about contract", () => {
   it("answers 200 with the public cache contract and no session surface", async () => {
-    const { res, html } = await honoAbout();
+    const res = await app.request("/about", {}, env);
+    const html = await res.text();
+    expect(res.headers.get("x-two-renderer")).toBe("kit");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
     expect(res.headers.getSetCookie()).toHaveLength(0);
+    expect(html).toContain('href="/about.md"');
     expect(html).toContain('data-testid="about-facts"');
     expect(html).toContain('data-testid="about-join"');
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(html).toContain('<h1 id="about-heading">About Together We Own</h1>');
     for (const [term, definition] of ABOUT_FACTS) {
       expect(html).toContain(term);
@@ -189,7 +172,7 @@ describe("Hono /about contract", () => {
   });
 });
 
-describe("Kit /about parity with Hono", () => {
+describe("Kit /about contract", () => {
   let renderPage: (data: ReturnType<typeof aboutPageData>) => string;
   let applicationModules: string[];
 
@@ -204,25 +187,21 @@ describe("Kit /about parity with Hono", () => {
     expect(forbidden).toEqual([]);
   });
 
-  it("renders the shared About content in both renderers", async () => {
+  it("renders the shared About content in Kit", async () => {
     const data = aboutPageData(APP_URL);
     const kitHtml = renderPage(data);
-    const { html: honoHtml } = await honoAbout();
     const kitSection = contentSectionOf(kitHtml);
-    const credit =
-      /<p[^>]*><small[^>]*><a[^>]*href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\/a><\/small><\/p>/;
-    expect(kitSection).toMatch(credit);
-    expect(kitSection.replace(credit, "")).toBe(contentSectionOf(honoHtml));
+    expect(kitSection).toContain(ABOUT_LEAD);
     const footers: DefaultTreeAdapterMap["element"][] = [
       ...renderedElements(parseRenderedPage(kitHtml), { tag: "footer" }),
     ];
     expect(footers).toHaveLength(1);
     const [footer] = footers;
-    const copy = footer!.childNodes
-      .flatMap((node) => ("value" in node ? [node.value] : []))
-      .join("")
-      .trim();
-    expect(copy).toBe("Together We Own · adult gaming community");
+    expect(renderedText(footer!)).toContain("Together We Own · adult gaming community");
+    const credit = [...renderedElements(footer!, { tag: "a" })].find(
+      (link) => renderedText(link) === "Game data by IGDB.com",
+    );
+    expect(credit && renderedAttribute(credit, "href")).toBe("https://www.igdb.com");
     expect([...renderedElements(footer!, { tag: "nav" })]).toHaveLength(1);
   });
 
@@ -253,20 +232,14 @@ describe("Kit /about parity with Hono", () => {
     expect(html).not.toContain('href="/faq" aria-current');
     expect(html).not.toContain('href="/rules" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(html).not.toContain("Sign out");
   });
 
-  it("keeps the markdown-alternate discovery both renderers share", async () => {
+  it("keeps the Markdown alternate link", () => {
     const kit = renderPage(aboutPageData(APP_URL));
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/about.md"']) {
       expect(kit).toContain(token);
-    }
-    const { html: honoHtml } = await honoAbout();
-    for (const token of ['rel="alternate"', 'href="/about.md"']) {
-      expect(honoHtml).toContain(token);
     }
   });
 
@@ -277,13 +250,11 @@ describe("Kit /about parity with Hono", () => {
     expect(html).not.toMatch(/DISCORD_BOT_TOKEN/i);
   });
 
-  it("serves the leaf CSS with zero render-blocking stylesheet links", () => {
-    const html = transformContentLeafChunk(renderPage(aboutPageData(APP_URL)));
-    expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-    expect(html).toContain('<body class="base-theme content-theme">');
-    expect(html).not.toMatch(/class="[^"]*(lobby-|font-sans)/);
+  it("loads the same stylesheets as the rest of the site", () => {
+    const html = renderPage(aboutPageData(APP_URL));
+    for (const href of ["/styles.css", "/theme.css"])
+      expect(html).toContain(`<link rel="stylesheet" href="${href}"`);
+    expect(html).not.toContain("<style");
   });
 
   it("pins the server load contract at the source level", () => {
@@ -302,7 +273,6 @@ describe("Kit /about parity with Hono", () => {
     expect(code.replace(loadArguments, "").replace(edgeFillGuard, "")).not.toMatch(
       /dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent|\brequest\b/i,
     );
-    expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     expect(code).toMatch(/aboutPageData\(env\.APP_URL\)/);
   });
 });

@@ -144,6 +144,8 @@ describe("catalog route and affiliate boundaries", () => {
       showGames: false,
     },
     { games: "true", index: "false", deals: "true", staticText: undefined, showGames: false },
+    { games: "false", index: "false", deals: "false", staticText: "false", showGames: false },
+    { games: "true", index: "true", deals: "false", staticText: "false", showGames: true },
     { games: "TRUE", index: "true", deals: "false", staticText: undefined, showGames: false },
     { games: "false", index: "true", deals: "false", staticText: "true", showGames: false },
     { games: "true", index: "true", deals: "false", staticText: undefined, showGames: true },
@@ -161,7 +163,7 @@ describe("catalog route and affiliate boundaries", () => {
       };
       const url = new URL("/llms.txt", appUrl);
       const sessionFor = vi.fn();
-      if (!staticText)
+      if (staticText === "false")
         expect(kitStaticTextFamily(config).routes).toMatchObject([
           { path: "/llms.txt", method: "GET" },
         ]);
@@ -185,7 +187,7 @@ describe("catalog route and affiliate boundaries", () => {
       const get = await send(config);
       expect(get.status).toBe(200);
       expect(get.headers.get("x-two-renderer")).toBe(
-        showGames || showDeals || staticText === "true" ? "kit" : null,
+        showGames || showDeals || staticText !== "false" ? "kit" : null,
       );
       expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
       expect(get.headers.get("cache-control")).toBe("public, max-age=3600");

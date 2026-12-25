@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { sql } from "drizzle-orm";
 import { build } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import { archiveEventHref } from "../src/events/attendee-paths";
@@ -30,6 +30,7 @@ import {
   seed,
 } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { renderEventLeaves, renderEventReview } from "./helpers/event-leaves";
 
 const PAGE = 100;
 const TOTAL_NAMED = 250;
@@ -232,7 +233,7 @@ const kitSession = (actor: typeof MEMBER): KitRequestSession => ({
 });
 
 describe.skipIf(!process.env.DATABASE_URL)(
-  "Hono attendee current-page label acceptance (isolated agent-testdb schema)",
+  "Kit attendee current-page label acceptance (isolated agent-testdb schema)",
   () => {
     let fixture: MemberDataFixture;
     let sessions = createMemorySessionStore();
@@ -304,7 +305,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(res.status).toBe(200);
       const html = await res.text();
       expect(html).toContain(`<a href="/members/${SUBJECT.userId}">${SUBJECT.username}</a>`);
-      expect(html).toContain("Who&#39;s going (1)");
+      expect(html).toContain("Who's going (1)");
       expectNoPager(html);
       expect(await logs()).toMatchObject([{ subjectUserIds: [SUBJECT.userId] }]);
     });
@@ -399,7 +400,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await getEventForModeratorReview(fixture.db, ABSENT_KEY)).toBeNull();
       });
 
-      it("serves the unreadable saved draft to Hono moderator review only", async () => {
+      it("serves the unreadable saved draft to moderator review only", async () => {
         const path = `/e/${UNREADABLE_KEY}`;
         const response = await reviewRequest(`${path}?review=1`, MODERATOR);
         expect(response.status).toBe(200);
@@ -411,11 +412,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(html).toContain("Time unavailable");
         expect(html).toContain(`href="/admin/events/${UNREADABLE_KEY}#f-location"`);
         expect(html).toContain(`href="/admin/events/${UNREADABLE_KEY}#f-starts-at"`);
-        expect(html).toContain("Imported &lt;script&gt;");
+        expect(html).toContain("Imported &lt;script>");
         expect(html).not.toContain('<script>alert("t")');
         expect(html).toContain('aria-describedby="preview-rsvp-hint"');
         expect(html).not.toContain("data-rsvp-form");
-        expect(html).not.toContain('src="/islands/rsvp-button.js"');
+        expect(html).not.toContain('data-island="rsvp-button"');
 
         for (const actor of [undefined, MEMBER]) {
           const refused = await reviewRequest(`${path}?review=1`, actor);
@@ -430,7 +431,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
 
       it.each([1, 2, 3] as const)(
-        "keeps Hono review paging in review with archive state on page %i",
+        "keeps Kit review paging in review with archive state on page %i",
         async (page) => {
           const attendees = page > 1 ? `attendees=${page}&` : "";
           const response = await reviewRequest(
@@ -483,12 +484,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(ok.headers["cache-control"]).toBe("private, no-store");
         expect(ok.headers["x-robots-tag"]).toBe("noindex, nofollow");
         expect(ok.model.whenText).toBe("Time unavailable");
-        expect(ok.model.review?.banner).toContain("Fix these before publishing");
-        expect(ok.model.review?.banner).toContain(
+        expect(renderEventReview(ok.model.review!, "banner")).toContain(
+          "Fix these before publishing",
+        );
+        expect(renderEventReview(ok.model.review!, "banner")).toContain(
           `href="/admin/events/${UNREADABLE_KEY}#f-starts-at"`,
         );
-        expect(ok.model.detailHtml.rsvp).toContain("RSVP is disabled in preview.");
-        expect(ok.model.detailHtml.rsvp).not.toContain("<form");
+        expect(renderEventLeaves(ok.model).rsvp).toContain("RSVP is disabled in preview.");
+        expect(renderEventLeaves(ok.model).rsvp).not.toContain("<form");
 
         for (const [search, session] of [
           ["", kitSession(MODERATOR)],
@@ -527,7 +530,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(parts(model.attendeesRefreshHref)).toEqual(want.refresh);
           expect(parts(model.attendeesPaging.prevHref)).toEqual(want.prev);
           expect(parts(model.attendeesPaging.nextHref)).toEqual(want.next);
-          const rendered = rosterLinks(model.detailHtml.roster);
+          const rendered = rosterLinks(renderEventLeaves(model).roster);
           expect(rendered.refresh).toBe(model.attendeesRefreshHref);
           expect(rendered.prev ?? null).toBe(model.attendeesPaging.prevHref);
           expect(rendered.next ?? null).toBe(model.attendeesPaging.nextHref);
@@ -538,7 +541,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
             kitSession(MODERATOR),
           );
           if (ordinary.kind !== "ok") throw new Error(ordinary.kind);
-          expect(rosterLinks(ordinary.model.detailHtml.roster)).toEqual(ORDINARY_LINKS(page));
+          expect(rosterLinks(renderEventLeaves(ordinary.model).roster)).toEqual(
+            ORDINARY_LINKS(page),
+          );
         },
       );
     });
@@ -711,7 +716,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       const { model, html } = await renderKit("");
       expect(model.attendeesPaging).toMatchObject({ page: 1, prevHref: null, nextHref: null });
-      expect(html).toContain("Who&#39;s going (1)");
+      expect(html).toContain("Who's going (1)");
       expectNoPager(html);
     });
 

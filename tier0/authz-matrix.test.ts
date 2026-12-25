@@ -1,7 +1,7 @@
 import { serializeSigned } from "hono/utils/cookie";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "../test/helpers/admin-app";
 import { authStatus, enableAuthStatus } from "../src/auth-status";
 import type { Env, Session } from "../src/env";
 import { registerEventRoutes, type SessionReader } from "../src/events/routes";

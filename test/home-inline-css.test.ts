@@ -1,30 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { LEAF_CRITICAL_CSS, LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
-import { Layout } from "../src/pages";
 import { pageShellFixture } from "./helpers/page-shells";
 
-describe("homepage inlined critical CSS", () => {
-  it("inlines critical CSS and retains the font preload on the flagged home shell", () => {
-    const html = Layout({ title: "Fixture", theme: "home", inlineCriticalCss: true })!.toString();
-    expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
-  });
-
-  it("keeps the unflagged home shell on external stylesheets with the preload", () => {
-    const html = Layout({ title: "Fixture", theme: "home" })!.toString();
-    expect(html).toContain('rel="stylesheet" href="/styles.css"');
-    expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
-    expect(html).not.toContain("<style>");
-  });
-
-  it('serves "/" inlined under a hash-allowlisted CSP', async () => {
+describe("homepage styles and content leaf critical CSS", () => {
+  it("preloads the home font before the external theme and keeps the leaf hash in CSP", async () => {
     const response = await pageShellFixture().request("/");
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
+    const preload = html.indexOf('href="/fonts/ember-home-sans-v1.woff2" as="font"');
+    expect(preload).toBeGreaterThanOrEqual(0);
+    expect(html.indexOf('rel="stylesheet" href="/theme.css"')).toBeGreaterThan(preload);
+    expect(html).toContain('rel="stylesheet" href="/styles.css"');
+    expect(html).not.toContain("<style>");
     const csp = response.headers.get("content-security-policy") ?? "";
     expect(csp).toContain(`style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
     expect(csp).not.toContain("unsafe-inline");
@@ -51,8 +38,6 @@ describe("homepage inlined critical CSS", () => {
       ) ?? [];
     expect(stacks.length).toBeGreaterThanOrEqual(1);
     for (const stack of stacks) expect(stack).toMatch(/Mona Sans,\s*["']Mona Sans Fallback["']/);
-    const html = Layout({ title: "Fixture", theme: "home", inlineCriticalCss: true })!.toString();
-    expect(html).toMatch(/["']?Mona Sans Fallback["']?/);
   });
 
   it("uses a bold local fallback for bold display text", () => {
@@ -78,21 +63,6 @@ describe("homepage inlined critical CSS", () => {
     expect(faces[1]).toMatch(/size-adjust:\s*104\.48%/);
     expect(faces[1]).toMatch(/ascent-override:\s*104\.33%/);
     expect(faces[1]).toMatch(/descent-override:\s*30\.63%/);
-  });
-
-  it("emits the Mona Sans preload before the inlined style block", async () => {
-    const assertPreloadBeforeStyle = (html: string) => {
-      const preload = html.indexOf('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
-      const style = html.indexOf("<style>");
-      expect(preload).toBeGreaterThanOrEqual(0);
-      expect(style).toBeGreaterThanOrEqual(0);
-      expect(preload).toBeLessThan(style);
-    };
-    assertPreloadBeforeStyle(
-      String(Layout({ title: "Fixture", theme: "home", inlineCriticalCss: true })),
-    );
-    const servedResponse = await pageShellFixture().request("/");
-    assertPreloadBeforeStyle(await servedResponse.text());
   });
 
   it("keeps recovery home-theme shells on external stylesheets without the hash", async () => {

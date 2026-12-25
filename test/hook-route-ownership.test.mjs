@@ -8,12 +8,11 @@ vi.mock("cloudflare:workers", () => ({
 
 import {
   HONO_FALLBACK_ROUTE_ID,
+  KIT_PUBLIC_TOOLS_FAMILY,
   KIT_RENDERER_HEADER,
   KIT_RENDERER_VALUE,
   ROUTE_MANIFEST,
   dispatchHookRequest,
-  kitGamePickerFamily,
-  kitPublicToolsFamily,
   resolveRouteOwner,
 } from "../src/route-ownership";
 import { KIT_STATIC_FEED_ROUTES } from "../src/events/kit-static-feed-routes";
@@ -27,36 +26,17 @@ import { STAGING_APP_URL } from "../src/qa";
 
 const APP_URL = "https://example.com";
 
-it("keeps the public tools Hono-owned on the all-off apex and rehearsal origins", () => {
-  const apex = "https://togetherweown.com";
-  const rehearsal = "https://two-web-kit-cutover-proof-1-1.team.workers.dev";
-  expect(kitPublicToolsFamily(rehearsal, "false").flag).toBe("false");
-  expect(kitPublicToolsFamily(apex, "false").flag).toBe("false");
-  expect(kitPublicToolsFamily(apex, "true").flag).toBe("true");
-  expect(kitPublicToolsFamily(STAGING_APP_URL, "false").flag).toBe("true");
-  expect(kitPublicToolsFamily(apex, "true").routes).toContainEqual({
-    method: "GET",
-    path: "/tools/timezone-planner",
-    enabled: true,
-    reads: "public",
-  });
-});
-
-it("serves the Kit-only picker on the Ember apex with legacy public-tool routing off", async () => {
-  const apex = "https://togetherweown.com";
-  const event = () => apiEvent("/tools/game-picker?platforms=pc&size=4", { appUrl: apex });
-  const apiFamilies = [kitPublicToolsFamily(apex, "false"), kitGamePickerFamily(apex, "true")];
-  const handlers = deps({ appUrl: apex, kitRouteEmberPages: "true", apiFamilies });
-  const response = await dispatchHookRequest(event(), handlers);
-  expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
-  expect(handlers.resolve).toHaveBeenCalledOnce();
-  expect(handlers.honoFetch).not.toHaveBeenCalled();
-
-  const allOff = deps({ appUrl: apex, apiFamilies: [kitGamePickerFamily(apex, undefined)] });
-  await dispatchHookRequest(event(), allOff);
-  expect(allOff.resolve).not.toHaveBeenCalled();
-  expect(allOff.honoFetch).toHaveBeenCalledOnce();
-});
+it.each(["/tools/timezone-planner", "/tools/game-picker?platforms=pc&size=4"])(
+  "serves the public tool %s from SvelteKit",
+  async (path) => {
+    const appUrl = "https://togetherweown.com";
+    const handlers = deps({ appUrl, apiFamilies: [KIT_PUBLIC_TOOLS_FAMILY] });
+    const response = await dispatchHookRequest(apiEvent(path, { appUrl }), handlers);
+    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+    expect(handlers.resolve).toHaveBeenCalledOnce();
+    expect(handlers.honoFetch).not.toHaveBeenCalled();
+  },
+);
 
 const KIT_MANIFEST = [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }];
 
@@ -115,68 +95,69 @@ describe("hooks.server route ownership wiring", () => {
       { method: "GET", path: "/events/past", enabled: true, reads: "public" },
       { method: "GET", path: "/events", enabled: true, reads: "public" },
       { method: "GET", path: "/about", enabled: true, reads: "public" },
-      { method: "GET", path: "/privacy", enabled: false, reads: "public" },
-      { method: "GET", path: "/rules", enabled: false, reads: "public" },
+      { method: "GET", path: "/privacy", enabled: true, reads: "public" },
+      { method: "GET", path: "/rules", enabled: true, reads: "public" },
+      { method: "GET", path: "/terms", enabled: true, reads: "public" },
       { method: "GET", path: "/faq", enabled: true, reads: "public" },
       { method: "GET", path: "/join", enabled: true, reads: "public" },
       {
         method: "GET",
         path: "/admin",
-        enabled: false,
+        enabled: true,
         reads: { resource: "dashboard", action: "view", route: "admin.dashboard" },
       },
       {
         method: "GET",
         path: "/admin/featured",
-        enabled: false,
+        enabled: true,
         reads: { resource: "featured_contents", action: "list", route: "admin.featured.index" },
       },
       {
         method: "GET",
         path: "/admin/featured/new",
-        enabled: false,
+        enabled: true,
         reads: { resource: "featured_contents", action: "view", route: "admin.featured.create" },
       },
       {
         method: "GET",
         path: "/admin/featured/:id",
-        enabled: false,
+        enabled: true,
         reads: { resource: "featured_contents", action: "view", route: "admin.featured.edit" },
       },
       {
         method: "GET",
         path: "/admin/activity-log",
-        enabled: false,
+        enabled: true,
         reads: { resource: "activity_log", action: "list", route: "admin.activity-log.index" },
       },
       {
         method: "GET",
         path: "/admin/events",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "list", route: "admin.events.index" },
       },
       {
         method: "GET",
         path: "/admin/events/new",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.create" },
       },
       {
         method: "GET",
         path: "/admin/events/create",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.legacy-create" },
       },
       {
         method: "GET",
         path: "/admin/events/:key",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.edit" },
       },
       {
         method: "GET",
         path: "/admin/events/:key/edit",
-        enabled: false,
+        enabled: true,
         reads: { resource: "events", action: "view", route: "admin.events.legacy-edit" },
       },
       {
@@ -195,19 +176,20 @@ describe("hooks.server route ownership wiring", () => {
       {
         method: "GET",
         path: "/profile",
-        enabled: false,
+        enabled: true,
         reads: { resource: "profile", action: "view", route: "profile" },
       },
       {
         method: "GET",
         path: "/members/:user",
-        enabled: false,
+        enabled: true,
         reads: { resource: "profile", action: "view", route: "profiles.show" },
       },
       { method: "GET", path: "/hotzones", enabled: true, reads: "public" },
       { method: "GET", path: "/hotzones/joins", enabled: true, reads: "public" },
       { method: "GET", path: "/hotzones/voice", enabled: true, reads: "public" },
       { method: "GET", path: "/hotzones/games", enabled: true, reads: "public" },
+      { method: "GET", path: "/hotzones/:signal", enabled: true, reads: "public" },
       {
         method: "GET",
         path: "/leaderboards/members",
@@ -217,7 +199,7 @@ describe("hooks.server route ownership wiring", () => {
       {
         method: "GET",
         path: "/e/:key",
-        enabled: false,
+        enabled: true,
         reads: { resource: "member", action: "list", route: "events.page" },
       },
     ]);
@@ -230,10 +212,7 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("returns honoFetch before resolve for a Hono-owned path, undecorated", async () => {
-    const request = new Request(new URL("/privacy", APP_URL).href, {
-      headers: { host: "example.com" },
-    });
-    const event = { request, url: new URL(request.url), route: { id: "/privacy" } };
+    const event = trustedEvent("/nope");
     const d = deps();
 
     const response = await dispatchHookRequest(event, d);
@@ -330,14 +309,6 @@ describe("hooks.server route ownership wiring", () => {
   });
 
   it("decodes an encoded path before the dispatch decision", async () => {
-    const shipped = trustedEvent("/%70rivacy");
-    shipped.route = { id: "/privacy" };
-    const dShipped = deps();
-    const shippedResponse = await dispatchHookRequest(shipped, dShipped);
-    expect(dShipped.honoFetch).toHaveBeenCalledOnce();
-    expect(dShipped.resolve).not.toHaveBeenCalled();
-    expect(await shippedResponse.text()).toBe("hono");
-
     const kit = trustedEvent("/events/%70ast");
     const dKit = deps({
       manifest: KIT_MANIFEST,
@@ -361,44 +332,6 @@ describe("hooks.server route ownership wiring", () => {
     expect(d.honoFetch).not.toHaveBeenCalled();
     expect(event.request.url).toContain("?page=2");
     expect(await response.text()).toBe("kit");
-  });
-
-  it("passes the zero-stylesheet transform on Kit-owned content leaves only", async () => {
-    const manifest = [
-      { method: "GET", path: "/about", enabled: true, reads: "public" },
-      { method: "GET", path: "/", enabled: true, reads: "public" },
-    ];
-    const layoutHtml =
-      '<html><head><link href="/_app/immutable/assets/0.x.css" rel="stylesheet">' +
-      "<style>a{}</style></head><body><p>hi</p></body></html>";
-    const leafEvent = (path) => {
-      const request = new Request(new URL(path, APP_URL).href, {
-        headers: { host: "example.com" },
-      });
-      return { request, url: new URL(request.url), route: { id: path } };
-    };
-    const d = deps({
-      manifest,
-      resolve: vi.fn(
-        async () =>
-          new Response(layoutHtml, { status: 200, headers: { "content-type": "text/html" } }),
-      ),
-    });
-
-    const leafResponse = await dispatchHookRequest(leafEvent("/about"), d);
-    expect(d.resolve).toHaveBeenCalledOnce();
-    const leafOpts = d.resolve.mock.calls[0][1];
-    expect(typeof leafOpts?.transformPageChunk).toBe("function");
-    const shaped = leafOpts.transformPageChunk({ html: layoutHtml });
-    expect(shaped).not.toContain('rel="stylesheet"');
-    expect(shaped).toContain('<body class="base-theme content-theme">');
-    expect(shaped).toContain("<style>a{}</style>");
-    expect(leafResponse.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
-
-    d.resolve.mockClear();
-    await dispatchHookRequest(leafEvent("/"), d);
-    expect(d.resolve).toHaveBeenCalledOnce();
-    expect(d.resolve.mock.calls[0][1]).toBeUndefined();
   });
 
   it("answers an untrusted URL host via Hono with the body unread, even with a trusted Host header", async () => {
@@ -578,8 +511,6 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain(
       "recordQueuedBoardView(event.locals, response.status, recordBoardView)",
     );
-    expect(source).toContain('fixtureMemberBoard: env.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true"');
-    expect(source).toContain('fixtureEventDetail: env.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true"');
     const membersLoad = readFileSync(
       new URL("../web/src/routes/leaderboards/members/+page.server.ts", import.meta.url),
       "utf8",
@@ -598,21 +529,16 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain("opts as Parameters<typeof resolve>[1]");
     expect(source).toContain("featuredImageHosts: env.FEATURED_IMAGE_HOSTS");
     expect(source).toContain("appUrl: env.APP_URL");
-    expect(source).toContain("kitRouteArchive: env.KIT_ROUTE_ARCHIVE");
-    expect(source).toContain("kitRouteStatic: env.KIT_ROUTE_STATIC");
-    expect(source).toContain("kitRouteEvents: env.KIT_ROUTE_EVENTS");
-    expect(source).toContain("kitRouteHome: env.KIT_ROUTE_HOME");
-    expect(source).toContain("kitRouteJoin: env.KIT_ROUTE_JOIN");
     expect(source).toContain("sessionFor: kitSessionBridge(env)");
     expect(source).toContain("authStatusCookieFor: kitAuthStatusCookieFor(env)");
-    expect(source).toContain("homePanelsFor: (request) => prepareKitHomePanels(env, request)");
+    expect(source).toContain(
+      "homePanelsFor: (request, viewer) => prepareKitHomePanels(env, request, viewer)",
+    );
     expect(source).toContain("homeRenewalFor: kitDocumentRotationFor(env)");
     expect(source.match(/dispatchHookRequest\(event,/g)?.length).toBe(1);
-    expect(source).toContain("sequence(admitCapture, observeResponse, dispatchWithSecurity)");
     expect(source).toContain(
-      "flag: env.KIT_ROUTE_FEEDS,\n        routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],",
+      "sequence(admitCapture, serveLive, observeResponse, dispatchWithSecurity)",
     );
-    expect(source).toContain("{ flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES }");
     expect(source).not.toContain("resolveRequestSession");
     expect(source).not.toContain("readReturnJourney");
     expect(source).not.toContain("storeForEnv");
@@ -638,18 +564,17 @@ describe("hooks.server route ownership wiring", () => {
   });
 });
 
-describe("dormant Kit queue preview dispatch", () => {
+describe("Kit queue preview dispatch", () => {
   const path = "/admin/queue/failed/42/preview";
   const routeId = "/admin/queue/failed/[id]/preview";
 
-  function setup(url, { method, previewFlag = "true", adminFlag = "false" } = {}) {
+  function setup(url, { method, previewFlag = "true" } = {}) {
     const event = apiEvent(url, { appUrl: STAGING_APP_URL, routeId, method });
     const d = deps({
       appUrl: STAGING_APP_URL,
       admin: {
         env: {
           APP_URL: STAGING_APP_URL,
-          KIT_ROUTE_ADMIN: adminFlag,
           KIT_ROUTE_ADMIN_QUEUE_PREVIEW: previewFlag,
         },
       },
@@ -670,7 +595,6 @@ describe("dormant Kit queue preview dispatch", () => {
   });
 
   it.each([
-    ["HEAD", path],
     ["POST", path],
     ["PUT", path],
     ["PATCH", path],
@@ -691,8 +615,8 @@ describe("dormant Kit queue preview dispatch", () => {
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 
-  it.each(["false", "true"])("keeps the preview off with the admin flag %s", async (adminFlag) => {
-    const { d, event } = setup(path, { previewFlag: "false", adminFlag });
+  it("returns preview to Hono with an explicit rollback", async () => {
+    const { d, event } = setup(path, { previewFlag: "false" });
     const response = await dispatchHookRequest(event, d);
     expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);
     expect(d.resolve).not.toHaveBeenCalled();

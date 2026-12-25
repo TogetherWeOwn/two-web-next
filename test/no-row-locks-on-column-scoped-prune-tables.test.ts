@@ -125,7 +125,7 @@ function findRowLocks(source: string, filename = "fixture.ts"): string[] {
 describe("scoped row-lock guard sensitivity", () => {
   it("includes TSX routes as well as TS modules in the real source inventory", () => {
     const paths = sourceFiles(join(root, "src"));
-    expect(paths).toContain(join(root, "src", "pages.tsx"));
+    expect(paths).toContain(join(root, "src", "index.tsx"));
     expect(paths).toContain(join(root, "src", "jobs", "postgres.ts"));
   });
   for (const table of tables) {

@@ -2000,14 +2000,9 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     const featuredPath = saved.headers.get("location");
     assert.match(featuredPath ?? "", /^\/admin\/featured\/\d+$/);
     const edit = await visit(kit, featuredPath, 200, { headers: { cookie: moderator } });
-    assert.ok(
-      edit.text.includes('href="/featured-editor.css"'),
-      "Kit serves the Featured editor sheet",
-    );
     const create = await visit(kit, "/admin/featured/new", 200, {
       headers: { cookie: renewedModerator(edit.headers) },
     });
-    assert.ok(create.text.includes('href="/featured-editor.css"'), "the create page links it");
     const sheet = await fetch(`${kit.origin}/featured-editor.css`, {
       headers: kit.headers,
       signal: AbortSignal.timeout(10_000),
@@ -2327,7 +2322,7 @@ export async function assertInstalledJoinAttemptDetail({ worker, scratch, databa
   }
 }
 
-async function prepareQueuePreviewFixture(worker, entry, operatorId) {
+async function prepareQueuePreviewFixture(worker, entry, operatorId, rollback) {
   // The TCP connection stays on loopback. Both Workers see the canonical URL
   // and explicit Origin required by the real queue gate, with synthetic bindings.
   await writeFile(
@@ -2356,6 +2351,7 @@ export default {
       ...env, APP_URL: ${JSON.stringify(STAGING_ORIGIN)}, KIT_ROUTE_ADMIN: "false",
       QUEUE_RECONCILE_PREVIEW_ENABLED: "true",
       QUEUE_RECONCILE_OPERATOR_ID: ${JSON.stringify(operatorId)}, ...profiles[profile],
+      ...${JSON.stringify(rollback ? { KIT_ROUTE_ADMIN_QUEUE_PREVIEW: "false" } : {})},
     };
     const url = new URL(bindings.APP_URL);
     url.pathname = local.pathname;
@@ -2409,7 +2405,7 @@ export async function assertKitQueuePreviewServing({
       ["kit", worker],
     ]) {
       const entry = join(scratch, `queue-preview-${name}.mjs`);
-      await prepareQueuePreviewFixture(entrypoint, entry, operatorId);
+      await prepareQueuePreviewFixture(entrypoint, entry, operatorId, name === "hono");
       targets[name] = await start(name, entry);
     }
     async function read(
@@ -2484,6 +2480,7 @@ export async function assertKitQueuePreviewServing({
         or (subject_type = 'queue_failed_jobs' and subject_id = ${failureId}) order by id`;
 
     await compareRefusal("disabled", 404, { actor: operatorId }, "preview_disabled");
+    await compareRefusal("on", 405, { method: "HEAD" });
     await compareRefusal("on", 403, { actor: operatorId, origin: "" }, "cross_origin");
     await compareRefusal("on", 302, {}, undefined, "intended");
     await compareRefusal("on", 403, { actor: member });
@@ -2511,7 +2508,9 @@ export async function assertKitQueuePreviewServing({
       "renewed",
     );
     assert.equal((await receipts()).length, 0, "refusals leave no operational receipt");
-    console.log("PASS installed Kit queue preview admission, refusal and cache match direct Hono");
+    console.log(
+      "PASS installed Kit queue preview admission, refusal and cache match the Hono rollback",
+    );
 
     const encodedId = `%${failureId.charCodeAt(0).toString(16)}${failureId.slice(1)}`;
     const encodedPath = path.replace(`/${failureId}/`, `/${encodedId}/`);
@@ -2528,7 +2527,10 @@ export async function assertKitQueuePreviewServing({
     ]) {
       const options = { url, method };
       const baseline = await read(targets.hono, "disabled", 404, options);
-      const fallback = await read(targets.kit, "disabled", 404, options);
+      const fallback = await read(targets.kit, "disabled", 404, {
+        ...options,
+        owned: method === "HEAD",
+      });
       assert.deepEqual(contract(fallback), contract(baseline));
       assert.equal(fallback.text, baseline.text);
     }
@@ -2577,7 +2579,7 @@ export async function assertKitQueuePreviewServing({
     }
     const baselineHeaders = await readSuccess("hono", "on");
     for (const [name, profile, owned, url = path] of [
-      ["kit", "unset", false],
+      ["kit", "unset", true],
       ["kit", "off", false],
       ["kit", "on", true],
       ["hono", "on", false, encodedPath],
@@ -2610,7 +2612,7 @@ export async function assertKitQueuePreviewServing({
       reason: "synthetic private diagnostics",
     });
     console.log(
-      "PASS installed Kit queue preview owns only the exact GET, preserves Hono fallback, and refuses on audit failure",
+      "PASS installed Kit queue preview handles exact GET and HEAD, preserves rollback and refuses on audit failure",
     );
   } finally {
     try {

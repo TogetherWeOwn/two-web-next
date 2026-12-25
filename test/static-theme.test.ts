@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import app from "./app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import type { Env } from "../src/env";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { renderPolicyPage } from "../src/privacy";
@@ -19,13 +22,13 @@ const env: Env = {
 beforeEach(() =>
   vi.stubGlobal(
     "fetch",
-    vi.fn(() => {
-      throw new Error("static theme tests must stay offline");
-    }),
+    vi.fn(async () => Response.json({})),
   ),
 );
 afterEach(() => {
-  expect(fetch).not.toHaveBeenCalled();
+  for (const [url] of vi.mocked(fetch).mock.calls) {
+    expect(url).toBe(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/widget.json`);
+  }
   vi.unstubAllGlobals();
 });
 
@@ -33,7 +36,6 @@ it.each(paths)(
   "%s shares the base theme without reading any database or session binding",
   async (path) => {
     const policy = path === "/privacy";
-    const linked = policy || path === "/join";
     const readStore = vi.fn(() => {
       throw new Error("static leaves must not read persistence");
     });
@@ -56,34 +58,31 @@ it.each(paths)(
     expect(response.status).toBe(200);
     expect(readStore).not.toHaveBeenCalled();
     expect(response.headers.getSetCookie()).toHaveLength(0);
-    const html = await response.text();
+    const html = withoutSvelteMarkers(await response.text());
+    expect(html).toMatch(/<div class="ember-shell base-theme\b[^"]*"[^>]*>\s*<a class="skip-link"/);
     expect(html).toContain(
-      `<body class="base-theme ${path === "/join" ? "join" : policy ? "policy" : "content"}-theme"><a class="skip-link"`,
+      `data-theme="${policy ? "policy" : path === "/join" ? "join" : "content"}"`,
     );
-    if (linked) {
-      expect(html).toContain('rel="stylesheet" href="/theme.css"');
-    } else {
-      expect(html).toContain("<style>");
-      expect(html).toContain(".content-page");
-      expect(html).not.toContain('rel="stylesheet"');
-    }
-    if (linked) {
-      expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
-    } else {
-      expect(html).not.toContain('.woff2" as="font"');
-    }
-    expect(html).toContain('class="bar site-header');
-    expect(html).toContain('src="/logo.svg" width="180" height="50"');
+    if (policy) expect(html).toContain('rel="stylesheet" href="/policy.css"');
+    if (path === "/join") expect(html).toContain('<div class="ember-join');
+    else expect(fetch).not.toHaveBeenCalled();
+    expect(html).toContain('rel="stylesheet" href="/theme.css"');
+    expect(html).toContain('rel="stylesheet" href="/_app/ember-shell.css"');
+    expect(html).not.toContain("<style>");
+    expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
+    expect(html).toContain('<header class="ember-top" data-kit-site-header');
+    expect(html).toContain('src="/logo.svg" width="130" height="36"');
     expect(html).toContain('aria-label="Primary"');
-    expect(html).toContain(`aria-label="${policy ? "Footer" : "Site"}"`);
+    expect(html).toContain('aria-label="Footer"');
     expect(html).toContain(`<link rel="canonical" href="${env.APP_URL}${path}"`);
     expect(html).not.toContain('<meta name="robots"');
     expect(html.match(/<script\b[^>]*>/gi) ?? []).toEqual(
-      path === "/join" ? ['<script src="/islands/join-widget.js" defer="">'] : [],
+      path === "/join" ? ['<script src="/islands/join-widget.js" defer>'] : [],
     );
     expect(html).not.toContain('action="/logout"');
     if (path !== "/join") {
-      if (!policy) expect(html).toContain(`<a href="${path}" aria-current="page">`);
+      expect(html).toContain('class="content-page"');
+      expect(html).toContain(`<a href="${path}" aria-current="page">`);
       expect(html).not.toContain("<iframe");
       expect(response.headers.get("content-security-policy")).toContain("frame-src 'none'");
     }
@@ -91,7 +90,7 @@ it.each(paths)(
 );
 
 it("keeps versioned privacy HTML and the rules date unchanged inside the content shell", async () => {
-  const privacy = await (await app.request("/privacy", {}, env)).text();
+  const privacy = withoutSvelteMarkers(await (await app.request("/privacy", {}, env)).text());
   expect(privacy).toContain(
     `data-testid="privacy-policy">${renderPolicyPage(POLICY_MARKDOWN, "privacy-heading")}</article>`,
   );
@@ -103,8 +102,9 @@ it("keeps versioned privacy HTML and the rules date unchanged inside the content
 
 it("/faq skips rendering offscreen sections until scrolled near (LCP)", async () => {
   const html = await (await app.request("/faq", {}, env)).text();
-  const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
-  expect(style).toContain("contain-intrinsic-size:auto 20rem");
+  expect(html).toContain('rel="stylesheet" href="/theme.css"');
+  expect(withoutSvelteMarkers(html)).toContain('data-testid="faq-list"><section');
+  const style = readFileSync(new URL("../public/theme.css", import.meta.url), "utf8");
   expect(style).toMatch(
     /\[data-testid=["']?faq-list["']?\]>section\s*\{[^}]*content-visibility:\s*auto/,
   );
@@ -117,12 +117,12 @@ it("keeps the join targets, guarded return path, widget and fallback in the auth
   const next = "/events?month=2026-10";
   const html = await (await app.request(`/join?next=${encodeURIComponent(next)}`, {}, env)).text();
   expect(html).toContain(
-    `href="/auth/discord?next=${encodeURIComponent(next)}" data-testid="signin"`,
+    `href="/auth/discord?next=${encodeURIComponent(next)}" data-testid="signin" aria-label="Sign in with Discord"`,
   );
   expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
   expect(html).toContain('href="https://discord.gg/fixture" data-testid="join-invite"');
   expect(html).toContain('data-testid="join-widget-load"');
-  expect(html).toContain('<script src="/islands/join-widget.js" defer=""></script>');
+  expect(html).toContain('<script src="/islands/join-widget.js" defer></script>');
   expect(html).not.toContain("<iframe");
   const fallback = await (
     await app.request("/join?next=https://evil.test", {}, { ...env, DISCORD_GUILD_ID: "unset" })

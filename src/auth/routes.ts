@@ -28,7 +28,7 @@ import {
   throttle,
 } from "../throttle";
 import { publicReadGuard } from "../events/routes-shared";
-import { expiredWriteCookie, recoveryLanding, takeExpiredWrite } from "../write-recovery";
+import { expiredWriteCookie, takeExpiredWrite } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
 import { startDiscordLogin } from "./discord-login";
 import { discordRedirectLocation, firstQueryValue } from "./discord-redirect";
@@ -256,8 +256,6 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHook
   });
 
   registerLogoutRoutes(app, hooks);
-
-  app.get("/auth/recover", recoveryLanding);
 
   registerQaAuthRoute(app, hooks);
 }

@@ -4,6 +4,7 @@ import type { Env } from "./env";
 import {
   calendarDayLongLabel,
   effectiveZone,
+  fmt,
   formatEventWhen,
   instantIso,
   wallDateIso,
@@ -11,7 +12,6 @@ import {
 } from "./events/date-format";
 import { kitEventFacts, type KitEventFact } from "./events/kit-event-facts";
 import { canonicalEventKey, eventKeyAllowed } from "./events/keys";
-import { fmt } from "./events/pages-shared";
 import { safeRequestId } from "./request-log";
 import type { EventLink, PublicEvent } from "./events/reads";
 import type { SuggestedEvent } from "./events/suggestions";

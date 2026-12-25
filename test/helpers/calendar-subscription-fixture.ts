@@ -12,13 +12,13 @@ import { __resetAnonEventCacheForTests } from "../../src/events/anon-cache";
 import { listPast } from "../../src/events/reads";
 import { faqPageData } from "../../src/faq-content";
 import { loadEventsPage } from "../../src/kit-events";
-import { renderEventsHtml } from "../../src/kit-events-html";
+import { renderEventsHtml } from "./kit-events-html";
 import { loadPastArchivePage } from "../../src/kit-past-events";
 import { dispatchHookRequest } from "../../src/route-ownership";
 
 export const FEED_URL = "https://calendar.example.test/events.ics";
 export const ORIGIN = "https://calendar.example.test";
-export const SURFACES = ["hono-calendar", "hono-archive", "kit-calendar", "kit-archive"] as const;
+export const SURFACES = ["kit-calendar", "kit-archive"] as const;
 export type Surface = (typeof SURFACES)[number];
 const root = fileURLToPath(new URL("../../", import.meta.url).href);
 const webRequire = createRequire(new URL("../../web/package.json", import.meta.url).href);
@@ -91,7 +91,7 @@ export async function subscriptionFixture() {
         const path = surface.endsWith("archive") ? "/events/past" : "/events";
         const url = new URL(path + query, appUrl);
         const request = new Request(url);
-        if (surface.startsWith("hono")) return app.request(request, {}, env);
+
         const headers: Record<string, string> = {};
         const setHeaders = (next: Record<string, string>) => Object.assign(headers, next);
         const resolve = async () => {
@@ -134,9 +134,7 @@ export async function subscriptionFixture() {
           { appUrl, honoFetch: async (req) => app.request(req, {}, env), resolve },
         );
       },
-      async faq(renderer: "hono" | "kit") {
-        if (renderer === "hono")
-          return (await app.request("/faq", {}, { APP_URL: ORIGIN } as Env)).text();
+      async faq() {
         const rendered = server.renderFaq(faqPageData(ORIGIN));
         return `<head>${rendered.head}</head><body>${rendered.body}</body>`;
       },

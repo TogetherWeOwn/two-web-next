@@ -4,21 +4,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-import { HotzoneSignalPage, HotzonesIndexPage, renderHotzoneGrid } from "../src/hotzones/pages";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler");
 let renderKit;
-let kitCss = "";
 
 beforeAll(async () => {
-  const styles = [];
   const { outputFiles } = await build({
     stdin: {
       contents: `
         import { render } from "svelte/server";
-        import "./web/src/lib/site-header.css";
         import Index from "./web/src/routes/hotzones/+page.svelte";
         import Signal from "./web/src/routes/hotzones/[signal]/+page.svelte";
         export function renderKit(signal, data) {
@@ -36,14 +32,11 @@ beforeAll(async () => {
     tsconfigRaw: { compilerOptions: {} },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },
+    loader: { ".css": "empty" },
     plugins: [
       {
         name: "kit-hotzones-header-ssr",
         setup(plugin) {
-          plugin.onLoad({ filter: /\.css$/ }, ({ path }) => {
-            styles.push(readFileSync(path, "utf8"));
-            return { contents: "", loader: "js" };
-          });
           plugin.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
             const { js } = compile(readFileSync(path, "utf8"), {
               generate: "server",
@@ -56,13 +49,10 @@ beforeAll(async () => {
       },
     ],
   });
-  kitCss = styles.join("\n");
-  expect(kitCss).toContain(readFileSync(join(root, "web/src/lib/site-header.css"), "utf8"));
   const kit = await import(
     `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`
   );
-  renderKit = (signal, data) =>
-    `<style data-kit-imported-css>${kitCss}</style>${kit.renderKit(signal, data)}`;
+  renderKit = kit.renderKit;
 });
 
 const cells = Array.from({ length: 7 }, () => Array(24).fill(0));
@@ -75,44 +65,28 @@ const cases = ["all", "2026-10"].flatMap((season) =>
 );
 
 function fixture(signal, season) {
-  const gridHtml = renderHotzoneGrid(cells, `Activity for season ${season}`);
   return {
     appUrl: "https://example.test",
     season,
     signal,
     joins: cells,
-    voice: cells,
-    games: cells,
     cells,
+    voice: { state: "counting" },
+    shortcuts: { month: "2026-10", quarter: "2026-Q4" },
     total: 0,
     joinsTotal: 0,
     eventCount: 0,
     retentionNote: null,
-    estimated: signal !== "joins",
-    gridHtml,
-    joinsHtml: gridHtml,
-    voiceHtml: gridHtml,
-    gamesHtml: gridHtml,
+    data: { signal, cells, voice: { state: "counting" }, total: 0, eventCount: 0 },
   };
 }
 
-for (const renderer of ["Hono", "Kit"]) {
-  describe(`${renderer} hotzone header action`, () => {
-    it.each(cases)("leads to the join page on $path", async ({ signal, season }) => {
-      const data = fixture(signal, season);
-      const html =
-        renderer === "Kit"
-          ? renderKit(signal, data)
-          : await (signal ? HotzoneSignalPage(data) : HotzonesIndexPage(data)).toString();
-      if (renderer === "Kit") expect(html).toContain(kitCss);
-      const header = html.replace(/<!---->/g, "").match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
-      expect(header).toBeDefined();
-      expect(header).toContain('aria-label="Account"');
-      expect(
-        header?.match(/<a\b[^>]*href="\/join"[^>]*>\s*Open Discord\s*<\/a>/g) ?? [],
-      ).toHaveLength(1);
-      expect(header).not.toContain("Sign in with Discord");
-      expect(header).not.toContain("/join/discord");
-    });
+describe("Kit hotzone header action", () => {
+  it.each(cases)("leads guests to the join page on $path", ({ signal, season }) => {
+    const html = renderKit(signal, fixture(signal, season));
+    const header = html.replace(/<!---->/g, "").match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
+    expect(header).toBeDefined();
+    expect(header).toContain('<a class="ember-join" href="/join">Join</a>');
+    expect(header).not.toContain("/join/discord");
   });
-}
+});

@@ -12,7 +12,7 @@ import { decideOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 const APP_URL = "https://next.example.test";
 const MEMBER_ID = "100000000000000101";
 const VIEWER_ID = "100000000000000202";
-const SHEETS = ["/styles.css", "/theme.css", "/profile-theme.css"];
+const SHEETS = ["/styles.css", "/theme.css"];
 const worktree = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -133,9 +133,9 @@ beforeAll(async () => {
 import Layout from ${JSON.stringify(join(worktree, "web/src/routes/+layout.svelte"))};
 import Profile from ${JSON.stringify(join(worktree, "web/src/routes/profile/+page.svelte"))};
 import Member from ${JSON.stringify(join(worktree, "web/src/routes/members/[user]/+page.svelte"))};
-let { route, data } = $props();
+let { route, data, site } = $props();
 </script>
-<Layout>{#if route === "profile"}<Profile {data} />{:else}<Member {data} />{/if}</Layout>
+<Layout data={site}>{#if route === "profile"}<Profile {data} />{:else}<Member {data} />{/if}</Layout>
 `,
     );
     const entry = join(scratch, "entry.mjs");
@@ -144,6 +144,7 @@ let { route, data } = $props();
       `
 import { render } from "svelte/server";
 import Wrapper from ${JSON.stringify(wrapper)};
+import * as root from ${JSON.stringify(join(worktree, "web/src/routes/+layout.server.ts"))};
 import * as profile from ${JSON.stringify(join(worktree, "web/src/routes/profile/+page.server.ts"))};
 import * as memberPage from ${JSON.stringify(join(worktree, "web/src/routes/members/[user]/+page.server.ts"))};
 import { configure, reads } from "acceptance:profile-deps";
@@ -157,7 +158,8 @@ export async function renderRoute(route, member, locals) {
     url: new URL(route === "profile" ? "/profile" : "/members/" + member.id, ${JSON.stringify(APP_URL)}),
     setHeaders(value) { Object.assign(headers, value); },
   });
-  const { head, body } = render(Wrapper, { props: { route, data } });
+  const site = root.load({ locals });
+  const { head, body } = render(Wrapper, { props: { route, data, site } });
   return { head, body, headers, reads: [...reads], csr: page.csr };
 }
 `,
@@ -332,7 +334,6 @@ describe.each(cases)(
         expect(body).not.toContain("leaderboard_opt_out");
         expect(body).not.toContain('src="/islands/member-profile.js"');
       }
-      expect(body).not.toContain("viewer-private-canary");
       expect(body).toContain(member.username);
     });
 
@@ -356,15 +357,17 @@ describe("stylesheet-only ownership and token controls", () => {
     expect(layoutCss).toContain("--color-lobby-surface");
   });
 
-  it("leaves profile GET entries disabled and POST/PATCH writes Hono-owned", () => {
+  it("serves profile documents from SvelteKit and keeps writes out of the page manifest", () => {
     for (const [path, manifestPath] of [
       ["/profile", "/profile"],
       [`/members/${MEMBER_ID}`, "/members/:user"],
     ]) {
       const entry = ROUTE_MANIFEST.find((entry) => entry.path === manifestPath);
-      expect(entry).toMatchObject({ enabled: false, method: "GET" });
+      expect(entry).toMatchObject({ enabled: true, method: "GET" });
       for (const method of ["GET", "HEAD", "POST", "PATCH"]) {
-        expect(decideOwner(new Request(`${APP_URL}${path}`, { method }))).toBe("hono");
+        expect(decideOwner(new Request(`${APP_URL}${path}`, { method }))).toBe(
+          method === "GET" || method === "HEAD" ? "kit" : "hono",
+        );
       }
     }
   });

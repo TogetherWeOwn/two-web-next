@@ -509,7 +509,6 @@ test("Auth verifies exact production Kit versions and preserves Ember and Admin"
     text("KIT_ROUTE_EMBER_PAGES", "true"),
     text("KIT_ROUTE_ADMIN", "true"),
     text("KIT_ROUTE_AUTH", "false"),
-    text("DISCORD_LIVE_SOCKET_ENABLED", "false"),
   ];
   const observed = (rows) => ({ ...emberUndoVersion, resources: { bindings: rows } });
   const spec = { id: kit, commit: sourceSha, digest: undoDigest, auth: false };
@@ -518,7 +517,6 @@ test("Auth verifies exact production Kit versions and preserves Ember and Admin"
     ["KIT_ROUTE_EMBER_PAGES", "false"],
     ["KIT_ROUTE_ADMIN", "false"],
     ["KIT_ROUTE_AUTH", "true"],
-    ["DISCORD_LIVE_SOCKET_ENABLED", "true"],
     ["KIT_ROUTE_PUBLIC_API", "true"],
   ]) {
     const changed = observed([

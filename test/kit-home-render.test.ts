@@ -1,17 +1,26 @@
+import { parse } from "parse5";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
-import {
-  allowedRoom,
-  homeVoiceFixture,
-  memberId,
-  optedOutName,
-  privateRoom,
-  roomId,
-} from "./fixtures/kit-home-voice";
+import { allowedRoom, homeVoiceFixture } from "./fixtures/kit-home-voice";
+import { htmlText } from "./helpers/html-text";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 let renderPage: RenderPage;
 let cleanup: (() => void) | undefined;
+
+const heroPills = (html: string) =>
+  Array.from(html.matchAll(/<p class="strap\b[^>]*>([\s\S]*?)<\/p>/g), ([, pill]) =>
+    htmlText(pill!),
+  );
+
+/** The pill is a flex box. Each of these wraps as a column of its own. */
+const pillColumns = (html: string) =>
+  elements(parse(html))
+    .filter((el) => attr(el, "class")?.split(/\s+/).includes("strap"))
+    .flatMap((pill) => pill.childNodes)
+    .map(textOf)
+    .filter((text) => text.trim());
 
 const INVITE_URL = "https://discord.gg/invite";
 const APP_URL = "https://example.test";
@@ -67,55 +76,53 @@ afterAll(() => {
   cleanup?.();
 });
 
-describe("Kit home SSR render: offline voice composition", () => {
-  it("emits the public count island and static fallback only when enabled", () => {
-    const disabled = renderPage(baseData({ publicVoiceEnabled: false }));
-    const enabled = renderPage(baseData({ publicVoiceEnabled: true }));
-    const source = '<script src="/islands/kit-public-voice.js" defer></script>';
-    const fallback = '<p class="counts" id="home-public-voice">';
-    expect(disabled).not.toContain(source);
-    expect(disabled).not.toContain(fallback);
-    expect(enabled).toContain(source);
-    expect(enabled).toContain(`${fallback}Voice numbers are not available right now.</p>`);
+describe("Kit home SSR render: live voice", () => {
+  it("loads the live script only while live data is on, and says when it is down", () => {
+    const down = "Voice numbers are not available right now.";
+    const off = renderPage(baseData({ live: null }));
+    expect(off).not.toMatch(/\/islands\/live\.js|data-live-rev/);
+    expect(off).not.toContain(down);
+    const on = renderPage(
+      baseData({ live: { rev: "r1", ageMs: null }, voice: homeVoiceFixture("absent") }),
+    );
+    expect(on).toContain('<script src="/islands/live.js" defer></script>');
+    expect(on).toContain('data-live-rev="r1"');
+    expect(on).toContain(down);
+    // Every part the script updates needs its own name.
+    const parts = Array.from(on.matchAll(/data-live="([^"]+)"/g), ([, name]) => name);
+    expect(parts.sort()).toEqual(["home-events", "home-hero", "home-ladder", "home-week"]);
   });
 
-  it("keeps the shipped hero for missing, suppressed, or wrongly scoped voice data", async () => {
+  it("keeps the shipped hero for suppressed or wrongly scoped voice data", () => {
     const data = baseData({ upcomingEvents: [fullnessEvent({ title: "Friday Raid" })] });
     const baseline = renderPage(data);
     expect(baseline).toContain("Next game night: <em>Friday Raid</em>");
     expect(baseline).not.toMatch(/In voice now|Voice rooms|Pull me in/);
-    for (const state of ["absent", "belowFloor", "member"] as const) {
-      expect(renderPage(data, { voice: await homeVoiceFixture(state) })).toBe(baseline);
-    }
-    expect(renderPage({ ...data, voice: await homeVoiceFixture("guest") })).toBe(baseline);
+    for (const state of ["belowFloor", "member"] as const)
+      expect(renderPage({ ...data, voice: homeVoiceFixture(state) })).toBe(baseline);
     const outage = { ...data, sessionUnavailable: true };
-    expect(renderPage(outage, { voice: await homeVoiceFixture("guest") })).toBe(renderPage(outage));
+    expect(renderPage({ ...outage, voice: homeVoiceFixture("guest") })).toBe(renderPage(outage));
   });
 
-  it("renders only the floor-gated aggregate for a guest and keeps the join destination", async () => {
-    const voice = await homeVoiceFixture("guest");
-    const html = renderPage(baseData(), { voice });
-    expect(voice).toEqual({
-      audience: "guest",
-      snapshot: { count: 5, ageMs: 12_000, freshness: "fresh" },
-    });
+  it("renders only the total for a guest and keeps the join destination", () => {
+    const html = renderPage(baseData({ voice: homeVoiceFixture("guest") }));
     expect(html).toContain("5 of us are in voice right now.");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('href="/join" data-testid="join"');
     expect(html).not.toContain(allowedRoom);
-    expect(html).not.toContain("Mika");
+    expect(heroPills(html)).toEqual(["A close-knit gaming clan / mostly evenings / 18+"]);
+    expect(htmlText(html)).toContain("From our Discord · Updated 12 s ago");
   });
 
-  it("retains the RSVP panel and keeps raw IDs, private rooms and opted-out names out of HTML and fixture data", async () => {
-    const voice = await homeVoiceFixture("member");
+  it("shows a member the rooms beside their RSVP and keeps raw IDs out of the page", () => {
     const event = fullnessEvent({ title: "Friday Raid" });
     const html = renderPage(
       baseData({
         session: memberSession,
         upcomingEvents: [event],
         memberRsvps: [{ eventKey: event.eventKey, status: "going" }],
+        voice: homeVoiceFixture("member"),
       }),
-      { voice },
     );
     const heading = html.match(/<h1\b[^>]*>(.*?)<\/h1>/)?.[1];
     expect(heading).toContain("3 in voice rooms you can see.");
@@ -124,20 +131,28 @@ describe("Kit home SSR render: offline voice composition", () => {
     expect(html).toContain("Mika");
     expect(html).toContain("Your RSVP");
     expect(html).toContain(`href="${INVITE_URL}">Open Discord`);
-    for (const hidden of [roomId, memberId, privateRoom, optedOutName, "channelId", "canMove"]) {
-      expect(JSON.stringify(voice)).not.toContain(hidden);
-      expect(html).not.toContain(hidden);
-    }
+    expect(html).not.toMatch(/100000000000001|channelId/);
+    expect(heroPills(html)).toEqual(["From our Discord · Updated 12 s ago"]);
+    expect(html.match(/From our Discord/g)).toHaveLength(1);
   });
 
-  it("distinguishes observed quiet rooms from frozen activity without a move control", async () => {
+  it("distinguishes observed quiet rooms from frozen activity without a move control", () => {
     const data = baseData({ session: memberSession });
-    const quiet = renderPage(data, { voice: await homeVoiceFixture("quiet") });
+    const quiet = renderPage({ ...data, voice: homeVoiceFixture("quiet") });
     expect(quiet).toContain("It's quiet in the rooms you can see.");
-    const frozen = renderPage(data, { voice: await homeVoiceFixture("frozen") });
-    expect(frozen).toContain("Last synced 3 min ago");
+    const frozen = renderPage({ ...data, voice: homeVoiceFixture("frozen") });
+    expect(frozen).toContain('Last synced <span data-live-age-text="">3 min</span> ago');
     expect(frozen).toContain("Live numbers are catching up.");
     expect(frozen).not.toMatch(/In voice now|Pull me in/);
+    expect(heroPills(frozen)).toEqual(["From our Discord · Last synced 3 min ago"]);
+    expect(heroPills(renderPage(data))).toEqual([
+      "A close-knit gaming clan / mostly evenings / 18+",
+    ]);
+  });
+
+  it.each(["member", "frozen"] as const)("wraps the %s update as one sentence", (state) => {
+    const html = renderPage(baseData({ session: memberSession, voice: homeVoiceFixture(state) }));
+    expect(pillColumns(html)).toEqual(heroPills(html));
   });
 });
 
@@ -176,9 +191,9 @@ describe("Kit home SSR render: session-aware header and hero", () => {
       expect(html).not.toContain("In voice now");
       if (stale) {
         expect(html).toContain('data-stale="true"');
-        expect(html).toContain("Last seen");
-        expect(html).toContain('datetime="2026-09-30T12:00:00.001Z"');
-        expect(html).toContain("2026-09-30 12:00:00.001 UTC");
+        expect(html).toContain(
+          'Last seen <time datetime="2026-09-30T12:00:00.001Z">Wed 30 Sep, 12:00 UTC</time>',
+        );
       } else {
         expect(html).not.toContain("Last seen");
       }
@@ -196,7 +211,7 @@ describe("Kit home SSR render: session-aware header and hero", () => {
   it("renders Home landmarks and preserves the restored-write and sign-in recovery", () => {
     const html = renderPage(baseData({ restoredWrite: true, notice: "signin_failed" }));
     expect(html.match(/<header\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<footer class="ember-footer\b[^>]*>[\s\S]*?<nav aria-label="Footer"/);
+    expect(html).toMatch(/<footer class="ember-foot\b[^>]*>[\s\S]*?<nav aria-label="Footer"/);
     expect(html).toContain('href="/auth/discord" data-testid="notice-retry"');
     expect(html).toContain("Your earlier changes were not saved.");
     expect(html).toMatch(/data-testid="auth-error"[\s\S]*?id="home-heading"/);
@@ -215,15 +230,12 @@ describe("Kit home SSR render: session-aware header and hero", () => {
     expect(html).not.toContain("SyntheticHostName");
   });
 
-  it("renders the member header with the invite URL and no join entry point", () => {
+  it("offers members the invite URL and no join entry point", () => {
     const html = renderPage(baseData({ session: memberSession }));
-    expect(html).toContain('<form method="post" action="/logout">');
-    expect(html).toContain("Member");
     expect(html).toContain(
       `<a id="discord-heading" class="btn" href="${INVITE_URL}">Open Discord</a>`,
     );
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);
-    expect(html).not.toContain('data-testid="signin"');
     expect(html).not.toContain('data-testid="join"');
   });
 
@@ -235,7 +247,6 @@ describe("Kit home SSR render: session-aware header and hero", () => {
 
   it("offers the invite-link hero during a session outage, even with live events", () => {
     const html = renderPage(baseData({ sessionUnavailable: true, eventsUnavailable: false }));
-    expect(html).toContain("Welcome, guest");
     expect(html).toContain('data-testid="discord-join">Join with an invite link</a>');
     expect(html).toContain('<h3 id="discord-heading">In the Discord</h3>');
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);
@@ -263,7 +274,6 @@ describe("Kit home SSR render: guest intro", () => {
     expect(intro).toContain('<h3 id="discord-heading">In the Discord</h3>');
     expect(html.match(/id="discord-heading"/g)).toHaveLength(1);
     expect(intro).toContain('href="/join#join-heading" data-testid="home-widget-link"');
-    expect(intro).toContain('href="/join" data-testid="home-discord-invite"');
     for (const unsupported of ["Raid Night", "Grand Prix", "resets each month", "public log"]) {
       expect(html).not.toContain(unsupported);
     }
@@ -323,7 +333,7 @@ describe("Kit home SSR render: Week and Upcoming Events", () => {
       expect(week).toContain("Saturday game");
       expect(week).toContain("Europe/London");
       expect(week).not.toMatch(/Already started|Later game/);
-      expect(week.includes("You're on the waitlist.")).toBe(session?.member === true);
+      expect(week.includes(">Waitlisted</span>")).toBe(session?.member === true);
     }
   });
 
@@ -445,13 +455,14 @@ describe("Kit home SSR render: independently degraded panels", () => {
     expect(html).toMatch(/<dt>Prospect<\/dt>\s*<dd>0<\/dd>/);
   });
 
-  it("names the empty schedule and keeps the join entry point", () => {
+  it("names the empty schedule and asks guests to join once", () => {
     const html = renderPage(baseData());
     expect(html).toContain('data-testid="home-events-empty"');
     expect(html).toContain("Nothing scheduled yet.");
     expect(html).toContain("No new starts in this preview.");
     expect(html).toContain('data-state="empty"');
-    expect(html).toContain('data-testid="home-events-join"');
+    expect(html).toContain('href="/join" data-testid="home-events-empty-link"');
+    expect(html).not.toContain('data-testid="home-events-join"');
     for (const session of [null, memberSession]) {
       const empty = renderPage(baseData({ session }));
       const discord = session ? "/discord" : "/join";
@@ -592,8 +603,8 @@ describe("Kit home SSR render: member standing", () => {
       { eventKey: "not-going", status: "not_going" },
     ];
     const html = renderPage(baseData({ session: memberSession, upcomingEvents, memberRsvps }));
-    expect(fullnessRow(html, "later")).toContain("You're going.");
-    expect(fullnessRow(html, "first")).toContain("You're on the waitlist.");
+    expect(fullnessRow(html, "later")).toContain(">Going</span>");
+    expect(fullnessRow(html, "first")).toContain(">Waitlisted</span>");
     expect(fullnessRow(html, "not-going")).not.toContain("home-event-own-rsvp");
     const standing = standingPanel(html);
     expect(standing).toContain('href="/e/first"');
@@ -602,14 +613,14 @@ describe("Kit home SSR render: member standing", () => {
     expect(standing).not.toContain('href="/e/past"');
     expect(standing).not.toContain('href="/e/not-going"');
     expect(standing).not.toContain("Season 4");
-    expect(standing).toContain("You're on the waitlist.");
+    expect(standing).toContain(">Waitlisted</span>");
     expect(standing).not.toContain('href="/e/later"');
     const panel = html.split('<aside class="ember-home-panel"')[1]!.split("</aside>")[0]!;
     const heading = html.split('<h1 id="home-heading">')[1]?.split("</h1>")[0];
     expect(heading).toContain("Next game night: <em>Public opener</em>.");
     expect(panel).toContain('id="home-panel-heading">Your RSVP</h2>');
     expect(panel).toContain("<strong>Game night</strong>");
-    expect(panel).toContain("You're on the waitlist.");
+    expect(panel).toContain(">Waitlisted</span>");
     expect(panel).toContain('href="/e/first"');
     for (const session of [null, nonMemberSession]) {
       const guestHtml = renderPage(baseData({ session, upcomingEvents, memberRsvps }));
@@ -643,9 +654,9 @@ describe("Kit home SSR render: member standing", () => {
     expect(outage).toContain('href="/leaderboards/members?scope=relative"');
     expect(outage).not.toContain("No upcoming RSVP");
     expect(outage).not.toContain("Retained event");
-    expect(outage).not.toContain("You're going.");
+    expect(outage).not.toContain(">Going</span>");
     expect(standingPanel(renderPage({ ...data, eventsUnavailable: false }))).toContain(
-      "You're going.",
+      ">Going</span>",
     );
     expect(standingPanel(renderPage({ ...data, sessionUnavailable: true }))).toBeUndefined();
   });

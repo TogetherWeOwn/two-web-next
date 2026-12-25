@@ -18,7 +18,6 @@ import {
 } from "../src/admin/kit-event-edit";
 import { parseEventForm, type EventFormInput } from "../src/admin/validation-event-form";
 import { ValidationError } from "../src/admin/validation-shared";
-import { EventFormFields } from "../src/admin/pages/event-form-fields";
 import { ROUTE_MANIFEST } from "../src/route-ownership";
 
 const db = {} as Db;
@@ -381,14 +380,13 @@ describe("rejected save re-renders the access/joining fields inline", () => {
     });
     expect(Object.keys(errors).sort()).toEqual([...ACCESS].sort());
     const view = await viewOf(storedRow);
-    const html = String(
-      EventFormFields({
-        mode: "edit",
-        values: { ...view.values, ...rejected },
-        errors,
-        action: `/admin/events/${KEY}`,
-      }),
-    );
+    const html = render({
+      ...view,
+      values: { ...view.values, ...rejected },
+      errors,
+      hasErrors: true,
+      isDraft: true,
+    });
     const form = firstForm(html);
     const submitted = submittedFields(html);
     for (const name of ACCESS) {
@@ -436,11 +434,11 @@ describe("resolver admission and ownership", () => {
     expect(attr(firstForm(render(outcome.view)), "action")).toBe("/admin/events/EVTOTHER1");
   });
 
-  it("keeps edit routes Hono-owned: the GET is disabled and no POST edit entry exists", () => {
+  it("keeps the edit POST out of the page manifest", () => {
     const entry = ROUTE_MANIFEST.find(
       (route) => route.method === "GET" && route.path === "/admin/events/:key",
     );
-    expect(entry?.enabled).toBe(false);
+    expect(entry?.enabled).toBe(true);
     expect(
       ROUTE_MANIFEST.filter(
         (route) => route.method === "POST" && route.path.startsWith("/admin/events/"),

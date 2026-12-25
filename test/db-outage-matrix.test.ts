@@ -1,3 +1,4 @@
+import { siteRouteInventory } from "./helpers/route-inventory";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres, { type Sql } from "postgres";
@@ -341,18 +342,16 @@ const MIDDLEWARE = [
   "ALL /*",
   "ALL /*",
   "ALL /*",
-  "ALL /*",
   "ALL /admin/*",
   "ALL /admin/queue/*",
   "ALL /profile",
   "ALL /profile",
   "ALL /leaderboards/members",
-  "ALL /leaderboards/members",
   "ALL /members/*",
   "ALL /members/*",
 ];
 function assertInventory(router: { routes: { method: string; path: string }[] }): void {
-  const endpoints = router.routes
+  const endpoints = siteRouteInventory(router)
     .filter((r) => r.method !== "ALL")
     .map((r) => `${r.method} ${r.path}`);
   const expected = MATRIX.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.route}`);
@@ -472,7 +471,7 @@ async function assertResponse(res: Response, row: Case): Promise<void> {
       .toContain(row.format === "json" ? "application/json" : "text/html");
   if (row.format === "html" && row.status >= 400) {
     expect.soft(body).toContain("Together We Own");
-    expect.soft(body).toContain('<a class="brand" href="/"');
+    expect.soft(body).toContain('<a class="ember-logo" href="/"');
   }
   if (row.location) {
     const location = res.headers.get("location");
@@ -490,7 +489,7 @@ async function assertResponse(res: Response, row: Case): Promise<void> {
       .toMatchObject({ status: "unknown", pending: null, reserved: null, failed: null });
   }
   if (row.route === "/" && row.status === 200) {
-    expect.soft(body).toContain("The lobby is open.");
+    expect.soft(body).toContain("The lobby is <em>open</em>.");
     expect.soft(body).toContain('data-testid="discord-join"');
     expect.soft(body).not.toMatch(/>\s*0\s*</);
   }

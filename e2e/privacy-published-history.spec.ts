@@ -8,7 +8,6 @@ import {
   historyOrigin,
   historyRoot,
   renderPrivacyHistory,
-  type HistoryTwin,
   type PrivacyHistoryFixture,
 } from "../test/helpers/privacy-published-history";
 
@@ -29,7 +28,7 @@ test.beforeAll(async () => {
   });
 });
 
-async function openPrivacy(page: Page, twin: HistoryTwin) {
+async function openPrivacy(page: Page) {
   const externalRequests: string[] = [];
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -38,13 +37,13 @@ async function openPrivacy(page: Page, twin: HistoryTwin) {
       return route.abort();
     }
     if (url.pathname === "/privacy") {
-      const result = await renderPrivacyHistory(fixture, twin);
+      const result = await renderPrivacyHistory(fixture);
       expect(result.status).toBe(200);
       expect(result.touches).toEqual([]);
       const classes = [...result.html.matchAll(/class="([^"]+)"/g)].flatMap(([, names]) =>
         names!.split(/\s+/),
       );
-      const css = twin === "Kit" ? `${siteCss.build(classes)}\n${fixture.css}` : "";
+      const css = `${siteCss.build(classes)}\n${fixture.css}`;
       expect(css).not.toContain("</style");
       return route.fulfill({
         status: 200,
@@ -61,82 +60,80 @@ async function openPrivacy(page: Page, twin: HistoryTwin) {
   return externalRequests;
 }
 
-async function capture(page: Page, twin: HistoryTwin, width: number, state: string) {
+async function capture(page: Page, width: number, state: string) {
   const directory = process.env.PRIVACY_HISTORY_SCREENSHOT_DIR;
   if (!directory) return;
   mkdirSync(directory, { recursive: true });
   await page.screenshot({
-    path: join(directory, `${twin}-${width}-${state}.png`),
+    path: join(directory, `Kit-${width}-${state}.png`),
     animations: "disabled",
   });
 }
 
-for (const twin of ["Hono", "Kit"] as const) {
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 844 },
-  ]) {
-    test(`${twin} ${viewport.width} PH-BC01 CONTROL real current policy fixture is accessible and has no script or overflow`, async ({
-      browser,
-    }) => {
-      const context = await browser.newContext({
-        javaScriptEnabled: true,
-        viewport,
-        serviceWorkers: "block",
-      });
-      try {
-        const page = await context.newPage();
-        await openPrivacy(page, twin);
-        await expect(
-          page.getByRole("heading", { level: 1, name: "Privacy Policy", exact: true }),
-        ).toBeVisible();
-        await expect(
-          page.getByText("Last updated: December 23, 2026", { exact: true }),
-        ).toBeVisible();
-        await expect(page.locator('meta[name="two-policy-version"]')).toHaveAttribute(
-          "content",
-          "18",
-        );
-        await expect(page.locator("main")).not.toContainText(/\bversions?\b|What changes/i);
-        await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);
-        await capture(page, twin, viewport.width, "current");
-        await expect(page.locator("script")).toHaveCount(0);
-        expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
-          viewport.width,
-        );
-        const results = await new AxeBuilder({ page }).analyze();
-        expect(
-          results.violations.filter(({ impact }) => impact === "critical" || impact === "serious"),
-        ).toEqual([]);
-      } finally {
-        await context.close();
-      }
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test(`Kit ${viewport.width} PH-BC01 CONTROL real current policy fixture is accessible and has no script or overflow`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      javaScriptEnabled: true,
+      viewport,
+      serviceWorkers: "block",
     });
+    try {
+      const page = await context.newPage();
+      await openPrivacy(page);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Privacy Policy", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Last updated: December 23, 2026", { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator('meta[name="two-policy-version"]')).toHaveAttribute(
+        "content",
+        "18",
+      );
+      await expect(page.locator("main")).not.toContainText(/\bversions?\b|What changes/i);
+      await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);
+      await capture(page, viewport.width, "current");
+      await expect(page.locator("script")).toHaveCount(0);
+      expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
+        viewport.width,
+      );
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(
+        results.violations.filter(({ impact }) => impact === "critical" || impact === "serious"),
+      ).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 
-    test(`${twin} ${viewport.width} footer copyright lines up when it wraps and keeps its gap when it does not`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await openPrivacy(page, twin);
-      const { name, copyright } = await page.locator(".footer-copy").evaluate(async (copy) => {
-        await document.fonts.ready;
-        const range = document.createRange();
-        const label = copy.firstChild as Text;
-        range.setStart(label, label.data.search(/\S/));
-        range.setEnd(label, label.data.trimEnd().length);
-        const box = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
-        return {
-          name: box(range.getBoundingClientRect()),
-          copyright: box(copy.querySelector("span")!.getBoundingClientRect()),
-        };
-      });
-      if (viewport.width === 390) {
-        expect(copyright.top).toBeGreaterThanOrEqual(name.bottom - 1);
-        expect(copyright.left).toBeCloseTo(name.left, 1);
-      } else {
-        expect(copyright.top).toBeLessThan(name.bottom);
-        expect(Math.abs(copyright.left - name.right - 11)).toBeLessThan(0.5);
-      }
+  test(`Kit ${viewport.width} footer copyright lines up when it wraps and keeps its gap when it does not`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openPrivacy(page);
+    const { name, copyright } = await page.locator(".footer-copy").evaluate(async (copy) => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      const label = copy.firstChild as Text;
+      range.setStart(label, label.data.search(/\S/));
+      range.setEnd(label, label.data.trimEnd().length);
+      const box = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
+      return {
+        name: box(range.getBoundingClientRect()),
+        copyright: box(copy.querySelector("span")!.getBoundingClientRect()),
+      };
     });
-  }
+    if (viewport.width === 390) {
+      expect(copyright.top).toBeGreaterThanOrEqual(name.bottom - 1);
+      expect(copyright.left).toBeCloseTo(name.left, 1);
+    } else {
+      expect(copyright.top).toBeLessThan(name.bottom);
+      expect(Math.abs(copyright.left - name.right - 11)).toBeLessThan(0.5);
+    }
+  });
 }

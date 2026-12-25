@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { EventFormPage } from "../src/admin/pages";
+import { renderAdminPage } from "./helpers/admin-pages";
 import { occurrences, parseRecurrenceForm } from "../src/admin/recurrence";
 import { adminApp } from "../src/admin/routes";
 import { mergePatchInput } from "../src/admin/store-event-writes";
@@ -36,13 +36,13 @@ describe("a new event without a time zone uses Chicago", () => {
     }
   });
 
-  it("offers Chicago in the empty form and keeps a submitted zone", async () => {
-    const zoneInput = async (values: Record<string, unknown>) =>
-      String(await EventFormPage({ mode: "new", values, errors: {} })).match(
+  it("offers Chicago in the empty form and keeps a submitted zone", () => {
+    const zoneInput = (values: Record<string, unknown>) =>
+      renderAdminPage({ kind: "admin-event-new", values, errors: {} }).match(
         /<input[^>]*name="timezone"[^>]*>/,
       )?.[0];
-    expect(await zoneInput({})).toContain(`value="${CHICAGO}"`);
-    expect(await zoneInput({ timezone: "Europe/London" })).toContain('value="Europe/London"');
+    expect(zoneInput({})).toContain(`value="${CHICAGO}"`);
+    expect(zoneInput({ timezone: "Europe/London" })).toContain('value="Europe/London"');
   });
 
   it("reads local times on both sides of each clock change", () => {

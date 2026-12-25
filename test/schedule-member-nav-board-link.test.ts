@@ -7,7 +7,7 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { kitEventsJourneyFor, kitEventsSessionFor } from "../src/kit-session";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import app from "./app";
@@ -143,29 +143,29 @@ beforeEach(() => {
   __resetAnonEventCacheForTests();
 });
 
-describe("schedule member nav carries no board link", () => {
-  it("omits the board link from the Hono member render", async () => {
+describe("schedule member nav board link", () => {
+  it("links the board on a signed-in member request", async () => {
     const { store, cookie } = await memberCookie();
     const res = await app.request("/events", { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(primaryNavOf(html)).toContain('<a href="/events"');
-    expect(primaryNavOf(html)).not.toContain(BOARD_LINK);
-    expect(html).not.toContain(BOARD_LINK);
-    expect(html).toContain('<a class="btn" href="/discord">Open Discord</a>');
+    expect(primaryNavOf(html)).toContain(BOARD_LINK);
+    expect(html.split(BOARD_LINK)).toHaveLength(2);
+    expect(html).toContain(`<a class="ember-who" href="/profile">${MEMBER}</a>`);
   });
 
-  it("omits the board link from the Kit member render", async () => {
+  it("links the board from the Kit member render", async () => {
     const { body } = await kitMemberRender();
     expect(primaryNavOf(body)).toContain('<a href="/events"');
-    expect(primaryNavOf(body)).not.toContain(BOARD_LINK);
-    expect(body).not.toContain(BOARD_LINK);
-    expect(body).toContain('<a class="btn" href="/discord">Open Discord</a>');
+    expect(primaryNavOf(body)).toContain(BOARD_LINK);
+    expect(body).toContain(`<a class="ember-who" href="/profile">${MEMBER}</a>`);
   });
 
-  it("control: the same member session renders the link when it reaches the header", async () => {
+  it("omits the board link when the viewer is not a member", async () => {
     const { data } = await kitMemberRender();
-    const rendered = await renderEventsHtml({ ...data, member: false } as never, {});
-    expect(primaryNavOf(rendered.body)).toContain(BOARD_LINK);
+    const session = { username: MEMBER, member: false };
+    const rendered = await renderEventsHtml({ ...data, session, member: false } as never, {});
+    expect(primaryNavOf(rendered.body)).not.toContain(BOARD_LINK);
   });
 });

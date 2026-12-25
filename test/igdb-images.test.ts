@@ -431,9 +431,7 @@ it.each([
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? "";
     const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? "";
     const isDetail = path === "games/[slug]";
-    expect(html.includes('href="/schedule-theme.css"')).toBe(
-      path === "games/[slug]" || (path === "deals" && "directory" in data && !!data.directory),
-    );
+    expect(html).not.toContain('href="/schedule-theme.css"');
     expect(footer.match(credit)).toHaveLength(1);
     expect(main.match(credit) ?? []).toHaveLength(isDetail ? 0 : 1);
     const fragment = parseFragment(main);

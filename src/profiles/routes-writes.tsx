@@ -2,27 +2,21 @@ import { requestBodyLimit } from "../body-limit";
 import { alertRequestError, exceptionClass } from "../alerts";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
 import { createRateLimitedWarn } from "../log-budget";
-import {
-  BadRequestPage,
-  InternalErrorPage,
-  badRequest,
-  databaseUnavailable,
-  prefersHtmlError,
-  varyAccept,
-} from "../errors";
+import { badRequest, databaseUnavailable, prefersHtmlError, varyAccept } from "../errors";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
   PROFILE_OPENED_AT_FIELD,
   profileTrapTripped,
 } from "../islands/contracts";
-import { ProfilePage, type ProfileFormValues } from "./pages";
+import type { ProfileFormValues } from "./presentation";
 import { admitWrite } from "./routes-admission";
 import { memberGate } from "./routes-gate";
 import type { Ctx, ProfileApp, ProfileDeps } from "./routes-shared";
 import type { ProfileStores } from "./routes-stores";
 import type { MemberView } from "./store";
 import { requestRoute, safeRequestId } from "../request-log";
+import { renderSitePage } from "../site-page";
 import { jsonRefusal } from "../json-refusal";
 import { acceptsJson, isJsonMediaType, mediaType } from "../media-type";
 import { normalizeLeaderboardOptOut, validateProfile } from "./validation";
@@ -90,7 +84,7 @@ export function registerWriteRoutes(
         varyAccept(c);
         if (acceptsJson(c.req.header("accept")))
           return jsonRefusal(c, "unsupported_media_type", 415);
-        if (prefersHtmlError(c)) return c.html(<BadRequestPage code="415" />, 415);
+        if (prefersHtmlError(c)) return c.html(renderSitePage({ kind: "error", code: 415 }), 415);
         return c.text("Unsupported Media Type", 415);
       }
     } catch (err) {
@@ -122,16 +116,15 @@ export function registerWriteRoutes(
       }
       c.status(422);
       return c.html(
-        <ProfilePage
-          member={member}
-          stats={await statsFor(c, member.id)}
-          isOwner
-          isModerator={c.get("viewer").moderator}
-          appUrl={c.env.APP_URL}
-          statsDraftWarning
-          errors={result.errors}
-          values={draftValues(input, member)}
-        />,
+        renderSitePage({
+          kind: "profile-draft",
+          member,
+          stats: await statsFor(c, member.id),
+          isModerator: c.get("viewer").moderator,
+          appUrl: c.env.APP_URL,
+          errors: result.errors,
+          values: draftValues(input, member),
+        }),
       );
     }
     const trapped = profileTrapTripped(input, Date.now());
@@ -167,23 +160,26 @@ export function registerWriteRoutes(
         varyAccept(c);
         c.status(503);
         return c.html(
-          <ProfilePage
-            member={member}
-            stats={await statsFor(c, member.id)}
-            isOwner
-            isModerator={c.get("viewer").moderator}
-            appUrl={c.env.APP_URL}
-            statsDraftWarning
-            errors={{ save: uncertain ? PROFILE_COPY.saveUncertain : PROFILE_COPY.saveFailed }}
-            values={draftValues(input, member)}
-          />,
+          renderSitePage({
+            kind: "profile-draft",
+            member,
+            stats: await statsFor(c, member.id),
+            isModerator: c.get("viewer").moderator,
+            appUrl: c.env.APP_URL,
+            errors: { save: uncertain ? PROFILE_COPY.saveUncertain : PROFILE_COPY.saveFailed },
+            values: draftValues(input, member),
+          }),
         );
       }
       c.header("cache-control", "no-store, private");
       varyAccept(c);
       if (prefersHtmlError(c)) {
         return c.html(
-          <InternalErrorPage supportReference={safeRequestId(c.get("requestId"))} />,
+          renderSitePage({
+            kind: "error",
+            code: 500,
+            supportReference: safeRequestId(c.get("requestId")),
+          }),
           500,
         );
       }

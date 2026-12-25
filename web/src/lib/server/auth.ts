@@ -1,8 +1,7 @@
 import { env } from "cloudflare:workers";
 import { opsCrossOriginResponse } from "../../../../src/error-responses";
-import { STAGING_APP_URL } from "../../../../src/qa";
 
-const KIT_AUTH_ROUTES = [
+const sessionRoutes = [
   { method: "GET", path: "/auth/status" },
   { method: "GET", path: "/auth/discord/redirect" },
   { method: "GET", path: "/auth/discord" },
@@ -24,9 +23,7 @@ const KIT_QA_AUTH_ROUTE = {
   },
 } as const;
 
-export function kitAuthRoutes(appUrl: string) {
-  return appUrl === STAGING_APP_URL ? [...KIT_AUTH_ROUTES, KIT_QA_AUTH_ROUTE] : KIT_AUTH_ROUTES;
-}
+export const KIT_AUTH_ROUTES = [...sessionRoutes, KIT_QA_AUTH_ROUTE];
 
 export function authOriginRefusal(request: Request, requestId: string) {
   return opsCrossOriginResponse(request, requestId);

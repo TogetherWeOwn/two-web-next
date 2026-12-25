@@ -96,7 +96,7 @@ async function expectGenericFailure(flow: Flow, res: Response) {
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
   } else {
     expect(res.status).toBe(200);
-    expect(await res.text()).toMatch(/Join link expired|We couldn&#39;t add you automatically/);
+    expect(await res.text()).toMatch(/Join link expired|We couldn't add you automatically/);
   }
 }
 

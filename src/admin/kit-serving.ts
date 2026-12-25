@@ -1,10 +1,8 @@
-import type { Context } from "hono";
 import { exceptionClass } from "../alerts";
 import type { Env } from "../env";
-import { databaseUnavailable, forbidden } from "../errors";
+import { endpointFailure, forbiddenPageResponse } from "../error-responses";
 import type { KitLocals } from "../kit-session";
-import { STAGING_APP_URL } from "../qa";
-import { bounceToLogin } from "../return-journey";
+import { loginBounceResponse } from "../return-journey";
 import { decideKitAdminGuard } from "./kit-guard";
 
 export const KIT_ADMIN_OPS_ROUTES = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map(
@@ -71,30 +69,22 @@ export function admitsKitAdmin(
   url: URL,
   isDataRequest: boolean | undefined,
   appUrl: string,
-  flag: string | undefined,
-  cutoverOrigin = false,
 ): boolean {
-  if (flag !== "true" || isDataRequest) return false;
+  if (isDataRequest) return false;
   const original = new URL(request.url);
-  if (
-    original.origin !== appUrl ||
-    original.pathname !== url.pathname ||
-    url.origin !== original.origin ||
-    !/^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(original.pathname)
-  ) {
-    return false;
-  }
   return (
-    appUrl === STAGING_APP_URL ||
-    cutoverOrigin ||
-    (original.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(original.hostname))
+    original.origin === appUrl &&
+    original.pathname === url.pathname &&
+    url.origin === original.origin &&
+    /^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(original.pathname)
   );
 }
 
 export async function kitAdminAdmission(
-  context: Context<{ Bindings: Env }>,
+  request: Request,
+  env: Env,
   readLocals: () => Promise<KitLocals> | undefined,
+  requestId?: string,
 ) {
   let locals: KitLocals | undefined;
   try {
@@ -102,19 +92,26 @@ export async function kitAdminAdmission(
   } catch (error) {
     console.warn("kit admin session bridge unavailable", { exception: exceptionClass(error) });
   }
-  const decision = decideKitAdminGuard(
-    { status: locals?.status, session: locals?.session },
-    context.req.path,
-  );
+  const path = new URL(request.url).pathname;
+  const decision = decideKitAdminGuard({ status: locals?.status, session: locals?.session }, path);
   switch (decision.kind) {
     case "pass":
       return { ...decision, locals };
     case "guest":
-      return { kind: "refused", response: await bounceToLogin(context) } as const;
+      return {
+        kind: "refused",
+        response: await loginBounceResponse(request, path, env, requestId),
+      } as const;
     case "forbidden":
-      return { kind: "refused", response: await forbidden(context) } as const;
+      return {
+        kind: "refused",
+        response: await forbiddenPageResponse(request, requestId),
+      } as const;
     case "unavailable":
-      return { kind: "refused", response: await databaseUnavailable(context) } as const;
+      return {
+        kind: "refused",
+        response: await endpointFailure(request, requestId, new Headers(), true),
+      } as const;
   }
 }
 

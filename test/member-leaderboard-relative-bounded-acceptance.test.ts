@@ -2,6 +2,8 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
+import { parse } from "parse5";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
 import { noHiddenMembers } from "./helpers/bot-reads";
@@ -95,13 +97,22 @@ describe.skipIf(!process.env.DATABASE_URL)(
     }
 
     const htmlRows = (html: string): Row[] => {
-      const tbody = /<tbody>([\s\S]*?)<\/tbody>/.exec(html)?.[1];
+      const tbody = elements(parse(html)).find((el) => el.tagName === "tbody");
       if (!tbody) return [];
-      return [
-        ...tbody.matchAll(
-          /<tr[^>]*>\s*<td>(\d+)<\/td>\s*<th[^>]*>([^<]+)<\/th>\s*<td>(\d+)<\/td>/g,
-        ),
-      ].map((m) => ({ rank: Number(m[1]), username: m[2]!, count: Number(m[3]) }));
+      return elements(tbody)
+        .filter((el) => el.tagName === "tr")
+        .map((row) => {
+          const cells = elements(row).filter((el) => el.tagName === "td" || el.tagName === "th");
+          expect(cells.map((el) => el.tagName)).toEqual(["td", "th", "td"]);
+          const name = textOf(cells[1]!).trim();
+          const viewer = attr(row, "aria-current") === "true";
+          if (viewer) expect(name).toMatch(/\sYou$/);
+          return {
+            rank: Number(textOf(cells[0]!)),
+            username: viewer ? name.replace(/\sYou$/, "").trimEnd() : name,
+            count: Number(textOf(cells[2]!)),
+          };
+        });
     };
 
     async function board(query: string, actor: Actor) {

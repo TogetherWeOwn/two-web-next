@@ -26,7 +26,6 @@ import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from 
 import { resolveKitProfile } from "../src/profiles/kit";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import type { KitRequestSession } from "../src/kit-session";
-import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import { POLICY_VERSION, renderPolicyPage } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { rulesPageData } from "../src/rules-content";
@@ -46,7 +45,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const leafEnv: Env = {
   APP_URL,
   DISCORD_CLIENT_ID: "client-id",
-  DISCORD_GUILD_ID: "326474832151838730",
+  DISCORD_GUILD_ID: "unset",
   DISCORD_INVITE_URL: "https://discord.gg/configured",
   DISCORD_CLIENT_SECRET: "client-secret",
   DISCORD_BOT_TOKEN: "bot-token",
@@ -465,14 +464,13 @@ async function kitProfileData(isOwner: boolean): Promise<Record<string, unknown>
 
 function kitLeafData(): Record<string, Record<string, unknown>> {
   return {
-    about: { ...aboutPageData(APP_URL), leafCss: LEAF_CRITICAL_CSS },
-    faq: { ...faqPageData(APP_URL), leafCss: LEAF_CRITICAL_CSS },
-    rules: { ...rulesPageData(APP_URL, undefined), leafCss: LEAF_CRITICAL_CSS },
+    about: { ...aboutPageData(APP_URL) },
+    faq: { ...faqPageData(APP_URL) },
+    rules: { ...rulesPageData(APP_URL, undefined) },
     privacy: {
       html: renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
       version: POLICY_VERSION,
       appUrl: APP_URL,
-      leafCss: LEAF_CRITICAL_CSS,
     },
     join: {
       inviteUrl: "https://discord.gg/configured",
@@ -573,7 +571,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Hono leaves emit the brand unfurl image", () => {
+describe("Routed leaves emit the brand unfurl image", () => {
   const EVENT_CANONICAL = canonicalUrl(APP_URL, EVENT_PATH);
 
   it("tags the published event detail", async () => {
@@ -582,7 +580,7 @@ describe("Hono leaves emit the brand unfurl image", () => {
     expectRichUnfurl(await res.text(), {
       canonical: EVENT_CANONICAL,
       description: "Bring a friend and a board.",
-      page: "Hono event detail",
+      page: "Routed event detail",
     });
   });
 
@@ -598,19 +596,19 @@ describe("Hono leaves emit the brand unfurl image", () => {
     expectRichUnfurl(await res.text(), {
       canonical: canonicalUrl(APP_URL, path),
       description,
-      page: `Hono ${path}`,
+      page: `Routed ${path}`,
     });
   });
 });
 
-describe("Hono unfurl URLs stay absolute on the canonical host", () => {
+describe("Routed unfurl URLs stay absolute on the canonical host", () => {
   it("emits no double-slash image URL when APP_URL carries a trailing slash", async () => {
     const slashed = `${APP_URL}/`;
     const leaf = await (await app.request("/about", {}, { ...leafEnv, APP_URL: slashed })).text();
     const leafImage = expectRichUnfurl(leaf, {
       canonical: `${APP_URL}/about`,
       description: LEAF_DESCRIPTIONS.about,
-      page: "Hono /about (slashed APP_URL)",
+      page: "Routed /about (slashed APP_URL)",
     });
     expect(leafImage.startsWith(`${APP_URL}/`), "leaf image is absolute on the host").toBe(true);
     expect(leafImage, "leaf image has no double slash").not.toContain("//icons/");
@@ -619,7 +617,7 @@ describe("Hono unfurl URLs stay absolute on the canonical host", () => {
     const eventImage = expectRichUnfurl(event, {
       canonical: `${APP_URL}${EVENT_PATH}`,
       description: "Bring a friend and a board.",
-      page: "Hono event detail (slashed APP_URL)",
+      page: "Routed event detail (slashed APP_URL)",
     });
     expect(eventImage.startsWith(`${APP_URL}/`), "event image is absolute on the host").toBe(true);
     expect(eventImage, "event image has no double slash").not.toContain("//icons/");
@@ -740,7 +738,7 @@ describe("one static brand asset across every leaf and renderer", () => {
   }, 60_000);
 
   it("all twelve renders point at a single served image URL", async () => {
-    const honoPages: Array<[string, string, string | null]> = [
+    const routePages: Array<[string, string, string | null]> = [
       [EVENT_PATH, canonicalUrl(APP_URL, EVENT_PATH), "Bring a friend and a board."],
       ["/about", canonicalUrl(APP_URL, "/about"), LEAF_DESCRIPTIONS.about],
       ["/faq", canonicalUrl(APP_URL, "/faq"), LEAF_DESCRIPTIONS.faq],
@@ -749,12 +747,12 @@ describe("one static brand asset across every leaf and renderer", () => {
       ["/join", canonicalUrl(APP_URL, "/join"), JOIN_INTRO],
     ];
     const images = new Set<string>();
-    for (const [path, canonical, description] of honoPages) {
+    for (const [path, canonical, description] of routePages) {
       const html =
         path === EVENT_PATH
           ? await (await eventHarness().request()).text()
           : await (await app.request(path, {}, leafEnv)).text();
-      images.add(expectRichUnfurl(html, { canonical, description, page: `Hono ${path}` }));
+      images.add(expectRichUnfurl(html, { canonical, description, page: `Routed ${path}` }));
     }
     const kitPages: Array<[string, string, string | null]> = [
       [
@@ -780,7 +778,7 @@ describe("one static brand asset across every leaf and renderer", () => {
   });
 });
 
-describe("event share copy is identical Hono vs Kit", () => {
+describe("event share copy is identical for routed pages and rendered components", () => {
   let kit: KitBundle;
 
   beforeAll(async () => {
@@ -788,10 +786,10 @@ describe("event share copy is identical Hono vs Kit", () => {
   }, 60_000);
 
   it("published event: canonical, title, description, robots and image match", async () => {
-    const honoHtml = await (await eventHarness().request()).text();
+    const routeHtml = await (await eventHarness().request()).text();
     const kitHtml = kit.renderDetail(await kitEventModel(kitStore()));
-    expect(shareCopyOf(kitHtml)).toEqual(shareCopyOf(honoHtml));
-    expect(shareCopyOf(honoHtml)).toMatchObject({
+    expect(shareCopyOf(kitHtml)).toEqual(shareCopyOf(routeHtml));
+    expect(shareCopyOf(routeHtml)).toMatchObject({
       canonical: canonicalUrl(APP_URL, EVENT_PATH),
       title: "Chess night — Together We Own",
       description: "Bring a friend and a board.",
@@ -801,10 +799,10 @@ describe("event share copy is identical Hono vs Kit", () => {
 
   it("moderator draft: noindex on both, share values identical", async () => {
     const source = eventHarness({ status: "draft" });
-    const honoRes = await source.request(await source.cookie(HEAD_CANARY, true));
-    expect(honoRes.status).toBe(200);
-    const honoCopy = shareCopyOf(await honoRes.text());
-    expect(honoCopy.robots).toBe("noindex, nofollow");
+    const routeRes = await source.request(await source.cookie(HEAD_CANARY, true));
+    expect(routeRes.status).toBe(200);
+    const routeCopy = shareCopyOf(await routeRes.text());
+    expect(routeCopy.robots).toBe("noindex, nofollow");
     const kitHtml = kit.renderDetail(
       await kitEventModel(
         kitStore({ event: { ...eventRow({ status: "draft" }), goingCount: 0 } as PublicEvent }),
@@ -812,7 +810,7 @@ describe("event share copy is identical Hono vs Kit", () => {
       ),
     );
     expect(kitHtml).toContain('data-testid="event-draft"');
-    expect(shareCopyOf(kitHtml)).toEqual(honoCopy);
+    expect(shareCopyOf(kitHtml)).toEqual(routeCopy);
   });
 });
 
@@ -823,12 +821,12 @@ describe("gone and draft states emit no share tags", () => {
     kit = await sharedKitBundle();
   }, 60_000);
 
-  it("Hono answers cancelled 410 with no share tags", async () => {
+  it("Routed answers cancelled 410 with no share tags", async () => {
     const res = await eventHarness({ status: "cancelled" }).request();
     expect(res.status).toBe(410);
     const html = await res.text();
     expect(html).toContain('data-testid="event-cancelled"');
-    expectNoShareTags(html, "Hono 410");
+    expectNoShareTags(html, "Routed 410");
     expect(metaContents(html, "name", "robots")).toEqual(["noindex, nofollow"]);
   });
 
@@ -839,12 +837,12 @@ describe("gone and draft states emit no share tags", () => {
     expect(metaContents(html, "name", "robots")).toEqual(["noindex, nofollow"]);
   });
 
-  it("Hono refuses drafts 403 to guests and members with no share tags", async () => {
+  it("Routed refuses drafts 403 to guests and members with no share tags", async () => {
     const source = eventHarness({ status: "draft" });
     for (const cookie of [undefined, await source.cookie()]) {
       const res = await source.request(cookie);
       expect(res.status).toBe(403);
-      expectNoShareTags(await res.text(), "Hono draft 403");
+      expectNoShareTags(await res.text(), "Routed draft 403");
     }
   });
 
@@ -887,7 +885,7 @@ describe("anonymous and member heads are identical", () => {
     kit = await sharedKitBundle();
   }, 60_000);
 
-  it("Hono event detail: same head for guest and member, no member data", async () => {
+  it("Routed event detail: same head for guest and member, no member data", async () => {
     const source = eventHarness();
     const guestHtml = await (await source.request()).text();
     const memberHtml = await (await source.request(await source.cookie())).text();

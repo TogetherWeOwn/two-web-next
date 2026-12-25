@@ -1,3 +1,4 @@
+import { renderRsvpButton } from "./helpers/event-pages";
 // route-inventory: GET /e/:key
 // route-inventory: POST /e/:key/rsvp
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,10 +14,9 @@ import app from "./app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import type { PublicEvent, ViewerRsvp } from "../src/events/reads";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
-import { withEventDetailHtml } from "../src/events/detail-leaves";
 import type { KitEventDetailModel } from "../src/events/kit-detail";
 import type { KitRequestSession } from "../src/kit-session";
 import { dispatchRsvpSync, withdrawRsvp, writeRsvp } from "../src/events/rsvp";
@@ -82,7 +82,7 @@ const FULL = { capacity: 2, goingCount: 2, goingOccupancy: 2 } as const;
 const PAST_END = new Date("2020-01-10T22:00:00Z");
 
 function kitModel(over: Partial<KitEventDetailModel> = {}): KitEventDetailModel {
-  return withEventDetailHtml({
+  return {
     eventKey: KEY,
     title: "Squad night",
     game: null,
@@ -135,7 +135,7 @@ function kitModel(over: Partial<KitEventDetailModel> = {}): KitEventDetailModel 
     jsonLd: "{}",
     siteJsonLd: "{}",
     ...over,
-  });
+  };
 }
 
 const maybeAnswer: ViewerRsvp = { status: "maybe", syncedToDiscordAt: null };
@@ -224,7 +224,7 @@ function expectNoSyncLine(html: string): void {
   }
 }
 
-const hono = (props: Parameters<typeof RsvpButton>[0]): string => String(RsvpButton(props));
+const hono = (props: Parameters<typeof renderRsvpButton>[0]): string => renderRsvpButton(props);
 
 describe("Hono soft-answer SSR", () => {
   it.each(["maybe", "not_going"] as const)(

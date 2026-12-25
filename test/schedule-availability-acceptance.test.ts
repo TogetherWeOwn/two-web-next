@@ -1,3 +1,4 @@
+import { renderEventsPage } from "./helpers/kit-events-html";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BOOKABLE,
@@ -13,7 +14,6 @@ import {
   discordEvent,
   event,
   model,
-  render,
 } from "./fixtures/schedule-availability";
 
 const FINITE_SEATS = /\b-?\d+\s+(?:seats?|spots?|places?)\s+(?:left|remaining|available)\b/i;
@@ -140,44 +140,42 @@ const cases = [
 
 afterEach(() => vi.restoreAllMocks());
 
-for (const target of ["Hono", "Kit"] as const) {
-  for (const view of ["list", "calendar"] as const) {
-    describe(`${target} ${view} availability`, () => {
-      it.each(cases)("$name", async ({ row, want }) => {
-        const visible = text(entry(await render(model([row], { view }), target), KEY, view));
-        expect(visible).toMatch(want);
-        if (want === PAUSED || want === PAST || want === CANCELLED || want === FULL) {
-          expect(visible).not.toMatch(BOOKABLE);
-        }
-        if (want === CANCELLED || want === PAST) expect(visible).not.toMatch(PAUSED);
-        if (want === CANCELLED) expect(visible).not.toMatch(PAST);
-        if (want === UNLIMITED) expect(visible).not.toMatch(FINITE_SEATS);
-        expect(visible).not.toMatch(/\b-\d+\s+(?:seats?|spots?|places?)/i);
-        expect(visible).not.toMatch(/\b(?:guaranteed|reserved|attended|attendance confirmed)\b/i);
-      });
-
-      it("Discord-native display-only row describes managed or unknown availability", async () => {
-        const html = await render(model([discordEvent()], { view }), target);
-        const visible = text(entry(html, "discord-123456789012345678", view));
-        expect(visible).toMatch(DISCORD_MANAGED);
+for (const view of ["list", "calendar"] as const) {
+  describe(`Kit ${view} availability`, () => {
+    it.each(cases)("$name", async ({ row, want }) => {
+      const visible = text(entry(await renderEventsPage(model([row], { view })), KEY, view));
+      expect(visible).toMatch(want);
+      if (want === PAUSED || want === PAST || want === CANCELLED || want === FULL) {
         expect(visible).not.toMatch(BOOKABLE);
-        expect(visible).not.toMatch(FULL);
-        expect(visible).not.toMatch(PAUSED);
-      });
-
-      it("CONTROL: keeps title, time, cancellation and real navigation without RSVP mutations", async () => {
-        const html = await render(model([event({ status: "cancelled" })], { view }), target);
-        const row = entry(html, KEY, view);
-        expect(row).toMatch(/18:00/);
-        expect(row).toContain(view === "list" ? TITLE : 'aria-label="');
-        expect(text(row)).toMatch(CANCELLED);
-        expect(row).not.toMatch(/<button|<form|data-island="rsvp-button"/);
-        const published = entry(await render(model([event()], { view }), target), KEY, view);
-        expect(published).toContain(view === "list" ? `/e/${KEY}` : `event=${KEY}`);
-        if (view === "list") expect(text(published)).toMatch(/\b3(?:\s+of\s+10)?\s+going\b/);
-      });
+      }
+      if (want === CANCELLED || want === PAST) expect(visible).not.toMatch(PAUSED);
+      if (want === CANCELLED) expect(visible).not.toMatch(PAST);
+      if (want === UNLIMITED) expect(visible).not.toMatch(FINITE_SEATS);
+      expect(visible).not.toMatch(/\b-\d+\s+(?:seats?|spots?|places?)/i);
+      expect(visible).not.toMatch(/\b(?:guaranteed|reserved|attended|attendance confirmed)\b/i);
     });
-  }
+
+    it("Discord-native display-only row describes managed or unknown availability", async () => {
+      const html = await renderEventsPage(model([discordEvent()], { view }));
+      const visible = text(entry(html, "discord-123456789012345678", view));
+      expect(visible).toMatch(DISCORD_MANAGED);
+      expect(visible).not.toMatch(BOOKABLE);
+      expect(visible).not.toMatch(FULL);
+      expect(visible).not.toMatch(PAUSED);
+    });
+
+    it("CONTROL: keeps title, time, cancellation and real navigation without RSVP mutations", async () => {
+      const html = await renderEventsPage(model([event({ status: "cancelled" })], { view }));
+      const row = entry(html, KEY, view);
+      expect(row).toMatch(/18:00/);
+      expect(row).toContain(view === "list" ? TITLE : 'aria-label="');
+      expect(text(row)).toMatch(CANCELLED);
+      expect(row).not.toMatch(/<button|<form|data-island="rsvp-button"/);
+      const published = entry(await renderEventsPage(model([event()], { view })), KEY, view);
+      expect(published).toContain(view === "list" ? `/e/${KEY}` : `event=${KEY}`);
+      if (view === "list") expect(text(published)).toMatch(/\b3(?:\s+of\s+10)?\s+going\b/);
+    });
+  });
 }
 
 it("CONTROL: guest sign-in keeps its exact committed return path and paging keeps q/game", async () => {
@@ -187,7 +185,7 @@ it("CONTROL: guest sign-in keeps its exact committed return path and paging keep
     page: 2,
   });
   data.loginReturnTo = "/events?q=cooperative&game=Deep+Rock+Galactic&page=2";
-  const html = await render(data, "Hono");
+  const html = await renderEventsPage(data);
   const row = entry(html, KEY, "list");
   expect(row).toContain(
     "/auth/discord?next=%2Fevents%3Fq%3Dcooperative%26game%3DDeep%2BRock%2BGalactic%26page%3D2",
@@ -199,56 +197,41 @@ it("CONTROL: guest sign-in keeps its exact committed return path and paging keep
   expect(next).toContain("page=3");
 });
 
-it("CONTROL: Hono and Kit preserve the same rendered event entries", async () => {
-  for (const view of ["list", "calendar"] as const) {
-    const data = model([event(), discordEvent()], { view, game: "Deep Rock Galactic" });
-    const hono = await render(data, "Hono");
-    const kit = await render(data, "Kit");
-    expect(entry(kit, KEY, view)).toBe(entry(hono, KEY, view));
-    expect(entry(kit, "discord-123456789012345678", view)).toBe(
-      entry(hono, "discord-123456789012345678", view),
-    );
-  }
-});
-
 it("CONTROL: rendering provided rows adds no fetch, timer or RSVP island", async () => {
   const fetchSpy = vi
     .spyOn(globalThis, "fetch")
     .mockRejectedValue(new Error("unexpected transport"));
   const timeout = vi.spyOn(globalThis, "setTimeout");
   const interval = vi.spyOn(globalThis, "setInterval");
-  for (const target of ["Hono", "Kit"] as const) {
-    for (const view of ["list", "calendar"] as const) {
-      const html = await render(
-        model(
-          [
-            event(),
-            event({ id: 2, eventKey: "01K7MZ00000000000000000002", rsvpOpen: false }),
-            discordEvent(),
-          ],
-          { view },
-        ),
-        target,
-      );
-      expect(html).not.toContain('data-island="rsvp-button"');
-    }
+
+  for (const view of ["list", "calendar"] as const) {
+    const html = await renderEventsPage(
+      model(
+        [
+          event(),
+          event({ id: 2, eventKey: "01K7MZ00000000000000000002", rsvpOpen: false }),
+          discordEvent(),
+        ],
+        { view },
+      ),
+    );
+    expect(html).not.toContain('data-island="rsvp-button"');
   }
+
   expect(fetchSpy).not.toHaveBeenCalled();
   expect(timeout).not.toHaveBeenCalled();
   expect(interval).not.toHaveBeenCalled();
 });
 
 it("negative control: changing only occupancy from 8 to 10 changes remaining to full", async () => {
-  for (const target of ["Hono", "Kit"] as const) {
-    for (const view of ["list", "calendar"] as const) {
-      const available = text(entry(await render(model([event()], { view }), target), KEY, view));
-      const full = text(
-        entry(await render(model([event({ goingOccupancy: 10 })], { view }), target), KEY, view),
-      );
-      expect(available).toMatch(TWO_LEFT);
-      expect(available).not.toMatch(FULL);
-      expect(full).toMatch(FULL);
-      expect(full).not.toMatch(BOOKABLE);
-    }
+  for (const view of ["list", "calendar"] as const) {
+    const available = text(entry(await renderEventsPage(model([event()], { view })), KEY, view));
+    const full = text(
+      entry(await renderEventsPage(model([event({ goingOccupancy: 10 })], { view })), KEY, view),
+    );
+    expect(available).toMatch(TWO_LEFT);
+    expect(available).not.toMatch(FULL);
+    expect(full).toMatch(FULL);
+    expect(full).not.toMatch(BOOKABLE);
   }
 });

@@ -274,9 +274,9 @@ This guide describes the implementation, not a live staging certification:
   recovery copy and one-shot notice behavior.
 - [Auth routes](../src/auth/routes.ts): `/auth/discord`, its callback, failed
   auto-join retry and logout; [app routes](../src/index.tsx): `/discord`;
-  [page text](../src/pages.tsx): notices, join/recovery pages and FAQ.
-- [Role lookup](../src/roles.ts) and [rate-limit response](../src/error-responses.tsx).
-- [Admin routes](../src/admin/routes.tsx), [admin pages](../src/admin/pages.tsx),
+  [page text](../web/src/routes/): notices, join/recovery pages and FAQ.
+- [Role lookup](../src/roles.ts) and [rate-limit response](../src/error-responses.ts).
+- [Admin routes](../src/admin/routes.tsx), [admin pages](../web/src/routes/admin/),
   [table queries](../src/admin/table-list.ts), [admin reads](../src/admin/reads.ts)
   and [join-funnel widget](../src/admin/join-funnel.ts): read-only controls,
   retention window, pagination and cached aggregate diagnostics.

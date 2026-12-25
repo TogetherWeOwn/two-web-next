@@ -23,6 +23,7 @@ import {
   renderedElements,
   renderedText,
 } from "../../ci/rendered-page.mjs";
+import { GAMES_NOT_MEASURED } from "../../src/hotzones/games";
 import { QA_IDENTITIES } from "../../src/qa";
 import { BODY_LIMIT_BYTES } from "../../src/http/body-limit";
 import {
@@ -60,6 +61,8 @@ import {
 import { postParityQaLogin } from "./parity-qa-login.mjs";
 
 const targets = parityTargets();
+const feedMarker = process.env.KIT_ROUTE_FEEDS === "false" ? null : "kit";
+const eventJsonMarker = process.env.KIT_ROUTE_EVENT_JSON === "false" ? null : "kit";
 const contexts = new Map<string, APIRequestContext>();
 
 test.beforeAll(async ({ playwright }) => {
@@ -250,13 +253,6 @@ function memberGoingRsvp(): Promise<void> {
     throw error;
   });
   return memberRsvpPromise;
-}
-
-function expectNoMarker(headers: Record<string, string>, label: string) {
-  expect(
-    headers["x-two-renderer"] ?? null,
-    `${label}: Hono-owned response carries no Kit marker`,
-  ).toBeNull();
 }
 
 async function compactMenu(page: Page) {
@@ -463,16 +459,18 @@ for (const target of targets) {
       expect(body).not.toContain("Sign out");
     });
 
-    test("the JSON read stays Hono-owned and POST uses the fixture's write owner", async () => {
+    test("the JSON collection follows the feed switch and POST uses the fixture's write owner", async () => {
       const post = await api(target).post("/events", {
         headers: { origin: target.origin },
         data: { title: "Seed swap" },
       });
       expect(post.status()).toBe(401);
-      expect(post.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(post.headers()["x-two-renderer"]).toBe("kit");
       const json = await api(target).get("/events.json");
       expect(json.status()).toBe(401);
-      expect(json.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(json.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(json.headers()["cache-control"]).toBe("private, no-store");
+      expect(json.headers()["set-cookie"]).toBeUndefined();
       const requestId = json.headers()["x-request-id"];
       expect(requestId).toBeTruthy();
       expect(await json.json()).toEqual({ error: "unauthenticated", request_id: requestId });
@@ -614,14 +612,8 @@ for (const target of targets) {
       expect(indexBody).toContain('href="/hotzones/joins"');
       expect(indexBody).toContain('href="/hotzones/voice"');
       expect(indexBody).toContain('href="/hotzones/games"');
-      expect(indexBody).toContain(
-        "Season-independent seeded estimates of voice activity (estimates until calibration).",
-      );
-      expect(indexBody).toContain(
-        "Season-independent seeded estimates of games activity (estimates until calibration).",
-      );
-      expect(indexBody).toContain("Season-independent seeded estimate of voice activity");
-      expect(indexBody).toContain("Season-independent seeded estimate of games activity");
+      expect(indexBody).toContain("Voice activity is unavailable right now.");
+      expect(indexBody).toContain(GAMES_NOT_MEASURED);
       const joinsBody = await (await api(target).get("/hotzones/joins")).text();
       expect(joinsBody).toMatch(/across [1-9]\d* scheduled gatherings/);
       expect(joinsBody).toContain("joins hot zone");
@@ -630,12 +622,10 @@ for (const target of targets) {
       expect(joinsBody).toContain('href="/hotzones"');
       const voiceBody = await (await api(target).get("/hotzones/voice")).text();
       expect(voiceBody).toContain("voice hot zone");
-      expect(voiceBody).toContain("Season-independent seeded estimate of voice activity");
-      expect(voiceBody).toContain("estimates until bot event-store calibration");
+      expect(voiceBody).toContain("Voice activity is unavailable right now.");
       const gamesBody = await (await api(target).get("/hotzones/games")).text();
       expect(gamesBody).toContain("games hot zone");
-      expect(gamesBody).toContain("Season-independent seeded estimate of games activity");
-      expect(gamesBody).toContain("estimates until bot event-store calibration");
+      expect(gamesBody).toContain(GAMES_NOT_MEASURED);
     });
 
     test("cookie-bearing hot zones retain the renderer's cache privacy contract", async ({
@@ -1016,19 +1006,24 @@ for (const target of targets) {
       }
     });
 
-    test("JSON and ICS stay Hono-owned and the fixture selects Kit for RSVP writes", async () => {
+    test("event JSON and ICS use their own routes and RSVP uses the fixture's write owner", async () => {
       const cookie = await memberCookie(target);
       const json = await api(target).get(`/events/${EVENT_KEY}`, { headers: { cookie } });
       expect(json.status(), `${target.name} event JSON`).toBe(200);
-      expectNoMarker(json.headers(), `${target.name} event JSON`);
+      expect(json.headers()["x-two-renderer"] ?? null).toBe(eventJsonMarker);
+      expect(json.headers()["cache-control"]).toBe("private, no-cache");
+      expect((await json.json()).data.event_key).toBe(EVENT_KEY);
 
       const ics = await api(target).get(`/events/${EVENT_KEY}.ics`);
       expect(ics.status(), `${target.name} event ICS`).toBe(200);
-      expectNoMarker(ics.headers(), `${target.name} event ICS`);
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(ics.headers()["cache-control"]).toBe("max-age=300, private");
+      expect(ics.headers()["set-cookie"]).toBeUndefined();
+      expect(await ics.text()).toContain(`UID:${EVENT_KEY}@`);
 
       const put = await api(target).put(`/events/${EVENT_KEY}/rsvp`, { data: {} });
       expect([401, 403, 404, 422], `${target.name} RSVP PUT refused`).toContain(put.status());
-      expect(put.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(put.headers()["x-two-renderer"]).toBe("kit");
 
       const post = await api(target).post(EVENT_PATH + "/rsvp", {
         data: "status=going",
@@ -1037,7 +1032,7 @@ for (const target of targets) {
       expect([303, 401, 403], `${target.name} RSVP POST refused/redirected`).toContain(
         post.status(),
       );
-      expect(post.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(post.headers()["x-two-renderer"]).toBe("kit");
     });
   });
 
@@ -1046,11 +1041,17 @@ for (const target of targets) {
       const response = await api(target).get("/sitemap_index.xml");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("application/xml");
-      expectNoMarker(response.headers(), `${target.name} sitemap`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).toContain("<urlset");
       expect(body).toContain("/e/01J00000000000000000000001</loc>");
+    });
+
+    test("missing event calendars stay out of search results", async () => {
+      const response = await api(target).get("/events/01J00000000000000000000999.ics");
+      expect(response.status()).toBe(404);
+      expect(response.headers()["x-robots-tag"]).toBe("noindex, nofollow");
     });
 
     test("RSS and ICS carry the contract envelopes with no cookies", async () => {
@@ -1059,30 +1060,33 @@ for (const target of targets) {
       expect(rss.headers()["content-type"]).toBe("application/rss+xml; charset=utf-8");
       expect(rss.headers()["cache-control"]).toBe("max-age=300, public");
       expect(rss.headers()["set-cookie"] ?? null).toBeNull();
-      expectNoMarker(rss.headers(), `${target.name} rss`);
+      expect(rss.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
       expect(await rss.text()).toContain('<guid isPermaLink="true">');
 
       const ics = await api(target).get("/events.ics");
       expect(ics.status()).toBe(200);
       expect(ics.headers()["content-type"]).toBe("text/calendar; charset=utf-8");
       expect(ics.headers()["set-cookie"] ?? null).toBeNull();
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(ics.headers()["cache-control"]).toBe("max-age=300, public");
       const icsBody = await ics.text();
       expect(icsBody).toContain("BEGIN:VCALENDAR");
       expect(icsBody).toContain("UID:01J00000000000000000000001@");
     });
   });
 
-  test.describe(`${target.name}: reserved and API surface stays Hono-owned`, () => {
-    test("/up answers without the Kit marker", async () => {
+  test.describe(`${target.name}: reserved and API routes enforce admission`, () => {
+    test("/up answers from Kit without caching", async () => {
       const response = await api(target).get("/up");
       expect(response.status()).toBe(200);
-      expectNoMarker(response.headers(), `${target.name} /up`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
+      expect(response.headers()["cache-control"]).toBe("no-store");
     });
 
-    test("disabled ingress fails closed without the Kit marker", async () => {
+    test("Kit rejects disabled agent ingress", async () => {
       const response = await api(target).post("/api/agent-events", { data: {} });
       expect([401, 403, 404]).toContain(response.status());
-      expectNoMarker(response.headers(), `${target.name} /api/*`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
     });
 
     test("cross-origin form POST is refused by the hardened gate", async () => {
@@ -1397,15 +1401,13 @@ for (const target of targets) {
             ).toEqual(Array.from({ length: regions }, () => true));
           }
         };
-        await expectContained("/hotzones", 3);
+        await expectContained("/hotzones", 1);
         await page.getByRole("link", { name: "Joins heatmap" }).click();
         await expect(page).toHaveURL(/\/hotzones\/joins/);
         await page.waitForLoadState("load");
         await expect(page.getByRole("heading", { name: "joins hot zone" })).toBeVisible();
         await expect(page.locator("p", { hasText: /Join activity for season/ })).toBeVisible();
         await expect(page.getByText("Successful joins only")).toBeVisible();
-        await expect(page.getByText(/Total estimate:/)).toHaveCount(0);
-        await expect(page.getByText(/estimates until bot event-store calibration/)).toHaveCount(0);
         await expectContained("/hotzones/joins", 1);
         for (const signal of ["voice", "games"] as const) {
           const heatmap = `${signal.charAt(0).toUpperCase()}${signal.slice(1)} heatmap`;
@@ -1419,7 +1421,6 @@ for (const target of targets) {
         }
         for (const signal of ["voice", "games"] as const) {
           const path = `/hotzones/${signal}`;
-          const caption = `Season-independent seeded estimate of ${signal} activity (hours in UTC)`;
           const signalResponse = await page.goto(path);
           expect(
             signalResponse?.status(),
@@ -1443,17 +1444,12 @@ for (const target of targets) {
               "kit",
             );
           await expect(page.getByRole("heading", { name: `${signal} hot zone` })).toBeVisible();
+          // These servers have no bot database, so neither page has numbers to show.
           await expect(
-            page.getByText(new RegExp(`Season-independent seeded estimates of ${signal} activity`)),
+            page.getByText(
+              signal === "voice" ? "Voice activity is unavailable right now." : GAMES_NOT_MEASURED,
+            ),
           ).toBeVisible();
-          await expect(page.getByText(/estimates until bot event-store calibration/)).toBeVisible();
-          const totalText = await page.getByText(/Total estimate:/).textContent();
-          expect(totalText, `${target.name} ${path} total estimate`).toMatch(/Total estimate: \d+/);
-          const total = Number(totalText?.match(/Total estimate: (\d+)/)?.[1]);
-          expect(
-            Number.isInteger(total) && total >= 0,
-            `${target.name} ${path} nonnegative total`,
-          ).toBe(true);
           await expect(page.getByText("Successful joins only")).toHaveCount(0);
           expect(
             await page.content(),
@@ -1475,50 +1471,6 @@ for (const target of targets) {
           expect(
             await page.getByRole("link", { name: "games", exact: true }).getAttribute("href"),
           ).toBe("/hotzones/games");
-          const region = page.locator("[data-hotzone-scroll]");
-          await expect(region, `${target.name} ${viewport.name} ${path} one region`).toHaveCount(1);
-          await expect(region).toHaveAttribute("role", "region");
-          await expect(region).toHaveAttribute("aria-label", caption);
-          await expect(region).toHaveAttribute("tabindex", "0");
-          await expect(region.locator("caption")).toHaveText(caption);
-          const headerCells = region.locator("thead th");
-          await expect(headerCells).toHaveCount(25);
-          await expect(headerCells.first()).toHaveText("Day (UTC)");
-          for (let h = 0; h < 24; h++) {
-            await expect(headerCells.nth(h + 1), `${target.name} ${path} hour ${h}`).toHaveText(
-              String(h).padStart(2, "0"),
-            );
-          }
-          const expectedWeekdays = [
-            "Sunday",
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-          ];
-          const rowHeaders = region.locator("tbody th[scope='row']");
-          await expect(rowHeaders).toHaveCount(7);
-          for (let d = 0; d < 7; d++) {
-            await expect(rowHeaders.nth(d), `${target.name} ${path} weekday ${d}`).toHaveText(
-              expectedWeekdays[d]!,
-            );
-          }
-          await expect(region.locator("tbody tr")).toHaveCount(7);
-          const cells = region.locator("tbody td");
-          await expect(cells).toHaveCount(168);
-          const cellTexts = await cells.allTextContents();
-          expect(cellTexts).toHaveLength(168);
-          let cellsSum = 0;
-          for (const text of cellTexts) {
-            const trimmed = text.trim();
-            expect(trimmed, `${target.name} ${path} cell numeric`).toMatch(/^\d+$/);
-            const n = Number(trimmed);
-            expect(n, `${target.name} ${path} cell nonnegative`).toBeGreaterThanOrEqual(0);
-            cellsSum += n;
-          }
-          expect(cellsSum, `${target.name} ${path} total matches grid sum`).toBe(total);
           const menu = await compactMenu(page);
           await menu?.click();
           const discord = page.getByRole("link", { name: "Open Discord" });
@@ -1541,7 +1493,7 @@ for (const target of targets) {
           expect(canonical.pathname, `${target.name} ${path} canonical path`).toBe(path);
           expect(canonical.search, `${target.name} ${path} canonical query`).toBe("");
           expect(canonical.hash, `${target.name} ${path} canonical hash`).toBe("");
-          await expectContained(path, 1);
+          await expectContained(path, 0);
         }
         expect(pageErrors, "no uncaught page errors").toEqual([]);
       } finally {
@@ -2804,9 +2756,9 @@ test("Kit saved live snapshot expires without changing the RSVP", async ({ brows
       );
       await expect(time.locator("[data-live-fresh]:visible").last()).toHaveText("as of");
       await assertScheduledTime(noJs);
-      await expect(seat.getByRole("heading", { name: "You're in." })).toBeVisible();
+      await expect(seat.getByRole("heading", { name: "Your RSVP" })).toBeVisible();
       await expect(seat.getByTestId("rsvp-synced")).toHaveText("Synced to Discord.");
-      await expect(seat.getByRole("button").or(seat.getByRole("link"))).toHaveCount(0);
+      await expect(seat.getByRole("button")).toHaveText(["Can't make it"]);
       await expect(noJs.getByRole("complementary", { name: /^Your seat$/ })).toHaveCount(0);
       await expect(noJs.getByRole("link", { name: "Refresh the event time" })).toHaveCount(0);
       await capture(noJs, `kit-review-event-live-${viewport.width}`);

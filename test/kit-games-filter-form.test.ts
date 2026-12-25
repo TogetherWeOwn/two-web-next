@@ -203,6 +203,20 @@ describe("Kit games filter form round trip", () => {
     expect(cleared.query?.filters.when).toBeUndefined();
   });
 
+  it.each([
+    ["", false],
+    ["q=valheim", false],
+    ["preset=free", false],
+    ["genre=Role-playing+%28RPG%29", true],
+    ["age=12", true],
+    ["critic=80", true],
+    ["q=valheim&platform=Mac", true],
+  ])("opens the panel for %j: %s", (search, open) => {
+    const html = renderForm(load(search));
+    expect(/<details[^>]* open/.test(html)).toBe(open);
+    if (open) expect(html).toContain("Clear filters");
+  });
+
   it("submits native genre and age choices and clears both with Any", () => {
     const html = renderForm(load("", false));
     expect(html).toMatch(/<form\b[^>]*\bmethod="get"\s+action="\/games"/);

@@ -530,7 +530,7 @@ describe("inventory outage mapping (offline, Kit helpers)", () => {
     },
   );
 
-  it("activity-log: a wrapped cancellation throws the silent branded 503 marker", async () => {
+  it("activity-log: a wrapped cancellation alerts and throws the branded 503 marker", async () => {
     __resetAlertRateLimitForTests();
     const lines: string[] = [];
     const errSpy = console.error;
@@ -557,10 +557,7 @@ describe("inventory outage mapping (offline, Kit helpers)", () => {
       ).rejects.toMatchObject({ status: 503 });
       expect(seenHeaders?.["cache-control"]).toContain("no-store");
       expect(seenHeaders?.["cache-control"]).toContain("private");
-      expect(
-        lines.filter((line) => line.includes('"error.alert"')),
-        "a classified outage stays silent",
-      ).toHaveLength(0);
+      expect(lines.filter((line) => line.includes('"event":"error.alert"'))).toHaveLength(1);
       void setHeaders;
     } finally {
       console.error = errSpy;
@@ -620,7 +617,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   beforeAll(async () => {
     fixture = await createMemberDataFixture(raw!, { max: 8 });
     db = fixture.db;
-    cookie = await cookieFor(sessionStore, MODERATOR);
   });
 
   afterAll(async () => {
@@ -630,6 +626,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   beforeEach(async () => {
     await fixture.reset();
     await db.delete(featuredContents);
+    cookie = await cookieFor(sessionStore, MODERATOR);
   });
 
   const holderClient = () => {
@@ -1023,7 +1020,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq Parked Night");
       expect(body).not.toMatch(/55P03|57014/);
       await settleHasNoWaiters(holderPid!.pid);
@@ -1059,7 +1056,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq Parked Slot");
       expect(body).not.toMatch(/55P03|57014/);
       await settleHasNoWaiters(holderPid!.pid);
@@ -1095,7 +1092,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq parked audit row");
       expect(body).not.toContain(SUBJECT.userId);
       expect(await db.select().from(memberDataAccessLogs)).toHaveLength(0);
