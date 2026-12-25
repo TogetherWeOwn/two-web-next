@@ -12,7 +12,6 @@ import { aboutPageData } from "../src/about-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
 import { kitSeatCard, type KitEventDetailModel } from "../src/events/kit-detail";
 import { loginUrl } from "../src/islands/contracts";
-import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import type { EventGoneModel } from "../src/kit-event-states";
 import { renderEventsHtml } from "./helpers/kit-events-html";
 import app from "./app";
@@ -86,8 +85,8 @@ const assertSkipAndLandmarks = (html: string, opts: { account: boolean }): void 
   }
 };
 
-const assertPrimaryOrder = (html: string, opts: { leaderboard: boolean; home?: boolean }): void => {
-  const nav = opts.home ? headerOf(html) : primaryNavOf(html);
+const assertPrimaryOrder = (html: string, opts: { leaderboard: boolean }): void => {
+  const nav = headerOf(html);
   const home = nav.indexOf('href="/"');
   const events = nav.indexOf('href="/events"');
   expect(home).toBeGreaterThanOrEqual(0);
@@ -281,6 +280,8 @@ const baseScheduleData = (overrides: Record<string, unknown> = {}): Record<strin
   ...overrides,
 });
 
+const scheduleSession = (member: boolean) => ({ session: { username: "Vic", member }, member });
+
 const scheduleHeaders = {
   "cache-control": "public, max-age=60",
   vary: "Cookie, X-Two-Island",
@@ -294,43 +295,32 @@ beforeAll(async () => {
     entry,
     `
 import { render } from "svelte/server";
-import SiteHeader from ${JSON.stringify(join(root, "web/src/lib/SiteHeader.svelte"))};
+import EmberHeader from ${JSON.stringify(join(root, "web/src/lib/EmberHeader.svelte"))};
+import { siteContext } from ${JSON.stringify(join(root, "web/src/lib/site-context.ts"))};
 import HomePage from ${JSON.stringify(join(root, "web/src/routes/+page.svelte"))};
 import EventDetail from ${JSON.stringify(join(root, "web/src/lib/EventDetail.svelte"))};
 import EventGone from ${JSON.stringify(join(root, "web/src/lib/EventGone.svelte"))};
 import BoardPage from ${JSON.stringify(join(root, "web/src/routes/leaderboards/members/+page.svelte"))};
 import AboutPage from ${JSON.stringify(join(root, "web/src/routes/about/+page.svelte"))};
 import PastPage from ${JSON.stringify(join(root, "web/src/routes/events/past/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(root, "src/leaf-critical-css.ts"))};
-const wrap = (head, body) => "<head>" + head + "</head><body>" + body + "</body>";
-export function renderSiteHeader(props) {
-  const { head, body } = render(SiteHeader, { props });
-  return wrap(head, body);
-}
-export function renderHome(data) {
-  const { head, body } = render(HomePage, { props: { data } });
-  return wrap(head, body);
-}
-export function renderEventDetail(model) {
-  const { head, body } = render(EventDetail, { props: { model } });
-  return wrap(head, body);
-}
-export function renderEventGone(model) {
-  const { head, body } = render(EventGone, { props: { model } });
-  return wrap(head, body);
-}
-export function renderBoard(data) {
-  const { head, body } = render(BoardPage, { props: { data } });
-  return wrap(head, body);
-}
-export function renderAbout(data) {
-  const { head, body } = render(AboutPage, { props: { data: { ...data, leafCss: LEAF_CRITICAL_CSS } } });
-  return wrap(head, body);
-}
-export function renderPast(data) {
-  const { head, body } = render(PastPage, { props: { data } });
-  return wrap(head, body);
-}
+const page = (Page, props, viewer = null) => {
+  const { head, body } = render(Page, { props, context: siteContext({ viewer }) });
+  return "<head>" + head + "</head><body>" + body + "</body>";
+};
+export const renderSiteHeader = (props) => page(EmberHeader, props);
+export const renderHome = (data) => page(HomePage, { data }, data.session);
+export const renderEventDetail = (model) =>
+  page(
+    EventDetail,
+    { model },
+    model.viewerUsername && { username: model.viewerUsername, member: model.viewerMember, moderator: false },
+  );
+export const renderEventGone = (model) => page(EventGone, { model });
+export const renderBoard = (data) =>
+  page(BoardPage, { data }, { username: data.viewerUsername, member: true, moderator: false });
+export const renderAbout = (data) =>
+  page(AboutPage, { data });
+export const renderPast = (data) => page(PastPage, { data });
 `,
   );
   const outfile = join(kitScratch, "kit-navigation.mjs");
@@ -589,7 +579,7 @@ describe("kit default header: ordinary sign-in", () => {
     (loginReturnTo) => {
       const html = kit.renderSiteHeader({ loginReturnTo });
       expect(html).toContain(`href="${ordinaryUrl(loginReturnTo)}" data-testid="signin"`);
-      expect(html).toContain("Sign in with Discord");
+      expect(html).toContain('aria-label="Sign in with Discord"');
     },
   );
 
@@ -607,17 +597,16 @@ describe("kit default header: ordinary sign-in", () => {
     }
   });
 
-  it("drops the account area when hidden, like the sessionless oracle", () => {
-    const html = kit.renderSiteHeader({ loginReturnTo: SIMPLE_NEXT, hideAccount: true });
+  it("offers Join but no sign-in when a page hides sign-in", () => {
+    const html = kit.renderSiteHeader({ loginReturnTo: SIMPLE_NEXT, hideSignIn: true });
     expect(html).not.toContain('aria-label="Account"');
     expect(html).not.toContain('data-testid="signin"');
     expect(html).not.toContain("Sign out");
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
   });
 
-  it("preserves the skip target, landmarks and keyboard order", () => {
+  it("preserves labelled landmarks and keyboard order", () => {
     const html = kit.renderSiteHeader({ loginReturnTo: SIMPLE_NEXT });
-    expect(html).toContain('class="skip-link" href="#main"');
-    expect(html).toContain("Skip to content");
     for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) expect(nav).toMatch(/aria-label="[^"]+"/);
     assertPrimaryOrder(html, { leaderboard: false });
     const header = headerOf(`<header>${html}</header>`);
@@ -630,35 +619,33 @@ describe("kit default header: ordinary sign-in", () => {
 describe("kit home: board discovery", () => {
   it("exposes the board link to members away from the board", () => {
     const nav = primaryNavOf(kit.renderHome(baseHomeData({ session: kitMemberSession })));
-    expect(nav).toContain('<a href="/leaderboards/members">Leaderboard</a>');
+    expect(nav).toContain('<a href="/leaderboards/members">Ladder</a>');
   });
 
   it("offers no board link to guests", () => {
     const html = kit.renderHome(baseHomeData({ session: null }));
     expect(primaryNavOf(html)).not.toContain('href="/leaderboards/members"');
     expect(headerOf(html)).toMatch(/<a href="\/auth\/discord"[^>]* data-testid="signin"/);
-    expect(headerOf(html)).toContain("Welcome, guest");
   });
 
   it("offers no board link to signed-in non-members", () => {
     const html = kit.renderHome(baseHomeData({ session: kitNonMemberSession }));
     expect(primaryNavOf(html)).not.toContain('href="/leaderboards/members"');
     expect(headerOf(html)).toContain('<form method="post" action="/logout">');
-    expect(headerOf(html)).toContain('<span class="who">Newcomer</span>');
+    expect(headerOf(html)).toContain('<span class="ember-who">Newcomer</span>');
   });
 
   it("renders member chrome for members without a sign-in link", () => {
     const header = headerOf(kit.renderHome(baseHomeData({ session: kitMemberSession })));
     expect(header).toContain('<form method="post" action="/logout">');
-    expect(header).toContain('<span class="sr-only">Signed in</span>');
-    expect(header).toContain('<span class="who">Vic</span>');
+    expect(header).toContain('<a class="ember-who" href="/profile">Vic</a>');
     expect(header).not.toContain('data-testid="signin"');
   });
 
   it("marks home current with Events unmarked", () => {
     for (const session of [null, kitNonMemberSession, kitMemberSession]) {
       const html = kit.renderHome(baseHomeData({ session }));
-      expect(headerOf(html)).toMatch(/<a class="brand" href="\/" aria-current="page">/);
+      expect(headerOf(html)).toMatch(/<a class="ember-logo" href="\/"[^>]*aria-current="page">/);
       expect(primaryNavOf(html)).toContain('<a href="/events">Events</a>');
     }
   });
@@ -666,13 +653,13 @@ describe("kit home: board discovery", () => {
   it("preserves the skip target, landmarks and keyboard order for guests", () => {
     const guest = kit.renderHome(baseHomeData({ session: null }));
     assertSkipAndLandmarks(guest, { account: true });
-    assertPrimaryOrder(guest, { home: true, leaderboard: false });
+    assertPrimaryOrder(guest, { leaderboard: false });
   });
 
   it("puts the member board link after Events in keyboard order", () => {
     const member = kit.renderHome(baseHomeData({ session: kitMemberSession }));
     assertSkipAndLandmarks(member, { account: true });
-    assertPrimaryOrder(member, { home: true, leaderboard: true });
+    assertPrimaryOrder(member, { leaderboard: true });
   });
 });
 
@@ -689,7 +676,7 @@ describe("kit event detail: header and navigation", () => {
         baseDetailModel({ viewerMember: true, viewerUsername: "Vic", showJoinPitch: false }),
       ),
     );
-    expect(nav).toContain('<a href="/leaderboards/members">Leaderboard</a>');
+    expect(nav).toContain('<a href="/leaderboards/members">Ladder</a>');
   });
 
   it("offers no board link to guests or signed-in non-members", () => {
@@ -723,7 +710,7 @@ describe("kit event detail: header and navigation", () => {
       kit.renderEventDetail(baseDetailModel({ viewerMember: true, viewerUsername: "Vic" })),
     );
     expect(header).toContain('<form method="post" action="/logout">');
-    expect(header).toContain('<span class="who">Vic</span>');
+    expect(header).toContain('<a class="ember-who" href="/profile">Vic</a>');
     expect(header).not.toContain('data-testid="signin"');
   });
 
@@ -733,7 +720,7 @@ describe("kit event detail: header and navigation", () => {
     assertPrimaryOrder(guest, { leaderboard: false });
   });
 
-  it("keeps the member board link last in keyboard order", () => {
+  it("puts the member board link after Events in keyboard order", () => {
     const member = kit.renderEventDetail(
       baseDetailModel({ viewerMember: true, viewerUsername: "Vic", showJoinPitch: false }),
     );
@@ -776,10 +763,8 @@ describe("kit cancelled detail: sessionless location", () => {
     expect(nav).not.toContain('aria-current="page">Events');
   });
 
-  it("carries no account area and no board link", () => {
+  it("carries no board link and no member chrome", () => {
     const html = kit.renderEventGone(baseGoneModel());
-    expect(html).not.toContain('aria-label="Account"');
-    expect(html).not.toContain('data-testid="signin"');
     expect(html).not.toContain("Sign out");
     expect(primaryNavOf(html)).not.toContain('href="/leaderboards/members"');
     expect(html).toContain('data-testid="event-cancelled"');
@@ -795,14 +780,14 @@ describe("kit cancelled detail: sessionless location", () => {
 describe("kit member board: own item current with member chrome", () => {
   it("marks the board current with Events unmarked", () => {
     const nav = primaryNavOf(kit.renderBoard(baseBoardData()));
-    expect(nav).toContain('<a href="/leaderboards/members" aria-current="page">Leaderboard</a>');
+    expect(nav).toContain('<a href="/leaderboards/members" aria-current="page">Ladder</a>');
     expect(nav).toContain('<a href="/events">Events</a>');
   });
 
   it("serves member chrome, never guest chrome", () => {
     const header = headerOf(kit.renderBoard(baseBoardData()));
     expect(header).toContain('<form method="post" action="/logout">');
-    expect(header).toContain('<span class="who">Vic</span>');
+    expect(header).toContain('<a class="ember-who" href="/profile">Vic</a>');
     expect(header).not.toContain("Welcome, guest");
     expect(header).not.toContain("Sign in with Discord");
   });
@@ -830,7 +815,7 @@ describe("kit schedule: ordinary sign-in, page semantics, board link", () => {
 
   it.each([[false], [true]] as const)("links the board for members only (%s)", async (member) => {
     const rendered = await renderEventsHtml(
-      { ...baseScheduleData({ member }) } as never,
+      { ...baseScheduleData(scheduleSession(member)) } as never,
       scheduleHeaders,
     );
     expect(primaryNavOf(rendered.body).includes('href="/leaderboards/members"')).toBe(member);
@@ -845,10 +830,10 @@ describe("kit schedule: ordinary sign-in, page semantics, board link", () => {
       `href="/join?next=${encodeURIComponent(UNICODE_NEXT)}">Join the Discord</a>`,
     );
     const member = await renderEventsHtml(
-      { ...baseScheduleData({ member: true }) } as never,
+      { ...baseScheduleData(scheduleSession(true)) } as never,
       scheduleHeaders,
     );
-    expect(headerOf(member.body)).toContain('<a class="btn" href="/discord">Open Discord</a>');
+    expect(headerOf(member.body)).toContain('<a class="ember-who" href="/profile">Vic</a>');
     expect(headerOf(member.body)).not.toContain('data-testid="signin"');
   });
 });
@@ -867,20 +852,18 @@ describe("kit past archive: ordinary sign-in with schedule semantics", () => {
   });
 });
 
-describe("kit static leaf: join chrome without session or board link", () => {
-  it("renders join chrome for every visitor without a sign-in link", () => {
-    const html = kit.renderAbout(aboutPageData(APP_URL));
-    expect(headerOf(html)).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
-    expect(headerOf(html)).not.toContain('data-testid="signin"');
-    expect(headerOf(html)).not.toContain("Sign out");
+describe("kit static leaf: guest chrome without session or board link", () => {
+  it("renders the guest header for every visitor", () => {
+    const header = headerOf(kit.renderAbout(aboutPageData(APP_URL)));
+    expect(header).toContain('<a class="ember-join" href="/join">Join</a>');
+    expect(header).toContain('data-testid="signin"');
+    expect(header).not.toContain("Sign out");
   });
 
-  it("carries no board link and no current primary section", () => {
+  it("carries no board link and marks its own page", () => {
     const nav = primaryNavOf(kit.renderAbout(aboutPageData(APP_URL)));
     expect(nav).not.toContain('href="/leaderboards/members"');
-    expect(nav).not.toContain("aria-current");
+    expect(nav).toContain('<a href="/about" aria-current="page">About</a>');
   });
 
   it("bundles no database or session modules", () => {

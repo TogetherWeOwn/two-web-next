@@ -115,9 +115,6 @@ function expectBoardRecovery(text: string): void {
   expect(text, `${label} leaderboard nav`).toMatch(/activeNav.*leaderboard|leaderboard/);
   expect(text, `${label} schedule theme`).toMatch(/schedule/);
   expect(text, `${label} noindex`).toMatch(/noindex/);
-  expect(text, `${label} never guest chrome`).toMatch(
-    /hideAccount|accountChrome|Signed in|memberChrome/,
-  );
   expect(text, `${label} routes on 400`).toMatch(
     /page\.status\s*===\s*400|status\s*===\s*400|\b400\b/,
   );

@@ -102,7 +102,7 @@ describe("Kit featured-edit page contract", () => {
   });
 
   it("renders inside the admin chrome with the edited title and ships no hydration bundle", () => {
-    expect(source).toContain('class="brand" href="/admin"');
+    expect(source).toContain('class="admin-home" href="/admin"');
     expect(source).toContain(`<title>Edit ${savedFeatured().title} — TWO admin</title>`);
     expect(load).toContain("csr = false");
   });

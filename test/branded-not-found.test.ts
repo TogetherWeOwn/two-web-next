@@ -80,7 +80,7 @@ it("serves only the two literal retired directory reads without entering page or
   const hono = vi.fn(async () => new Response("Hono"));
   const deps = {
     appUrl: env.APP_URL,
-    membersNotFound: render,
+    notFoundPage: render,
     honoFetch: hono,
     resolve: vi.fn(),
     sessionFor: vi.fn(),
@@ -134,4 +134,53 @@ it("serves only the two literal retired directory reads without entering page or
   expect(deps.resolve).not.toHaveBeenCalled();
   expect(deps.sessionFor).not.toHaveBeenCalled();
   expect(deps.accessSink).not.toHaveBeenCalled();
+});
+
+it("gives a browser the branded page for an unknown deals or games address", async () => {
+  const render = vi.fn((_path: string) => renderNotFoundDocument());
+  const deps = {
+    appUrl: env.APP_URL,
+    catalog: { games: "true", deals: "true", index: "true" },
+    notFoundPage: render,
+    honoFetch: vi.fn(),
+    resolve: vi.fn(),
+  } satisfies HookDispatchDeps;
+  const dispatch = (
+    path: string,
+    accept?: string,
+    init: RequestInit = {},
+    isDataRequest = false,
+  ) => {
+    const request = new Request(`${env.APP_URL}${path}`, {
+      ...init,
+      ...(accept && { headers: { accept } }),
+    });
+    const event = { request, url: new URL(request.url), route: { id: null }, isDataRequest };
+    return dispatchHookRequest(event, deps);
+  };
+
+  for (const path of ["/deals/nope", "/deals/a/b", "/games/Not_A_Slug"]) {
+    const get = await dispatch(path, "text/html,*/*;q=0.8");
+    expect(get.status).toBe(404);
+    expect(get.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(get.headers.get("cache-control")).toContain("no-store");
+    expect(await get.text()).toContain("We cannot find that page");
+    const head = await dispatch(path, "text/html", { method: "HEAD" });
+    expect(head.status).toBe(404);
+    expect(head.headers.get("content-type")).toBe(get.headers.get("content-type"));
+    expect(head.body).toBeNull();
+  }
+  expect(render.mock.calls).toEqual([["/deals/nope"], ["/deals/a/b"], ["/games/Not_A_Slug"]]);
+
+  for (const response of [
+    await dispatch("/deals/nope"),
+    await dispatch("/deals/nope", "application/json"),
+    await dispatch("/deals/nope", "text/html", { method: "POST" }),
+    await dispatch("/deals/nope", "text/html", {}, true),
+  ]) {
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("Not found");
+  }
+  expect(render).toHaveBeenCalledTimes(3);
+  expect(deps.resolve).not.toHaveBeenCalled();
 });

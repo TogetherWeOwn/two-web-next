@@ -431,7 +431,7 @@ describe("member-access-log (memory doubles)", () => {
         expect(refused.headers.get("cache-control")).toBe("private, no-store");
         const refusedBody = await refused.text();
         expect(refusedBody).toContain("Together We Own");
-        expect(refusedBody).toContain('<a class="brand" href="/"');
+        expect(refusedBody).toContain('<a class="ember-logo" href="/"');
         expect(refusedBody).not.toContain("alice");
         expect(log).toHaveLength(0);
         expect(spy).toHaveBeenCalled();

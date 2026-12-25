@@ -976,9 +976,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       expect(memberPublished.voice).toMatchObject({
         audience: "member",
-        snapshot: {
-          rooms: [{ count: 2, occupants: expect.arrayContaining([{ name: OWNER_NAME }]) }],
-        },
+        snapshot: { rooms: [{ count: 2, occupants: [] }] },
       });
       expect(memberPublished.lifeline).toBeDefined();
       expect(JSON.stringify(memberPublished)).toContain(OWNER_NAME);

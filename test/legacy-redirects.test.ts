@@ -324,7 +324,7 @@ describe("legacy featured edit identity (local SQL fixtures)", () => {
         if (method === "HEAD") expect(body).toBe("");
         else if (accept === "application/json")
           expect(JSON.parse(body)).toMatchObject({ error: "db_unavailable" });
-        else expect(body).toContain('<a class="brand" href="/"');
+        else expect(body).toContain('<a class="ember-logo" href="/"');
       }
     },
   );

@@ -28,7 +28,9 @@ export type Renderer = "Hono" | "Kit";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 export const FIXED_NOW = new Date("2026-10-20T12:00:00Z");
 
-let compiled: Promise<(props: Record<string, unknown>) => string> | undefined;
+let compiled:
+  | Promise<(props: Record<string, unknown>, viewer: KitLocals["session"]) => string>
+  | undefined;
 function compileView() {
   compiled ??= (async () => {
     const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -46,9 +48,10 @@ function compileView() {
       writeFileSync(
         entry,
         `import { render } from "svelte/server";
+import { siteContext } from ${JSON.stringify(join(root, "web/src/lib/site-context.ts"))};
 import View from ${JSON.stringify(join(root, "web/src/lib/ProfileView.svelte"))};
-export function renderView(props) {
- const { body, head } = render(View, { props });
+export function renderView(props, viewer) {
+ const { body, head } = render(View, { props, context: siteContext({ viewer }) });
  return '<!doctype html><html lang="en"><head>' + head + '</head><body>' + body + '</body></html>';
 }`,
       );
@@ -263,7 +266,7 @@ export async function participationFixture(
         },
       );
       const render = await compileView();
-      return new Response(render(props), { headers });
+      return new Response(render(props, (event.locals as KitLocals).session), { headers });
     } catch (error) {
       if (error instanceof Response) return error;
       throw error;
