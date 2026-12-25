@@ -157,11 +157,13 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       {
         flag: env.KIT_ROUTE_RSVP_WRITES ?? env.KIT_ROUTE_EVENT_WRITES ?? "true",
         routes: KIT_RSVP_ROUTES,
+        eventWrites: { kind: "rsvp", env },
         crossOriginRefusal: eventOriginRefusal,
       },
       {
         flag: env.KIT_ROUTE_EVENT_WRITES ?? "true",
         routes: KIT_MODERATOR_EVENT_ROUTES,
+        eventWrites: { kind: "event", env },
         crossOriginRefusal: eventOriginRefusal,
       },
     ],

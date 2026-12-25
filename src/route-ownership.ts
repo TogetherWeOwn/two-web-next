@@ -17,6 +17,7 @@ import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
 import { isLiveRefresh } from "./discord-live/page";
 import { liveViewer } from "./discord-live/reader";
+import { fetchKitEventWrite, matchEventWrite } from "./events/kit-event-write-fetch";
 import { KIT_STATIC_FEED_PATHS } from "./events/kit-static-feed-routes";
 import {
   isKitFallbackDocument,
@@ -29,6 +30,7 @@ import { requestReference, setObservedRoute, writeHttpRequestLog } from "./reque
 import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
+import { withErrorReference } from "./http/error-reference";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
 import { endpointFailure, negotiatedPageRefusal, opsCrossOriginResponse } from "./error-responses";
@@ -862,6 +864,38 @@ async function dispatchKitAdminRequest(
   return finish(await outcome);
 }
 
+// Kit may have no route ID for a malformed key, or strip a data suffix.
+// Only the original request can distinguish a registered write from a miss.
+async function dispatchUnmatched(event: HookEventLike, deps: HookDispatchDeps): Promise<Response> {
+  const { request } = event;
+  const target = matchEventWrite(request);
+  const family = target && deps.apiFamilies?.find((f) => f.eventWrites?.kind === target.kind);
+  const { notFoundPage } = deps;
+  if (!target || !family?.eventWrites || family.flag !== "true" || !notFoundPage)
+    return deps.honoFetch(request);
+
+  const { env } = family.eventWrites;
+  const route: KitApiRoute = target.route ?? {
+    path: "unmatched",
+    method: request.method,
+    enabled: true,
+    reads: "public",
+  };
+  const serve = async () => {
+    if (target.route) return fetchKitEventWrite(request, env, kitRequestId(event.locals));
+    if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.status !== 404) return new Response(asset.body, asset);
+    }
+    return brandedNotFoundFallback(request, () => notFoundPage(target.path));
+  };
+  const response = await dispatchApiRequest(event, { ...deps, resolve: serve }, route, family);
+  // The hook skips Kit data envelopes. This is the original HTTP refusal.
+  return event.isDataRequest
+    ? withErrorReference(request, response, requestReference(request))
+    : response;
+}
+
 async function dispatchFromManifest(
   event: HookEventLike,
   deps: HookDispatchDeps,
@@ -875,7 +909,7 @@ async function dispatchFromManifest(
     event.isDataRequest ? new URL(event.request.url) : event.url,
   );
   if (event.isDataRequest && route?.path !== KIT_HOTZONE_SIGNAL_ROUTE.path)
-    return deps.honoFetch(event.request);
+    return dispatchUnmatched(event, deps);
   if (
     event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||
     event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
@@ -887,9 +921,19 @@ async function dispatchFromManifest(
     return dispatchKitRequest(event, deps, route);
   const selection = familyRouteFor(event, manifest, deps.apiFamilies);
   if (!selection) {
-    return (await dispatchLegacySuffixRead(event, deps, manifest)) ?? deps.honoFetch(event.request);
+    return (
+      (await dispatchLegacySuffixRead(event, deps, manifest)) ?? dispatchUnmatched(event, deps)
+    );
   }
-  const { route: apiRoute, family } = selection;
+  return dispatchApiRequest(event, deps, selection.route, selection.family);
+}
+
+async function dispatchApiRequest(
+  event: HookEventLike,
+  deps: HookDispatchDeps,
+  apiRoute: KitApiRoute,
+  family: KitApiFamily,
+): Promise<Response> {
   const started = performance.now();
   setReleaseMetadata(deps.versionMetadata);
   const response = await dispatchKitRequest(event, deps, apiRoute, family);
@@ -1160,6 +1204,7 @@ interface KitApiFamily {
   routes: readonly KitApiRoute[];
   origin?: string;
   crossOriginRefusal?: (request: Request, requestId: string) => Response | Promise<Response>;
+  eventWrites?: { kind: "rsvp" | "event"; env: Env };
   legacySuffix?: {
     path: string;
     keyFor: (request: Request, raw: string, decoded: string | null) => string | undefined;
