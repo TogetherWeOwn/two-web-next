@@ -51,7 +51,7 @@ deploy_production() {
   local tag="${commit}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
   local promote="ci/gradual-promote"
   local kit_config="web/wrangler.production.deploy.jsonc"
-  local prev new pct finished_at
+  local prev new jobs pct finished_at
   local -a spec
 
   : "${PRODUCTION_DATABASE_URL:?PRODUCTION_DATABASE_URL is required}"
@@ -75,7 +75,11 @@ deploy_production() {
   node ci/production-kit-config.mjs web/wrangler.production.jsonc "$kit_config"
   npx wrangler versions upload --config "$kit_config" --tag "$tag"
   rm -f "$kit_config"
-  # The build and the upload took a while, and the Jobs deploy checks this again.
+  # A full deploy of Jobs would give the new version all traffic in the same request,
+  # past the gate, because Jobs has a Durable Object class. If Cloudflare refuses this
+  # upload, which it does when a class changes, nothing has moved yet.
+  npx wrangler versions upload --config wrangler.jobs.jsonc --env production --tag "$tag"
+  # The build and the uploads took a while.
   node ci/clean-checkout.mjs "$commit"
 
   # An earlier release may have died with part of the traffic.
@@ -83,6 +87,8 @@ deploy_production() {
   prev="$(npx wrangler deployments list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --capture-rollback-target)"
   new="$(npx wrangler versions list --env production --name "$worker" --json |
+    node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
+  jobs="$(npx wrangler versions list --config wrangler.jobs.jsonc --env production --json |
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
   # Before the schema or any traffic changes: neither the new version nor the one
   # a failed promotion returns to may leave an ended price alert stored.
@@ -124,7 +130,9 @@ deploy_production() {
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   node ci/web-release.mjs jobs production "$release" -- \
-    npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
+    npx wrangler versions deploy --config wrangler.jobs.jsonc --env production "$jobs@100" --yes
+  # Crons and queue consumers belong to the Worker, not to a version.
+  npx wrangler triggers deploy --config wrangler.jobs.jsonc --env production
   node ci/alert-writers.mjs settle production
 }
 

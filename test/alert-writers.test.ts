@@ -36,6 +36,7 @@ import {
   silentAlerts,
 } from "../ci/alert-writers.mjs";
 import { PLANETSCALE_STAGING_BRANCH_ID, PLANETSCALE_STAGING_HOST } from "../ci/db-migrate.mjs";
+import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import { allowedWrite, requestedSwitch, withClaim } from "../ci/traffic-gate.mjs";
 import { useEventReadFixture } from "./helpers/event-read-fixture";
 import type { MemberDataFixture } from "./helpers/member-data-db";
@@ -111,8 +112,9 @@ const world = (): World => ({
   deployments: { [WEB]: [serves(3, 60)], [JOBS]: [serves(13, 60)] },
 });
 
-/** What scripts/deploy.sh uploads whole. Web is never among them. */
-const DEPLOYS = ["tail/wrangler.jsonc", "wrangler.jobs.jsonc"];
+/** What the scripts deploy whole. Web and Jobs are never among them. */
+const DEPLOYS = ["tail/wrangler.jsonc"];
+const JOBS_CONFIG = "wrangler.jobs.jsonc";
 const stub = `#!${process.execPath}
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const [, , ...argv] = process.argv;
@@ -139,7 +141,10 @@ const file = process.env.STUB_WORLD;
 const world = JSON.parse(readFileSync(file, "utf8"));
 const args = argv.filter((arg) => arg !== "--no-install" && arg !== "wrangler");
 const option = (name) => args[args.indexOf(name) + 1];
-const name = args.includes("--name") ? option("--name") : "${WORKERS.staging.web}";
+const production = option("--env") === "production";
+const jobs = args.includes("--config") && option("--config") === "${JOBS_CONFIG}";
+const name = args.includes("--name") ? option("--name")
+  : !jobs ? "${WORKERS.staging.web}" : production ? "${WORKERS.production.jobs}" : "${WORKERS.staging.jobs}";
 // Like wrangler: asks the API it was given, with the token it was given.
 const deploy = async (worker, versions) => {
   const response = await fetch(process.env.CLOUDFLARE_API_BASE_URL + "/accounts/a/workers/scripts/" + worker + "/deployments", {
@@ -156,17 +161,24 @@ if (command === "deployments list") console.log(JSON.stringify((world.deployment
 else if (command === "versions list") console.log(JSON.stringify(world.versions[name]));
 else if (command === "versions view") console.log(JSON.stringify(world.versions[name].find((v) => v.id === args[2])));
 else if (command === "versions upload") {
-  const worker = option("--config").includes("staging") ? name : "${WEB}";
+  const worker = jobs || option("--config").includes("staging") ? name : "${WEB}";
   log("versions upload " + args.slice(2).filter((arg) => arg !== option("--tag")).join(" "));
   world.versions[worker].push({ ...JSON.parse(process.env.STUB_UPLOAD), annotations: { "workers/tag": option("--tag") } });
   writeFileSync(file, JSON.stringify(world));
 } else if (command === "versions deploy") {
+  // Tests of a whole release look at web. deploysJobs moves Jobs, with the real wrangler.
+  if (jobs && production) {
+    log(past + "deploy ${JOBS_CONFIG}");
+    process.exit(0);
+  }
   log(past + args.slice(2).join(" "));
   const specs = args.filter((arg) => /@\\d+$/.test(arg)).map((arg) => arg.split("@"));
   await deploy(name, specs.map(([version_id, percentage]) => ({ version_id, percentage: Number(percentage) })));
 } else if (args[0] === "deploy" && ${JSON.stringify(DEPLOYS)}.includes(option("--config"))) {
   log(past + "deploy " + option("--config"));
   if (option("--config").startsWith("tail/")) await fetch(process.env.CLOUDFLARE_API_BASE_URL + "/tail");
+} else if (command === "triggers deploy" && jobs) {
+  log("triggers deploy ${JOBS_CONFIG}");
 } else if (args[0] === "rollback") {
   log(past + "rollback " + name + " " + args[1]);
   // STUB_MOVED: a deployment that another command makes while this one starts.
@@ -252,8 +264,8 @@ describe("the scripts that move a Worker version", () => {
   let built: () => void | Promise<void>;
   /** Runs when web has finished, before the Jobs deploy. */
   let webDone: () => void | Promise<void>;
-  /** Runs when wrangler uploads a version itself. */
-  let uploading: () => unknown;
+  /** Runs when the real wrangler looks at the Jobs version that it is to deploy. */
+  let looking: () => unknown;
   useEventReadFixture(async (created) => {
     fixture = created;
     database = new URL(process.env.DATABASE_URL!);
@@ -270,7 +282,7 @@ describe("the scripts that move a Worker version", () => {
     lists = asAsked;
     onSwitch = () => {};
     healthy = () => true;
-    migrating = built = webDone = uploading = () => {};
+    migrating = built = webDone = looking = () => {};
     cloudflare = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -289,7 +301,6 @@ describe("the scripts that move a Worker version", () => {
         return response.end();
       }
       const upload = request.method === "POST" && /\/versions(?:\?|$)/.test(request.url!);
-      if (upload) await uploading();
       const sent =
         request.method === "POST" && !upload && JSON.parse(Buffer.concat(chunks).toString());
       const instead = sent.versions && (await onSwitch(shown(sent.versions)));
@@ -301,6 +312,7 @@ describe("the scripts that move a Worker version", () => {
       const url = new URL(request.url!, "http://cloudflare");
       const [, name = "", part = "", id] =
         /\/workers\/\w+\/([\w-]+)(?:\/([\w-]+))?(?:\/([\w-]+))?/.exec(url.pathname) ?? [];
+      if (request.method === "GET" && name === JOBS && part === "versions" && id) await looking();
       if (request.method !== "GET") writes.push(`${request.method} ${name}/${part}`);
       if (part !== "deployments") {
         const result = id
@@ -730,6 +742,31 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(posts).toEqual([`Bearer synthetic ${uuid(7)}`]);
   });
 
+  it("releases Jobs of the checked-out commit to staging, then its crons and consumers", async () => {
+    const r = await deployStaging(version(7, ""), {}, "jobs");
+    expect(r.status, r.output).toBe(0);
+    expect(r.log.trim().split("\n")).toEqual([
+      "versions upload --config wrangler.jobs.jsonc --tag",
+      `--config wrangler.jobs.jsonc ${uuid(7)}@100 --yes`,
+      "triggers deploy wrangler.jobs.jsonc",
+      "node ci/alert-writers.mjs settle",
+    ]);
+    expect(current().deployments[STAGING_JOBS]!.map(({ versions }) => shown(versions))).toEqual([
+      "13@100",
+      "7@100",
+    ]);
+  });
+
+  it.each([
+    ["local edits", ""],
+    ["edits made during the upload", "versions upload"],
+  ])("does not release Jobs with %s to staging", async (_, STUB_DIRTY) => {
+    const r = await deployStaging(version(7, ""), { STUB_DIRTY }, "jobs");
+    expect(r.status).toBe(1);
+    expect(r.output).toContain("holds changes");
+    expect(posts).toEqual([]);
+  });
+
   it.each([
     ["local edits", version(7, ""), { STUB_DIRTY: "" }, "holds changes"],
     ["edits made during the build", version(7, ""), { STUB_DIRTY: "npm run" }, "holds changes"],
@@ -756,12 +793,20 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(posts).toEqual([]);
   });
 
+  /** What decides how wrangler releases Jobs, as production has it. The code is a small Worker. */
+  const { exports: jobsExports, triggers } = readWranglerConfig(readFileSync(JOBS_CONFIG, "utf8"))
+    .env.production;
+  const jobsWorker = { exports: jobsExports, triggers };
+
   /** The real wrangler behind the gate, with a small Worker under the name and domain of staging. */
   const realWrangler = async (name: string, command: string[], extra = {}) => {
     const project = join(temp, "project");
     mkdirSync(join(project, "assets"), { recursive: true });
     writeFileSync(join(project, "assets/a.txt"), "a");
-    writeFileSync(join(project, "worker.js"), "export default { fetch: () => new Response() };");
+    writeFileSync(
+      join(project, "worker.js"),
+      "export class LiveHub {}\nexport default { fetch: () => new Response() };",
+    );
     const config = {
       name,
       main: "worker.js",
@@ -772,7 +817,7 @@ echo "node $1 $2" >> "$STUB_LOG"
             routes: [{ pattern: "next.togetherweown.com", custom_domain: true }],
             tail_consumers: [{ service: "two-web-next-alerts" }],
           }
-        : { triggers: { crons: ["*/10 * * * *"] } }),
+        : jobsWorker),
     };
     writeFileSync(join(project, "wrangler.jsonc"), JSON.stringify(config));
     return run(
@@ -790,7 +835,7 @@ echo "node $1 $2" >> "$STUB_LOG"
   it("stops a full wrangler deploy of web at its first write", async () => {
     const r = await realWrangler(STAGING_WEB, ["deploy", "--tag", NEW]);
     expect(r.status, r.output).toBe(1);
-    expect(r.output).toContain("Release web with npm run deploy, not with wrangler deploy");
+    expect(r.output).toContain("Release with scripts/deploy-staging.sh, not with wrangler deploy");
     expect(writes).toEqual([]);
   }, 30_000);
 
@@ -804,20 +849,13 @@ echo "node $1 $2" >> "$STUB_LOG"
     ]);
   }, 30_000);
 
-  it.each([
-    ["another commit", ["--tag", OLD], {}, `not at ${OLD}`],
-    ["no commit", [], {}, "Name the commit"],
-    ["local edits", ["--tag", NEW], { STUB_DIRTY: "" }, "holds changes"],
-  ])(
-    "refuses a Jobs upload tagged with %s",
-    async (_, tag, extra, reason) => {
-      const r = await realWrangler(STAGING_JOBS, ["deploy", ...tag], extra);
-      expect(r.status).toBe(1);
-      expect(r.output).toContain(reason);
-      expect(writes).toEqual([]);
-    },
-    30_000,
-  );
+  it("stops a full wrangler deploy of Jobs, whose upload would move the traffic", async () => {
+    expect(jobsExports).toHaveProperty("LiveHub");
+    const r = await realWrangler(STAGING_JOBS, ["deploy", "--tag", NEW]);
+    expect(r.status, r.output).toBe(1);
+    expect(r.output).toContain(`PUT /accounts/${"0".repeat(32)}/workers/scripts/${STAGING_JOBS}`);
+    expect(writes).toEqual([]);
+  }, 30_000);
 
   it("stops a release before the migration when the live version is no safe fallback", async () => {
     const upload = { STUB_UPLOAD: JSON.stringify(version(7, "")) };
@@ -1207,8 +1245,12 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(r.status, r.output).toBe(0);
     const at = (what: string) => r.log.indexOf(what);
     expect(at("versions upload")).toBeGreaterThan(-1);
-    expect(at("versions upload")).toBeLessThan(at("ci/db-migrate.mjs apply"));
+    // If Cloudflare refuses the Jobs version, nothing has changed yet.
+    expect(at("versions upload --config wrangler.jobs.jsonc")).toBeGreaterThan(-1);
+    expect(r.log.lastIndexOf("versions upload")).toBeLessThan(at("ci/db-migrate.mjs apply"));
     expect(at("ci/db-migrate.mjs apply")).toBeLessThan(at(`--name ${WEB}`));
+    expect(at(`--name ${WEB}`)).toBeLessThan(at("\ndeploy wrangler.jobs.jsonc"));
+    expect(at("\ndeploy wrangler.jobs.jsonc")).toBeLessThan(at("triggers deploy"));
     expect(r.log.match(/ci\/db-migrate\.mjs apply/g)).toHaveLength(1);
     expect(r.log).not.toMatch(/past the gate: --env/);
     expect(switches).toEqual(STEPS);
@@ -1774,7 +1816,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       const look = await recover(NEW, "--wait");
       expect(look.status, look.output).toBe(0);
       expect([served(), switches]).toEqual([made.at(-1) ?? "3@100", made]);
-      expect(r.log).not.toContain("wrangler.jobs.jsonc");
+      expect(r.log).not.toContain("deploy wrangler.jobs.jsonc");
       await minutesPass(16);
       await looksEndAt(served() === "7@100" ? 7 : 3, []);
       landsLate();
@@ -1999,7 +2041,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(r.status).toBe(1);
     expect(r.output).toContain(BY_HAND);
     expect(switches).toEqual(made);
-    expect(r.log).not.toContain("wrangler.jobs.jsonc");
+    expect(r.log).not.toContain("deploy wrangler.jobs.jsonc");
   }, 60_000);
 
   /** What an operator can decide while web serves version `n`, and what web serves then. */
@@ -2101,7 +2143,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       const r = await release({ ...requested(0, "first"), RUNNER_TEMP: temp });
       expect(r.status).toBe(1);
       expect(r.output).toContain(BY_HAND);
-      expect(r.log).not.toContain("wrangler.jobs.jsonc");
+      expect(r.log).not.toContain("deploy wrangler.jobs.jsonc");
       expect((await afterScript()).output).toContain("Nothing to take back");
       expect((await recover(NEW, "--wait")).status).toBe(0);
       await minutesPass(16);
@@ -2124,52 +2166,69 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(r.log).toContain("deploy wrangler.jobs.jsonc");
   }, 60_000);
 
-  /** The Jobs deploy of a release, with the real wrangler and a small Worker. */
-  const deploysJobs = async (state = world()) => {
-    const [file, config] = ["web-release.json", "jobs.jsonc"].map((name) => join(temp, name));
-    writeFileSync(join(temp, "jobs.js"), "export default { scheduled() {} };");
+  /** One Jobs command of a release, with the real wrangler and a small Worker. */
+  const wranglerForJobs = (...command: string[]) => {
+    const config = join(temp, "jobs.jsonc");
+    writeFileSync(
+      join(temp, "jobs.js"),
+      "export class LiveHub {}\nexport default { scheduled() {} };",
+    );
     const worker = { name: JOBS, main: "jobs.js", compatibility_date: "2026-09-29" };
-    const reached = { workers_dev: false, preview_urls: false, triggers: { crons: ["0 0 * * *"] } };
-    writeFileSync(config!, JSON.stringify({ ...worker, ...reached }));
+    const reached = { workers_dev: false, preview_urls: false, observability: { enabled: true } };
+    writeFileSync(config, JSON.stringify({ ...worker, ...reached, ...jobsWorker }));
+    const wrangler = "node_modules/wrangler/bin/wrangler.js";
+    return [process.execPath, wrangler, ...command, "--config", config];
+  };
+  const quiet = { WRANGLER_SEND_METRICS: "false" };
+  /** The Jobs switch of a release to version 7, which it uploaded before. */
+  const deploysJobs = async (state = world()) => {
+    const file = join(temp, "web-release.json");
     const node = join(temp, "bin/node");
-    const start = [node, "ci/web-release.mjs", "start", "production", file!];
+    const start = [node, "ci/web-release.mjs", "start", "production", file];
     state.versions[JOBS]!.push(version(7, NEW));
     const started = await run(start, state, requested(0));
     expect(started.status, started.output).toBe(0);
     writes = [];
     return run(
-      [node, "ci/web-release.mjs", "jobs", "production", file!, "--", process.execPath].concat(
-        ...["node_modules/wrangler/bin/wrangler.js", "deploy", "--config", config!, "--tag", NEW],
+      [node, "ci/web-release.mjs", "jobs", "production", file, "--"].concat(
+        wranglerForJobs("versions", "deploy", `${uuid(7)}@100`, "--yes"),
       ),
       current(),
-      { WRANGLER_SEND_METRICS: "false" },
+      quiet,
     );
   };
-  const UPLOAD = `POST ${JOBS}/versions`;
   const jobsServed = () => shown(current().deployments[JOBS]!.at(-1)!.versions);
 
   it("does not take the Jobs deploy of a release for the move of an operator", async () => {
     const r = await deploysJobs();
     expect(r.status, r.output).toBe(0);
-    expect(writes).toEqual([
-      UPLOAD,
-      `POST ${JOBS}/deployments`,
-      `PATCH ${JOBS}/script-settings`,
-      `POST ${JOBS}/subdomain`,
-      `PUT ${JOBS}/schedules`,
-    ]);
+    expect(writes).toEqual([`POST ${JOBS}/deployments`, `PATCH ${JOBS}/script-settings`]);
     expect(jobsServed()).toBe("7@100");
     // This one waited behind it. Nobody decided anything since.
     const waited = await release(requested(10), current());
     expect(waited.status, waited.output).toBe(0);
   }, 60_000);
 
-  it("writes nothing more to Jobs when an operator moves it during the upload", async () => {
-    uploading = () => rollback("jobs", 12, current());
+  it("moves no traffic with the Jobs upload and the crons of a release", async () => {
+    const upload = await run(wranglerForJobs("versions", "upload", "--tag", NEW), world(), quiet);
+    expect(upload.status, upload.output).toBe(0);
+    expect(writes).toEqual([`POST ${JOBS}/versions`]);
+    writes = [];
+    const crons = await run(wranglerForJobs("triggers", "deploy"), world(), quiet);
+    expect(crons.status, crons.output).toBe(0);
+    expect(writes).toEqual([`POST ${JOBS}/subdomain`, `PUT ${JOBS}/schedules`]);
+    expect(jobsServed()).toBe("13@100");
+  }, 60_000);
+
+  it("writes nothing to Jobs when an operator moves it just before the switch", async () => {
+    looking = async () => {
+      looking = () => {};
+      await operatorMovesJobsTo(12);
+    };
     const r = await deploysJobs();
     expect(r.status).toBe(1);
     expect(r.output).toContain(BY_HAND);
-    expect(writes).toEqual([`POST ${JOBS}/deployments`, UPLOAD]);
+    expect(writes).toEqual([`POST ${JOBS}/deployments`]);
     expect(jobsServed()).toBe("12@100");
   }, 60_000);
 
@@ -3169,7 +3228,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(served()).toBe(STEPS[1]);
   }, 60_000);
 
-  it("does not cancel a deploy that waits for its turn", () => {
+  it("keeps a scheduled look out of the queue of deploys", () => {
     const groups = readdirSync(".github/workflows")
       .map((file) => readFileSync(join(".github/workflows", file), "utf8"))
       .filter((text) => text.includes("ci/web-release.mjs recover"))
@@ -3203,10 +3262,8 @@ describe("what the gate looks at", () => {
     ["GET", `${web}/domains/records`, null],
     ["POST", `${web}/deployments?force=true`, { worker: "web", part: "deployments" }],
     ["PATCH", `${web}/script-settings`, { worker: "web", part: "script-settings" }],
-    ["POST", `${jobs}/versions?bindings_inherit=strict`, { worker: "jobs", part: "versions" }],
-    ["PUT", `${jobs}/schedules`, { worker: "jobs", part: "schedules" }],
-    ["POST", `${jobs}/subdomain`, { worker: "jobs", part: "subdomain" }],
-    ["PUT", "/accounts/a/queues/q-1/consumers/c-1", null],
+    ["POST", `${jobs}/deployments`, { worker: "jobs", part: "deployments" }],
+    ["PATCH", `${jobs}/script-settings`, { worker: "jobs", part: "script-settings" }],
   ])("passes %s %s", (method, url, write) => {
     expect(allowedWrite("staging", method, url)).toEqual(write);
   });
@@ -3222,7 +3279,12 @@ describe("what the gate looks at", () => {
     ["DELETE", web],
     ["DELETE", `${web}/deployments/d`],
     ["PUT", `${web}/deployments`],
-    // Jobs: its deploy, and nothing else of it.
+    // Jobs: its traffic too. The whole script would move that without a deployment request.
+    ["PUT", `${jobs}?excludeScript=true&bindings_inherit=strict`],
+    ["POST", `${jobs}/versions`],
+    ["POST", `${jobs}/subdomain`],
+    ["PUT", `${jobs}/schedules`],
+    ["PUT", "/accounts/a/queues/q-1/consumers/c-1"],
     ["PUT", `${jobs}/domains/records`],
     ["PUT", `${jobs}/secrets`],
     ["POST", `${jobs}/versions/../deployments`],

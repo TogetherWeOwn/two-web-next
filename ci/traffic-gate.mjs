@@ -17,11 +17,9 @@ import {
   recordReplaced,
   servedBy,
   silentAlerts,
-  taggedCommit,
   webDeployments,
   withDatabase,
 } from "./alert-writers.mjs";
-import { checkoutProblem } from "./clean-checkout.mjs";
 
 // Runs one wrangler command and stands between it and Cloudflare. Only this
 // process holds the API token, so a switch cannot reach Cloudflare without it.
@@ -34,49 +32,26 @@ import { checkoutProblem } from "./clean-checkout.mjs";
 // Only how long the gate waits for an answer. Without one the claim stays.
 const ANSWER_MS = 30_000;
 const CONFIRM_TRIES = 10;
-// What a command may write besides traffic. Web gets next to nothing: a full
-// `wrangler deploy` moves traffic before it touches the custom domain, and takes
-// that domain from another Worker without asking. It stops at its first write.
-const WRITES = {
-  web: ["PATCH script-settings"],
-  jobs: ["PATCH script-settings", "POST subdomain", "POST versions", "PUT schedules"],
-};
-const QUEUE_WRITE = /^(?:POST|PUT) \/accounts\/\w+\/queues(?:\/[\w-]+\/consumers(?:\/[\w-]+)?)?$/;
 
 const usage = "Usage: traffic-gate.mjs <production|staging> -- <wrangler command>";
 
 /**
- * The Worker of this environment that a request writes to, and the part of it.
- * Null for reads and for the queues of the Jobs deploy. Refuses every other write.
+ * The Worker of this environment that a request writes to, and the part of it: its traffic
+ * or the settings that `wrangler versions deploy` sends after that. Null for reads. Refuses
+ * every other write. A full `wrangler deploy` of web would take the custom domain from
+ * another Worker without asking, and one of Jobs would move the traffic in its upload.
  */
 export function allowedWrite(environment, method, url) {
   if (method === "GET" || method === "HEAD") return null;
   const path = url.split("?")[0];
-  if (QUEUE_WRITE.test(`${method} ${path}`)) return null;
   const [, name, part] = /^\/accounts\/\w+\/workers\/scripts\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
   const names = WORKERS[environment];
   const worker = Object.keys(names).find((key) => names[key] === name);
-  const write = `${method} ${part}`;
-  if (worker && (write === "POST deployments" || WRITES[worker].includes(write)))
+  if (worker && ["POST deployments", "PATCH script-settings"].includes(`${method} ${part}`))
     return { worker, part };
   throw new Refusal(
-    `${method} ${path} is not part of moving ${environment} web or Jobs, so it was not sent. Release web with ${environment === "staging" ? "npm run deploy" : "scripts/deploy.sh"}, not with wrangler deploy.`,
+    `${method} ${path} is not part of moving ${environment} web or Jobs, so it was not sent. Release with ${environment === "staging" ? "scripts/deploy-staging.sh" : "scripts/deploy.sh"}, not with wrangler deploy.`,
   );
-}
-
-/** Refuses an upload whose tag does not name exactly the code it was built from. */
-async function assertUpload(contentType, body) {
-  const request = new Request("http://localhost", {
-    method: "POST",
-    headers: { "content-type": contentType },
-    body,
-  });
-  const form = await request.formData();
-  const metadata = await readResponseJson(new Response(form.get("metadata")));
-  const commit = taggedCommit(metadata.annotations?.["workers/tag"]);
-  if (!commit) throw new Refusal('Name the commit: --tag "$(git rev-parse HEAD)"');
-  const problem = checkoutProblem(commit);
-  if (problem) throw new Refusal(problem);
 }
 
 /** The one version a deployment request brings in, next to the version a release would go back to. */
@@ -229,7 +204,6 @@ export async function runGated(environment, move, command) {
     if (request.headers.authorization !== local) throw new Refusal("Not the command of this gate.");
     const write = allowedWrite(environment, request.method, request.url);
     if (write?.part === "deployments") return passSwitch(request, body, write.worker);
-    if (write?.part === "versions") await assertUpload(request.headers["content-type"], body);
     const response = await forward(request, body);
     return { status: response.status, text: await readResponseText(response) };
   };

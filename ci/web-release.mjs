@@ -255,9 +255,9 @@ async function finish(environment, file) {
 }
 
 /**
- * The Jobs deploy, the last move of a release. A move by hand stops it too: before the upload,
- * and again under the lock before Jobs gets the traffic. Its claim names a release without a
- * way back. As a move by hand it would stop every release that waits behind this one.
+ * The Jobs deploy, the last move of a release. A move by hand stops it too: before wrangler
+ * starts, and again under the lock before Jobs gets the traffic. Its claim names a release
+ * without a way back. As a move by hand it would stop every release that waits behind this one.
  *
  * A move by hand can still be decided while the switch of the release is on its way, and
  * Cloudflare can make that one last. Then Jobs goes to the version of the operator again.

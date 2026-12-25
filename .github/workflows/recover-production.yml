@@ -14,8 +14,8 @@ on:
 permissions:
   contents: read
 
-# Not the group of deploy-production.yml. A group keeps one waiting run, so a look
-# would cancel a deploy that waits for its turn. The database lock keeps a look and
+# Not the group of deploy-production.yml. There a look would wait behind every release,
+# and take up places among the runs that may wait. The database lock keeps a look and
 # a release apart (ci/traffic-gate.mjs), and a look leaves a running release alone.
 concurrency:
   group: two-web-next-production-recovery

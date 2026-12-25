@@ -161,29 +161,37 @@ and then Jobs of the same commit:
 
 ```bash
 npm run deploy
-node ci/traffic-gate.mjs staging -- \
-  npx wrangler deploy --config wrangler.jobs.jsonc --tag "$(git rev-parse HEAD)"
+npm run deploy -- jobs
 ```
 
 `npm run deploy` builds the Kit app, uploads it, checks it and only then moves
-traffic. It leaves the domain and the crons alone. It takes `--var NAME:value`
-after `--`, and needs the same secrets as the rollback script.
+traffic. It leaves the domain and the crons alone. With `jobs` it does the same for
+Jobs, and then sets the crons and queue consumers from `wrangler.jobs.jsonc`. It takes
+`--var NAME:value` last, and needs the same secrets as the rollback script.
+
+Both releases upload Jobs as a version and move the traffic in a request of its own. A
+full `wrangler deploy` of Jobs would do both in one request, because Jobs has a Durable
+Object class (`LiveHub`), and nothing could check or record that switch. Cloudflare
+[documents](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/#durable-object-class-lifecycle-changes)
+that a version which adds, renames or deletes such a class cannot be uploaded this way.
+A production release with such a change then stops at the upload, before the migration and
+before any traffic moves. No script here releases it. Bring it to Engineering as a
+decision of its own.
 
 Every switch goes through `ci/traffic-gate.mjs`. It runs wrangler without the API
 token and passes its requests on. When wrangler asks to move traffic, the gate
 locks out other commands, checks, records the version in
 `drizzle.worker_switches`, and only then sends the request. Besides reads, it
-sends only what this needs: the traffic and log settings of web and Jobs, and
-for Jobs also the upload, the crons and the queue consumers. It refuses every
-other write, such as a domain, a DNS record, another Worker or a web upload. So
-a full `wrangler deploy` of web stops at its first write.
+sends only what this needs: the traffic and log settings of web and Jobs. It
+refuses every other write, such as an upload, a cron, a domain, a DNS record or
+another Worker. So a full `wrangler deploy` stops at its first write.
 
 A raw `wrangler rollback`, `wrangler deploy`, `wrangler versions deploy` or
 dashboard rollback skips the check. Do not use them for these Workers.
 
-The release scripts and the gate also refuse to upload unless the checkout is
-exactly the commit in the tag, with no local edits or new files. Both scripts
-look again after the build. They do not compare installed packages, so run
+The release scripts also refuse to go on unless the checkout is exactly the
+commit in the tag, with no local edits or new files. They look before the build
+and again after the upload. They do not compare installed packages, so run
 `npm ci` and `npm ci --prefix web --include=dev` first.
 
 What the check allows:
@@ -195,9 +203,10 @@ What the check allows:
   alert is stored. To stop messages, turn it off on
   [Jobs only](#turn-delivery-off).
 - **Only the Kit app for web.** A build of the root `wrangler.jsonc` has the same
-  commit and flags, but not the routes that cancel an alert or stop messages.
-  The check knows Kit by the handlers Cloudflare lists for the version. Kit
-  exports only `fetch`.
+  commit and flags, but also handles queues and crons, which belong to Jobs. From
+  before Hono was removed, it also lacks the routes that cancel an alert or stop
+  messages. The check knows Kit by the handlers Cloudflare lists for the version.
+  Kit exports only `fetch`.
 - **An older or unknown version.** Only when nothing can go wrong with it: the
   flag is off in that version, in every web and Jobs version that served in the
   last 15 minutes and in every version an unanswered request can bring in, no
@@ -339,21 +348,22 @@ release stops at it only if Cloudflare lists it before the next step.
 
 The Jobs deploy comes after the web part, and your move stops it until Jobs gets the
 traffic, also a move that Cloudflare did not confirm. The Tail Worker comes before it and
-may already be the new one. A new Jobs version may be uploaded, but it gets no traffic.
+may already be the new one. The new Jobs version is uploaded, but it gets no traffic.
 
 After Jobs got the traffic your move serves, but the release still sets the log settings,
 crons and queue consumers of its own commit, and passes. If you move Jobs while the switch
 of the release is on its way, Cloudflare can make that one last, and Jobs then serves the
 version of the release although your move succeeded. The release takes Jobs back to your
-version and fails. If it did not get an answer, the `Recover production` job or the next
-scheduled look does that.
+version and fails, before it sets crons or queue consumers. If it did not get an answer, the
+`Recover production` job or the next scheduled look does that.
 
 Cloudflare can list a deployment later than it confirmed it. So the release reads the list
 again for about a minute after its Jobs deploy. If its own switch or a move of yours is
 still missing, the release moves nothing more and fails with "Nobody can tell which version
 Jobs should serve". Jobs then serves what it served, but the stored alerts are not settled,
-and no recovery does that later. When Cloudflare lists the deployment, run this with the
-same secrets as the script, or start "Deploy production" as a new run:
+and the crons and queue consumers of the release are not set. No recovery does that later.
+When Cloudflare lists the deployment, start "Deploy production" as a new run. To settle
+only the alerts, run this with the same secrets as the script:
 
 ```bash
 node ci/alert-writers.mjs settle production
@@ -709,8 +719,7 @@ npx --no-install wrangler queues consumer list two-internal-action
 # Both lists are empty; messages accumulate, none are lost.
 
 # 3. Attach: deploy the jobs Worker with consumers and both crons.
-node ci/traffic-gate.mjs staging -- \
-  npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"
+npm run deploy -- jobs
 npx --no-install wrangler queues consumer list two-sync-event
 npx --no-install wrangler queues consumer list two-internal-action
 # Each list shows exactly worker:two-web-jobs, once.

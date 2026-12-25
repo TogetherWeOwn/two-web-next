@@ -50,10 +50,10 @@ export const taggedCommit = (tag) => /^([0-9a-f]{40})(?:-|$)/.exec(tag ?? "")?.[
  * Reads one Cloudflare version. A version carries its own recorded variables, so
  * a rollback brings its old flags back. `alerts`: it may save or send alerts
  * (anything but a readable non-"true" flag counts). `kit`: it is the Kit app.
- * The Hono app has the same Worker names and can have the same variables, but no
- * page to turn an alert off. Cloudflare lists what the code itself handles, and
- * only Hono also handles queues and crons. `cancel`: a member can turn an alert
- * off in the profile.
+ * A build of the root wrangler.jsonc has the same Worker names and can have the same
+ * variables, but handles queues and crons too, as Cloudflare lists. Those are for
+ * Jobs, and while it was the Hono app it had no page to turn an alert off.
+ * `cancel`: a member can turn an alert off in the profile.
  */
 export function describeVersion(version, contractAt, contract) {
   const bindings = version.resources?.bindings;
@@ -189,7 +189,7 @@ export function refusals({
   // A recorded version has no `kit`: a compatible one passed this before it was recorded.
   if (target.kit === false)
     return [
-      "Cloudflare does not show it as the Kit app, whose only handler is fetch. In another app members cannot cancel alerts or use their stop links",
+      "Cloudflare does not show it as the Kit app, whose only handler is fetch. In another app members may not be able to cancel alerts or use their stop links",
     ];
   // Members can save an alert until this version serves, and it may land late.
   if (!target.cancel && [...live, ...nextWeb].some((version) => version.cancel))
