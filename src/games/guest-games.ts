@@ -2,13 +2,16 @@ import { z } from "zod";
 import type { AccountGameLists, GameListKind } from "./account-lists";
 import { type OfferSelection, offerKey } from "./offer-selection";
 
-/** One saved edition: a store offer of one game, identified by `offerKey`, never by title. */
+/** One saved edition: a store offer of one game, identified by `guestGameKey`, never by title. */
 export type GuestGame = Omit<OfferSelection, "gameId"> & {
   slug: string;
   name: string;
   edition: string | null;
   platform: string | null;
 };
+/** A product sold in two regions is two editions, as in the account's saved editions. */
+export const guestGameKey = (game: Omit<OfferSelection, "gameId">) =>
+  `${offerKey(game)}:${game.region}`;
 export const GUEST_GAMES_PATH = "/saved-games";
 /** Where sign-in returns a visitor with saved games: the copy offer on their profile. */
 export const GUEST_COPY_OFFER = "/profile#saved-games";
@@ -52,7 +55,7 @@ export async function copyGuestGames(
   chosen: ReadonlySet<string>,
 ): Promise<{ copied: string[]; kept: string[]; failed: string[] }> {
   const result = { copied: [] as string[], kept: [] as string[], failed: [] as string[] };
-  const slugs = new Set(games.filter((game) => chosen.has(offerKey(game))).map((g) => g.slug));
+  const slugs = new Set(games.filter((game) => chosen.has(guestGameKey(game))).map((g) => g.slug));
   if (slugs.size === 0) return result;
   const lists = await account.read(memberId);
   for (const game of [...lists.wishlist, ...lists.ignored, ...lists.hidden])

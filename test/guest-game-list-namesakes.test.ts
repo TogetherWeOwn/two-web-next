@@ -1,7 +1,7 @@
 import { parse } from "parse5";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { GuestGame } from "../src/games/guest-games";
-import { gameOfferHref, offerKey } from "../src/games/offer-selection";
+import { type GuestGame, guestGameKey } from "../src/games/guest-games";
+import { gameOfferHref } from "../src/games/offer-selection";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
@@ -86,19 +86,19 @@ describe("saved games that read alike", () => {
     for (const namesake of [A, E]) {
       const page = `/games/${namesake.slug}`;
       const detail = `Standard · PC · ${page}`;
-      const row = rows.find((r) => r.offer === offerKey(namesake));
+      const row = rows.find((r) => r.offer === guestGameKey(namesake));
       expect(row).toEqual({
-        offer: offerKey(namesake),
+        offer: guestGameKey(namesake),
         text: `Drift Vale ${detail}`,
         href: gameOfferHref(namesake.slug, namesake),
         remove: `Remove Drift Vale ${detail}`,
       });
       expect(row?.href?.startsWith(`${page}?`)).toBe(true);
-      expect(choices.find((c) => c.offer === offerKey(namesake))?.text).toBe(
+      expect(choices.find((c) => c.offer === guestGameKey(namesake))?.text).toBe(
         `Drift Vale (${detail})`,
       );
     }
-    expect(rows.find((r) => r.offer === offerKey(B))?.text).toBe("Drift Vale Deluxe · PC");
+    expect(rows.find((r) => r.offer === guestGameKey(B))?.text).toBe("Drift Vale Deluxe · PC");
     expect(new Set(choices.map((c) => c.text)).size).toBe(3);
     expect(new Set(rows.map((r) => r.remove)).size).toBe(3);
   });
@@ -106,13 +106,30 @@ describe("saved games that read alike", () => {
   it("names the store and product when namesakes share a game page", () => {
     const { rows, choices } = controls([A, C]);
     expect(rows.map((r) => [r.offer, r.text, r.href])).toEqual([
-      [offerKey(A), "Drift Vale Standard · PC · Xbox 9NDRIFTVALEA", gameOfferHref(A.slug, A)],
-      [offerKey(C), "Drift Vale Standard · PC · Xbox 9NDRIFTVALEC", gameOfferHref(C.slug, C)],
+      [guestGameKey(A), "Drift Vale Standard · PC · Xbox 9NDRIFTVALEA", gameOfferHref(A.slug, A)],
+      [guestGameKey(C), "Drift Vale Standard · PC · Xbox 9NDRIFTVALEC", gameOfferHref(C.slug, C)],
     ]);
     expect(choices.map((c) => c.text)).toEqual([
       "Drift Vale (Standard · PC · Xbox 9NDRIFTVALEA)",
       "Drift Vale (Standard · PC · Xbox 9NDRIFTVALEC)",
     ]);
+  });
+
+  it("adds the region only to a product saved in more than one", () => {
+    const uk = { ...A, region: "gb" };
+    expect(controls([A, uk, B]).rows.map((r) => r.text)).toEqual([
+      "Drift Vale Standard · PC · US",
+      "Drift Vale Standard · PC · GB",
+      "Drift Vale Deluxe · PC",
+    ]);
+    const { rows, choices } = controls([A, uk, C]);
+    expect(rows.map((r) => r.text)).toEqual([
+      "Drift Vale Standard · PC · Xbox 9NDRIFTVALEA · US",
+      "Drift Vale Standard · PC · Xbox 9NDRIFTVALEA · GB",
+      "Drift Vale Standard · PC · Xbox 9NDRIFTVALEC",
+    ]);
+    expect(new Set(rows.map((r) => r.remove)).size).toBe(3);
+    expect(new Set(choices.map((c) => c.text)).size).toBe(3);
   });
 
   it("gives each game the same detail whatever the order", () => {
@@ -127,8 +144,8 @@ describe("saved games that read alike", () => {
     };
     expect(byOffer([E, C, B, A])).toEqual(byOffer([A, B, C, E]));
     const mixed = byOffer([A, C, E]);
-    expect(mixed[offerKey(E)]?.[0]).toBe("Drift Vale Standard · PC · /games/drift-vale-2");
-    expect(mixed[offerKey(A)]?.[0]).toBe("Drift Vale Standard · PC · Xbox 9NDRIFTVALEA");
-    expect(mixed[offerKey(C)]?.[0]).toBe("Drift Vale Standard · PC · Xbox 9NDRIFTVALEC");
+    expect(mixed[guestGameKey(E)]?.[0]).toBe("Drift Vale Standard · PC · /games/drift-vale-2");
+    expect(mixed[guestGameKey(A)]?.[0]).toBe("Drift Vale Standard · PC · Xbox 9NDRIFTVALEA");
+    expect(mixed[guestGameKey(C)]?.[0]).toBe("Drift Vale Standard · PC · Xbox 9NDRIFTVALEC");
   });
 });

@@ -211,7 +211,7 @@ Scope below.
 ## What is retained and why
 
 - Game editions saved on a game page live only in that browser, as
-  `__Host-two_guest_games_<store>_<product>` cookies, whether or not the
+  `__Host-two_guest_games_<store>_<product>_<region>` cookies, whether or not the
   person was signed in. Saving and removing them write no database row, so
   erasure has nothing to delete and cannot clear them; clearing site data in
   the browser does. Games a member chose to copy to the account wishlist are

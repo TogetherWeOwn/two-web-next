@@ -221,7 +221,7 @@ const hasFacts = $derived(
   {/if}
 
   {#if data.guest && (data.guest.games.length || !data.guest.persisted)}
-    <GuestGameList games={data.guest.games} persisted={data.guest.persisted} returnTo={data.guest.returnTo} />
+    <GuestGameList games={data.guest.games} persisted={data.guest.persisted} full={data.guest.full} returnTo={data.guest.returnTo} />
   {/if}
   {#if data.wishlistEnabled}
     <p><a href="/profile#account-games">{data.priceAlertsEnabled ? "Manage wishlist and price alerts" : "Manage your wishlist"}</a></p>

@@ -31,8 +31,7 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
-import { copyGuestGames } from "../src/games/guest-games";
-import { offerKey } from "../src/games/offer-selection";
+import { copyGuestGames, guestGameKey } from "../src/games/guest-games";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
@@ -1013,7 +1012,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           guest("delta", "4"),
           guest("delta", "5"),
         ];
-        const chosen = new Set(browser.map(offerKey));
+        const chosen = new Set(browser.map(guestGameKey));
         // The member's own choices land after the copy read their lists and before it writes.
         const account = {
           ...store,
@@ -1105,7 +1104,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           edition: null,
           platform: null,
         };
-        expect(await copyGuestGames(store, me, [beta], new Set([offerKey(beta)]))).toEqual({
+        expect(await copyGuestGames(store, me, [beta], new Set([guestGameKey(beta)]))).toEqual({
           copied: [],
           kept: [],
           failed: ["beta"],

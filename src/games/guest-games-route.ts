@@ -16,9 +16,10 @@ import {
   type GuestCopyAccount,
   type GuestGame,
   guestGameFrom,
+  guestGameKey,
 } from "./guest-games";
 import { MAX_GAME_NAME_CHARS } from "./igdb";
-import { gameOfferHref, offerKey } from "./offer-selection";
+import { gameOfferHref } from "./offer-selection";
 import { gameSlugFromPath } from "./routes";
 
 /**
@@ -33,8 +34,21 @@ const MAX_BODY_BYTES = 8_192;
 /** A saved edition lasts 365 days after it was saved. */
 export const GUEST_GAMES_TTL_SECONDS = 365 * 24 * 60 * 60;
 
-const cookieName = (game: Pick<GuestGame, "store" | "productId">) =>
-  `${GUEST_GAME_COOKIE}${game.store}_${game.productId}`;
+const cookieName = (game: Pick<GuestGame, "store" | "productId" | "region">) =>
+  `${GUEST_GAME_COOKIE}${game.store}_${game.productId}_${game.region}`;
+
+/** How long a save's landing address may report on it. Later the address says nothing. */
+const SAVE_RESULT_SECONDS = 60;
+
+/**
+ * The result the save that just landed here wrote in its address: `sent` when its cookie
+ * was sent, `full` when there was no room. An old or shared address reports nothing.
+ */
+export function saveResult(url: URL) {
+  const [, result, at] = url.searchParams.get("saved")?.match(/^(sent|full)-(\d+)$/) ?? [];
+  if (!result || Math.abs(Date.now() / 1000 - Number(at)) > SAVE_RESULT_SECONDS) return null;
+  return result as "sent" | "full";
+}
 
 type Flags = Parameters<typeof accountGameListsEnabled>[0];
 
@@ -46,7 +60,10 @@ export function kitGuestGamesFamily(env: Flags) {
   } as const;
 }
 
-/** The editions saved in this request's cookies, and how much of the Cookie header they use. */
+/**
+ * The editions saved in this request's cookies, how much of the Cookie header they use, and
+ * the guest cookies that no longer read as one, such as those signed before a secret change.
+ */
 export async function guestGames(request: Request, secret: string | undefined) {
   const header = request.headers.get("cookie");
   const names = new Set(
@@ -56,15 +73,19 @@ export async function guestGames(request: Request, secret: string | undefined) {
       .filter((name) => name.startsWith(GUEST_GAME_COOKIE)),
   );
   const games: GuestGame[] = [];
+  const unreadable: { name: string; chars: number }[] = [];
   let chars = 0;
   for (const [name, encoded] of signedCookiePairs(header, names)) {
-    chars += name.length + encoded.length + 2;
+    const size = name.length + encoded.length + 2;
     const game = secret
       ? guestGameFrom(await verifySignedCookie(encoded, secret, "tolerant"))
       : null;
-    if (game && cookieName(game) === name) games.push(game);
+    if (game && cookieName(game) === name) {
+      games.push(game);
+      chars += size;
+    } else unreadable.push({ name, chars: size });
   }
-  return { games, chars };
+  return { games, chars, unreadable };
 }
 
 /**
@@ -104,10 +125,10 @@ type GuestGamesDeps = {
   limit: () => Promise<Response | null>;
 };
 
-function reply(status: number, location?: string, cookie?: string | null) {
+function reply(status: number, location?: string, cookies: string[] = []) {
   const headers = new Headers({ "cache-control": "private, no-store" });
   if (location) headers.set("location", location);
-  if (cookie) headers.append("set-cookie", cookie);
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
   return new Response(null, { status, headers });
 }
 
@@ -149,7 +170,7 @@ export async function handleGuestGames(
     if (limited) return limited;
   }
   const saved = await guestGames(request, env.SESSION_SECRET);
-  const listed = new Set(saved.games.map(offerKey));
+  const listed = new Set(saved.games.map(guestGameKey));
   if (intent === "save") {
     const slug = gameSlugFrom(form.get("game") ?? "", origin);
     const parsed = savedOffer.safeParse(Object.fromEntries(form));
@@ -157,23 +178,32 @@ export async function handleGuestGames(
     const { offer, ...rest } = parsed.data;
     const [store = "", productId = ""] = offer.split(":");
     const game = { ...rest, store, productId, slug };
-    const back = `${gameOfferHref(slug, { store, productId, region: rest.region })}&saved=${encodeURIComponent(offer)}#saved-games`;
-    if (listed.has(offer)) return reply(303, back);
+    const back = gameOfferHref(slug, game);
+    if (listed.has(guestGameKey(game))) return reply(303, `${back}#saved-games`);
     const cookie = await signedCookieHeader(
       cookieName(game),
       JSON.stringify(game),
       env.SESSION_SECRET,
       GUEST_GAMES_TTL_SECONDS,
     );
-    const pair = cookie.slice(0, cookie.indexOf(";"));
-    return reply(303, back, saved.chars + pair.length + 2 > MAX_COOKIE_CHARS ? null : cookie);
+    const landing = (result: "sent" | "full") =>
+      `${back}&saved=${result}-${Math.floor(Date.now() / 1000)}#saved-games`;
+    const room = MAX_COOKIE_CHARS - saved.chars - cookie.indexOf(";") - 2;
+    if (room < 0) return reply(303, landing("full"));
+    // This save replaces its own unreadable cookie. The others go only when it needs their room.
+    const others = saved.unreadable.filter(({ name }) => name !== cookieName(game));
+    const crowded = others.reduce((sum, { chars }) => sum + chars, 0) > room;
+    return reply(303, landing("sent"), [
+      cookie,
+      ...(crowded ? others.map(({ name }) => clearedCookieHeader(name)) : []),
+    ]);
   }
   if (intent === "remove") {
     const back = returnPath(form.get("return"), origin);
     const key = form.get("offer");
     if (!back || !key) return reply(400);
-    const game = saved.games.find((entry) => offerKey(entry) === key);
-    return reply(303, back, game ? clearedCookieHeader(cookieName(game)) : null);
+    const game = saved.games.find((entry) => guestGameKey(entry) === key);
+    return reply(303, back, game ? [clearedCookieHeader(cookieName(game))] : []);
   }
   if (intent === "copy") {
     try {

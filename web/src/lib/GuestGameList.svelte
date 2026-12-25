@@ -2,6 +2,7 @@
 import {
   GUEST_COPY_DECLINED,
   GUEST_GAMES_PATH,
+  guestGameKey,
   type GuestGame,
 } from "../../../src/games/guest-games";
 import { gameOfferHref, offerKey } from "../../../src/games/offer-selection";
@@ -9,11 +10,14 @@ import { gameOfferHref, offerKey } from "../../../src/games/offer-selection";
 let {
   games,
   persisted,
+  full = false,
   member = false,
   returnTo = "/profile",
 }: {
   games: readonly GuestGame[];
   persisted: boolean;
+  /** The save that just failed had no room, so no cookie was sent for it. */
+  full?: boolean;
   member?: boolean;
   returnTo?: string;
 } = $props();
@@ -21,17 +25,21 @@ let {
 const edition = (game: GuestGame) =>
   [game.edition ?? "Unknown edition", game.platform ?? "Unknown platform"].join(" · ");
 
-/** Edition and platform, plus the game page, or the store and product, for games that read alike. */
+/**
+ * Edition and platform, plus the game page, or the store and product, for games that read
+ * alike, and the region for a product saved in more than one.
+ */
 const label = (game: GuestGame) => {
+  const sameProduct = (other: GuestGame) => offerKey(other) === offerKey(game);
+  const region = games.filter(sameProduct).length > 1 ? ` · ${game.region.toUpperCase()}` : "";
   const alike = games.filter(
-    (other) => other.name === game.name && edition(other) === edition(game),
+    (other) => !sameProduct(other) && other.name === game.name && edition(other) === edition(game),
   );
-  if (alike.length < 2) return edition(game);
-  const sharesPage = alike.some((other) => other !== game && other.slug === game.slug);
+  if (alike.length === 0) return edition(game) + region;
+  const sharesPage = alike.some((other) => other.slug === game.slug);
   const store = game.store.charAt(0).toUpperCase() + game.store.slice(1);
-  return [edition(game), sharesPage ? `${store} ${game.productId}` : `/games/${game.slug}`].join(
-    " · ",
-  );
+  const detail = sharesPage ? `${store} ${game.productId}` : `/games/${game.slug}`;
+  return `${edition(game)} · ${detail}${region}`;
 };
 </script>
 
@@ -39,8 +47,8 @@ const label = (game: GuestGame) => {
   <h2 id="guest-games-heading">Saved in this browser</h2>
   <p class="muted">Only this browser keeps this list. Other browsers and devices do not see it.</p>
   {#if !persisted}
-    {#if games.length}
-      <p role="status" class="notice">Your save did not persist. There is no room for that edition in this browser's list. The games below are still saved.</p>
+    {#if full || games.length}
+      <p role="status" class="notice">Your save did not persist.{full ? " There is no room for that edition in this browser's list." : ""}{games.length ? " The games below are still saved." : ""}</p>
     {:else}
       <p role="status" class="notice">Your save did not persist, so nothing is saved in this browser. It may be blocking cookies for this site. You can keep browsing.</p>
     {/if}
@@ -49,13 +57,13 @@ const label = (game: GuestGame) => {
     <p>No saved games in this browser.</p>
   {:else}
     <ul aria-labelledby="guest-games-heading">
-      {#each games as game (offerKey(game))}
+      {#each games as game (guestGameKey(game))}
         <li>
           <a href={gameOfferHref(game.slug, game)}>{game.name}</a>
           <span>{label(game)}</span>
           <form method="post" action={GUEST_GAMES_PATH}>
             <input type="hidden" name="intent" value="remove" />
-            <input type="hidden" name="offer" value={offerKey(game)} />
+            <input type="hidden" name="offer" value={guestGameKey(game)} />
             <input type="hidden" name="return" value={returnTo} />
             <button type="submit" class="btn secondary" aria-label="Remove {game.name} {label(game)}">Remove</button>
           </form>
@@ -69,8 +77,8 @@ const label = (game: GuestGame) => {
         <input type="hidden" name="intent" value="copy" />
         <fieldset>
           <legend>Games to copy</legend>
-          {#each games as game (offerKey(game))}
-            <label><input type="checkbox" name="offer" value={offerKey(game)} /> {game.name} ({label(game)})</label>
+          {#each games as game (guestGameKey(game))}
+            <label><input type="checkbox" name="offer" value={guestGameKey(game)} /> {game.name} ({label(game)})</label>
           {/each}
         </fieldset>
         <button type="submit" class="btn">Copy chosen games</button>

@@ -14,7 +14,7 @@ import { signOut } from "../src/auth/sign-out";
 import type { Env } from "../src/env";
 import { handleAccountGameList } from "../src/games/account-list-route";
 import type { AccountGameLists, GameListKind, SavedEdition } from "../src/games/account-lists";
-import type { GuestCopyAccount, GuestGame } from "../src/games/guest-games";
+import { type GuestCopyAccount, type GuestGame, guestGameKey } from "../src/games/guest-games";
 import { kitGuestGamesFamily } from "../src/games/guest-games-route";
 import { offerKey } from "../src/games/offer-selection";
 import { safeNext } from "../src/join/service";
@@ -56,6 +56,8 @@ const caseOf = (name: string) => {
   return { ...s, slug: game.slug, path: `/games/${game.slug}?offer=${offerKey(s)}&region=us` };
 };
 const [A, B, E] = [caseOf("A"), caseOf("B"), caseOf("E")];
+/** A's product in the UK. */
+const GB = { ...A, region: "gb", path: A.path.replace("region=us", "region=gb") };
 
 async function gameDataApi(input: string | URL | Request): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -67,8 +69,12 @@ async function gameDataApi(input: string | URL | Request): Promise<Response> {
       data: { id, slug, external_ids: { igdb: [String(igdbId)] }, display: { name } },
     });
   }
-  const body = recorded.get(`${url.pathname}${url.search}`);
-  return body ? Response.json(withA1Identity(body)) : new Response(null, { status: 404 });
+  const region = url.searchParams.get("region") ?? "us";
+  const body = recorded.get(`${url.pathname}${url.search.replace("region=gb", "region=us")}`);
+  if (!body) return new Response(null, { status: 404 });
+  // The same store products, offered in the region asked for.
+  const offers = JSON.stringify(withA1Identity(body));
+  return Response.json(JSON.parse(offers.replaceAll('"region":"us"', `"region":"${region}"`)));
 }
 
 const db = drizzle(async (sql: string, params: unknown[]) => {
@@ -344,10 +350,14 @@ class Browser {
   }
 }
 
-async function gamePage(browser: Browser, path: string) {
+/** The page a browser ends on, following the page's own redirect. */
+async function gamePage(
+  browser: Browser,
+  path: string,
+): Promise<{ data: Record<string, unknown>; html: string; path: string }> {
   const url = new URL(path, WEB);
   const slug = url.pathname.replace(/^\/games\//, "");
-  const data = await loadGame({
+  const load = loadGame({
     params: { slug },
     url,
     locals: { requestId: "r1" },
@@ -355,7 +365,12 @@ async function gamePage(browser: Browser, path: string) {
     setHeaders: () => undefined,
     isDataRequest: false,
   });
-  return { data, html: renderGame(data) };
+  const data = await load.catch((thrown: { status?: number; location?: string }) => {
+    if (thrown.status === 303 && thrown.location) return thrown.location;
+    throw thrown;
+  });
+  if (typeof data === "string") return gamePage(browser, data);
+  return { data, html: renderGame(data), path };
 }
 
 async function profilePage(browser: Browser, path = "/profile") {
@@ -525,11 +540,14 @@ describe("a visitor's games saved in this browser", () => {
     expect(savedSection(fresh.html)).toBe("");
 
     const first = await saveFrom(browser, A);
-    expect(first.response.headers.get("location")).toBe(
-      `/games/drift-vale?offer=xbox%3A9NDRIFTVALEA&region=us&saved=xbox%3A9NDRIFTVALEA#saved-games`,
+    expect(first.response.headers.get("location")).toMatch(
+      /^\/games\/drift-vale\?offer=xbox%3A9NDRIFTVALEA&region=us&saved=sent-\d+#saved-games$/,
+    );
+    expect(first.landed.path).toBe(
+      "/games/drift-vale?offer=xbox%3A9NDRIFTVALEA&region=us#saved-games",
     );
     expect(first.response.headers.get("set-cookie")).toMatch(
-      /^__Host-two_guest_games_xbox_9NDRIFTVALEA=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+      /^__Host-two_guest_games_xbox_9NDRIFTVALEA_us=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
     );
     expect(text(first.landed.html)).toContain("This edition is saved in this browser.");
     await saveFrom(browser, B);
@@ -572,7 +590,7 @@ describe("a visitor's games saved in this browser", () => {
         ?.match(/^(__Host-[^=]+)=.*; Max-Age=(\d+);/)
         ?.slice(1);
     const year = String(365 * 24 * 60 * 60);
-    const [cookieA, cookieB] = ["xbox_9NDRIFTVALEA", "xbox_9NDRIFTVALEB"].map(
+    const [cookieA, cookieB] = ["xbox_9NDRIFTVALEA_us", "xbox_9NDRIFTVALEB_us"].map(
       (id) => `__Host-two_guest_games_${id}`,
     );
     const page = await gamePage(browser, A.path);
@@ -620,14 +638,14 @@ describe("a visitor's games saved in this browser", () => {
     expect(text(landed.html)).toContain(SAVE);
 
     const forged = new Browser();
-    forged.jar.set("__Host-two_guest_games_xbox_9NDRIFTVALEA", {
+    forged.jar.set("__Host-two_guest_games_xbox_9NDRIFTVALEA_us", {
       value: "%7B%7D.forged",
       lasting: true,
     });
     const signed = new Browser();
     await saveFrom(signed, A);
     const [copied] = [...signed.jar.values()];
-    if (copied) forged.jar.set("__Host-two_guest_games_xbox_9NDRIFTVALEB", copied);
+    if (copied) forged.jar.set("__Host-two_guest_games_xbox_9NDRIFTVALEB_us", copied);
     expect((await gamePage(forged, A.path)).data.guest).toMatchObject({
       games: [],
       persisted: true,
@@ -663,7 +681,7 @@ describe("a visitor's games saved in this browser", () => {
     const long = "Drift Vale ".repeat(46).slice(0, 500);
     const first = await saveNamed("W5LONG", long);
     expect(first.status).toBe(303);
-    expect(first.headers.get("set-cookie")).toMatch(/^__Host-two_guest_games_xbox_W5LONG=/);
+    expect(first.headers.get("set-cookie")).toMatch(/^__Host-two_guest_games_xbox_W5LONG_us=/);
 
     let full: Response | undefined;
     const kept: string[] = ["W5LONG"];
@@ -735,14 +753,14 @@ describe("saving in this browser whether signed in or not", () => {
 
       const { response } = await saveFrom(start, A);
       expect(response.headers.get("set-cookie"), who).toMatch(
-        /^__Host-two_guest_games_xbox_9NDRIFTVALEA=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+        /^__Host-two_guest_games_xbox_9NDRIFTVALEA_us=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
       );
       const reopened = await gamePage(start.restart(), B.path);
       expect(savedSection(reopened.html), who).toContain("Drift Vale Standard · PC");
 
       const removed = await submit(start, reopened.html, "Remove");
       expect(removed.headers.get("set-cookie"), who).toMatch(
-        /^__Host-two_guest_games_xbox_9NDRIFTVALEA=; Max-Age=0;/,
+        /^__Host-two_guest_games_xbox_9NDRIFTVALEA_us=; Max-Age=0;/,
       );
       expect(savedSection((await gamePage(start.restart(), B.path)).html), who).toBe("");
       expect(sim.state(), who).toEqual(before);
@@ -754,7 +772,7 @@ describe("saving in this browser whether signed in or not", () => {
 describe("two tabs of one browser changing the list at once", () => {
   const listed = async (browser: Browser) =>
     ((await gamePage(browser, A.path)).data.guest as { games: GuestGame[] }).games
-      .map(offerKey)
+      .map(guestGameKey)
       .sort();
   /** Both tabs send with the cookies they had before either answer arrived. */
   async function overlap(browser: Browser, first: Request, second: Request, order: "12" | "21") {
@@ -773,7 +791,7 @@ describe("two tabs of one browser changing the list at once", () => {
         formRequest(saves, e.html, SAVE),
         order,
       );
-      expect(await listed(saves)).toEqual([offerKey(A), offerKey(E)].sort());
+      expect(await listed(saves)).toEqual([guestGameKey(A), guestGameKey(E)].sort());
 
       const mixed = new Browser();
       await saveFrom(mixed, A);
@@ -784,7 +802,7 @@ describe("two tabs of one browser changing the list at once", () => {
         formRequest(mixed, other.html, SAVE),
         order,
       );
-      expect(await listed(mixed)).toEqual([offerKey(E)]);
+      expect(await listed(mixed)).toEqual([guestGameKey(E)]);
 
       const removals = new Browser();
       await saveFrom(removals, A);
@@ -803,7 +821,7 @@ describe("two tabs of one browser changing the list at once", () => {
             "content-type": "application/x-www-form-urlencoded",
           }),
         });
-      await overlap(removals, removeOne(offerKey(A)), removeOne(offerKey(E)), order);
+      await overlap(removals, removeOne(guestGameKey(A)), removeOne(guestGameKey(E)), order);
       expect(await listed(removals)).toEqual([]);
 
       const twice = new Browser();
@@ -814,7 +832,7 @@ describe("two tabs of one browser changing the list at once", () => {
         formRequest(twice, two.html, SAVE),
         order,
       );
-      expect(await listed(twice)).toEqual([offerKey(A)]);
+      expect(await listed(twice)).toEqual([guestGameKey(A)]);
     });
   }
 
@@ -826,7 +844,7 @@ describe("two tabs of one browser changing the list at once", () => {
     const stale = await submit(browser, second.html, "Remove");
     expect(stale.headers.get("set-cookie")).toBeNull();
     await saveFrom(browser, E);
-    expect(await listed(browser)).toEqual([offerKey(E)]);
+    expect(await listed(browser)).toEqual([guestGameKey(E)]);
   });
 });
 
@@ -840,7 +858,7 @@ describe("copying the guest list to a simulated account on /profile", () => {
     if (!seams.sim) throw new Error("no simulated account");
     return seams.sim;
   };
-  const chosen = [A, B, E].map(offerKey);
+  const chosen = [A, B, E].map(guestGameKey);
 
   it("offers the copy on sign-in with nothing chosen, and copies one of each game when accepted twice", async () => {
     const member = (await guestWithThree()).signIn();
@@ -908,7 +926,7 @@ describe("copying the guest list to a simulated account on /profile", () => {
   it("hides account-only games after sign-out and copies nothing for a visitor", async () => {
     const member = (await guestWithThree()).signIn();
     const offered = await profilePage(member);
-    await submit(member, offered.html, "Copy chosen games", [offerKey(A)]);
+    await submit(member, offered.html, "Copy chosen games", [guestGameKey(A)]);
     sim().add(MEMBER, "kestrel-run", "wishlist");
     const signedIn = await profilePage(member);
     save("account/4-signed-in.html", signedIn.html);
@@ -934,7 +952,7 @@ describe("signing in from a game page with games saved in this browser", () => {
     if (!seams.sim) throw new Error("no simulated account");
     return seams.sim;
   };
-  const chosen = [A, B, E].map(offerKey);
+  const chosen = [A, B, E].map(guestGameKey);
 
   /** A guest saves three editions, then uses the game page's own sign-in link. */
   async function signInFromGame(run: string) {
@@ -1029,7 +1047,7 @@ describe("signing in from a game page with games saved in this browser", () => {
 
   it("hides account-only games after a real sign-out and keeps only this browser's list", async () => {
     const { browser, offered } = await signInFromGame("sign-out");
-    await submit(browser, offered, "Copy chosen games", [offerKey(A)]);
+    await submit(browser, offered, "Copy chosen games", [guestGameKey(A)]);
     sim().add(MEMBER, "kestrel-run", "wishlist");
     const signedIn = await signedInProfile(browser, "/profile#account-games");
     save("sign-in/sign-out-3-signed-in.html", signedIn);
@@ -1161,7 +1179,7 @@ describe("one member on two browsers that share no storage", () => {
 
     const wishlisted = 'href="/games/drift-vale"';
     expect(section(after, "account-games")).not.toContain(wishlisted);
-    await submit(one, after, "Copy chosen games", [offerKey(A)]);
+    await submit(one, after, "Copy chosen games", [guestGameKey(A)]);
     await signInThrough(two, SIGN_IN);
     const second = await signedInProfile(two, "/profile");
     expect(section(second, "account-games")).toContain(wishlisted);
@@ -1178,6 +1196,268 @@ describe("one member on two browsers that share no storage", () => {
     await signedOut(replayed);
     expect(savedSection((await gamePage(one, A.path)).html)).toContain("Drift Vale Standard · PC");
     expect([...account().editions.keys()]).toEqual([offerKey(B)]);
+  });
+});
+
+describe("one store product saved in two regions", () => {
+  const regions = (data: Record<string, unknown>) =>
+    (data.guest as { games: GuestGame[] }).games.map((game) => game.region).sort();
+  const both = async () => {
+    const browser = new Browser();
+    await saveFrom(browser, A);
+    await saveFrom(browser, GB);
+    return browser;
+  };
+
+  it("offers and keeps the UK edition after the US edition is saved", async () => {
+    const browser = new Browser();
+    await saveFrom(browser, A);
+    const uk = await gamePage(browser, GB.path);
+    save("regions/1-uk-after-us.html", uk.html);
+    expect(text(uk.html)).toContain(SAVE);
+    expect(text(uk.html)).not.toContain("This edition is saved in this browser.");
+    const { landed } = await saveFrom(browser, GB);
+    expect(text(landed.html)).toContain("This edition is saved in this browser.");
+    expect(regions((await gamePage(browser.restart(), A.path)).data)).toEqual(["gb", "us"]);
+  });
+
+  it("names each region in its row, Remove name and copy choice", async () => {
+    const page = await gamePage(await both(), A.path);
+    save("regions/2-both.html", page.html);
+    expect(savedSection(page.html)).toContain("Drift Vale Standard · PC · US");
+    expect(savedSection(page.html)).toContain("Drift Vale Standard · PC · GB");
+    expect(page.html).toContain('aria-label="Remove Drift Vale Standard · PC · GB"');
+    const profile = await profilePage((await both()).signIn());
+    expect(savedSection(profile.html)).toContain("Drift Vale (Standard · PC · US)");
+    expect(savedSection(profile.html)).toContain("Drift Vale (Standard · PC · GB)");
+  });
+
+  it("saves only a region of two lowercase letters, as the cookie name states it", async () => {
+    const browser = new Browser();
+    const { html } = await gamePage(browser, GB.path);
+    for (const region of ["GB", "gbr", "g", "g_", ""]) {
+      const sent = formRequest(browser, html, SAVE);
+      const body = new URLSearchParams(await sent.clone().text());
+      expect(body.get("region")).toBe("gb");
+      body.set("region", region);
+      const response = await post({
+        request: new Request(sent.url, { method: "POST", body, headers: sent.headers }),
+      });
+      expect(response.status, region).toBe(400);
+      expect(response.headers.getSetCookie(), region).toEqual([]);
+    }
+  });
+
+  it("removes only the region whose Remove was pressed, in either order", async () => {
+    for (const [gone, left] of [
+      ["GB", "us"],
+      ["US", "gb"],
+    ] as const) {
+      const browser = await both();
+      const { html } = await gamePage(browser, A.path);
+      const form = elements(parse(html)).find(
+        (el) =>
+          el.tagName === "form" &&
+          elements(el).some((b) => attr(b, "aria-label")?.endsWith(` · ${gone}`)),
+      );
+      if (!form) throw new Error(`no Remove for ${gone}`);
+      const body = new URLSearchParams();
+      for (const input of elements(form).filter((el) => el.tagName === "input"))
+        body.append(attr(input, "name") ?? "", attr(input, "value") ?? "");
+      const response = await post({
+        request: new Request(`${WEB}/saved-games`, {
+          method: "POST",
+          body,
+          headers: browser.headers({
+            origin: WEB,
+            "content-type": "application/x-www-form-urlencoded",
+          }),
+        }),
+      });
+      expect(response.headers.getSetCookie(), gone).toHaveLength(1);
+      browser.take(response);
+      expect(regions((await gamePage(browser, A.path)).data), gone).toEqual([left]);
+    }
+  });
+
+  it("carries both regions through sign-in and copies the game once from either choice", async () => {
+    const browser = await both();
+    const landing = await signInThrough(
+      browser,
+      signInLink((await gamePage(browser, GB.path)).html),
+    );
+    const offered = await signedInProfile(browser, landing);
+    const boxes = elements(parse(offered))
+      .filter((el) => attr(el, "type") === "checkbox" && attr(el, "name") === "offer")
+      .map((el) => attr(el, "value") ?? "");
+    expect(new Set(boxes).size).toBe(2);
+    const jar = new Map(browser.jar);
+    for (const choice of [[boxes[1] ?? ""], boxes])
+      await submit(browser, offered, "Copy chosen games", choice);
+    expect(seams.sim?.state().rows).toEqual([{ memberId: MEMBER, igdbId: 9001, list: "wishlist" }]);
+    expect(browser.jar).toEqual(jar);
+  });
+});
+
+describe("what a save's landing address says later", () => {
+  const FAILED = "did not persist";
+  /** The address a browser shows once every redirect has been followed. */
+  async function landedAt(browser: Browser, edition: typeof A) {
+    const { html } = await gamePage(browser, edition.path);
+    const response = await submit(browser, html, SAVE);
+    return (await gamePage(browser, response.headers.get("location") ?? "")).path;
+  }
+  const later = async (ms: number, work: () => Promise<void>) => {
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + ms);
+    try {
+      await work();
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+  };
+
+  it("claims no failure when the edition was removed in another tab, or for someone else", async () => {
+    const browser = new Browser();
+    const address = await landedAt(browser, A);
+    const list = await gamePage(browser, B.path);
+    await submit(browser, list.html, "Remove");
+    for (const [who, visitor] of [
+      ["the same browser", browser],
+      ["another person", new Browser()],
+    ] as const) {
+      const page = await gamePage(visitor, address);
+      save(`landing/1-${who.replaceAll(" ", "-")}.html`, page.html);
+      expect(text(page.html), who).not.toContain(FAILED);
+      expect(text(page.html), who).toContain(SAVE);
+    }
+  });
+
+  it("says a blocked save failed right after it, and says nothing a minute later", async () => {
+    const blocked = new Browser(true);
+    const address = await landedAt(blocked, A);
+    expect(text((await gamePage(blocked, address)).html)).toContain(
+      "Your save did not persist, so nothing is saved in this browser. It may be blocking cookies for this site.",
+    );
+    await later(61_000, async () => {
+      for (const visitor of [blocked, new Browser()])
+        expect(text((await gamePage(visitor, address)).html)).not.toContain(FAILED);
+    });
+  });
+
+  it("ignores a result it did not write", async () => {
+    for (const saved of ["xbox:9NDRIFTVALEA", "sent-9999999999", "full-0", "lost-1", "sent-", ""])
+      expect(
+        text((await gamePage(new Browser(), `${A.path}&saved=${encodeURIComponent(saved)}`)).html),
+        saved,
+      ).not.toContain(FAILED);
+  });
+});
+
+describe("saved editions signed before the session secret changed", () => {
+  const send = async (browser: Browser, productId: string, name: string, region = "us") => {
+    const response = await post({
+      request: new Request(`${WEB}/saved-games`, {
+        method: "POST",
+        body: new URLSearchParams({
+          intent: "save",
+          game: `/games/${A.slug}`,
+          offer: `xbox:${productId}`,
+          region,
+          name,
+          edition: "",
+          platform: "",
+        }),
+        headers: browser.headers({
+          origin: WEB,
+          "content-type": "application/x-www-form-urlencoded",
+        }),
+      }),
+    });
+    browser.take(response);
+    return response;
+  };
+  /** Saves editions until the next one is refused for room. */
+  async function fill(browser: Browser, prefix: string) {
+    for (let i = 0; i < 20; i++) {
+      const response = await send(browser, `${prefix}${i}`, "Kestrel Run ".repeat(20));
+      if (!response.headers.get("set-cookie")) return;
+    }
+    throw new Error("the list never filled");
+  }
+  const rotate = () => {
+    seams.env.SESSION_SECRET = "synthetic-secret-after-rotation";
+  };
+  const products = async (browser: Browser) =>
+    ((await gamePage(browser, A.path)).data.guest as { games: GuestGame[] }).games.map(
+      (game) => game.productId,
+    );
+  const size = (browser: Browser) =>
+    [...browser.jar].reduce((sum, [name, { value }]) => sum + name.length + value.length + 2, 0);
+
+  it("saves again over a list full of unreadable cookies and blames nothing", async () => {
+    const browser = new Browser();
+    await fill(browser, "OLD");
+    rotate();
+    expect(await products(browser)).toEqual([]);
+    const { landed } = await saveFrom(browser, A);
+    save("rotation/1-saved-after-rotation.html", landed.html);
+    expect(text(landed.html)).not.toContain("did not persist");
+    expect(text(landed.html)).not.toContain("blocking cookies");
+    expect(await products(browser)).toEqual([A.productId]);
+    expect(size(browser)).toBeLessThanOrEqual(3_800);
+  });
+
+  it("keeps every readable save while it clears unreadable ones, then refuses for room", async () => {
+    const browser = new Browser();
+    for (const id of ["OLD0", "OLD1", "OLD2"]) await send(browser, id, "Kestrel Run ".repeat(20));
+    rotate();
+    await send(browser, "NEW0", "Drift Vale");
+    // There was still room, so nothing else was touched.
+    expect([...browser.jar.keys()].filter((name) => name.includes("OLD"))).toHaveLength(3);
+    await fill(browser, "MORE");
+    const kept = await products(browser);
+    expect(kept).toContain("NEW0");
+    expect(kept.length).toBeGreaterThan(3);
+    expect([...browser.jar.keys()].filter((name) => name.includes("OLD"))).toEqual([]);
+    const jar = new Map(browser.jar);
+    const refused = await send(browser, "LAST", "Kestrel Run ".repeat(20));
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    expect(browser.jar).toEqual(jar);
+    const landed = await gamePage(browser, refused.headers.get("location") ?? "");
+    expect(savedSection(landed.html)).toContain("There is no room for that edition");
+    expect(savedSection(landed.html)).toContain("The games below are still saved.");
+  });
+
+  it("replaces an unreadable copy of the same edition", async () => {
+    const browser = new Browser();
+    await saveFrom(browser, A);
+    rotate();
+    const { response } = await saveFrom(browser, A);
+    expect(response.headers.getSetCookie()).toHaveLength(1);
+    expect(browser.jar.size).toBe(1);
+    expect(await products(browser)).toEqual([A.productId]);
+  });
+
+  it("keeps a new save that replaces its own unreadable cookie in a full list", async () => {
+    const browser = new Browser();
+    await send(browser, "SAME", "Drift Vale");
+    await fill(browser, "OLD");
+    rotate();
+    // The game has a longer name now, so this save needs the others' room.
+    const response = await send(browser, "SAME", "Kestrel Run ".repeat(40));
+    expect(response.headers.getSetCookie().length).toBeGreaterThan(2);
+    expect(await products(browser)).toEqual(["SAME"]);
+  });
+
+  it("names room, not blocked cookies, for one edition too long to fit", async () => {
+    const browser = new Browser();
+    const refused = await send(browser, "HUGE", "\u6f22".repeat(500));
+    expect(refused.status).toBe(303);
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    const landed = await gamePage(browser, refused.headers.get("location") ?? "");
+    expect(savedSection(landed.html)).toContain("There is no room for that edition");
+    expect(savedSection(landed.html)).not.toContain("blocking cookies");
   });
 });
 
@@ -1319,7 +1599,7 @@ describe("saving and removing spend the site's per-client form budget", () => {
     // Each person toggles edition A: save, remove, save, ... until the address has spent 30.
     for (let i = 0; i < WRITE_THROTTLE_PER_MINUTE; i++) {
       const person = people[i % 2]!;
-      const listed = person.jar.has("__Host-two_guest_games_xbox_9NDRIFTVALEA");
+      const listed = person.jar.has("__Host-two_guest_games_xbox_9NDRIFTVALEA_us");
       const html = listed ? (await gamePage(person, A.path)).html : page.html;
       const response = await sendFrom(address, person, html, listed ? "Remove" : SAVE);
       expect(response.status, `request ${i + 1}`).toBe(303);
@@ -1364,7 +1644,9 @@ describe("saving and removing spend the site's per-client form budget", () => {
       const other = new Browser();
       const own = await gamePage(other, A.path);
       expect((await sendFrom(address, other, own.html, SAVE)).status, address).toBe(303);
-      expect([...other.jar.keys()], address).toEqual(["__Host-two_guest_games_xbox_9NDRIFTVALEA"]);
+      expect([...other.jar.keys()], address).toEqual([
+        "__Host-two_guest_games_xbox_9NDRIFTVALEA_us",
+      ]);
     }
     const v6 = new Browser();
     const v6page = await gamePage(v6, A.path);
@@ -1374,7 +1656,7 @@ describe("saving and removing spend the site's per-client form budget", () => {
     counter.wait(61);
     const retried = await sendFrom("203.0.113.7", neighbour, page.html, SAVE);
     expect(retried.status).toBe(303);
-    expect([...neighbour.jar.keys()]).toEqual(["__Host-two_guest_games_xbox_9NDRIFTVALEA"]);
+    expect([...neighbour.jar.keys()]).toEqual(["__Host-two_guest_games_xbox_9NDRIFTVALEA_us"]);
   });
 
   it("spends nothing on refusals that come first: disabled, cross-site, oversized and unknown", async () => {
@@ -1516,7 +1798,7 @@ describe.skipIf(!throttleDatabase)("the saved-games budget on a disposable Postg
     await sql`UPDATE web_throttle_hits SET at = at - interval '61 seconds' WHERE bucket = 'saved-games:192.0.2.30'`;
     const retried = await sendFrom("192.0.2.30", member, landed.html, "Remove");
     expect(retried.status).toBe(303);
-    expect(member.jar.has("__Host-two_guest_games_xbox_9NDRIFTVALEA")).toBe(false);
+    expect(member.jar.has("__Host-two_guest_games_xbox_9NDRIFTVALEA_us")).toBe(false);
   });
 
   it("cleans up rows older than five minutes on a later check and keeps fresh rows", async () => {

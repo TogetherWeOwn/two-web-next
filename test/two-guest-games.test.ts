@@ -3,8 +3,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AccountGameLists, GameListKind } from "../src/games/account-lists";
-import { copyGuestGames, type GuestCopyAccount, type GuestGame } from "../src/games/guest-games";
-import { offerKey, selectedOffer } from "../src/games/offer-selection";
+import {
+  copyGuestGames,
+  type GuestCopyAccount,
+  type GuestGame,
+  guestGameKey,
+} from "../src/games/guest-games";
+import { selectedOffer } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
 import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
@@ -163,7 +168,7 @@ describe("copying the guest list to a simulated account", () => {
     const sim = simulatedAccount([MEMBER]);
     sim.add(MEMBER, "kestrel-run", "ignored");
     const before = sim.state();
-    const chosen = new Set([offerKey(A), offerKey(B), offerKey(E)]);
+    const chosen = new Set([guestGameKey(A), guestGameKey(B), guestGameKey(E)]);
 
     const run1 = await copyGuestGames(sim.account, MEMBER, browser().read().games, chosen);
     expect(run1).toEqual({ copied: ["drift-vale", "drift-vale-2"], kept: [], failed: [] });
@@ -195,7 +200,7 @@ describe("copying the guest list to a simulated account", () => {
       sim.account,
       MEMBER,
       browser().read().games,
-      new Set([offerKey(B)]),
+      new Set([guestGameKey(B)]),
     );
     expect(result.copied).toEqual(["drift-vale"]);
     expect(sim.state().rows).toEqual([{ memberId: MEMBER, igdbId: 9001, list: "wishlist" }]);
@@ -222,7 +227,7 @@ describe("copying the guest list to a simulated account", () => {
 
   it("creates no account for an unknown member", async () => {
     const sim = simulatedAccount([MEMBER]);
-    const all = new Set([offerKey(A), offerKey(E)]);
+    const all = new Set([guestGameKey(A), guestGameKey(E)]);
     const result = await copyGuestGames(sim.account, "no-such-member", browser().read().games, all);
     expect(result).toEqual({ copied: [], kept: [], failed: ["drift-vale", "drift-vale-2"] });
     expect(sim.state()).toEqual({ users: [MEMBER], rows: [] });
@@ -231,7 +236,7 @@ describe("copying the guest list to a simulated account", () => {
   it("hides account-only games after sign-out", async () => {
     const sim = simulatedAccount([MEMBER]);
     const tab = { read: () => ({ games: [A, B], persisted: true }) };
-    await copyGuestGames(sim.account, MEMBER, tab.read().games, new Set([offerKey(A)]));
+    await copyGuestGames(sim.account, MEMBER, tab.read().games, new Set([guestGameKey(A)]));
     sim.add(MEMBER, "kestrel-run", "wishlist");
 
     const signedIn =
