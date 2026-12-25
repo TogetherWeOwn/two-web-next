@@ -18,6 +18,10 @@ run_without_git() {
 
   mkdir -p "$work_dir/.github" || exit 126
   cp -RP .github/scripts .github/workflows "$work_dir/.github/" || exit 126
+  if [[ -f scripts/preview.sh && ! -L scripts/preview.sh ]]; then
+    mkdir -p "$work_dir/scripts" || exit 126
+    cp -P scripts/preview.sh "$work_dir/scripts/preview.sh" || exit 126
+  fi
   if [[ -f .gitignore && ! -L .gitignore ]]; then
     cp -P .gitignore "$work_dir/.gitignore" || exit 126
   fi
