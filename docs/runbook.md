@@ -896,8 +896,8 @@ After capture, `deploy-production` runs
 `node ci/production-deploy-gate.mjs --check-ancestry` from the trusted
 **workflow-head** checkout, before candidate checkout, migration checks or any
 promotion side effects. For `workflow_run`, `schedule`, and manual dispatch
-with an empty `sha`, live production must name a full 40-hex commit. Equality
-retains the clean no-op once the renderer check passes. Otherwise GitHub's exact-SHA
+with an empty `sha`, live production must name a full 40-hex commit. An equal
+commit passes without a lookup. Otherwise GitHub's exact-SHA
 `compare/<live>...<candidate>` must positively prove a forward descendant:
 `ahead`, positive integral `ahead_by`, zero `behind_by`, matching total count,
 and both base and merge-base equal to live. A behind or divergent candidate
@@ -905,6 +905,10 @@ is a **refusal**, not a quiet no-op; missing, inconsistent, malformed or
 unavailable evidence also fails closed. No candidate checkout or downstream
 deployment runs after that refusal. The guard does not search for a different
 candidate or change staging skip policy.
+
+No workflow runs this check today. [`scripts/deploy.sh`](../scripts/deploy.sh) does
+not compare its commit with the live one, so deploying the commit that is already
+live uploads a new version of it and promotes that version.
 
 After rollback-target capture, the same workflow-head guard runs again with
 `LIVE_SHA` bound to the **recorded rollback commit**, still before candidate
