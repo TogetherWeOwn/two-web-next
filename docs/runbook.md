@@ -2062,8 +2062,8 @@ production dump, including when the Environment has only the branch rule.
 A staging run never has `PRODUCTION_BACKUP_DATABASE_URL` mapped into any step.
 Provision `PRODUCTION_BACKUP_DATABASE_URL` on the `production` Environment only.
 A repo-level secret is readable by any job without that gate, so delete it there.
-`ci/check-production-secrets.test.mjs` fails any workflow job that reads a
-`PRODUCTION_*` secret without binding `production`.
+CI's Lint job runs `.github/scripts/workflow-environment.test.cjs`, which fails any
+workflow job that reads a `PRODUCTION_*` secret without binding `production`.
 
 For branch `staging`, the manifest is
 `neon/staging-staging/MANIFEST.txt`, daily dumps are
