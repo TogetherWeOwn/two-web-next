@@ -47,13 +47,9 @@ export async function signOut(
         if (statusHash && /^[a-f0-9]{64}$/.test(statusHash)) await store.revokeLineage(statusHash);
       }
     } catch (err) {
-      console.error(
-        everywhere ? "logout everywhere revocation failed" : "logout revocation failed",
-        {
-          exception: exceptionClass(err),
-          request_id: safeRequestId(requestId),
-        },
-      );
+      const fields = { exception: exceptionClass(err), request_id: safeRequestId(requestId) };
+      if (everywhere) console.error("logout everywhere revocation failed", fields);
+      else console.error("logout revocation failed", fields);
       return revocationUnavailable(request, requestId);
     }
   }

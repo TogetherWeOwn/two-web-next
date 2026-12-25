@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { readSignedSessionToken } from "../src/http/session";
 import { QA_HEADER, STAGING_APP_URL } from "../src/qa";
 import { hashToken } from "../src/sessions";
 import { mergeCookies, recoveryFixture } from "./fixtures/session-recovery";
@@ -155,6 +156,41 @@ it.each([undefined, "false"])(
       bindings,
     );
     expect(await status.json()).toEqual({ authenticated: true });
+  },
+);
+
+it.each([undefined, "false"])(
+  "distinguishes a missing QA status cookie from a failed session write with KIT_ROUTE_AUTH=%s",
+  async (flag) => {
+    const credential = "synthetic-qa-proof".repeat(2);
+    const f = recoveryFixture(STAGING_APP_URL, { QA_AUTH_TOKEN: credential });
+    const login = () =>
+      site.request(
+        "/auth/%71a/qa%2Dmember",
+        { method: "POST", headers: { origin: STAGING_APP_URL, [QA_HEADER]: credential } },
+        { ...f.env, KIT_ROUTE_AUTH: flag },
+      );
+    const owner = flag === "false" ? null : "kit";
+
+    f.sessions.statusHash = async () => null;
+    const saved = await login();
+    expect(saved.status).toBe(204);
+    expect(saved.headers.get("x-two-renderer")).toBe(owner);
+    expect(saved.headers.getSetCookie()).toHaveLength(1);
+    const request = new Request(STAGING_APP_URL, { headers: { cookie: mergeCookies("", saved) } });
+    const token = await readSignedSessionToken(request, f.env.SESSION_SECRET);
+    expect(token).toBeTruthy();
+    expect(await f.sessions.get(await hashToken(token!))).toMatchObject({
+      userId: "900000000000001396",
+    });
+
+    f.sessions.create = async () => {
+      throw Object.assign(new Error("session store offline"), { code: "ECONNREFUSED" });
+    };
+    const failed = await login();
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get("x-two-renderer")).toBe(owner);
+    expect(failed.headers.getSetCookie()).toEqual([]);
   },
 );
 
