@@ -1,7 +1,9 @@
+import { parse } from "parse5";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
 import { allowedRoom, homeVoiceFixture } from "./fixtures/kit-home-voice";
 import { htmlText } from "./helpers/html-text";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 let renderPage: RenderPage;
@@ -11,6 +13,14 @@ const heroPills = (html: string) =>
   Array.from(html.matchAll(/<p class="strap\b[^>]*>([\s\S]*?)<\/p>/g), ([, pill]) =>
     htmlText(pill!),
   );
+
+/** The pill is a flex box. Each of these wraps as a column of its own. */
+const pillColumns = (html: string) =>
+  elements(parse(html))
+    .filter((el) => attr(el, "class")?.split(/\s+/).includes("strap"))
+    .flatMap((pill) => pill.childNodes)
+    .map(textOf)
+    .filter((text) => text.trim());
 
 const INVITE_URL = "https://discord.gg/invite";
 const APP_URL = "https://example.test";
@@ -138,6 +148,11 @@ describe("Kit home SSR render: live voice", () => {
     expect(heroPills(renderPage(data))).toEqual([
       "A close-knit gaming clan / mostly evenings / 18+",
     ]);
+  });
+
+  it.each(["member", "frozen"] as const)("wraps the %s update as one sentence", (state) => {
+    const html = renderPage(baseData({ session: memberSession, voice: homeVoiceFixture(state) }));
+    expect(pillColumns(html)).toEqual(heroPills(html));
   });
 });
 
