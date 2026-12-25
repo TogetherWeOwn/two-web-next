@@ -99,6 +99,14 @@ from the profile and from the unsubscribe link, and a later pass without a
 send after withdrawal. The profile must still allow withdrawal if the relay is
 unbound while the game lists are on.
 
+**Keep email signup closed in production.** No Worker passes `addressExpiry` to
+`pgPruneStores` yet, so nothing deletes an unconfirmed address after its seven
+days, even with `ACCOUNT_GAME_RETENTION_ENABLED=true`. The code does not refuse
+signup in that state. Leave `PRICE_ALERT_MAILER` unbound on the production Kit
+web Worker until a release passes the recorded decisions and a staging pass with
+synthetic accounts shows that a 167-hour address stays, a 168-hour address goes
+and a stop holds. The 12-month prune does not depend on this.
+
 ### Before flag-on
 
 The cron owner must have Workers Logs enabled and automatic traces disabled.
