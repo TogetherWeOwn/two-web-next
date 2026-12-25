@@ -12,7 +12,7 @@ const SLOT = {
   title: "Clan night",
   body: "Friday at eight",
   url: "https://example.test/clan",
-  is_published: "1",
+  is_published: "on",
   position: "2",
   starts_at: "2030-06-05 20:00",
   ends_at: "",
@@ -76,7 +76,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sending a create form again", () => 
     ]);
     expect(a).toBe(b);
     expect(await send("/admin/featured", SLOT)).toBe(a);
-    expect(await slots()).toHaveLength(1);
+    expect((await slots()).map((row) => row.isPublished)).toEqual([true]);
   });
 
   it("still creates what is not the same form sent again", async () => {
