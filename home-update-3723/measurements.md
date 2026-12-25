@@ -134,7 +134,7 @@ Each cell is what a person reads, line by line and left to right. ⏎ marks a ne
 
 - Visitor lines out of order: 2 of 35 before, 0 of 35 after.
 - Member lines out of order: 0 of 46 before, 0 of 46 after.
-- The dot has the same size and colour before and after in every reading: green while fresh, yellow while stale. The box has the same height.
+- The dot has the same size and colour before and after in every reading. It is green for visitors and pink for members while fresh, and yellow for both while stale. The box has the same height.
 - Nothing scrolls sideways and no letter leaves its box.
 - With no numbers a member's pill shows the club line, and a visitor sees no update line, as before.
 - `probe.mjs` and `run.sh` produced these readings. They ran from an untracked folder in the checkout.
