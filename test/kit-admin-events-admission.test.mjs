@@ -195,6 +195,7 @@ describe("Kit admin events-list load: moderator admission ordering", () => {
         capacity: 8,
         rsvpOpen: true,
         goingCount: 4,
+        updatedAt: new Date("2026-10-01T00:00:00.000Z"),
       },
     ];
     const headerCalls = [];
