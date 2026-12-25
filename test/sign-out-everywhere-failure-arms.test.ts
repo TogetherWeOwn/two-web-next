@@ -307,9 +307,23 @@ it("a browser whose session a newer sign-in ended is told, and signing in again 
   expect(await store.get(phone)).not.toBeNull();
   const landing = await app.request(res.headers.get("location")!, {}, env);
   const page = await landing.text();
-  expect(page).toContain("we couldn't sign out your other devices");
+  expect(page).toContain("If another device is still signed in, sign in again to sign it out.");
   expect(page).toContain('href="/auth/discord" data-testid="notice-retry"');
 
   await signIn();
   expect(await store.get(phone)).toBeNull();
+});
+
+it("after a double-click signs out every device, the second answer does not say it failed", async () => {
+  const store = createMemorySessionStore();
+  const expiresAt = new Date(Date.now() + 3_600_000);
+  const [laptop, phone] = [await mint(store, expiresAt), await mint(store, expiresAt)];
+  const click = () => post("/logout/everywhere", store, laptop.cookie, "text/html");
+
+  expect((await click()).headers.get("location")).toBe("/");
+  expect(await store.get(phone.hash)).toBeNull();
+  const second = await click();
+  const page = await (await app.request(second.headers.get("location")!, {}, envFor(store))).text();
+  expect(page).toContain("This browser was already signed out.");
+  expect(page).not.toContain("couldn't sign out");
 });

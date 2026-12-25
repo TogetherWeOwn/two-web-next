@@ -134,7 +134,7 @@ describe("acceptance: notice copy is byte-identical, no new kinds", () => {
       signin_unavailable:
         "Discord did not answer just now, so we could not sign you in. This is on Discord, not you — please try again in a minute.",
       signout_incomplete:
-        "This browser was already signed out, so we couldn't sign out your other devices. Sign in again to sign them out.",
+        "This browser was already signed out. If another device is still signed in, sign in again to sign it out.",
     });
     expect(Object.keys(HOME_NOTICES).sort()).toEqual(
       [
