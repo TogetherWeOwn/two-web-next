@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -199,7 +200,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
   ],
 };
 
-type TestEnv = EnvWithAdminDb & { SESSION_STORE?: SessionStore };
+type TestEnv = EnvWithAdminDb & { SESSION_STORE?: SessionStore; BOT_READS?: unknown };
 
 type CookieJar = {
   get: (name: string) => string | undefined;
@@ -251,6 +252,12 @@ function baseEnv(overrides: Partial<TestEnv> = {}): TestEnv {
     ...overrides,
   };
 }
+
+const botReads = (answer: unknown[] | Error) =>
+  drizzle(async () => {
+    if (answer instanceof Error) throw answer;
+    return { rows: answer };
+  });
 
 function setRuntimeEnv(next: TestEnv): void {
   globalState[ENV_KEY] = next;
@@ -545,6 +552,21 @@ describe("Kit member list admission", () => {
     setRuntimeEnv(env);
     const { event } = makeLoadContext(`${APP}/members?q=a`, locals);
     await expect(memberListLoad(event)).rejects.toMatchObject(refusal);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["there is no bot database", undefined],
+    ["the bot database has no list of them", botReads(new Error("no such view"))],
+    ["staff have not confirmed the list", botReads([])],
+    ["the list belongs to another server", botReads([{ guild_id: "1", member_id: null }])],
+  ])("reads no member when nobody knows who is hidden: %s", async (_name, BOT_READS) => {
+    const reads = vi.fn(async () => ({ rows: [] }));
+    setRuntimeEnv(baseEnv({ ADMIN_DB: drizzle(reads) as never, BOT_READS }));
+    const session = { userId: VIEWER_ID, username: VIEWER_NAME, member: true, moderator: false };
+    const { event } = makeLoadContext(`${APP}/members`, { status: "authenticated", session });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(memberListLoad(event)).rejects.toMatchObject({ status: 503 });
     expect(reads).not.toHaveBeenCalled();
   });
 

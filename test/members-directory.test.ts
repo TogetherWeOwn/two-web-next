@@ -1,4 +1,6 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { asc } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { memberDataAccessLogs } from "../src/db/admin-schema";
 import { profiles, users } from "../src/db/schema";
 import { memberReadResponse } from "../src/member-reads";
 import {
@@ -6,9 +8,13 @@ import {
   parseDirectorySelection,
   readMembersDirectory,
 } from "../src/members-directory.server";
+import { createMemorySessionStore } from "../src/sessions";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+import { cookieFor, env, MEMBER } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import site from "./helpers/site-app";
+import { createWebV1Fixture } from "./helpers/web-v1-fixture";
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-12-24T15:00:00Z");
@@ -146,5 +152,60 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
     );
     expect(response.status).toBe(200);
     expect(audited).toEqual([[id(2), id(3)]]);
+  });
+
+  it("names nobody whom the bot hides, and logs nobody it left out", async ({ onTestFinished }) => {
+    const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    onTestFinished(async () => {
+      vi.useRealTimers();
+      await bot.dispose();
+    });
+    const sessions = createMemorySessionStore();
+    let earlier = 0;
+    const visit = async (query = "") => {
+      const headers = { cookie: await cookieFor(sessions, MEMBER), accept: "text/html" };
+      const bindings = {
+        ...env,
+        ADMIN_DB: fixture.db,
+        BOT_READS: bot.readDb(),
+        SESSION_STORE: sessions,
+      };
+      const response = await site.request(`/members${query}`, { headers }, bindings);
+      const rows = await fixture.db
+        .select()
+        .from(memberDataAccessLogs)
+        .orderBy(asc(memberDataAccessLogs.id));
+      const log = rows.slice(earlier);
+      earlier = rows.length;
+      return {
+        status: response.status,
+        html: await response.text(),
+        logged: log.flatMap(({ subjectUserIds }) => subjectUserIds),
+      };
+    };
+    await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
+    await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+    await bot.sql`insert into web_v1.leaderboard_visibility values (${env.DISCORD_GUILD_ID}, true)`;
+
+    // Twenty people stay visible, so hidden ones must not fill a second page.
+    for (let n = 10; n < 7 + DIRECTORY_PAGE_SIZE; n++) await add(n, `Same name ${n}`);
+    await add(40, "Avery hides", { days: 1 });
+    await add(41, "zz hides");
+    const before = await visit();
+    expect(before.html).toContain("Avery hides");
+    expect(before.html).toContain("Next page");
+
+    await bot.sql`insert into web_v1.leaderboard_hidden_members values (${id(40)}), (${id(41)})`;
+    for (const query of ["", "?page=2", "?q=hides", "?q=a"]) {
+      const { status, html, logged } = await visit(query);
+      expect(status, query).toBe(200);
+      for (const text of ["Avery hides", "zz hides", id(40), id(41)])
+        expect(html, query).not.toContain(text);
+      for (const hidden of [id(40), id(41)]) expect(logged, query).not.toContain(hidden);
+    }
+    const first = await visit();
+    expect(first.html).not.toContain("Next page");
+    expect(first.logged).toHaveLength(DIRECTORY_PAGE_SIZE);
   });
 });
