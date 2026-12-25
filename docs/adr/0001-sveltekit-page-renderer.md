@@ -135,8 +135,9 @@ also marked the Discord sign-in and join redirects, auth status, robots,
 sitemap index and `/llms.txt` as Kit. Check the shared auth selector on the
 callback and sign-out journeys before deleting their fallback.
 
-1. Move static Markdown, security.txt, vanity redirects and any remaining
-   sitemap routing. Retire the redundant SEO branch after checking the edge redirect.
+1. Static Markdown and the three vanity redirects now default to Kit. Verify
+   the production marker and validators before removing their rollback handlers.
+   Move security.txt and check the edge sitemap redirect before retiring SEO.
 2. Move event feeds including per-event calendars, event Markdown, event JSON,
    the public API and OpenAPI. Preserve draft visibility, HEAD and cache validators.
 3. Move MCP, agent event ingestion, queue and source-evidence operations. Keep

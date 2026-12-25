@@ -66,7 +66,9 @@ export async function assertStaticTextParity(fetchWorker) {
 
   const pair = async (path, status, options = {}, kit = true) => {
     const enabled = await send(path, { ...options, status, flag: "true", kit });
-    const off = await send(path, { ...options, status, kit: false });
+    const shipped = await send(path, { ...options, status, kit });
+    const off = await send(path, { ...options, status, flag: "false", kit: false });
+    assert.deepEqual(shipped, enabled, `${options.method ?? "GET"} ${path}: default route`);
     assert.deepEqual(enabled, off, `${options.method ?? "GET"} ${path}: wire parity`);
     return enabled;
   };
