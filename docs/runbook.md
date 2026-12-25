@@ -175,7 +175,7 @@ Bounded waits: the command sets its own session `statement_timeout` (10s) and `l
 
 **Symptom.** A member signs in again — a new browser, device or browser profile — but an older browser still shows them signed in, including a shared terminal they used earlier. The same incident can appear in the logs as the warning line `prior session sweep failed`.
 
-**What it means.** A fresh sign-in first creates the new session, then revokes every other live session for that member, so normally only the newest session survives (`revokeUserSessions` in [src/sessions.ts](../src/sessions.ts), called from [src/index.tsx](../src/index.tsx)). That revocation sweep is deliberately fail-open: if it fails, the sign-in still succeeds and the new session works — a sweep failure must never turn into a failed sign-in — but the older sessions were not revoked by that sign-in. The warning line carries only `request_id` and the exception class, never a Discord ID (see [the log contract](runbook-logs.md#privacy-and-boundaries)); correlate it by `request_id`, and treat repeated lines as session-store or database trouble to escalate to the DevOps & Reliability Engineer.
+**What it means.** A fresh sign-in first creates the new session, then revokes every other live session for that member, so normally only the newest session survives (`revokeUserSessions` in [src/sessions.ts](../src/sessions.ts), called from [src/http/session.ts](../src/http/session.ts)). That revocation sweep is deliberately fail-open: if it fails, the sign-in still succeeds and the new session works — a sweep failure must never turn into a failed sign-in — but the older sessions were not revoked by that sign-in. The warning line carries only `request_id` and the exception class, never a Discord ID (see [the log contract](runbook-logs.md#privacy-and-boundaries)); correlate it by `request_id`, and treat repeated lines as session-store or database trouble to escalate to the DevOps & Reliability Engineer.
 
 **What to tell the member.** Their new sign-in worked, and nothing about it is broken. Normally a fresh sign-in signs out their older sessions; this time that cleanup did not run, so an older browser can stay signed in until it has been idle for 120 minutes after its last session-refreshing page view (normal browsing there can extend that window). Signing in again from a device they control reruns the sweep and usually ends the older sessions.
 
@@ -736,6 +736,9 @@ checked. Record the serving **Worker Version ID** for
 `two-web-next-production`, its commit and the live checks in the release record.
 Confirm that version is still restorable before replacing it. The deployment
 ID and commit SHA cannot be used as the rollback target.
+
+- [Cloudflare limits rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#limits) to the 100 most recently published Worker versions. Once the recorded version falls outside that window, only the source revert below can restore that code.
+- Set `GOOD_VERSION` to the recorded Worker Version ID. With the production account ID and a token scoped to Workers Scripts Read, run this [deployable versions check](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/versions/methods/list/) in Bash. Rely on that ID only if the command prints `true` and exits 0. `(set -o pipefail; curl -fsS -H @- "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID:?}/workers/scripts/two-web-next-production/versions?deployable=true" <<<"Authorization: Bearer ${CLOUDFLARE_API_TOKEN:?}" | jq -e --arg id "${GOOD_VERSION:?}" '.success == true and any(.result.items[:100][]; .id == $id)')`
 
 To undo a routing change, restore the recorded good version from before
 that change using the command below. Verify the serving version and repeat
@@ -1928,10 +1931,10 @@ below, not its older `/up` row, define these outcomes.
 | Implemented `/admin` routes | Session resolution, admin reads and classified DB outages return sanitized **503**; missing resource DB and default required access-log failure also give **503**. Other uncaught admin-write failures use the global **500 HTML** handler; guest **302**, non-moderator **403**. |
 | `/api/agent-events` (POST) | Shared web database (`AGENT_DB` when bound, else `DATABASE_URL`, otherwise `DB`): disabled **404**, enabled without any source **503**, service DB failure **500 JSON** `internal_error` (or **503** `ingress_unavailable` when the database is unreachable). No connection failover. Bot observation failure stays a typed unavailable result; post-commit write-back uses the same optional admin carrier. |
 
-Sources: [src/index.tsx](../src/index.tsx), [auth routes](../src/auth/routes.ts),
-[join routes](../src/join/route.ts),
-[event routes](../src/events/routes.tsx), [profile routes](../src/profiles/routes.tsx) (gate in [`routes-gate.ts`](../src/profiles/routes-gate.ts), saves in [`routes-writes.tsx`](../src/profiles/routes-writes.tsx)),
-[admin guard](../src/admin/guard.ts), [admin routes](../src/admin/routes.tsx),
+Sources: [src/http/session.ts](../src/http/session.ts), [auth routes](../src/auth/routes.ts),
+[join routes](../src/join/route-start.ts),
+[event routes](../src/events/kit-event-write-fetch.ts), [profile routes](../src/profiles/kit-write-route.ts) (gate in [the protected request handler](../src/http/protected-request.ts), saves in [`kit-write.ts`](../src/profiles/kit-write.ts)),
+[admin guard](../src/admin/guard.ts), [admin routes](../src/admin/kit-serving.ts),
 [access logging](../src/access-log.ts), [agent ingress](../src/agent-events/route.ts),
 [error handler](../src/error-responses.ts). The homepage fallback is already present at
 [`eed3c8b`, `src/index.tsx:271–277`](https://github.com/TogetherWeOwn/two-web-next/blob/eed3c8b8976986d6aeb7f97e1b656d7bbbaf85c7/src/index.tsx#L271-L277),

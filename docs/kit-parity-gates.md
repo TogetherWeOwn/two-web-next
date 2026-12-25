@@ -268,7 +268,7 @@ need the original renderer.
   diff limit; past it the diff API returns 406 and Devin Review fails without
   reviewing. Biome skips these directories. The committed set was
   recorded at `9822a6e60c6b2229c8b823bb481c87fb29fa85c9`.
-- `test/fixtures/parity/signed-cookies.json` holds `hono/cookie` vectors for
+- `test/fixtures/parity/signed-cookies.json` holds independent Web Crypto signature vectors for
   every cookie `src/` signs (`node ci/parity/signed-cookies.mjs --write`).
 - `npm run check:route-parity` records the root Worker twice and
   fails on any difference. While the runtime inputs match the committed

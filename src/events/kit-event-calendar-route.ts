@@ -3,7 +3,7 @@ import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 export const EVENT_CALENDAR_ROUTE = "/events/:file{.+\\.ics}";
 
 // Keep the literal mount and suffix, and require one segment. A line break
-// in the decoded segment goes to Hono's detail JSON route, where .+ fails.
+// in the decoded segment fails the .+ calendar pattern and goes to the detail JSON route.
 const singleCalendarPath = /^\/events\/([^/\r\n\u2028\u2029]+)\.ics$/;
 const legacyCalendarPath = /^\/events\/(.+)\.ics$/;
 

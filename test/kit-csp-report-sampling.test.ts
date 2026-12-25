@@ -9,7 +9,7 @@ const REPORT = JSON.stringify({ "csp-report": { "script-sample": SYNTHETIC } });
 const MALFORMED = `{${SYNTHETIC}`;
 const MALFORMED_BYTES = new TextEncoder().encode(MALFORMED).length;
 const OVERSIZE_BYTES = 8_193;
-const MODES = ["Hono", "Kit enabled", "Kit disabled"] as const;
+const MODES = ["mounted Kit server", "Kit hook"] as const;
 const QUIET = {
   violation: 0,
   malformed: 0,
@@ -138,7 +138,7 @@ async function samplingFixture() {
     rate: string | undefined,
     draw: number,
   ) => {
-    const enabled = mode === "Kit enabled";
+    const mounted = mode === "mounted Kit server";
     const counts = countDiagnostics();
     random.mockReset().mockReturnValue(draw);
     const env = {
@@ -162,37 +162,30 @@ async function samplingFixture() {
       body,
     });
     let kitCalls = 0;
-    let fallbackCalls = 0;
-    const response =
-      mode === "Hono"
-        ? await fetchApp(request, env)
-        : await dispatchHookRequest(
-            { request, url, route: { id: PATH } },
-            {
-              appUrl: env.APP_URL,
-              resolveUnmatched(req) {
-                fallbackCalls++;
-                return fetchApp(req, env);
-              },
-              async resolve(event) {
-                kitCalls++;
-                const resolved = await fetchKitCspReports(event.request, env);
-                if (!resolved) throw new Error("The CSP adapter declined the fixture request");
-                return resolved;
-              },
-              sessionFor: unexpectedIO,
-              apiFamilies: [
-                {
-                  flag: enabled ? "true" : "false",
-                  routes: [{ method: "POST", path: PATH, enabled: true, reads: "public" }],
-                },
-              ],
+    const response = mounted
+      ? await fetchApp(request, env)
+      : await dispatchHookRequest(
+          { request, url, route: { id: PATH } },
+          {
+            appUrl: env.APP_URL,
+            async resolve(event) {
+              kitCalls++;
+              const resolved = await fetchKitCspReports(event.request, env);
+              if (!resolved) throw new Error("The CSP adapter declined the fixture request");
+              return resolved;
             },
-          );
-    expect(kitCalls).toBe(enabled ? 1 : 0);
-    expect(fallbackCalls).toBe(mode === "Kit disabled" ? 1 : 0);
+            sessionFor: unexpectedIO,
+            apiFamilies: [
+              {
+                flag: "true",
+                routes: [{ method: "POST", path: PATH, enabled: true, reads: "public" }],
+              },
+            ],
+          },
+        );
+    expect(kitCalls).toBe(mounted ? 0 : 1);
     expect(ioReads).toBe(0);
-    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(enabled ? KIT_RENDERER_VALUE : null);
+    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(response.status).toBe(204);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.body === null).toBe(true);
@@ -224,14 +217,18 @@ it.each(MODES)("pins CSP report sampling through %s", async (mode) => {
   });
 });
 
-it("shares the CSP warning budget between Hono and the admitted Kit adapter", async () => {
+it("shares the CSP warning budget between the mounted Kit server and the hook", async () => {
   const send = await samplingFixture();
   vi.spyOn(Date, "now").mockReturnValue(60_000);
   for (let i = 0; i < 20; i++) {
-    expect(await send("Hono", REPORT, "1", 0.5)).toEqual({ ...QUIET, violation: 1, draws: 0 });
+    expect(await send("mounted Kit server", REPORT, "1", 0.5)).toEqual({
+      ...QUIET,
+      violation: 1,
+      draws: 0,
+    });
   }
-  expect(await send("Kit enabled", REPORT, "0", 0)).toEqual({ ...QUIET, draws: 0 });
-  expect(await send("Kit enabled", REPORT, "1", 0.5)).toEqual({ ...QUIET, shed: 1, draws: 0 });
+  expect(await send("Kit hook", REPORT, "0", 0)).toEqual({ ...QUIET, draws: 0 });
+  expect(await send("Kit hook", REPORT, "1", 0.5)).toEqual({ ...QUIET, shed: 1, draws: 0 });
 });
 
 it("accepts single-encoded CSP aliases and declines other methods or paths", async () => {

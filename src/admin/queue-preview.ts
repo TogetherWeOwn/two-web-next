@@ -20,7 +20,7 @@ export type QueuePreviewVars = {
 function previewFailureId(c: Context<QueuePreviewVars>, selector?: string): number | null {
   const preview = c.get("queuePreviewAudit");
   if (preview) return preview.failure.id;
-  return parseFailureId(selector ?? c.req.param?.("id") ?? "");
+  return parseFailureId(selector ?? "");
 }
 
 export async function recordQueuePreviewAccess(
@@ -49,10 +49,9 @@ export async function recordQueuePreviewAccess(
 }
 
 /**
- * Register before adminGuard. Disabled means no session or source lookup.
+ * Run before adminGuard. Disabled means no session or source lookup.
  * Its post-next audit runs after the admin read capture closes, but before
  * any buffered contents leave the request. Audit failure always refuses.
- * https://hono.dev/docs/guides/middleware#execution-order
  */
 export async function queuePreviewAdmission(
   c: Context<QueuePreviewVars>,
@@ -90,10 +89,6 @@ export async function queuePreviewAdmission(
     c.res = c.json({ error: "preview_unavailable" }, 503);
   }
   c.header("cache-control", "private, no-store");
-}
-
-export function queuePreviewHandler(c: Context<QueuePreviewVars>) {
-  return respondQueuePreview(c, c.req.param?.("id") ?? "");
 }
 
 export async function respondQueuePreview(c: Context<QueuePreviewVars>, selector: string) {

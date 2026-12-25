@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { announcementStore } from "./helpers/announcement-store";
-import { HTTPException } from "hono/http-exception";
 import { ALERT_WINDOW_MS, AlertRateLimit, alertRequestError } from "../src/alerts";
 import { consume } from "../src/jobs/consumer";
 import { CALL_INTERNAL_ACTION, SYNC_EVENT } from "../src/jobs/constants";
@@ -82,8 +81,8 @@ describe("error-alert:probe drill", () => {
 
   it("dont-report errors stay silent and consume no mute", () => {
     const f = errorProbeFixture();
-    expect(f.emit("/drill-probe", new HTTPException(404))).toBe(false);
-    expect(f.emit("/drill-probe", new HTTPException(403))).toBe(false);
+    expect(f.emit("/drill-probe", new Response(null, { status: 404 }))).toBe(false);
+    expect(f.emit("/drill-probe", new Response(null, { status: 403 }))).toBe(false);
     expect(f.emit("/drill-probe", Object.assign(new Error("invalid"), { name: "ZodError" }))).toBe(
       false,
     );

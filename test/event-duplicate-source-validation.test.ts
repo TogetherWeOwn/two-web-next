@@ -1,13 +1,12 @@
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { newEventKey } from "../src/admin/validation";
 import { activityLog, events } from "../src/db/admin-schema";
 import type { Env, Session } from "../src/env";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -29,12 +28,7 @@ const env: Env = {
   DISCORD_BOT_TOKEN: "bot-token",
 };
 const store = createMemorySessionStore();
-const jsonApp = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  jsonApp,
-  async () => moderator,
-  async () => moderator,
-);
+const jsonApp = eventWrites(async () => moderator);
 
 const invalidSources = [
   { label: "blank title", field: "title", title: "   " },

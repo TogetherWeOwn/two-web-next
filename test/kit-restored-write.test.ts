@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { fileURLToPath, URL } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { isKitNoticeDocument, readKitRestoredWrite } from "../src/kit-restored-write";

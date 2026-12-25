@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { STAGING_ORIGIN } from "../operator-constants.mjs";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
@@ -61,7 +61,7 @@ async function fixtureSession(sql, userId, moderator) {
     values (${hash}, ${hash}, ${userId}, 'Redispatch fixture', true, ${moderator},
       now() + interval '1 hour', now())`;
   return (
-    await generateSignedCookie(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
+    await serializeSigned(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
       path: "/",
       secure: true,
     })

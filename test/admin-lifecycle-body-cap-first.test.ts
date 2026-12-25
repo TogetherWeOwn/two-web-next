@@ -5,7 +5,7 @@
 // route-inventory: POST /admin/events/:key/rsvp-pause
 // route-inventory: POST /admin/events/:key/rsvp-reopen
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   duplicateEvent,
   getEvent,
@@ -511,7 +511,10 @@ describe("controls: today's behavior outside the oversized-moderator case", () =
       bindings,
     );
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({ error: "invalid_failure_id" });
+    expect(await response.json()).toEqual({
+      error: "invalid_failure_id",
+      request_id: response.headers.get("x-request-id"),
+    });
     expect(throttle.store).not.toHaveBeenCalled();
     expect(throttle.sql).not.toHaveBeenCalled();
     expect(throttle.count()).toBe(0);

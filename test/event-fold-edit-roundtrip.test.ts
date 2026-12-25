@@ -1,11 +1,9 @@
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminApp } from "./helpers/admin-app";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
-import { sameOrigin } from "../src/same-origin";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -41,7 +39,7 @@ describe.skipIf(!process.env.DATABASE_URL)("fold edit-route round-trip (isolated
   let fixture: MemberDataFixture;
   let cookie: string;
   let env: Env;
-  let app: Hono<{ Bindings: Env }>;
+  let app: ReturnType<typeof adminApp>;
   const store = createMemorySessionStore();
 
   beforeAll(async () => {
@@ -74,9 +72,7 @@ describe.skipIf(!process.env.DATABASE_URL)("fold edit-route round-trip (isolated
       DISCORD_BOT_TOKEN: "bot-token",
       ADMIN_DB: fixture.db,
     } as Env;
-    app = new Hono<{ Bindings: Env }>()
-      .use("*", sameOrigin)
-      .route("/admin", adminApp({ sessionStore: store, db: fixture.db }));
+    app = adminApp({ sessionStore: store, db: fixture.db });
   });
   afterAll(async () => {
     await fixture?.dispose();

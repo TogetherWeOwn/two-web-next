@@ -1,7 +1,8 @@
-import type { Context } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import { fetchKitEventWrite } from "../src/events/kit-event-write-fetch";
+import { fetchKitEventForm } from "../src/admin/event-form";
+import { serveModeratorWrite } from "../src/http/protected-request";
 import { PER_REQUEST_STATEMENT_TIMEOUT_LOCAL } from "../src/db/connection";
 import type { Env } from "../src/env";
 import { chargeWebThrottle, checkWebThrottle } from "../src/http/throttle";
@@ -31,7 +32,7 @@ const sql = Object.assign(
     begin: (run: (tx: unknown) => Promise<unknown>) => run(sql),
   },
 );
-const ctx = (env: EnvWithThrottle) => ({ env }) as Context<{ Bindings: Env }>;
+const ctx = (env: EnvWithThrottle) => ({ env });
 const bindingEnv = {
   APP_URL: "https://next.example.test",
   DB: { connectionString: "postgres://hyperdrive.test/db" },
@@ -192,15 +193,18 @@ describe("pause/reopen exhausted budgets with DB binding only", () => {
     for (let i = 0; i < 30; i++) {
       const action = i % 2 ? "rsvp-reopen" : "rsvp-pause";
       expect(
-        (await app.request(`/events/abc/${action}`, { method: "POST", headers }, bindingEnv))
-          .status,
+        (
+          await fetchKitEventWrite(
+            new Request(`${bindingEnv.APP_URL}/events/abc/${action}`, { method: "POST", headers }),
+            bindingEnv,
+          )
+        ).status,
       ).toBe(401);
     }
     expect(hits.get("event-write:192.0.2.17")).toBe(30);
     for (const action of ["rsvp-pause", "rsvp-reopen"]) {
-      const res = await app.request(
-        `/events/abc/${action}`,
-        { method: "POST", headers },
+      const res = await fetchKitEventWrite(
+        new Request(`${bindingEnv.APP_URL}/events/abc/${action}`, { method: "POST", headers }),
         bindingEnv,
       );
       expect(res.status).toBe(429);
@@ -233,18 +237,19 @@ describe("pause/reopen exhausted budgets with DB binding only", () => {
     const env = { ...bindingEnv, SESSION_STORE: store, SESSION_SECRET: secret } as Env;
     hits.set("admin-write:192.0.2.18", 30);
     for (const action of ["rsvp-pause", "rsvp-reopen"]) {
-      const res = await app.request(
-        `/admin/events/abc/${action}`,
-        {
-          method: "POST",
-          headers: {
-            cookie,
-            origin: env.APP_URL,
-            accept: "application/json",
-            "cf-connecting-ip": "192.0.2.18",
-          },
+      const path = `/admin/events/abc/${action}`;
+      const request = new Request(new URL(path, env.APP_URL), {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: env.APP_URL,
+          accept: "application/json",
+          "cf-connecting-ip": "192.0.2.18",
         },
-        env,
+      });
+      const id = "0123456789abcdef-LHR";
+      const res = await serveModeratorWrite(request, env, id, path, (actor) =>
+        fetchKitEventForm(request, env, actor, id),
       );
       expect(res.status).toBe(429);
       expect(res.headers.get("retry-after")).toBe("30");

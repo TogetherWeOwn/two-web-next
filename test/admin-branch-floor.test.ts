@@ -1,3 +1,4 @@
+import { requestContext } from "../src/http/context";
 import {
   renderAdminPage,
   renderAdminRoute,
@@ -7,12 +8,10 @@ import {
   renderRoster,
 } from "./helpers/admin-pages";
 import { eq, sql } from "drizzle-orm";
-import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryStoreForTests } from "../src/admin/guard";
 import { dashboardJoinFunnel } from "../src/admin/join-funnel";
 import { queuePreviewAdmission } from "../src/admin/queue-preview";
-import { adminApp as endpoints } from "../src/admin/routes";
 import { adminApp } from "./helpers/admin-app";
 import {
   createEvent,
@@ -43,7 +42,6 @@ import {
 } from "../src/member-reads";
 import * as previews from "../src/jobs/preview";
 import { STAGING_APP_URL } from "../src/qa";
-import type { Context } from "hono";
 import type { QueuePreviewVars } from "../src/admin/queue-preview";
 import type { Db } from "../src/db/index";
 import {
@@ -1146,7 +1144,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
       } as Env;
       const previewStore = createMemorySessionStore();
       const previewCookie = await cookieFor(previewStore, MODERATOR);
-      const res = await new Hono().route("/admin", adminApp(previewStore)).request(
+      const res = await adminApp(previewStore).request(
         `${STAGING_APP_URL}/admin/queue/failed/7/preview`,
         {
           headers: { cookie: previewCookie, origin: STAGING_APP_URL },
@@ -1154,7 +1152,10 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
         stagingEnv,
       );
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ error: "preview_unavailable" });
+      expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
+        error: "preview_unavailable",
+      });
     } finally {
       vi.restoreAllMocks();
     }
@@ -1324,7 +1325,7 @@ describe("admin guard denials (memory store, no DB)", () => {
   it("404s an unknown panel path at the child root instead of crashing", async () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MODERATOR);
-    const res = await endpoints(store).request("/no-such-panel", { headers: { cookie } }, env);
+    const res = await adminApp(store).request("/no-such-panel", { headers: { cookie } }, env);
     expect(res.status).toBe(404);
     expect(res.headers.get("cache-control")).toContain("no-store");
   });
@@ -1340,7 +1341,7 @@ describe("admin guard denials (memory store, no DB)", () => {
   it("bounces an expired bearer to OAuth instead of 403ing a member", async () => {
     const store = createMemorySessionStore();
     const { newSessionToken } = await import("../src/sessions");
-    const { serializeSigned: serializeBearer } = await import("hono/utils/cookie");
+    const { serializeSigned: serializeBearer } = await import("./helpers/signed-cookie.mjs");
     const token = newSessionToken();
     const cookie = (
       await serializeBearer("__Host-two_session", token, env.SESSION_SECRET!, {
@@ -1357,7 +1358,7 @@ describe("admin guard denials (memory store, no DB)", () => {
 
   it("503s without any session store instead of deciding open or closed", async () => {
     const { newSessionToken } = await import("../src/sessions");
-    const { serializeSigned } = await import("hono/utils/cookie");
+    const { serializeSigned } = await import("./helpers/signed-cookie.mjs");
     const token = newSessionToken();
     const cookie = (
       await serializeSigned("__Host-two_session", token, env.SESSION_SECRET!, {
@@ -1367,7 +1368,15 @@ describe("admin guard denials (memory store, no DB)", () => {
         sameSite: "Lax",
       })
     ).split(";")[0]!;
-    const res = await endpoints().request("/events/create", { headers: { cookie } }, env);
+    const { adminGuard } = await import("../src/admin/guard");
+    const c = requestContext<QueuePreviewVars>(
+      new Request(new URL("/admin/events/new", env.APP_URL), { headers: { cookie } }),
+      { env },
+    );
+    const denied = await adminGuard()(c, async () => {
+      throw new Error("unguarded handler");
+    });
+    const res = denied ?? c.res;
     expect(res.status).toBe(503);
     expect(await res.text()).toContain("We will be right back");
   });
@@ -1383,10 +1392,15 @@ describe("admin guard denials (memory store, no DB)", () => {
       ["POST", "/featured"],
       ["POST", "/events/abc/publish"],
     ] as const) {
-      const res = await adminApp(store).request(path, { method, headers: { cookie } }, env);
+      const machine = method === "POST" && (path === "/events" || path.endsWith("/publish"));
+      const res = await adminApp(store).request(
+        path,
+        { method, headers: { cookie, accept: machine ? "application/json" : "text/html" } },
+        env,
+      );
       expect(res.status, `${method} ${path}`).toBe(403);
       const text = await res.text();
-      if (method === "POST" && (path === "/events" || path.endsWith("/publish"))) {
+      if (machine) {
         expect(JSON.parse(text), `${method} ${path}`).toMatchObject({ error: "forbidden" });
       } else {
         expect(text, `${method} ${path}`).toContain("You do not have access to this");
@@ -1445,16 +1459,18 @@ describe("admin guard direct seams (memory store, no DB)", () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MODERATOR);
     const { adminGuard } = await import("../src/admin/guard");
-    const inner = new Hono<QueuePreviewVars>();
-    inner.use("/*", adminGuard({ sessionStore: store }));
-    inner.get("/ping", (c) => {
+    const c = requestContext<QueuePreviewVars>(
+      new Request(new URL("/ping", env.APP_URL), { headers: { cookie } }),
+      { env },
+    );
+    const denied = await adminGuard({ sessionStore: store }, "/ping")(c, async () => {
       c.set("access", { resource: "events", action: "view", route: "t.ping" });
-      return keyedMemberRead(async () => {
+      await keyedMemberRead(async () => {
         declareMemberResult(["100000000000000299"]);
         return bufferedMemberText(c, "pong");
       });
     });
-    const res = await inner.request("/ping", { headers: { cookie } }, env);
+    const res = denied ?? c.res;
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toContain("no-store");
   });
@@ -1463,10 +1479,14 @@ describe("admin guard direct seams (memory store, no DB)", () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MODERATOR);
     const { adminGuard } = await import("../src/admin/guard");
-    const inner = new Hono<QueuePreviewVars>();
-    inner.use("/*", adminGuard({ sessionStore: store }));
-    inner.get("/ping", (c) => bufferedMemberText(c, "pong"));
-    const res = await inner.request("/ping", { headers: { cookie } }, env);
+    const c = requestContext<QueuePreviewVars>(
+      new Request(new URL("/ping", env.APP_URL), { headers: { cookie } }),
+      { env },
+    );
+    const denied = await adminGuard({ sessionStore: store }, "/ping")(c, async () => {
+      bufferedMemberText(c, "pong");
+    });
+    const res = denied ?? c.res;
     expect(res.status).toBe(503);
     expect(await res.text()).toContain("Member data is temporarily unavailable.");
   });
@@ -1500,22 +1520,20 @@ describe("admin guard direct seams (memory store, no DB)", () => {
 
 describe("admin queue preview admission (no DB)", () => {
   it("fails closed when a 200 response carries no preview audit context", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.use("/ping/*", (c, next) =>
-      queuePreviewAdmission(c as unknown as Context<QueuePreviewVars>, next),
-    );
-    app.get("/ping/preview", (c) => bufferedMemberJson(c, { ok: true }));
     const stagingEnv: Env = {
       ...env,
       APP_URL: STAGING_APP_URL,
       QUEUE_RECONCILE_PREVIEW_ENABLED: "true",
       QUEUE_RECONCILE_OPERATOR_ID: "100000000000000111",
     };
-    const res = await app.request(
-      `${STAGING_APP_URL}/ping/preview`,
-      { headers: { origin: STAGING_APP_URL } },
-      stagingEnv,
+    const c = requestContext<QueuePreviewVars>(
+      new Request(`${STAGING_APP_URL}/ping/preview`, { headers: { origin: STAGING_APP_URL } }),
+      { env: stagingEnv },
     );
+    const refused = await queuePreviewAdmission(c, async () => {
+      bufferedMemberJson(c, { ok: true });
+    });
+    const res = refused ?? c.res;
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "preview_unavailable" });
   });

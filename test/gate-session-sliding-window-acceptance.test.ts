@@ -1,11 +1,7 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminGuard, type AccessDecl, type Actor } from "../src/admin/guard";
 import type { Env } from "../src/env";
-import { bufferedMemberHtml } from "../src/member-reads";
-import { memberGate } from "../src/profiles/routes-gate";
-import type { ProfileApp } from "../src/profiles/routes-shared";
+import { memberApp, moderatorApp } from "./helpers/protected-session";
 import {
   createMemorySessionStore,
   hashToken,
@@ -42,26 +38,6 @@ const MODERATOR: DbSessionRow = {
   moderator: true,
 };
 
-function memberApp(store: SessionStore) {
-  const app: ProfileApp = new Hono();
-  app.use("/*", memberGate({ sessionStore: store }));
-  app.get("/profile", (c) => c.html(`<p>${c.get("viewer").id}</p>`));
-  return app;
-}
-
-function moderatorApp(store: SessionStore) {
-  const app = new Hono<{
-    Bindings: Env;
-    Variables: { adminActor: Actor; access: AccessDecl };
-  }>();
-  app.use("/*", adminGuard({ sessionStore: store }));
-  app.get("/admin", (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-window" });
-    return bufferedMemberHtml(c, `<p>${c.get("adminActor").id}</p>`);
-  });
-  return app;
-}
-
 async function sessionFor(store: SessionStore, viewer: DbSessionRow) {
   const token = newSessionToken();
   const tokenHash = await hashToken(token);
@@ -86,8 +62,8 @@ function bearerOf(pair: string): string {
 }
 
 const gates = [
-  { name: "memberGate", viewer: MEMBER, path: "/profile", app: memberApp },
-  { name: "adminGuard", viewer: MODERATOR, path: "/admin", app: moderatorApp },
+  { name: "member", viewer: MEMBER, path: "/profile", app: memberApp },
+  { name: "moderator", viewer: MODERATOR, path: "/admin", app: moderatorApp },
 ] as const;
 
 beforeEach(() => {

@@ -268,7 +268,7 @@ Scope below.
 
 `web_throttle_hits.bucket` embeds a Discord id in these budgets:
 `rsvp-write:<discord id>` (`src/events/rsvp.ts`),
-`profile-write:<discord id>` (`src/profiles/routes-admission.ts`),
+`profile-write:<discord id>` (`src/profiles/patch-core.ts`),
 `steam-sync-member:<discord id>` (`src/steam/sync.ts`) and
 `account-games-member:<discord id>` (`web/src/routes/account/games/+server.ts`).
 These rows are not

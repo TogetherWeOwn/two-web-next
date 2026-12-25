@@ -1,8 +1,7 @@
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { requestLog } from "../src/request-log";
-import { registerAgentEventsRoute } from "../src/agent-events/hono-route";
+import { AGENT_EVENTS_PATH, handleAgentEvents } from "../src/agent-events/route";
+import { dispatchHookRequest } from "../src/route-ownership";
 import type { IngressEffects } from "../src/agent-events/service";
 import type { QueueMessage } from "../src/jobs/types";
 
@@ -44,14 +43,7 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 afterEach(() => vi.restoreAllMocks());
 
-function makeApp(withRequestLog: boolean) {
-  const app = new Hono<{ Bindings: Env }>();
-  if (withRequestLog) app.use("*", requestLog);
-  registerAgentEventsRoute(app);
-  return app;
-}
-
-async function callIngress(op: string, headers: Record<string, string>, withRequestLog = true) {
+async function callIngress(op: string, headers: Record<string, string>) {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -65,18 +57,29 @@ async function callIngress(op: string, headers: Record<string, string>, withRequ
       send: async (message: TrackedSync) => void sent.push(message),
     },
   } as unknown as Env;
-  const response = await makeApp(withRequestLog).request(
-    "/api/agent-events",
-    {
-      method: "POST",
-      headers: {
-        authorization: "Bearer fixture-credential",
-        "content-type": "application/json",
-        ...headers,
-      },
-      body: JSON.stringify({ op, idempotency_key: `wb-${op}-001`, event_key: KEY }),
+  const url = new URL(AGENT_EVENTS_PATH, env.APP_URL);
+  const request = new Request(url, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer fixture-credential",
+      "content-type": "application/json",
+      ...headers,
     },
-    env,
+    body: JSON.stringify({ op, idempotency_key: `wb-${op}-001`, event_key: KEY }),
+  });
+  const response = await dispatchHookRequest(
+    { request, url, route: { id: AGENT_EVENTS_PATH } },
+    {
+      appUrl: env.APP_URL,
+      apiFamilies: [
+        {
+          flag: "true",
+          routes: [{ path: AGENT_EVENTS_PATH, method: "POST", enabled: true, reads: "public" }],
+        },
+      ],
+      resolve: ({ request, locals }) =>
+        handleAgentEvents(request, env, (locals as { requestId: string }).requestId, vi.fn()),
+    },
   );
   return { response, sent };
 }
@@ -113,12 +116,16 @@ describe("agent-events write-back request correlation (route level, hermetic)", 
     expect(JSON.stringify(sent)).not.toContain("not-a-ray-id");
   });
 
-  it("falls back to no correlation when the request has no ID context", async () => {
-    const { response, sent } = await callIngress("publish", { "cf-ray": RAY }, false);
+  it("assigns an ID to a publish without incoming headers", async () => {
+    const { response, sent } = await callIngress("publish", {});
     expect(response.status).toBe(200);
+    expect(response.headers.get("x-request-id")).toMatch(ULID);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ kind: "sync-event", eventKey: KEY });
-    expect(sent[0]!.requestId).toBeUndefined();
+    expect(sent[0]).toMatchObject({
+      kind: "sync-event",
+      eventKey: KEY,
+      requestId: response.headers.get("x-request-id"),
+    });
   });
 
   it("enqueues nothing for an op that dispatches no write-back", async () => {

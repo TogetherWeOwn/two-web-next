@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "../helpers/signed-cookie.mjs";
 import type { AccessEntry } from "../../src/access-log";
 import type { Db } from "../../src/db/index";
 import { kitAuthStatusCookieFor, kitSessionBridge, type KitLocals } from "../../src/kit-session";

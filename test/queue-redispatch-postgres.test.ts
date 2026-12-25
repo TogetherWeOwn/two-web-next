@@ -1,11 +1,10 @@
 import { randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { adminApp } from "./helpers/admin-app";
 import type { Env } from "../src/env";
 import { pgEventStore } from "../src/jobs/events";
 import type { QueueMessage } from "../src/jobs/types";
@@ -222,7 +221,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   }
 
   function request(path: string, init: RequestInit = {}) {
-    const app = new Hono().route("/admin", adminApp(store));
+    const app = adminApp(store);
     return app.request(
       `${STAGING_APP_URL}${path}`,
       {
@@ -235,7 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   }
 
   async function previewAdvice(failureId: number) {
-    const app = new Hono().route("/admin", adminApp(store));
+    const app = adminApp(store);
     const res = await app.request(
       `${STAGING_APP_URL}/admin/queue/failed/${failureId}/preview`,
       { headers: { origin: STAGING_APP_URL, cookie: bearer } },
@@ -395,7 +394,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   it("a queue failure leaves the row and the advice untouched but audits the attempt", async () => {
     await sql`update events set title = 'Changed' where event_key = ${sourceIdentity}`;
     const failureId = await seedDeadRow();
-    const app = new Hono().route("/admin", adminApp(store));
+    const app = adminApp(store);
     const res = await app.request(
       `${STAGING_APP_URL}/admin/queue/failed/${failureId}/redispatch`,
       {
@@ -407,7 +406,10 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
       }),
     );
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
+    expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
+      error: "redispatch_unavailable",
+    });
     const { dead, live, receipts } = await state(failureId);
     expect(dead).toBeDefined();
     expect(live).toHaveLength(0);

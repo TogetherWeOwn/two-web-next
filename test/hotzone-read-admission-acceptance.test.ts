@@ -4,7 +4,7 @@ import app from "./helpers/site-app";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { PUBLIC_EVENT_READS_PER_MINUTE } from "../src/events/routes";
+import { PUBLIC_EVENT_READS_PER_MINUTE } from "../src/events/routes-shared";
 
 import { emptyGrid } from "../src/hotzones/aggregates";
 import { parseSeasonParam } from "../src/hotzones/season";
@@ -220,7 +220,6 @@ describe("hot-zone read admission (Kit dispatch)", () => {
     });
     const deps = {
       appUrl: APP_URL,
-      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve,
       hotzones: kitWrapperFor(f.env as unknown as Env),
     } as unknown as HookDispatchDeps;
@@ -248,7 +247,6 @@ describe("hot-zone read admission (Kit dispatch)", () => {
     );
     const deps = {
       appUrl: APP_URL,
-      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve,
       hotzones: kitWrapperFor(f.env as unknown as Env),
     } as unknown as HookDispatchDeps;
@@ -267,7 +265,6 @@ describe("hot-zone read admission (Kit dispatch)", () => {
     const resolve = vi.fn(async () => new Response("Unknown season", { status: 400 }));
     const deps = {
       appUrl: APP_URL,
-      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve,
       hotzones: kitWrapperFor(f.env as unknown as Env),
     } as unknown as HookDispatchDeps;

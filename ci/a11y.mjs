@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { chromium, request as apiRequest } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "../test/helpers/signed-cookie.mjs";
 import { A11Y_FREEZE_DATES, A11Y_OPS_CONTROL_TOKEN } from "./a11y-cases.mjs";
 import { assertNoViolations, auditCases, redactAuditLog, AUDIT_VIEWPORTS, WCAG_AA_TAGS } from "./a11y-policy.mjs";
 import { AUDIT_BROWSER_OPTIONS, createAuditLifecycle, stopChildProcess } from "./a11y-lifecycle.mjs";

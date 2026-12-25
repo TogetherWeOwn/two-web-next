@@ -1,3 +1,4 @@
+import { siteRoutes } from "./helpers/route-inventory";
 // route-inventory: GET /admin/join-attempts
 // route-inventory: GET /admin/join-attempts/:id
 // route-inventory: GET /join
@@ -6,7 +7,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import rawApp from "../src/index";
+
 import { adminApp } from "./helpers/admin-app";
 import { siteRouteInventory } from "./helpers/route-inventory";
 import { joinAttempts, users } from "../src/db/schema";
@@ -37,7 +38,7 @@ function filesMatching(re: RegExp): string[] {
 
 describe("join-attempt write policy: admin surface exposes zero write routes", () => {
   it("mounted worker has no unsafe method on /admin/join-attempts*", () => {
-    const writes = rawApp.routes.filter(
+    const writes = siteRoutes().filter(
       (r) =>
         (UNSAFE_METHODS as readonly string[]).includes(r.method) &&
         (r.path === "/admin/join-attempts" || r.path.startsWith("/admin/join-attempts/")),
@@ -46,7 +47,7 @@ describe("join-attempt write policy: admin surface exposes zero write routes", (
   });
 
   it("no unsafe registration anywhere mentions the join-attempts resource", () => {
-    const touching = rawApp.routes.filter(
+    const touching = siteRoutes().filter(
       (r) =>
         (UNSAFE_METHODS as readonly string[]).includes(r.method) &&
         r.path.toLowerCase().includes("join-attempt"),
@@ -55,7 +56,7 @@ describe("join-attempt write policy: admin surface exposes zero write routes", (
   });
 
   it("the only join viewers are moderator GETs", () => {
-    const routes = siteRouteInventory(rawApp).filter((r) => r.path.includes("join-attempts"));
+    const routes = siteRouteInventory().filter((r) => r.path.includes("join-attempts"));
     expect(routes).toEqual([
       { method: "GET", path: "/admin/join-attempts", auth: "moderator" },
       { method: "GET", path: "/admin/join-attempts/:id", auth: "moderator" },
@@ -87,8 +88,8 @@ describe("join-attempt write policy: single controller insert (DB-free source al
     ]);
     expect(read("src/join/route-callback.ts").match(/await recordAttempt\(/g)).toHaveLength(5);
     expect(read("src/join/route-callback.ts")).not.toMatch(/INSERT INTO join_attempts/);
-    expect(read("src/join/route.ts")).not.toMatch(/await recordAttempt\(/);
-    expect(read("src/join/route.ts")).not.toMatch(/INSERT INTO join_attempts/);
+    expect(read("src/join/route-start.ts")).not.toMatch(/await recordAttempt\(/);
+    expect(read("src/join/route-start.ts")).not.toMatch(/INSERT INTO join_attempts/);
   });
 
   it("the joinAttempts table object is touched only by schema, read-only admin reads and retention wiring", () => {

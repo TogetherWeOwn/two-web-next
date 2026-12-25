@@ -1,11 +1,10 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
+import { siteApp as app } from "./helpers/site-app";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { listFeed, sitemapEvents } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
 import {
   createMemberDataFixture,
   testDatabaseUrl,
@@ -73,9 +72,6 @@ describe("egress reads cap rows in SQL (hermetic query shape)", () => {
 describe.skipIf(!url)("egress reads under over-cap fixtures (isolated test DB)", () => {
   let fixture: MemberDataFixture;
   let env: Env;
-  const readSession = vi.fn(async () => null);
-  const app = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(app, readSession, readSession);
   const request = (path: string) => app.request(path, {}, env);
 
   beforeAll(async () => {
@@ -97,7 +93,6 @@ describe.skipIf(!url)("egress reads under over-cap fixtures (isolated test DB)",
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
-    readSession.mockClear();
     await fixture.reset();
   });
   afterEach(() => {

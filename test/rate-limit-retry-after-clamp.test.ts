@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { rateLimitExceeded } from "../src/errors";
@@ -24,8 +24,7 @@ afterEach(() => {
 });
 
 async function clampedResponse(retryAfter: number): Promise<Response> {
-  const fixture = new Hono<{ Bindings: Env }>();
-  fixture.get("/limited", (c) => rateLimitExceeded(c, retryAfter));
+  const fixture = errorFixture((c) => rateLimitExceeded(c, retryAfter));
   return fixture.request("/limited", { headers: { accept: "application/json" } }, env);
 }
 

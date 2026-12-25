@@ -6,14 +6,14 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { PgDialect, type PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Db } from "../src/db/index";
 import { resolveKitProfile } from "../src/profiles/kit";
 import { profilePages } from "./helpers/profiles-app";
-import { type ProfileDeps } from "../src/profiles/routes";
+import type { ProfileDeps } from "../src/profiles/routes-shared";
 import {
   MEMBER_MILESTONES_CAP,
   MEMBER_STATS_BUDGET_MS,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import type { Env } from "../src/env";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { fetchKitSignOut } from "../src/kit-sign-out";

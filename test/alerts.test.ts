@@ -1,5 +1,3 @@
-import { HTTPException } from "hono/http-exception";
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { announcementStore } from "./helpers/announcement-store";
 import {
@@ -11,7 +9,8 @@ import {
   fingerprintOf,
   shouldReport,
 } from "../src/alerts";
-import { registerErrorHandlers } from "../src/errors";
+import { forbidden, notFoundHandler, internalErrorHandler } from "../src/errors";
+import { errorFixture } from "./helpers/error-response";
 import { sanitizeExceptionClass } from "../src/exception-class";
 import { MemberReadRefused } from "../src/member-reads";
 import { consume } from "../src/jobs/consumer";
@@ -72,11 +71,11 @@ describe("exceptionClass", () => {
 
 describe("dont-report list", () => {
   it("stays silent for 404/403/429 and validation, reports 5xx and plain errors", () => {
-    expect(shouldReport(new HTTPException(404))).toBe(false);
-    expect(shouldReport(new HTTPException(403))).toBe(false);
-    expect(shouldReport(new HTTPException(429))).toBe(false);
+    expect(shouldReport(new Response(null, { status: 404 }))).toBe(false);
+    expect(shouldReport(new Response(null, { status: 403 }))).toBe(false);
+    expect(shouldReport(new Response(null, { status: 429 }))).toBe(false);
     expect(shouldReport(Object.assign(new Error("invalid"), { name: "ZodError" }))).toBe(false);
-    expect(shouldReport(new HTTPException(502))).toBe(true);
+    expect(shouldReport(new Response(null, { status: 502 }))).toBe(true);
     expect(shouldReport(new BoomError("x"))).toBe(true);
     expect(shouldReport(new MemberReadRefused())).toBe(true);
     expect(shouldReport("string")).toBe(true);
@@ -157,23 +156,18 @@ describe("rate limit", () => {
 });
 
 describe("app wiring", () => {
-  it("a throwing route alerts once; a 404 and an HTTPException(403) do not", async () => {
+  it("alerts once for repeated endpoint failures and remains silent for 403 and 404", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = new Hono();
-    registerErrorHandlers(app as never);
-    app.get("/wiring-boom", () => {
-      throw new BoomError("nope");
-    });
-    app.get("/wiring-forbidden", () => {
-      throw new HTTPException(403);
-    });
+    const failure = errorFixture((c) =>
+      internalErrorHandler(new BoomError("nope"), c, "/wiring-boom"),
+    );
     const alerts = () =>
       err.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"error.alert"'));
 
-    expect((await app.request("/wiring-boom")).status).toBe(500);
-    expect((await app.request("/wiring-boom")).status).toBe(500);
-    await app.request("/wiring-forbidden");
-    await app.request("/missing");
+    expect((await failure.request("/wiring-boom")).status).toBe(500);
+    expect((await failure.request("/wiring-boom")).status).toBe(500);
+    expect((await errorFixture(forbidden).request("/wiring-forbidden")).status).toBe(403);
+    expect((await errorFixture(notFoundHandler).request("/missing")).status).toBe(404);
     expect(alerts()).toHaveLength(1);
     expect(JSON.parse(alerts()[0]!).fingerprint).toBe("BoomError@/wiring-boom");
   });

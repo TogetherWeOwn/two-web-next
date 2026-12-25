@@ -1,6 +1,5 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
-import { Hono } from "hono";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -9,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ownerGamesFor } from "../src/games/owner-games";
 import { kitProfileDeps, resolveKitProfile } from "../src/profiles/kit";
 import { createMemoryProfileStore } from "../src/profiles/store";
-import { consumeLoginReturn, LOGIN_INTENDED_COOKIE } from "../src/return-journey";
+import { takeLoginReturn, LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 import { dispatchHookRequest, ROUTE_MANIFEST } from "../src/route-ownership";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
@@ -17,8 +16,6 @@ const APP = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const USER = "100000000000000001";
 const fixtureEnv = { SESSION_SECRET: SECRET, APP_URL: APP };
-const callback = new Hono();
-callback.get("/consume", async (c) => c.text((await consumeLoginReturn(c)) ?? "default"));
 
 async function bundledModule(entry, virtualModules = new Map()) {
   const { outputFiles } = await build({
@@ -144,14 +141,11 @@ for (const route of ["/profile", `/members/${USER}`]) {
         expect(cookies).toHaveLength(1);
         expect(cookies[0]).toMatch(/; Path=\/; HttpOnly; Secure; SameSite=Lax/i);
         expect(cookies[0]).toMatch(/Max-Age=600/i);
-        const done = await callback.request(
-          "/consume",
-          {
-            headers: { cookie: cookies[0].split(";")[0] },
-          },
-          fixtureEnv,
+        const done = await takeLoginReturn(
+          new Request(APP, { headers: { cookie: cookies[0].split(";")[0] } }),
+          SECRET,
         );
-        expect(await done.text()).toBe(`${route}${suffix}`);
+        expect(done.returnTo).toBe(`${route}${suffix}`);
       },
     );
 

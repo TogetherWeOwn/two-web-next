@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG, handleAgentEvent, type IngressConfig } from "../src/agent-events/service";
 import { __resetShieldRefusalCountersForTests } from "../src/agent-events/shield";
@@ -8,7 +8,6 @@ import {
   AUTH_THROTTLE_PER_MINUTE,
   WRITE_THROTTLE_PER_MINUTE,
   normalizeClientIp,
-  throttle,
   type EnvWithThrottle,
   throttleGuard,
 } from "../src/throttle";
@@ -61,29 +60,25 @@ function busyThenHealthySql(): Sql {
 }
 
 function authProbe(store: () => Promise<Sql | null>, ip = IP_V4) {
-  const app = new Hono<{ Bindings: EnvWithThrottle }>();
-  app.get("/probe-auth", async (c) => {
-    const limited = await throttleGuard(c, AUTH_BUCKET, AUTH_THROTTLE_PER_MINUTE);
-    if (limited) return limited;
-    return c.json({ limited: false });
-  });
-  return () =>
-    app.request(
-      "/probe-auth",
-      { headers: { "cf-connecting-ip": ip, accept: "application/json" } },
-      { THROTTLE_STORE: store } as unknown as EnvWithThrottle,
+  const env = { THROTTLE_STORE: store } as unknown as EnvWithThrottle;
+  return async () => {
+    const c = requestContext(
+      new Request("https://two.test/probe-auth", {
+        headers: { "cf-connecting-ip": ip, accept: "application/json" },
+      }),
+      { env },
     );
+    return (
+      (await throttleGuard(c, AUTH_BUCKET, AUTH_THROTTLE_PER_MINUTE)) ?? c.json({ limited: false })
+    );
+  };
 }
 
 function writeProbe(store: () => Promise<Sql | null>) {
-  const app = new Hono<{ Bindings: EnvWithThrottle }>();
-  app.post("/probe-write", throttle(WRITE_BUCKET, WRITE_THROTTLE_PER_MINUTE), (c) =>
-    c.json({ limited: false }),
-  );
-  return (body?: BodyInit) =>
-    app.request(
-      "/probe-write",
-      {
+  const env = { THROTTLE_STORE: store } as unknown as EnvWithThrottle;
+  return async (body?: BodyInit) => {
+    const c = requestContext(
+      new Request("https://two.test/probe-write", {
         method: "POST",
         headers: {
           "cf-connecting-ip": IP_V4,
@@ -91,9 +86,14 @@ function writeProbe(store: () => Promise<Sql | null>) {
           "content-type": "application/json",
         },
         body,
-      },
-      { THROTTLE_STORE: store } as unknown as EnvWithThrottle,
+      }),
+      { env },
     );
+    return (
+      (await throttleGuard(c, WRITE_BUCKET, WRITE_THROTTLE_PER_MINUTE)) ??
+      c.json({ limited: false })
+    );
+  };
 }
 
 let shieldKeySeq = 0;
