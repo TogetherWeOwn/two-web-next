@@ -296,6 +296,7 @@ describe.skipIf(!url)("postgres rotation eligibility", () => {
     expect(await store.get("old-device-rotated")).toBeNull();
     expect(await store.get("older-sign-in")).not.toBeNull();
     expect(await store.get("newer-rotated")).not.toBeNull();
+    expect(await store.get("newer-sign-in"), "its other tabs keep their grace").not.toBeNull();
   });
 
   it.each([false, true])(
