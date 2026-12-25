@@ -24,6 +24,7 @@ import {
   profileJoinedMonth,
 } from "../../../src/islands/contracts";
 import {
+  LEADERBOARD_HINT,
   PROFILE_ERROR_IDS,
   PROFILE_FIELD_IDS,
   PROFILE_SHARE_DESCRIPTION,
@@ -435,8 +436,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             </p>
           {/if}
           <p id={PRIVACY_HELP_ID} class="profile-hint">
-            After you save, hiding takes you off the member list, every member leaderboard and its counts.
-            Untick and save to show again.
+            {LEADERBOARD_HINT}
           </p>
         </section>
         <div aria-hidden="true" class="sr-only">

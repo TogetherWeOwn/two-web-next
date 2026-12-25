@@ -87,6 +87,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "igdb-images/[size]/[filename]/+server.ts",
     "join.md/+server.ts",
     "join/+page.server.ts",
+    "leaderboards/discord-sync/+server.ts",
     "llms.txt/+server.ts",
     "mcp/+server.ts",
     "openapi.json/+server.ts",

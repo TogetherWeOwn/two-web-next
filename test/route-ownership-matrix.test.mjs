@@ -30,7 +30,7 @@ const registrationKeys = new Set(inventory.map(routeKey));
 const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 const families = [
-  ["ops", "API-3", 24],
+  ["ops", "API-3", 25],
   ["assets", null, 0],
   ["feeds", "API-4", 5],
   ["public-api", "API-4", 5],
@@ -77,7 +77,7 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
   it("accounts for separately classified endpoints, method fallbacks, middleware and assets", () => {
     const names = new Set(families.map(([family]) => family));
     const tagged = rows.filter((row) => row.kind === "endpoint" && row.family !== null);
-    expect(tagged).toHaveLength(81);
+    expect(tagged).toHaveLength(82);
     for (const row of tagged) {
       expect(names.has(row.family), routeKey(row)).toBe(true);
       expect(methods).toContain(row.method);

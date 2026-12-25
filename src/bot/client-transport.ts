@@ -140,7 +140,7 @@ export type ResolvedBotConfig = {
 
 export async function send(
   o: ResolvedBotConfig,
-  payload: Record<string, string | boolean>,
+  payload: Record<string, string | boolean | readonly string[]>,
   idempotencyKey: string | null,
 ): Promise<ParsedEnvelope> {
   if (idempotencyKey !== null && !UUID.test(idempotencyKey))
@@ -161,9 +161,11 @@ export async function send(
   };
   if (idempotencyKey !== null) out["Idempotency-Key"] = idempotencyKey;
   const startedAt = Date.now();
+  // workerd refuses a global fetch called as a method of `o` ("Illegal invocation").
+  const { fetchFn } = o;
   let res: Response;
   try {
-    res = await o.fetchFn(endpoint, {
+    res = await fetchFn(endpoint, {
       method: "POST",
       // Never follow: a redirect would forward signed bodies/headers to an unvalidated origin.
       // Workers fetch rejects redirect "error" outright, so take the 3xx back and refuse it below.

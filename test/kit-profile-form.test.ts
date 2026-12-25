@@ -202,9 +202,7 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
       'aria-describedby="profile-leaderboard-privacy-help profile-leaderboard-opt-out-error"',
     );
     expect(privacy).toContain('id="profile-leaderboard-privacy-help"');
-    expect(privacy).toContain(
-      "After you save, hiding takes you off the member list, every member leaderboard and its counts.",
-    );
+    expect(privacy).toContain("Unticking clears only this choice.");
   });
 
   it.each([false, true])(

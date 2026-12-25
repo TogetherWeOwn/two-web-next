@@ -33,7 +33,7 @@
     "check:security-pins": "node ci/check-security-pins.mjs",
     "check:security-pins:selftest": "node ci/check-security-pins.mjs --selftest",
     "migration:rights": "node ci/migration-runtime-rights.mjs",
-    "test:smoke": "npm run generate:first-party && node --test test/smoke.test.mjs test/json-smoke.test.mjs test/revision-check.test.mjs test/version-check.test.mjs test/smoke-ordinary-traffic-identity-acceptance.test.mjs test/smoke-public-api-acceptance.test.mjs test/promotion-smoke-identity-acceptance.test.mjs test/operator-constants-parity.mjs ci/kit-event-detail-rollback.test.mjs ci/privacy-edge-smoke.test.mjs",
+    "test:smoke": "npm run generate:first-party && node --test test/smoke.test.mjs test/json-smoke.test.mjs test/revision-check.test.mjs test/version-check.test.mjs test/smoke-ordinary-traffic-identity-acceptance.test.mjs test/smoke-public-api-acceptance.test.mjs test/promotion-smoke-identity-acceptance.test.mjs test/operator-constants-parity.mjs ci/kit-event-detail-rollback.test.mjs ci/privacy-edge-smoke.test.mjs ci/leaderboard-gate.test.mjs",
     "gate:selftest": "node ci/require-performance.mjs --selftest",
     "config:check": "node ci/check-config-docs.mjs",
     "ledger:timeouts": "node ci/check-test-timeout-ledger.mjs",

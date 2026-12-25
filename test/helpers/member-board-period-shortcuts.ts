@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
+import { noHiddenMembers } from "./bot-reads";
 import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import { collectImportedCss } from "./kit-imported-css";
@@ -153,6 +154,7 @@ export function boardPeriodHarness(
     DISCORD_BOT_TOKEN: "bot-token",
     SESSION_SECRET: SECRET,
     ...(options.state === "unavailable" ? {} : { ADMIN_DB: db }),
+    BOT_READS: noHiddenMembers(),
     DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
   } as unknown as Env;
   return {
