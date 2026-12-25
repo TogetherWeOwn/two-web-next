@@ -658,7 +658,7 @@ describe("Kit public JSON API anonymous payloads", () => {
     const res = await app.request("/leaderboards/discord-sync", {}, { ...baseEnv(), ...urls });
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.text()).toBe('{"list":null}');
+    expect(await res.json()).toEqual({ list: null, request_id: expect.any(String) });
   });
 });
 

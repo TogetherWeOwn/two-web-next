@@ -968,7 +968,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
     const unread = await mountedApp.request(KIT_DISCORD_SYNC_ROUTE.path, {}, env);
     expect(unread.status).toBe(503);
     expect(unread.headers.get("cache-control")).toBe("no-store");
-    expect(await unread.json()).toEqual({ list: null });
+    expect(await unread.json()).toEqual({ list: null, request_id: expect.any(String) });
   });
 
   it("a throwing sink with real profile rows refuses the read (503)", async () => {
