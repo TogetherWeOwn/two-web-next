@@ -243,6 +243,8 @@ If another moderator saves after you open an editor, **Save** refuses with HTTP
 409 instead of replacing their work. Your submitted values and checkbox state
 remain in the form. A stale draft with validation errors still returns 409;
 correct those fields while reconciling, not by repeatedly submitting the old page.
+If the saved record already holds every value you submitted, such as when you send
+the same save again after losing the answer, the save counts as done.
 
 Choose **Open the latest version in a new tab** to keep this draft beside a fresh
 editor. Copy the changes you still want into that latest version, review the
