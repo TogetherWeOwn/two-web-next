@@ -92,27 +92,6 @@ describe("private wishlist recommendations", () => {
     expect(recommendGames(first.memberId, first, catalog)?.matches).toStrictEqual(firstMatches);
   });
 
-  it("explains the next member's matches only by their own wishlist genres", () => {
-    // Games 4 to 6 also have a genre the first member wants, which must not appear as a reason.
-    const next = { ...second, wishlist: [game(10, "puzzle-loft")] };
-
-    expect(recommendGames(first.memberId, first, catalog)?.matches).toHaveLength(2);
-    expect(recommendGames(next.memberId, next, catalog)?.matches).toStrictEqual([
-      { igdbId: 4, sharedGenres: ["Puzzle"] },
-      { igdbId: 5, sharedGenres: ["Puzzle"] },
-      { igdbId: 6, sharedGenres: ["Puzzle"] },
-    ]);
-  });
-
-  it("labels each member's evidence by their own wishlist", () => {
-    // The catalog has no genres for game 12, so only the member who wants it has partial evidence.
-    const missing = { ...first, wishlist: [...first.wishlist, game(12, "unlisted-game")] };
-
-    expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
-    expect(recommendGames(second.memberId, second, catalog)?.evidence).toBe("complete");
-    expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
-  });
-
   it("distinguishes known nonmatches from missing preferences or undated evidence", () => {
     const genres = new Map([
       [3, ["Racing"]],
@@ -143,5 +122,26 @@ describe("private wishlist recommendations", () => {
       observedAt,
       matches: [{ igdbId: 8, sharedGenres: ["Racing"] }],
     });
+  });
+
+  it("explains the next member's matches only by their own wishlist genres", () => {
+    // Games 4 to 6 also have a genre the first member wants, which must not appear as a reason.
+    const next = { ...second, wishlist: [game(10, "puzzle-loft")] };
+
+    expect(recommendGames(first.memberId, first, catalog)?.matches).toHaveLength(2);
+    expect(recommendGames(next.memberId, next, catalog)?.matches).toStrictEqual([
+      { igdbId: 4, sharedGenres: ["Puzzle"] },
+      { igdbId: 5, sharedGenres: ["Puzzle"] },
+      { igdbId: 6, sharedGenres: ["Puzzle"] },
+    ]);
+  });
+
+  it("labels each member's evidence by their own wishlist", () => {
+    // The catalog has no genres for game 12, so only the member who wants it has partial evidence.
+    const missing = { ...first, wishlist: [...first.wishlist, game(12, "unlisted-game")] };
+
+    expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
+    expect(recommendGames(second.memberId, second, catalog)?.evidence).toBe("complete");
+    expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
   });
 });
