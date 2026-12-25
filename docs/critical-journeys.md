@@ -326,9 +326,10 @@ Playwright's output directory so startup cleanup cannot erase the before sample.
 No directory or glob is uploaded; the raw report, HTML report and traces are
 not published as artifacts. For a failed run on `main`, follow the [documented host-flake loop](rum-web-vitals.md):
 it reruns once, then opens a private main-red card for the Web Engineer if it
-fails again. Never rerun-until-green to clear a failure: the production gate
-refuses any commit whose `e2e-staging` run failed or was re-run
-([runbook](runbook.md)), so a re-run green never promotes.
+fails again. Never rerun-until-green to clear a failure. Production deploys no
+longer read staging results
+([runbook](runbook.md#what-a-production-deploy-checks)), so nothing else stops a
+commit that failed these journeys.
 
 ### Diagnostic receipt contract
 
