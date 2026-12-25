@@ -29,13 +29,18 @@ const REVIEWED = [
   {
     caller: "src/auth/routes.ts completeDiscordLogin",
     callee: "src/http/login-session.ts issueLoginSession",
-    call: `issueLoginSession({ request, env, requestId, appendCookie }, store, {
-      userId: user.id,
-      username: user.global_name ?? user.username,
-      avatar: user.avatar,
-      member: join === "joined" || join === "already_member",
-      moderator,
-    })`,
+    call: `issueLoginSession(
+      { request, env, requestId, appendCookie },
+      store,
+      {
+        userId: user.id,
+        username: user.global_name ?? user.username,
+        avatar: user.avatar,
+        member,
+        moderator,
+      },
+      unanswered ? null : member,
+    )`,
     why: "false leaves out the status cookie. The session is stored and its cookie is set by then.",
   },
   {
