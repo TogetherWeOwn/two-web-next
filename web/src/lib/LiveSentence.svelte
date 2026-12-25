@@ -26,9 +26,12 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
 </script>
 
 <div class="sentence">
-  {#if view.snapshot}
-    <p class={view.audience === "member" ? "strap" : "freshness"} class:frozen>
-      {#if view.audience === "guest"}<span aria-hidden="true"></span>{/if}From our Discord · <VoiceAge snapshot={view.snapshot} />
+  {#if view.snapshot && view.audience === "member"}
+    <!-- The pill is a flex box, so the sentence needs one element to wrap as text. -->
+    <p class="strap" class:frozen><span>From our Discord · <VoiceAge snapshot={view.snapshot} /></span></p>
+  {:else if view.snapshot}
+    <p class="freshness" class:frozen>
+      <span aria-hidden="true"></span>From our Discord · <VoiceAge snapshot={view.snapshot} />
     </p>
   {/if}
   <h1 id={headingId}>{sentence.lead}{#if sentence.accent}{" "}<em>{sentence.accent}</em>{/if}</h1>
@@ -50,7 +53,7 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
   .sentence { min-inline-size: 0; }
   .freshness { display: flex; align-items: center; gap: var(--two-space-2); color: var(--two-color-text-secondary); font: var(--two-font-size-label)/var(--two-line-height-label) var(--two-font-data); }
   .freshness span { flex: none; inline-size: var(--two-size-live-dot); block-size: var(--two-size-live-dot); border-radius: var(--two-radius-pill); background: var(--two-color-state-ok); }
-  .frozen span { background: var(--two-color-state-warn); }
+  .freshness.frozen span { background: var(--two-color-state-warn); }
   h1 {
     margin: var(--two-space-3) 0 var(--two-space-6);
     color: var(--two-color-text-primary);
