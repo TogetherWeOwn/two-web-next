@@ -662,13 +662,26 @@ history stays intact. On connection loss, do not infer commit success. For
 production, do not replay apply to resolve an uncertain commit. Every deploy
 applies migrations first, so stop merges, reruns and manual deploys too.
 
-**Gap:** no procedure reads the production ledger on its own today. The
-`db-migrate.yml` read-back was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520),
-and [#3771](https://github.com/TogetherWeOwn/two-web-next/issues/3771) tracks a replacement.
-Until then, keep the failed run's log, which holds the pre-migration PITR
-timestamp, and escalate to the authorized database operator. If the ledger turns
-out to be earlier, later or non-canonical, reconcile it with that evidence. Do not
-change the identity pin or replay to force a result.
+**Read the ledger first.** This applies nothing. Anyone who can run workflows on `main` can
+start it:
+
+1. Keep the failed run's log. It holds the pre-migration PITR timestamp and a
+   `Pending: <n> (<tags>)` line under `production / apply`. Copy the last tag. An apply
+   commits all its pending migrations or none, so that tag answers for all of them.
+2. Run `gh workflow run read-migration-ledger.yml --ref main -f tag=<last-pending-tag>`
+   and open the run's log. [The workflow](../.github/workflows/read-migration-ledger.yml)
+   does not wait behind queued deploys.
+3. Act on the `Ledger result` line:
+
+| Result | Run | Meaning and next step |
+|---|---|---|
+| `COMMITTED` | green | The migrations are in. Merges and deploys can resume; the next apply skips them. |
+| `NOT COMMITTED` | green | Nothing from that apply is in, and nothing can still commit it. Fix the cause, then deploy again. |
+| `UNDECIDED` | red | A session still holds the migration lock. Read again after it ends. If it stays, escalate to the authorized database operator. |
+| `NOT A KNOWN PREFIX` | red | The ledger does not match the journal on `main`. Do not deploy. Escalate, and reconcile it with the failed run's log. |
+| `UNREADABLE`, or no result | red | You know nothing new. Do not deploy. Escalate if a second read fails too. |
+
+Do not change the identity pin, edit the ledger or replay to force a result.
 
 For staging, re-plan and verify under the approved recovery procedure before retrying.
 After a successful but harmful migration, prefer a reviewed forward repair.

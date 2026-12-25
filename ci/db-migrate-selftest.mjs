@@ -1889,6 +1889,86 @@ test("gapped/newer history and concurrent migration lock are refused", async () 
   });
 });
 
+test("read-ledger separates committed, not committed, undecided and unknown history", async () => {
+  await fixture(async ({ client, run, output }) => {
+    const [first, second] = journal.entries.map((entry) => entry.tag);
+    const last = journal.entries.at(-1).tag;
+    const read = (tag) => run("read-ledger", { MIGRATION_LEDGER_TAG: tag });
+    for (const tag of [undefined, "", "DO_NOT_ECHO"])
+      await assert.rejects(read(tag), {
+        message: "MIGRATION_LEDGER_TAG must name one migration in this checkout's journal.",
+      });
+    assert.deepEqual(output, []);
+
+    await read(last);
+    assert.deepEqual(output.splice(0), [
+      `Ledger end: empty (0 of ${journal.entries.length} migrations in this checkout).`,
+      `Ledger result: NOT COMMITTED (${last}).`,
+    ]);
+    const [{ schema }] = await client`select to_regnamespace('drizzle') as schema`;
+    assert.equal(schema, null, "reading an empty database creates no ledger");
+
+    await run("apply");
+    output.length = 0;
+    await read(last);
+    assert.deepEqual(output.splice(0), [
+      `Ledger end: ${last} (${journal.entries.length} of ${journal.entries.length} migrations in this checkout).`,
+      `Ledger result: COMMITTED (${last}).`,
+    ]);
+
+    const rows = await client`delete from drizzle.__drizzle_migrations
+      where created_at > ${journal.entries[0].when} returning hash, created_at`;
+    await read(second);
+    assert.equal(output.at(-1), `Ledger result: NOT COMMITTED (${second}).`);
+    await client`select pg_advisory_lock(11161001)`;
+    try {
+      await assert.rejects(read(second), /Ledger result: UNDECIDED/);
+      await read(first);
+      assert.equal(output.at(-1), `Ledger result: COMMITTED (${first}).`);
+    } finally {
+      await client`select pg_advisory_unlock(11161001)`;
+    }
+
+    await client`insert into drizzle.__drizzle_migrations ${client(rows.slice(1), "hash", "created_at")}`;
+    await assert.rejects(read(last), /Ledger result: NOT A KNOWN PREFIX/);
+    await client`alter table drizzle.__drizzle_migrations drop column hash`;
+    await assert.rejects(read(last), /Ledger result: UNREADABLE/);
+  });
+});
+
+test("read-ledger sees a commit that lands during the read, under a fixed-snapshot default", async () => {
+  await fixture(async ({ client, run, env, output }) => {
+    const [{ db, role }] = await client`select current_database() as db, session_user as role`;
+    await client.unsafe(
+      `alter database "${db}" set default_transaction_isolation = 'serializable'`,
+    );
+    const last = journal.entries.at(-1).tag;
+    const approved = {
+      ...env,
+      ...productionEnv,
+      MIGRATION_LEDGER_TAG: last,
+      PRODUCTION_MIGRATION_IDENTITY_SHA256: identityHash(db, role),
+    };
+    // The identity report runs after the transaction's first query, so a fixed
+    // snapshot would already hide this commit.
+    let applied = false;
+    await runMigration("read-ledger", approved, {
+      testDatabase: true,
+      report: async (line) => {
+        if (applied) return output.push(line);
+        applied = true;
+        await run("apply");
+        output.length = 0;
+      },
+    });
+    assert.equal(output.at(-1), `Ledger result: COMMITTED (${last}).`);
+    await assert.rejects(
+      run("read-ledger", { ...approved, PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64) }),
+      /identity did not match/,
+    );
+  });
+});
+
 // The exact postgres-js 3.4.9 write-after-close signature: a rollback write
 // scheduled after `closed()` nulled the socket throws from a queued
 // `nextWrite` immediate instead of rejecting the query. Every guard pin
