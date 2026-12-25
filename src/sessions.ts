@@ -108,6 +108,9 @@ export type Sql = (<T = Record<string, unknown>[]>(
   ...values: unknown[]
 ) => Promise<T>) & { unsafe: (query: string) => Promise<unknown> };
 
+/** A client that can also run several statements in one transaction. */
+export type TransactionalSql = Sql & { begin?: (run: (tx: Sql) => Promise<void>) => Promise<void> };
+
 const MIGRATION = [
   `create table if not exists web_sessions (
     token_hash text primary key,
@@ -441,27 +444,44 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         select 1`;
     },
     async revokeUserSessions(userId, exceptTokenHash) {
-      // A rotation that already holds its row commits a successor that this statement's
-      // snapshot cannot see. Its grace row gives it away: sweep again until none is left.
-      // Looking only for successors keeps a newer sign-in from being swept here.
-      let missed: unknown[];
-      do {
-        await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+      // One transaction: if any pass fails, the caller's own session stays live too, so a
+      // retried sign-out sweeps again. A caller's own transaction has no begin.
+      const sweep = async (tx: Sql) => {
+        // Rotation keeps the lineage key, so these keys also name successors we cannot see yet.
+        // A sign-in that arrives later has another key and is left alone.
+        const found = await tx<{ lineage: string }[]>`
+          select distinct coalesce(status_hash, token_hash) as lineage from web_sessions
           where user_id = ${userId} and token_hash != ${exceptTokenHash}
-            and revoked_at is null and expires_at > clock_timestamp() returning 1
-        ), pruned as (
-          delete from web_session_grace
-          where user_id = ${userId}
-            and predecessor_hash != ${exceptTokenHash} and successor_hash != ${exceptTokenHash}
-          returning 1
-        )
-        select 1`;
-        missed = await sql<unknown[]>`select 1 from web_sessions s
-          join web_session_grace g on g.successor_hash = s.token_hash
-          where s.user_id = ${userId} and s.token_hash != ${exceptTokenHash}
-            and s.revoked_at is null and s.expires_at > clock_timestamp() limit 1`;
-      } while (missed.length > 0);
+            and revoked_at is null and expires_at > clock_timestamp()`;
+        const lineages = found.map(({ lineage }) => lineage).join(",");
+        // A rotation that already holds its row commits a successor that this statement's
+        // snapshot misses. Repeat with a fresh snapshot until no live session is left.
+        let live = found.length;
+        while (live > 0) {
+          const rows = await tx<{ live: number }[]>`with live as materialized (
+              select token_hash from web_sessions
+              where user_id = ${userId} and token_hash != ${exceptTokenHash}
+                and coalesce(status_hash, token_hash) = any(string_to_array(${lineages}, ','))
+                and revoked_at is null and expires_at > clock_timestamp()
+            ), revoked as (
+              update web_sessions set revoked_at = now() from live
+              where web_sessions.token_hash = live.token_hash
+                and web_sessions.revoked_at is null returning 1
+            )
+            select count(*)::int as live from live`;
+          live = Number(rows[0]?.live ?? 0);
+        }
+        // Grace gives nothing without a live successor. Skip rows that another request holds:
+        // waiting for one while we hold sessions could deadlock.
+        await tx`delete from web_session_grace where predecessor_hash in (
+            select predecessor_hash from web_session_grace
+            where user_id = ${userId}
+              and predecessor_hash != ${exceptTokenHash} and successor_hash != ${exceptTokenHash}
+            for update skip locked
+          )`;
+      };
+      const client: TransactionalSql = sql;
+      await (client.begin ? client.begin(sweep) : sweep(sql));
     },
     async sweepExpired(now) {
       const ageCutoff = new Date(now.getTime() - SESSION_ABSOLUTE_MAX_AGE_SECONDS * 1000);
