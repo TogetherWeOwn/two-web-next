@@ -4,22 +4,13 @@ import { join, resolve } from "node:path";
 import {
   compileKitForms,
   formFixtures,
+  formNames,
   root,
   type FormFixture,
 } from "../test/helpers/admin-validation-correction";
 
 const origin = "http://127.0.0.1:18784";
 const draftTitle = 'Unsaved <img src=x onerror="window.draftInjected=1"> & friends';
-const names = [
-  "Hono event new",
-  "Kit event new",
-  "Hono featured new",
-  "Kit featured new",
-  "Hono event edit",
-  "Kit event edit",
-  "Hono featured edit",
-  "Kit featured edit",
-];
 let compiler: Awaited<ReturnType<typeof compileKitForms>>;
 let fixtures: FormFixture[];
 test.beforeAll(async () => {
@@ -168,7 +159,7 @@ async function frozenPage(context: BrowserContext, f: FormFixture) {
   return page;
 }
 
-for (const name of names) {
+for (const name of formNames) {
   test(`${name}: pending and repeated keyboard Save explain one native write without moving focus`, async ({
     browser,
   }) => {
@@ -319,7 +310,7 @@ for (const name of names) {
   }
 }
 
-for (const name of ["Hono event edit", "Kit featured edit"]) {
+for (const name of ["Kit event edit", "Kit featured edit"]) {
   test(`${name}: session expiry preserves its recovery alert and dirty guard through the save deadline`, async ({
     browser,
   }) => {

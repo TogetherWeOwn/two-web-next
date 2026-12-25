@@ -9,7 +9,7 @@ import type { Env } from "../src/env";
 import { GAMES_GENRE_PAGES } from "../src/games/collection-pages";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
-import { JOIN_INTRO } from "../src/pages";
+import { JOIN_INTRO } from "../src/home-copy";
 import { dispatchHookRequest } from "../src/route-ownership";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";

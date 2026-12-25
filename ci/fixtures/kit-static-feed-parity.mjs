@@ -64,6 +64,7 @@ async function assertMountedEndpoints() {
     [
       ["GET", "/robots.txt"],
       ["GET", sitemap],
+      ["GET", "/sitemap.xml"],
     ],
   );
   assert.deepEqual(
@@ -293,7 +294,7 @@ export async function assertStaticFeedParity({
       if (status !== 200) assert.equal(actual.headers.get("cache-control"), "no-store, private");
     }
     console.log(
-      "PASS built Worker security.txt absent/off/on: host policy, exact ownership and wire parity",
+      "PASS built Worker security.txt rollback/on: host policy, exact ownership and wire parity",
     );
   }
 
@@ -312,6 +313,20 @@ export async function assertStaticFeedParity({
         "if-modified-since": "Fri, 01 Jan 2100 00:00:00 GMT",
         cookie: "__Host-two_session=fixture",
       };
+      const renderer = target === seoOn || target === feedOn ? "kit" : null;
+      for (const method of ["GET", "HEAD"]) {
+        const label = `${method} /sitemap.xml`;
+        const result = await request(target, "/sitemap.xml?crawler=1", {
+          method,
+          headers,
+          status: 301,
+          renderer,
+        });
+        assert.equal(result.headers.get("location"), sitemap, label);
+        assert.equal(result.body, "", label);
+        if (target === hono) baseline.set(label, result);
+        else compare(result, baseline.get(label), target, label);
+      }
       for (const [path, type, expectedHits] of [
         ["/robots.txt", "text/plain", 0],
         [sitemap, "application/xml", 2],
@@ -322,7 +337,7 @@ export async function assertStaticFeedParity({
             method,
             headers,
             status: 200,
-            renderer: target === seoOn ? "kit" : null,
+            renderer,
           });
           if (target === hono) baseline.set(label, result);
           else compare(result, baseline.get(label), target, label);
@@ -355,7 +370,6 @@ export async function assertStaticFeedParity({
       }
 
       await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 58)`;
-      const renderer = target === seoOn ? "kit" : null;
       const json = await request(target, sitemap, {
         status: 429,
         renderer,
@@ -480,18 +494,22 @@ export async function assertStaticFeedParity({
       ["GET", "/events/line%0Abreak.ics", 401],
       ["GET", `/events/${eventKeys[0]}`, 401],
       ["GET", `/api/public/events/${eventKeys[0]}.ics`, 422],
-      ["GET", "/version", 200],
     ]) {
       await compareFallback(feedOn, method, path, status, origin);
     }
+    // Only the reference Worker serves /version at its configured APP_URL.
+    compare(
+      await request(feedOn, "/version", { status: 200 }),
+      await request(hono, "/version", { status: 200, renderer: "kit" }),
+      feedOn,
+      "/version",
+    );
     for (const [method, path, status, origin] of [
       ["GET", "/%72obots.txt", 200],
       ["GET", "/sitemap%5Findex.xml", 200],
       ["HEAD", "/robots.txt/", 404],
       ["GET", `${sitemap}/`, 404],
       ["GET", "/robots.txt/__data.json", 404],
-      ["GET", "/sitemap.xml", 301],
-      ["HEAD", "/sitemap.xml", 301],
       ["POST", "/robots.txt", 404],
       ["OPTIONS", sitemap, 404],
       ["POST", sitemap, 403, "https://example.invalid"],
@@ -758,10 +776,10 @@ export async function assertStaticFeedParity({
       sessionRenewal(memberHead.headers);
     }
     console.log(
-      "PASS built Worker per-event ICS absent/off/on: path and method ownership, one budget charge, public, draft renewal and refusal parity",
+      "PASS built Worker per-event ICS rollback/on: path and method ownership, one budget charge, public, draft renewal and refusal parity",
     );
     console.log(
-      "PASS built Worker legacy ICS suffix absent/off/on: raw and encoded refusals, alias validators and canonical query redirects",
+      "PASS built Worker legacy ICS suffix rollback/on: raw and encoded refusals, alias validators and canonical query redirects",
     );
 
     let directLimit;
@@ -795,7 +813,7 @@ export async function assertStaticFeedParity({
       );
     }
     console.log(
-      "PASS built Worker static feeds absent/off/on: exact routes, wire parity and one shared budget charge",
+      "PASS built Worker static feeds rollback/on: exact routes, wire parity and one shared budget charge",
     );
   } finally {
     try {

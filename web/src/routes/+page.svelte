@@ -106,14 +106,14 @@ const nextVoiceEvent = $derived.by(() => {
 {/snippet}
 
 {#snippet rsvpTag(status: "going" | "waitlisted")}
-  <span class="home-tag" data-status={status}>{rsvpLabel[status]}</span>
+  <span class="ember-tag" data-status={status}>{rsvpLabel[status]}</span>
 {/snippet}
 
 {#snippet schedulePanel()}
   <aside class="ember-home-panel" aria-labelledby="home-panel-heading">
     <div class="panel-top">
       <h2 id="home-panel-heading">{heroRsvp ? "Your RSVP" : "On the schedule"}</h2>
-      {#if heroRsvp}{@render rsvpTag(heroRsvp.status)}{:else if heroEvent}<span class="home-tag">Next up</span>{/if}
+      {#if heroRsvp}{@render rsvpTag(heroRsvp.status)}{:else if heroEvent}<span class="ember-tag">Next up</span>{/if}
     </div>
     {#if heroEvent}
       <p><strong>{heroEvent.title}</strong></p>
@@ -181,7 +181,7 @@ const nextVoiceEvent = $derived.by(() => {
           <strong>{countsSnapshot.memberCount}</strong> members{#if countsSnapshot.onlineCount != null}
             {" · "}<strong>{countsSnapshot.onlineCount}</strong> online{/if}
           {#if countsSnapshot.stale}
-            {" · Last seen "}<time datetime={countsSnapshot.observedAt}>{countsSnapshot.observedAt.replace("T", " ").replace("Z", " UTC")}</time>
+            {" · Last seen "}<time datetime={countsSnapshot.observedAt}>{cardTimeLabel(new Date(countsSnapshot.observedAt), "UTC")} UTC</time>
           {/if}
         </p>
       {/if}
@@ -361,7 +361,7 @@ const nextVoiceEvent = $derived.by(() => {
         {/if}
       </div>
     {/if}
-    {#if !session}
+    {#if !session && (eventsUnavailable || upcomingEvents.length > 0)}
       <p>
         <a href="/join" data-testid="home-events-join">
           Join the Discord <span aria-hidden="true">→</span>

@@ -21,12 +21,22 @@ function linkHref(html: string, label: string) {
   return link && attr(link, "href");
 }
 
+/** The card's status tag and how many rooms it marks as open. */
+function signals(html: string) {
+  const nodes = elements(parseFragment(html));
+  const classed = (name: string) =>
+    nodes.filter((el) => attr(el, "class")?.split(/\s+/).includes(name));
+  return { tags: classed("ember-tag").map(textOf), open: classed("open").length };
+}
+
 it("renders the guest projection floor as an aggregate even during a live event", () => {
   const html = renderer.renderPage(voiceViews.guest);
   expect(html).toContain("Thursday Co-op is on right now.");
   expect(html).toContain("5 of us are in voice.");
   expect(html).toContain(age("Updated", "12 s"));
   expect(linkHref(html, "Join with Discord")).toBe("/join");
+  expect(linkHref(html, "View open voice rooms")).toBe("/join");
+  expect(signals(html)).toEqual({ tags: ["Live"], open: 0 });
   expect(html).not.toMatch(/Raid 1|Squad 2|Mika|Robin|Ari|visible rooms|<h3|<img|Pull me in/);
 });
 
@@ -38,6 +48,7 @@ it("does not turn absent or privacy-suppressed voice into an observed zero", () 
   const quiet = renderer.renderPage(voiceViews.quiet);
   expect(quiet).toContain("It's quiet in the rooms you can see.");
   expect(quiet).toContain("0 people");
+  for (const page of [html, quiet]) expect(signals(page)).toEqual({ tags: [], open: 0 });
 });
 
 it.each([1, 2])("does not call %i in voice quiet", (count) => {
@@ -57,6 +68,8 @@ it("scopes live event counts and renders only projected room details", () => {
   expect(html).toContain("Mika");
   expect(html).toContain(age("Updated", "45 s"));
   expect(linkHref(html, "See what's on")).toBe("/events");
+  expect(linkHref(html, "View open voice rooms")).toBeUndefined();
+  expect(signals(html)).toEqual({ tags: ["Mic-on"], open: 2 });
   expect(html).not.toMatch(/<time|seats|Pull me in|6 of us|aria-live/);
 });
 
@@ -78,6 +91,7 @@ it("keeps the last real counts with an honest age and no live claim or move", ()
   expect(guest).toContain(age("Last synced", "18 s"));
   expect(guest).toContain("Nothing scheduled yet.");
   expect(guest).not.toMatch(/<ul|In voice now|5 of us/);
+  for (const page of [html, guest]) expect(signals(page)).toEqual({ tags: [], open: 0 });
 });
 
 it("does not call an empty permission-filtered room list quiet", () => {

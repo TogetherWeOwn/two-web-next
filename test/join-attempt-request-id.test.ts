@@ -273,18 +273,12 @@ describe("missing request-ID context still records null", () => {
     const store = createMemorySessionStore();
     let sessionsIssued = 0;
     const router = new Hono<{ Bindings: Env }>();
-    registerJoinRoutes(
-      router,
-      {
-        storeFor: async () => store,
-        issueSession: async () => {
-          sessionsIssued++;
-        },
+    registerJoinRoutes(router, {
+      storeFor: async () => store,
+      issueSession: async () => {
+        sessionsIssued++;
       },
-      {
-        joinPage: (c) => c.text("join page"),
-      },
-    );
+    });
     const e = {
       ...env,
       SESSION_STORE: store,

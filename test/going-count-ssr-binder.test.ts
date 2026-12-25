@@ -1,3 +1,4 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -5,7 +6,7 @@ import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -149,7 +150,7 @@ describe("Event page going-count SSR wiring", () => {
     expect(html).toContain('role="status" data-testid="event-going-count"');
     expect(html).toContain("<span data-count>3 of 10 going</span>");
     expect(html).toContain("data-spots>7 of 10 spots left</span>");
-    expect(html).toMatch(
+    expect(withoutSvelteMarkers(html)).toMatch(
       /<span data-count>3 of 10 going<\/span> · <span [^>]*\bdata-spots>7 of 10 spots left<\/span><\/span><\/p>/,
     );
     expect(html).toContain("data-announcement></span>");

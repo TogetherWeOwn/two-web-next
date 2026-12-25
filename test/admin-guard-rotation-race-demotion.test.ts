@@ -72,7 +72,7 @@ async function racedStore(reread: { moderator: boolean }) {
 describe("admin guard: rotation lost a race", () => {
   it("refuses a moderator demoted between the read and the re-read", async () => {
     const { store, cookie, counts, graceOnly } = await racedStore({ moderator: false });
-    const res = await adminApp(store).request("/", { headers: { cookie } }, env);
+    const res = await adminApp(store).request("/events/create", { headers: { cookie } }, env);
     expect(counts()).toEqual({ reads: 2, rotations: 1 });
     expect(await graceOnly()).toBe(true);
     expect(res.status).toBe(403);
@@ -84,11 +84,11 @@ describe("admin guard: rotation lost a race", () => {
 
   it("serves a still-moderator grace re-read without minting a cookie", async () => {
     const { store, cookie, counts, graceOnly } = await racedStore({ moderator: true });
-    const res = await adminApp(store).request("/", { headers: { cookie } }, env);
+    const res = await adminApp(store).request("/events/create", { headers: { cookie } }, env);
     expect(counts()).toEqual({ reads: 2, rotations: 1 });
     expect(await graceOnly()).toBe(true);
-    expect(res.status).toBe(200);
-    expect(await res.text()).toContain(MOD.username);
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe("/admin/events/new");
     expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-two_session="))).toBe(false);
   });
 });

@@ -297,7 +297,7 @@
   border-radius: 5px;
   color: var(--two-color-text-secondary);
   font-size: var(--two-font-size-small);
-  font-weight: var(--two-font-weight-medium);
+  font-weight: var(--two-font-weight-semibold);
   text-align: center;
   text-decoration: none;
 }
@@ -308,7 +308,6 @@
 .ember-shell .segments > a[aria-current] {
   background: var(--ember-primary);
   color: var(--two-color-on-accent);
-  font-weight: var(--two-font-weight-semibold);
 }
 .ember-shell .segments .count {
   font-family: var(--two-font-data);
@@ -379,6 +378,22 @@
 .ember-shell .muted {
   color: var(--two-color-text-tertiary);
   font-size: var(--two-font-size-small);
+}
+
+/* Small status tag, green unless the page sets other colours */
+.ember-tag {
+  --tag: var(--two-color-state-ok);
+  --tag-ground: var(--two-color-state-ok-bg);
+  display: inline-block;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
+  border-radius: var(--two-radius-pill);
+  background: color-mix(in srgb, var(--tag-ground) 92%, transparent);
+  color: color-mix(in srgb, var(--tag) 40%, white);
+  font: 11px / 1.55 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 /* Tables */

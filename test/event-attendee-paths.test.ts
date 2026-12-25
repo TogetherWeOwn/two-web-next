@@ -1,14 +1,15 @@
+import { renderRsvpButton, renderEventPage } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { attendeePageHref, rsvpActionHref, rsvpPageReturnPath } from "../src/events/attendee-paths";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import {
   attendeePageHref as readsHref,
   rsvpPageReturnPath as readsReturn,
 } from "../src/events/reads";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import { rsvpRefusalModelFor } from "../src/events/rsvp-refusal";
 
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -96,32 +97,32 @@ describe("attendee page builders", () => {
 describe("renderer parity", () => {
   it("renders the shared form action on the RSVP button", () => {
     const e = publicEvent();
-    const page1 = RsvpButton({
+    const page1 = renderRsvpButton({
       e,
       member: true,
       answer: null,
       returnTo: `/e/${KEY}`,
-    })!.toString() as string;
+    });
     expect(formAction(page1)).toBe(`/e/${KEY}/rsvp`);
-    const page2 = RsvpButton({
+    const page2 = renderRsvpButton({
       e,
       member: true,
       answer: null,
       returnTo: `/e/${KEY}`,
       attendeePage: 2,
-    })!.toString() as string;
+    });
     expect(formAction(page2)).toBe(`/e/${KEY}/rsvp?attendees=2`);
-    const tricky = RsvpButton({
+    const tricky = renderRsvpButton({
       e: publicEvent({ eventKey: TRICKY }),
       member: true,
       answer: null,
       returnTo: "/e/x",
       attendeePage: 3,
-    })!.toString() as string;
+    });
     expect(formAction(tricky)).toBe(`/e/${encodeURIComponent(TRICKY)}/rsvp?attendees=3`);
   });
 
-  it("renders the shared refresh link on the detail page", () => {
+  it("renders the shared refresh link on the detail page", async () => {
     const e = publicEvent();
     const base = {
       e,
@@ -132,15 +133,15 @@ describe("renderer parity", () => {
       member: true,
       attendees: [{ id: "u1", name: "Ada" }],
     };
-    const page1 = EventPage({
+    const page1 = await renderEventPage({
       ...base,
-      attendeesPaging: { page: 1, prevHref: null, nextHref: null },
-    })!.toString() as string;
+      attendeePage: 1,
+    });
     expect(refreshHref(page1)).toBe(`/e/${KEY}`);
-    const page2 = EventPage({
+    const page2 = await renderEventPage({
       ...base,
-      attendeesPaging: { page: 2, prevHref: `/e/${KEY}`, nextHref: null },
-    })!.toString() as string;
+      attendeePage: 2,
+    });
     expect(refreshHref(page2)).toBe(`/e/${KEY}?attendees=2`);
   });
 

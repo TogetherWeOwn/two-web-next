@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { NOTICES } from "../src/page-shell";
 import {
   FALLBACK_RANKS,
   HOME_JOIN_RESULT_COPY,
@@ -65,10 +64,6 @@ describe("Kit home port: shared server models, no duplicated content", () => {
     };
     walk(join(root, "web/src/routes"));
     expect(hits).toEqual([]);
-  });
-
-  it("keeps the Hono shell on the identical copy source", () => {
-    expect(NOTICES).toEqual({ ...HOME_NOTICES });
   });
 });
 

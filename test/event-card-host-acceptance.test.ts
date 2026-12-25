@@ -1,16 +1,17 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
+import { renderCalCard } from "./helpers/event-pages";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { parseFragment, type DefaultTreeAdapterMap } from "parse5";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import app from "./helpers/site-app";
 import type { Db } from "../src/db/index";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import type { DiscordEventsSource } from "../src/events/discord-transients-types";
-import { CalCard } from "../src/events/pages-calendar-card";
+
 import type { PublicEvent } from "../src/events/reads";
 import { loadEventsPage } from "../src/kit-events";
 import { renderEventsHtml } from "./helpers/kit-events-html";
@@ -20,10 +21,6 @@ import {
   ARCHIVE_ORIGIN,
   archiveReadFixture,
   archiveRow,
-  archiveTwins,
-  compileArchiveKit,
-  requestArchive,
-  type ArchiveTwin,
 } from "./helpers/past-archive-search-acceptance";
 
 const APP_URL = "https://schedule.example.test";
@@ -268,8 +265,11 @@ const stripTags = (html: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-function directCard(e: PublicEvent, over: Partial<Parameters<typeof CalCard>[0]> = {}): string {
-  return CalCard({
+function directCard(
+  e: PublicEvent,
+  over: Partial<Parameters<typeof renderCalCard>[0]> = {},
+): string {
+  return renderCalCard({
     e,
     zone: "UTC",
     isPast: false,
@@ -277,7 +277,7 @@ function directCard(e: PublicEvent, over: Partial<Parameters<typeof CalCard>[0]>
     inviteUrl: INVITE,
     loginReturnTo: null,
     ...over,
-  })!.toString() as string;
+  });
 }
 
 function directRow(
@@ -325,7 +325,7 @@ const LONG_HOST = `${"Ada Lovelace ".repeat(9).trim()} — ${UNICODE_HOST}`;
 
 beforeEach(() => __resetAnonEventCacheForTests());
 
-describe("Hono CalCard direct: host line", () => {
+describe("CalendarCard direct: host line", () => {
   it("RED: organizer present renders the exact compact host copy inside schedule-info", () => {
     const html = directCard(
       directRow({ goingCount: 2, goingOccupancy: 2, organizer_name: "Mara" }),
@@ -352,7 +352,7 @@ describe("Hono CalCard direct: host line", () => {
         directRow({ goingCount: 1, goingOccupancy: 1, capacity: 4, organizer_name: organizer }),
       );
       expect(html, `organizer=${JSON.stringify(organizer)}`).toContain("1 of 4 going");
-      expect(html, `organizer=${JSON.stringify(organizer)}`).toContain("schedule-date");
+      expect(html, `organizer=${JSON.stringify(organizer)}`).toContain("schedule-when");
       expect(
         hostInner(html),
         `organizer=${JSON.stringify(organizer)} renders nothing extra`,
@@ -380,7 +380,7 @@ describe("Hono CalCard direct: host line", () => {
     const host = hostInner(html);
     expect(host, "passing condition: full long name in the host node").not.toBeNull();
     expect(unescapeHtml(host!).trim()).toBe(`${HOST_PREFIX}${LONG_HOST}`);
-    expect(html).toContain("schedule-date");
+    expect(html).toContain("schedule-when");
     expect(html).toContain("schedule-attendance");
     expect(html).toContain("3 of 8 going");
     expect(scheduleInfoBlock(html)!).toContain(`data-testid="${HOST_TESTID}"`);
@@ -399,7 +399,7 @@ describe("Hono CalCard direct: host line", () => {
   });
 
   it("CONTROL: Discord transient renders no host node", () => {
-    const html = CalCard({
+    const html = renderCalCard({
       e: {
         discordId: "1545644954272137999",
         status: "scheduled",
@@ -414,14 +414,14 @@ describe("Hono CalCard direct: host line", () => {
       member: false,
       inviteUrl: INVITE,
       loginReturnTo: null,
-    })!.toString() as string;
+    });
     expect(html).toContain(`data-testid="${EVENT_CARD_TESTID}"`);
     expect(hostInner(html)).toBeNull();
     expect(html).not.toContain(HOST_TESTID);
   });
 });
 
-describe("Hono schedule route: host on list cards", () => {
+describe("Schedule route: host on list cards", () => {
   it("RED: organizer row shows the host; blank row shows no host node", async () => {
     const hosted = scheduleRow({ title: "Hosted chess night", organizer_name: "Mara" });
     const blank = scheduleRow({ title: "Unhosted go night", organizer_name: "   " });
@@ -502,7 +502,7 @@ describe("Hono schedule route: host on list cards", () => {
   });
 });
 
-describe("Hono archive route: host on past cards", () => {
+describe("Archive route: host on past cards", () => {
   it("RED: past card with organizer names the host; blank shows nothing extra", async () => {
     const hosted = archiveRow(901, { title: "Past hosted night", organizer_name: "Mara" });
     const blank = archiveRow(902, { title: "Past unhosted night", organizer_name: null });
@@ -522,7 +522,7 @@ describe("Hono archive route: host on past cards", () => {
 });
 
 describe("Kit schedule parity: same host copy through the Kit loader", () => {
-  it("RED: Kit list renders the same host node as Hono for the same fixture", async () => {
+  it("Kit list renders the same host node as the served page", async () => {
     const hosted = scheduleRow({ title: "Hosted chess night", organizer_name: "Mara" });
     const blank = scheduleRow({ title: "Unhosted go night", organizer_name: "" });
     const src = scheduleFixture({ upcoming: [hosted, blank] });
@@ -537,12 +537,7 @@ describe("Kit schedule parity: same host copy through the Kit loader", () => {
   });
 });
 
-describe("Kit + Hono archive twins: compiled Svelte vs Hono card", () => {
-  let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-  beforeAll(async () => {
-    kit = await compileArchiveKit();
-  }, 60_000);
-  afterAll(() => kit?.dispose());
+describe("Kit archive host labels", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(ARCHIVE_NOW);
@@ -552,62 +547,47 @@ describe("Kit + Hono archive twins: compiled Svelte vs Hono card", () => {
     vi.restoreAllMocks();
   });
 
-  async function archiveHtml(twin: ArchiveTwin, rows: PublicEvent[]): Promise<string> {
+  async function archiveHtml(rows: PublicEvent[]): Promise<string> {
     const fx = archiveReadFixture();
     fx.replaceRows(rows);
-    const res =
-      twin === "Hono"
-        ? await app.request(new Request(`${ARCHIVE_ORIGIN}/events/past`), {}, fx.env)
-        : await requestArchive(twin, "/events/past", fx.env, kit);
+    const res = await app.request(new Request(`${ARCHIVE_ORIGIN}/events/past`), {}, fx.env);
     expect(res.status).toBe(200);
     return res.text();
   }
 
-  it.each(archiveTwins)(
-    "RED (%s): archive card names the host inside schedule-info",
-    async (twin: ArchiveTwin) => {
-      const hosted = archiveRow(911, { title: "Twin hosted night", organizer_name: "Mara" });
-      const html = await archiveHtml(twin, [hosted]);
-      const card = cardBlock(html, hosted.eventKey);
-      const host = hostInner(card);
-      expect(
-        host,
-        `passing condition (${twin}): archive card carries Hosted by Mara`,
-      ).not.toBeNull();
-      expect(unescapeHtml(host!).trim()).toBe(`${HOST_PREFIX}Mara`);
-      expect(scheduleInfoBlock(card)!, `${twin} host lives in schedule-info`).toContain(
-        `data-testid="${HOST_TESTID}"`,
-      );
-      expect(host!).not.toContain("<a");
-      expect(host!).not.toContain("href");
-      expect(card).toContain("schedule-date");
-      expect(card).toContain("schedule-attendance");
-    },
-  );
+  it("archive card names the host inside schedule-info", async () => {
+    const hosted = archiveRow(911, { title: "Hosted night", organizer_name: "Mara" });
+    const html = await archiveHtml([hosted]);
+    const card = cardBlock(html, hosted.eventKey);
+    const host = hostInner(card);
+    expect(host, `archive card carries Hosted by Mara`).not.toBeNull();
+    expect(unescapeHtml(host!).trim()).toBe(`${HOST_PREFIX}Mara`);
+    expect(scheduleInfoBlock(card)!, `host lives in schedule-info`).toContain(
+      `data-testid="${HOST_TESTID}"`,
+    );
+    expect(host!).not.toContain("<a");
+    expect(host!).not.toContain("href");
+    expect(card).toContain("schedule-date");
+    expect(card).toContain("schedule-attendance");
+  });
 
-  it.each(archiveTwins)(
-    "CONTROL (%s): blank organizer renders no host node",
-    async (twin: ArchiveTwin) => {
-      const blank = archiveRow(912, { title: "Twin unhosted night", organizer_name: "  " });
-      const html = await archiveHtml(twin, [blank]);
-      const card = cardBlock(html, blank.eventKey);
-      expect(hostInner(card)).toBeNull();
-      expect(card).not.toContain(HOST_TESTID);
-      expect(stripTags(card)).toContain("Twin unhosted night");
-    },
-  );
+  it("blank organizer renders no host node", async () => {
+    const blank = archiveRow(912, { title: "Unhosted night", organizer_name: "  " });
+    const html = await archiveHtml([blank]);
+    const card = cardBlock(html, blank.eventKey);
+    expect(hostInner(card)).toBeNull();
+    expect(card).not.toContain(HOST_TESTID);
+    expect(stripTags(card)).toContain("Unhosted night");
+  });
 
-  it.each(archiveTwins)(
-    "RED (%s): hostile organizer renders escaped",
-    async (twin: ArchiveTwin) => {
-      const row = archiveRow(913, { title: "Twin hostile night", organizer_name: HOSTILE });
-      const html = await archiveHtml(twin, [row]);
-      const card = cardBlock(html, row.eventKey);
-      const host = hostInner(card);
-      expect(host, `passing condition (${twin}): escaped hostile host`).not.toBeNull();
-      expect(html).not.toContain(HOSTILE);
-      expect(html).not.toContain("<img src=x");
-      expect(unescapeHtml(host!).trim()).toBe(`${HOST_PREFIX}${HOSTILE}`);
-    },
-  );
+  it("hostile organizer renders escaped", async () => {
+    const row = archiveRow(913, { title: "Hostile night", organizer_name: HOSTILE });
+    const html = await archiveHtml([row]);
+    const card = cardBlock(html, row.eventKey);
+    const host = hostInner(card);
+    expect(host, `escaped hostile host`).not.toBeNull();
+    expect(html).not.toContain(HOSTILE);
+    expect(html).not.toContain("<img src=x");
+    expect(unescapeHtml(host!).trim()).toBe(`${HOST_PREFIX}${HOSTILE}`);
+  });
 });

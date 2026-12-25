@@ -117,6 +117,7 @@ export async function resolveKitProfile(
     declareMemberResult([]);
     return { kind: "notFound" };
   }
+  declareMemberResult([member.id]);
   stats ??= startStats(member.id);
   const isOwner = viewer.userId === member.id;
   const needsMatch = !isOwner && member.games.length > 0;

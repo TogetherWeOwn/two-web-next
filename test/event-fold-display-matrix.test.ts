@@ -5,7 +5,7 @@
 // route-inventory: GET /events
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import { users, profiles } from "../src/db/schema";
 import type { Env } from "../src/env";
@@ -191,10 +191,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(FOLD_VISIBLE_SECOND).toContain("Sunday, 25 October 2026 at 01:30");
       expect(FOLD_VISIBLE_FIRST).not.toBe(FOLD_VISIBLE_SECOND);
       expect(firstHtml).toContain(
-        `<time datetime="${FOLD_SECOND}">Sunday, 25 October 2026 at 01:30 GMT+00:00</time>`,
+        `<time datetime="${FOLD_SECOND}">Sun 25 Oct, 01:30 Europe/London</time>`,
       );
       expect(secondHtml).toContain(
-        `<time datetime="${FOLD_FIRST}">Sunday, 25 October 2026 at 01:30 GMT+01:00</time>`,
+        `<time datetime="${FOLD_FIRST}">Sun 25 Oct, 01:30 Europe/London</time>`,
       );
 
       const json = await app.request(

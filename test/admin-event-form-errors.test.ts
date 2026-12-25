@@ -3,7 +3,7 @@ import { parse } from "parse5";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { mergePatchInput, type PatchBase } from "../src/admin/store";
 import { ValidationError, wallToUtc } from "../src/admin/validation";
 import * as writeback from "../src/admin/writeback";

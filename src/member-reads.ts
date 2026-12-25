@@ -56,8 +56,9 @@ export function keyedMemberRead<T>(read: () => PromiseLike<T>, signal?: AbortSig
 export function nonSensitiveRead<T>(
   classification: NonSensitiveRead,
   read: () => PromiseLike<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  return permittedRead(read, classification);
+  return permittedRead(read, classification, signal);
 }
 
 async function permittedRead<T>(

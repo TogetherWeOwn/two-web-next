@@ -1,4 +1,4 @@
-import journal from "../drizzle/meta/_journal.json";
+import journal from "../drizzle/meta/_journal.json" with { type: "json" };
 
 // JSON is bundled by Wrangler: no filesystem access or migrator in the Worker.
 // Only this repository's web 1000-series entries participate; bot rows and the

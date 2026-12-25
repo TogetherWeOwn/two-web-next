@@ -9,9 +9,7 @@ import { MAX_RETURN_DESTINATION_BYTES, safeNext } from "./join/service";
 import { acceptsJson, isJsonMediaType } from "./media-type";
 import { jsonRefusal } from "./json-refusal";
 import { AUTH_THROTTLE_PER_MINUTE, throttleGuard } from "./throttle";
-import { renderHtmlOutcome } from "./html-outcome";
-import { honoRecoveryRenderer } from "./recovery-hono";
-import { recoveryOutcome, type RecoveryModel } from "./recovery-outcome";
+import type { RecoveryModel } from "./recovery-outcome";
 
 export const EXPIRED_WRITE_COOKIE = "__Host-two_expired_write";
 const INTENDED_COOKIE = "__Host-two_login_intended";
@@ -98,15 +96,6 @@ export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryMo
     retryUrl: `/auth/discord?next=${encodeURIComponent(next)}`,
     retryLabel: "Log in with Discord",
   };
-}
-
-export async function recoveryLanding(c: Ctx): Promise<Response> {
-  const result = await prepareRecoveryLanding(c);
-  if (result instanceof Response) return result;
-  return renderHtmlOutcome(
-    c,
-    recoveryOutcome(result, honoRecoveryRenderer, { headers: RECOVERY_LANDING_HEADERS }),
-  );
 }
 
 export async function consumeExpiredWrite(c: Ctx): Promise<string | null> {

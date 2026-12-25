@@ -57,7 +57,7 @@ import { GAMES_NOT_MEASURED } from "../src/hotzones/games";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { __resetHomeGuestCacheForTests } from "../src/home-cache";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import type { MemberStatsSource } from "../src/profiles/stats";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
 import {
@@ -831,7 +831,10 @@ describe("Hono static-leaf anonymous payloads", () => {
     expect(html).toContain(`href="${PLANNER_MARKDOWN}"`);
     expect(html).toContain("Sat, 3:00 PM EST");
     expect(html).not.toMatch(/1998|Sunday Squad/);
-    const schema = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1];
+    const schema =
+      /<script type="application\/ld\+json" data-testid="site-jsonld">([^<]+)<\/script>/.exec(
+        html,
+      )?.[1];
     expect(JSON.parse(schema ?? "null")).toMatchObject({
       "@type": "WebApplication",
       applicationCategory: "UtilitiesApplication",
@@ -1079,7 +1082,7 @@ function hostileMember(): MemberView {
 
 function memberGatedApp(member: MemberView) {
   const sessions = createMemorySessionStore();
-  const gated = profilesApp({
+  const gated = profilePages({
     sessionStore: sessions,
     store: createMemoryProfileStore([member]),
     stats: ((_id: string, _signal: AbortSignal) => Promise.resolve(null)) as MemberStatsSource,

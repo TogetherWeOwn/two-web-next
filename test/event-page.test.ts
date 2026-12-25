@@ -1,13 +1,10 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
-import { jsx } from "hono/jsx/jsx-runtime";
-import { savedEventReview } from "../src/admin/event-saved-review";
-import { EventPage } from "../src/events/pages-detail";
-import { eventJsonLd } from "../src/seo-json-ld";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -125,13 +122,7 @@ function fixture(
   };
 }
 
-const esc = (s: string) =>
-  s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 describe("Event page parity (fixture-only)", () => {
   afterEach(() => {
@@ -174,7 +165,7 @@ describe("Event page parity (fixture-only)", () => {
     const source = fixture({}, new TypeError("private event query failure"));
     const response = await source.request(undefined, PATH);
     expect(response.status).toBe(503);
-    expect(await response.text()).toBe("Member data is temporarily unavailable.");
+    expect(await response.text()).toContain("We will be right back");
     const alerts = error.mock.calls
       .map(([line]) => (typeof line === "string" && line.startsWith("{") ? JSON.parse(line) : null))
       .filter((line) => line?.event === "error.alert");
@@ -235,7 +226,7 @@ describe("Event page parity (fixture-only)", () => {
       if (status === "cancelled") {
         expect(html).toContain("This event is cancelled.");
         expect(html).not.toContain("see it in listings");
-        expect(html).not.toContain("Members don&#39;t see it");
+        expect(html).not.toContain("Members don't see it");
       }
     },
   );
@@ -316,14 +307,14 @@ describe("Event page parity (fixture-only)", () => {
     for (const anchor of ["#f-location", "#f-starts-at", "#f-ends-at"]) {
       expect(html).toContain(`href="/admin/events/${KEY}${anchor}"`);
     }
-    expect(html).toContain("The saved start time can&#39;t be read.");
-    expect(html).toContain("The saved end time can&#39;t be read.");
-    expect(html).toContain("Raid &lt;script&gt;");
+    expect(html).toContain("The saved start time can't be read.");
+    expect(html).toContain("The saved end time can't be read.");
+    expect(html).toContain("Raid &lt;script>");
     expect(html).not.toContain('<script>alert("t")');
     expect(html).toContain('aria-describedby="preview-rsvp-hint"');
     expect(html).not.toContain("data-rsvp-form");
     expect(html).not.toMatch(/action="[^"]*\/rsvp/);
-    expect(html).not.toContain('src="/islands/rsvp-button.js"');
+    expect(html).not.toContain('data-island="rsvp-button"');
     expect(html).not.toContain('"startDate"');
     expect(html).not.toContain('"endDate"');
 
@@ -345,19 +336,7 @@ describe("Event page parity (fixture-only)", () => {
     });
     const response = await source.request(await source.cookie(true), `${PATH}?review=1`);
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("Time unavailable");
-    const e = { ...source.row, goingCount: 0, goingOccupancy: 0 };
-    const html = String(
-      jsx(EventPage, {
-        e,
-        neighbors: { previous: null, next: null },
-        related: [],
-        appUrl: APP_URL,
-        jsonLd: eventJsonLd(e, APP_URL),
-        session: { id: "mod", username: "Mod", avatar: null, member: true, moderator: true },
-        review: savedEventReview(e, new Date()),
-      }),
-    );
+    const html = await response.text();
     expect(html).toContain("Fix these before publishing");
     expect(html).toContain(`href="/admin/events/${KEY}#f-starts-at"`);
     expect(html).toContain("Time unavailable");
@@ -400,7 +379,8 @@ describe("Event page parity (fixture-only)", () => {
     const elapsed = await (
       await fixture({ endsAt: new Date("2000-01-01T00:00:00Z") }).request()
     ).text();
-    expect(elapsed).not.toContain('data-testid="event-past"');
+    expect(elapsed).toContain('aria-labelledby="signup-record-heading"');
+    expect(elapsed).not.toContain('name="robots"');
   });
 
   it("preserves cancelled 410, title and JSON-LD without canonical or share tags", async () => {
@@ -409,7 +389,7 @@ describe("Event page parity (fixture-only)", () => {
     expect(response.status).toBe(410);
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
-    expect(html).toContain("<h1>Chess night</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Chess night</h1>");
     expect(html).toContain("https://schema.org/EventCancelled");
     expect(html).not.toMatch(/rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link/);
   });
@@ -440,7 +420,7 @@ describe("Event page parity (fixture-only)", () => {
 
     for (const html of [await guest.text(), await member.text()]) {
       expect(html).toMatch(/>\s*Accessibility(?: notes)?\s*</i);
-      expect(html).toContain(esc(notes));
+      expect(html).toContain(esc(notes).replaceAll("&quot;", '"'));
       expect(html).not.toContain(notes);
       expect(html).toContain("Bring a friend &amp; a board.");
     }

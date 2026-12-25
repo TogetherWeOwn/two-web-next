@@ -3,7 +3,7 @@ import { parseSigned, serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { adminGuard } from "../src/admin/guard";
 import type { QueuePreviewVars } from "../src/admin/queue-preview";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 import type { Env } from "../src/env";
 import {
@@ -83,7 +83,7 @@ describe("admin guard matrix (override seams, no DB)", () => {
     expect(res.headers.get("location")).toBe("/auth/discord");
     const pair = intendedPair(res);
     expect(pair).toBeTruthy();
-    expect(await intendedValue(pair!)).toBe("/events?status=draft");
+    expect(await intendedValue(pair!)).toBe("/admin/events?status=draft");
   });
 
   it("signed non-moderator gets 403, never a login loop", async () => {

@@ -80,10 +80,15 @@ function mockDiscord({
       calls.push({ url, init });
       if (url.endsWith("/oauth2/token")) return Response.json({ access_token: token });
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42") && (init as RequestInit)?.method === "PUT")
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042") && (init as RequestInit)?.method === "PUT")
         return new Response(null, { status: joinStatus });
-      if (url.includes("/members/42"))
+      if (url.includes("/members/100000000000000042"))
         return Response.json({ roles: [], joined_at: "2024-01-01T00:00:00Z" });
       return new Response("unexpected", { status: 500 });
     }),
@@ -123,7 +128,10 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).toContain("Join with an invite link instead");
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
-    expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });
+    expect(fake.attempts[0]).toMatchObject({
+      outcome: "degraded",
+      discordId: "100000000000000042",
+    });
   });
 
   it.each([403, 500])(
@@ -157,7 +165,10 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("We couldn't add you automatically");
-    expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });
+    expect(fake.attempts[0]).toMatchObject({
+      outcome: "degraded",
+      discordId: "100000000000000042",
+    });
   });
 
   it("blocked copy stays distinct from denied, outage, expired-grant and expired-link copy", async () => {
@@ -185,7 +196,7 @@ describe("join-blocked copy (legacy JoinBlockedWidgetTest)", () => {
     expect(res.headers.get("location")).toBe("/?n=already_member");
     expect(res.headers.getSetCookie().join("\n")).toContain("__Host-two_session=");
     expect(fake.attempts).toEqual([
-      { outcome: "already_member", source: null, requestId: null, discordId: "42" },
+      { outcome: "already_member", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     const home = await app.request("/", { headers: { cookie: cookiesFrom(res) } }, e);
     const html = await home.text();

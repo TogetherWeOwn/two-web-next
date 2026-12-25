@@ -1,12 +1,10 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import { serializeSigned } from "hono/utils/cookie";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as funnel from "../src/admin/join-funnel";
-import { adminApp } from "../src/admin/routes";
+import siteApp from "./helpers/site-app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { requestLog } from "../src/request-log";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
 vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
@@ -72,13 +70,6 @@ async function cookieFor(store: ReturnType<typeof createMemorySessionStore>) {
   return s.split(";")[0]!;
 }
 
-function dashboardApp(store: ReturnType<typeof createMemorySessionStore>) {
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", adminApp({ sessionStore: store }));
-  return router;
-}
-
 function widgetLines(pattern: RegExp): string[] {
   const out: string[] = [];
   for (const spy of [vi.mocked(console.warn), vi.mocked(console.info)]) {
@@ -98,7 +89,7 @@ const cancellation = () =>
     name: "PostgresError",
   });
 
-describe("degraded Hono dashboard widgets log one correlated line", () => {
+describe("degraded dashboard widgets log one correlated line", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -116,10 +107,10 @@ describe("degraded Hono dashboard widgets log one correlated line", () => {
       if (++calls === 1) return realTransaction(work);
       throw cancellation();
     };
-    const res = await dashboardApp(store).request(
-      "/",
+    const res = await siteApp.request(
+      "/admin",
       { headers: { cookie: await cookieFor(store), "cf-ray": RAY } },
-      { ...env, ADMIN_DB: db } as Env,
+      { ...env, ADMIN_DB: db, SESSION_STORE: store },
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toBe(RAY);
@@ -135,10 +126,10 @@ describe("degraded Hono dashboard widgets log one correlated line", () => {
     vi.spyOn(funnel, "dashboardJoinFunnel").mockRejectedValueOnce(cancellation());
     const store = createMemorySessionStore();
     const { db } = aggregateDb(7);
-    const res = await dashboardApp(store).request(
-      "/",
+    const res = await siteApp.request(
+      "/admin",
       { headers: { cookie: await cookieFor(store), "cf-ray": RAY } },
-      { ...env, ADMIN_DB: db } as Env,
+      { ...env, ADMIN_DB: db, SESSION_STORE: store },
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toBe(RAY);
@@ -153,10 +144,10 @@ describe("degraded Hono dashboard widgets log one correlated line", () => {
   it("healthy widgets log no widget lines (control)", async () => {
     const store = createMemorySessionStore();
     const { db } = aggregateDb(7);
-    const res = await dashboardApp(store).request(
-      "/",
+    const res = await siteApp.request(
+      "/admin",
       { headers: { cookie: await cookieFor(store), "cf-ray": RAY } },
-      { ...env, ADMIN_DB: db } as Env,
+      { ...env, ADMIN_DB: db, SESSION_STORE: store },
     );
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -171,12 +162,14 @@ describe("degraded Hono dashboard widgets log one correlated line", () => {
     session.transaction = async () => {
       throw Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
     };
-    const res = await dashboardApp(store).request(
-      "/",
+    const res = await siteApp.request(
+      "/admin",
       { headers: { cookie: await cookieFor(store), "cf-ray": RAY } },
-      { ...env, ADMIN_DB: db } as Env,
+      { ...env, ADMIN_DB: db, SESSION_STORE: store },
     );
     expect(res.status).toBe(503);
-    expect(await res.text()).toContain("We will be right back");
+    const html = await res.text();
+    expect(html).toContain("Admin temporarily unavailable");
+    expect(html).toContain(RAY);
   });
 });

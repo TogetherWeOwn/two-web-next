@@ -249,6 +249,23 @@ it("refuses a throttled sitemap before DB acquisition on GET and HEAD", async ()
   expect(acquire).not.toHaveBeenCalled();
 });
 
+it.each(["GET", "HEAD"])(
+  "redirects %s /sitemap.xml without using the read budget",
+  async (method) => {
+    for (const flag of ["true", "false"]) {
+      const { response, body } = await compare("/sitemap.xml?crawler=1", baseEnv, {
+        flag,
+        init: { method },
+        fallback: flag === "false",
+      });
+      expect(response.status).toBe(301);
+      expect(response.headers.get("location")).toBe(SITEMAP);
+      expect(body).toBe("");
+    }
+    expect(checkJoinThrottle).not.toHaveBeenCalled();
+  },
+);
+
 it("preserves Hono ownership with the flag off and for aliases, foreign hosts and other methods", async () => {
   for (const path of [ROBOTS, SITEMAP]) {
     expect(resolveRouteOwner({ method: "GET", path })).toBe("hono");
@@ -262,7 +279,6 @@ it("preserves Hono ownership with the flag off and for aliases, foreign hosts an
     ["/sitemap%5Findex.xml", 200],
     ["/robots.txt/", 404],
     ["/sitemap_index.xml/", 404],
-    ["/sitemap.xml", 301],
     ["/robots.txt/__data.json", 404],
     ["https://foreign.example.test/sitemap_index.xml", 404],
   ] as const) {

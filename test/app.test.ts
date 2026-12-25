@@ -45,10 +45,15 @@ function mockDiscord({ joinStatus = 201, memberRoles = [] }: DiscordStubOpts = {
       calls.push({ url, init });
       if (url.endsWith("/oauth2/token")) return Response.json({ access_token: "user-token" });
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42") && (init as RequestInit)?.method === "PUT")
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042") && (init as RequestInit)?.method === "PUT")
         return new Response(null, { status: joinStatus });
-      if (url.includes("/members/42")) {
+      if (url.includes("/members/100000000000000042")) {
         if (memberRoles === "http500") return new Response("boom", { status: 500 });
         if (memberRoles === "nonjson") return new Response("<html>edge</html>", { status: 200 });
         return Response.json({ roles: memberRoles, joined_at: "2024-01-01T00:00:00Z" });
@@ -111,7 +116,9 @@ describe("Discord sign-in", () => {
     const res = await signIn(e, state, cookie);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=joined");
-    const join = calls.find((c) => c.url.includes("/members/42") && c.init?.method === "PUT")!;
+    const join = calls.find(
+      (c) => c.url.includes("/members/100000000000000042") && c.init?.method === "PUT",
+    )!;
     expect((join.init?.headers as Record<string, string>).authorization).toBe("Bot bot-token");
     expect(JSON.parse(join.init?.body as string)).toEqual({ access_token: "user-token" });
 

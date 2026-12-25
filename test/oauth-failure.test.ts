@@ -216,10 +216,15 @@ function stubSignInDiscord(token = TOK, putStatus = 201) {
       calls.push({ url, method });
       if (url.endsWith("/oauth2/token")) return Response.json({ access_token: token });
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42") && method === "PUT")
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042") && method === "PUT")
         return new Response(null, { status: putStatus });
-      if (url.includes("/members/42"))
+      if (url.includes("/members/100000000000000042"))
         return Response.json({ roles: [], joined_at: "2024-01-01T00:00:00Z" });
       return new Response("unexpected", { status: 500 });
     }),
@@ -376,13 +381,18 @@ const malformedUserAnswers: [string, () => Response][] = [
   [
     "invalid username",
     () =>
-      Response.json({ id: "42", username: { diagnostic: TOK }, global_name: null, avatar: null }),
+      Response.json({
+        id: "100000000000000042",
+        username: { diagnostic: TOK },
+        global_name: null,
+        avatar: null,
+      }),
   ],
   [
     "invalid display name",
     () =>
       Response.json({
-        id: "42",
+        id: "100000000000000042",
         username: "member",
         global_name: { diagnostic: SECRET },
         avatar: null,
@@ -392,7 +402,7 @@ const malformedUserAnswers: [string, () => Response][] = [
     "invalid avatar",
     () =>
       Response.json({
-        id: "42",
+        id: "100000000000000042",
         username: "member",
         global_name: null,
         avatar: { diagnostic: TOK },
@@ -792,8 +802,13 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
   const botRefusalWithMarkers = (url: string) => {
     if (url.endsWith("/oauth2/token")) return Response.json({ access_token: TOK });
     if (url.endsWith("/users/@me"))
-      return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-    if (url.includes("/members/42"))
+      return Response.json({
+        id: "100000000000000042",
+        username: "rick",
+        global_name: "Rick",
+        avatar: null,
+      });
+    if (url.includes("/members/100000000000000042"))
       return new Response(JSON.stringify({ message: `forbidden ${TOK} ${SECRET}`, code: 50013 }), {
         status: 403,
         headers: { "content-type": "application/json" },
@@ -804,8 +819,13 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
   const botTransportThrowWithCanaries = (url: string) => {
     if (url.endsWith("/oauth2/token")) return Response.json({ access_token: TOK });
     if (url.endsWith("/users/@me"))
-      return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-    if (url.includes("/members/42"))
+      return Response.json({
+        id: "100000000000000042",
+        username: "rick",
+        global_name: "Rick",
+        avatar: null,
+      });
+    if (url.includes("/members/100000000000000042"))
       throw new TypeError(`failed sending ${TOK}`, { cause: new Error(`nested ${SECRET}`) });
     throw new Error("unexpected Discord call");
   };
@@ -815,8 +835,13 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
     const { logs, calls, res, html } = await joinRoundTrip(e, (url) => {
       if (url.endsWith("/oauth2/token")) return Response.json({ access_token: TOK });
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42"))
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042"))
         return Response.json(
           { message: `rate limited ${SECRET}` },
           { status: 429, headers: { "Retry-After": TOK } },
@@ -832,12 +857,12 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
     ).toBe(false);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "rate_limited", source: null, requestId: null, discordId: "42" },
+      { outcome: "rate_limited", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(calls.map((url) => new URL(url).pathname)).toEqual([
       "/api/v10/oauth2/token",
       "/api/v10/users/@me",
-      "/api/v10/guilds/326474832151838730/members/42",
+      "/api/v10/guilds/326474832151838730/members/100000000000000042",
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 0, error: 0 });
     streamClean(logs, JOIN_ROUTE);
@@ -857,12 +882,12 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
     ).toBe(false);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "degraded", source: null, requestId: null, discordId: "42" },
+      { outcome: "degraded", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(calls.map((url) => new URL(url).pathname)).toEqual([
       "/api/v10/oauth2/token",
       "/api/v10/users/@me",
-      "/api/v10/guilds/326474832151838730/members/42",
+      "/api/v10/guilds/326474832151838730/members/100000000000000042",
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 0, error: 0 });
     streamClean(logs, JOIN_ROUTE);
@@ -882,12 +907,12 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
     ).toBe(false);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "degraded", source: null, requestId: null, discordId: "42" },
+      { outcome: "degraded", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(calls.map((url) => new URL(url).pathname)).toEqual([
       "/api/v10/oauth2/token",
       "/api/v10/users/@me",
-      "/api/v10/guilds/326474832151838730/members/42",
+      "/api/v10/guilds/326474832151838730/members/100000000000000042",
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 0, error: 0 });
     streamClean(logs, JOIN_ROUTE);
@@ -914,7 +939,7 @@ describe("join callback: post-exchange bot failures stay redacted (degraded reco
 describe("join callback: post-bot-success downstream failures stay redacted", () => {
   const MODERATOR_LOOKUP_LOG = "moderator recompute lookup failed";
   const MODERATOR_TRANSPORT_LOG = "moderator recompute lookup transport failed";
-  const MEMBER_PATH = "/api/v10/guilds/326474832151838730/members/42";
+  const MEMBER_PATH = "/api/v10/guilds/326474832151838730/members/100000000000000042";
 
   type RecordedCall = { url: string; method: string };
 
@@ -929,10 +954,15 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
         calls.push({ url, method });
         if (url.endsWith("/oauth2/token")) return Response.json({ access_token: TOK });
         if (url.endsWith("/users/@me"))
-          return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-        if (url.includes("/members/42") && method === "PUT")
+          return Response.json({
+            id: "100000000000000042",
+            username: "rick",
+            global_name: "Rick",
+            avatar: null,
+          });
+        if (url.includes("/members/100000000000000042") && method === "PUT")
           return new Response(null, { status: 201 });
-        if (url.includes("/members/42")) return moderatorAnswer();
+        if (url.includes("/members/100000000000000042")) return moderatorAnswer();
         throw new Error(`unexpected Discord call ${method} ${url}`);
       }),
     );
@@ -993,11 +1023,11 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
     ]);
     expect(calls[2]!.method).toBe("PUT");
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     const setCookie = res.headers.getSetCookie().join("\n");
     expect(setCookie).toMatch(/__Host-two_session=[^;]/);
-    expect(created).toEqual([{ moderator: false, userId: "42", member: true }]);
+    expect(created).toEqual([{ moderator: false, userId: "100000000000000042", member: true }]);
     const home = await app.request("/", { headers: { cookie: cookiesFrom(res) } }, e);
     expect(await safeText(home)).toContain("Rick");
     expect(recordsFor(logs, MODERATOR_TRANSPORT_LOG).map((r) => r.args)).toEqual([
@@ -1033,13 +1063,13 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       MEMBER_PATH,
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(recordsFor(logs, MODERATOR_LOOKUP_LOG).map((r) => r.args)).toEqual([
       [MODERATOR_LOOKUP_LOG, { status: 500, guild_id: "326474832151838730" }],
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 1, error: 0 });
-    expect(created).toEqual([{ moderator: false, userId: "42", member: true }]);
+    expect(created).toEqual([{ moderator: false, userId: "100000000000000042", member: true }]);
     const setCookie = res.headers.getSetCookie().join("\n");
     expect(setCookie).toMatch(/__Host-two_session=[^;]/);
     streamClean(logs, JOIN_ROUTE, [MODERATOR_LOOKUP_LOG]);
@@ -1070,7 +1100,7 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
     ]);
     expect(calls[3]!.method).toBe("GET");
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(
       recordsFor(logs, "moderator recompute lookup returned non-JSON").map((r) => r.args),
@@ -1078,7 +1108,7 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       ["moderator recompute lookup returned non-JSON", { guild_id: env.DISCORD_GUILD_ID }],
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 1, error: 0 });
-    expect(created).toEqual([{ moderator: false, userId: "42", member: true }]);
+    expect(created).toEqual([{ moderator: false, userId: "100000000000000042", member: true }]);
     streamClean(logs, JOIN_ROUTE, ["moderator recompute lookup returned non-JSON"]);
     leakFree(
       await safeText(res),
@@ -1106,14 +1136,14 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       MEMBER_PATH,
     ]);
     expect(withheld(fake.attemptedWrites, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([]);
     expect(recordsFor(logs, "join attempt write failed").map((r) => r.args)).toEqual([
       ["join attempt write failed", { exception: "Error", outcome: "added" }],
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 1, error: 0 });
-    expect(created).toEqual([{ moderator: false, userId: "42", member: true }]);
+    expect(created).toEqual([{ moderator: false, userId: "100000000000000042", member: true }]);
     streamClean(logs, JOIN_ROUTE, ["join attempt write failed"]);
     leakFree(
       await safeText(res),
@@ -1144,13 +1174,13 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       MEMBER_PATH,
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(recordsFor(logs, "roster upsert failed").map((r) => r.args)).toEqual([
       ["roster upsert failed", { request_id: res.headers.get("x-request-id"), exception: "Error" }],
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 1, error: 0 });
-    expect(created).toEqual([{ moderator: false, userId: "42", member: true }]);
+    expect(created).toEqual([{ moderator: false, userId: "100000000000000042", member: true }]);
     streamClean(logs, JOIN_ROUTE, ["roster upsert failed"]);
     leakFree(
       await safeText(res),
@@ -1182,7 +1212,7 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       MEMBER_PATH,
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(recordsFor(logs, "prior session sweep failed").map((r) => r.args)).toEqual([
       [
@@ -1191,7 +1221,7 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       ],
     ]);
     expect(channelCounts(logs)).toEqual({ log: 2, info: 0, debug: 0, warn: 1, error: 0 });
-    expect(created).toEqual([{ moderator: false, userId: "42", member: true }]);
+    expect(created).toEqual([{ moderator: false, userId: "100000000000000042", member: true }]);
     streamClean(logs, JOIN_ROUTE, ["prior session sweep failed"]);
     leakFree(
       await safeText(res),
@@ -1238,7 +1268,7 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       MEMBER_PATH,
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     const setCookie = res.headers.getSetCookie().join("\n");
     expect(setCookie).not.toContain("__Host-two_session=");
@@ -1310,7 +1340,7 @@ describe("join callback: post-bot-success downstream failures stay redacted", ()
       MEMBER_PATH,
     ]);
     expect(withheld(fake.attempts, [TOK, SECRET])).toEqual([
-      { outcome: "added", source: null, requestId: null, discordId: "42" },
+      { outcome: "added", source: null, requestId: null, discordId: "100000000000000042" },
     ]);
     expect(
       res.headers.getSetCookie().some((cookie) => cookie.includes("__Host-two_session=")),
@@ -1507,7 +1537,9 @@ describe("adjacent auth log paths stay bounded", () => {
       e,
     );
     expect(res.headers.get("location")).toBe("/?n=joined");
-    expect(calls.some((c) => c.method === "PUT" && c.url.includes("/members/42"))).toBe(true);
+    expect(
+      calls.some((c) => c.method === "PUT" && c.url.includes("/members/100000000000000042")),
+    ).toBe(true);
     const rosterLine = recordsFor(logs, "roster upsert failed");
     expect(rosterLine).toHaveLength(1);
     expect(rosterLine[0]!.args[1]).toEqual({
@@ -1604,9 +1636,9 @@ describe("adjacent auth log paths stay bounded", () => {
     expect(body).toContain('<a class="ember-logo" href="/"');
     expect(body).not.toMatch(/ECONNREFUSED|postgres:\/\/|db\.internal/);
     expect(body).not.toContain(SECRET);
-    const gateLine = recordsFor(logs, "profiles could not resolve the session; refusing.");
+    const gateLine = recordsFor(logs, "kit session store unavailable");
     expect(gateLine).toHaveLength(1);
     expect(gateLine[0]!.args[1]).toEqual({ exception: "Error" });
-    streamClean(logs, "/profile", ["profiles could not resolve the session; refusing."]);
+    streamClean(logs, "/profile", ["kit session store unavailable"]);
   });
 });

@@ -98,7 +98,7 @@ export default machineDisconnectWorker(inner, ${JSON.stringify(probePath)});`,
         modules: true,
         modulesRoot: scratch,
         script: bundle.outputFiles[0].text,
-        bindings: owner === "kit" ? { KIT_ROUTE_MCP: "true" } : {},
+        bindings: owner === "kit" ? {} : { KIT_ROUTE_MCP: "false" },
         compatibilityDate: "2026-09-29",
         compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
         // Wrangler's dev proxy can keep its upstream request open after the

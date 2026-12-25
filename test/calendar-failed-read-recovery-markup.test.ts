@@ -1,6 +1,4 @@
-import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
-import { EventsCalendarPage } from "../src/events/pages";
 import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   CALENDAR_MONTH_STATUS_TESTID,
@@ -36,26 +34,7 @@ const row = () => ({
   endsAt: new Date("2026-10-15T21:00:00Z"),
 });
 
-async function honoBody(state: CalendarState): Promise<string> {
-  return jsx(EventsCalendarPage, {
-    state,
-    upcoming: [row()],
-    past: [],
-    games: [],
-    gameFilter: null,
-    zone: "Europe/London",
-    now: NOW,
-    totalPages: 1,
-    emptyState: null,
-    discordFailed: false,
-    member: false,
-    inviteUrl: "https://discord.gg/example",
-    appUrl: APP_URL,
-    loginReturnTo: "/events",
-  }).toString() as unknown as string;
-}
-
-async function kitBody(state: CalendarState): Promise<string> {
+async function render(state: CalendarState): Promise<string> {
   const rendered = await renderEventsHtml(
     {
       state,
@@ -136,10 +115,7 @@ function elementFor(body: string, testid: string): string {
   return match![0];
 }
 
-describe.each([
-  { twin: "hono", render: honoBody },
-  { twin: "kit", render: kitBody },
-])("$twin recovery markup", ({ render }) => {
+describe("calendar recovery markup", () => {
   it.each(STATES)("carries an inert hidden recovery host ($view q=$q)", async (state) => {
     const body = await render(state);
     const retry = elementFor(body, RETRY_TESTID);

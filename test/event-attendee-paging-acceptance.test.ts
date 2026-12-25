@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { sql } from "drizzle-orm";
 import { build } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { recordAccess } from "../src/admin/store";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import { memberReadDb } from "../src/db/member-reads";
@@ -445,7 +445,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit attendee paging parity (real sto
   });
   afterAll(() => fixture?.dispose());
 
-  it("resolves the same page 2 identities and paging state as Hono", async () => {
+  it("resolves the same page 2 identities and paging state as the served page", async () => {
     const outcome = await resolveKit("?attendees=2");
     expect(outcome.kind).toBe("ok");
     if (outcome.kind !== "ok") throw new Error("unreachable");
@@ -496,7 +496,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit attendee paging parity (real sto
     },
   );
 
-  it("renders native prev/next links and the same names as Hono page 2", async () => {
+  it("renders native prev/next links and the same names as page 2 of the served roster", async () => {
     const outcome = await resolveKit("?attendees=2");
     if (outcome.kind !== "ok") throw new Error("unreachable");
     const { renderDetail } = await buildKitBundle();

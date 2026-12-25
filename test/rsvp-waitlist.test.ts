@@ -2,19 +2,16 @@ import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { adminApp } from "../src/admin/routes";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { events, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import type { Env } from "../src/env";
-import { fetchKitEventWrite } from "../src/events/kit-event-write-fetch";
-import { KIT_EVENT_WRITE_ROUTES } from "../src/events/kit-event-write-routes";
 import { uniqueKey } from "../src/jobs/sync-event";
 import type { QueueMessage } from "../src/jobs/types";
 import { withdrawRsvp, writeRsvp } from "../src/events/rsvp";
 import { CAPACITY_BELOW_GOING, waitlistPosition } from "../src/events/waitlist";
-import { dispatchHookRequest } from "../src/route-ownership";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import {
   createMemberDataFixture,
@@ -296,41 +293,39 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     const cookie = await cookieFor(userId);
     const detailPath = `/events/${ev.eventKey}`;
     const rsvpPath = `${detailPath}/rsvp`;
-    const send = (path: string, routeId: string, flag: "true" | "false", status?: string) => {
-      const url = new URL(path, APP_URL);
-      const request = new Request(url, {
-        method: status === undefined ? "GET" : "PUT",
-        headers: { cookie, origin: APP_URL, "content-type": "application/json" },
-        body: status === undefined ? undefined : JSON.stringify({ status }),
-      });
-      return dispatchHookRequest(
-        { request, url, route: { id: routeId } },
+    const send = (status: string, flag: "true" | "false") =>
+      app.request(
+        rsvpPath,
         {
-          appUrl: APP_URL,
-          apiFamilies: [{ flag, routes: KIT_EVENT_WRITE_ROUTES }],
-          honoFetch: async (input) => app.request(input, undefined, env),
-          resolve: ({ request, locals }) =>
-            fetchKitEventWrite(request, env, (locals as { requestId: string }).requestId),
+          method: "PUT",
+          headers: { cookie, origin: APP_URL, "content-type": "application/json" },
+          body: JSON.stringify({ status }),
         },
+        { ...env, KIT_ROUTE_EVENT_WRITES: flag },
       );
-    };
 
-    const joined = await send(rsvpPath, "/events/[key]/rsvp", "true", "going");
+    const joined = await send("going", "true");
     expect(joined.headers.get("x-two-renderer")).toBe("kit");
     expect(joined.status).toBe(201);
     expect(await answer(joined)).toMatchObject({ status: "waitlisted", waitlist_position: 2 });
 
-    const detail = await send(detailPath, "/events/[key]", "false");
-    expect(detail.headers.get("x-two-renderer")).toBeNull();
-    expect(detail.status).toBe(200);
-    expect(await answer(detail)).toMatchObject({ event_key: ev.eventKey, waitlist_position: 2 });
+    for (const rollback of [false, true]) {
+      const detail = await app.request(
+        detailPath,
+        { headers: { cookie } },
+        rollback ? { ...env, KIT_ROUTE_EVENT_JSON: "false" } : env,
+      );
+      expect(detail.headers.get("x-two-renderer")).toBe(rollback ? null : "kit");
+      expect(detail.status).toBe(200);
+      expect(await answer(detail)).toMatchObject({ event_key: ev.eventKey, waitlist_position: 2 });
+    }
     const committed = await rows(ev.id);
     expect(committed.filter((row) => row.userId === userId)).toEqual([
       expect.objectContaining({ status: "waitlisted", syncedToDiscordAt: null }),
     ]);
 
     await db.update(events).set({ rsvpOpen: false }).where(eq(events.id, ev.id));
-    const refused = await send(rsvpPath, "/events/[key]/rsvp", "false", "maybe");
+    const refused = await send("maybe", "false");
     expect(refused.headers.get("x-two-renderer")).toBeNull();
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ reason: "event_not_open", why: "paused" });
@@ -777,9 +772,7 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     expect(html).toContain(`href="/members/${PAGE_MEMBER_KEYS[0]}">Current holder</a>`);
     expect(html).toContain(`href="/e/${previous.eventKey}" rel="prev"`);
     expect(html).toContain(`href="/e/${next.eventKey}" rel="next"`);
-    expect(html).toContain(
-      'datetime="2099-01-02T01:00:00.000Z">Thursday, 1 January 2099 at 20:00 GMT-05:00',
-    );
+    expect(html).toContain('datetime="2099-01-02T01:00:00.000Z">Fri 2 Jan, 01:00 UTC');
     expect(html).not.toContain('data-testid="event-related-join"');
     const guest = await (await request(`/e/${ev.eventKey}`, null)).text();
     expect(guest).toContain('data-waitlist-position=""');

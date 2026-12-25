@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { resolve } from "node:path";
-import { build } from "esbuild";
-import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
+import { kitWorkerBundle } from "./helpers/kit-worker-bundle";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { decodeWireBody } from "./fixtures/decode-wire-body";
@@ -53,27 +52,19 @@ describe.each(["wrangler.jsonc", "wrangler.local.jsonc"])(
     };
 
     beforeAll(async () => {
-      const bundle = await build({
-        entryPoints: ["src/worker.ts"],
-        bundle: true,
-        write: false,
-        format: "esm",
-        platform: "browser",
-        target: "es2022",
-        conditions: ["workerd", "worker", "browser"],
-        external: ["node:*", "cloudflare:*"],
-        plugins: [workerNodeBuiltins],
-      });
+      expect(config.assets.directory).toBe(
+        configPath === "wrangler.local.jsonc" ? "./web/.svelte-kit/cloudflare" : "./public",
+      );
       mf = new Miniflare(
         convertV4MiniflareOptions({
           name: "trust-hosts-assets",
           modules: true,
-          script: bundle.outputFiles![0]!.text,
+          script: await kitWorkerBundle(),
           compatibilityDate: "2026-09-29",
           compatibilityFlags: ["nodejs_compat"],
           assets: {
             ...config.assets,
-            directory: resolve(config.assets.directory),
+            directory: resolve("public"),
             routerConfig: { has_user_worker: true },
           },
           bindings: {

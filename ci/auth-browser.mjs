@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { build } from "esbuild";
+import { sessionAsset, sessionStyles } from "./session-recovery-fixture.mjs";
+import { buildFixtureWorker } from "./kit-fixture-worker.ts";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { AUTH_BROWSER_CHECK_IDS, AUTH_EVIDENCE_SCHEMA_VERSION } from "./auth-evidence-schema.mjs";
-import { workerNodeBuiltins } from "./worker-node-builtins.mjs";
 
 const require = createRequire(
   process.env.AUTH_BROWSER_TOOLS_DIR
@@ -46,21 +46,11 @@ for (const [signal, code] of [
 }
 
 try {
-  const bundle = await build({
-    entryPoints: ["test/fixtures/auth-worker.ts"],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    conditions: ["workerd", "worker", "browser"],
-    external: ["node:*", "cloudflare:*"],
-    plugins: [workerNodeBuiltins],
-  });
+  const styles = await sessionStyles();
   mf = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
-      script: bundle.outputFiles[0].text,
+      script: await buildFixtureWorker("test/fixtures/auth-worker.ts"),
       https: true,
       host: "127.0.0.1",
       port: 0,
@@ -90,14 +80,14 @@ try {
           ) {
             calls.push("identity");
             return Response.json({
-              id: "42",
+              id: "420000000000000042",
               username: "test-handle",
               global_name: "Browser Member",
               avatar: null,
             });
           }
           if (
-            path === "/api/v10/guilds/326474832151838730/members/42" &&
+            path === "/api/v10/guilds/326474832151838730/members/420000000000000042" &&
             request.method === "PUT" &&
             request.headers.get("authorization") === "Bot test-bot-token" &&
             (await request.text()) === JSON.stringify({ access_token: "test-member-token" })
@@ -123,6 +113,8 @@ try {
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) {
+      const asset = await sessionAsset(url.pathname, styles);
+      if (asset) return route.fulfill(asset);
       // Playwright does not route every redirected hop. Replace the application's
       // authorization Location with mocked consent BEFORE any off-loopback hop.
       const response = await route.fetch({ maxRedirects: 0 });
@@ -169,7 +161,7 @@ try {
     return route.abort();
   });
   const page = await context.newPage();
-  await page.goto(origin);
+  assert.equal((await page.goto(origin)).status(), 200);
   await page.locator('a[href="/auth/discord"]').first().click();
   await page.waitForURL(`${origin}/?n=already_member`, { timeout: 5000 }).catch(async (error) => {
     console.log({
@@ -201,9 +193,12 @@ try {
     assert.equal(calls.length - before, 3);
     await page.screenshot({ path: resolve(output, `${flow}-success.png`), fullPage: true });
     const stale = await browser.newContext({ ignoreHTTPSErrors: true });
-    await stale.route("**/*", (r) =>
-      new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
-    );
+    await stale.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      const asset = await sessionAsset(url.pathname, styles);
+      return asset ? route.fulfill(asset) : route.continue();
+    });
     await stale.addCookies([prior]);
     const stalePage = await stale.newPage();
     await stalePage.goto(origin);

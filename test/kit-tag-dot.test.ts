@@ -63,11 +63,11 @@ export const body = render(Fixture).body;`,
     expect(hasClass(dots[0], "presence")).toBe(false);
     expect(hasClass(dots[1], "presence")).toBe(true);
     const tags = spans.filter((span) => hasClass(span, "tag"));
-    expect(tags).toHaveLength(7);
-    for (const [index, variant] of ["live", "you", "echo", "echo", "ok", "warn"].entries()) {
+    expect(tags).toHaveLength(6);
+    for (const [index, variant] of ["live", "echo", "echo", "ok", "warn"].entries()) {
       expect(hasClass(tags[index + 1], variant)).toBe(true);
     }
-    for (const label of ["Neutral", "Live", "You", "Echo", "OK", "Warning"]) {
+    for (const label of ["Neutral", "Live", "Echo", "OK", "Warning"]) {
       expect(body).toContain(label);
     }
     const tagDots = spans.filter((span) => hasClass(span, "dot"));

@@ -4,7 +4,7 @@ import * as adminDb from "../src/admin/db";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Db } from "../src/db/index";
 import * as suggestions from "../src/events/suggestions";
-import app from "./app";
+import app from "./helpers/site-app";
 
 const baseEnv: EnvWithAdminDb = {
   APP_URL: "https://next.example.test",

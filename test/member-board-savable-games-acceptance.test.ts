@@ -126,9 +126,14 @@ async function expectBranded400(res: Response, label: string): Promise<string> {
   expect(body.trimStart().toLowerCase().startsWith("<!doctype html"), label).toBe(true);
   expect(body, label).toContain('class="skip-link" href="#main"');
   expect(body, label).toContain('id="main"');
-  expect(body, label).toContain('<span class="account-caption">Signed in</span>');
-  expect(body, label).toContain(`<span class="who">${VIEWER_NAME}</span>`);
-  expect(body, label).toContain('<form method="post" action="/logout">');
+  expect(body, label).toContain("Members only");
+  expect(body, label).toContain(`<a class="ember-who" href="/profile">${VIEWER_NAME}</a>`);
+  const main = body.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
+  expect(main, label).toContain("Check the board filters");
+  expect(main, label).not.toContain(VIEWER_NAME);
+  expect(main, label).not.toContain("<table");
+  expect(body, label).not.toContain("Welcome, guest");
+  expect(body, label).toContain('data-testid="error-board"');
   expect(body, label).toContain('data-testid="error-home"');
   expect(body, label).toMatch(/activity|game/i);
   for (const copy of OUTAGE_COPY) expect(body, label).not.toContain(copy);
@@ -209,7 +214,7 @@ describe("savable parser: admits the event-form charset", () => {
   });
 });
 
-describe("savable games: Hono member board (hermetic)", () => {
+describe("savable games: member board (hermetic)", () => {
   it.each(SAVABLE)(
     "GET /leaderboards/members?activity=%s serves the valid board",
     async (input, game) => {
@@ -428,7 +433,7 @@ describe("savable games: Kit member-board load (seam)", () => {
   });
 });
 
-describe("savable games: Hono and Kit enforce identically through the shared parser", () => {
+describe("savable games: board and loader share the game parser", () => {
   const MATRIX: Array<{ input: string | null; game: string | null; admitted: boolean }> = [
     ...SAVABLE.map(([input, game]) => ({ input, game, admitted: true })),
     { input: "a".repeat(100), game: "a".repeat(100), admitted: true },
@@ -439,7 +444,7 @@ describe("savable games: Hono and Kit enforce identically through the shared par
     { input: "all", game: "all", admitted: true },
   ];
 
-  it("every matrix row agrees across parser, Hono status and Kit outcome", async () => {
+  it("every matrix row agrees across parser, page status and loader outcome", async () => {
     for (const { input, game, admitted } of MATRIX) {
       const label = `activity=${JSON.stringify(input)}`;
       expect(parseActivityParam(input), `${label} parser`).toEqual(
@@ -451,7 +456,7 @@ describe("savable games: Hono and Kit enforce identically through the shared par
           ? "/leaderboards/members"
           : `/leaderboards/members?activity=${encodeURIComponent(input)}`;
       const res = await request(path);
-      expect(res.status, `${label} Hono`).toBe(admitted ? 200 : 400);
+      expect(res.status, `${label} page`).toBe(admitted ? 200 : 400);
       const dbForFn = vi.fn(async () => ({}) as never);
       const loadRankingFn = vi.fn(async () => []);
       const outcome = await loadMembersBoardData({
