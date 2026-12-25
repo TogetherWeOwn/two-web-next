@@ -123,7 +123,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
     vi.resetAllMocks();
   });
 
-  it("opts in the exact Kit POST and applies the shared origin refusal before resolving", async () => {
+  it("routes the exact Kit POST by default and applies the shared origin refusal before resolving", async () => {
     const path = "/admin/queue/failed/7/redispatch";
     const routeId = "/admin/queue/failed/[id]/redispatch";
     const requestId = "0123456789abcdef";
@@ -165,8 +165,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
     }
 
     for (const [pathname, configuration, method] of [
-      [path, env, "POST"],
-      [path, { ...enabled, APP_URL: "https://outside.invalid" }, "POST"],
+      [path, { ...env, KIT_ROUTE_ADMIN_QUEUE_REDISPATCH: "false" }, "POST"],
       [path, enabled, "GET"],
       [path.replace("/7/", "/%37/"), enabled, "POST"],
       [path.replace("/7/", "/7.1/"), enabled, "POST"],
@@ -183,7 +182,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
     expect(loadCandidate).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
 
-    const admitted = await throughHook(path, enabled);
+    const admitted = await throughHook(path, env);
     expect(admitted.status).toBe(200);
     expect(admitted.headers.get("x-two-renderer")).toBe("kit");
     expect(admitted.headers.get("x-request-id")).toBe(requestId);

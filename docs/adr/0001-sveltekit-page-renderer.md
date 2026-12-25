@@ -146,7 +146,9 @@ callback and sign-out journeys before deleting their fallback.
 3. Kit handles robots, the sitemap index and its origin redirect, read-only MCP,
    queue preview and source evidence by default. Each has a rollback setting
    in [configuration](../config.md). Preview and verification stay restricted
-   to staging. Migrate agent ingestion and redispatch separately from reads.
+   to staging. Kit also handles agent ingestion and redispatch by default.
+   Their enablement gates are independent of routing. Check idempotent replay
+   and audit-before-send on staging before deleting the fallback handlers.
 4. Verify the sign-in family, then migrate profile writes, RSVP and event
    mutations separately. Verify session renewal and revocation, CSRF, audit
    and native form responses before removing each fallback.

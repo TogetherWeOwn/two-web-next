@@ -91,7 +91,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
         method = "POST",
         originHeader = origin,
         disabled = false,
-        owned = owner === "kit",
+        owned = owner !== "hono",
         body,
         dispatched = false,
       } = options;
@@ -145,7 +145,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
     };
     const pathFor = (id) => `/admin/queue/failed/${id}/redispatch`;
 
-    for (const owner of ["hono", "kit"]) {
+    for (const owner of ["hono", "unset", "kit"]) {
       const eventKey = `01${randomBytes(12).toString("hex").toUpperCase()}`;
       eventKeys.push(eventKey);
       const [source] = await sql`insert into events
@@ -203,8 +203,6 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.deepEqual(await locks(), before.locks, `${owner} refusals take no queue lease`);
 
       if (owner === "kit") {
-        await refuse(404, { disabled: true }, "error", "redispatch_disabled", path, "unset");
-        await refuse(403, { cookie: moderator }, "error", "operator_required", path, "unset");
         await refuse(404, {}, "error", "redispatch_disabled", path, "wrong-stage");
         const get = await visit(owner, path, 405, { method: "GET", owned: false });
         assert.equal(get.response.headers.get("allow"), "POST");
