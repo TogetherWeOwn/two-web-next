@@ -51,7 +51,8 @@ describe("price alert matching", () => {
       cents: 1499,
       checkedAt: "2026-12-03T11:00:00.000Z",
     });
-    for (const app of ["2", "3", "4", "5", "6", "7", "8"])
+    expect(await usSteamQuote(gda, "5", NOW)).toEqual({ cents: null, checkedAt: null });
+    for (const app of ["2", "3", "4", "6", "7", "8"])
       expect(await usSteamQuote(gda, app, NOW)).toBeNull();
     expect(gda.steamPrices).toHaveBeenCalledWith("1", "us");
   });

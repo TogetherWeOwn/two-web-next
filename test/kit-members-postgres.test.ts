@@ -33,7 +33,9 @@ import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
+import { deliverPriceAlerts } from "../src/games/alert-send";
 import { stopPriceAlerts } from "../src/games/alert-stop";
+import type { GdaClient } from "../src/games/gda";
 import { ownerGamesFor } from "../src/games/owner-games";
 import { gameReviewStore, reviewSection } from "../src/games/reviews";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
@@ -892,6 +894,61 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect((await lists.read(me)).alerts).toEqual({});
         } finally {
           await other.end();
+          await fixture.db.delete(gameDeals);
+        }
+      });
+
+      it("sends an alert once a game is free, which Game Data API lists without a price", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const listed = { region: "us", status: "no_price", price: null };
+        const gda = {
+          steamPrices: async () => ({ ok: true, data: { store: "steam", prices: [listed] } }),
+        } as unknown as GdaClient;
+        const posted: (string | null)[] = [];
+        const run = () =>
+          deliverPriceAlerts({
+            store: alertDeliveryStore(fixture.db),
+            gda,
+            dm: async () => async (content) => {
+              const text = await content();
+              posted.push(text);
+              return text === null ? "skip" : "sent";
+            },
+            stopUrl: async () => "https://togetherweown.com/alerts/stop?t=stop",
+            now: Date.now(),
+          });
+        const steamCheck = (priceMinor: number, validUntil: Date) =>
+          fixture.db.insert(gameDeals).values({
+            igdbId: 1,
+            storeKey: "steam",
+            offerKey: "440",
+            currency: "USD",
+            priceMinor,
+            productUrl: "https://store.steampowered.com/app/440",
+            observedAt: new Date(validUntil.getTime() - 30 * 60_000),
+            validUntil,
+          });
+        const current = new Date(Date.now() + 20 * 60_000);
+        vi.spyOn(console, "info").mockImplementation(() => {});
+        await lists.set(me, 1, "wishlist");
+        await lists.setAlert(me, "alpha", alert);
+        try {
+          for (const [cents, until] of [
+            [0, new Date(Date.now() - 60_000)],
+            [900, current],
+          ] as const) {
+            await steamCheck(cents, until);
+            expect(await run()).toMatchObject({ games: 1, priced: 0, members: 0 });
+            await fixture.db.delete(gameDeals);
+          }
+          expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+          await steamCheck(0, current);
+          expect(await run()).toMatchObject({ priced: 0, members: 1, sent: 1, fired: 1 });
+          expect(posted).toEqual([expect.stringMatching(/^- ALPHA: \$0\.00 on Steam /)]);
+          expect((await lists.read(me)).alerts).toEqual({});
+        } finally {
           await fixture.db.delete(gameDeals);
         }
       });
