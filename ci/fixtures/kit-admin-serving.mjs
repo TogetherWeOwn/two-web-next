@@ -809,6 +809,23 @@ export default {
   }
 }
 
+export async function assertProtectedDataRedirect(worker, path) {
+  const response = await fetch(worker.origin + path, {
+    redirect: "manual",
+    headers: worker.headers,
+  });
+  assert.equal(response.status, 200, path);
+  assert.match(response.headers.get("cache-control") ?? "", /private/);
+  assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  assert.equal(response.headers.has("location"), false);
+  assert.equal(response.headers.has("set-cookie"), false);
+  assert.deepEqual(await response.json(), {
+    type: "redirect",
+    status: 302,
+    location: "/auth/discord",
+  });
+}
+
 export async function assertKitAttendanceDisabled(off, databaseUrl) {
   const moderatorId = String(900000000000000000n + BigInt(`0x${randomBytes(7).toString("hex")}`));
   const sql = postgres(databaseUrl, { max: 1 });
@@ -816,7 +833,6 @@ export async function assertKitAttendanceDisabled(off, databaseUrl) {
     const cookie = await session(sql, moderatorId, true);
     const { text } = await visit(off, "/admin/attendance", 404, {
       headers: { ...html, cookie },
-      owned: false,
     });
     assert.match(text, /We cannot find that page/);
     assert.doesNotMatch(text, /Event attendance|Sample participant/);
@@ -852,7 +868,6 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
     const bearers = new Map();
     for (const target of targets) {
       let moderator = await session(sql, moderatorId, true);
-      const owned = target === on;
       const destination = `/admin/featured/${id}`;
       for (const [path, location] of [
         [root, "/admin/featured"],
@@ -861,7 +876,7 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
       ]) {
         const requested = path + query;
         for (const method of ["GET", "HEAD"]) {
-          const guest = await visit(target, requested, 302, { method, owned });
+          const guest = await visit(target, requested, 302, { method });
           assert.equal(guest.headers.get("location"), "/auth/discord");
           assert.ok(
             guest.headers
@@ -871,7 +886,6 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
           );
           const denied = await visit(target, requested, 403, {
             method,
-            owned,
             headers: { ...html, cookie: member },
           });
           assert.equal(denied.headers.get("location"), null);
@@ -879,12 +893,11 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
         }
         const head = await visit(target, requested, 301, {
           method: "HEAD",
-          owned,
           headers: { cookie: moderator },
         });
         assert.equal(head.headers.get("location"), location);
         assert.equal(head.headers.getSetCookie().length, 0);
-        const get = await visit(target, requested, 301, { owned, headers: { cookie: moderator } });
+        const get = await visit(target, requested, 301, { headers: { cookie: moderator } });
         assert.equal(get.headers.get("location"), location);
         assert.equal(get.text, "");
         assert.match(get.headers.get("content-type") ?? "", /^text\/plain\b/);
@@ -892,7 +905,6 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
         for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
           const refusal = await visit(target, requested, 403, {
             method,
-            owned: false,
             headers: { cookie: member },
           });
           assert.equal(refusal.headers.get("location"), null);
@@ -900,7 +912,6 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
         }
         const post = await visit(target, requested, 404, {
           method: "POST",
-          owned: false,
           headers: { cookie: moderator },
         });
         assert.equal(post.headers.get("location"), null);
@@ -908,7 +919,6 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
       }
       for (const invalid of [id, "0", `0${legacyId}`, "create", "unmapped"]) {
         const missing = await visit(target, edit(invalid), 404, {
-          owned,
           headers: { cookie: moderator },
         });
         assert.equal(missing.headers.get("location"), null);
@@ -918,27 +928,25 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
       }
       const missingHead = await visit(target, edit("0"), 404, {
         method: "HEAD",
-        owned,
         headers: { cookie: moderator },
       });
       assert.match(missingHead.headers.get("content-type") ?? "", /^text\/html\b/);
       assert.equal(missingHead.headers.getSetCookie().length, 0);
       const encoded = await visit(target, edit(`%39${legacyId.slice(1)}`) + query, 301, {
-        owned: false,
         headers: { cookie: moderator },
       });
       assert.equal(encoded.headers.get("location"), destination);
       moderator = renewedModerator(encoded.headers);
       for (const invalid of [`%2539${legacyId.slice(1)}`, "%2F", "%ZZ", "91.2"]) {
         const missing = await visit(target, edit(invalid), 404, {
-          owned: false,
           headers: { cookie: moderator },
         });
         assert.equal(missing.headers.get("location"), null);
         moderator = renewedModerator(missing.headers);
       }
-      for (const path of [`${root}/`, `${root}/create/__data.json`, `${edit(legacyId)}/extra`]) {
-        const fallback = await visit(target, path, 302, { owned: false });
+      await assertProtectedDataRedirect(target, `${root}/create/__data.json`);
+      for (const path of [`${root}/`, `${edit(legacyId)}/extra`]) {
+        const fallback = await visit(target, path, 302);
         assert.equal(fallback.headers.get("location"), "/auth/discord");
       }
       bearers.set(target, moderator);
@@ -949,7 +957,6 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
       const outcomes = await Promise.allSettled(
         targets.map(async (target) => {
           const outage = await visit(target, edit(legacyId), 503, {
-            owned: target === on,
             headers: { accept: "application/json", cookie: bearers.get(target) },
           });
           assert.equal(outage.headers.get("location"), null);
@@ -960,7 +967,6 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
           assert.equal(body.request_id, outage.headers.get("x-request-id"));
           const renewed = renewedModerator(outage.headers);
           const htmlOutage = await visit(target, edit(legacyId), 503, {
-            owned: target === on,
             headers: { ...html, cookie: renewed },
           });
           assert.equal(htmlOutage.headers.get("location"), null);
@@ -1001,7 +1007,7 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
     }
   }
   console.log(
-    "PASS installed Worker legacy featured redirects with Admin ownership on and off and direct Hono",
+    "PASS installed Kit featured bookmarks across both Worker entries and write rollback",
   );
 }
 
@@ -1709,16 +1715,14 @@ async function assertEventEditFallback({
 async function assertKitEventEditRedirectServing({ on, off, hono, cookie, member, eventPath }) {
   const alias = `${eventPath}/edit?ignored=1&ignored=2&next=%2F%2Fexample.invalid`;
   for (const target of [on, off, hono]) {
-    const owned = target === on;
     for (const method of ["HEAD", "GET"]) {
-      const guest = await visit(target, alias, 302, { method, owned });
+      const guest = await visit(target, alias, 302, { method });
       assert.equal(guest.headers.get("location"), "/auth/discord");
       const intended = guest.headers.getSetCookie();
       assert.equal(intended.length, 1);
       assert.ok(intended[0].startsWith(`__Host-two_login_intended=${encodeURIComponent(alias)}.`));
       const denied = await visit(target, alias, 403, {
         method,
-        owned,
         headers: { cookie: member },
       });
       assert.equal(denied.headers.get("location"), null);
@@ -1727,17 +1731,16 @@ async function assertKitEventEditRedirectServing({ on, off, hono, cookie, member
     const moderator = await cookie();
     const head = await visit(target, alias, 301, {
       method: "HEAD",
-      owned,
       headers: { cookie: moderator },
     });
     assert.equal(head.headers.get("location"), eventPath);
     assert.equal(head.headers.getSetCookie().length, 0);
-    const redirect = await visit(target, alias, 301, { owned, headers: { cookie: moderator } });
+    const redirect = await visit(target, alias, 301, { headers: { cookie: moderator } });
     assert.equal(redirect.headers.get("location"), eventPath);
     assert.match(redirect.headers.get("content-type") ?? "", /^text\/plain\b/);
     assert.equal(redirect.text, "");
     assert.notEqual(renewedModerator(redirect.headers), moderator);
-    if (owned) {
+    if (target === on) {
       const form = await visit(target, eventPath, 200, {
         headers: { ...html, cookie: renewedModerator(redirect.headers) },
       });
@@ -1751,14 +1754,11 @@ async function assertKitEventEditRedirectServing({ on, off, hono, cookie, member
     (_segment, first, rest) => `/%${first.charCodeAt(0).toString(16)}${rest}`,
   );
   for (const target of [on, off, hono]) {
-    const owned = target === on;
     const missing = await visit(target, `${unknown}/edit?ignored=1`, 301, {
-      owned,
       headers: { cookie: await cookie() },
     });
     assert.equal(missing.headers.get("location"), unknown);
     await visit(target, unknown, 404, {
-      owned,
       headers: { cookie: renewedModerator(missing.headers) },
     });
     const encoded = "/admin/events/a%2Fb%3Fc%23d%25";
@@ -1767,27 +1767,24 @@ async function assertKitEventEditRedirectServing({ on, off, hono, cookie, member
       [encodedKey, eventPath],
     ]) {
       const redirect = await visit(target, `${path}/edit?ignored=1`, 301, {
-        owned: false,
         headers: { cookie: await cookie() },
       });
       assert.equal(redirect.headers.get("location"), location);
     }
-    for (const path of [`${eventPath}/edit/`, `${eventPath}/edit/__data.json`]) {
-      const fallback = await visit(target, path, 302, { owned: false });
-      assert.equal(fallback.headers.get("location"), "/auth/discord");
-    }
+    await assertProtectedDataRedirect(target, `${eventPath}/edit/__data.json`);
+    const slash = await visit(target, `${eventPath}/edit/`, 302);
+    assert.equal(slash.headers.get("location"), "/auth/discord");
     const moderator = await cookie();
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       const fallback = await visit(target, alias, 404, {
         method,
-        owned: false,
         headers: { cookie: moderator },
       });
       assert.equal(fallback.headers.get("location"), null);
       assert.equal(fallback.headers.getSetCookie().length, 0);
     }
   }
-  console.log("PASS installed Worker legacy event edit redirect with Kit ownership off and on");
+  console.log("PASS installed Worker Kit event edit redirect across both Worker entries");
 }
 
 export async function assertKitAdminServing({ kit, bookmarks, off, hono, databaseUrl }) {
@@ -2152,20 +2149,18 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
 
     let kitEdit;
     for (const target of [bookmarks, off, hono]) {
-      const owned = target === bookmarks;
-      const cookie = owned ? moderator : await session(sql, moderatorId, true);
+      const primary = target === bookmarks;
+      const cookie = primary ? moderator : await session(sql, moderatorId, true);
       const denied = await visit(target, eventPath, 403, {
-        owned,
         headers: { ...html, cookie: member },
       });
       assert.match(denied.text, /You do not have access to this/);
       assert.doesNotMatch(denied.text, /Fixture admin draft|data-event-editor/);
       assert.equal(denied.headers.getSetCookie().length, 0);
 
-      const doc = await visit(target, editor, 200, { owned, headers: { ...html, cookie } });
+      const doc = await visit(target, editor, 200, { headers: { ...html, cookie } });
       assert.match(doc.text, /<form[^>]+method="post"[^>]+action="\/admin\/events"/);
       const existing = await visit(target, eventPath, 200, {
-        owned,
         headers: { ...html, cookie: renewedModerator(doc.headers) },
       });
       assert.match(existing.text, /<h1[^>]*>Edit Fixture admin draft<\/h1>/);
@@ -2174,7 +2169,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       const current = renewedModerator(existing.headers);
       const alias = `${legacyCreate}?ignored=1&ignored=2&next=%2F%2Fexample.invalid`;
       for (const method of ["HEAD", "GET"]) {
-        const login = await visit(target, alias, 302, { method, owned });
+        const login = await visit(target, alias, 302, { method });
         assert.equal(login.headers.get("location"), "/auth/discord");
         const intended = login.headers.getSetCookie();
         assert.equal(intended.length, 1);
@@ -2184,7 +2179,6 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
         );
         const refusal = await visit(target, alias, 403, {
           method,
-          owned,
           headers: { ...html, cookie: member },
         });
         assert.equal(refusal.headers.get("location"), null);
@@ -2192,13 +2186,11 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       }
       const head = await visit(target, alias, 301, {
         method: "HEAD",
-        owned,
         headers: { ...html, cookie: current },
       });
       assert.equal(head.headers.get("location"), editor);
       assert.equal(head.headers.getSetCookie().length, 0);
       const legacy = await visit(target, alias, 301, {
-        owned,
         headers: { ...html, cookie: current },
       });
       assert.equal(legacy.text, "");
@@ -2207,24 +2199,21 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       const renewed = renewedModerator(legacy.headers);
       assert.notEqual(renewed, current);
       const legacyEdit = await visit(target, `${eventPath}/edit?ignored=1`, 301, {
-        owned,
         headers: { cookie: renewed },
       });
       assert.equal(legacyEdit.headers.get("location"), eventPath);
       const latest = renewedModerator(legacyEdit.headers);
       await visit(target, legacyCreate, 403, {
         ...form,
-        owned,
         body: "x".repeat(65537),
         headers: { ...form.headers, cookie: member },
       });
       await visit(target, legacyCreate, 413, {
         ...form,
-        owned,
         body: "x".repeat(65537),
         headers: { ...form.headers, cookie: latest },
       });
-      if (owned) {
+      if (primary) {
         kitEdit = existing.text;
         moderator = latest;
       }
@@ -2232,31 +2221,28 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     console.log("PASS installed Worker admin event route precedence and moderator admission");
 
     for (const target of [bookmarks, off, hono]) {
+      await assertProtectedDataRedirect(target, `${legacyCreate}/__data.json`);
       for (const path of [
         `${legacyCreate}/`,
-        `${legacyCreate}/__data.json`,
         "/admin/events/%63reate",
         "/admin/events/cre%ZZate",
       ]) {
-        const boundary = await visit(target, path, 302, { owned: false });
+        const boundary = await visit(target, path, 302);
         assert.equal(boundary.headers.get("location"), "/auth/discord");
       }
-      const parameter = await visit(target, "/admin/events/Create", 302, {
-        owned: target === bookmarks,
-      });
+      const parameter = await visit(target, "/admin/events/Create", 302);
       assert.equal(parameter.headers.get("location"), "/auth/discord");
       const cookie = await session(sql, moderatorId, true);
       for (const method of ["PUT", "PATCH", "DELETE", "OPTIONS"]) {
         const fallback = await visit(target, legacyCreate, 404, {
           method,
-          owned: false,
           headers: { cookie },
         });
         assert.equal(fallback.headers.get("location"), null);
         assert.equal(fallback.headers.getSetCookie().length, 0);
       }
     }
-    console.log("PASS installed Worker legacy event-create redirect with Kit ownership off and on");
+    console.log("PASS installed Worker Kit event-create redirect across both Worker entries");
     // Draft edits have no Discord mirror.
     assert.ok(kitEdit, "the installed Kit editor was reached");
     await assertEventEditFallback({

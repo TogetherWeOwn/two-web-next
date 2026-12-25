@@ -49,6 +49,16 @@ const formPaths = [
 ] as const;
 
 export function adminFormPath(path: string, routeId?: string | null): string | undefined {
+  return matchForm(path, (part) => /^[A-Za-z0-9_-]+$/.test(part), routeId);
+}
+
+// The old router accepts any non-empty parameter, including encoded keys.
+// Never turn one of these writes into an authenticated miss.
+export function isAdminFormWrite(path: string) {
+  return matchForm(path, Boolean) !== undefined;
+}
+
+function matchForm(path: string, matches: (part: string) => boolean, routeId?: string | null) {
   const parts = path.split("/");
   return formPaths.find(([pattern, id]) => {
     if (routeId !== undefined && routeId !== id) return false;
@@ -56,9 +66,7 @@ export function adminFormPath(path: string, routeId?: string | null): string | u
     return (
       parts.length === expected.length &&
       expected.every((value, index) =>
-        value.startsWith(":")
-          ? /^[A-Za-z0-9_-]+$/.test(parts[index] ?? "")
-          : value === parts[index],
+        value.startsWith(":") ? matches(parts[index] ?? "") : value === parts[index],
       )
     );
   })?.[0];

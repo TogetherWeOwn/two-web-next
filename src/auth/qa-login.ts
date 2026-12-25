@@ -1,9 +1,17 @@
-import { Context } from "hono";
 import type { Env } from "../env";
-import { internalErrorHandler, notFoundHandler } from "../error-responses";
-import { badRequest, payloadTooLarge } from "../errors";
+import {
+  probeUploadRefusal,
+  publicRateLimitResponse,
+  renderNotFoundDocument,
+  unhandledEndpointError,
+} from "../error-responses";
 import { limitRequestBody } from "../http/body-limit";
+import { issueLoginSession } from "../http/login-session";
+import { brandedNotFoundFallback } from "../http/not-found";
+import { decodeRoutePath } from "../http/path";
 import { safeRequestId } from "../http/request-log";
+import { storeForEnv } from "../http/session";
+import { cachedNotFoundSuggestions } from "../not-found-suggestions";
 import {
   QA_HEADER,
   type QaIdentity,
@@ -13,38 +21,32 @@ import {
   refundQaAttempt,
   takeQaAttempt,
 } from "../qa";
-import { AUTH_THROTTLE_PER_MINUTE, clientKey, throttleGuard } from "../throttle";
-import type { AuthHooks } from "./routes";
-import { authHooks } from "./session-hooks";
+import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle, requestClientKey } from "../throttle";
 
-type Ctx = Context<{ Bindings: Env }>;
-
-export async function admitQaLogin(c: Ctx, identity: string): Promise<QaIdentity | undefined> {
-  if (!qaEnabled(c.env.APP_URL, c.env.QA_AUTH_TOKEN)) return;
+export async function admitQaLogin(
+  request: Request,
+  env: Env,
+  identity: string,
+): Promise<QaIdentity | undefined> {
+  if (!qaEnabled(env.APP_URL, env.QA_AUTH_TOKEN)) return;
   const fixture = qaIdentity(identity);
   if (!fixture) return;
-  const presented = c.req.header(QA_HEADER);
-  const client = clientKey(c);
+  const presented = request.headers.get(QA_HEADER);
+  const client = requestClientKey(request.headers);
   if (!presented || !takeQaAttempt(client)) return;
-  if (!(await qaTokenMatches(c.env.QA_AUTH_TOKEN, presented))) return;
+  if (!(await qaTokenMatches(env.QA_AUTH_TOKEN, presented))) return;
   refundQaAttempt(client);
   return fixture;
 }
 
-export async function issueQaLogin(
-  c: Ctx,
-  fixture: QaIdentity,
-  hooks: AuthHooks,
-): Promise<Response> {
-  const store = await hooks.storeFor(c);
-  await hooks.issueSession(c, store, {
+export function qaSession(fixture: QaIdentity) {
+  return {
     userId: fixture.discordId,
     username: fixture.username,
     avatar: null,
     member: true,
     moderator: fixture.moderator,
-  });
-  return c.body(null, 204);
+  };
 }
 
 export async function fetchKitQaLogin(
@@ -53,22 +55,32 @@ export async function fetchKitQaLogin(
   identity: string,
   requestId?: string,
 ): Promise<Response> {
-  const c = new Context<{ Bindings: Env }>(request, {
-    env,
-    path: new URL(request.url).pathname,
-  });
   const id = safeRequestId(requestId);
-  if (id !== undefined) c.set("requestId", id);
+  const headers = new Headers();
   try {
-    const fixture = await admitQaLogin(c, identity);
-    if (!fixture) return await notFoundHandler(c);
+    const fixture = await admitQaLogin(request, env, identity);
+    if (!fixture) {
+      const path = decodeRoutePath(new URL(request.url).pathname);
+      return await brandedNotFoundFallback(request, async () =>
+        renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
+      );
+    }
     const body = await limitRequestBody(request, "action");
-    if (!body.ok) return await (body.status === 413 ? payloadTooLarge(c) : badRequest(c));
-    const limited = await throttleGuard(c, "qa-login", AUTH_THROTTLE_PER_MINUTE);
-    if (limited) return limited;
-    return await issueQaLogin(c, fixture, authHooks);
+    if (!body.ok) return await probeUploadRefusal(request, body.status, id);
+    const verdict = await checkRequestThrottle(request, env, "qa-login", AUTH_THROTTLE_PER_MINUTE);
+    if (verdict.limited) return await publicRateLimitResponse(request, id, verdict.retryAfter);
+    await issueLoginSession(
+      {
+        request: body.request,
+        env,
+        requestId: id,
+        appendCookie: (line) => headers.append("set-cookie", line),
+      },
+      await storeForEnv(env),
+      qaSession(fixture),
+    );
+    return new Response(null, { status: 204, headers });
   } catch (err) {
-    if (!(err instanceof Error)) throw err;
-    return internalErrorHandler(err, c, "/auth/qa/:identity");
+    return unhandledEndpointError(err, request, "/auth/qa/:identity", id, headers);
   }
 }

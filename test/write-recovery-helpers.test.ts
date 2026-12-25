@@ -3,7 +3,7 @@ import { type Context, Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
 import {
-  consumeExpiredWrite,
+  takeExpiredWrite,
   EXPIRED_WRITE_COOKIE,
   expiredWriteBanner,
   expiredWriteBounce,
@@ -42,49 +42,35 @@ describe("recoveryUrl", () => {
   });
 });
 
-describe("consumeExpiredWrite", () => {
-  const app = new Hono();
-  app.get("/consume", async (c) => c.json({ next: await consumeExpiredWrite(c) }));
+describe("takeExpiredWrite", () => {
+  const consume = (cookie?: string) =>
+    takeExpiredWrite(new Request(APP_URL, { headers: cookie ? { cookie } : {} }), SECRET);
 
   it("returns the pending destination and clears the cookie", async () => {
-    const res = await app.request(
-      "/consume",
-      { headers: { cookie: await signed("pending|/profile?edit=1") } },
-      env,
-    );
-    expect(await res.json()).toEqual({ next: "/profile?edit=1" });
-    expect(cleared(res)).toBe(true);
+    const { next, cookie } = await consume(await signed("pending|/profile?edit=1"));
+    expect(next).toBe("/profile?edit=1");
+    expect(cookie).toContain(EXPIRED_WRITE_COOKIE + "=; Max-Age=0");
   });
 
-  it.each(["pending|https://evil.example/", "pending|//evil.example/", "pending|"])(
-    "refuses hostile or empty pending value %s while still clearing it",
-    async (value) => {
-      const res = await app.request("/consume", { headers: { cookie: await signed(value) } }, env);
-      expect(await res.json()).toEqual({ next: null });
-      expect(cleared(res)).toBe(true);
-    },
-  );
-
-  it.each(["restored|/profile", "pending", "restored"])(
-    "ignores wrong-prefix or empty value %s",
-    async (value) => {
-      const res = await app.request("/consume", { headers: { cookie: await signed(value) } }, env);
-      expect(await res.json()).toEqual({ next: null });
-    },
-  );
+  it.each([
+    "pending|https://evil.example/",
+    "pending|//evil.example/",
+    "pending|",
+    "restored|/profile",
+    "pending",
+    "restored",
+  ])("ignores unsafe, expired or empty destinations and clears %s", async (value) => {
+    const { next, cookie } = await consume(await signed(value));
+    expect(next).toBeNull();
+    expect(cookie).toContain(EXPIRED_WRITE_COOKIE + "=; Max-Age=0");
+  });
 
   it("ignores a forged unsigned cookie", async () => {
-    const res = await app.request(
-      "/consume",
-      { headers: { cookie: EXPIRED_WRITE_COOKIE + "=forged" } },
-      env,
-    );
-    expect(await res.json()).toEqual({ next: null });
+    expect((await consume(EXPIRED_WRITE_COOKIE + "=forged")).next).toBeNull();
   });
 
   it("returns null when no cookie is present", async () => {
-    const res = await app.request("/consume", {}, env);
-    expect(await res.json()).toEqual({ next: null });
+    expect((await consume()).next).toBeNull();
   });
 });
 

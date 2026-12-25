@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { dispatchKitRecovery } from "../src/auth/kit-recovery";
 import type { Env } from "../src/env";
+import { renderNotFoundDocument } from "../src/error-responses";
 import { renderHtmlOutcome } from "../src/html-outcome";
 import { renderSitePage } from "../src/site-page";
 const renderRecovery = (recovery: RecoveryModel) => renderSitePage({ kind: "recovery", recovery });
@@ -110,6 +111,8 @@ function kitRecoveryFixture(publicBudget = "60") {
       { request, url, route: { id: recoveryPath }, isDataRequest },
       {
         appUrl: env.APP_URL,
+        publicEnv: bindings,
+        notFoundPage: () => renderNotFoundDocument(),
         honoFetch,
         resolve,
         sessionFor,
@@ -373,15 +376,15 @@ describe("recovery outcomes through the injected renderer", () => {
     },
   );
 
-  it("leaves the data URL to Hono without issuing recovery state or spending either budget", async () => {
+  it("returns a Kit 404 for the data URL without issuing recovery state or spending either budget", async () => {
     const { fake, honoFetch, resolve, sessionFor, send } = kitRecoveryFixture();
     const response = await send("?next=%2Fprofile", "GET", "application/json", true);
     expect(response.status).toBe(404);
     expect(response.headers.has("set-cookie")).toBe(false);
-    expect(response.headers.has("x-two-renderer")).toBe(false);
+    expect(response.headers.get("x-two-renderer")).toBe("kit");
     expect(await response.text()).not.toContain('data-testid="recovery-retry"');
     expect(fake.throttle).toEqual([]);
-    expect(honoFetch).toHaveBeenCalledTimes(1);
+    expect(honoFetch).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();
   });

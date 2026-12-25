@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { env } from "./helpers/member-data";
 import { queueBoardView, recordQueuedBoardView } from "../src/hotzones/board-log";
 import {
   dispatchHookRequest,
@@ -133,7 +134,7 @@ describe("fixtureManifestFor (Kit parity fixture only)", () => {
 });
 
 it.each(["GET", "HEAD"])(
-  "%s dispatches recovery without a Kit session read and leaves data URLs to Hono",
+  "%s dispatches recovery without a Kit session read and returns a Kit miss for data URLs",
   async (method) => {
     const appUrl = "http://127.0.0.1:8788";
     const url = new URL("/auth/recover", appUrl);
@@ -143,6 +144,8 @@ it.each(["GET", "HEAD"])(
     const recoveryPage = vi.fn(async () => refusal);
     const deps = {
       appUrl,
+      publicEnv: { ...env, APP_URL: appUrl },
+      notFoundPage: async () => "not found",
       recoveryPage,
       resolve: vi.fn(),
       sessionFor: vi.fn(),
@@ -158,13 +161,14 @@ it.each(["GET", "HEAD"])(
     expect(deps.resolve).not.toHaveBeenCalled();
     expect(deps.honoFetch).not.toHaveBeenCalled();
 
-    const data = new Request(new URL("/auth/recover/__data.json", appUrl));
+    const data = new Request(new URL("/auth/recover/__data.json", appUrl), { method });
     const response = await dispatchHookRequest(
       { ...event, request: data, isDataRequest: true },
       deps,
     );
     expect(response.status).toBe(404);
-    expect(deps.honoFetch).toHaveBeenCalledExactlyOnceWith(data);
+    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+    expect(deps.honoFetch).not.toHaveBeenCalled();
     expect(recoveryPage).toHaveBeenCalledTimes(1);
   },
 );
