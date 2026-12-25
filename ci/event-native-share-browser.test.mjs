@@ -15,6 +15,7 @@ import {
   SHARE_QUERY,
   SHARE_TITLE,
   SHARE_VIEWS,
+  shareStylesheets,
 } from "../test/fixtures/event-native-share.ts";
 
 let browser;
@@ -41,7 +42,7 @@ before(async () => {
     kitCss = sheets.join("\n");
   }
   // The accessibility job installs Kit dependencies without a full Vite build.
-  // Compile the layout's actual theme and add its header sheet for these fixtures.
+  // Compile the layout's actual theme and add its header and event sheets for these fixtures.
   const kitSource = resolve("web/src");
   const { compile } = createRequire(resolve("web/package.json"))("@tailwindcss/node");
   const theme = await compile(await readFile(resolve(kitSource, "app.css"), "utf8"), {
@@ -51,6 +52,7 @@ before(async () => {
   kitSuggestionCss = [
     theme.build(["bg-lobby-surface", "font-sans", "text-lobby-ink"]),
     await readFile(resolve(kitSource, "lib/site-header.css"), "utf8"),
+    await readFile(resolve(kitSource, "lib/event-detail.css"), "utf8"),
   ].join("\n");
 });
 after(async () => {
@@ -164,6 +166,11 @@ async function open(t, view, options = {}) {
           ? fixture.html.replace("</head>", `<style>${layoutCss}</style></head>`)
           : fixture.html,
       });
+      return;
+    }
+    const stylesheet = shareStylesheets.get(url.pathname);
+    if (url.origin === origin && stylesheet !== undefined) {
+      await route.fulfill({ contentType: "text/css", body: stylesheet });
       return;
     }
     const file = resolve(ROOT, `.${url.pathname}`);
@@ -585,6 +592,8 @@ const suggestionPages = [
   },
   {
     status: "cancelled",
+    // Long enough to start the list below an 800px viewport, so Tab has to scroll.
+    title: "Chess night with friends: casual boards, rapid rounds and a closing blitz tournament",
     name: "Other upcoming events",
     headingId: "event-cancelled-alternatives-heading",
     listSelector: "[data-testid=event-cancelled-alternatives]",
@@ -701,11 +710,11 @@ describe("Kit event suggestions expose named markerless lists and keep native li
     if (listEvidence) await mkdir(listEvidence, { recursive: true });
   });
 
-  for (const { status, name, headingId, listSelector, linkTestId } of suggestionPages) {
+  for (const { status, title, name, headingId, listSelector, linkTestId } of suggestionPages) {
     for (const viewport of suggestionViewports) {
       const label = `${status}-${viewport.width}`;
       test(label, async (t) => {
-        const options = { status, viewport, javaScriptEnabled: false };
+        const options = { status, title, viewport, javaScriptEnabled: false };
         const { page, html, blocked, errors } = await open(t, "Kit", {
           ...options,
           kitRelated: suggestionEvents,
