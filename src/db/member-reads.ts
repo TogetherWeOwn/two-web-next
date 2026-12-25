@@ -32,6 +32,7 @@ const owners: Record<string, string | null> = {
   event_echo_members: null,
   web_sessions: null,
   web_session_grace: null,
+  account_retention: null,
 };
 const readStatement = (statement: string) => /^\s*select\b/i.test(statement);
 const plainSelect = (statement: string) => {
