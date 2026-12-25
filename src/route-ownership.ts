@@ -1307,15 +1307,20 @@ function familyRouteFor(
           !route.dynamic.matches(pathname, decoded)
         )
           continue;
-      } else if (
-        id !== pathname ||
-        route.path !== pathname ||
-        decoded !== pathname ||
-        pathname.includes("[") ||
-        pathname.includes(":") ||
-        pathname.includes("%")
-      )
-        continue;
+      } else {
+        // Only these two tools previously accepted shared links with escaped characters.
+        const path: string =
+          route.path === CROSSPLAY_PATH || route.path === PLANNER_PATH ? decoded : pathname;
+        if (
+          id !== path ||
+          route.path !== path ||
+          decoded !== path ||
+          path.includes("[") ||
+          path.includes(":") ||
+          path.includes("%")
+        )
+          continue;
+      }
       if (selected) return undefined;
       selected = { route, family };
     }
