@@ -96,7 +96,8 @@ as `two_web_app` before migration or seeding. The drill checks the unset switch,
 takes a private custom-format dump, commits the enabled prune, reads it back
 over new connections and repeats it. An edition-only member loses just the
 old edition. A fresh save, ignore, recent login, session and another owner's
-identical offer survive. It also checks wishlist and alert retention. With
+identical offer survive. It also checks wishlist and alert retention. An
+expired unconfirmed address stays, because the switch does not cover it. With
 the switch false, newly eligible records survive. A separate invocation fixes
 the Worker clock at leap day to test the cutoff and both adjacent milliseconds.
 The archive digest must match before restore to the empty second database.
