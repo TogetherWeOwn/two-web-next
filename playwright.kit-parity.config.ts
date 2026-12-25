@@ -55,7 +55,8 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "npx wrangler dev --config e2e/wrangler.jsonc --local --local-protocol https --ip localhost --port 8787",
+        "npx wrangler dev --config e2e/wrangler.jsonc --local --local-protocol https --ip localhost --port 8787" +
+        (process.env.KIT_ROUTE_FEEDS === "false" ? " --var KIT_ROUTE_FEEDS:false" : ""),
       url: "https://localhost:8787/up",
       ignoreHTTPSErrors: true,
       reuseExistingServer: false,

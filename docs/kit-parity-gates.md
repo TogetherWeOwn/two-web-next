@@ -13,7 +13,7 @@ contracts and goldens describe the original migration baseline.
 | --- | --- | --- |
 | `GET /` | `web/src/routes/+page.svelte` (`csr=false`, shared `src/home-copy` + readers, no island) | member/list (`home`; viewer's own RSVPs only) |
 | `GET /events/past` | `web/src/routes/events/past/+page.svelte` (`csr=false`, shared `/islands/past-events.js`) | public |
-| `GET /events` | `web/src/routes/events/+server.ts` (server-only `CalendarScreen.svelte` in the shared document shell; no client entry, same `/islands/events-calendar.js`; `POST /events` and `/events.json` stay Hono) | public |
+| `GET /events` | `web/src/routes/events/+server.ts` (server-only `CalendarScreen.svelte` in the shared document shell, no client entry, shared `/islands/events-calendar.js`). By default, Kit serves `GET /events.json` and Hono handles `POST /events`. | public |
 | `GET /about` | `web/src/routes/about/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/about-content.ts`) | public |
 | `GET /privacy` | `web/src/routes/privacy/+page.svelte` (`csr=false`, shared `POLICY_MARKDOWN`/`POLICY_VERSION` source, no island) | public |
 | `GET /rules` | `web/src/routes/rules/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/rules-content.ts`) | public |
@@ -38,7 +38,7 @@ contracts and goldens describe the original migration baseline.
 | `GET /hotzones/joins` | `web/src/routes/hotzones/[signal]/+page.svelte` (`csr=false`, thin binding over `loadHotzoneSignalData` in `src/kit-hotzones.ts`, shared `HotzoneGrid.svelte`; locked joins/voice/games vocabulary with unknown segments 404, live joins aggregate, same 400/503/log/cache shape as the Hono handler) | public |
 | `GET /hotzones/voice` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the average number of people in voice for each hour from the bot, or says it has none) | public |
 | `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; says that nobody records which hours people play) | public |
-| `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`; JSON/ICS stay Hono-owned) | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) |
+| `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`). Kit serves `/events/:key.ics` by default. Hono still serves event JSON at `/events/:key`. | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) |
 | `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: authorization, season/scope/activity parsing, ranking read and `private, no-store`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) |
 | everything else | an endpoint family, or `[...path]` → `honoFetch` | — |
 
@@ -556,7 +556,7 @@ to 256B — the repository rule in `ci/budgets/README.md`):
 `e2e/kit-parity/parity.spec.ts` runs the journeys — past-archive
 paging and refusals (including successful Older/Newer/Back turns over 24
 seeded rows that `afterAll` sweeps), the events list (seeded row, calendar
-island contract, JSON read staying Hono-owned, normalized calendar-section
+island contract, `/events.json` routing and privacy, normalized calendar-section
 equality), join-landing funnel, auth-recovery outcome, hot-zone grids and
 signal navigation, public feeds/SEO, reserved/API surface, cross-origin
 refusals, and the authenticated member-board journey (guest bounce, member
@@ -571,6 +571,11 @@ sections compare through the shared framework-tolerant treatment, and
 the archive page is driven at desktop and mobile widths with a horizontal
 overflow assertion and a page-error watch. Seeded rows pin non-empty
 collections so an empty fixture cannot pass silently.
+
+Both fixtures use Kit by default for `/events.json`, `/events.rss`,
+`/events.ics` and `/events/:key.ics`. Rerun the same journeys with
+`KIT_ROUTE_FEEDS=false` to check the Hono fallback on both Workers.
+The feed switch leaves `/events/:key` on Hono.
 
 The generated loopback Kit Worker enables `KIT_ROUTE_EVENT_WRITES` for the
 synthetic RSVP and moderator event-write journey. The journey verifies renderer
