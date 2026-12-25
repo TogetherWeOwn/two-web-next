@@ -1,5 +1,5 @@
-import { Context } from "hono";
-import { getPath, tryDecodeURIComponent } from "hono/utils/url";
+import { requestContext } from "../http/context";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
@@ -22,14 +22,17 @@ import {
 const actionCap = requestBodyLimit("action");
 const jsonCap = requestBodyLimit("json");
 function eventWriteContext(request: Request, env: Env, requestId?: string) {
-  const c = new Context<{ Bindings: Env }>(request, { env, path: getPath(request) });
+  const c = requestContext<{ Bindings: Env }>(request, {
+    env,
+    path: decodeRoutePath(new URL(request.url).pathname),
+  });
   const id = safeRequestId(requestId);
   if (id !== undefined) c.set("requestId", id);
   return c;
 }
 
 export function matchEventWrite(request: Request) {
-  const path = getPath(request);
+  const path = decodeRoutePath(new URL(request.url).pathname);
   const target = eventWriteTarget(request.method, path);
   return target && { ...target, path };
 }
@@ -50,7 +53,7 @@ export async function fetchKitEventWrite(
   if (!target?.route) return new Response(null, { status: 404 });
   const { route } = target;
   const [, mount, segment = "", action] = c.req.path.split("/");
-  const key = tryDecodeURIComponent(segment);
+  const key = decodeRouteParameter(segment);
   try {
     const isRsvp = target.kind === "rsvp";
     const native = mount === "e";

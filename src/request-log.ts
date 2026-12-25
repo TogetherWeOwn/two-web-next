@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { matchedRoutes } from "hono/route";
+
 import { observeHttpRequest, requestReference, setObservedRoute } from "./http/request-observation";
 import { selectRouteLabel } from "./http/route-labels";
 import { currentReleaseFields, setReleaseMetadata, type VersionMetadata } from "./release-tag";
@@ -57,10 +57,12 @@ declare module "hono" {
   }
 }
 
-export function requestRoute(c: Context): string {
+export function requestRoute(c: {
+  req: { matchedRoutes?: readonly { path: string }[]; routeIndex?: number };
+}): string {
   return selectRouteLabel(
-    matchedRoutes(c).map((route) => route.path),
-    c.req.routeIndex,
+    (c.req.matchedRoutes ?? []).map((route) => route.path),
+    c.req.routeIndex ?? -1,
   );
 }
 

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Context, Next } from "hono";
+import { type Context, type Next } from "./http/context";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AccessDecl, AccessSink } from "./access-log";
 import { MEMBER_ACCESS_AUDIT_TIMEOUT_MS, withAccessAuditDeadline } from "./access-log";

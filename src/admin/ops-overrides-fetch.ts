@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { opsOverridesHandler, opsOverridesMethodRefused } from "./ops-overrides";
@@ -13,7 +13,9 @@ export async function fetchOpsOverrides(
   switch (request.method) {
     case "GET":
     case "HEAD": {
-      const response = await opsOverridesHandler(new Context<{ Bindings: Env }>(request, { env }));
+      const response = await opsOverridesHandler(
+        requestContext<{ Bindings: Env }>(request, { env }),
+      );
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     case "POST":
@@ -21,7 +23,7 @@ export async function fetchOpsOverrides(
     case "PATCH":
     case "DELETE":
     case "OPTIONS": {
-      const context = new Context<{ Bindings: Env }>(request, {
+      const context = requestContext<{ Bindings: Env }>(request, {
         env,
         path: new URL(request.url).pathname,
       });

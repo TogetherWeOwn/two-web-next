@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "./http/context";
 import { createMiddleware } from "hono/factory";
 import type { Env } from "./env";
 import { jsonRefusal } from "./json-refusal";

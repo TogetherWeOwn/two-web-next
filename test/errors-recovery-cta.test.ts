@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 function errors() {
-  const fixture = new Hono();
+  const fixture = new Hono<{ Bindings: Env }>();
   fixture.get("/429", (c) => rateLimitExceeded(c));
   fixture.get("/500", (c) => internalErrorHandler(new Error("private fixture details"), c));
   fixture.get("/503", maintenanceHandler());

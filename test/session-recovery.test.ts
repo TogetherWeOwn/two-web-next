@@ -169,7 +169,7 @@ describe("explicit expired-write recovery, never replay", () => {
     { headers: { "content-type": "application/json" }, jsonOnly: false, status: 401 },
     { headers: {}, jsonOnly: true, status: 401 },
   ])("the bounce itself forbids caching ($status, $headers, $jsonOnly)", async (test) => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: import("../src/env").Env }>();
     app.post("/members/:user", (c) => expiredWriteBounce(c, test.jsonOnly));
     const response = await app.request(
       `https://next.example.test/members/${MEMBER}`,
@@ -406,7 +406,10 @@ describe("explicit expired-write recovery, never replay", () => {
   });
 
   it("fragments neither start a controller nor consume the restored banner", async () => {
-    const app = new Hono<{ Variables: { authStatusEnabled: boolean } }>();
+    const app = new Hono<{
+      Bindings: import("../src/env").Env;
+      Variables: { authStatusEnabled: boolean };
+    }>();
     app.use("*", authStatusScript);
     app.use("*", expiredWriteBanner);
     app.use("*", async (c, next) => {

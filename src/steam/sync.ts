@@ -1,4 +1,3 @@
-import { Context } from "hono";
 import { dbFor } from "../admin/db";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
@@ -16,7 +15,7 @@ type SyncStore = Pick<ReturnType<typeof steamStore>, "claimSync" | "finishSync" 
 const concurrency = 5;
 
 export async function steamManualSyncThrottle(request: Request, env: Env, memberId: string) {
-  const sql = await throttleStore(new Context(request, { env }));
+  const sql = await throttleStore({ env });
   if (!sql) throw new Error("Steam sync throttle unavailable");
   return checkWebThrottle(sql, `steam-sync-member:${memberId}`, 1);
 }

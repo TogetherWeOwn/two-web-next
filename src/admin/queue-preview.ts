@@ -1,4 +1,4 @@
-import type { Context, Next } from "hono";
+import { type Context, type Next } from "../http/context";
 import postgres from "postgres";
 import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
@@ -20,7 +20,7 @@ export type QueuePreviewVars = {
 function previewFailureId(c: Context<QueuePreviewVars>, selector?: string): number | null {
   const preview = c.get("queuePreviewAudit");
   if (preview) return preview.failure.id;
-  return parseFailureId(selector ?? c.req.param("id") ?? "");
+  return parseFailureId(selector ?? c.req.param?.("id") ?? "");
 }
 
 export async function recordQueuePreviewAccess(
@@ -93,7 +93,7 @@ export async function queuePreviewAdmission(
 }
 
 export function queuePreviewHandler(c: Context<QueuePreviewVars>) {
-  return respondQueuePreview(c, c.req.param("id") ?? "");
+  return respondQueuePreview(c, c.req.param?.("id") ?? "");
 }
 
 export async function respondQueuePreview(c: Context<QueuePreviewVars>, selector: string) {

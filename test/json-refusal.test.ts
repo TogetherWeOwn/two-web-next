@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { REFUSAL_CODES, jsonRefusal } from "../src/json-refusal";
 
 function app(requestId?: string) {
-  const a = new Hono<{ Variables: { requestId: string } }>();
+  const a = new Hono<{ Bindings: import("../src/env").Env; Variables: { requestId: string } }>();
   a.use("*", async (c, next) => {
     if (requestId !== undefined) c.set("requestId", requestId);
     await next();

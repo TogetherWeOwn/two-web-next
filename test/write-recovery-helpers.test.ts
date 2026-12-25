@@ -75,7 +75,7 @@ describe("takeExpiredWrite", () => {
 });
 
 describe("expiredWriteCookie", () => {
-  const banner = new Hono();
+  const banner = new Hono<{ Bindings: import("../src/env").Env }>();
   banner.use("*", expiredWriteBanner);
   banner.get(
     "/page",
@@ -137,8 +137,9 @@ describe("GET /auth/recover", () => {
 
 describe("expiredWriteBounce", () => {
   const bounce = (jsonOnly: boolean) => {
-    const app = new Hono();
-    const handler = (c: Context) => expiredWriteBounce(c, jsonOnly);
+    const app = new Hono<{ Bindings: import("../src/env").Env }>();
+    const handler = (c: Context<{ Bindings: import("../src/env").Env }>) =>
+      expiredWriteBounce(c, jsonOnly);
     app.post("/probe", handler);
     app.get("/probe", handler);
     app.post("/members/123", handler);
@@ -290,7 +291,7 @@ describe("expiredWriteBounce", () => {
 
 describe("expiredWriteBanner", () => {
   const bannerApp = (body: string, status = 200, contentType = "text/html") => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: import("../src/env").Env }>();
     app.use("*", expiredWriteBanner);
     app.get(
       "/page",

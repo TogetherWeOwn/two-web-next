@@ -99,7 +99,7 @@ describe("isolated accessibility bot read models", () => {
   it("retains both synthetic owner projections inside the actual read boundary", async () => {
     const { db, execute, prepareQuery } = fixture();
     const sink = vi.fn().mockResolvedValue(true);
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.get("/", async (c) => {
       await memberReadBoundary(
         c,
@@ -130,7 +130,7 @@ describe("isolated accessibility bot read models", () => {
   it("refuses an unknown bot-view query inside the boundary before borrowing any adapter", async () => {
     const { db, execute, prepareQuery } = fixture();
     const isolated = memberReadDb(auditReadDatabase(db, "populated"));
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     const sink = vi.fn().mockResolvedValue(true);
     app.get("/", async (c) => {
       await memberReadBoundary(

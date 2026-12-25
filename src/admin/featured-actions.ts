@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { type Context, requestContext } from "../http/context";
 import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
@@ -47,7 +47,7 @@ export async function fetchKitFeaturedAction(
   const form = kitFeaturedAction(adminWritePath(pathname));
   if (request.method !== "POST" || !form) return new Response(null, { status: 404 });
 
-  const c = new Context<QueuePreviewVars>(request, { env, path: pathname });
+  const c = requestContext<QueuePreviewVars>(request, { env, path: pathname });
   c.set("requestId", requestId);
   c.set("adminActor", actor);
   try {

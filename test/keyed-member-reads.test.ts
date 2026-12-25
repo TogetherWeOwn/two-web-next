@@ -525,7 +525,7 @@ describe("caught member-read boundary failures", () => {
 
   it("alerts once for a directly caught MemberReadRefused and preserves the plain 503", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.use("*", requestLog);
     app.use("/direct/*", (c) =>
       memberReadBoundary(
@@ -558,7 +558,7 @@ describe("caught member-read boundary failures", () => {
 
   it("alerts once when the member-read audit write throws and preserves the plain 503", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.use("*", requestLog);
     app.use("/audit/*", (c) =>
       memberReadBoundary(

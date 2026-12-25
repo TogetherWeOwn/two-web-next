@@ -20,7 +20,7 @@ vi.mock("postgres", () => ({
 
 describe("shared malformed-request negotiation", () => {
   it("retains the unsupported-media status in the reused browser shell", async () => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.get("/", async (c) => c.html(await renderSitePage({ kind: "error", code: 415 }), 415));
     const response = await app.request("/");
     expect(response.status).toBe(415);
@@ -60,7 +60,7 @@ describe("shared malformed-request negotiation", () => {
     ['text/html;q=.5;note="unterminated, application/json', "text/html"],
     [';note="a,application/json; q=1", text/html;q=.5', "text/html"],
   ])("Accept %s selects %s and preserves existing Vary", async (accept, type) => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.post("/form", (c) => {
       c.header("Vary", "Origin, Cookie");
       return badRequest(c);
@@ -94,7 +94,7 @@ describe("shared malformed-request negotiation", () => {
 
 describe("legacy machine errors require an explicit HTML preference", () => {
   it.each(["PATCH", "patch"])("%s event writes stay machine-only", async (method) => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.all("/events/fixture", (c) => {
       expect(prefersHtmlError(c)).toBe(false);
       return badRequest(c);
@@ -131,7 +131,7 @@ describe("legacy machine errors require an explicit HTML preference", () => {
     ["/events.md", "text/html", false],
     ["/llms.txt", "text/html", false],
   ])("%s Accept %s opts into HTML: %s", async (path, accept, html) => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.post("*", (c) => {
       c.header("Vary", "Cookie, ACCEPT");
       varyAccept(c);

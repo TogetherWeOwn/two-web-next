@@ -399,7 +399,7 @@ describe("inventory outage mapping (offline, mounted Hono boundary)", () => {
     behavior: () => Promise<Response>,
     write: () => Promise<boolean> = async () => true,
   ) => {
-    const app = new Hono();
+    const app = new Hono<{ Bindings: Env }>();
     app.use(async (c, next) =>
       memberReadBoundary(
         c,
@@ -463,7 +463,7 @@ describe("inventory outage mapping (offline, mounted Hono boundary)", () => {
 
   it("fails a broken access audit closed with no private bytes escaping", async () => {
     await muted(async () => {
-      const app = new Hono();
+      const app = new Hono<{ Bindings: Env }>();
       app.use(async (c, next) =>
         memberReadBoundary(
           c,

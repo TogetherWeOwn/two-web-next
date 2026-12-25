@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
 import { eventKeyAllowed } from "../events/keys";
 import { dbFor } from "./db";
 import { eventNotFound, eventTransitionRefused, writeUnavailable } from "./error-pages";

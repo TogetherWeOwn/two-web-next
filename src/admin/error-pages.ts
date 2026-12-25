@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
 import { prefersHtmlError, varyAccept } from "../errors";
 import { bufferedMemberHtml } from "../member-reads";
 import { type AdminErrorPage, renderSitePage } from "../site-page";

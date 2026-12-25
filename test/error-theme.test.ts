@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 function errors() {
-  const fixture = new Hono();
+  const fixture = new Hono<{ Bindings: Env }>();
   fixture.notFound(notFoundHandler);
   fixture.get("/suggestions", (c) =>
     notFoundResponse(c, [
@@ -120,13 +120,13 @@ describe("base-theme error and recovery shells without a DB binding", () => {
 
 describe("refusal response Accept negotiation and cache headers", () => {
   function rateFixture() {
-    const f = new Hono();
+    const f = new Hono<{ Bindings: Env }>();
     f.get("/rate", (c) => rateLimitExceeded(c, 45));
     f.post("/events/evt-123/publish", (c) => rateLimitExceeded(c, 30));
     return f;
   }
   function bodyFixture() {
-    const f = new Hono();
+    const f = new Hono<{ Bindings: Env }>();
     f.post("/api/upload", (c) => payloadTooLarge(c));
     f.post("/form", (c) => payloadTooLarge(c));
     f.post("/events", (c) => payloadTooLarge(c));
@@ -206,7 +206,7 @@ describe("refusal response Accept negotiation and cache headers", () => {
         "content-length": String(big.length),
       };
       if (accept) headers.accept = accept;
-      const f = new Hono();
+      const f = new Hono<{ Bindings: Env }>();
       f.post("/events", requestBodyLimit("json"), (c) => c.json({ ok: true }));
       f.patch("/events/:key", requestBodyLimit("json"), (c) => c.json({ ok: true }));
       f.post("/events/:key/publish", requestBodyLimit("action"), (c) => c.json({ ok: true }));
@@ -223,7 +223,7 @@ describe("refusal response Accept negotiation and cache headers", () => {
     ["/body-cookie", "POST", 413],
     ["/outage-cookie", "GET", 503],
   ])("refusal %s keeps the earlier Vary dimension", async (path, method, status) => {
-    const f = new Hono();
+    const f = new Hono<{ Bindings: Env }>();
     f.get("/rate-cookie", (c) => {
       c.header("Vary", "Cookie");
       return rateLimitExceeded(c, 45);
@@ -246,7 +246,7 @@ describe("refusal response Accept negotiation and cache headers", () => {
     ["/rate-accept", "Accept"],
     ["/rate-accept-lower", "accept"],
   ])("refusal %s does not duplicate a prior Accept dimension", async (path, prior) => {
-    const f = new Hono();
+    const f = new Hono<{ Bindings: Env }>();
     f.get("/rate-accept", (c) => {
       c.header("Vary", "Accept");
       return rateLimitExceeded(c, 45);

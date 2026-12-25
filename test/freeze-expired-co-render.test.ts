@@ -43,7 +43,7 @@ const occurrences = (html: string, testid: string) =>
   html.split(`data-testid="${testid}"`).length - 1;
 
 const fixtureApp = () => {
-  const fixture = new Hono();
+  const fixture = new Hono<{ Bindings: Env }>();
   fixture.use("*", expiredWriteBanner);
   fixture.use("*", freezeBanner);
   fixture.get("/page", (c) => {

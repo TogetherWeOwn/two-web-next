@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { bufferedMemberText, memberReadBoundary } from "../../src/member-reads";
 import type { AccessDecl, AccessEntry } from "../../src/access-log";
 
-const app = new Hono<{ Variables: { access: AccessDecl } }>();
+const app = new Hono<{
+  Bindings: import("../../src/env").Env;
+  Variables: { access: AccessDecl };
+}>();
 let pulls = 0;
 const entries: AccessEntry[] = [];
 app.use("/reads/*", (c, next) =>
