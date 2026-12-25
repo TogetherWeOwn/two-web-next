@@ -426,13 +426,14 @@ describe("Kit home SSR render: independently degraded panels", () => {
     expect(html).toMatch(/<dt>Prospect<\/dt>\s*<dd>0<\/dd>/);
   });
 
-  it("names the empty schedule and keeps the join entry point", () => {
+  it("names the empty schedule and asks guests to join once", () => {
     const html = renderPage(baseData());
     expect(html).toContain('data-testid="home-events-empty"');
     expect(html).toContain("Nothing scheduled yet.");
     expect(html).toContain("No new starts in this preview.");
     expect(html).toContain('data-state="empty"');
-    expect(html).toContain('data-testid="home-events-join"');
+    expect(html).toContain('href="/join" data-testid="home-events-empty-link"');
+    expect(html).not.toContain('data-testid="home-events-join"');
     for (const session of [null, memberSession]) {
       const empty = renderPage(baseData({ session }));
       const discord = session ? "/discord" : "/join";

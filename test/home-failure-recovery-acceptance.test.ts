@@ -284,7 +284,7 @@ describe("acceptance: empty schedule card links recovery (Kit)", () => {
           ? "Game nights get posted here. Join the Discord and you’ll hear about the next one."
           : "We couldn’t load the schedule. The Discord is still open — check there for the next game night.";
       expect(anchorText(scope).replace(/\s+/g, " ").trim()).toContain(sentence);
-      if (viewer === "guest") {
+      if (viewer === "guest" && state === "unavailable") {
         const ctas = [...html.matchAll(GUEST_CTA_ANCHOR)].map((m) => m[0]);
         expect(ctas).toHaveLength(1);
         expect(anchorHref(ctas[0]!)).toBe("/join");

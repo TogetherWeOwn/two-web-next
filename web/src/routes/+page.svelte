@@ -361,7 +361,7 @@ const nextVoiceEvent = $derived.by(() => {
         {/if}
       </div>
     {/if}
-    {#if !session}
+    {#if !session && (eventsUnavailable || upcomingEvents.length > 0)}
       <p>
         <a href="/join" data-testid="home-events-join">
           Join the Discord <span aria-hidden="true">→</span>
