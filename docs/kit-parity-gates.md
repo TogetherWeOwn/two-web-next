@@ -553,10 +553,16 @@ to 256B — the repository rule in `ci/budgets/README.md`):
 
 ## Parameterized journeys (`playwright.kit-parity.config.ts`)
 
+Both fixtures use Kit by default for `/events.json`, `/events.rss`,
+`/events.ics` and `/events/:key.ics`. Rerun the same journeys with
+`KIT_ROUTE_FEEDS=false` to check the Hono fallback on both Workers.
+The separate `KIT_ROUTE_EVENT_JSON=false` switch restores Hono for
+`/events/:key` without changing the feeds.
+
 `e2e/kit-parity/parity.spec.ts` runs the journeys — past-archive
 paging and refusals (including successful Older/Newer/Back turns over 24
 seeded rows that `afterAll` sweeps), the events list (seeded row, calendar
-island contract, `/events.json` (Kit by default, though this test still expects Hono), normalized calendar-section
+island contract, `/events.json` routing and privacy, normalized calendar-section
 equality), join-landing funnel, auth-recovery outcome, hot-zone grids and
 signal navigation, public feeds/SEO, reserved/API surface, cross-origin
 refusals, and the authenticated member-board journey (guest bounce, member
