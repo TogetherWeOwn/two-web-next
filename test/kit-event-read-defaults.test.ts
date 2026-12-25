@@ -134,4 +134,25 @@ describe.skipIf(!process.env.DATABASE_URL)("event read defaults on the installed
     expect(hidden.body).not.toContain(draftTitle);
     await compare("/api/public/events/invalid", "KIT_ROUTE_PUBLIC_API", 422);
   });
+
+  it.each(["/events.md", "/e/" + EVENT_KEY + ".md"])(
+    "serves published Markdown at %s",
+    async (path) => {
+      const page = await compare(path, "KIT_ROUTE_EVENT_MARKDOWN", 200);
+      expect(page.type).toContain("text/markdown");
+      expect(page.body).toContain("Friday night games");
+      expect(page.body).not.toContain(draftTitle);
+    },
+  );
+
+  it("keeps hidden event Markdown private and canonical redirects intact", async () => {
+    const hidden = await compare("/e/" + draft + ".md", "KIT_ROUTE_EVENT_MARKDOWN", 403, member);
+    expect(hidden.body).not.toContain(draftTitle);
+    const redirect = await compare(
+      "/e/" + EVENT_KEY.toLowerCase() + ".md?source=feed",
+      "KIT_ROUTE_EVENT_MARKDOWN",
+      301,
+    );
+    expect(redirect.location).toBe("/e/" + EVENT_KEY + ".md?source=feed");
+  });
 });

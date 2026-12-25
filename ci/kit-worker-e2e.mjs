@@ -895,6 +895,7 @@ export default {
     KIT_ROUTE_FEEDS: "false",
     KIT_ROUTE_EVENT_JSON: "false",
     KIT_ROUTE_PUBLIC_API: "false",
+    KIT_ROUTE_EVENT_MARKDOWN: "false",
   };
   const honoEntry = join(repo, "src/worker.ts");
   const honoWithSession = await startAdminProbe(
@@ -1394,6 +1395,7 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
       join(repo, "src/worker.ts"),
       join(repo, "public"),
       secret,
+      readRollback,
     );
     await listen(markdownHono.child, markdownHono.origin, () => markdownHono.log);
     const { assertEventMarkdownParity } = await import("./fixtures/kit-event-markdown-parity.mjs");
