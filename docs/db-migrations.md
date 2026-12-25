@@ -272,22 +272,21 @@ absence never appears as an applied migration. Ordinary builds require the
 full journal.
 
 The fixture exercises the live event sync store before the expansion and
-after the login can read only the timestamp view. The hosted all-off parity
-job builds the Kit server with `TWO_WEB_1033_COMPAT=true` and installs the
-production cutover facade, which attaches the same queue and scheduled
-handlers as the Hono Worker. It leaves routes, consumers, and cron
-configuration alone. The job checks the installed artifact's `/up` with
-the full synthetic projection, short ledgers through `1033` and `1037`,
-a hole, and malformed data. It compares fetch behavior at the production origin and verifies
-the serialized module digests in a Wrangler upload dry run.
+after the login can read only the timestamp view. Before the SvelteKit
+cutover, a hosted all-off parity job
+([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)) built the Kit server with
+`TWO_WEB_1033_COMPAT=true` and installed the production cutover facade, which
+attached the same queue and scheduled handlers as the Hono Worker it replaced.
+The job checked the installed artifact's `/up` with synthetic projections
+through `1033` and `1037`, a hole, and malformed data. It compared fetch
+behavior at the production origin and verified the serialized module digests
+in a Wrangler upload dry run.
 
-The protected deploy still requires the full candidate journal and uploads
-Hono. Cutover qualification needs protected admission of the exact
-all-off Kit artifact on the approved ledger, staging checks for the same
-artifact, and a compatible Hono version qualified through protected
-rollback. Install and verify the timestamp view and its serving grants
-before revoking direct ledger access. A legacy Hono artifact that reads
-the ledger directly will fail readiness after that revocation.
+Each production deploy applies the full migration journal, then uploads the
+SvelteKit Worker ([`scripts/deploy.sh`](../scripts/deploy.sh)). Install and
+verify the timestamp view and its serving grants before revoking direct ledger
+access. A Worker version that reads the ledger directly will fail readiness
+after that revocation.
 
 The member-erasure CLI needs migration `1060` for both dry run and apply.
 Verify erasure against the actual ledger before qualifying a cutover.
@@ -336,6 +335,13 @@ traffic, and healthy `/up` on the same ledger before dropping the view and schem
 Recheck `/up` and the ledger after the inverse.
 
 ## Isolate the Web and Jobs serving login
+
+This procedure cannot run as written. Its operations accept only a ledger that
+ends at `1033` or `1037`, and its forward change also needs a staged Hono version
+serving all Web traffic. Production deploys now apply the full journal and upload
+the SvelteKit Worker, and the `db-serving-ledger-isolation` workflow was
+[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+The steps below record how it was designed to run.
 
 Install the projection while direct ledger access still works. Qualify the
 compatible Hono artifact and direct-ledger fallback on the exact ledger before
