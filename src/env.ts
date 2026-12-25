@@ -1,3 +1,4 @@
+import type { LiveHub } from "./discord-live/hub";
 import type { QueueMessage } from "./jobs/types";
 
 export type Env = AgentEventsEnv & {
@@ -68,20 +69,10 @@ export type Env = AgentEventsEnv & {
   FEATURED_IMAGE_HOSTS?: string;
   FREEZE_BANNER_ENABLED?: string;
   FREEZE_BANNER_DATES?: string;
-  KIT_PARITY_FIXTURE_MEMBER_BOARD?: string;
-  KIT_PARITY_FIXTURE_EVENT_DETAIL?: string;
-  KIT_PARITY_FIXTURE_JOIN?: string;
   KIT_PARITY_FIXTURE_ADMIN_DASHBOARD?: string;
   KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE?: string;
   SSR_CAPTURE_FIXTURE?: string;
-  KIT_ROUTE_ARCHIVE?: string;
-  KIT_ROUTE_STATIC?: string;
-  KIT_ROUTE_EVENTS?: string;
-  KIT_ROUTE_HOME?: string;
-  KIT_ROUTE_JOIN?: string;
-  KIT_ROUTE_EMBER_PAGES?: string;
-  KIT_ROUTE_MEMBERS_NOT_FOUND?: string;
-  DISCORD_LIVE_SOCKET_ENABLED?: string;
+  LIVE_HUB?: DurableObjectNamespace<LiveHub>;
   KIT_ROUTE_AUTH?: string;
   KIT_ROUTE_FEEDS?: string;
   KIT_ROUTE_STATIC_TEXT?: string;
@@ -93,11 +84,9 @@ export type Env = AgentEventsEnv & {
   KIT_ROUTE_EVENT_MARKDOWN?: string;
   KIT_ROUTE_SEO?: string;
   KIT_ROUTE_SECURITY_TXT?: string;
-  KIT_ROUTE_ADMIN?: string;
   KIT_ROUTE_ADMIN_QUEUE_PREVIEW?: string;
   KIT_ROUTE_PROFILE_WRITES?: string;
   KIT_ROUTE_ADMIN_QUEUE_REDISPATCH?: string;
-  KIT_ROUTE_OPS?: string;
   KIT_ROUTE_AGENT_EVENTS?: string;
   WEBMCP_PILOT_ENABLED?: string;
   E2E_PUBLIC_READ_BUDGET?: string;

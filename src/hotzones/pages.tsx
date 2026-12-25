@@ -5,7 +5,9 @@ import { canonicalUrl } from "../seo";
 import type { HeatGrid } from "./aggregates";
 import { HOTZONE_SIGNALS, WEEKDAY_NAMES } from "./aggregates";
 import type { HotzoneSignal } from "./aggregates";
+import { GAMES_NOT_MEASURED } from "./games";
 import { utcPeriodShortcuts } from "./season";
+import type { VoiceHours } from "./voice";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
@@ -38,8 +40,22 @@ const Grid: FC<{ cells: HeatGrid; caption: string }> = ({ cells, caption }) => {
   );
 };
 
-export const renderHotzoneGrid = (cells: HeatGrid, caption: string) =>
-  (<Grid cells={cells} caption={caption} />).toString();
+const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
+
+const Voice: FC<{ hours: VoiceHours }> = ({ hours }) => {
+  if (hours.state === "unavailable") return <p>Voice activity is unavailable right now.</p>;
+  if (hours.state === "counting")
+    return <p>Not enough data yet. We show this after four full weeks of voice activity.</p>;
+  return (
+    <>
+      <p>
+        Average number of people in voice during each hour, over the four weeks to{" "}
+        {day.format(new Date(hours.through))}. The period you choose does not change it.
+      </p>
+      <Grid cells={hours.cells} caption="Average number of people in voice" />
+    </>
+  );
+};
 
 const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }) => {
   const { month, quarter } = utcPeriodShortcuts();
@@ -70,19 +86,15 @@ const PeriodPicker: FC<{ action: string; season: string }> = ({ action, season }
   );
 };
 
-export const renderPeriodPicker = (action: string, season: string) =>
-  (<PeriodPicker action={action} season={season} />).toString();
-
 export const HotzonesIndexPage: FC<{
   appUrl: string;
   season: string;
   joins: HeatGrid;
   joinsTotal: number;
   eventCount: number;
-  voice: HeatGrid;
-  games: HeatGrid;
+  voice: VoiceHours;
   retentionNote?: string | null;
-}> = ({ appUrl, season, joins, joinsTotal, eventCount, voice, games, retentionNote }) => {
+}> = ({ appUrl, season, joins, joinsTotal, eventCount, voice, retentionNote }) => {
   const qs = season === "all" ? "" : `?season=${season}`;
   return (
     <Layout
@@ -133,19 +145,13 @@ export const HotzonesIndexPage: FC<{
           <h2 id="hotzones-voice-heading">
             <a href={`/hotzones/voice${qs}`}>Voice</a>
           </h2>
-          <p>
-            Season-independent seeded estimates of voice activity (estimates until calibration).
-          </p>
-          <Grid cells={voice} caption="Season-independent seeded estimate of voice activity" />
+          <Voice hours={voice} />
         </section>
         <section aria-labelledby="hotzones-games-heading">
           <h2 id="hotzones-games-heading">
             <a href={`/hotzones/games${qs}`}>Games</a>
           </h2>
-          <p>
-            Season-independent seeded estimates of games activity (estimates until calibration).
-          </p>
-          <Grid cells={games} caption="Season-independent seeded estimate of games activity" />
+          <p>{GAMES_NOT_MEASURED}</p>
         </section>
       </main>
       <SiteFooter />
@@ -153,18 +159,25 @@ export const HotzonesIndexPage: FC<{
   );
 };
 
-export const HotzoneSignalPage: FC<{
-  appUrl: string;
-  signal: HotzoneSignal;
-  season: string;
-  cells: HeatGrid;
-  total: number;
-  eventCount?: number;
-  retentionNote?: string | null;
-}> = ({ appUrl, signal, season, cells, total, eventCount, retentionNote }) => {
+type SignalData =
+  | {
+      signal: "joins";
+      cells: HeatGrid;
+      total: number;
+      eventCount: number;
+      retentionNote: string | null;
+    }
+  | { signal: "voice"; voice: VoiceHours }
+  | { signal: "games" };
+
+export const HotzoneSignalPage: FC<{ appUrl: string; season: string; data: SignalData }> = ({
+  appUrl,
+  season,
+  data,
+}) => {
+  const { signal } = data;
   const qs = season === "all" ? "" : `?season=${season}`;
   const path = `/hotzones/${signal}${qs}`;
-  const estimated = signal !== "joins";
   return (
     <Layout
       title={`${signal} hot zone — Together We Own`}
@@ -181,37 +194,31 @@ export const HotzoneSignalPage: FC<{
       <main class="events-page" id="main" tabindex={-1}>
         <p class="strap">Activity rhythms</p>
         <h1>{signal} hot zone</h1>
-        {estimated ? (
-          <p>
-            Season-independent seeded estimates of {signal} activity (estimates until bot
-            event-store calibration). Total estimate: {total}.
-          </p>
-        ) : (
+        {data.signal === "joins" ? (
           <>
             <p>
-              Join activity for season {season}: {total} joins
-              {eventCount !== undefined ? ` across ${eventCount} scheduled gatherings` : ""}.
+              Join activity for season {season}: {data.total} joins across {data.eventCount}{" "}
+              scheduled gatherings.
             </p>
             <p>
               Successful joins only (added or already a member); denied, error and degraded attempts
               never count.
             </p>
-            {retentionNote ? <p>{retentionNote}</p> : null}
+            {data.retentionNote ? <p>{data.retentionNote}</p> : null}
           </>
-        )}
+        ) : null}
         <PeriodPicker action={`/hotzones/${signal}`} season={season} />
         <p>
           <a href={`/hotzones${qs}`}>All hot zones</a> · <a href={`/hotzones/joins${qs}`}>joins</a>{" "}
           · <a href={`/hotzones/voice${qs}`}>voice</a> · <a href={`/hotzones/games${qs}`}>games</a>
         </p>
-        <Grid
-          cells={cells}
-          caption={
-            estimated
-              ? `Season-independent seeded estimate of ${signal} activity`
-              : `Join activity for season ${season}`
-          }
-        />
+        {data.signal === "joins" ? (
+          <Grid cells={data.cells} caption={`Join activity for season ${season}`} />
+        ) : data.signal === "voice" ? (
+          <Voice hours={data.voice} />
+        ) : (
+          <p>{GAMES_NOT_MEASURED}</p>
+        )}
       </main>
       <SiteFooter />
     </Layout>

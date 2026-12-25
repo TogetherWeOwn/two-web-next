@@ -566,11 +566,9 @@ describe("Kit events list hook branch", () => {
 });
 
 describe("Kit events list endpoint binding", () => {
-  it("pins the island, cookie, wiring and 503 contract of +server.ts", () => {
+  it("pins the island, cookie and wiring contract of +server.ts", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..");
     const source = readFileSync(join(root, "web/src/routes/events/+server.ts"), "utf8");
-    expect(source).toContain('error(503, "Events temporarily unavailable")');
-    expect(source).toMatch(/catch\s*\{[\s\S]*?error\(503,\s*"Events temporarily unavailable"\)/);
     expect(source).toContain('request.headers.get("x-two-island") === "events-calendar"');
     expect(source).toContain("cookies.delete(JOIN_RESULT_COOKIE");
     expect(source).toContain('path: "/"');
@@ -578,11 +576,11 @@ describe("Kit events list endpoint binding", () => {
     expect(source).toContain("httpOnly: true");
     expect(source).toContain('sameSite: "lax"');
     expect(source).toContain("loadEventsPage");
-    expect(source).toContain("renderEventsHtml");
+    expect(source).toContain("renderEventsDocument(data, {");
+    expect(source).toContain("renderEventsFragment(data)");
+    expect(source).toContain('renderSitePage({ kind: "events-search-too-long"');
     expect(source).toContain("dbForFn: dbFor");
     expect(source).toContain("kitEventsSessionFor(env)");
     expect(source).toContain("kitEventsJourneyFor(env)");
-    expect(source).toMatch(/catch\s*\{[\s\S]*?"cache-control":\s*"private, no-store"/);
-    expect(source).toMatch(/catch\s*\{[\s\S]*?vary:\s*"Cookie, X-Two-Island"/);
   });
 });

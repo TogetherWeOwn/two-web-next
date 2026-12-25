@@ -19,7 +19,7 @@ import {
   EVENT_CARD_TESTID,
 } from "../src/islands/contracts-calendar";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   KIT_RENDERER_HEADER,
   KIT_RENDERER_VALUE,
@@ -339,7 +339,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     expect(html).toContain('<a href="/events" aria-current="page">Events</a>');
     expect(html).toContain('<link rel="canonical" href="https://next.example.test/events"');
     expect(html).toContain('href="/events.md"');
-    expect(html).toContain("Welcome, guest");
+    expect(html).toContain('data-testid="signin"');
     expect(html).toContain("/auth/discord?next=%2Fevents");
     expect(html).toContain("Join the Discord");
     expect(html).toContain("/join?next=%2Fevents");

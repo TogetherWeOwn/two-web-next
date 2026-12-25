@@ -10,8 +10,9 @@ type Props = {
   robots?: string;
   session: HeaderSession | null;
   screen: ComponentProps<typeof CalendarScreen>;
+  restoredWrite?: boolean;
 };
-let { canonical, robots, session, screen }: Props = $props();
+let { canonical, robots, session, screen, restoredWrite = false }: Props = $props();
 const { member, loginReturnTo } = $derived(screen);
 </script>
 
@@ -34,5 +35,6 @@ const { member, loginReturnTo } = $derived(screen);
 {/snippet}
 
 <EmberShell activeNav="events" {member} {loginReturnTo} accountChrome={session || member ? account : undefined} menuFallbackOnly>
+  {#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}
   <CalendarScreen {...screen} />
 </EmberShell>

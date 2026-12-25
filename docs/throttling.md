@@ -80,8 +80,8 @@ differs by call site:
   except a classified transport/server outage (see
   [`isDatabaseUnavailable`](../src/db/errors.ts)), which it rethrows so the
   global handler renders the shared 503 envelope (see
-  [`internalErrorHandler`](../src/error-responses.tsx), or
-  [`unhandledEndpointError`](../src/error-responses.tsx) for Kit's join start). The outage matrix pins
+  [`internalErrorHandler`](../src/error-responses.ts), or
+  [`unhandledEndpointError`](../src/error-responses.ts) for Kit's join start). The outage matrix pins
   the classified case: `GET /join/discord` and `GET /join/callback` answer 503
   on a refused Postgres socket (see
   [`test/db-outage-matrix.test.ts`](../test/db-outage-matrix.test.ts)). Non-error
@@ -180,7 +180,7 @@ charge the bucket. Failed guesses are not free, though: both QA-token gates
 draw on the per-client, per-isolate attempt budget in
 [`src/qa.ts`](../src/qa.ts) (`QA_ATTEMPT_CAPACITY` attempts, refilling one
 per second, the ops-token shape in
-[`src/admin/ops-overrides.tsx`](../src/admin/ops-overrides.tsx)). A presented
+[`src/admin/ops-overrides.ts`](../src/admin/ops-overrides.ts)). A presented
 token takes an attempt before the digest comparison and a match refunds it,
 so only failures drain a client; an exhausted budget answers the same 404
 before any comparison runs. It is DB-free and is not a `web_throttle_hits`

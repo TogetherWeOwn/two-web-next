@@ -4,6 +4,7 @@ import type { AccessEntry } from "../src/access-log";
 import { AUTH_STATUS_COOKIE } from "../src/auth-status";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import type { Db } from "../src/db/index";
+import { LIVE_ISLAND } from "../src/discord-live/page";
 import type { Env } from "../src/env";
 import {
   kitAuthStatusCookieFor,
@@ -48,6 +49,7 @@ const CANCELLED_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FCV";
 const MISSING_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FZV";
 const MEMBER_ID = "100000000000000001";
 const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 
 const TEST_MANIFEST = ROUTE_MANIFEST.map((entry) =>
   entry.method === "GET" && entry.path === "/e/:key" ? { ...entry, enabled: true } : entry,
@@ -419,24 +421,37 @@ describe("unsuccessful and non-page reads leave the bearer live", () => {
     const { cookie, token } = await mint(store, MEMBER);
     const res = await dispatchHookRequest(eventFor(`/e/${KEY}`, cookie), deps);
     expect(res.status).toBe(503);
-    expect(await res.clone().text()).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(await res.clone().text()).toContain(OUTAGE_TITLE);
     expect(sessionSets(res)).toEqual([]);
     expect(await store.get(await hashToken(token))).not.toBeNull();
   });
 
-  it("attendees-live fragment re-reads do not rotate (Hono reads fragments non-rotating)", async () => {
-    const { deps, store } = harness();
-    const { cookie, token } = await mint(store, MEMBER);
-    const res = await dispatchHookRequest(
-      eventFor(`/e/${KEY}`, cookie, "GET", {
-        "x-two-island": "attendees-live",
-      }),
-      deps,
-    );
-    expect(res.status).toBe(200);
-    expect(sessionSets(res)).toEqual([]);
-    expect(await store.get(await hashToken(token))).not.toBeNull();
-  });
+  it.each(["attendees-live", LIVE_ISLAND])(
+    "%s background re-reads keep the session and add no tab sync",
+    async (island) => {
+      const { deps, env, store } = harness();
+      const { cookie, token } = await mint(store, MEMBER);
+      const res = await dispatchHookRequest(
+        eventFor(`/e/${KEY}`, cookie, "GET", {
+          "x-two-island": island,
+        }),
+        {
+          ...deps,
+          homeRenewalFor: kitDocumentRotationFor(env),
+          authStatusCookieFor: kitAuthStatusCookieFor(env),
+          resolve: async () =>
+            new Response("<!doctype html><html><body>event</body></html>", {
+              headers: { "content-type": "text/html" },
+            }),
+        },
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.getSetCookie()).toEqual([]);
+      expect(await res.text()).not.toContain("auth-status.js");
+      expect(await store.statusHash(await hashToken(token))).not.toBeNull();
+    },
+  );
 
   it("HEAD reads do not rotate", async () => {
     const { deps, store } = harness();
@@ -542,11 +557,6 @@ describe("rotation helper guards", () => {
 });
 
 describe("route ownership", () => {
-  it("the shipped manifest keeps GET /e/:key Hono-owned", () => {
-    const entry = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/e/:key");
-    expect(entry?.enabled).toBe(false);
-  });
-
   it("a released non-detail member page never rotates (route-scoped renewal)", async () => {
     const store = createMemorySessionStore();
     const env = { ...baseEnv, SESSION_SECRET: SECRET, SESSION_STORE: store } as Env;
@@ -576,25 +586,21 @@ describe("route ownership", () => {
 });
 
 describe("Kit home document session renewal", () => {
-  it.each(["member", "nonmember", "audit refusal", "HEAD", "data", "guest"] as const)(
+  it.each(["member", "nonmember", "audit refusal", "HEAD", "guest"] as const)(
     "renews the session and attaches tab sync only to released authenticated GETs (%s)",
     async (result) => {
       const { deps, env, store } = harness();
       const { cookie, token } = await mint(store, { ...MEMBER, member: result !== "nonmember" });
       const event = eventFor(
-        result === "data" ? "/__data.json" : "/",
+        "/",
         result === "guest" ? null : cookie,
         result === "HEAD" ? "HEAD" : "GET",
       );
       event.route = { id: "/" };
-      event.isDataRequest = result === "data";
-      if (event.isDataRequest) event.url.pathname = "/";
       const renew = vi.fn(kitDocumentRotationFor(env));
       const response = await dispatchHookRequest(event, {
         ...deps,
-        manifest: ROUTE_MANIFEST.map((entry) =>
-          entry.path === "/" ? { ...entry, enabled: true } : entry,
-        ),
+        manifest: ROUTE_MANIFEST,
         homeRenewalFor: renew,
         authStatusCookieFor: kitAuthStatusCookieFor(env),
         accessSink: async () => null,
@@ -629,4 +635,76 @@ describe("Kit home document session renewal", () => {
       }
     },
   );
+});
+
+describe("Event detail tab sync", () => {
+  const page = (status = 200) =>
+    new Response("<!doctype html><html><body>event</body></html>", {
+      status,
+      headers: { "content-type": "text/html" },
+    });
+
+  it.each([
+    ["member", MEMBER, "GET", 200, 1],
+    ["non-member", { ...MEMBER, member: false }, "GET", 200, 1],
+    ["moderator", { ...MEMBER, moderator: true }, "GET", 200, 1],
+    ["guest", null, "GET", 200, 0],
+    ["member HEAD", MEMBER, "HEAD", 200, 0],
+    ["refused member", MEMBER, "GET", 403, 0],
+  ] as const)("tells a %s page about a sign-out elsewhere", async (_, actor, method, status, n) => {
+    const { deps, env, store } = harness();
+    const session = actor && (await mint(store, actor));
+    const response = await dispatchHookRequest(
+      eventFor(`/e/${KEY}`, session?.cookie ?? null, method),
+      {
+        ...deps,
+        homeRenewalFor: kitDocumentRotationFor(env),
+        authStatusCookieFor: kitAuthStatusCookieFor(env),
+        resolve: async () => page(status),
+      },
+    );
+    expect(response.status).toBe(status);
+    const probes = response.headers
+      .getSetCookie()
+      .filter((c) => c.startsWith(`${AUTH_STATUS_COOKIE}=`));
+    expect(probes).toHaveLength(n);
+    expect((await response.text()).split('src="/islands/auth-status.js"')).toHaveLength(n + 1);
+    if (n) {
+      const next = expectRotationCookie(response, session!.token);
+      const signed = await parseSigned(probes[0]!.split(";")[0]!, SECRET);
+      expect(signed[AUTH_STATUS_COOKIE]).toBe(await store.statusHash(await hashToken(next)));
+    }
+  });
+
+  it.each([
+    ["/e/:key", `/e/${KEY}`, "/e/[key]"],
+    ["/profile", "/profile", "/profile"],
+    ["/leaderboards/members", "/leaderboards/members", "/leaderboards/members"],
+  ])("answers a refused %s in the format the client accepts", async (_, path, id) => {
+    const { deps } = harness();
+    const answer = async (status: number, accept: string) => {
+      const event = eventFor(path, null, "GET", { accept });
+      event.route = { id };
+      return dispatchHookRequest(event, {
+        ...deps,
+        manifest: ROUTE_MANIFEST,
+        resolve: async () => page(status),
+      });
+    };
+    for (const [status, error] of [
+      [403, "forbidden"],
+      [503, "db_unavailable"],
+    ] as const) {
+      const html = await answer(status, "text/html");
+      const json = await answer(status, "application/json");
+      for (const response of [html, json]) {
+        expect(response.status).toBe(status);
+        expect(response.headers.get("vary")).toMatch(/\bAccept\b/);
+        expect(response.headers.get("retry-after")).toBe(status === 503 ? "60" : null);
+      }
+      expect(html.headers.get("content-type")).toContain("text/html");
+      expect(json.headers.get("content-type")).toBe("application/json");
+      expect(await json.json()).toMatchObject({ error });
+    }
+  });
 });

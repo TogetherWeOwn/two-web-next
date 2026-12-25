@@ -1,5 +1,10 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import EventMetadata from "#lib/EventMetadata.svelte";
+import EventReview from "#lib/EventReview.svelte";
+import EventRoster from "#lib/EventRoster.svelte";
+import EventRsvp from "#lib/EventRsvp.svelte";
+import EventShare from "#lib/EventShare.svelte";
 import EventVoicePlacement from "#lib/EventVoicePlacement.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Lifeline from "#lib/Lifeline.svelte";
@@ -15,28 +20,24 @@ import {
 } from "../../../src/events/kit-seat-actions";
 import { isPublicJoinUrl } from "../../../src/events/public-join-url";
 import { HOME_JOIN_RESULT_COPY } from "../../../src/home-copy";
-import {
-  EVENT_ONGOING_TESTID,
-  RSVP_COPY,
-  RSVP_SYNCED_TESTID,
-  RSVP_SYNCING_TESTID,
-} from "../../../src/islands/contracts";
+import { EVENT_ONGOING_TESTID, RSVP_COPY } from "../../../src/islands/contracts";
 import { listedSignUpCountText } from "../../../src/islands/contracts-going-count";
 import type { LifelineStep } from "./lifeline";
+import type { VoiceView } from "./voice-view";
 
 let {
   model,
   restoredWrite = false,
   lifeline,
   nowLine,
-  publicVoiceEnabled = false,
+  voice,
 }: {
   model: KitEventDetailModel;
   restoredWrite?: boolean;
   lifeline?: readonly LifelineStep[];
   /** Optional presentation supplied by the offline Event Detail fixture. */
   nowLine?: Snippet;
-  publicVoiceEnabled?: boolean;
+  voice?: VoiceView;
 } = $props();
 const facts = $derived(kitEventFacts(model));
 const lifecycle = $derived(model.lifecycle);
@@ -60,7 +61,6 @@ const detailIslands = $derived([
   "event-share",
   "going-count",
   "attendees-live",
-  ...(publicVoiceEnabled ? ["kit-public-voice"] : []),
 ]);
 </script>
 
@@ -145,8 +145,10 @@ const detailIslands = $derived([
   <nav class="event-back" aria-label="Event calendar">
     <a href={model.archiveReturn?.href ?? "/events"}>{model.archiveReturn?.label ?? "← All events"}</a>
   </nav>
-  {#if model.viewerModerator && model.review}{@html model.review.banner}{/if}
-  {#if model.viewerModerator && model.publishedNotice}{@html model.publishedNotice}{/if}
+  {#if model.viewerModerator && model.review}<EventReview review={model.review} part="banner" />{/if}
+  {#if model.viewerModerator && model.publishedNotice}
+    <p class="notice" role="status" data-testid="event-published">Published. Members can now see this event.</p>
+  {/if}
   <section class="event-hero" aria-label="Event overview">
     <p class="event-kicker">{model.game ?? "Community event"}</p>
     {#if model.isDraft}
@@ -161,7 +163,6 @@ const detailIslands = $derived([
     {#if live}
       <div class="lifecycle-tags">
         {@render liveTag(EVENT_ONGOING_TESTID)}
-        {#if savedLive}<span class="event-tag you">You're in</span>{/if}
       </div>
     {/if}
     {#if openSeat}<span class="seat-open-snapshot"><span class="event-tag ok">{KIT_SIGNUPS_OPEN}</span></span>{/if}
@@ -188,7 +189,7 @@ const detailIslands = $derived([
         state="live" stale={false} viewerZone={model.zoneLabel} serverLive />
     </div>
   {:else}
-    {@html model.detailHtml.metadata}
+    <EventMetadata {model} />
   {/if}
   </div>
   <div class="event-layout-rail">
@@ -199,16 +200,7 @@ const detailIslands = $derived([
         <p class="seat-card-note">{`${echoNote}${listedSignUpCountText(model.goingCount)}.`}</p>
         {#if model.endedNext}<p><a href="/e/{model.endedNext.key}">Next one: {model.endedNext.date}</a></p>{/if}
       </section>
-      {#if model.viewerModerator && model.review}{@html model.review.rsvp}{/if}
-    {:else if savedLive}
-      <section class="seat-card" aria-labelledby="seat-card-heading" data-testid="kit-seat-card">
-        <div class="seat-card-head"><h2 id="seat-card-heading">You're in.</h2>{@render liveTag()}</div>
-        {#if model.answer?.syncedToDiscordAt}
-          <p class="seat-card-note" data-testid={RSVP_SYNCED_TESTID}>{RSVP_COPY.synced}</p>
-        {:else}
-          <p class="seat-card-note" role="status" data-testid={RSVP_SYNCING_TESTID}>{RSVP_COPY.syncing}</p>
-        {/if}
-      </section>
+      {#if model.viewerModerator && model.review}<EventReview review={model.review} part="rsvp" />{/if}
     {:else}
     <section class="seat-card" aria-labelledby={seatHeading ? 'seat-card-heading' : undefined} aria-label={seatHeading ? undefined : 'RSVP'} data-testid="kit-seat-card">
       {#if seatHeading}
@@ -219,10 +211,11 @@ const detailIslands = $derived([
             {:else}{seatHeading}{/if}
           </h2>
           {#if openSeat}<span class="seat-open-snapshot"><span class="event-tag ok">{KIT_SIGNUPS_OPEN}</span></span>
+          {:else if savedLive}{@render liveTag()}
           {:else if model.seatCard.tag}<span class="seat-card-tag">{model.seatCard.tag.text}</span>{/if}
         </div>
       {/if}
-      <div class="event-rsvp">{@html model.detailHtml.rsvp}</div>
+      <div class="event-rsvp">{#if model.viewerModerator && model.review}<EventReview review={model.review} part="rsvp" />{:else}<EventRsvp {model} />{/if}</div>
       {#if openSeat}<a class="seat-action" href={model.icsUrl}>Add to calendar</a>{/if}
       {#if model.seatCard.note}<p class="seat-card-note">{model.seatCard.note}</p>{/if}
     </section>
@@ -245,11 +238,11 @@ const detailIslands = $derived([
         </dl>
       </section>
     {/if}
-    <EventVoicePlacement enabled={publicVoiceEnabled} eventKey={model.eventKey} publicLive />
-    {@html model.detailHtml.share}
+    {#if voice}<EventVoicePlacement eventKey={model.eventKey} view={voice} />{/if}
+    <EventShare {model} />
   </div>
   <div class="event-layout-body" class:ended={Boolean(lifecycle)}>
-  {#if lifecycle || live}{@html model.detailHtml.metadata}{/if}
+  {#if lifecycle || live}<EventMetadata {model} />{/if}
   {#if model.status === "published" && !model.isDraft && !model.isPast && !model.isEnded && !model.review}
     {@render nowLine?.()}
   {/if}
@@ -314,7 +307,7 @@ const detailIslands = $derived([
       {/if}
     </div>
   </div>
-  {@html model.detailHtml.roster}
+  <EventRoster {model} />
   </div>
   </div>
   {@html detailIslands.map((name) => `<script src="/islands/${name}.js" defer></` + "script>").join("")}
@@ -350,7 +343,7 @@ const detailIslands = $derived([
       </section>
     {/if}
   </div>
-  {#if model.viewerModerator && model.review}{@html model.review.actions}{/if}
+  {#if model.viewerModerator && model.review}<EventReview review={model.review} part="actions" />{/if}
   {#if bar}
     <aside class="event-seat-bar" aria-label="Your seat" data-state={bar.state}>
       <p><strong>{bar.title}</strong><br />{bar.detail}</p>
@@ -388,7 +381,6 @@ const detailIslands = $derived([
   }
   .event-tag.live { color: var(--live); }
   .event-tag.warn { color: var(--warn); }
-  .event-tag.you { color: var(--ember); }
   .event-tag.ok { color: var(--ok); }
   @media (forced-colors: active) {
     .event-tag { outline: 1px solid CanvasText; outline-offset: -1px; }

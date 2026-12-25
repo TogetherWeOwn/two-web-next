@@ -285,14 +285,17 @@ export function memberReadResponse(
   write: AccessSink,
   render: () => Promise<Response>,
   afterRelease?: (response: Response) => Promise<void>,
+  unavailable?: () => Promise<Response>,
 ): Promise<Response> {
   const capture: Capture = { subjects: new Set(), failed: false, pending: 0 };
   return captures.run(capture, async () => {
     let buffered: Response | undefined;
+    let outage = false;
     try {
       buffered = await bufferedCopy(await render());
     } catch (error) {
       capture.failed = true;
+      outage = isDatabaseUnavailable(error);
       alertRequestError(error, meta);
     }
     const declared = typeof declaration === "function" ? declaration() : declaration;
@@ -305,6 +308,15 @@ export function memberReadResponse(
         } catch {}
       }
       return buffered;
+    }
+    if (unavailable && (outage || (!release.released && release.outage))) {
+      try {
+        const response = await captures.exit(unavailable);
+        response.headers.set("cache-control", "private, no-store");
+        return response;
+      } catch (error) {
+        alertRequestError(error, meta);
+      }
     }
     return refusedResponse();
   });

@@ -46,11 +46,10 @@ describe("Kit privacy port: single policy source", () => {
     expect(server).toContain("csr = false");
   });
 
-  it("registers a public, Hono-owned manifest entry", () => {
+  it("registers a public manifest entry", () => {
     const manifest = read(manifestPath);
     expect(manifest).toMatch(/path:\s*"\/privacy"/);
     expect(manifest).toMatch(/\/privacy"[^}]*reads:\s*"public"/);
-    expect(manifest).toMatch(/\/privacy"[^}]*enabled:\s*false/);
   });
 });
 

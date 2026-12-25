@@ -172,6 +172,39 @@ from the bot-owned read-only views `web_v1.live_counts` and
 `rank_order`, failures degrading to hidden counts rather than errors. The
 web never migrates bot tables or queries member-level bot data.
 
+### Live Discord data
+
+The bot posts its whole picture of the server to
+`POST /internal/discord-live/v1/ingest` after each change and at least every
+10 seconds: who is in which voice room, who may see each room, member, online
+and rank counts, and Discord's scheduled events. Each post replaces the last
+one, so the next post repairs a missed one.
+
+One Durable Object, [`LiveHub`](../src/discord-live/hub.ts), checks the
+signature and keeps the newest picture in memory, never in storage. A page
+reads it through [`readLive`](../src/discord-live/reader.ts), which returns
+only what that viewer may know. The hub also holds one WebSocket per open page
+and sends it a new revision when that viewer's part changes. The browser script
+[`live.js`](../assets/islands/live.js) then fetches the same page again and
+updates its `data-live` parts, so the server alone decides what each person
+sees. RSVP and event writes on the site send a new revision the same way.
+Visitors have no session for `/events.json`, so an event page fetched without
+one also carries its going count for the script to show. An event page refreshes
+at most every 8 seconds, because its reads count toward the
+[60 a minute](event-read-admission.md) that one address may make.
+The hub accepts 2,000 sockets in all and 50 from one
+[client address](throttling.md#address-selection). A page it refuses checks for
+itself every 15 to 30 seconds instead.
+
+To make a page live: call `readLive` before the page's other reads, return
+`live: livePage(live)` from its load, render `<LiveFeed live={data.live} />`,
+and give each changing part its own `data-live` name. Leave script-driven
+controls outside those parts.
+
+Data older than 30 seconds shows its age, after 2 minutes the page calls it
+frozen, and after 10 minutes the page says it has none. A restarted hub starts
+empty and recovers with the bot's next post.
+
 ## 6. Auth and sessions
 
 Read from: [src/sessions.ts](../src/sessions.ts),
@@ -231,18 +264,13 @@ Read from: [web/package.json](../web/package.json),
 [bin/smoke.mjs](../bin/smoke.mjs), [bin/json-smoke.mjs](../bin/json-smoke.mjs).
 
 - [web/](../web/) (`two-web-next-kit` in
-  [web/package.json](../web/package.json)) is the SvelteKit strangler and
-  the accepted single page renderer
-  ([ADR 0001](adr/0001-sveltekit-page-renderer.md)), not yet the production
-  Worker: the hook
-  ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) picks exactly one
-  renderer per request from the method-aware manifest in
-  [src/route-ownership.ts](../src/route-ownership.ts) before Kit resolve,
-  and Hono-owned paths (the default, including disabled native routes and the
-  reserved APIs) go to the unchanged in-process Hono app
-  ([web/src/lib/server/hono.ts](../web/src/lib/server/hono.ts)). Status:
-  preview and staging only, not serving production traffic; page families
-  move per the ADR's retirement register.
+  [web/package.json](../web/package.json)) is the SvelteKit app and the
+  production Worker. It renders every page
+  ([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The hook
+  ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) matches the request
+  against [src/route-ownership.ts](../src/route-ownership.ts). A path that is
+  neither a page nor an enabled endpoint family goes to the in-process Hono app
+  ([web/src/lib/server/hono.ts](../web/src/lib/server/hono.ts)).
 - [spike/](../spike/) holds the Hyperdrive-semantics probe only. Status:
   the live Hyperdrive-to-Neon staging run on 2026-10-01 passed 3/3 after an
   earlier pre-SQL refusal was fixed, per the "Live Hyperdrive → Neon staging
@@ -309,14 +337,15 @@ exactly once.
 | `src/csp-reports.ts` | http-guard |
 | `src/db/` | persistence |
 | `src/discord-http.ts` | auth |
+| `src/discord-live/` | bot |
 | `src/discord-widget.ts` | join |
 | `src/discord.ts` | auth |
 | `src/ember-fallback-style.ts` | http-guard |
 | `src/env.ts` | entry |
 | `src/error-pages.tsx` | entry |
 | `src/error-registration.ts` | entry |
-| `src/error-responses.tsx` | entry |
-| `src/errors.tsx` | entry |
+| `src/error-responses.ts` | entry |
+| `src/errors.ts` | entry |
 | `src/events/` | events |
 | `src/events-critical-css.ts` | events |
 | `src/exception-class.ts` | observability |
@@ -356,7 +385,6 @@ exactly once.
 | `src/kit-csp-reports-fetch.ts` | http-guard |
 | `src/kit-errors.ts` | entry |
 | `src/kit-event-states.ts` | events |
-| `src/kit-events-html.tsx` | events |
 | `src/kit-events.ts` | events |
 | `src/kit-home-panels.ts` | content |
 | `src/kit-hotzones.ts` | events |
@@ -374,7 +402,6 @@ exactly once.
 | `src/kit-worker-response.ts` | http-guard |
 | `src/leaderboards/` | profiles |
 | `src/leaf-critical-css.ts` | content |
-| `src/live/` | bot |
 | `src/log-budget.ts` | observability |
 | `src/mcp/` | content |
 | `src/media-type.ts` | http-guard |
@@ -391,7 +418,6 @@ exactly once.
 | `src/privacy-content.ts` | content |
 | `src/privacy-edge-cache.ts` | http-guard |
 | `src/privacy-edge-entrypoint.ts` | entry |
-| `src/privacy-edge-render.ts` | entry |
 | `src/privacy-edge-request.ts` | http-guard |
 | `src/privacy-edge-router.ts` | entry |
 | `src/privacy.ts` | content |
@@ -423,6 +449,8 @@ exactly once.
 | `src/session-revocation.ts` | auth |
 | `src/session-role-refresh.ts` | auth |
 | `src/sessions.ts` | auth |
+| `src/site-page-hono.tsx` | entry |
+| `src/site-page.ts` | entry |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
 | `src/status-worker/` | observability |

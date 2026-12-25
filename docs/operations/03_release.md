@@ -48,7 +48,7 @@ None of these undoes a migration, a data change or a sent message. See
 | --- | --- |
 | Trigger | push to `main`, or a manual `workflow_dispatch` from `main` to redeploy it |
 | Environment | `production`: deployment branch policy `main` only, no reviewers, no wait timer |
-| Concurrency | `two-web-next-production`, never cancelled; 15-minute timeout |
+| Concurrency | `two-web-next-production`; one run at a time and up to 100 waiting, in the order they [began to wait for the lock](../runbook.md#deploy-and-record-the-rollback-pointer); a run that arrives when 100 are waiting is cancelled; 15-minute timeout |
 | Result | a `deploy / production` commit status on the merge commit |
 | Migrations | applied by the deploy, expand-only: `Check` fails a PR that drops or renames a table or column or adds a `NOT NULL` column without a default ([db-migrations](../db-migrations.md#apply-web-migrations)) |
 

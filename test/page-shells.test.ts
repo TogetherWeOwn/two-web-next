@@ -3,6 +3,7 @@ import { URL } from "node:url";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../src/index";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { internalErrorHandler, maintenanceHandler, rateLimitExceeded } from "../src/errors";
 import {
   concretePath,
@@ -13,15 +14,20 @@ import {
   pageShellFixture,
 } from "./helpers/page-shells";
 
-function assertShell(html: string, inlineContentCss = true) {
+function assertLandmarks(html: string) {
   expect(html.match(/<main\b[^>]*>/g)).toHaveLength(1);
   expect(html.match(/\bid="main"/g)).toHaveLength(1);
   const main = html.match(/<main\b[^>]*>/)![0];
   expect(main).toContain('id="main"');
   expect(main).toContain('tabindex="-1"');
   expect(html.match(/<a\b[^>]*href="#main"[^>]*>/g)).toHaveLength(1);
+  for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) expect(nav).toMatch(/aria-label="[^"]+"/);
+}
+
+function assertShell(html: string, inlineContentCss = true) {
+  assertLandmarks(html);
   expect(html).toMatch(
-    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event|recovery|policy)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+    /<body[^>]*>(?:\s|<!--[^>]*>|<div\b[^>]*>)*<a class="skip-link" href="#main">Skip to content<\/a>/,
   );
   const svgIcon = html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml"');
   const pngIcon = html.indexOf(
@@ -32,7 +38,6 @@ function assertShell(html: string, inlineContentCss = true) {
   expect(html).toContain(
     '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180"',
   );
-  for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) expect(nav).toMatch(/aria-label="[^"]+"/);
   if (inlineContentCss && html.includes("base-theme content-theme")) {
     expect(html).toContain("<style>");
     expect(html).toContain(".content-page");
@@ -124,7 +129,13 @@ describe("operational HTML shells with an exact local upstream fixture", () => {
         expect(outbound.headers.get("authorization")).toBe(`Bearer ${token}`);
         expect(response.headers.get("cache-control")).toBe("private, no-store");
         expect(response.headers.get("content-type")).toContain("text/html");
-        assertShell(await response.text());
+        const html = await response.text();
+        assertLandmarks(html);
+        expect(withoutSvelteMarkers(html)).toMatch(
+          /<body>\s*<div class="kit-admin[^"]*">\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+        );
+        expect(html).toContain('rel="stylesheet" href="/styles.css"');
+        expect(html).toContain("control-token holders only");
       } finally {
         vi.stubGlobal("fetch", forbiddenFetch);
       }

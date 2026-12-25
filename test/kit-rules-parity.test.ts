@@ -124,24 +124,19 @@ async function honoRules(raw: string | undefined) {
 }
 
 describe("rules manifest ownership", () => {
-  it("ships the native rules route disabled as public reads", () => {
+  it("ships the native rules route as a public read", () => {
     expect(ROUTE_MANIFEST).toContainEqual({
       method: "GET",
       path: "/rules",
-      enabled: false,
+      enabled: true,
       reads: "public",
     });
   });
 
-  it("keeps /rules on Hono until enablement flips the manifest", () => {
-    expect(resolveRouteOwner({ method: "GET", path: "/rules" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "HEAD", path: "/rules" })).toBe("hono");
+  it("owns GET and HEAD of /rules", () => {
+    expect(resolveRouteOwner({ method: "GET", path: "/rules" })).toBe("kit");
+    expect(resolveRouteOwner({ method: "HEAD", path: "/rules" })).toBe("kit");
     expect(resolveRouteOwner({ method: "POST", path: "/rules" })).toBe("hono");
-    expect(
-      resolveRouteOwner({ method: "GET", path: "/rules" }, [
-        { method: "GET", path: "/rules", enabled: true, reads: "public" },
-      ]),
-    ).toBe("kit");
   });
 });
 

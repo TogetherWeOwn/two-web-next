@@ -11,6 +11,7 @@ import type { EnvWithAdminDb } from "../src/admin/db";
 import { events, rsvps } from "../src/db/admin-schema";
 import { games } from "../src/db/catalog-schema";
 import { memberGameLists, profiles, users } from "../src/db/schema";
+import { factsFor, type LiveFeed } from "../src/discord-live/feed";
 import { STAGING_APP_URL } from "../src/qa";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -19,6 +20,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
+import { botFeed, liveEnv } from "./fixtures/discord-live";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const APP = "https://next.example.test";
@@ -47,6 +49,7 @@ type VisibilityClass =
   | "member-session"
   | "moderator-admin"
   | "auth-or-probe"
+  | "internal"
   | "hono-fallback";
 
 const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
@@ -95,6 +98,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "rules/+page.server.ts",
     "sitemap_index.xml/+server.ts",
     "terms.md/+server.ts",
+    "terms/+page.server.ts",
     "tools/crossplay-checker.md/+server.ts",
     "tools/crossplay-checker/+page.server.ts",
     "tools/game-picker/+page.server.ts",
@@ -177,6 +181,19 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "login/+server.ts",
     "logout/+server.ts",
     "logout/everywhere/+server.ts",
+  ],
+  internal: [
+    "__site/admin-error/+page.server.ts",
+    "__site/admin-event-edit/+page.server.ts",
+    "__site/admin-event-new/+page.server.ts",
+    "__site/error/+page.server.ts",
+    "__site/events-search-too-long/+page.server.ts",
+    "__site/featured-form/+page.server.ts",
+    "__site/hotzone-refusal/+page.server.ts",
+    "__site/ops-overrides/+page.server.ts",
+    "__site/profile-draft/+page.server.ts",
+    "__site/recovery/+page.server.ts",
+    "__site/rsvp-refusal/+page.server.ts",
   ],
   "hono-fallback": ["[...path]/+server.ts"],
 };
@@ -331,6 +348,19 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
           }));
           plugin.onResolve({ filter: /^#lib\// }, (args) => ({
             path: resolve(webLibRoot, args.path.slice("#lib/".length)),
+          }));
+          plugin.onResolve({ filter: /^\$app\/server$/ }, () => ({
+            path: "app-server",
+            namespace: "kit-test",
+          }));
+          plugin.onLoad({ filter: /^app-server$/, namespace: "kit-test" }, () => ({
+            contents: "export const getRequestEvent = undefined;",
+          }));
+          plugin.onLoad({ filter: /\/src\/site-page\.ts$/ }, () => ({
+            contents: `
+              export const installSitePageRenderer = () => {};
+              export const renderSitePage = async () => "<!doctype html>";
+            `,
           }));
           plugin.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
             path: "workers",
@@ -498,7 +528,7 @@ describe("Kit server-route visibility completeness (M03: #1647/#3520)", () => {
 
 describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => {
   beforeEach(() => {
-    setRuntimeEnv(baseEnv({ KIT_ROUTE_MEMBERS_NOT_FOUND: "true" }));
+    setRuntimeEnv(baseEnv({}));
   });
 
   const emptyCookies: CookieJar = { get: () => undefined, set: () => {}, delete: () => {} };
@@ -542,17 +572,13 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
     expect(resolveCalls).toBe(0);
   });
 
-  it("keeps /members/:user routed past the retired /members 404 and preserves flag-off delegation", async () => {
-    let honoPaths: string[] = [];
-    globalState[HONO_KEY] = (req: Request) => {
-      honoPaths.push(new URL(req.url).pathname);
-      return new Response("delegated-member-route", {
-        status: 302,
-        headers: { location: "/auth/discord", "cache-control": "no-store, private" },
-      });
+  it("keeps /members/:user routed past the retired /members 404", async () => {
+    let honoCalls = 0;
+    globalState[HONO_KEY] = () => {
+      honoCalls += 1;
+      return new Response("unexpected-hono");
     };
-
-    const memberResponse = await hooksMod.handle({
+    const response = await hooksMod.handle({
       event: {
         request: new Request(`${APP}/members/${OWNER_ID}`),
         url: new URL(`${APP}/members/${OWNER_ID}`),
@@ -561,27 +587,10 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
         isDataRequest: false,
         cookies: emptyCookies,
       },
-      resolve: async () => new Response("kit-member-route", { status: 200 }),
+      resolve: async () => new Response("kit-member-route"),
     });
-    expect(memberResponse.status).toBe(302);
-    expect(memberResponse.headers.get("location")).toBe("/auth/discord");
-    expect(honoPaths).toEqual([`/members/${OWNER_ID}`]);
-
-    honoPaths = [];
-    setRuntimeEnv(baseEnv({ KIT_ROUTE_MEMBERS_NOT_FOUND: "false" }));
-    const flagOffResponse = await hooksMod.handle({
-      event: {
-        request: new Request(`${APP}/members`),
-        url: new URL(`${APP}/members`),
-        locals: {},
-        route: { id: null },
-        isDataRequest: false,
-        cookies: emptyCookies,
-      },
-      resolve: async () => new Response("unexpected-kit-resolve", { status: 200 }),
-    });
-    expect(flagOffResponse.status).toBe(302);
-    expect(honoPaths).toEqual(["/members"]);
+    expect(await response.text()).toBe("kit-member-route");
+    expect(honoCalls).toBe(0);
   });
 });
 
@@ -929,12 +938,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { eventId: requireEventId(DRAFT_EVENT_KEY), userId: MOD_ID, status: "going" },
       ]);
 
+      const { voice } = botFeed();
+      voice.rooms[0]!.event_key = PUBLISHED_EVENT_KEY;
+      voice.rooms[0]!.member_ids = [OWNER_ID, MOD_ID];
       const store = createMemorySessionStore();
       setRuntimeEnv(
         baseEnv({
           ADMIN_DB: fixture.db,
           SESSION_STORE: store,
-          DISCORD_LIVE_SOCKET_ENABLED: "true",
+          ...liveEnv((viewerId) => ({
+            rev: "r1",
+            eventsRev: "e1",
+            facts: factsFor(botFeed({ voice }) as LiveFeed, viewerId),
+            freshness: "fresh",
+            ageMs: 0,
+          })),
         }),
       );
 
@@ -945,7 +963,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         status: "guest",
         session: null,
       });
-      expect(guestPublished.publicVoiceEnabled).toBe(true);
+      expect(guestPublished.voice).toMatchObject({ audience: "guest", snapshot: { count: 5 } });
       const guestSerialized = JSON.stringify(guestPublished);
       expect(guestSerialized).toContain("Synthetic Published Raid");
       expect(guestSerialized).not.toContain(OWNER_ID);
@@ -956,12 +974,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
         status: "authenticated",
         session: { userId: VIEWER_ID, username: VIEWER_NAME, member: true, moderator: false },
       });
-      expect(memberPublished.publicVoiceEnabled).toBeUndefined();
+      expect(memberPublished.voice).toMatchObject({
+        audience: "member",
+        snapshot: {
+          rooms: [{ count: 2, occupants: expect.arrayContaining([{ name: OWNER_NAME }]) }],
+        },
+      });
       expect(memberPublished.lifeline).toBeDefined();
       expect(JSON.stringify(memberPublished)).toContain(OWNER_NAME);
 
       const guestEnded = await loadEvent(ENDED_EVENT_KEY, { status: "guest", session: null });
-      expect(guestEnded.publicVoiceEnabled).toBeUndefined();
+      expect(guestEnded.voice).toBeUndefined();
 
       for (const locals of [
         { status: "guest", session: null },
@@ -987,7 +1010,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           status: "authenticated",
           session: { userId: MOD_ID, username: MOD_NAME, member, moderator: true },
         });
-        expect(modDraft.publicVoiceEnabled).toBeUndefined();
+        expect(modDraft.voice).toBeUndefined();
         expect(JSON.stringify(modDraft)).toContain("Synthetic Draft Raid");
       }
 
