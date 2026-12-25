@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DROPPED_MS, FRESH_MS, FROZEN_MS } from "../src/discord-live/feed";
 import { LiveHub, type LiveHubEnv } from "../src/discord-live/hub";
-import { botFeed, feedRequest, FRIEND, GUILD, KEY, ME } from "./fixtures/discord-live";
+import { botFeed, feedRequest, FRIEND, GUILD, KEY, ME, STRANGER } from "./fixtures/discord-live";
 
 vi.mock("cloudflare:workers", () => ({
   DurableObject: class {
@@ -83,6 +83,21 @@ it("changes a revision only for people who can see the change", async () => {
   const guest = await hub.read(null);
   expect(guest.rev).not.toBe(before.guest.rev);
   expect(guest.eventsRev).not.toBe(before.guest.eventsRev);
+});
+
+it("tells members' pages at once when someone in voice hides, and nobody who it was", async () => {
+  const { hub, post } = hubWith();
+  await post(botFeed({ hidden_ids: [] }));
+  const before = { guest: await hub.read(null), me: await hub.read(ME) };
+  expect(before.me.facts?.voice).toMatchObject({
+    rooms: [{ count: 3, nameableIds: [ME, FRIEND, STRANGER] }],
+  });
+  await post(botFeed({ seq: 1_001, hidden_ids: [FRIEND] }));
+  const me = await hub.read(ME);
+  expect(me.rev).not.toBe(before.me.rev);
+  expect(me.facts?.voice).toMatchObject({ rooms: [{ count: 3, nameableIds: [ME, STRANGER] }] });
+  expect(JSON.stringify(me)).not.toContain(FRIEND);
+  expect((await hub.read(null)).rev).toBe(before.guest.rev);
 });
 
 it("gives visitors no number while few people are in voice", async () => {

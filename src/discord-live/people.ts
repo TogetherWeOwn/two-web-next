@@ -7,14 +7,15 @@ import { keyedMemberRead } from "../member-reads";
 import type { LiveRoom } from "./feed";
 
 type Person = { name: string; avatarUrl?: string };
-export type ShownRoom = Omit<LiveRoom, "memberIds"> & { count: number; occupants: Person[] };
+export type ShownRoom = Omit<LiveRoom, "nameableIds"> & { occupants: Person[] };
 
 /**
- * Name the people in these rooms from their own site profiles. Someone without
- * a profile, or who asked to stay off public lists, is counted but not named.
+ * Name the people in these rooms from their own site profiles. The bot already
+ * left out everyone it knows is hidden. Someone without a profile, or whose own
+ * profile hides them, is counted but not named either.
  */
 export async function nameOccupants(db: Db | null, rooms: LiveRoom[]): Promise<ShownRoom[]> {
-  const ids = rooms.flatMap((room) => room.memberIds);
+  const ids = rooms.flatMap((room) => room.nameableIds);
   const people = new Map<string, Person>();
   if (db && ids.length > 0) {
     const rows = await keyedMemberRead(() =>
@@ -35,9 +36,8 @@ export async function nameOccupants(db: Db | null, rooms: LiveRoom[]): Promise<S
       if (!hidden) people.set(id, { name, ...(avatarUrl && { avatarUrl }) });
     }
   }
-  return rooms.map(({ memberIds, ...room }) => ({
+  return rooms.map(({ nameableIds, ...room }) => ({
     ...room,
-    count: memberIds.length,
-    occupants: memberIds.flatMap((id) => people.get(id) ?? []),
+    occupants: nameableIds.flatMap((id) => people.get(id) ?? []),
   }));
 }

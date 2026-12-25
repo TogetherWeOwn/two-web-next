@@ -139,13 +139,26 @@ try {
           () => expect(rooms).toContainText("7 people"),
         );
         await expect(hero).toContainText("7 of us are in voice right now.");
-        // Neither the page nor the update it fetched says who they are.
+        // The bot has not said who is hidden, so neither the page nor its update says who they are.
         for (const html of [await (await update).text(), await member.content()])
           for (const person of [SUBJECT, MODERATOR])
             for (const part of [person.username, person.userId])
               assert.ok(!html.includes(part), "Nobody in voice is named");
         await expect(member.locator(".directory-avatar")).toHaveCount(0);
         await capture(member, "member-live");
+
+        // Once the bot can tell who is hidden, the others are named.
+        await bot.change((picture) => (picture.hidden_ids = [SUBJECT.userId]));
+        await expect(rooms).toContainText(MODERATOR.username);
+        await expect(rooms).not.toContainText(SUBJECT.username);
+        await expect(hero).not.toContainText(MODERATOR.username);
+        await capture(member, "member-names");
+        await measure(
+          "someone in voice hides -> member's page",
+          () => bot.change((picture) => picture.hidden_ids.push(MODERATOR.userId)),
+          () => expect(rooms).not.toContainText(MODERATOR.username),
+        );
+        await expect(rooms).toContainText("7 people");
 
         await measure(
           "Discord event created -> visitor's page",

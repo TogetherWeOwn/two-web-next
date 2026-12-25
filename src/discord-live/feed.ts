@@ -48,6 +48,8 @@ const feed = z.object({
     online: total.nullable(),
     ranks: z.record(z.string().regex(/^[a-z_]{1,32}$/), total).nullable(),
   }),
+  /** Who in voice is hidden from leaderboards. Null or absent while the bot cannot tell. */
+  hidden_ids: z.array(snowflake).max(500).nullish(),
   /** Discord's own event objects. `admitScheduledEvent` checks each one. */
   scheduled_events: z.array(z.unknown()).max(100).nullable(),
 });
@@ -73,7 +75,9 @@ export function freshness(ageMs: number): Freshness | null {
 export type LiveRoom = {
   channelId: string;
   name: string;
-  memberIds: string[];
+  count: number;
+  /** Nobody while the bot cannot tell who is hidden. */
+  nameableIds: string[];
   occupiedSince: string | null;
   seats: number | null;
   eventKey?: string;
@@ -91,6 +95,7 @@ export type LiveFacts = {
 /** What one person may know. `viewerId` is a member's Discord ID, or null for anyone else. */
 export function factsFor(state: LiveFeed, viewerId: string | null): LiveFacts {
   const rooms = state.voice.rooms.filter((entry) => !entry.afk);
+  const hidden = state.hidden_ids && new Set(state.hidden_ids);
   const voice: LiveVoice =
     viewerId === null
       ? {
@@ -105,7 +110,8 @@ export function factsFor(state: LiveFeed, viewerId: string | null): LiveFacts {
             .map((entry) => ({
               channelId: entry.channel_id,
               name: entry.name,
-              memberIds: entry.member_ids,
+              count: entry.member_ids.length,
+              nameableIds: hidden ? entry.member_ids.filter((id) => !hidden.has(id)) : [],
               occupiedSince: entry.occupied_since,
               seats: entry.user_limit || null,
               ...(entry.event_key && { eventKey: entry.event_key }),

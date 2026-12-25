@@ -1,11 +1,13 @@
 import { globSync, readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { events } from "../src/db/admin-schema";
-import { users } from "../src/db/schema";
+import { profiles, users } from "../src/db/schema";
 import { factsFor, type LiveFeed } from "../src/discord-live/feed";
 import { LIVE_ISLAND } from "../src/discord-live/page";
+import { voiceView } from "../src/discord-live/view";
 import { prepareKitHomePanels } from "../src/kit-home-panels";
+import { memberReadResponse } from "../src/member-reads";
 import { botFeed, FRIEND, liveEnv, ME, STRANGER } from "./fixtures/discord-live";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -43,13 +45,16 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
   let fixture: MemberDataFixture;
   const render: Record<string, RenderPage> = {};
   const cleanups: (() => void)[] = [];
+  /** What the bot knows about hides, and how old its picture is. */
+  let picture: { hidden_ids?: string[] | null; freshness?: "frozen" } = {};
 
   beforeAll(async () => {
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
-    // Nobody here has a saved choice on the site. Any of them may have hidden in Discord.
+    // One person hides on the site. Only the bot knows whether the others hide in Discord.
     await fixture.db
       .insert(users)
       .values([...IN_VOICE, { id: VIEWER, username: member.username, avatar: null }]);
+    await fixture.db.insert(profiles).values({ userId: STRANGER, leaderboardOptOut: true });
     await fixture.db.insert(events).values({
       eventKey: EVENT_KEY,
       title: "Synthetic Raid",
@@ -63,13 +68,11 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
       APP_URL: APP,
       DISCORD_INVITE_URL: "https://discord.gg/example",
       ADMIN_DB: fixture.db,
-      ...liveEnv((viewerId) => ({
-        rev: "r1",
-        eventsRev: "e1",
-        facts: factsFor(botFeed({ voice }) as LiveFeed, viewerId),
-        freshness: "fresh",
-        ageMs: 0,
-      })),
+      ...liveEnv((viewerId) => {
+        const { freshness = "fresh", ...hides } = picture;
+        const facts = factsFor(botFeed({ voice, ...hides }) as LiveFeed, viewerId);
+        return { rev: "r1", eventsRev: "e1", facts, freshness, ageMs: 0 };
+      }),
     };
     for (const page of [HOME, EVENT]) {
       const { renderPage, cleanup } = await createKitSsrRenderer(`${page}.svelte`);
@@ -80,6 +83,10 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
   afterAll(async () => {
     for (const cleanup of cleanups) cleanup();
     await fixture?.dispose();
+  });
+
+  beforeEach(() => {
+    picture = {};
   });
 
   /** The page's own load and markup, as a browser gets them. */
@@ -129,5 +136,41 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
         }
       },
     );
+
+    it.each([HOME, EVENT])("%s names only members whom nothing hides", async (page) => {
+      const [shown, hidInDiscord, hidOnSite] = IN_VOICE;
+      picture = { hidden_ids: [hidInDiscord!.id] };
+      const html = await open(page, "member", headers);
+      expect(html).toContain("3 people");
+      expect(html).toContain(shown!.username);
+      expect(html).not.toContain(hidInDiscord!.username);
+      expect(html).not.toContain(hidOnSite!.username);
+      // Nobody can say who is hidden: the bot could not read it, or stopped posting.
+      for (const unknown of [
+        { hidden_ids: null },
+        { hidden_ids: [], freshness: "frozen" as const },
+      ]) {
+        picture = unknown;
+        const html = await open(page, "member", headers);
+        expect(html).toContain("3 people");
+        for (const { username } of IN_VOICE) expect(html).not.toContain(username);
+      }
+    });
+  });
+
+  it("records whose names it looked up", async () => {
+    const recorded: string[][] = [];
+    const facts = factsFor(botFeed({ hidden_ids: [FRIEND] }) as LiveFeed, VIEWER);
+    const live = { rev: "r1", eventsRev: "e1", facts, freshness: "fresh" as const, ageMs: 0 };
+    await memberReadResponse(
+      { method: "GET", route: "/" },
+      () => ({ viewer: VIEWER, resource: "member", action: "list", route: "home" }),
+      async (entry) => {
+        recorded.push([...entry.subjectUserIds]);
+        return true;
+      },
+      async () => Response.json(await voiceView(live, true, async () => fixture.db)),
+    );
+    expect(recorded).toEqual([[ME, STRANGER]]);
   });
 });
