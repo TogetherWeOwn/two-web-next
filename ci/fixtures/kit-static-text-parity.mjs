@@ -180,7 +180,8 @@ export async function assertStaticTextParity(fetchWorker) {
       ["/login", 302],
     ],
   ]) {
-    await pair(`/%${path.charCodeAt(1).toString(16)}${path.slice(2)}`, status, {}, false);
+    const encoded = `/%${path.charCodeAt(1).toString(16)}${path.slice(2)}`;
+    await pair(encoded, status, {}, path.endsWith(".md"));
     await pair(`${path}/`, 404, {}, false);
     await pair(`${path}/__data.json`, 404, {}, false);
     await pair(path, 404, { method: "POST" }, false);
