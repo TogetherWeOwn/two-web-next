@@ -20,7 +20,7 @@ let { data }: PageProps = $props();
 >
   {#snippet ownerSettings()}
     {#if data.steam}
-      <SteamSettings {...data.steam} />
+      <SteamSettings memberId={data.member.id} {...data.steam} />
     {/if}
     {#if data.games}
       <AccountGameLists {...data.games} />

@@ -98,14 +98,17 @@ function requestHash(state: string, principal: SteamPrincipal) {
   return hashToken(JSON.stringify([state, principal.memberId, principal.lineage]));
 }
 
-async function consentValue(request: Request) {
+async function postedFields(request: Request) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/x-www-form-urlencoded")
     return null;
   const body = await readCappedBody(request, 256);
   if (body.truncated || (body.bytes !== 0 && body.text === "")) return null;
-  const fields = new URLSearchParams(body.text);
-  const preference = fields.get("preference");
-  if (preference !== "steam" && preference !== "community-snapshots") return null;
+  return new URLSearchParams(body.text);
+}
+
+function consentValue(fields: URLSearchParams | null) {
+  const preference = fields?.get("preference");
+  if (!fields || (preference !== "steam" && preference !== "community-snapshots")) return null;
   const input = preference === "steam" ? "sync" : "opt_out";
   if (fields.size === 1) return { preference, checked: false };
   return fields.size === 2 && fields.get(input) === "1" ? { preference, checked: true } : null;
@@ -133,6 +136,11 @@ export async function handleSteamRequest(
     const { memberId } = principal;
     owner = memberId;
     const show = (notice: SteamNotice) => profile(env.SESSION_SECRET, memberId, notice);
+    const fields = request.method === "POST" ? await postedFields(request) : null;
+    // An old tab can still show an account this browser has since signed out of.
+    const shownMember = fields?.get("member");
+    if (shownMember && shownMember !== memberId) return show("account_changed");
+    fields?.delete("member");
 
     if (action === "callback") {
       const state = url.search.length <= 8_192 ? url.searchParams.get("state") : null;
@@ -170,7 +178,7 @@ export async function handleSteamRequest(
       return show("unlinked");
     }
     if (action === "consent") {
-      const value = await consentValue(request);
+      const value = consentValue(fields);
       if (value === null) return reply(400);
       if (value.preference === "community-snapshots") {
         failure = "community_snapshots_unavailable";

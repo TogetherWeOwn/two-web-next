@@ -48,6 +48,8 @@ export const steamNotices = {
   sync_wait: "Sync needs to be on. If you just started a sync, wait a minute before trying again.",
   sync_private:
     "Steam did not share your library. Check your Game details visibility on Steam, then try again.",
+  account_changed:
+    "Nothing was changed. The page you used was open for a different account. Check the account shown here, then try again.",
   unavailable: "Steam account settings are temporarily unavailable. Try again shortly.",
 } as const;
 
