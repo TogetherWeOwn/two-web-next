@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import postgres from "postgres";
-import { EMBER_CUTOVER_VARS } from "../kit-cutover-evidence.mjs";
 import { fixtureSession, SESSION_COOKIE } from "../parity/fixture.mjs";
 import {
   parseRenderedPage,
@@ -44,15 +43,11 @@ export default {
     document.headers.set("host", url.host);
     document.headers.set("sec-fetch-mode", "navigate");
     document.headers.set("sec-fetch-dest", "document");
-    const fallback = document.headers.get("x-fixture-member-board-rollback") === "true";
-    document.headers.delete("x-fixture-member-board-rollback");
-    const bindings = fallback ? { ...env, KIT_ROUTE_EMBER_PAGES: "false" } : env;
-    return withEnv(bindings, () => worker.fetch(document, bindings, context));
+    return withEnv(env, () => worker.fetch(document, env, context));
   },
 };\n`,
   );
   const { origin } = await startKit(entry, {
-    ...EMBER_CUTOVER_VARS,
     APP_URL: appUrl,
     DISCORD_GUILD_ID: "",
   });
@@ -84,13 +79,9 @@ export default {
       return event.id;
     });
 
-    for (const [phase, joinRenderer] of [
-      ["Ember", "kit"],
-      ["Hono fallback", null],
-    ]) {
+    for (const phase of ["initial session", "renewed session"]) {
       const headers = {
         accept: "text/html",
-        ...(joinRenderer === null ? { "x-fixture-member-board-rollback": "true" } : {}),
       };
       const get = (path, extra = {}) =>
         fetch(`${origin}${path}`, {
@@ -98,16 +89,15 @@ export default {
           redirect: "manual",
           signal: AbortSignal.timeout(10_000),
         });
-      // This document changes owner. The member board is Hono-owned in both phases.
       const joinPage = await get("/join");
       await joinPage.body?.cancel();
       assert.equal(joinPage.status, 200, `${phase}: Join status`);
-      assert.equal(joinPage.headers.get("x-two-renderer"), joinRenderer, `${phase}: Join renderer`);
+      assert.equal(joinPage.headers.get("x-two-renderer"), "kit", `${phase}: Join renderer`);
 
       const board = await get(boardPath, { cookie });
       const html = await board.text();
       assert.equal(board.status, 200, `${phase}: member board status`);
-      assert.equal(board.headers.get("x-two-renderer"), null, `${phase}: Hono owns the board`);
+      assert.equal(board.headers.get("x-two-renderer"), "kit", `${phase}: Kit owns the board`);
       assert.match(board.headers.get("content-type") ?? "", /^text\/html\b/i, phase);
       assert.equal(board.headers.get("cache-control"), "private, no-store", phase);
       assert.ok(!html.includes(optedOut.name), `${phase}: opted-out display name is absent`);
@@ -130,9 +120,9 @@ export default {
       const session = board.headers
         .getSetCookie()
         .find((value) => value.startsWith(`${SESSION_COOKIE}=`));
-      assert.ok(session, `${phase}: Hono renews the live bearer`);
+      assert.ok(session, `${phase}: Kit renews the live bearer`);
       const renewed = session.split(";", 1)[0];
-      assert.ok(renewed !== cookie, `${phase}: Hono rotated the session bearer`);
+      assert.ok(renewed !== cookie, `${phase}: Kit rotated the session bearer`);
       cookie = renewed;
       console.log(
         `PASS installed ${phase}: member board ranks only the eligible synthetic profile`,

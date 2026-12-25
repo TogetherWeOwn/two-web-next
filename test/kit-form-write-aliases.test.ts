@@ -41,46 +41,40 @@ it.each([
   expect(fallback).not.toHaveBeenCalled();
 });
 
-it.each([undefined, "false"])(
-  "keeps the profile rollback on unusual keys with %s",
-  async (flag) => {
-    const store = createMemorySessionStore();
-    const cookie = await cookieFor(store, SUBJECT);
-    const fallback = vi.spyOn(hono, "fetch");
-    for (const method of ["POST", "PATCH"]) {
-      for (const id of ["%2F", "__data.json", "%5F_data.json", "%E0%A4%A"]) {
-        fallback.mockClear();
-        const response = await site.request(
-          "/members/" + id,
-          {
-            method,
-            headers: { origin: env.APP_URL, cookie, accept: "application/json" },
-          },
-          { ...env, SESSION_STORE: store, KIT_ROUTE_PROFILE_WRITES: flag },
-        );
-        expect(response.status, id).toBe(403);
-        expect(response.headers.get("cache-control"), id).toBe("private, no-store");
-        expect(response.headers.has("set-cookie")).toBe(false);
-        expect(fallback, id).toHaveBeenCalledTimes(flag === "false" ? 1 : 0);
-      }
+it("refuses profile changes on unusual keys", async () => {
+  const store = createMemorySessionStore();
+  const cookie = await cookieFor(store, SUBJECT);
+  const fallback = vi.spyOn(hono, "fetch");
+  for (const method of ["POST", "PATCH"]) {
+    for (const id of ["%2F", "__data.json", "%5F_data.json", "%E0%A4%A"]) {
+      fallback.mockClear();
+      const response = await site.request(
+        "/members/" + id,
+        {
+          method,
+          headers: { origin: env.APP_URL, cookie, accept: "application/json" },
+        },
+        { ...env, SESSION_STORE: store },
+      );
+      expect(response.status, id).toBe(403);
+      expect(response.headers.get("cache-control"), id).toBe("private, no-store");
+      expect(response.headers.has("set-cookie")).toBe(false);
+      expect(fallback, id).not.toHaveBeenCalled();
     }
-  },
-);
+  }
+});
 
-it.each([undefined, "false"])(
-  "refuses a signed alias without a session store with %s",
-  async (flag) => {
-    const cookie = await cookieFor(createMemorySessionStore(), SUBJECT);
-    const response = await site.request(
-      "/mem%62ers/" + SUBJECT.userId,
-      { method: "PATCH", headers: { origin: env.APP_URL, cookie, accept: "application/json" } },
-      { ...env, KIT_ROUTE_PROFILE_WRITES: flag },
-    );
-    expect(response.status).toBe(503);
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(response.headers.has("set-cookie")).toBe(false);
-  },
-);
+it("refuses a signed alias without a session store", async () => {
+  const cookie = await cookieFor(createMemorySessionStore(), SUBJECT);
+  const response = await site.request(
+    "/mem%62ers/" + SUBJECT.userId,
+    { method: "PATCH", headers: { origin: env.APP_URL, cookie, accept: "application/json" } },
+    env,
+  );
+  expect(response.status).toBe(503);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(response.headers.has("set-cookie")).toBe(false);
+});
 
 it.skipIf(!process.env.DATABASE_URL)(
   "applies only the intended moderator writes and records their actor and target",

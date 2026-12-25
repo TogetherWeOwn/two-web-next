@@ -11,7 +11,7 @@ import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { securityHeadersFor } from "../src/http/secure-headers";
 import { buildSitemapUrls } from "../src/seo";
-import { fetchKitStaticText, kitStaticTextFamily } from "../src/static-public";
+import { fetchKitStaticText, KIT_STATIC_TEXT_FAMILY } from "../src/static-public";
 import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
 
@@ -140,33 +140,26 @@ describe("catalog route and affiliate boundaries", () => {
       games: undefined,
       index: undefined,
       deals: undefined,
-      staticText: undefined,
       showGames: false,
     },
-    { games: "true", index: "false", deals: "true", staticText: undefined, showGames: false },
-    { games: "false", index: "false", deals: "false", staticText: "false", showGames: false },
-    { games: "true", index: "true", deals: "false", staticText: "false", showGames: true },
-    { games: "TRUE", index: "true", deals: "false", staticText: undefined, showGames: false },
-    { games: "false", index: "true", deals: "false", staticText: "true", showGames: false },
-    { games: "true", index: "true", deals: "false", staticText: undefined, showGames: true },
-    { games: "true", index: "true", deals: "true", staticText: undefined, showGames: true },
+    { games: "true", index: "false", deals: "true", showGames: false },
+    { games: "false", index: "false", deals: "false", showGames: false },
+    { games: "TRUE", index: "true", deals: "false", showGames: false },
+    { games: "false", index: "true", deals: "false", showGames: false },
+    { games: "true", index: "true", deals: "false", showGames: true },
+    { games: "true", index: "true", deals: "true", showGames: true },
   ])(
-    "serves llms.txt with games=$games index=$index deals=$deals staticText=$staticText",
-    async ({ games, index, deals, staticText, showGames }) => {
+    "serves llms.txt with games=$games index=$index deals=$deals",
+    async ({ games, index, deals, showGames }) => {
       const config: Env = {
         ...env,
         APP_URL: appUrl,
         IGDB_GAMES_ENABLED: games,
         GAMES_INDEX_ENABLED: index,
         DEALS_HUB_ENABLED: deals,
-        KIT_ROUTE_STATIC_TEXT: staticText,
       };
       const url = new URL("/llms.txt", appUrl);
       const sessionFor = vi.fn();
-      if (staticText === "false")
-        expect(kitStaticTextFamily(config).routes).toMatchObject([
-          { path: "/llms.txt", method: "GET" },
-        ]);
       const send = (bindings: Env, method = "GET", etag?: string) => {
         const headers = new Headers({ cookie: "web_session=synthetic" });
         if (etag) headers.set("if-none-match", etag);
@@ -175,7 +168,7 @@ describe("catalog route and affiliate boundaries", () => {
           { url, request, route: { id: "/llms.txt" }, locals: {} },
           {
             appUrl,
-            apiFamilies: [kitStaticTextFamily(bindings)],
+            apiFamilies: [KIT_STATIC_TEXT_FAMILY],
             honoFetch: async (request) => app.fetch(request, bindings),
             resolve: async ({ request }) =>
               (await fetchKitStaticText(request, bindings)) ?? new Response(null, { status: 405 }),
@@ -186,9 +179,7 @@ describe("catalog route and affiliate boundaries", () => {
       const showDeals = deals === "true";
       const get = await send(config);
       expect(get.status).toBe(200);
-      expect(get.headers.get("x-two-renderer")).toBe(
-        showGames || showDeals || staticText !== "false" ? "kit" : null,
-      );
+      expect(get.headers.get("x-two-renderer")).toBe("kit");
       expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
       expect(get.headers.get("cache-control")).toBe("public, max-age=3600");
       expect(get.headers.has("set-cookie")).toBe(false);

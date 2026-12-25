@@ -20,10 +20,11 @@ The [server hook](../web/src/hooks.server.ts) consults the
 HTML error and refusal responses. Kit handles public misses, including
 unknown public API paths, and checks the host before looking up assets.
 Kit checks the session and role on protected misses and old bookmarks.
-Kit also handles probes, CSP reports, MCP and agent events. Explicit route
-rollbacks still reach [the Hono app](../src/index.tsx).
+Kit also handles probes, CSP reports, MCP and agent events. To roll back any endpoint,
+restore the [recorded Worker version](runbook.md#worker-rollback).
 
-The Hono app applies these global middleware in order.
+The old [Hono app](../src/index.tsx) remains in the bundle during removal.
+Its middleware runs in this order in the legacy fixtures.
 
 1. Request logging plus static security headers and the staging robots tag,
    with handler errors settled to the branded 500 (`app.use`).
@@ -228,8 +229,7 @@ sessions have a 120-minute sliding window with rotation on authenticated reads
 `created_at`; a fresh login is required at the cap. Logout revokes the row;
 sign-out-everywhere (`POST /logout/everywhere`) revokes every live row for the
 acting member through the same hash-only sweep as fresh login, leaving other
-members live. The Kit hook admits the exact logout POSTs when the Auth family
-is enabled, checking the host and origin before the endpoints run. The
+members live. The Kit hook admits the exact logout POSTs, checking the host and origin before the endpoints run. The
 [Kit response builders](../src/kit-sign-out.ts) enforce the action-body cap
 before the shared logout throttle, then call the same revocation and recovery
 handlers as the Hono fallback.
@@ -276,8 +276,6 @@ Read from: [web/package.json](../web/package.json),
   [protected request handler](../src/http/protected-request.ts) checks
   roles before returning a private response. Queue aliases and
   misses use the same staging admission checks as the literal paths.
-  Explicit rollbacks still use the
-  [in-process Hono app](../web/src/lib/server/hono.ts).
 - [spike/](../spike/) holds the Hyperdrive-semantics probe only. Status:
   the live Hyperdrive-to-Neon staging run on 2026-10-01 passed 3/3 after an
   earlier pre-SQL refusal was fixed, per the "Live Hyperdrive → Neon staging

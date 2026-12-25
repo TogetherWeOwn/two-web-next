@@ -4,7 +4,7 @@ import { productionKitConfig } from "../ci/production-kit-config.mjs";
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 
 const source = readWranglerConfig(readFileSync("web/wrangler.production.jsonc", "utf8"));
-const live = /^(?:GAMES?_|DEALS_|IGDB_|KIT_ROUTE_)/;
+const live = /^(?:GAMES?_|DEALS_|IGDB_)/;
 const uploaded = (vars: Record<string, string>) =>
   Object.fromEntries(
     Object.entries(productionKitConfig({ ...source, vars }).vars).filter(([name]) =>

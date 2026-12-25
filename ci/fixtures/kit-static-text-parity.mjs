@@ -26,10 +26,7 @@ const stableHeaders = [
 ];
 
 export async function assertStaticTextParity(fetchWorker) {
-  const send = async (
-    path,
-    { flag, status, kit, method = "GET", headers, bindings, origin = appUrl },
-  ) => {
+  const send = async (path, { status, method = "GET", headers, bindings, origin = appUrl }) => {
     const url = new URL(path, origin);
     const request = new Request(url, {
       method,
@@ -47,12 +44,11 @@ export async function assertStaticTextParity(fetchWorker) {
       DATABASE_URL: undefined,
       DISCORD_INVITE_URL: invite.replace("caf%C3%A9", "café"),
       RULES_LAST_UPDATED: "2026-09-01",
-      KIT_ROUTE_STATIC_TEXT: flag,
       ...bindings,
     });
-    const label = `${method} ${path} (${flag ?? "unset"})`;
+    const label = `${method} ${path}`;
     assert.equal(response.status, status, label);
-    assert.equal(response.headers.get("x-two-renderer"), kit ? "kit" : null, label);
+    assert.equal(response.headers.get("x-two-renderer"), "kit", label);
     assert.equal(response.headers.get("x-request-id"), requestId, label);
     assert.equal(response.headers.has("set-cookie"), false, label);
     assert.equal(response.headers.get("x-content-type-options"), "nosniff", label);
@@ -64,14 +60,7 @@ export async function assertStaticTextParity(fetchWorker) {
     };
   };
 
-  const pair = async (path, status, options = {}, kit = true) => {
-    const enabled = await send(path, { ...options, status, flag: "true", kit });
-    const shipped = await send(path, { ...options, status, kit });
-    const off = await send(path, { ...options, status, flag: "false", kit: false });
-    assert.deepEqual(shipped, enabled, `${options.method ?? "GET"} ${path}: default route`);
-    assert.deepEqual(enabled, off, `${options.method ?? "GET"} ${path}: wire parity`);
-    return enabled;
-  };
+  const check = (path, status, options = {}) => send(path, { ...options, status });
 
   const text = [
     ["/llms.txt", `${appUrl}/events.md`],
@@ -85,38 +74,36 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/tools/timezone-planner.md", `[Open the planner](${appUrl}/tools/timezone-planner)`],
   ];
   for (const [path, phrase] of text) {
-    const { body, headers } = await pair(path, 200, { headers: { accept: "text/html" } });
+    const { body, headers } = await check(path, 200, { headers: { accept: "text/html" } });
     assert.ok(body.includes(phrase), path);
     assert.equal(headers["content-type"], markdown, path);
     assert.equal(headers["cache-control"], staticCache, path);
     assert.equal(headers["x-robots-tag"], noindex, path);
     const bytes = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(body));
     assert.equal(headers.etag, `"${Buffer.from(bytes).toString("hex")}"`, path);
-    assert.deepEqual((await pair(path, 200, { method: "HEAD" })).headers, headers, path);
+    assert.deepEqual((await check(path, 200, { method: "HEAD" })).headers, headers, path);
     for (const [method, validator] of [
       ["GET", headers.etag],
       ["GET", `"old", W/${headers.etag}`],
       ["HEAD", "*"],
     ]) {
-      const cached = await pair(path, 304, { method, headers: { "if-none-match": validator } });
+      const cached = await check(path, 304, { method, headers: { "if-none-match": validator } });
       assert.deepEqual(cached.headers, { ...headers, "content-type": null }, path);
     }
   }
-  const apexText = await pair("/about.md", 200, { origin: apex });
-  const terms = await pair("/terms.md", 200, { origin: apex });
+  const apexText = await check("/about.md", 200, { origin: apex });
+  const terms = await check("/terms.md", 200, { origin: apex });
   assert.ok(terms.body.startsWith("# Terms of Use\n"));
   assert.ok(terms.body.includes(`Canonical page: ${apex}/terms`));
   assert.equal(terms.headers["x-robots-tag"], null);
   assert.ok(apexText.body.includes(`${apex}/about`));
   assert.equal(apexText.headers["x-robots-tag"], null);
-  const stale = await pair("/about.md?fixture=kept", 200, {
+  const stale = await check("/about.md?fixture=kept", 200, {
     headers: { "if-none-match": '"old"' },
   });
-  for (const flag of ["false", "TRUE"]) {
-    assert.deepEqual(await send("/about.md", { flag, status: 200, kit: false }), stale);
-  }
+  assert.deepEqual(await send("/about.md", { status: 200 }), stale);
   const badInvite = { DISCORD_INVITE_URL: "https://discord.gg.example.test/fixture" };
-  const join = await pair("/join.md", 200, { bindings: badInvite });
+  const join = await check("/join.md", 200, { bindings: badInvite });
   assert.ok(join.body.includes(FALLBACK_INVITE));
   assert.ok(!join.body.includes(badInvite.DISCORD_INVITE_URL));
 
@@ -125,7 +112,7 @@ export async function assertStaticTextParity(fetchWorker) {
   console.error = (line) => alerts.push(JSON.parse(line));
   try {
     for (const method of ["GET", "HEAD"]) {
-      const { body, headers } = await pair("/discord", 302, { method, bindings: badInvite });
+      const { body, headers } = await check("/discord", 302, { method, bindings: badInvite });
       assert.equal(headers.location, FALLBACK_INVITE);
       assert.equal(headers["cache-control"], privateCache);
       assert.equal(headers["content-type"], null);
@@ -134,7 +121,7 @@ export async function assertStaticTextParity(fetchWorker) {
   } finally {
     console.error = logError;
   }
-  assert.equal(alerts.length, 1, "both owners share the invite alert mute window");
+  assert.equal(alerts.length, 1, "GET and HEAD share the invite alert mute window");
   const { build_sha, release, worker_version_id, duration_ms, ...alert } = alerts[0];
   assert.equal(build_sha, release);
   if (worker_version_id !== undefined) assert.match(worker_version_id, /^[0-9a-f-]{36}$/i);
@@ -164,7 +151,7 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/login?next=/caf%C3%A9/%FF", "/auth/discord?next=%2Fcaf%C3%A9%2F%25FF"],
   ]) {
     for (const method of ["GET", "HEAD"]) {
-      const { body, headers } = await pair(path, 302, { method });
+      const { body, headers } = await check(path, 302, { method });
       assert.equal(headers.location, location, path);
       assert.equal(headers["cache-control"], privateCache, path);
       assert.equal(headers["content-type"], null, path);
@@ -181,25 +168,20 @@ export async function assertStaticTextParity(fetchWorker) {
     ],
   ]) {
     const encoded = `/%${path.charCodeAt(1).toString(16)}${path.slice(2)}`;
-    const kit = path.endsWith(".md");
-    const literal = await send(path, { status, kit: true });
-    assert.deepEqual(await pair(encoded, status, {}, kit), literal, encoded);
-    const head = await pair(encoded, status, { method: "HEAD" }, kit);
+    const literal = await send(path, { status });
+    assert.deepEqual(await check(encoded, status), literal, encoded);
+    const head = await check(encoded, status, { method: "HEAD" });
     assert.deepEqual(head.headers, literal.headers, encoded);
-    await pair(`${path}/`, 404, {}, false);
-    await pair(`${path}/__data.json`, 404, {}, false);
-    await pair(path, 404, { method: "POST" }, false);
+    await check(`${path}/`, 404);
+    await check(`${path}/__data.json`, 404);
+    await check(path, 404, { method: "POST" });
   }
-  await pair(
-    "/login",
-    403,
-    { method: "POST", headers: { origin: "https://foreign.example.test" } },
-    false,
-  );
-  await pair("/discord", 404, { headers: { host: "foreign.example.test" } }, false);
-  // Static text must never claim event Markdown, even when that family rolls back.
-  const rollback = { bindings: { KIT_ROUTE_EVENT_MARKDOWN: "false" } };
-  await pair("/events.md", 503, rollback, false);
-  const event = await pair("/e/01j0000000000000000000abcd.md?keep=1", 301, rollback, false);
+  await check("/login", 403, {
+    method: "POST",
+    headers: { origin: "https://foreign.example.test" },
+  });
+  await check("/discord", 404, { headers: { host: "foreign.example.test" } });
+  await check("/events.md", 503);
+  const event = await check("/e/01j0000000000000000000abcd.md?keep=1", 301);
   assert.equal(event.headers.location, "/e/01J0000000000000000000ABCD.md?keep=1");
 }

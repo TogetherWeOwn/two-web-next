@@ -53,30 +53,6 @@ export const PUBLIC_READ_PATHS: ReadonlySet<string> = new Set([
   KIT_VERSION_ROUTE.path,
 ]);
 
-// These mounts can still authenticate, redirect, audit or perform a write
-// even when Kit found no endpoint. Never replace their decision with a 404.
-function needsLegacyHandler(method: string, path: string, env: Env): boolean {
-  const authRollback = (env.KIT_ROUTE_AUTH ?? "true") !== "true";
-  if (method === "GET" || method === "HEAD") {
-    return (
-      (authRollback &&
-        (path.startsWith("/auth/") || path === "/join/discord" || path === "/join/callback")) ||
-      // Registered reads left over after Kit selection include explicit rollback.
-      PUBLIC_READ_PATHS.has(path) ||
-      /^\/events\/.+\.ics$/.test(path) ||
-      /^\/e\/.+\.md$/.test(path)
-    );
-  }
-  if (path === "/mcp" && (method === "POST" || method === "OPTIONS"))
-    return (env.KIT_ROUTE_MCP ?? "true") !== "true";
-  return (
-    method === "POST" &&
-    ((path === "/api/agent-events" && (env.KIT_ROUTE_AGENT_EVENTS ?? "true") !== "true") ||
-      (authRollback &&
-        (path.startsWith("/auth/qa/") || path === "/logout" || path === "/logout/everywhere")))
-  );
-}
-
 function formWritePath(method: string, path: string) {
   if (method !== "POST" && method !== "PATCH") return;
   if (profileWritePath.test(path)) return KIT_PROFILE_WRITE_PATH;
@@ -202,13 +178,9 @@ export async function fetchPublicFallback(
   // decoding failure. Classify the original path before reading a parameter.
   const raw = new URL(request.url).pathname;
   const path = decodeRoutePath(raw);
-  if (needsLegacyHandler(request.method, path, env)) return;
   const operator = operatorFallback(request, env, path, id);
-  if ((operator?.flag ?? "true") !== "true") return;
   const respond = operator?.respond ?? probeOrReport(request, env, path, id);
   const write = formWritePath(request.method, path);
-  if (write === KIT_PROFILE_WRITE_PATH && (env.KIT_ROUTE_PROFILE_WRITES ?? "true") !== "true")
-    return;
   const read = request.method === "GET" || request.method === "HEAD";
   const detail = read && /^\/(api\/public\/)?events\/[^/]+$/.exec(path);
   const route = detail
@@ -226,13 +198,11 @@ export async function fetchPublicFallback(
     // escaped digits must never combine into a second, valid escape.
     const key = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));
     if (route === PUBLIC_API_PATHS.event) {
-      if ((env.KIT_ROUTE_PUBLIC_API ?? "true") !== "true") return;
       const response = await fetchEventRead(request, env, route, id, (input) =>
         publicApiHandlers.event(input, () => key),
       );
       return { path: route, response };
     }
-    if ((env.KIT_ROUTE_EVENT_JSON ?? "true") !== "true") return;
     const response = await fetchKitEventDetailJson(request, env, key, id);
     if (response) return { path: route, response };
   } catch (error) {

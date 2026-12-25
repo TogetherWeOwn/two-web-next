@@ -568,14 +568,13 @@ describe("Kit queue preview dispatch", () => {
   const path = "/admin/queue/failed/42/preview";
   const routeId = "/admin/queue/failed/[id]/preview";
 
-  function setup(url, { method, previewFlag = "true" } = {}) {
+  function setup(url, { method } = {}) {
     const event = apiEvent(url, { appUrl: STAGING_APP_URL, routeId, method });
     const d = deps({
       appUrl: STAGING_APP_URL,
       admin: {
         env: {
           APP_URL: STAGING_APP_URL,
-          KIT_ROUTE_ADMIN_QUEUE_PREVIEW: previewFlag,
         },
       },
       sessionFor: vi.fn(),
@@ -583,7 +582,7 @@ describe("Kit queue preview dispatch", () => {
     return { d, event };
   }
 
-  it("dispatches the literal GET with only the preview flag enabled", async () => {
+  it("dispatches the literal preview GET", async () => {
     const { d, event } = setup(path);
     const response = await dispatchHookRequest(event, d);
     expect(d.resolve).toHaveBeenCalledExactlyOnceWith(event);
@@ -606,17 +605,8 @@ describe("Kit queue preview dispatch", () => {
     ["GET", "/admin/queue/failed/%342/preview"],
     ["GET", "/admin/queue/failed/42%2F1/preview"],
     ["GET", "/admin/queue/failed/42/1/preview"],
-  ])("keeps %s %s on Hono with preview ownership enabled", async (method, url) => {
+  ])("leaves %s %s outside the literal preview route", async (method, url) => {
     const { d, event } = setup(url, { method });
-    const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);
-    expect(d.resolve).not.toHaveBeenCalled();
-    expect(d.sessionFor).not.toHaveBeenCalled();
-    expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
-  });
-
-  it("returns preview to Hono with an explicit rollback", async () => {
-    const { d, event } = setup(path, { previewFlag: "false" });
     const response = await dispatchHookRequest(event, d);
     expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);
     expect(d.resolve).not.toHaveBeenCalled();

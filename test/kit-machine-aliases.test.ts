@@ -76,44 +76,37 @@ it("acknowledges encoded reports from a foreign origin without a session", async
 });
 
 it.each(["POST", "OPTIONS"])(
-  "keeps the original %s pathname for the MCP transport and its rollback",
+  "keeps the original %s pathname for the MCP transport",
   async (method) => {
     const fallback = vi.spyOn(hono, "fetch");
-    for (const flag of [undefined, "false"]) {
-      const bindings = {
-        ...staging,
-        KIT_ROUTE_MCP: flag,
-        KIT_ROUTE_AGENT_EVENTS: flag ? "true" : "false",
-      };
-      const init = {
-        method,
-        headers: {
-          accept: "application/json, text/event-stream",
-          "content-type": "application/json",
-        },
-        body:
-          method === "POST"
-            ? JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 1 })
-            : undefined,
-      };
-      const alias = await site.request("/m%63p", init, bindings);
-      expect(alias.status).toBe(404);
-      expect(alias.headers.has("set-cookie")).toBe(false);
-      expect(alias.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
-      expect(fallback).toHaveBeenCalledTimes(flag ? 1 : 0);
-      const literal = await site.request("/mcp", init, bindings);
-      expect(literal.status).toBe(200);
-      if (method === "POST") {
-        expect(literal.headers.get("content-type")).toContain("text/event-stream");
-        expect(await literal.text()).toContain('"tools"');
-      }
-      expect(fallback).toHaveBeenCalledTimes(flag ? 2 : 0);
+    const init = {
+      method,
+      headers: {
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+      },
+      body:
+        method === "POST"
+          ? JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 1 })
+          : undefined,
+    };
+    const alias = await site.request("/m%63p", init, staging);
+    expect(alias.status).toBe(404);
+    expect(alias.headers.has("set-cookie")).toBe(false);
+    expect(alias.headers.get("x-two-renderer")).toBe("kit");
+    expect(fallback).not.toHaveBeenCalled();
+    const literal = await site.request("/mcp", init, staging);
+    expect(literal.status).toBe(200);
+    if (method === "POST") {
+      expect(literal.headers.get("content-type")).toContain("text/event-stream");
+      expect(await literal.text()).toContain('"tools"');
     }
+    expect(fallback).not.toHaveBeenCalled();
   },
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
-  "creates one agent draft through Kit and audits an encoded retry through rollback",
+  "creates one agent draft through Kit and audits an encoded retry",
   async () => {
     const fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     const sql = fixture.client;
@@ -122,7 +115,7 @@ it.skipIf(!process.env.DATABASE_URL)(
     try {
       await sql`INSERT INTO agent_event_grants (agent_id,company_id,guild_id,verifier_hash)
     VALUES (${agentCaller}, 'fixture', ${guild}, ${await sha256Hex(agentCredential)})`;
-      const post = async (flag?: string) => {
+      const post = async () => {
         const response = await site.request(
           "/%61pi/agent%2Devents",
           {
@@ -139,12 +132,10 @@ it.skipIf(!process.env.DATABASE_URL)(
             AGENT_EVENTS_GUILD_ID: guild,
             AGENT_EVENTS_CALLER_AGENT_ID: agentCaller,
             AGENT_EVENT_SQL: sql,
-            KIT_ROUTE_AGENT_EVENTS: flag,
-            KIT_ROUTE_MCP: flag ? "true" : "false",
           },
         );
         expect(response.status).toBe(201);
-        expect(response.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
+        expect(response.headers.get("x-two-renderer")).toBe("kit");
         expect(response.headers.get("cache-control")).toBe("no-store");
         expect(response.headers.has("set-cookie")).toBe(false);
         return (await response.json()) as {
@@ -156,8 +147,8 @@ it.skipIf(!process.env.DATABASE_URL)(
       const created = await post();
       expect(created).toMatchObject({ status: "draft", agent_version: 1 });
       expect(fallback).not.toHaveBeenCalled();
-      const retry = await post("false");
-      expect(fallback).toHaveBeenCalledOnce();
+      const retry = await post();
+      expect(fallback).not.toHaveBeenCalled();
       expect(retry).toMatchObject({
         event_key: created.event_key,
         proof_marker: created.proof_marker,

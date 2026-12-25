@@ -244,7 +244,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     return { status: res.status, body: await res.json() };
   }
 
-  it("audits encoded preview and redispatch, then deduplicates a rollback retry", async () => {
+  it("audits encoded preview and redispatch, then deduplicates a retry", async () => {
     await sql`update events set title = 'Changed' where event_key = ${sourceIdentity}`;
     const id = await seedDeadRow();
     const encoded = String(id).replace(/^\d/, (digit) => "%3" + digit);
@@ -257,18 +257,18 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     expect(await preview.json()).toMatchObject({ previewOnly: true, failure: { id } });
     expect(sent).toHaveLength(0);
     const cookie = preview.headers.get("set-cookie")?.split(";", 1)[0] ?? bearer;
-    for (const flag of [undefined, "false"]) {
+    for (const retry of [false, true]) {
       const response = await site.request(
         prefix + "/redi%73patch",
         { method: "POST", headers: { ...headers, cookie } },
-        { ...bindings, KIT_ROUTE_ADMIN_QUEUE_REDISPATCH: flag },
+        bindings,
       );
       expect(response.status).toBe(200);
-      expect(response.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
+      expect(response.headers.get("x-two-renderer")).toBe("kit");
       expect(response.headers.has("set-cookie")).toBe(false);
       const body = (await response.json()) as { deduped?: boolean };
       expect(body).toMatchObject({ redispatched: true, failure: { id } });
-      expect(Boolean(body.deduped)).toBe(flag === "false");
+      expect(Boolean(body.deduped)).toBe(retry);
     }
     expect(sent).toHaveLength(1);
     expect((await state(id)).live).toHaveLength(1);

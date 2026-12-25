@@ -20,7 +20,6 @@ const freezeEnv = { ...offlineEnv, FREEZE_BANNER_ENABLED: "true", FREEZE_BANNER_
 
 const mountedEnv: Env = {
   APP_URL,
-  KIT_ROUTE_AUTH: "true",
   DISCORD_CLIENT_ID: "client-id",
   DISCORD_GUILD_ID: "326474832151838730",
   DISCORD_INVITE_URL: "https://discord.gg/invite",

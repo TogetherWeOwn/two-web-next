@@ -130,12 +130,12 @@ export async function assertAdminEventRosterParity({ kit, fallback, databaseUrl 
     const first = waitlist.slice(0, -1).reverse();
     const second = waitlist.slice(-1);
     const member = await session(sql, memberId, false);
-    for (const [worker, owned, moderatorId] of [
-      [kit, true, kitModerator],
-      [fallback, false, fallbackModerator],
+    for (const [worker, moderatorId] of [
+      [kit, kitModerator],
+      [fallback, fallbackModerator],
     ]) {
       const read = (path, status, cookie) =>
-        visit(worker, path, status, { owned, headers: { accept: "text/html", cookie } });
+        visit(worker, path, status, { headers: { accept: "text/html", cookie } });
       const moderator = await session(sql, moderatorId, true);
       const firstPage = await read(filteredPath, 200, moderator);
       const firstRoster = assertPage(firstPage, first, "1-100", `${worker.name}: first page`);
@@ -184,6 +184,6 @@ export async function assertAdminEventRosterParity({ kit, fallback, databaseUrl 
     }
   }
   console.log(
-    "PASS installed moderator roster status filter, paging, audited reads and refusal across Kit and Hono fallback",
+    "PASS installed moderator roster status filter, paging, audited reads and refusal on both Kit Workers",
   );
 }
