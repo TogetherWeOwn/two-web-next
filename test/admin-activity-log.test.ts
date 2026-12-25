@@ -1,7 +1,7 @@
 // route-inventory: GET /admin/activity-log
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   ACTIVITY_LOG_PAGE_SIZE,
   activityLogEmptyText,
@@ -147,12 +147,13 @@ describe.skipIf(!process.env.DATABASE_URL)("activity-log viewer (isolated agent-
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const html = await res.text();
     expect(html).toContain("Activity log");
-    expect(html).toContain(row.description);
     expect(html).toContain(SUBJECT.userId);
     expect(html).toContain("Event");
     expect(html).toContain(row.subjectId!);
     expect(html).toContain(row.createdAt!.toISOString());
-    expect(html).not.toContain('method="post"');
+    const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
+    expect(main).toContain(row.description);
+    expect(main).not.toContain('method="post"');
     const entries = await logs();
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { liveDiscordEventsSource } from "../src/events/discord-transients";
-import { registerEventRoutes } from "../src/events/routes";
+import { registerEventRoutes } from "./helpers/events-app";
 import { EVENTS_EMPTY_ERROR_TESTID, EVENTS_EMPTY_SEARCH_TESTID } from "../src/islands/contracts";
 
 const NOW = new Date("2030-01-01T00:00:00Z");

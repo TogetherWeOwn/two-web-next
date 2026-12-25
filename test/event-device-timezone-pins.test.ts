@@ -1,5 +1,6 @@
+import { renderEventPage } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 
 const APP_URL = "https://next.example.test";
@@ -42,16 +43,11 @@ function eventFixture(): PublicEvent {
 }
 
 describe("event device timezone served-markup pins", () => {
-  it("serves the Hono actions hidden with empty result regions", () => {
-    const html = String(
-      EventPage({
-        e: eventFixture(),
-        neighbors: { previous: null, next: null },
-        related: [],
-        appUrl: APP_URL,
-        jsonLd: "{}",
-      }),
-    );
+  it("serves the actions hidden with empty result regions", async () => {
+    const html = await renderEventPage({
+      e: eventFixture(),
+      appUrl: APP_URL,
+    });
     const mount = html.slice(
       html.indexOf("data-event-device-timezone"),
       html.indexOf("<dt>Ends</dt>"),

@@ -12,7 +12,7 @@ import { resolveKitFeaturedEdit } from "../src/admin/kit-featured-edit";
 import type { Db } from "../src/db";
 import { featuredContents } from "../src/db/admin-schema";
 import { APP_URL, CHECKED_AT, savedFeatured } from "./helpers/featured-saved-content-cases";
-import { renderSavedHono, renderSavedKit } from "./helpers/featured-saved-content-render";
+import { renderSavedKit } from "./helpers/featured-saved-content-render";
 
 const BC_START = "0200-10-01 12:34:56.789123 BC";
 const BC_END = "0199-10-01 13:45:12.345678 BC";
@@ -119,49 +119,44 @@ const undecodableWindows = [
   { name: "infinite end", startsAt: null, endsAt: "infinity", savedText: "infinity" },
 ];
 
-for (const [renderer, render] of [
-  ["Hono", renderSavedHono],
-  ["Kit-executed", renderSavedKit],
-] as const) {
-  describe(`${renderer}: undecodable saved eligibility`, () => {
-    it.each(undecodableWindows)("withholds the verdict for $name", async (fixture) => {
-      const html = await render(
-        savedFeatured({
-          startsAt:
-            fixture.startsAt === null
-              ? null
-              : (featuredContents.startsAt.mapFromDriverValue(fixture.startsAt) as Date),
-          endsAt:
-            fixture.endsAt === null
-              ? null
-              : (featuredContents.endsAt.mapFromDriverValue(fixture.endsAt) as Date),
-          startsAtText: fixture.startsAt === null ? null : fixture.savedText,
-          endsAtText: fixture.endsAt === null ? null : fixture.savedText,
-        }),
-      );
-      expect(html).toContain('data-status="unavailable"');
-      expect(html).toContain("Eligibility cannot be determined");
-      expect(html).toContain(fixture.savedText);
-      expect(html).toContain('data-testid="featured-item"');
-      expect(html).not.toContain('data-status="live"');
-      expect(html).not.toContain("Eligible —");
-    });
-
-    it("keeps unpublished precedence even when the saved bound cannot be decoded", async () => {
-      const html = await render(
-        savedFeatured({
-          isPublished: false,
-          startsAt: featuredContents.startsAt.mapFromDriverValue("infinity") as Date,
-          startsAtText: "infinity",
-        }),
-      );
-      expect(html).toContain('data-status="unpublished"');
-      expect(html).toContain("Not published — publication is off");
-      expect(html).not.toContain('data-status="unavailable"');
-      expect(html).not.toContain("Eligible —");
-    });
+describe(`Kit: undecodable saved eligibility`, () => {
+  it.each(undecodableWindows)("withholds the verdict for $name", async (fixture) => {
+    const html = await renderSavedKit(
+      savedFeatured({
+        startsAt:
+          fixture.startsAt === null
+            ? null
+            : (featuredContents.startsAt.mapFromDriverValue(fixture.startsAt) as Date),
+        endsAt:
+          fixture.endsAt === null
+            ? null
+            : (featuredContents.endsAt.mapFromDriverValue(fixture.endsAt) as Date),
+        startsAtText: fixture.startsAt === null ? null : fixture.savedText,
+        endsAtText: fixture.endsAt === null ? null : fixture.savedText,
+      }),
+    );
+    expect(html).toContain('data-status="unavailable"');
+    expect(html).toContain("Eligibility cannot be determined");
+    expect(html).toContain(fixture.savedText);
+    expect(html).toContain('data-testid="featured-item"');
+    expect(html).not.toContain('data-status="live"');
+    expect(html).not.toContain("Eligible —");
   });
-}
+
+  it("keeps unpublished precedence even when the saved bound cannot be decoded", async () => {
+    const html = await renderSavedKit(
+      savedFeatured({
+        isPublished: false,
+        startsAt: featuredContents.startsAt.mapFromDriverValue("infinity") as Date,
+        startsAtText: "infinity",
+      }),
+    );
+    expect(html).toContain('data-status="unpublished"');
+    expect(html).toContain("Not published — publication is off");
+    expect(html).not.toContain('data-status="unavailable"');
+    expect(html).not.toContain("Eligible —");
+  });
+});
 
 describe("saved panel with driver-undecodable bounds", () => {
   const bcRow = () =>
@@ -172,19 +167,8 @@ describe("saved panel with driver-undecodable bounds", () => {
       endsAtText: BC_END,
     });
 
-  it("Hono: shows the exact BC texts instead of throwing", async () => {
-    const html = await renderSavedHono(bcRow());
-    expect(html).toContain(BC_START);
-    expect(html).toContain(BC_END);
-    expect(html).toContain('data-testid="featured-preview"');
-    expect(boundInstants(html)).toContain(CHECKED_AT.getTime());
-    expect(boundInstants(html)).not.toContain(null);
-    expect(html).not.toContain(FEATURED_OPEN_START_COPY);
-    expect(html).not.toContain(FEATURED_OPEN_END_COPY);
-  });
-
-  it("Hono: shows the exact text for an infinite bound", async () => {
-    const html = await renderSavedHono(
+  it("shows the exact text for an infinite bound", async () => {
+    const html = await renderSavedKit(
       savedFeatured({ startsAt: new Date(NaN), startsAtText: "infinity" }),
     );
     expect(html).toContain("infinity");

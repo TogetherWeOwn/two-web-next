@@ -135,7 +135,7 @@ function fixture(
     queries.push({ sql, params });
     if (sql.includes("set_config")) return { rows: [] };
     if (failAt && sql.includes(`from "${failAt}"`))
-      throw new Error("postgres://user:secret@host/db private-member private-session");
+      throw new Error("postgres://user:secret@host/db 100000000000000043 private-session");
     if (holdAt && sql.includes(`from "${holdAt}"`)) {
       started();
       await new Promise<void>((_, reject) => {
@@ -204,12 +204,15 @@ function fixture(
     queries,
     waitForStall,
     rejectRead: () => rejectRead(new Error("late private-session failure")),
-    request: () => app.request("/", {}, env),
+    request: () => app.request("/", { headers: { "cf-ray": "0123456789abcdef" } }, env),
   };
 }
 
 function teaserRow(html: string, key: string): string {
-  const hit = html.split('<li class="card"').find((chunk) => chunk.includes(`/e/${key}"`));
+  const hit = html
+    .split('<li class="card"')
+    .slice(1)
+    .find((chunk) => chunk.includes(`/e/${key}"`));
   if (!hit) throw new Error(`no teaser row for ${key}`);
   return hit.split("</li>")[0]!;
 }
@@ -390,7 +393,7 @@ describe("homepage upcoming events", () => {
       }),
     ]);
     const html = await (await f.request()).text();
-    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain('&lt;script>alert("x")&lt;/script>');
     expect(html).toContain("&lt;img");
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("<img src=x");
@@ -414,7 +417,7 @@ describe("homepage upcoming events", () => {
       for (const secret of [
         "postgres://",
         "secret",
-        "private-member",
+        "100000000000000043",
         "private-session",
         "select",
       ]) {
@@ -498,7 +501,7 @@ describe("homepage upcoming events", () => {
     const token = newSessionToken();
     await store.create({
       tokenHash: await hashToken(token),
-      userId: "private-member",
+      userId: "100000000000000043",
       username: "Private member name",
       avatar: null,
       member: true,
@@ -515,7 +518,7 @@ describe("homepage upcoming events", () => {
     ).split(";")[0]!;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(store, "get").mockRejectedValue(
-      new Error("postgres://user:secret@host/db private-member private-session"),
+      new Error("postgres://user:secret@host/db 100000000000000043 private-session"),
     );
     const response = await app.request("/", { headers: { cookie } }, {
       ...f.env,
@@ -528,10 +531,10 @@ describe("homepage upcoming events", () => {
     expect(html).not.toContain("Private member name");
     expect(html).not.toContain("Sign out");
     expect(response.headers.get("set-cookie")).toBeNull();
-    expect(warn).toHaveBeenCalledExactlyOnceWith("Home session unavailable; serving as guest.", {
-      exception: "SessionReadFailure",
+    expect(warn).toHaveBeenCalledExactlyOnceWith("kit session store unavailable", {
+      exception: "Error",
     });
-    for (const secret of ["postgres://", "secret", "private-member", "private-session"]) {
+    for (const secret of ["postgres://", "secret", "100000000000000043", "private-session"]) {
       expect(JSON.stringify(warn.mock.calls)).not.toContain(secret);
     }
   });
@@ -560,7 +563,7 @@ describe("homepage teaser fullness verdict (owned pins)", () => {
     expect(row).toContain(">Full<");
   });
 
-  it("leaves an open capped teaser row unmarked: count only, no marker node", async () => {
+  it("shows availability instead of the full marker on an open capped teaser row", async () => {
     const f = fixture(
       [event(1, { capacity: 4 }), event(2, { capacity: 2 })],
       undefined,
@@ -583,5 +586,6 @@ describe("homepage teaser fullness verdict (owned pins)", () => {
     const row = teaserRow(html, "event-1");
     expect(row).toContain("1 of 4 going");
     expect(row).not.toContain("event-spots-left");
+    expect(row).toContain('data-testid="event-schedule-availability"');
   });
 });

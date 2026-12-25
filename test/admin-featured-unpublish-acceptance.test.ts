@@ -1,17 +1,9 @@
-import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderFeatured } from "./helpers/admin-pages";
 import { describe, expect, it } from "vitest";
-import { FeaturedPage } from "../src/admin/pages";
 import { adminApp } from "../src/admin/routes";
 import type { FeaturedRow } from "../src/admin/store";
-import { parseFeaturedListQuery } from "../src/admin/table-list";
 import { createMemorySessionStore } from "../src/sessions";
 import { isThrottleMiddleware } from "../src/throttle";
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const read = (p: string): string => readFileSync(join(root, p), "utf8");
 
 describe("unpublish route registration", () => {
   it("registers POST /featured/:id/unpublish behind the shared throttle middleware, like the sibling delete", () => {
@@ -28,7 +20,7 @@ describe("unpublish route registration", () => {
   });
 });
 
-describe("featured list renderers expose unpublish only on published rows", () => {
+describe("featured list exposes unpublish only on published rows", () => {
   const now = new Date("2026-10-26T12:00:00.000Z");
   const base: FeaturedRow = {
     id: 7,
@@ -46,34 +38,23 @@ describe("featured list renderers expose unpublish only on published rows", () =
     createdAt: new Date("2026-10-01T12:00:00.000Z"),
     updatedAt: new Date("2026-10-01T12:00:00.000Z"),
   };
-  const renderHono = (rows: FeaturedRow[]) =>
-    String(jsx(FeaturedPage, { rows, query: parseFeaturedListQuery({}), now }));
   const unpublishForm = (id: number) =>
     new RegExp(
       `<form[^>]*method="post"[^>]*action="/admin/featured/${id}/unpublish"|<form[^>]*action="/admin/featured/${id}/unpublish"[^>]*method="post"`,
     );
 
-  it("Hono list: published row carries a POST unpublish form to /admin/featured/:id/unpublish", () => {
-    const html = renderHono([base]);
+  it("published row carries a POST unpublish form to /admin/featured/:id/unpublish", async () => {
+    const html = await renderFeatured([base], {}, now);
     expect(html).toContain(`data-testid="featured-status-${base.id}"`);
     expect(html).toMatch(unpublishForm(base.id));
     expect(html).toMatch(/>\s*Unpublish\s*<\/button>/);
   });
 
-  it("Hono list: unpublished row carries no unpublish form (action visibility follows isPublished)", () => {
+  it("unpublished row carries no unpublish form (action visibility follows isPublished)", async () => {
     const draft = { ...base, id: 8, title: "Draft slot", isPublished: false };
-    const html = renderHono([draft]);
+    const html = await renderFeatured([draft], {}, now);
     expect(html).toContain(`data-testid="featured-status-${draft.id}"`);
     expect(html).not.toMatch(unpublishForm(draft.id));
     expect(html).not.toContain("/unpublish");
-  });
-
-  it("Kit list: the Svelte twin posts published rows to the shared unpublish URL", () => {
-    const source = read("web/src/routes/admin/featured/+page.svelte");
-    expect(source).toContain("unpublish");
-    expect(source).toMatch(
-      /<form[^>]*method="post"[^>]*action=\{`\/admin\/featured\/\$\{r\.id\}\/unpublish`\}/,
-    );
-    expect(source).toMatch(/>\s*Unpublish\s*<\/button>/);
   });
 });

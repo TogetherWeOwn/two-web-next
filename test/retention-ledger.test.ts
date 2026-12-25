@@ -288,7 +288,6 @@ describe("retention ledger doc rows", () => {
       "Anonymous usage fields",
       ...fields.map((field) => `\`${field}\``),
       "no user ID, session, Discord ID, IP, or username",
-      "Hono (`src/hotzones/routes.tsx`, `src/leaderboards/routes.tsx`)",
       "Kit (`src/kit-hotzones.ts`, `web/src/hooks.server.ts`)",
       "best-effort `recordBoardView`",
       "anonymous describes the record, not necessarily the visitor",
@@ -319,11 +318,6 @@ describe("retention ledger doc rows", () => {
 
   it("pins the board-view writer and scheduled prune paths without duplicating prune proofs", () => {
     for (const [path, call] of [
-      ["src/hotzones/routes.tsx", "await recordBoardView("],
-      [
-        "src/leaderboards/routes.tsx",
-        'await recordBoardView(db, entry, undefined, c.get("requestId")).catch(() => {});',
-      ],
       [
         "src/kit-hotzones.ts",
         "await (args.recordBoardViewFn ?? recordBoardView)(db, opts, undefined, args.requestId)",
@@ -334,7 +328,6 @@ describe("retention ledger doc rows", () => {
       ],
       ["src/hotzones/board-log.ts", "await tx.insert(boardViewLogs).values({"],
       ["src/hotzones/board-log.ts", "if (!queued || status !== 200) return;"],
-      ["src/leaderboards/routes.tsx", "if (!view || c.res.status !== 200) return;"],
       ["src/jobs/worker.ts", "jobUniqueLocks: dispatchPruneStores.jobUniqueLocks"],
       [
         "src/jobs/worker.ts",

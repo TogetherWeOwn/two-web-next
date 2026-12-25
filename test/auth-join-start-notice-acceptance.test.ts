@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
 // route-inventory: GET /join
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL as NodeURL } from "node:url";
 import { build } from "esbuild";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
 import { HOME_JOIN_RESULT_COPY, JOIN_INTRO } from "../src/home-copy";
@@ -17,9 +17,9 @@ const INVITE_URL = "https://discord.gg/invite";
 const GUILD = "326474832151838730";
 const WIDGET_URL = `https://discord.com/widget?id=${GUILD}&theme=dark`;
 
-const HONO_BANNER_BYTES =
+const BANNER_BYTES =
   '<p class="notice" role="status" data-testid="join-start-notice">The Discord approval failed to start — try again below.</p>';
-const HONO_BANNER_COPY = "The Discord approval failed to start — try again below.";
+const BANNER_COPY = "The Discord approval failed to start — try again below.";
 
 const env: Env = {
   APP_URL,
@@ -68,22 +68,22 @@ const HOSTILE_NOTICES = [
   "undefined",
 ] as const;
 
-describe("acceptance: Hono /join banner reference (GREEN controls)", () => {
+describe("GET /join sign-in notice", () => {
   it("renders the exact banner bytes for ?notice=start-failed", async () => {
     expect(JOIN_START_FAILED_NOTICE).toBe("start-failed");
     const res = await app.request("/join?notice=start-failed", {}, env);
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(bannerCount(html)).toBe(1);
-    expect(bannerOuter(html)).toBe(HONO_BANNER_BYTES);
-    expect(html).toContain(HONO_BANNER_COPY);
+    expect(bannerOuter(html)).toBe(BANNER_BYTES);
+    expect(html).toContain(BANNER_COPY);
   });
 
   it("places the banner inside <main> before the join layout", async () => {
     const html = await (await app.request("/join?notice=start-failed", {}, env)).text();
     const main = html.indexOf('<main id="main"');
     const banner = html.indexOf('data-testid="join-start-notice"');
-    const layout = html.indexOf('class="join-layout"');
+    const layout = html.indexOf('<div class="ember-join');
     expect(main).toBeGreaterThan(-1);
     expect(banner).toBeGreaterThan(main);
     expect(layout).toBeGreaterThan(banner);
@@ -165,6 +165,7 @@ let kitLoad: KitJoinLoad;
 let loadScratch = "";
 
 beforeAll(async () => {
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 429 }));
   (globalThis as Record<string, unknown>)[LOAD_ENV_KEY] = {
     env: { ...env },
     pending: [] as Promise<unknown>[],
@@ -212,6 +213,7 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(() => {
+  vi.unstubAllGlobals();
   if (loadScratch) rmSync(loadScratch, { recursive: true, force: true });
   delete (globalThis as Record<string, unknown>)[LOAD_ENV_KEY];
 });
@@ -230,35 +232,35 @@ async function loadJoin(url: string): Promise<{
   return { data, headers };
 }
 
-describe("acceptance: Kit /join load allowlists ?notice= (RED for exact)", () => {
-  it("RED: ?notice=start-failed returns notice=start-failed", async () => {
+describe("acceptance: Kit /join load allowlists ?notice=", () => {
+  it("?notice=start-failed returns notice=start-failed", async () => {
     const { data } = await loadJoin("/join?notice=start-failed");
     expect(data.notice ?? null).toBe("start-failed");
   });
 
-  it("absent ?notice= returns no notice (GREEN preserved)", async () => {
+  it("absent ?notice= returns no notice", async () => {
     const { data } = await loadJoin("/join");
     expect(data.notice ?? null).toBeNull();
   });
 
-  it.each([...HOSTILE_NOTICES])("hostile ?notice=%s returns no notice (GREEN)", async (hostile) => {
+  it.each([...HOSTILE_NOTICES])("hostile ?notice=%s returns no notice", async (hostile) => {
     const { data } = await loadJoin(`/join?notice=${encodeURIComponent(hostile)}`);
     expect(data.notice ?? null).toBeNull();
     expect(JSON.stringify(data)).not.toContain(JSON.stringify(hostile));
   });
 
-  it("empty ?notice= returns no notice (GREEN)", async () => {
+  it("empty ?notice= returns no notice", async () => {
     const { data } = await loadJoin("/join?notice=");
     expect(data.notice ?? null).toBeNull();
   });
 
-  it("keeps ?notice= display-only: the one-click href never carries it (GREEN)", async () => {
+  it("keeps ?notice= display-only: the one-click href never carries it", async () => {
     const { data } = await loadJoin("/join?notice=start-failed");
     expect(data.oneClickHref).toBe("/join/discord");
     expect(data.oneClickHref).not.toContain("notice");
   });
 
-  it("keeps cache parity: notice vs plain share cache-control and Vary (GREEN)", async () => {
+  it("keeps cache parity: notice vs plain share cache-control and Vary", async () => {
     const noticed = await loadJoin("/join?notice=start-failed");
     const plain = await loadJoin("/join");
     expect(noticed.headers["cache-control"]).toBe(plain.headers["cache-control"]);
@@ -267,15 +269,10 @@ describe("acceptance: Kit /join load allowlists ?notice= (RED for exact)", () =>
   });
 });
 
-const webRequire = createRequire(join(root, "web/package.json"));
-const { compile } = webRequire("svelte/compiler") as {
-  compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
-};
-
-type RenderJoin = (data: Record<string, unknown>) => string;
-
-let renderKitJoin: RenderJoin;
-let ssrScratch = "";
+const { renderPage: renderKitJoin, cleanup } = await createKitSsrRenderer(
+  "web/src/routes/join/+page.svelte",
+);
+afterAll(cleanup);
 
 function joinBaseData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -291,77 +288,25 @@ function joinBaseData(overrides: Record<string, unknown> = {}): Record<string, u
   };
 }
 
-beforeAll(async () => {
-  ssrScratch = mkdtempSync(join(tmpdir(), "kit-join-notice-acceptance-ssr-"));
-  const entry = join(ssrScratch, "kit-join-notice-entry.mjs");
-  writeFileSync(
-    entry,
-    `
-import { render } from "svelte/server";
-import Page from ${JSON.stringify(join(root, "web/src/routes/join/+page.svelte"))};
-export function renderPage(data) {
-  const { head, body } = render(Page, { props: { data } });
-  return "<head>" + head + "</head><body>" + body + "</body>";
-}
-`,
-  );
-  const outfile = join(ssrScratch, "kit-join-notice-bundle.mjs");
-  await build({
-    entryPoints: [entry],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    outfile,
-    logLevel: "warning",
-    absWorkingDir: root,
-    nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
-    alias: { "#lib": join(root, "web/src/lib/") },
-    plugins: [
-      {
-        name: "kit-join-notice-acceptance-svelte-ssr",
-        setup(plugin) {
-          plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
-            const source = readFileSync(args.path, "utf8");
-            const { js } = compile(source, {
-              generate: "server",
-              dev: false,
-              filename: args.path,
-            });
-            return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
-          });
-        },
-      },
-    ],
-  });
-  const mod = (await import(pathToFileURL(outfile).href)) as unknown as {
-    renderPage: RenderJoin;
-  };
-  renderKitJoin = mod.renderPage;
-}, 60000);
-
-afterAll(() => {
-  if (ssrScratch) rmSync(ssrScratch, { recursive: true, force: true });
-});
-
-describe("acceptance: Kit /join renders the banner (RED for exact)", () => {
-  it("RED: notice=start-failed renders one banner with the Hono copy", () => {
+describe("acceptance: Kit /join renders the banner", () => {
+  it("notice=start-failed renders one banner with the expected text", () => {
     const html = renderKitJoin(joinBaseData({ notice: "start-failed" }));
     expect(bannerCount(html)).toBe(1);
-    expect(html).toContain(HONO_BANNER_COPY);
+    expect(html).toContain(BANNER_COPY);
     const kit = bannerOuter(html);
     expect(kit).not.toBeNull();
     expect(kit).toContain('data-testid="join-start-notice"');
     expect(kit).toContain('role="status"');
   });
 
-  it("RED: Kit banner bytes match the Hono reference (whitespace-normalized)", () => {
+  it("Kit banner bytes match the served page (whitespace-normalized)", () => {
     const html = renderKitJoin(joinBaseData({ notice: "start-failed" }));
     const kit = bannerOuter(html);
     expect(kit).not.toBeNull();
-    expect(normalizeBanner(kit!)).toBe(normalizeBanner(HONO_BANNER_BYTES));
+    expect(normalizeBanner(kit!)).toBe(normalizeBanner(BANNER_BYTES));
   });
 
-  it("RED: the banner sits inside <main> before the join layout", () => {
+  it("the banner sits inside <main> before the join layout", () => {
     const html = renderKitJoin(joinBaseData({ notice: "start-failed" }));
     const main = html.indexOf("<main");
     const banner = html.indexOf('data-testid="join-start-notice"');
@@ -371,22 +316,22 @@ describe("acceptance: Kit /join renders the banner (RED for exact)", () => {
     expect(layout).toBeGreaterThan(banner);
   });
 
-  it("plain notice=null renders no banner and no trace (GREEN)", () => {
+  it("plain notice=null renders no banner and no trace", () => {
     const html = renderKitJoin(joinBaseData({ notice: null }));
     expect(html).not.toContain('data-testid="join-start-notice"');
     expect(html).not.toContain("failed to start");
     expect(html).not.toContain("start-failed");
   });
 
-  it("RED (integration): load ?notice=start-failed then render shows the banner", async () => {
+  it("integration: load ?notice=start-failed then render shows the banner", async () => {
     const { data } = await loadJoin("/join?notice=start-failed");
     const html = renderKitJoin({ ...joinBaseData(), ...data });
     expect(bannerCount(html)).toBe(1);
-    expect(html).toContain(HONO_BANNER_COPY);
+    expect(html).toContain(BANNER_COPY);
   });
 
   it.each([...HOSTILE_NOTICES])(
-    "integration: load ?notice=%s then render shows no banner (GREEN)",
+    "integration: load ?notice=%s then render shows no banner",
     async (hostile) => {
       const { data } = await loadJoin(`/join?notice=${encodeURIComponent(hostile)}`);
       const html = renderKitJoin({ ...joinBaseData(), ...data });
@@ -396,21 +341,23 @@ describe("acceptance: Kit /join renders the banner (RED for exact)", () => {
   );
 });
 
-describe("acceptance: /join cache parity across renderers (GREEN)", () => {
-  it("Hono and Kit agree: notice and plain share the same cache answer", async () => {
-    const honoNoticed = await app.request("/join?notice=start-failed", {}, env);
-    const honoPlain = await app.request("/join", {}, env);
+describe("acceptance: /join cache parity", () => {
+  it("the page keeps the cache policy from the load function", async () => {
+    const servedNoticed = await app.request("/join?notice=start-failed", {}, env);
+    const servedPlain = await app.request("/join", {}, env);
     const kitNoticed = await loadJoin("/join?notice=start-failed");
     const kitPlain = await loadJoin("/join");
-    expect(honoNoticed.headers.get("cache-control")).toBe(honoPlain.headers.get("cache-control"));
+    expect(servedNoticed.headers.get("cache-control")).toBe(
+      servedPlain.headers.get("cache-control"),
+    );
     expect(kitNoticed.headers["cache-control"]).toBe(kitPlain.headers["cache-control"]);
-    expect(kitPlain.headers["cache-control"]).toBe(honoPlain.headers.get("cache-control"));
+    expect(kitPlain.headers["cache-control"]).toBe(servedPlain.headers.get("cache-control"));
     expect(kitPlain.headers["vary"]).toBe("Cookie");
   });
 });
 
-describe("acceptance: /join no-JS contract (GREEN pins)", () => {
-  it("Kit join stays server-rendered (GREEN)", () => {
+describe("acceptance: /join no-JS contract", () => {
+  it("Kit join stays server-rendered", () => {
     const load = readFileSync(
       new NodeURL("../web/src/routes/join/+page.server.ts", import.meta.url),
       "utf8",
@@ -418,7 +365,7 @@ describe("acceptance: /join no-JS contract (GREEN pins)", () => {
     expect(load).toContain("export const csr = false");
   });
 
-  it("Hono banner is in the raw fetch body (no JS needed, GREEN)", async () => {
+  it("the raw response contains the banner before any JavaScript runs", async () => {
     const html = await (await app.request("/join?notice=start-failed", {}, env)).text();
     expect(bannerCount(html)).toBe(1);
     const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
@@ -429,7 +376,7 @@ describe("acceptance: /join no-JS contract (GREEN pins)", () => {
     expect(oneClickHref(html)).toBe("/join/discord");
   });
 
-  it("Kit SSR carries no scripts without a widget, only the facade with one (GREEN)", () => {
+  it("Kit SSR carries no scripts without a widget, only the facade with one", () => {
     const bare = renderKitJoin(joinBaseData({ widgetUrl: null, widgetSnapshot: null }));
     expect(bare).not.toContain("<script");
     const withWidget = renderKitJoin(joinBaseData({ widgetUrl: WIDGET_URL, widgetSnapshot: null }));

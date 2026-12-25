@@ -342,7 +342,7 @@ describe("FAIL_TO_PASS: route-level outage wiring", () => {
     },
   );
 
-  it("the calendar island fragment answers the events text + Retry-After 60", async () => {
+  it("the calendar island fragment answers the branded outage + Retry-After 60", async () => {
     const f = await noDbBindings();
     const res = await app.request(
       "/events",
@@ -351,7 +351,8 @@ describe("FAIL_TO_PASS: route-level outage wiring", () => {
     );
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
-    expect(await res.text()).toBe(EVENTS_TEXT_BODY);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    assertOutageHtml(await res.text());
   });
 
   it.each(["text/html", "application/json"])(

@@ -18,7 +18,8 @@ import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
-import { adminApp } from "../src/admin/routes";
+import { adminApp as endpoints } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { resolveKitEventEdit } from "../src/admin/kit-event-edit";
 import { listRoster } from "../src/admin/reads";
 import { getEvent } from "../src/admin/store-event-reads";
@@ -188,7 +189,7 @@ describe("admin guard pins (memory store, no DB)", () => {
   });
 
   it("503s without a session store instead of deciding open or closed", async () => {
-    const res = await adminApp().request("/events", {}, env);
+    const res = await endpoints().request("/events/create", {}, env);
     expect(res.status).toBe(302);
     const forged = await serializeSigned(
       "__Host-two_session",
@@ -201,8 +202,8 @@ describe("admin guard pins (memory store, no DB)", () => {
         sameSite: "Lax",
       },
     );
-    const denied = await adminApp().request(
-      "/events",
+    const denied = await endpoints().request(
+      "/events/create",
       { headers: { cookie: forged.split(";")[0]! } },
       env,
     );

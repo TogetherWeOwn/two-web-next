@@ -5,6 +5,6 @@
   "main": "./lighthouse-worker.ts",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "../public" },
+  "assets": { "directory": "../web/.svelte-kit/cloudflare", "binding": "ASSETS" },
   "dev": { "ip": "127.0.0.1", "port": 8787 }
 }

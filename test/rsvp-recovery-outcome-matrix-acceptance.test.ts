@@ -1,10 +1,10 @@
+import { renderRsvpButton } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import type { PublicEvent } from "../src/events/reads";
-import { guidanceFor, recoveryGuide } from "./helpers/rsvp-recovery-guide";
 
 class Element {
   children: Element[] = [];
@@ -144,16 +144,14 @@ function fixture(
   } | null = null,
 ) {
   const page = parse(
-    String(
-      RsvpButton({
-        e: { ...event, ...overrides },
-        member: true,
-        answer,
-        waitlistPosition: answer?.waitlistPosition ?? null,
-        returnTo: "/e/seed-squad-night",
-        now: new Date("2029-01-01"),
-      }),
-    ),
+    renderRsvpButton({
+      e: { ...event, ...overrides },
+      member: true,
+      answer,
+      waitlistPosition: answer?.waitlistPosition ?? null,
+      returnTo: "/e/seed-squad-night",
+      now: new Date("2029-01-01"),
+    }),
   );
   const root = page.querySelector('[data-island="rsvp-button"]')!;
   const requests: {

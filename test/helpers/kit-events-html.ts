@@ -25,3 +25,7 @@ export async function renderEventsHtml(
     body,
   };
 }
+
+export async function renderEventsPage(data: KitEventsLoadData): Promise<string> {
+  return (await renderEventsHtml(data, {})).body;
+}

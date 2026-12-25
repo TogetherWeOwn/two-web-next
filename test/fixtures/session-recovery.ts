@@ -4,7 +4,7 @@ import production from "../../src/index";
 import { authStatusScript } from "../../src/auth-status";
 import { expiredWriteBanner } from "../../src/write-recovery";
 import { sameOrigin } from "../../src/same-origin";
-import { profilesApp } from "../../src/profiles/routes";
+import { profilePages } from "../helpers/profiles-app";
 import { createMemoryProfileStore } from "../../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken, type Sql } from "../../src/sessions";
 import type { Env } from "../../src/env";
@@ -55,28 +55,28 @@ export function recoveryFixture(
     app.use(path, authStatusScript);
     app.use(path, expiredWriteBanner);
   }
-  app.route(
-    "/",
-    profilesApp({
-      sessionStore: sessions,
-      store: {
-        find: profiles.find,
-        save: async (id, attrs) => {
-          state.writes++;
-          await profiles.save(id, attrs);
-        },
+  const pages = profilePages({
+    sessionStore: sessions,
+    store: {
+      find: profiles.find,
+      save: async (id, attrs) => {
+        state.writes++;
+        await profiles.save(id, attrs);
       },
-      stats: async () => null,
-      accessLog: async () => {
-        if (state.logDown) throw new Error("fixture audit failure");
-        return true;
-      },
-      throttle: async () => ({ limited: false }),
-    }),
-  );
+    },
+    stats: async () => null,
+    accessLog: async () => {
+      if (state.logDown) throw new Error("fixture audit failure");
+      return true;
+    },
+    throttle: async () => ({ limited: false }),
+  });
+  app.route("/", pages.writes);
   app.route("/", production);
   const request = (path: string, init?: RequestInit) =>
-    app.request(new URL(path, env.APP_URL), init, env);
+    !init?.method || ["GET", "HEAD"].includes(init.method)
+      ? pages.request(new URL(path, env.APP_URL), init, env)
+      : app.request(new URL(path, env.APP_URL), init, env);
   async function login(expiresAt = new Date(Date.now() + 3600_000), moderator = false) {
     const token = newSessionToken();
     const tokenHash = await hashToken(token);

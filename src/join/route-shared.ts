@@ -38,15 +38,6 @@ export async function joinStoreFor(env: Env): Promise<Sql | null> {
   return postgres(url, databaseOptions) as unknown as Sql;
 }
 
-export function background(c: Ctx): ((work: Promise<void>) => void) | undefined {
-  try {
-    const ctx = c.executionCtx;
-    return (work) => ctx.waitUntil(work);
-  } catch {
-    return undefined;
-  }
-}
-
 export const joinRedirectUri = (env: Env) => `${env.APP_URL}/join/callback`;
 
 export async function throttled(c: Ctx): Promise<Response | null> {
@@ -79,17 +70,4 @@ export type JoinSessionHooks = {
       moderator: boolean;
     },
   ) => Promise<void>;
-};
-
-export type JoinPageProps = {
-  inviteUrl: string;
-  widgetUrl: string | null;
-  widgetSnapshot?: import("../discord-widget").DiscordWidgetSnapshot | null;
-  next?: string | null;
-  source?: string | null;
-  appUrl: string;
-  notice?: typeof JOIN_START_FAILED_NOTICE | null;
-};
-export type JoinRender = {
-  joinPage: (c: Ctx, props: JoinPageProps) => Response | Promise<Response>;
 };

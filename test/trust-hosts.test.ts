@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import app from "../src/index";
+import app from "./app";
 import { isTrustedHost, normalizeHost, trustedHost } from "../src/trust-hosts";
 import * as adminDb from "../src/admin/db";
 import type { Env } from "../src/env";

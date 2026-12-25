@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
-import { renderHonoSitePage } from "../src/site-page-hono";
+import { renderSitePage } from "../src/site-page";
 
 const ORIGIN = "https://next.example.test";
 const TOKEN = "operator-override-guards-".padEnd(32, "x");
@@ -302,30 +302,28 @@ describe("pre-authentication attempt cap", () => {
   });
 });
 
-describe("operator page on the local Hono Worker", () => {
+describe("operator page", () => {
   it("renders the operator page with, without and behind a record", async () => {
     const observedAt = "2026-10-28T12:00:00.000Z";
     const settings = [
       { name: "ONLY_OVERRIDE", override: '"1"', baseline: null },
       { name: "ONLY_BASELINE", override: null, baseline: '"2"' },
     ];
-    const panel = { observedAt, record: { epoch: 7, enforcement: "pending", settings } };
-    const full = await renderHonoSitePage({ kind: "ops-overrides", panel });
+    const panel = { observedAt, record: { epoch: 7, enforcement: "pending" as const, settings } };
+    const full = await renderSitePage({ kind: "ops-overrides", panel });
     expect(full).toContain("<em>not reported</em>");
     expect(full).toContain("<em>not set</em>");
     expect(full).not.toContain("No overrides are set.");
-    const empty = await renderHonoSitePage({
+    const empty = await renderSitePage({
       kind: "ops-overrides",
       panel: { observedAt, record: { epoch: 0, enforcement: "pending", settings: [] } },
     });
     expect(empty).toContain("No overrides are set.");
-    const down = await renderHonoSitePage({
+    const down = await renderSitePage({
       kind: "ops-overrides",
       panel: { observedAt, record: null },
     });
     expect(down).toContain("Operator record unavailable");
-    expect(await renderHonoSitePage({ kind: "ops-overrides" })).toContain(
-      "Operator access required",
-    );
+    expect(await renderSitePage({ kind: "ops-overrides" })).toContain("Operator access required");
   });
 });

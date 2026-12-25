@@ -2,8 +2,7 @@ import type { Hono } from "hono";
 import type { Env } from "../env";
 import { safeRequestId } from "../http/request-log";
 import { createDiscordJoinCallback } from "./route-callback";
-import { registerJoinPageRoutes } from "./route-page";
-import { type JoinRender, type JoinSessionHooks } from "./route-shared";
+import type { JoinSessionHooks } from "./route-shared";
 import { registerJoinStartRoutes } from "./route-start";
 
 export {
@@ -15,18 +14,11 @@ export {
 } from "./route-shared";
 export type {
   EnvWithJoin,
-  JoinPageProps,
-  JoinRender,
   JoinRouteDeps,
   JoinSessionHooks,
 } from "./route-shared";
 
-export function registerJoinRoutes(
-  app: Hono<{ Bindings: Env }>,
-  hooks: JoinSessionHooks,
-  render: JoinRender,
-) {
-  registerJoinPageRoutes(app, render);
+export function registerJoinRoutes(app: Hono<{ Bindings: Env }>, hooks: JoinSessionHooks) {
   registerJoinStartRoutes(app, hooks);
   app.get("/join/callback", async (c) => {
     const completeDiscordJoin = createDiscordJoinCallback(

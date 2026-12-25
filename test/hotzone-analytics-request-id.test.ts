@@ -122,7 +122,7 @@ describe.each(PATHS)("%s board warning joins to http.request", (path) => {
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
       request_id: requestId,
-      route: path === "/hotzones" ? "/hotzones" : "/hotzones/:signal",
+      route: path,
       status: 200,
     });
     if (path !== "/hotzones") expect(requests[0]).not.toHaveProperty("hotzones_read");

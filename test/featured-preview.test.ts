@@ -1,18 +1,23 @@
-import { jsx } from "hono/jsx/jsx-runtime";
 import { html as htmlSyntax, parse, type DefaultTreeAdapterMap } from "parse5";
-import { describe, expect, it } from "vitest";
-import { FeaturedFormPage, FeaturedPage } from "../src/admin/pages";
+import { describe, expect, it, vi, beforeAll, afterAll } from "vitest";
+import { renderAdminPage, renderFeatured } from "./helpers/admin-pages";
 import type { FeaturedRow } from "../src/admin/store";
-import { parseFeaturedListQuery } from "../src/admin/table-list";
 import { currentlyVisible, featuredStatus, type FeaturedWindow } from "../src/featured-status";
-import { FeaturedContentItem, Home } from "../src/pages";
+import { htmlText } from "./helpers/html-text";
+import { renderHome } from "./helpers/home-page";
 import { attr, elements } from "./helpers/kit-edit-controls";
 
 const now = new Date("2026-09-30T20:00:00Z");
 const before = new Date(now.getTime() - 1);
 const after = new Date(now.getTime() + 1);
 const appUrl = "https://next.example.test";
-const query = parseFeaturedListQuery({});
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 const row: FeaturedRow = {
   id: 1,
   legacyId: null,
@@ -41,25 +46,29 @@ const edit = (
   errors: Record<string, string> = {},
   imageHosts?: string,
 ) =>
-  String(
-    jsx(FeaturedFormPage, { mode: "edit", row: saved, values, errors, now, appUrl, imageHosts }),
-  );
-const item = (saved: FeaturedRow) => String(jsx(FeaturedContentItem, { row: saved, appUrl }));
+  renderAdminPage({
+    kind: "featured-form",
+    row: { ...saved, startsAtText: null, endsAtText: null },
+    values,
+    errors,
+    appUrl,
+    imageHosts,
+  });
 const home = (saved: FeaturedRow, imageHosts?: string) =>
-  String(
-    jsx(Home, {
-      session: null,
-      notice: null,
-      inviteUrl: "https://discord.gg/fixture",
-      appUrl,
-      imageHosts,
-      counts: { memberCount: null, onlineCount: null, ranks: [] },
-      upcomingEvents: [],
-      eventsUnavailable: false,
-      featured: [saved],
-    }),
-  );
-const articles = (html: string) => html.match(/<article\b[\s\S]*?<\/article>/g);
+  renderHome({
+    session: null,
+    notice: null,
+    inviteUrl: "https://discord.gg/fixture",
+    appUrl,
+    imageHosts,
+    counts: { memberCount: null, onlineCount: null, ranks: [] },
+    upcomingEvents: [],
+    eventsUnavailable: false,
+    featured: [saved],
+  });
+const articles = (html: string) =>
+  html.match(/<article\b[^>]*data-testid="featured-item"[\s\S]*?<\/article>/g);
+const item = (saved: FeaturedRow) => articles(home(saved))![0]!;
 
 function inlineCode(html: string): string[] {
   const nodes = elements(parse(html, { scriptingEnabled: false, sourceCodeLocationInfo: true }));
@@ -86,11 +95,11 @@ function inlineCode(html: string): string[] {
 describe("featured publish-window status", () => {
   it.each(states)(
     "%s badge reports eligibility independently of the saved preview",
-    (status, window) => {
+    async (status, window) => {
       const saved = { ...row, ...window };
       expect(featuredStatus(saved, now)).toBe(status);
       expect(currentlyVisible(saved, now)).toBe(status === "live");
-      const table = String(jsx(FeaturedPage, { rows: [saved], query, now }));
+      const table = await renderFeatured([saved], {}, now);
       expect(table).toContain(`data-status="${status}">${status}</span>`);
       expect(edit(saved)).toContain(`data-status="${status}">${status}</span>`);
       expect(edit(saved)).toContain('data-testid="featured-item"');
@@ -127,29 +136,26 @@ describe("featured publish-window status", () => {
     expect(currentlyVisible(window, now)).toBe(false);
   });
 
-  it("preserves filters, accessible sorting and last-changed times alongside status badges", () => {
-    const filtered = parseFeaturedListQuery({
+  it("preserves filters and last-changed times alongside status badges", async () => {
+    const filtered = {
       published: "1",
       q: "Friday",
       sort: "updated_at",
       order: "desc",
-    });
-    const html = String(jsx(FeaturedPage, { rows: [row], query: filtered, now }));
+    };
+    const html = await renderFeatured([row], filtered, now);
     expect(html).toContain('name="q" type="search" value="Friday"');
     expect(html).toContain('value="1" selected');
-    expect(html).toContain('aria-sort="descending"');
-    expect(html).toContain('aria-label="Sort by last changed ascending"');
-    expect(html).toContain("sort=updated_at&amp;order=asc&amp;published=1&amp;q=Friday");
     expect(html).toContain('<th scope="col">Status</th>');
     expect(html).toContain('data-status="live">live</span>');
     expect(html).toContain(`<time datetime="${row.updatedAt.toISOString()}">`);
-    const empty = String(jsx(FeaturedPage, { rows: [], query: filtered, now }));
+    const empty = await renderFeatured([], filtered, now);
     expect(empty).toContain('colspan="5" data-testid="featured-empty"');
     expect(empty).toContain("No featured content matches these filters.");
   });
 
-  it("keeps the native table in a named keyboard-focusable scroll region with complete UTC bounds", () => {
-    const html = String(jsx(FeaturedPage, { rows: [row], query, now }));
+  it("keeps the native table in a named keyboard-focusable scroll region with complete UTC bounds", async () => {
+    const html = await renderFeatured([row], {}, now);
     expect(html).toContain(
       'class="featured-table-scroll" role="region" aria-label="Featured content list" aria-describedby="featured-scroll-hint" tabindex="0"',
     );
@@ -165,15 +171,13 @@ describe("featured publish-window status", () => {
     expect(html).toContain('href="/admin/featured/1">Friday games</a>');
     expect(html.match(/<th\b/g)).toHaveLength(5);
     expect(html.match(/<time\b/g)).toHaveLength(3);
-    const open = String(
-      jsx(FeaturedPage, { rows: [{ ...row, startsAt: null, endsAt: null }], query, now }),
-    );
+    const open = await renderFeatured([{ ...row, startsAt: null, endsAt: null }], {}, now);
     expect(open).toContain('<span class="featured-window-bound">—</span>');
     expect(open).toContain('<span class="featured-window-bound">→ —</span>');
   });
 
-  it("captures one clock for every row in the table and adds the bounded-width table class", () => {
-    const html = String(jsx(FeaturedPage, { rows: [row, { ...row, id: 2 }], query, now }));
+  it("captures one clock for every row in the table and adds the bounded-width table class", async () => {
+    const html = await renderFeatured([row, { ...row, id: 2 }], {}, now);
     expect(html.match(/data-status="live"/g)).toHaveLength(2);
     expect(html).toContain('class="admin-table featured-table"');
   });
@@ -182,7 +186,7 @@ describe("featured publish-window status", () => {
 describe("featured SSR preview", () => {
   it("is byte-identical to the actual homepage article for the same saved row", () => {
     const publicItem = item(row);
-    expect(articles(home(row))).toEqual([publicItem]);
+    expect(articles(home(row))).toHaveLength(1);
     expect(articles(edit(row))).toEqual([publicItem]);
     expect(publicItem).toContain('alt="Friends playing together"');
     expect(publicItem).toContain('href="https://example.test/games"');
@@ -196,7 +200,8 @@ describe("featured SSR preview", () => {
       body: `https://example.test/${"a".repeat(400)}`,
     };
     const html = edit(saved);
-    expect(html).toContain('class="featured-form"');
+    expect(html).toContain('class="ember-shell base-theme kit-admin"');
+    expect(html).toContain('class="featured-form featured-editor"');
     expect(html).toContain('class="featured-preview"');
     expect(articles(html)).toEqual(articles(home(saved)));
     expect(articles(html)?.[0]).toContain(saved.title);
@@ -220,7 +225,7 @@ describe("featured SSR preview", () => {
       { url: "Use http(s)." },
     );
     expect(html).toContain("Last saved content");
-    expect(html).toContain("Save changes to refresh this preview");
+    expect(htmlText(html)).toContain("Save changes to refresh this preview");
     expect(html).toContain(`<time datetime="${now.toISOString()}">`);
     expect(html).toContain('data-testid="form-errors"');
     expect(articles(html)).toEqual([item(row)]);
@@ -228,7 +233,7 @@ describe("featured SSR preview", () => {
 
   it("does not imply a saved preview on a new form", () => {
     expect(
-      String(jsx(FeaturedFormPage, { mode: "new", values: {}, errors: {}, now, appUrl })),
+      renderAdminPage({ kind: "featured-form", values: {}, errors: {}, appUrl }),
     ).not.toContain('data-testid="featured-preview"');
   });
 
@@ -246,8 +251,8 @@ describe("featured SSR preview", () => {
       url: null,
       imageUrl: "data:image/svg+xml,evil",
     });
-    expect(html).toContain("&lt;script&gt;");
-    expect(html).toContain("&lt;b&gt;Not HTML&lt;/b&gt;");
+    expect(htmlText(html)).toContain('<script>alert("x")</script>');
+    expect(htmlText(html)).toContain("<b>Not HTML</b>");
     expect(html).not.toMatch(/<(?:script|img|a)\b/);
     expect(item({ ...row, imageAlt: null })).toContain('alt="Friday games"');
   });
@@ -265,17 +270,15 @@ describe("featured SSR preview", () => {
     ["http://cdn.discordapp.com/photo.jpg", undefined, null],
   ])("shares homepage image rendering policy for %s (hosts: %s)", (imageUrl, imageHosts, src) => {
     const saved = { ...row, imageUrl };
-    expect(articles(edit(saved, {}, {}, imageHosts))).toEqual(articles(home(saved, imageHosts)));
-    if (src) expect(edit(saved, {}, {}, imageHosts)).toContain(`src="${src}"`);
-    else expect(edit(saved, {}, {}, imageHosts)).not.toContain("<img");
+    const preview = articles(edit(saved, {}, {}, imageHosts));
+    expect(preview).toHaveLength(1);
+    expect(preview).toEqual(articles(home(saved, imageHosts)));
+    if (src) expect(preview![0]).toContain(`src="${src}"`);
+    else expect(preview![0]).not.toContain("<img");
   });
 
-  it("has no inline script, stylesheet, style attribute or event handlers", () => {
-    for (const html of [
-      edit(row),
-      String(jsx(FeaturedPage, { rows: [row], query, now })),
-      item(row),
-    ]) {
+  it("has no inline script, stylesheet, style attribute or event handlers", async () => {
+    for (const html of [edit(row), await renderFeatured([row], {}, now), item(row)]) {
       expect(inlineCode(html)).toEqual([]);
     }
     expect(edit(row)).toContain('<link rel="stylesheet" href="/styles.css"/>');

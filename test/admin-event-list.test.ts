@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EVENT_PAGE_SIZE, eventListUrl, parseEventListQuery } from "../src/admin/event-list";
-import { adminApp } from "../src/admin/routes";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+import { adminApp } from "./helpers/admin-app";
 import { listEvents, type EventRow } from "../src/admin/store";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
@@ -291,7 +292,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(html).toContain('<th scope="col" aria-label="Starts (UTC)">');
       expect(html.match(/ aria-sort=/g)).toHaveLength(1);
       expect(html).toContain('aria-label="Sort by title descending"');
-      expect(html).toContain('Title<span aria-hidden="true"> ↑</span>');
+      expect(withoutSvelteMarkers(html)).toContain('Title<span aria-hidden="true"> ↑</span>');
       expect(html).toContain(
         "q=List+fixture&amp;status=published&amp;series=parent&amp;fill=full&amp;sort=title&amp;order=desc",
       );

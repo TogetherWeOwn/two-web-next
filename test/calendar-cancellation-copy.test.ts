@@ -1,9 +1,8 @@
+import { renderCalCard, renderMonthGrid } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
-import { CalCard } from "../src/events/pages-calendar-card";
-import { MonthGrid } from "../src/events/pages-calendar-grid";
+
 import {
   GRID_CANCELLED_COPY,
   SPOTS_LEFT_TESTID,
@@ -35,7 +34,7 @@ describe("cancelled schedule copy", () => {
 
   it("renders the exact existing-responses line on guest and member cards", async () => {
     for (const member of [false, true]) {
-      const html = await jsx(CalCard, {
+      const html = renderCalCard({
         e: cancellationEvent(),
         zone: ZONE,
         now: new Date("2099-01-01T12:00:00Z"),
@@ -43,14 +42,14 @@ describe("cancelled schedule copy", () => {
         member,
         inviteUrl: "https://discord.gg/example",
         loginReturnTo: "/events",
-      }).toString();
+      });
       expect(renderedText(html)).toContain("73 existing responses");
       expect(html).not.toContain('data-testid="signin"');
     }
   });
 
   it("suppresses the Full marker on a cancelled card at capacity", async () => {
-    const html = await jsx(CalCard, {
+    const html = renderCalCard({
       e: cancellationEvent({ goingCount: 100, goingOccupancy: 100 }),
       zone: ZONE,
       now: new Date("2099-01-01T12:00:00Z"),
@@ -58,7 +57,7 @@ describe("cancelled schedule copy", () => {
       member: false,
       inviteUrl: "https://discord.gg/example",
       loginReturnTo: "/events",
-    }).toString();
+    });
     expect(renderedText(html)).toContain("100 existing responses");
     expect(html).not.toContain(`data-testid="${SPOTS_LEFT_TESTID}"`);
     expect(html).not.toContain("Full");
@@ -66,21 +65,11 @@ describe("cancelled schedule copy", () => {
 
   it("shares one badge word between the card and the grid entry", async () => {
     expect(GRID_CANCELLED_COPY).toBe("Cancelled");
-    const html = await jsx(MonthGrid, {
+    const html = renderMonthGrid({
       state: cancellationState,
-      weeks: [
-        [
-          {
-            iso: "2099-01-15",
-            day: 15,
-            inMonth: true,
-            isToday: false,
-            events: [cancellationEvent()],
-          },
-        ],
-      ],
+      rows: [cancellationEvent()],
       zone: ZONE,
-    }).toString();
+    });
     expect(html).toContain(`<span class="schedule-badge">${GRID_CANCELLED_COPY}</span>`);
   });
 
@@ -97,11 +86,11 @@ describe("cancelled schedule copy", () => {
     expect(name.startsWith(visible)).toBe(true);
     expect(name).toContain(e.title);
     expect(name).toContain(cardDayLabel(e.startsAt, ZONE));
-    const html = await jsx(MonthGrid, {
+    const html = renderMonthGrid({
       state: cancellationState,
-      weeks: [[{ iso: "2099-01-15", day: 15, inMonth: true, isToday: false, events: [e] }]],
+      rows: [e],
       zone: ZONE,
-    }).toString();
+    });
     const link = /<a[^>]*data-cal-jump[^>]*aria-label="([^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
     expect(link).not.toBeNull();
     expect(renderedText(link![1]!).startsWith(renderedText(link![2]!))).toBe(true);
@@ -128,19 +117,23 @@ describe("cancelled schedule copy", () => {
   });
 
   it("names a cancelled continuation with both words, badge included", async () => {
-    const e = cancellationEvent({ title: "Game night spectacular raid evening alpha Hobbiton" });
+    const e = cancellationEvent({
+      title: "Game night spectacular raid evening alpha Hobbiton",
+      endsAt: new Date("2099-01-16T02:00:00Z"),
+    });
     const dayIso = "2099-01-16";
     const visible = `Continues ${gridTitle(e.title)} ${GRID_CANCELLED_COPY}`;
     const name = gridContinuationAccessibleName(e.title, dayIso, true);
     expect(name.startsWith(visible)).toBe(true);
     expect(name).toContain(e.title);
     expect(name).toContain(calendarDayLongLabel(dayIso));
-    const html = await jsx(MonthGrid, {
+    const html = renderMonthGrid({
       state: cancellationState,
-      weeks: [[{ iso: dayIso, day: 16, inMonth: true, isToday: false, events: [e] }]],
+      rows: [e],
       zone: ZONE,
-    }).toString();
-    const link = /<a[^>]*data-cal-jump[^>]*aria-label="([^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
+    });
+    const link =
+      /<a[^>]*data-cal-jump[^>]*aria-label="(Continues [^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
     expect(link).not.toBeNull();
     expect(link![0]).toContain('data-cancelled="true"');
     expect(renderedText(link![2]!)).toContain(`Continues ${gridTitle(e.title)}`);
@@ -156,21 +149,11 @@ describe("cancelled schedule copy", () => {
   });
 
   it("pins the cancelled hook and both badge-stacking rules", async () => {
-    const html = await jsx(MonthGrid, {
+    const html = renderMonthGrid({
       state: cancellationState,
-      weeks: [
-        [
-          {
-            iso: "2099-01-15",
-            day: 15,
-            inMonth: true,
-            isToday: false,
-            events: [cancellationEvent(), cancellationEvent({ status: "published" })],
-          },
-        ],
-      ],
+      rows: [cancellationEvent(), cancellationEvent({ status: "published" })],
       zone: ZONE,
-    }).toString();
+    });
     const links = [...html.matchAll(/<a[^>]*data-cal-jump[^>]*>/g)].map((m) => m[0]);
     expect(links).toHaveLength(2);
     expect(links[0]).toContain('data-cancelled="true"');

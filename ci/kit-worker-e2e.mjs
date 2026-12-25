@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -373,12 +372,7 @@ export default {
 
   if (args.length) {
     const { assertHotzoneSignalParity } = await import("./fixtures/kit-hotzone-signal-parity.mjs");
-    const on = await startWorker("kit-hotzone-signal", worker, assets, undefined, {
-      KIT_ROUTE_HOTZONE_SIGNAL: "true",
-    });
-    await listen(on.child, on.origin, () => on.log);
-    await assertHotzoneSignalParity({ hono, off: kit, on, databaseUrl });
-    on.child.kill("SIGTERM");
+    await assertHotzoneSignalParity({ worker: kit, databaseUrl });
   }
 
   const opsEntry = join(scratch, "kit-ops.mjs");
@@ -555,22 +549,16 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
       (page.headers.get("content-security-policy") ?? "").includes(`'sha256-${leafHash}'`),
       `${leaf} CSP allowlists the leaf style hash`,
     );
-    assert.doesNotMatch(html, /rel="stylesheet"/, `${leaf} ships zero stylesheet links`);
-    assert.match(
-      html,
-      /<body[^>]*class="[^"]*base-theme content-theme/,
-      `${leaf} paints the Hono body class`,
-    );
-    const styleBlocks = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
-    assert.equal(styleBlocks.length, 1, `${leaf} inlines exactly one style block`);
-    const servedHash = createHash("sha256").update(styleBlocks[0][1], "utf8").digest("base64");
-    assert.equal(servedHash, leafHash, `${leaf} style block matches the CSP hash`);
+    assert.match(html, /rel="stylesheet" href="\/styles\.css"/, `${leaf} links shared styles`);
+    assert.match(html, /rel="stylesheet" href="\/theme\.css"/, `${leaf} links the theme`);
+    assert.match(html, /class="ember-shell base-theme[^"]*" data-theme="content"/);
+    assert.doesNotMatch(html, /<style[\s>]/i, `${leaf} keeps styles external`);
     return html;
   }
   for (const leaf of ["/about", "/faq"]) {
     await assertContentLeaf(await fetch(`${origin}${leaf}`), leaf);
   }
-  console.log("PASS generated Worker content-leaf zero-stylesheet contract");
+  console.log("PASS generated Worker content pages with linked styles");
 
   const stagingEntry = join(scratch, "kit-static.mjs");
   await writeFile(

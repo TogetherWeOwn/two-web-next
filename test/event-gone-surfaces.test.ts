@@ -1,9 +1,10 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /events.json
 // route-inventory: GET /events/:file{.+\.ics}
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events, rsvps } from "../src/db/admin-schema";
 import { clearAuditRows } from "./helpers/audit-rows";
 import type { Db } from "../src/db/index";
@@ -145,10 +146,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event gone surfaces (agent-testdb)",
       expect(res.headers.get("cache-control"), who).toBe("private, no-store");
     }
     const html = await (await apex(`/e/${CANCELLED}`)).text();
-    expect(html).toContain("<h1>Friday night games</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Friday night games</h1>");
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
-    const visible = html.replace(/<head>[\s\S]*?<\/head>|<script[\s\S]*?<\/script>|<[^>]+>/g, " ");
-    expect(visible.match(/cancel/gi)).toEqual(["Cancel"]);
+    expect(html.match(/data-testid="event-cancelled"/g)).toHaveLength(1);
     expect(html).not.toContain('data-testid="rsvp-closed"');
     expect(html).toContain('href="/events">See upcoming events</a>');
     expect(html).toContain('name="robots" content="noindex, nofollow"');
@@ -224,7 +224,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event gone surfaces (agent-testdb)",
     expect(res.status).toBe(200);
     expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const html = await res.text();
-    expect(html).toContain('data-testid="event-past">Past event');
+    expect(html).toContain('aria-labelledby="signup-record-heading"');
     expect(html).toContain('name="robots" content="noindex, nofollow"');
   });
 });

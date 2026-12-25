@@ -6,7 +6,7 @@ import app from "../src/index";
 import {
   assertRouteInventory,
   assertRouteReferences,
-  routeInventory,
+  siteRouteInventory,
   type RouteInventoryEntry,
 } from "./helpers/route-inventory";
 
@@ -28,8 +28,8 @@ const docs = Object.fromEntries(
 );
 
 describe("mounted route inventory", () => {
-  it("matches the checked-in method, Hono path and reviewed auth class", () => {
-    assertRouteInventory(routeInventory(app), inventory);
+  it("matches the checked-in method, path and reviewed auth class", () => {
+    assertRouteInventory(siteRouteInventory(app), inventory);
   });
 
   it("has an endpoint-test reference and an exact parity/URL entry for every registration", () => {
@@ -40,12 +40,12 @@ describe("mounted route inventory", () => {
     "fails clearly when a dummy %s route is added to the mounted app",
     (method) => {
       const mounted = new Hono().route("/", app);
-      assertRouteInventory(routeInventory(mounted), inventory);
+      assertRouteInventory(siteRouteInventory(mounted), inventory);
       mounted.on(method, "/dummy-inventory-route", (c) => c.text("dummy"));
-      expect(() => assertRouteInventory(routeInventory(mounted), inventory)).toThrow(
+      expect(() => assertRouteInventory(siteRouteInventory(mounted), inventory)).toThrow(
         `Added route: ${method} /dummy-inventory-route`,
       );
-      expect(() => assertRouteInventory(routeInventory(mounted), inventory)).toThrow(
+      expect(() => assertRouteInventory(siteRouteInventory(mounted), inventory)).toThrow(
         "Update test/fixtures/route-inventory.json",
       );
     },
@@ -55,7 +55,7 @@ describe("mounted route inventory", () => {
     const withoutGate = {
       routes: app.routes.filter((route) => !(route.method === "ALL" && route.path === "/admin/*")),
     };
-    expect(() => assertRouteInventory(routeInventory(withoutGate), inventory)).toThrow(
+    expect(() => assertRouteInventory(siteRouteInventory(withoutGate), inventory)).toThrow(
       "Auth changed: GET /admin: moderator -> public",
     );
   });

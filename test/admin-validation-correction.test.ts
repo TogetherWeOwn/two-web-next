@@ -22,6 +22,7 @@ import {
   featuredRow,
   featuredValues,
   formFixtures,
+  formNames,
   globalError,
   key,
   summaryFragment,
@@ -48,20 +49,12 @@ beforeAll(async () => {
 });
 afterAll(() => compiler?.dispose());
 
-const names = [
-  "Hono event new",
-  "Kit event new",
-  "Hono featured new",
-  "Hono event edit",
-  "Kit event edit",
-  "Hono featured edit",
-];
 function fixture(name: string) {
   return rejected.find((f) => f.name === name)!;
 }
 
 describe("validation correction render contract", () => {
-  for (const name of names) {
+  for (const name of formNames) {
     it(`${name}: summarizes each real field error with one stable control link`, () => {
       const { html, errors, targets } = fixture(name);
       const summary = summaryFragment(html);
@@ -108,7 +101,7 @@ describe("validation correction render contract", () => {
       }
     });
   }
-  for (const name of [...names, "Kit featured new", "Kit featured edit"]) {
+  for (const name of formNames) {
     it(`${name}: an error-free form has no summary or rejected-draft marker`, () => {
       const f = clean.find((value) => value.name === name)!;
       expect(summaryFragment(f.html)).toBe("");
