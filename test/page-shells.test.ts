@@ -1,9 +1,8 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import rawApp from "../src/index";
 import { siteRouteInventory } from "./helpers/route-inventory";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { internalErrorHandler, maintenanceHandler, rateLimitExceeded } from "../src/errors";
@@ -54,8 +53,8 @@ function assertShell(html: string, path?: string) {
   }
 }
 
-function assertInventory(router: { routes: { method: string; path: string }[] }) {
-  const actual = siteRouteInventory(router)
+function assertInventory(routes: { method: string; path: string }[]) {
+  const actual = routes
     .filter((route) => route.method === "GET")
     .map((route) => route.path)
     .sort();
@@ -77,10 +76,9 @@ afterEach(() => {
 });
 
 it("classifies every mounted GET route, so new HTML pages cannot escape coverage", () => {
-  assertInventory(rawApp);
-  const changed = new Hono().route("/", rawApp);
-  changed.get("/new-page", (c) => c.html("uncovered"));
-  expect(() => assertInventory(changed)).toThrow();
+  const routes = siteRouteInventory();
+  assertInventory(routes);
+  expect(() => assertInventory([...routes, { method: "GET", path: "/new-page" }])).toThrow();
 });
 
 describe("every GET HTML route uses an accessible page shell (local fixtures)", () => {
@@ -283,8 +281,7 @@ it.each([429, 500, 503])(
   "branded %i pages preserve the same bypass and landmarks",
   async (status) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const errors = new Hono();
-    errors.get("/", (c) =>
+    const errors = errorFixture((c) =>
       status === 429
         ? rateLimitExceeded(c)
         : status === 503

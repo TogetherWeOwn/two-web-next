@@ -14,8 +14,8 @@ const startFaultIp = "192.0.2.52";
 const callbackFaultIp = "192.0.2.53";
 const publicReadsPerMinute = 120;
 
-// Loaded only by the loopback test entry. Neither renderer can reach Discord
-// or a database, and both see the same in-memory sessions and OAuth journeys.
+// Only the loopback test entry uses these in-memory sessions, OAuth journeys
+// and Discord responses. It cannot reach Discord or a database.
 export function authFixtureWorker(inner) {
   const store = createMemorySessionStore();
   const hits = new Map();
@@ -82,7 +82,6 @@ export function authFixtureWorker(inner) {
         }
         return Response.json(cookies);
       }
-      const flag = incoming.headers.get("x-fixture-auth-flag") ?? "unset";
       const target = incoming.headers.get("x-fixture-auth-app");
       const appUrl =
         target === "staging"
@@ -127,7 +126,6 @@ export function authFixtureWorker(inner) {
           ? moderatorRole
           : env.DISCORD_MODERATOR_ROLE_IDS,
         QA_AUTH_TOKEN: incoming.headers.get("x-fixture-qa-config") ?? undefined,
-        KIT_ROUTE_AUTH: flag === "unset" ? undefined : flag,
         FREEZE_BANNER_ENABLED: incoming.headers.get("x-fixture-freeze") ?? undefined,
         FREEZE_BANNER_DATES: "3–4 December",
         THROTTLE_STORE: async () => {

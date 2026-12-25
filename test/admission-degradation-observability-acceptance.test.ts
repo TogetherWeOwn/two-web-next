@@ -1,18 +1,15 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { requestContext } from "../src/http/context";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import realApp from "../src/index";
-import { throttled } from "../src/join/route-shared";
-import { profilesApp } from "../src/profiles/routes";
+import realApp from "./helpers/site-app";
+import { joinThrottleVerdict } from "../src/join/route-shared";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
-import { requestLog } from "../src/request-log";
-import { dispatchHookRequest } from "../src/route-ownership";
 import { createMemorySessionStore, hashToken, newSessionToken, type Sql } from "../src/sessions";
 import { throttleGuard } from "../src/throttle";
-import { trustHosts } from "../src/trust-hosts";
 import {
   captureDiagnosticStream,
   scanDiagnosticStream,
@@ -139,36 +136,10 @@ function correlated(response: Response) {
   expect(requests[0]).toMatchObject({ request_id: RAY, status: response.status });
 }
 
-async function throughKit(
-  request: Request,
-  fetch: (request: Request) => Response | Promise<Response>,
-) {
-  let forwards = 0;
-  const response = await dispatchHookRequest(
-    { request, url: new URL(request.url), route: { id: "/[...path]" }, locals: {} },
-    {
-      appUrl: ORIGIN,
-      honoFetch: async (original) => {
-        expect(original).toBe(request);
-        forwards += 1;
-        return fetch(original);
-      },
-      resolve: async () => {
-        throw new Error("Hono-owned action incorrectly sent to Kit SSR");
-      },
-    },
-  );
-  expect(forwards).toBe(1);
-  expect(response.headers.has("x-two-renderer")).toBe(false);
-  return response;
-}
-
-async function join(path: string, store: () => Promise<Sql | null>, kit = false) {
+async function join(path: string, store: () => Promise<Sql | null>) {
   const bindings = { ...env, JOIN_DEPS: { store }, SESSION_STORE: createMemorySessionStore() };
   const request = new Request(`${ORIGIN}${path}`, { headers });
-  return kit
-    ? throughKit(request, (r) => realApp.request(r, {}, bindings))
-    : realApp.request(request, {}, bindings);
+  return realApp.fetch(request, bindings);
 }
 function startVerdict(response: Response) {
   expect(response.status).toBe(302);
@@ -185,7 +156,6 @@ async function profile(
     owner?: boolean;
     form?: boolean;
     correlation?: boolean | string;
-    kit?: boolean;
     noStore?: boolean;
   } = {},
 ) {
@@ -209,16 +179,7 @@ async function profile(
       path: "/",
     })
   ).split(";")[0]!;
-  const app = new Hono<{ Bindings: Env }>();
-  if (options.correlation !== false) {
-    if (typeof options.correlation === "string")
-      app.use("*", async (c, next) => {
-        c.set("requestId", options.correlation as string);
-        await next();
-      });
-    else app.use("*", requestLog);
-  }
-  app.route("/", profilesApp({ sessionStore: sessions, store }));
+  const app = profilesApp({ sessionStore: sessions, store }, options.correlation ?? true);
   const bindings = {
     ...env,
     ...(options.noStore ? {} : { DATABASE_URL: "postgres://fixture.invalid/db" }),
@@ -236,9 +197,7 @@ async function profile(
     },
     body,
   });
-  const response = options.kit
-    ? await throughKit(request, (r) => app.request(r, {}, bindings))
-    : await app.request(request, {}, bindings);
+  const response = await app.request(request, undefined, bindings);
   return { response, saved: await store.find(OWNER) };
 }
 
@@ -251,14 +210,10 @@ describe("join degradation warnings", () => {
         fail: mode === "resolver" ? undefined : mode,
         error: failure(),
       });
-      const response = await join(
-        "/join/discord?source=private-query-marker",
-        async () => {
-          if (mode === "resolver") throw failure();
-          return fixture.sql;
-        },
-        true,
-      );
+      const response = await join("/join/discord?source=private-query-marker", async () => {
+        if (mode === "resolver") throw failure();
+        return fixture.sql;
+      });
       startVerdict(response);
       correlated(response);
       expect(fixture.calls.inserts).toBe(0);
@@ -271,7 +226,6 @@ describe("join degradation warnings", () => {
     const response = await join(
       "/join/callback?code=private-query-marker",
       async () => fixture.sql,
-      true,
     );
     expect(response.status).toBe(200);
     correlated(response);
@@ -296,27 +250,16 @@ describe("join degradation warnings", () => {
   it.each([undefined, "private-cookie-marker"])(
     "join does not invent correlation without a valid middleware id (%s)",
     async (id) => {
-      const app = new Hono<{ Bindings: Env }>();
-      if (id)
-        app.use("*", async (c, next) => {
-          c.set("requestId", id);
-          await next();
-        });
-      app.get("/join/discord", async (c) => (await throttled(c)) ?? c.body(null, 204));
-      const response = await app.request(
-        `${ORIGIN}/join/discord`,
-        { headers },
-        {
-          ...env,
-          JOIN_DEPS: {
-            store: async () => {
-              throw failure();
-            },
+      const bindings = {
+        ...env,
+        JOIN_DEPS: {
+          store: async () => {
+            throw failure();
           },
         },
-      );
-      expect(response.status).toBe(204);
-      expect(response.headers.has("x-request-id")).toBe(false);
+      };
+      const request = new Request(`${ORIGIN}/join/discord`, { headers });
+      expect(await joinThrottleVerdict(request, bindings, id)).toEqual({ limited: false });
       warning(JOIN_CODE, { throttle: "join", exception: "TypeError" });
     },
   );
@@ -368,7 +311,7 @@ describe("profile degradation warnings", () => {
     "owner save still succeeds (form=%s) with one bounded correlated warning",
     async (form) => {
       driver.sql = sqlFixture({ fail: "begin", error: failure() }).sql;
-      const { response, saved } = await profile({ form, kit: true });
+      const { response, saved } = await profile({ form });
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ saved: true, message: "Profile saved." });
       expect(saved?.bio).toBe("private-body-marker");
@@ -462,7 +405,7 @@ describe("host refusal correlation", () => {
           host: kind === "host" ? "hostile.example.test" : "next.example.test",
         },
       });
-      const response = await throughKit(request, (r) => realApp.request(r, {}, env));
+      const response = await realApp.fetch(request, env);
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toBe("no-store, private");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
@@ -472,18 +415,19 @@ describe("host refusal correlation", () => {
     },
   );
 
-  it("host refusal without requestLog does not invent an id", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.use("*", trustHosts());
-    app.get("/", (c) => c.text("allowed"));
-    const response = await app.request(
+  it("host refusal without a ray uses only the Kit-generated reference", async () => {
+    const response = await realApp.request(
       `${ORIGIN}/`,
-      { headers: { host: "hostile.example.test" } },
+      {
+        headers: { host: "hostile.example.test", "x-request-id": "private-cookie-marker" },
+      },
       env,
     );
     expect(response.status).toBe(404);
-    expect(response.headers.has("x-request-id")).toBe(false);
-    warning(HOST_CODE, { next_action: HOST_ACTION });
+    const id = response.headers.get("x-request-id");
+    expect(id).toBeTruthy();
+    expect(id).not.toBe("private-cookie-marker");
+    warning(HOST_CODE, { request_id: id, next_action: HOST_ACTION });
   });
 
   it("CONTROL: trusted host produces no refusal warning", async () => {
@@ -494,20 +438,17 @@ describe("host refusal correlation", () => {
   });
 
   it("CONTROL: existing throttleGuard failure is not relogged under a new code", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.use("*", requestLog);
-    app.get("/probe", async (c) => (await throttleGuard(c, "probe", 10)) ?? c.body(null, 204));
-    const response = await app.request(
-      `${ORIGIN}/probe`,
-      { headers },
-      {
-        ...env,
-        THROTTLE_STORE: async () => {
-          throw failure();
-        },
+    const bindings = {
+      ...env,
+      THROTTLE_STORE: async () => {
+        throw failure();
       },
-    );
-    expect(response.status).toBe(204);
+    };
+    const c = requestContext<{ Bindings: Env }>(new Request(`${ORIGIN}/probe`, { headers }), {
+      env: bindings,
+    });
+    c.set("requestId", RAY);
+    expect(await throttleGuard(c, "probe", 10)).toBeNull();
     expect(warns().map((line) => line.args)).toEqual([
       [
         "Throttle store failed; allowing the request.",

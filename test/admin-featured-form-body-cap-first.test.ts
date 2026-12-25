@@ -1,7 +1,7 @@
 // route-inventory: POST /admin/featured
 // route-inventory: POST /admin/featured/:id/delete
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { createFeatured, deleteFeatured, recordAccess } from "../src/admin/store";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { featuredContents } from "../src/db/admin-schema";

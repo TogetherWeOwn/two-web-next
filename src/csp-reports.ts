@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import type { Env } from "./env";
 import { warnInvalidConfigOnce } from "./config-warn";
 import { readCappedBody } from "./csp-report-body";
@@ -134,10 +133,4 @@ export async function processCspReport(
         });
     } catch {}
   }
-}
-
-export async function cspReportsRoute(c: Context<{ Bindings: Env }>): Promise<Response> {
-  c.header("cache-control", "no-store");
-  await processCspReport(c.req.raw, c.env);
-  return c.body(null, 204);
 }

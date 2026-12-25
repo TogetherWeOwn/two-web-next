@@ -1,5 +1,3 @@
-import type { Hono, MiddlewareHandler } from "hono";
-import { requestBodyLimit } from "../body-limit";
 import { send } from "../bot/client-transport";
 import type { Env } from "../env";
 import {
@@ -9,15 +7,16 @@ import {
   unhandledEndpointError,
 } from "../error-responses";
 import { limitRequestBody } from "../http/body-limit";
+import { decodeRoutePath } from "../http/path";
 import { safeRequestId } from "../http/request-log";
 import { readSession, type SessionReadMode, storeForEnv } from "../http/session";
 import { signedCookiePairs, verifySignedCookie } from "../http/signed-cookie";
 import { refusalBody, type RefusalCode } from "../json-refusal";
 import { isJsonMediaType } from "../media-type";
 import { isQaFixtureId, STAGING_APP_URL } from "../qa";
-import { crossOriginRefusal } from "../same-origin";
+
 import { SESSION_COOKIE } from "../session-cookie";
-import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle, throttle } from "../throttle";
+import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle } from "../throttle";
 import { revisionReadiness } from "../up-revision";
 
 const STAGING_BOT_ORIGIN = "https://two-bot-next-staging.5150.workers.dev";
@@ -25,10 +24,22 @@ const WORKER_VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export const STAGING_VOICE_MOVE_PATH = "/__probe/voice-move";
 export const STAGING_VOICE_SESSION_PATH = "/__probe/voice-move/session";
 export const KIT_STAGING_VOICE_ROUTES = [
-  { method: "POST", path: STAGING_VOICE_MOVE_PATH, enabled: true, reads: "public" },
-  { method: "POST", path: STAGING_VOICE_SESSION_PATH, enabled: true, reads: "public" },
+  {
+    method: "POST",
+    path: STAGING_VOICE_MOVE_PATH,
+    enabled: true,
+    allowEncoded: true,
+    reads: "public",
+  },
+  {
+    method: "POST",
+    path: STAGING_VOICE_SESSION_PATH,
+    enabled: true,
+    allowEncoded: true,
+    reads: "public",
+  },
 ] as const;
-type Web = { Bindings: Env };
+
 type Receipt = Awaited<ReturnType<typeof send>>;
 const SESSION_COOKIE_NAMES: ReadonlySet<string> = new Set([SESSION_COOKIE]);
 const OUTCOMES: ReadonlySet<unknown> = new Set([
@@ -121,7 +132,7 @@ async function probeSession(request: Request, env: Env, mode: Exclude<SessionRea
   const cookie = request.headers.get("cookie");
   if (!cookie) return null;
   const wire = signedCookiePairs(cookie, SESSION_COOKIE_NAMES).get(SESSION_COOKIE);
-  const signed = await verifySignedCookie(wire, env.SESSION_SECRET, "hono");
+  const signed = await verifySignedCookie(wire, env.SESSION_SECRET, "tolerant");
   return readSession(signed, env, () => storeForEnv(env), mode);
 }
 
@@ -211,26 +222,8 @@ async function moveMember(request: Request, env: Env, requestId?: string): Promi
   }
 }
 
-export function registerStagingVoiceMove(app: Hono<Web>): void {
-  const actionLimit = requestBodyLimit("action");
-  const moveThrottle = throttle("staging-voice-move", AUTH_THROTTLE_PER_MINUTE);
-  const gate: MiddlewareHandler<Web> = async (c, next) => {
-    c.header("cache-control", "no-store, private");
-    const refusal = stagingVoiceAdmission(c.req.raw, c.env);
-    if (refusal === 404) return voiceRefusal("not_found", 404, c.get("requestId"));
-    if (refusal === 403) return crossOriginRefusal(c);
-    return next();
-  };
-  app.post(STAGING_VOICE_MOVE_PATH, gate, actionLimit, moveThrottle, (c) =>
-    moveMember(c.req.raw, c.env, c.get("requestId")),
-  );
-  app.post(STAGING_VOICE_SESSION_PATH, gate, actionLimit, (c) =>
-    matchSession(c.req.raw, c.env, c.get("requestId")),
-  );
-}
-
 export async function fetchKitStagingVoiceProbe(request: Request, env: Env, requestId?: string) {
-  const path = new URL(request.url).pathname;
+  const path = decodeRoutePath(new URL(request.url).pathname);
   if (
     request.method !== "POST" ||
     (path !== STAGING_VOICE_MOVE_PATH && path !== STAGING_VOICE_SESSION_PATH)

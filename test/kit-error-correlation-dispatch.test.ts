@@ -50,7 +50,7 @@ describe("Kit dispatch correlation around the acceptance contract", () => {
       {
         appUrl: APP_URL,
         manifest: [{ method: "POST", path: "/about", enabled: true, reads: "public" }],
-        honoFetch: async () => new Response("must not hono", { status: 500 }),
+        resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
         resolve,
       },
     );
@@ -82,7 +82,7 @@ describe("Kit dispatch correlation around the acceptance contract", () => {
           reads: { resource: "join_attempts", action: "list", route: "admin.join-attempts.index" },
         },
       ],
-      honoFetch: async () => new Response("must not hono", { status: 500 }),
+      resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
       resolve: async () => {
         throw new TypeError("probe: cannot read properties of undefined");
       },
@@ -95,28 +95,6 @@ describe("Kit dispatch correlation around the acceptance contract", () => {
     expect(lines, "expected exactly one error.alert diagnostic").toHaveLength(1);
     expect(lines[0]!.event).toBe("error.alert");
     expect(lines[0]!.request_id).toBe(header);
-  });
-
-  it("Hono-fallback return keeps Hono's own header untouched", async () => {
-    const honoId = "01ARYZ6S41AAAAAAAAAAAAAAAA";
-    const request = new Request(new URL("/about", APP_URL).href, {
-      headers: { host: HOST, "cf-ray": RAY },
-    });
-    const res = await dispatchHookRequest(
-      { request, url: new URL(request.url), route: { id: "/[...path]" } },
-      {
-        appUrl: APP_URL,
-        manifest: [{ method: "GET", path: "/about", enabled: true, reads: "public" }],
-        honoFetch: async () => new Response("must not hono", { status: 500 }),
-        resolve: async () =>
-          new Response("<html>hono</html>", {
-            status: 200,
-            headers: { "content-type": "text/html", "x-request-id": honoId },
-          }),
-      },
-    );
-    expect(res.headers.get("x-request-id")).toBe(honoId);
-    expect(res.headers.get("x-two-renderer")).toBeNull();
   });
 });
 
@@ -217,7 +195,7 @@ describe("Kit guard 429s render the dispatch support reference", () => {
       {
         appUrl: APP_URL,
         manifest: [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }],
-        honoFetch: async () => new Response("must not hono", { status: 500 }),
+        resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
         resolve,
         pastArchive: (req, render, requestId) =>
           dispatchPastArchiveRequest(req, store, render, undefined, undefined, requestId),
@@ -243,7 +221,7 @@ describe("Kit guard 429s render the dispatch support reference", () => {
       {
         appUrl: APP_URL,
         manifest: [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }],
-        honoFetch: async () => new Response("must not hono", { status: 500 }),
+        resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
         resolve,
         pastArchive: (req, render, requestId) =>
           dispatchPastArchiveRequest(req, store, render, undefined, undefined, requestId),
@@ -372,7 +350,7 @@ describe("Kit guard 429s render the dispatch support reference", () => {
       const deps: HookDispatchDeps = {
         appUrl: APP_URL,
         manifest: [{ method: "GET", path: manifestPath, enabled: true, reads }],
-        honoFetch: async () => new Response("must not hono", { status: 500 }),
+        resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
         resolve: async () => new Response("must not resolve", { status: 500 }),
       };
       deps[dep] = wrapper;

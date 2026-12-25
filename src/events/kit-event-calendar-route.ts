@@ -1,9 +1,9 @@
-import { getPath, tryDecodeURIComponent } from "hono/utils/url";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 
 export const EVENT_CALENDAR_ROUTE = "/events/:file{.+\\.ics}";
 
 // Keep the literal mount and suffix, and require one segment. A line break
-// in the decoded segment goes to Hono's detail JSON route, where .+ fails.
+// in the decoded segment fails the .+ calendar pattern and goes to the detail JSON route.
 const singleCalendarPath = /^\/events\/([^/\r\n\u2028\u2029]+)\.ics$/;
 const legacyCalendarPath = /^\/events\/(.+)\.ics$/;
 
@@ -22,8 +22,8 @@ export const KIT_EVENT_CALENDAR_ROUTE = {
 export function kitEventCalendarKey(request: Request): string | undefined {
   // Match Hono's router decode followed by req.param(), including %25 and
   // escaped slashes. Kit params have already passed through its own decoder.
-  const key = singleCalendarPath.exec(getPath(request))?.[1];
-  return key === undefined ? undefined : tryDecodeURIComponent(key);
+  const key = singleCalendarPath.exec(decodeRoutePath(new URL(request.url).pathname))?.[1];
+  return key === undefined ? undefined : decodeRouteParameter(key);
 }
 
 export function kitLegacyEventCalendarKey(
@@ -32,6 +32,6 @@ export function kitLegacyEventCalendarKey(
   decoded: string | null,
 ): string | undefined {
   if (decoded !== null && KIT_EVENT_CALENDAR_ROUTE.dynamic.matches(raw, decoded)) return;
-  const key = legacyCalendarPath.exec(getPath(request))?.[1];
-  return key === undefined ? undefined : tryDecodeURIComponent(key);
+  const key = legacyCalendarPath.exec(decodeRoutePath(new URL(request.url).pathname))?.[1];
+  return key === undefined ? undefined : decodeRouteParameter(key);
 }

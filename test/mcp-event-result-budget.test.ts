@@ -30,7 +30,7 @@ vi.mock("../src/events/reads", async (importOriginal) => ({
 }));
 vi.mock("../src/events/routes-shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/routes-shared")>()),
-  publicReadGuard: async () => null,
+  fetchPublicReadGuard: async () => null,
 }));
 
 const CAP = API_PUBLIC_BOUNDS.maxBodyBytes;

@@ -10,8 +10,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { errorFixture, type ResponseHandler } from "./helpers/error-response";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import leafApp from "./app";
 import type { Db } from "../src/db/index";
@@ -28,9 +28,8 @@ import { resolveEventState, type EventStateStore } from "../src/kit-event-states
 import { loadHotzoneSignalData, loadHotzonesIndexData } from "../src/kit-hotzones";
 import { loadMembersBoardData } from "../src/kit-members";
 import { bufferedMemberHtml, memberReadBoundary } from "../src/member-reads";
-import { memberGate } from "../src/profiles/routes-gate";
 import { SESSION_COOKIE } from "../src/session-cookie";
-import { createMemorySessionStore, newSessionToken, type SessionStore } from "../src/sessions";
+import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string): string => readFileSync(join(root, p), "utf8");
@@ -787,10 +786,25 @@ describe("Hotzone page headers", () => {
   );
 });
 
-describe("Hono error-envelope twins", () => {
+function bufferedBoardError() {
+  return errorFixture(async (c) => {
+    await memberReadBoundary(
+      c,
+      { viewer: MEMBER_ID, resource: "leaderboard", action: "list", route: "leaderboards.members" },
+      async () => {
+        throw new Error("no audit write on this leg");
+      },
+      async () => {
+        await bufferedMemberHtml(c, "<p>Unknown season</p>", 400);
+      },
+    );
+    return c.res;
+  }).request("/board", {}, env);
+}
+
+describe("Shared error responses", () => {
   it("GREEN: app 404 carries no-store, private", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/twin-404", (c) => notFoundResponse(c, []));
+    const app = errorFixture((c) => notFoundResponse(c, []));
 
     const response = await app.request("/twin-404", {}, env);
 
@@ -799,8 +813,7 @@ describe("Hono error-envelope twins", () => {
   });
 
   it("GREEN: branded 403 carries no-store, private with Vary: Accept", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/twin-403", (c) => forbidden(c));
+    const app = errorFixture(forbidden);
 
     const response = await app.request("/twin-403", {}, env);
 
@@ -810,8 +823,7 @@ describe("Hono error-envelope twins", () => {
   });
 
   it("GREEN: branded 410 carries private, no-store", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/twin-410", (c) => gone(c));
+    const app = errorFixture(gone);
 
     const response = await app.request("/twin-410", {}, env);
 
@@ -820,8 +832,7 @@ describe("Hono error-envelope twins", () => {
   });
 
   it("GREEN: outage 503 carries no-store, private", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/twin-503", (c) => databaseUnavailable(c));
+    const app = errorFixture(databaseUnavailable);
 
     const response = await app.request("/twin-503", {}, env);
 
@@ -830,47 +841,37 @@ describe("Hono error-envelope twins", () => {
   });
 
   it("GREEN: member gate refuses a non-member 403 with no-store", async () => {
-    const fakeStore = {
-      get: async () => ({ userId: MEMBER_ID, username: "member", member: false, moderator: false }),
-    } as unknown as SessionStore;
-    const app = new Hono<{ Bindings: Env }>();
-    app.use(memberGate({ sessionStore: fakeStore }));
-    app.get("/members/board", (c) => c.text("unreached"));
-
+    const sessions = createMemorySessionStore();
+    const token = newSessionToken();
+    await sessions.create({
+      tokenHash: await hashToken(token),
+      userId: MEMBER_ID,
+      username: "member",
+      avatar: null,
+      member: false,
+      moderator: false,
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
     const pair = (
-      await serializeSigned(SESSION_COOKIE, newSessionToken(), SECRET, {
+      await serializeSigned(SESSION_COOKIE, token, SECRET, {
         path: "/",
         secure: true,
         httpOnly: true,
         sameSite: "Lax",
       })
     ).split(";")[0]!;
-    const response = await app.request("/members/board", { headers: { cookie: pair } }, gateEnv);
+    const response = await siteApp.request(
+      "/leaderboards/members",
+      { headers: { cookie: pair } },
+      { ...gateEnv, SESSION_STORE: sessions },
+    );
 
     expect(response.status).toBe(403);
     expectNoStore(response.headers.get("cache-control"));
   });
 
   it("GREEN: member-read boundary stamps a buffered 400 private, no-store", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.use(async (c, next) =>
-      memberReadBoundary(
-        c,
-        {
-          viewer: MEMBER_ID,
-          resource: "leaderboard",
-          action: "list",
-          route: "leaderboards.members",
-        },
-        async () => {
-          throw new Error("no audit write on this leg");
-        },
-        next,
-      ),
-    );
-    app.get("/board", (c) => bufferedMemberHtml(c, "<p>Unknown season</p>", 400));
-
-    const response = await app.request("/board", {}, env);
+    const response = await bufferedBoardError();
 
     expect(response.status).toBe(400);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -884,7 +885,7 @@ describe("Hono error-envelope twins", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("GREEN: Hono JSON canonical 301 stays cacheable — 301s are excluded from no-store", async () => {
+  it("GREEN: Kit JSON canonical 301 stays cacheable — 301s are excluded from no-store", async () => {
     const response = await siteApp.request(`/events/${KEY.toLowerCase()}`, {}, env);
 
     expect(response.status).toBe(301);
@@ -994,17 +995,12 @@ describe("binding and dispatch locks", () => {
   });
 });
 
-describe("Kit/Hono no-store equality", () => {
-  async function honoHeader(
-    mount: (app: Hono<{ Bindings: Env }>) => void,
-    path: string,
-  ): Promise<string | null> {
-    const app = new Hono<{ Bindings: Env }>();
-    mount(app);
-    return (await app.request(path, {}, env)).headers.get("cache-control");
+describe("Kit and shared handler no-store equality", () => {
+  async function handlerHeader(handler: ResponseHandler): Promise<string | null> {
+    return (await errorFixture(handler).request("/t", {}, env)).headers.get("cache-control");
   }
 
-  it("RED: event-states 403 equals the Hono 403 directive set", async () => {
+  it("RED: event-states 403 equals the shared 403 directive set", async () => {
     const seen: Record<string, string>[] = [];
     await resolveEventState({
       key: KEY,
@@ -1014,12 +1010,12 @@ describe("Kit/Hono no-store equality", () => {
       setHeaders: (headers) => seen.push(headers),
       store: eventStateStore({ event: eventRow("draft") }),
     });
-    const hono = await honoHeader((app) => app.get("/t", (c) => forbidden(c)), "/t");
+    const direct = await handlerHeader((c) => forbidden(c));
 
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
+    expectSameDirectives(seen[0]?.["cache-control"], direct);
   });
 
-  it("RED: event-states 404 equals the Hono 404 directive set", async () => {
+  it("RED: event-states 404 equals the shared 404 directive set", async () => {
     const seen: Record<string, string>[] = [];
     await resolveEventState({
       key: KEY,
@@ -1029,12 +1025,12 @@ describe("Kit/Hono no-store equality", () => {
       setHeaders: (headers) => seen.push(headers),
       store: eventStateStore({ event: null }),
     });
-    const hono = await honoHeader((app) => app.get("/t", (c) => notFoundResponse(c, [])), "/t");
+    const direct = await handlerHeader((c) => notFoundResponse(c, []));
 
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
+    expectSameDirectives(seen[0]?.["cache-control"], direct);
   });
 
-  it("RED: member-board 403 equals the Hono 403 directive set", async () => {
+  it("RED: member-board 403 equals the shared 403 directive set", async () => {
     const seen: Record<string, string>[] = [];
     await expect(
       loadMembersBoardData({
@@ -1047,12 +1043,12 @@ describe("Kit/Hono no-store equality", () => {
         dbForFn: noRead as () => Promise<Db | null>,
       }),
     ).rejects.toMatchObject({ status: 403 });
-    const hono = await honoHeader((app) => app.get("/t", (c) => forbidden(c)), "/t");
+    const direct = await handlerHeader((c) => forbidden(c));
 
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
+    expectSameDirectives(seen[0]?.["cache-control"], direct);
   });
 
-  it("RED: member-board 400 equals the Hono boundary-400 directive set", async () => {
+  it("RED: member-board 400 equals the shared boundary-400 directive set", async () => {
     const seen: Record<string, string>[] = [];
     await expect(
       loadMembersBoardData({
@@ -1065,28 +1061,13 @@ describe("Kit/Hono no-store equality", () => {
         dbForFn: noRead as () => Promise<Db | null>,
       }),
     ).rejects.toMatchObject({ status: 400 });
-    const app = new Hono<{ Bindings: Env }>();
-    app.use(async (c, next) =>
-      memberReadBoundary(
-        c,
-        {
-          viewer: MEMBER_ID,
-          resource: "leaderboard",
-          action: "list",
-          route: "leaderboards.members",
-        },
-        async () => true,
-        next,
-      ),
-    );
-    app.get("/board", (c) => bufferedMemberHtml(c, "<p>Unknown season</p>", 400));
-    const hono = (await app.request("/board", {}, env)).headers.get("cache-control");
+    const direct = (await bufferedBoardError()).headers.get("cache-control");
 
-    expect(hono).toBe("private, no-store");
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
+    expect(direct).toBe("private, no-store");
+    expectSameDirectives(seen[0]?.["cache-control"], direct);
   });
 
-  it("RED: member-board unreadable-session 503 equals the Hono 503 directive set", async () => {
+  it("RED: member-board unreadable-session 503 equals the shared 503 directive set", async () => {
     const seen: Record<string, string>[] = [];
     await expect(
       loadMembersBoardData({
@@ -1099,12 +1080,12 @@ describe("Kit/Hono no-store equality", () => {
         dbForFn: noRead as () => Promise<Db | null>,
       }),
     ).rejects.toMatchObject({ status: 503 });
-    const hono = await honoHeader((app) => app.get("/t", (c) => databaseUnavailable(c)), "/t");
+    const direct = await handlerHeader((c) => databaseUnavailable(c));
 
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
+    expectSameDirectives(seen[0]?.["cache-control"], direct);
   });
 
-  it("GREEN: event-states 410 already equals the Hono 410 directive set", async () => {
+  it("GREEN: event-states 410 already equals the shared 410 directive set", async () => {
     const seen: Record<string, string>[] = [];
     await resolveEventState({
       key: KEY,
@@ -1114,8 +1095,8 @@ describe("Kit/Hono no-store equality", () => {
       setHeaders: (headers) => seen.push(headers),
       store: eventStateStore({ event: eventRow("cancelled") }),
     });
-    const hono = await honoHeader((app) => app.get("/t", (c) => gone(c)), "/t");
+    const direct = await handlerHeader((c) => gone(c));
 
-    expectSameDirectives(seen[0]?.["cache-control"], hono);
+    expectSameDirectives(seen[0]?.["cache-control"], direct);
   });
 });

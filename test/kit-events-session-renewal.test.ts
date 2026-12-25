@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import type { Env } from "../src/env";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { fetchKitSignOut } from "../src/kit-sign-out";
@@ -64,7 +64,7 @@ async function site({ moderator = false, status = 200 } = {}) {
     };
     return dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch: async () => new Response("hono"),
+      resolveUnmatched: async () => new Response("unmatched"),
       resolve: page,
       eventsPage: (incoming, render) => dispatchEventsRequest(incoming, env, render),
       eventsRenewalFor: kitEventsRenewalFor(env),

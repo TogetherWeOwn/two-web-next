@@ -144,7 +144,7 @@ it.each(["none", "read", "write"] as const)(
     });
     const url = new URL("/hotzones?season=2026&fixture=private-value", appUrl);
     const request = new Request(url, { headers: { accept: "text/html", "cf-ray": RAY } });
-    const honoFetch = vi.fn(async () => new Response("unexpected Hono route"));
+    const resolveUnmatched = vi.fn(async () => new Response("unexpected Hono route"));
     const resolve = async ({ locals }: HookEventLike) => {
       const headers = new Headers({ "content-type": "text/html" });
       try {
@@ -169,7 +169,7 @@ it.each(["none", "read", "write"] as const)(
         {
           appUrl,
           resolve,
-          honoFetch,
+          resolveUnmatched,
           hotzones: (request, render, id) =>
             dispatchHotzonesRequest(request, env, render, async () => null, id),
         },
@@ -178,7 +178,7 @@ it.each(["none", "read", "write"] as const)(
 
     const failed = failure === "read";
     const status = failed ? 503 : 200;
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe("kit");
     expect(response.status).toBe(status);
     expect(response.headers.get("x-request-id")).toBe(RAY);

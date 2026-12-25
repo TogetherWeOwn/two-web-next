@@ -1,13 +1,13 @@
 import { PgDialect, type PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { AccessEntry } from "../src/access-log";
 import { readKitVoiceSeeding } from "../src/profiles/kit-voice-stats";
 import { profilePages } from "./helpers/profiles-app";
-import { type ProfileDeps } from "../src/profiles/routes";
+import type { ProfileDeps } from "../src/profiles/routes-shared";
 import {
   MEMBER_MILESTONES_CAP,
   MEMBER_STATS_BUDGET_MS,

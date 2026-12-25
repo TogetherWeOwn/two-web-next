@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
 import { parseRenderedPage, renderedAttribute, renderedElements } from "../rendered-page.mjs";
@@ -24,7 +24,6 @@ export default {
     const sends = [];
     const bindings = {
       ...env,
-      KIT_ROUTE_ADMIN: request.headers.get("x-fixture-admin") === "on" ? "true" : "false",
       DISCORD_BOT_TOKEN: "",
       SYNC_EVENT_QUEUE: {
         async send(message, options) {
@@ -49,8 +48,6 @@ export default {
         },
       },
     };
-    request = new Request(request);
-    request.headers.delete("x-fixture-admin");
     const response = await withEnv(bindings, () => inner.fetch(request, bindings, context));
     const headers = new Headers(response.headers);
     headers.set("x-fixture-outbound", String(attempts));
@@ -61,13 +58,13 @@ export default {
   );
 }
 
-export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl }) {
+export async function assertKitAdminRsvpControls({ root, kit, databaseUrl }) {
   const sql = postgres(databaseUrl, { max: 1 });
   const actor = 900000000000000000n + BigInt(`0x${randomBytes(7).toString("hex")}`);
   const [moderatorId, holderId, headId, nextId] = [0n, 1n, 2n, 3n].map((n) => String(actor + n));
   const sessionHashes = [];
   const keys = [];
-  const ips = new Map([hono, off, on].map((worker, i) => [worker, `198.51.100.${61 + i}`]));
+  const ips = new Map([root, kit].map((worker, i) => [worker, `198.51.100.${61 + i}`]));
   const json = { accept: "application/json", "content-type": "application/json" };
 
   async function session(id, moderator, expired = false) {
@@ -78,12 +75,10 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
       (token_hash, status_hash, user_id, username, member, moderator, expires_at, roles_checked_at)
       values (${hash}, ${hash}, ${id}, 'Synthetic RSVP controls', true, ${moderator},
         now() + make_interval(mins => ${expired ? -1 : 60}), now())`;
-    const cookie = await generateSignedCookie(
-      SESSION_COOKIE,
-      token,
-      FIXTURE_SECRETS.SESSION_SECRET,
-      { path: "/", secure: true },
-    );
+    const cookie = await serializeSigned(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
+      path: "/",
+      secure: true,
+    });
     return cookie.split(";", 1)[0];
   }
 
@@ -123,7 +118,6 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
       headers: {
         origin: worker.origin,
         "cf-connecting-ip": ips.get(worker),
-        ...(worker === on ? { "x-fixture-admin": "on" } : {}),
         accept: "text/html",
         ...options.headers,
       },
@@ -133,11 +127,7 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
     const label = `${worker.name} ${path}`;
     const text = await response.text();
     assert.equal(response.status, status, label);
-    assert.equal(
-      response.headers.get("x-two-renderer"),
-      worker === on && path.startsWith("/admin/") ? "kit" : null,
-      label,
-    );
+    assert.equal(response.headers.get("x-two-renderer"), "kit", label);
     assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/, label);
     assert.match(
       response.headers.get("content-security-policy") ?? "",
@@ -207,7 +197,7 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
     const invalidEvents = [draft, ended, malformed];
     const invalidBefore = await Promise.all(invalidEvents.map(snapshot));
 
-    for (const worker of [hono, off, on]) {
+    for (const worker of [root, kit]) {
       const event = await seed("published");
       const { id, key, path, jobKey } = event;
       await sql`insert into rsvps (event_id, user_id, status, created_at, synced_to_discord_at)
@@ -370,7 +360,5 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
       await sql.end({ timeout: 1 });
     }
   }
-  console.log(
-    "PASS installed moderator RSVP pause and reopen admission, fallback, audit and FIFO parity",
-  );
+  console.log("PASS installed moderator RSVP pause and reopen admission, audit and FIFO parity");
 }

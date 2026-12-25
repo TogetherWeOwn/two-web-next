@@ -1,6 +1,6 @@
 // route-inventory: GET /events.json
 // route-inventory: PATCH /events/:key
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";

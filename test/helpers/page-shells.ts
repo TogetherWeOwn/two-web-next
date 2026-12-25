@@ -1,6 +1,6 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import app from "../app";
 import { events, featuredContents } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";

@@ -1,9 +1,8 @@
-import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { Db } from "../src/db/index";
 import type { Env, Session } from "../src/env";
-import { registerRsvpRoutes } from "../src/events/routes-rsvp";
+import { eventWrites } from "./helpers/events-app";
 import { RSVP_HONEY_FIELD } from "../src/islands/contracts";
 import type { QueueMessage } from "../src/jobs/types";
 import { fakeRsvpDb } from "./helpers/fake-rsvp-db";
@@ -26,8 +25,7 @@ const MEMBER: Session = {
 };
 const readSession = vi.fn(async () => MEMBER);
 const send = vi.fn(async (_message: unknown) => {});
-const app = new Hono<{ Bindings: Env }>();
-registerRsvpRoutes(app, readSession);
+const app = eventWrites(readSession);
 const baseEnv = {
   APP_URL,
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
@@ -214,7 +212,7 @@ it("caps and authorizes RSVP PUT before spending a budget, then commits before d
   const env = {
     ...baseEnv,
     ADMIN_DB: { transaction } as unknown as Db,
-    SYNC_EVENT_QUEUE: { send: queueSend },
+    SYNC_EVENT_QUEUE: { send: queueSend } as unknown as Env["SYNC_EVENT_QUEUE"],
   };
   const request = (size: number) => {
     const prefix = "status=going&padding=";
@@ -332,7 +330,11 @@ function withdrawalFixture(options: { exists?: boolean; limited?: boolean } = {}
   const queueSend = vi.fn(async (_message: unknown) => {
     trace.push(deleted ? "dispatch" : "dispatch-before-commit");
   });
-  const env = { ...baseEnv, ADMIN_DB: db, SYNC_EVENT_QUEUE: { send: queueSend } };
+  const env = {
+    ...baseEnv,
+    ADMIN_DB: db,
+    SYNC_EVENT_QUEUE: { send: queueSend } as unknown as Env["SYNC_EVENT_QUEUE"],
+  };
   return { env, trace, queueSend, readyToCommit, release, deleted: () => deleted };
 }
 

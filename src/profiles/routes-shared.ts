@@ -1,7 +1,6 @@
-import type { Context, Hono } from "hono";
-import type { AccessDecl, AccessSink } from "../access-log";
+import type { AccessSink } from "../access-log";
 import type { Db } from "../db/index";
-import type { Env } from "../env";
+
 import type { checkJoinThrottle } from "../join/service";
 import type { SessionStore } from "../sessions";
 import type { MemberStatsSource } from "./stats";
@@ -27,11 +26,3 @@ export type BoardViewEntry = {
   season: string;
   resultCount: number;
 };
-export type Vars = {
-  viewerId: string;
-  access: AccessDecl;
-  viewer: Viewer;
-  boardView?: BoardViewEntry;
-};
-export type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
-export type ProfileApp = Hono<{ Bindings: Env; Variables: Vars }>;

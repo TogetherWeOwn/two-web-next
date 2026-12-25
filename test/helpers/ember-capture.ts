@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import postgres from "postgres";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { SESSION_COOKIE } from "../../src/session-cookie";
 import {
   createPostgresSessionStore,

@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import { alertRequestError } from "../alerts";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
@@ -24,7 +24,7 @@ export async function writeKitReconciliation(
     };
   }
 
-  const c = new Context<{ Bindings: Env }>(request, { env });
+  const c = requestContext<{ Bindings: Env }>(request, { env });
   const refused = await cap(c, () => Promise.resolve());
   if (refused) return { status: refused.status };
   const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);

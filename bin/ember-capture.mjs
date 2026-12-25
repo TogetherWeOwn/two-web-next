@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { parseSigned } from "hono/utils/cookie";
+import { parseSigned } from "../test/helpers/signed-cookie.mjs";
 import { createEmberCapture } from "../test/helpers/ember-capture.ts";
 import { captureManifest } from "../test/helpers/ember-capture-data.ts";
 import { verifyCaptureSession } from "../test/helpers/ember-capture-session.ts";

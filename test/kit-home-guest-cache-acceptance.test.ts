@@ -81,7 +81,7 @@ beforeAll(async () => {
         `export const dispatchHome = (args) => dispatchHookRequest({ ...args, route: { id: "/" } }, {
           appUrl: args.url.origin,
           manifest: ROUTE_MANIFEST.map((entry) => entry.path === "/" ? { ...entry, enabled: true } : entry),
-          honoFetch: async () => { throw new Error("Unexpected Hono fallback"); },
+          resolveUnmatched: async () => { throw new Error("Unexpected Hono fallback"); },
           homePanelsFor: (request) => prepareKitHomePanels(env, request),
           resolve: async (event) => Response.json(await routeLoad({ ...args, locals: event.locals })),
         });`,

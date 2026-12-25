@@ -1,9 +1,9 @@
 import site from "./app";
 import { siteRouteInventory } from "./helpers/route-inventory";
 import { createHash } from "node:crypto";
-import { Hono } from "hono";
+
 import { describe, expect, it } from "vitest";
-import rawApp from "../src/index";
+
 import type { Env } from "../src/env";
 import { LEAF_CRITICAL_CSS, LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
 
@@ -101,7 +101,7 @@ async function classifyResponse(
 
 const PARAM_RE = /:([a-zA-Z0-9_]+)(\{[^}]*\})?/g;
 function concretePaths(): string[] {
-  const paths = siteRouteInventory(rawApp)
+  const paths = siteRouteInventory()
     .filter((r) => r.method === "GET" || r.method === "ALL")
     .map((r) =>
       r.path
@@ -130,48 +130,33 @@ async function sweepAll(): Promise<SweepOutcome[]> {
 }
 
 function canaryFixture() {
-  const fixture = new Hono();
-  fixture.get("/clean", (c) => {
-    c.header("Content-Security-Policy", "default-src 'self'; style-src 'self'");
-    return c.html(
-      '<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body>clean</body></html>',
-    );
-  });
-  fixture.get("/canary", (c) => {
-    c.header("Content-Security-Policy", "default-src 'self'; style-src 'self'");
-    return c.html(
-      "<!doctype html><html><head><style>p{color:red}</style></head><body>canary</body></html>",
-    );
-  });
-  fixture.get("/wrong-block", (c) => {
-    c.header(
-      "Content-Security-Policy",
-      `default-src 'self'; style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`,
-    );
-    return c.html(
-      "<!doctype html><html><head><style>p{color:blue}</style></head><body>wrong bytes</body></html>",
-    );
-  });
-  fixture.get("/extra-block", (c) => {
-    c.header(
-      "Content-Security-Policy",
-      `default-src 'self'; style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`,
-    );
-    return c.html(
-      `<!doctype html><html><head>${EXPECTED_BLOCK}<style>p{color:red}</style></head><body>extra block</body></html>`,
-    );
-  });
-  fixture.get("/skipped-wide", (c) => {
-    c.header(
-      "Content-Security-Policy",
-      `default-src 'self'; style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`,
-    );
-    return c.redirect("/clean", 302);
-  });
-  fixture.get("/skipped-clean", (c) => {
-    c.header("Content-Security-Policy", "default-src 'self'; style-src 'self'");
-    return c.redirect("/clean", 302);
-  });
+  const fixture = {
+    request(path: string) {
+      const headers = new Headers({
+        "Content-Security-Policy":
+          "default-src 'self'; style-src 'self'" +
+          (["/wrong-block", "/extra-block", "/skipped-wide"].includes(path)
+            ? ` 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`
+            : ""),
+      });
+      if (path === "/skipped-clean" || path === "/skipped-wide") {
+        headers.set("location", "/clean");
+        return new Response(null, { status: 302, headers });
+      }
+      const blocks: Record<string, string> = {
+        "/clean": '<link rel="stylesheet" href="/styles.css">',
+        "/canary": "<style>p{color:red}</style>",
+        "/wrong-block": "<style>p{color:blue}</style>",
+        "/extra-block": `${EXPECTED_BLOCK}<style>p{color:red}</style>`,
+      };
+      if (!blocks[path]) throw new Error("Missing inline style fixture");
+      headers.set("content-type", "text/html; charset=UTF-8");
+      return new Response(
+        `<!doctype html><html><head>${blocks[path]}</head><body>fixture</body></html>`,
+        { headers },
+      );
+    },
+  };
   return fixture;
 }
 

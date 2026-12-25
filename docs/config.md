@@ -19,9 +19,7 @@ PRs, logs or command arguments.
   without substitution.
 - **staging:** the reviewed Kit Worker configuration is
   [`web/wrangler.staging.jsonc`](../web/wrangler.staging.jsonc); it points at
-  `next.togetherweown.com`. SvelteKit serves every page there. The
-  `KIT_ROUTE_*` settings below choose only who answers the endpoints that are
-  not pages, and this config sets only `KIT_ROUTE_SEO`. No workflow deploys
+  `next.togetherweown.com`. SvelteKit handles pages and endpoints there. No workflow deploys
   this Worker. Pull request previews copy its config
   ([`scripts/preview.sh`](../scripts/preview.sh)).
   The `staging` Environment supplies deployment-scoped values; it is not a
@@ -97,7 +95,6 @@ an actual code fallback or a checked-in Wrangler value, not a recommended value.
 | `SOURCE_EVIDENCE_VERIFIER_INCIDENT_ID` | Evidence-verifier authorized incident var (runtime-only, never Worker config) | staging only; no grant provisioned | Unset; verifier inert | Canonical positive ID only, and the request path ID must equal it. Unparseable/mismatched ID gets 403 (non-canonical path IDs get 422) without a source read. |
 | `SOURCE_EVIDENCE_VERIFIER_ISSUED_AT` | Evidence-verifier authorization start, epoch ms (runtime-only, never Worker config) | staging only; no grant provisioned | Unset; verifier inert | With the expiry instant it pins an issued-to-expiry window of at most one hour containing now; otherwise 403 without a source read. |
 | `SOURCE_EVIDENCE_VERIFIER_EXPIRES_AT` | Evidence-verifier authorization end, epoch ms (runtime-only, never Worker config) | staging only; no grant provisioned | Unset; verifier inert | Must be after now and within the one-hour window from the issued instant; otherwise 403 without a source read. |
-| `KIT_ROUTE_ADMIN_SOURCE_EVIDENCE` | Optional Kit route ownership var | Kit Worker | Kit by default | Exact GET, HEAD and registered method refusals use Kit. Set `false` to restore Hono. Both paths enforce the staging, bearer, incident and time-window checks. |
 | `CSP_REPORT_SAMPLE_RATE` | Optional numeric var | dev/staging/prod | `1.0` | Absent/blank/nonfinite values fall back to 1; nonblank nonfinite values warn once per setting per isolate (name/action only, never the value). Parsed values still silently clamp to 0–1 (`parseFloat` accepts numeric prefixes). Violation sampling precedes the shared per-isolate log budget; setting 1 does not bypass that budget. Report sink remains 204. |
 | `BOT_ENDPOINT_URL` | Optional bot base URL (signed actions/observations and bearer-only operator read) | dev: stub only; staging: provision separately; prod: no new access implied | None | Missing/non-HTTPS URL fails read observation closed to `bot_unreachable`; redirects are refused. The jobs Worker (`JobsEnv`) uses the same three bindings to send sync/announcement/role jobs; if any is missing the job fails terminally and alerts (`queue.failing`), never acks as success. Its 10-minute run also sends the members who hide from leaderboards here; with all three missing it skips that, and the bot keeps its own boards unavailable. A URL that is not bare HTTPS (another scheme, embedded credentials, query or fragment, missing host, or unparseable) sends no signed request: the job sees `bot unreachable` and retries as it would for a down bot; a 3xx answer is refused, not followed. |
 | `BOT_KEY_ID` | Optional bot signing key identifier | dev/staging/prod | None | Missing ID fails observation closed; no implicit production key selection. |
@@ -149,28 +146,10 @@ an actual code fallback or a checked-in Wrangler value, not a recommended value.
 | `INTERNAL_ACTION_QUEUE` | Required Queue producer binding (`JobsEnv`) | dev: local Queue; staging/prod: provisioned Queue | Main Wrangler: `two-internal-action`; local config: `two-internal-action-local` | Declared/configured but no consumer reads this producer property in current source; both configured queue consumers share the Worker dispatch path. No application-side default. |
 | `HYPERDRIVE` | Optional Hyperdrive legacy alias (`JobsEnv`) | dev/staging/prod | Unbound in Wrangler | Jobs use this only when nonempty `DATABASE_URL` and `DB.connectionString` are both absent/empty. With no usable database source, job DB selection throws. No retry fallback after a connection error. |
 | `LIVE_HUB` | Optional Durable Object binding (`LiveHub`) | staging previews: own class; prod: the class in `two-web-jobs-production` | Unbound | The switch for [live Discord data](architecture.md#live-discord-data). Unbound: both live routes answer 503, pages load no live script and use their stored numbers. Bound, but the bot or the hub is down: pages say that voice numbers are not available and fall back to stored counts. The hub checks the bot's signature with its own Worker's `BOT_KEY_ID` and `BOT_SHARED_SECRET`. A preview takes the second from the GitHub `staging` environment secret `LIVE_FEED_SECRET`, which must equal the staging bot Worker's secret `TWO_INTERNAL_WEB_JOBS_SECRET`; that bot also needs `TWO_LIVE_SITE_ORIGIN` set to the preview. Without it the hub refuses every post. |
-| `KIT_ROUTE_AUTH` | Optional rollback variable | Kit Worker | Kit by default | Set `false` to restore Hono for Discord login, Join OAuth, status, both logout routes and QA login. Both handlers share signed cookies and one-time OAuth state. QA login requires the canonical staging configuration and credentials. Outside staging it returns 404. |
-| `KIT_ROUTE_FEEDS` | Optional rollback variable | Kit Worker | Kit by default | Unset or `true` selects Kit for GET and HEAD on `/events.ics`, `/events.rss`, `/events/<key>.ics` and `/events.json`. Set `false` to restore Hono. Calendar and RSS responses can remain fresh for up to five minutes after rollback. Successful JSON responses use `private, no-cache`. [Production release procedure](operations/03_release.md#production-release-gate). |
-| `KIT_ROUTE_EVENT_JSON` | Optional rollback variable | Kit Worker | Kit by default | Unset or `true` selects Kit. Set `false` for Hono. This covers GET and HEAD on single-segment `/events/<key>` JSON reads. The route retains the non-rotating session check and private cache policy. Feed paths use their own flag. |
-| `KIT_ROUTE_PUBLIC_API` | Optional rollback variable | Kit Worker | Kit by default | Unset or `true` selects Kit. Set `false` for Hono. This covers GET and HEAD on `/api/public/events`, `/api/public/events/<key>`, `/api/public/community`, `/api/public/join` and `/openapi.json`. Fresh cached responses can survive rollback for up to one minute on the API and up to an hour on OpenAPI. |
-| `KIT_ROUTE_MCP` | Optional Kit route-rollout var | Kit Worker | Kit by default | Exact POST and OPTIONS on `/mcp` use Kit. Set `false` to restore Hono. The four public tools are read-only. |
-| `KIT_ROUTE_EVENT_MARKDOWN` | Optional rollback variable | Kit Worker | Kit by default | Unset or `true` selects Kit for GET and HEAD on `/events.md` and paths matching Hono's `/e/:file{.+\.md}` suffix route. Setting `false` restores Hono, subject to the existing five-minute public cache lifetime. [Production release procedure](operations/03_release.md#production-release-gate). |
-| `KIT_ROUTE_SEO` | Optional Kit route-rollout var | Kit Worker | Kit by default | GET and HEAD on `/robots.txt`, `/sitemap_index.xml` and the origin `/sitemap.xml` redirect use Kit. Set `false` to restore Hono. The edge redirect is separate. Robots and index responses can remain cached for an hour. Keep the explicit production catalog setting. |
-| `KIT_ROUTE_SECURITY_TXT` | Optional rollback variable | Kit Worker | Kit by default | Unset or `true` selects Kit for trusted GET and HEAD on `/.well-known/security.txt`. Set `false` to restore Hono. Successful responses keep `public, max-age=3600`. Fresh cached responses can survive rollback for up to an hour. [Production release procedure](operations/03_release.md#production-release-gate). |
-| `KIT_ROUTE_STATIC_TEXT` | Optional rollback variable | Kit Worker | Kit by default | Unset or `true` selects Kit for GET and HEAD on static Markdown, `/llms.txt`, `/discord`, `/login` and `/community`. Set `false` to use the previous endpoint handlers. With games or deals linked, Kit still owns `/llms.txt` so catalog discovery stays accurate. Cached Markdown can last one hour. The redirects are uncacheable. |
-| `KIT_ROUTE_ADMIN_QUEUE_PREVIEW` | Optional Kit route-rollout var | Kit Worker | Kit by default | Kit handles GET and HEAD on the exact `/admin/queue/failed/:id/preview` path. Set `false` to restore Hono. Preview still requires its own enable flag, the canonical staging URL and origin, and the dedicated moderator. Outside staging both methods return 404. With admission enabled, same-origin HEAD returns 405. |
-| `KIT_ROUTE_PROFILE_WRITES` | Optional rollback variable | Kit Worker | Kit by default | Kit handles PATCH and native POST on `/members/:user`. Set `false` to restore Hono for both saves. Profile pages stay on Kit. |
-| `KIT_ROUTE_AGENT_EVENTS` | Optional rollback variable | Kit Worker | Kit by default | Kit handles the exact `POST /api/agent-events`. Set `false` to restore Hono. `AGENT_EVENTS_ENABLED` still controls ingress independently. |
-| `KIT_ROUTE_RSVP_WRITES` | Optional rollback variable | Kit Worker | Kit by default | Applies to PUT and DELETE on `/events/:key/rsvp`, its method refusals and native POST on `/e/:key/rsvp`. Set `false` for Hono. When omitted, an explicit `KIT_ROUTE_EVENT_WRITES` still applies for compatibility. With both settings unset, the release activates Kit for RSVP. Approval to release includes this switch. [Changing a live override requires an operator](operations/03_release.md#production-release-gate). |
-| `KIT_ROUTE_EVENT_WRITES` | Optional rollback variable | Kit Worker | Kit by default | Applies to moderator event creation, edit, publish, cancel, pause, reopen and duplicate. With no override, release approval includes activating Kit for these writes. Set `false` to restore Hono. To roll back only moderator writes, also pin `KIT_ROUTE_RSVP_WRITES=true`. |
-| `KIT_ROUTE_ADMIN_QUEUE_REDISPATCH` | Optional rollback variable | Kit Worker | Kit by default | Kit handles the exact `POST /admin/queue/failed/:id/redispatch`. Set `false` to restore Hono. Redispatch still requires the staging URL and origin, the operational enable flag and the dedicated moderator. A production request stays disabled. |
 <!-- config-docs:end -->
 
-While the production archive and static page opt-ins are active, their responses use
-`Cache-Control: private, no-store` so a cached Kit document cannot outlast a
-flag rollback. A Hono response cached before opt-in can still be served until
-its existing freshness lifetime ends. With the opt-ins off, Hono retains its
-normal cache policy.
+Endpoint routing has no per-family overrides. The [Worker rollback procedure](runbook.md#worker-rollback)
+restores a recorded version. Product settings and access checks still apply.
 
 ### Member-data release evidence
 
@@ -314,8 +293,8 @@ Register both `${APP_URL}/auth/discord/callback` **and**
 `${APP_URL}/join/callback` on the Discord application. Use the same application
 for the public client ID, client secret and bot token.
 
-Failure/default details are implemented in [`src/index.tsx`](../src/index.tsx),
-[`src/join/route.ts`](../src/join/route.ts), [`src/invite.ts`](../src/invite.ts),
+Failure/default details are implemented in [`src/http/session.ts`](../src/http/session.ts),
+[`src/join/route-start.ts`](../src/join/route-start.ts), [`src/invite.ts`](../src/invite.ts),
 [`src/roles.ts`](../src/roles.ts), [`src/qa.ts`](../src/qa.ts),
 [`src/access-log.ts`](../src/access-log.ts),
 [`src/admin/guard.ts`](../src/admin/guard.ts),

@@ -3,8 +3,7 @@ import worker from "../../src/worker";
 import type { JobsEnv } from "../../src/env";
 import { Column, getTableName, is } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "../helpers/signed-cookie.mjs";
 import { adminSchema, schema, type Db } from "../../src/db/index";
 import type { SelectedField } from "../../src/db/read-classification";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
@@ -13,11 +12,9 @@ const subject = "100000000000000101";
 const viewer = "100000000000000102";
 const eventKey = "01J00000000000000000000015";
 const secret = "keyed-admin-event-fixture-secret-32-bytes";
-const app = new Hono();
-
-app.get("/fixture/:surface/:mode", async (c) => {
-  const surface = c.req.param("surface");
-  const mode = c.req.param("mode");
+async function fetch(input: Request, _env: unknown, ctx: ExecutionContext) {
+  const [, fixture, surface, mode] = new URL(input.url).pathname.split("/");
+  if (fixture !== "fixture" || !surface || !mode) return new Response(null, { status: 404 });
   const sessions = createMemorySessionStore();
   const db = drizzle.mock({ schema: { ...schema, ...adminSchema } });
   const entries: unknown[][] = [];
@@ -197,14 +194,14 @@ app.get("/fixture/:surface/:mode", async (c) => {
             ? "/admin/does-not-exist"
             : "/admin/events/new";
   const request = new Request(new URL(path, bindings.APP_URL), {
-    method: c.req.method,
+    method: input.method,
     headers: { cookie },
   });
   const response = (await withEnv(bindings, () =>
-    worker.fetch(request, bindings as unknown as JobsEnv, c.executionCtx as ExecutionContext),
+    worker.fetch(request, bindings as unknown as JobsEnv, ctx),
   )) as Response;
   const copy = new Response(response.body, response);
   copy.headers.set("x-fixture-audit", JSON.stringify(entries));
   return copy;
-});
-export default app;
+}
+export default { fetch };

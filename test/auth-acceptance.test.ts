@@ -3,7 +3,7 @@ import app from "./app";
 import { fetchApp } from "./helpers/fetch-app";
 import type { Env } from "../src/env";
 import { QA_HEADER, QA_IDENTITIES, STAGING_APP_URL } from "../src/qa";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { createMemorySessionStore, hashToken, type SessionStore } from "../src/sessions";
 import { isModerator, parseModeratorRoleIds } from "../src/roles";
 import { knownRoster } from "./helpers/known-roster";

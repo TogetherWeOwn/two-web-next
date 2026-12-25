@@ -1,9 +1,8 @@
 // route-inventory: GET /admin/queue/failed/:id/preview
 // route-inventory: GET /admin/queue/source-evidence/:id
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { operatorApp } from "./helpers/admin-app";
 import type { Env } from "../src/env";
 import * as previews from "../src/jobs/preview";
 import { STAGING_APP_URL } from "../src/qa";
@@ -109,7 +108,7 @@ async function operatorCookie(store: SessionStore) {
 }
 
 function previewRequest(store: SessionStore, init: RequestInit = {}, bindings = queueEnv) {
-  const app = new Hono().route("/admin", adminApp(store));
+  const app = operatorApp(store);
   return app.request(
     `${STAGING_APP_URL}${PREVIEW_PATH}`,
     { ...init, headers: { origin: bindings.APP_URL, ...init.headers } },
@@ -118,7 +117,7 @@ function previewRequest(store: SessionStore, init: RequestInit = {}, bindings = 
 }
 
 function evidenceRequest(store: SessionStore, init: RequestInit = {}, bindings = evidenceEnv) {
-  const app = new Hono().route("/admin", adminApp(store));
+  const app = operatorApp(store);
   return app.request(
     `${STAGING_APP_URL}${EVIDENCE_PATH}`,
     {
