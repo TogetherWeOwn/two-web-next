@@ -1,8 +1,7 @@
 import { EVENT_PAGE_SIZE, eventEmptyText, type EventListQuery } from "./event-list";
 import type { EventListRow } from "./store-event-reads";
 
-/** One events-table row with its timestamps pre-rendered, exactly as the
- * Hono page emits them (<time datetime=ISO>ISO</time>). A stored instant
+/** One events-table row with pre-rendered timestamps (<time datetime=ISO>ISO</time>). A stored instant
  * Postgres can hold but a JS Date cannot represent (infinity, out-of-range
  * years) decodes to an Invalid Date: it renders as "" so the page shows its
  * unrenderable-time placeholder and the row stays listed for repair,

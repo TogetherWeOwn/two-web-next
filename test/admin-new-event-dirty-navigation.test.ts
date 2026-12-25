@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EventFormPage } from "../src/admin/pages";
+import { renderAdminPage } from "./helpers/admin-pages";
 import { eventEditorBrowser } from "./helpers/admin-event-editor";
 
 const NEW = {
@@ -17,13 +17,13 @@ const NEW = {
 };
 
 const form = (values: Record<string, string> = {}, errors: Record<string, string> = {}) =>
-  String(EventFormPage({ mode: "new", values, errors }));
+  renderAdminPage({ kind: "admin-event-new", values, errors });
 
 describe("admin new-event dirty navigation", () => {
   it("mounts the guard and island on the clean new form, without a draft marker", () => {
     const html = form();
     expect(html).toContain('data-event-editor=""');
-    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
     expect(html).not.toContain("data-event-draft");
   });
 
@@ -78,7 +78,7 @@ describe("admin new-event dirty navigation", () => {
     const values = { ...NEW, title: "Rejected draft" };
     const html = form(values, { capacity: "Occurrences must be between 1 and 52." });
     expect(html).toContain('data-event-editor="" data-event-draft=""');
-    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
     expect(html).toContain('value="Rejected draft"');
     const b = eventEditorBrowser({ draft: html.includes('data-event-draft=""'), initial: values });
     const departure = b.navigate("sort");
@@ -100,7 +100,7 @@ describe("admin new-event dirty navigation", () => {
 
   it("cancels a repeated Save, so a double click creates one draft", () => {
     const html = form(NEW);
-    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
     const b = eventEditorBrowser({ initial: NEW });
     const submits = [b.submit(), b.submit(), b.submit()];
     expect(submits.filter((s) => !s.defaultPrevented)).toHaveLength(1);

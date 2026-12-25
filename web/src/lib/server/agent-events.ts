@@ -5,11 +5,11 @@ import { apiUploadRefusal, unhandledEndpointError } from "../../../../src/error-
 import { limitRequestBody } from "../../../../src/http/body-limit";
 
 const routes = [
-  { method: "POST", path: AGENT_EVENTS_PATH, enabled: true, reads: "public" },
+  { method: "POST", path: AGENT_EVENTS_PATH, enabled: true, allowEncoded: true, reads: "public" },
 ] as const;
 
 export function kitAgentEventsFamily() {
-  return { flag: env.KIT_ROUTE_AGENT_EVENTS, routes };
+  return { flag: "true", routes };
 }
 
 export async function respondToAgentEvents({

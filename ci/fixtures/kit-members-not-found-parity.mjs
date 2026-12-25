@@ -58,7 +58,7 @@ async function read(worker, path, method = "GET", cookie, accept = "application/
   };
 }
 
-export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, secret }) {
+export async function assertMembersNotFoundParity({ root, kit, databaseUrl, secret }) {
   const namespace = `900000${String(randomInt(10 ** 12)).padStart(12, "0")}`;
   const owner = `${namespace}0`;
   const viewers = [1, 2, 3].map((suffix) => `${namespace}${suffix}`);
@@ -111,8 +111,9 @@ export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, 
       active.map(({ token_hash }) => token_hash),
       sessions.map(({ hash }) => hash),
     );
-    const reference = await read(hono, "/members/");
+    const reference = await read(root, "/members/");
     assert.equal(reference.status, 404);
+    assert.equal(reference.renderer, "kit");
     assert.equal(reference.headers["cache-control"], "no-store, private");
     assert.match(reference.headers["content-type"], /^text\/html; charset=utf-8$/i);
     assert.equal(reference.headers.location, null);
@@ -124,23 +125,14 @@ export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, 
       for (const method of ["GET", "HEAD"]) {
         const expected = { ...reference, body: method === "HEAD" ? "" : reference.body };
         for (const cookie of cookies) {
-          assert.deepEqual(
-            await read(off, path, method, cookie),
-            expected,
-            `${method} ${path} off`,
-          );
-          assert.deepEqual(
-            await read(on, path, method, cookie),
-            { ...expected, renderer: "kit" },
-            `${method} ${path} on`,
-          );
+          assert.deepEqual(await read(kit, path, method, cookie), expected, `${method} ${path}`);
         }
       }
     }
     assert.deepEqual(await sessionRows(), active);
     assert.deepEqual(await auditRows(), []);
 
-    // The neighboring profile, aliases, data URLs and unsafe methods retain Hono.
+    // Exercise neighboring profiles, aliases, data requests and unsafe methods.
     for (const [path, method, status, location] of [
       [profilePath, "GET", 302, "/auth/discord"],
       [`${profilePath}/__data.json`, "GET", 302, "/auth/discord"],
@@ -149,28 +141,28 @@ export async function assertMembersNotFoundParity({ hono, off, on, databaseUrl, 
       ["/members/", "POST", 401, null],
       [`/__browser_fixture__${query}`, "GET", 404, null],
     ]) {
-      const result = await read(on, path, method);
+      const result = await read(kit, path, method);
       assert.equal(result.status, status, `${method} ${path}`);
-      assert.equal(result.renderer, null);
+      assert.equal(result.renderer, "kit");
       assert.equal(result.headers.location, location);
       assert.doesNotMatch(result.body, privateContent);
     }
-    const form = await read(on, "/members/", "POST", undefined, "text/html");
+    const form = await read(kit, "/members/", "POST", undefined, "text/html");
     assert.equal(form.status, 303);
-    assert.equal(form.renderer, null);
+    assert.equal(form.renderer, "kit");
     assert.equal(form.headers.location, "/auth/recover?next=%2Fprofile");
     assert.doesNotMatch(form.body, privateContent);
     for (const path of [profilePath, `${profilePath}/__data.json`]) {
-      const denied = await read(on, path, "GET", sessions[0].cookie);
+      const denied = await read(kit, path, "GET", sessions[0].cookie);
       assert.equal(denied.status, 403);
-      assert.equal(denied.renderer, null);
+      assert.equal(denied.renderer, "kit");
       assert.deepEqual(denied.cookies, []);
       assert.doesNotMatch(denied.body, privateContent);
     }
     assert.deepEqual(await auditRows(), []);
-    const allowed = await read(on, profilePath, "GET", sessions[1].cookie);
+    const allowed = await read(kit, profilePath, "GET", sessions[1].cookie);
     assert.equal(allowed.status, 200);
-    assert.equal(allowed.renderer, null);
+    assert.equal(allowed.renderer, "kit");
     assert.match(allowed.body, /Synthetic retired profile contents/);
     assert.deepEqual(await auditRows(), [{ route: "profiles.show", subject_user_ids: [owner] }]);
     console.log("PASS installed Kit retired members 404 parity and adjacent profile privacy");

@@ -4,17 +4,15 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adminApp } from "../../src/admin/routes";
 import { dbFor, type EnvWithAdminDb } from "../../src/admin/db";
 import { listRoster } from "../../src/admin/reads";
 import { getEvent } from "../../src/admin/store-event-reads";
 import { recordAccess } from "../../src/admin/store-access";
 import type { EventRow } from "../../src/admin/store";
 import type { Db } from "../../src/db/index";
-import { createMemorySessionStore } from "../../src/sessions";
 import { dispatchHookRequest, ROUTE_MANIFEST } from "../../src/route-ownership";
 import type { KitLocals } from "../../src/kit-session";
-import { cookieFor, env, MEMBER, MODERATOR } from "./member-data";
+import { env, MEMBER, MODERATOR } from "./member-data";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const key = "01J0000000000000000000ABCD";
@@ -261,7 +259,6 @@ export async function compileRosterKit() {
     platform: "node",
     write: false,
     loader: { ".css": "empty" },
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },
     logLevel: "silent",
@@ -324,29 +321,14 @@ export async function compileRosterKit() {
   };
 }
 export type RosterKit = Awaited<ReturnType<typeof compileRosterKit>>;
-export type Renderer = "Hono" | "Kit";
 export type Admission = "moderator" | "member" | "guest";
 
 export async function readRoster(
-  renderer: Renderer,
   fixture: Pick<RosterFixture, "db">,
-  query = "",
-  kit?: RosterKit,
+  query: string,
+  kit: RosterKit,
   admission: Admission = "moderator",
 ) {
-  if (renderer === "Hono") {
-    const store = createMemorySessionStore();
-    const cookie =
-      admission === "guest"
-        ? ""
-        : await cookieFor(store, admission === "moderator" ? MODERATOR : MEMBER);
-    return adminApp({ sessionStore: store, db: fixture.db }).request(
-      `/events/${key}${query ? `?${query}` : ""}`,
-      { headers: { cookie } },
-      { ...env, ADMIN_DB: fixture.db },
-    );
-  }
-  if (!kit) throw new Error("compile Kit fixture before rendering");
   const kitEnv: EnvWithAdminDb = { ...env, ADMIN_DB: fixture.db };
   kit.configure({ dbFor: () => dbFor({ env: kitEnv }) });
   const request = new Request(`${env.APP_URL}${path}${query ? `?${query}` : ""}`);
@@ -376,8 +358,8 @@ export async function readRoster(
       appUrl: env.APP_URL,
       featuredImageHosts: "",
       manifest,
-      honoFetch: async () => {
-        throw new Error("unexpected Hono fallback in Kit fixture");
+      resolveUnmatched: async () => {
+        throw new Error("unexpected unmatched request in Kit fixture");
       },
       sessionFor: async () => locals,
       accessSink: async () => (entry) => recordAccess(fixture.db, entry),

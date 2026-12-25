@@ -78,7 +78,7 @@ describe("frozen URL method ownership matrix", () => {
   });
 
   it.each(ROUTE_MANIFEST.map((entry) => [entry.path] as const))(
-    "both flag positions own %s: enabled GET/HEAD go to Kit, everything else to Hono",
+    "both flag positions own %s: enabled GET/HEAD go to Kit, everything else to the unmatched handler",
     (pattern) => {
       const path = examplePath(pattern);
       const enabled: OwnedRoute[] = [{ method: "GET", path: pattern, enabled: true }];
@@ -88,11 +88,11 @@ describe("frozen URL method ownership matrix", () => {
         expect(
           resolveRouteOwner({ method, path }, enabled),
           `${method} ${path} with the entry enabled`,
-        ).toBe(kitOwned ? "kit" : "hono");
+        ).toBe(kitOwned ? "kit" : "unmatched");
         expect(
           resolveRouteOwner({ method, path }, disabled),
           `${method} ${path} with the entry disabled`,
-        ).toBe("hono");
+        ).toBe("unmatched");
       }
     },
   );
@@ -104,14 +104,14 @@ describe("frozen URL method ownership matrix", () => {
       const enabled: OwnedRoute[] = [{ method: "GET", path: pattern, enabled: true }];
       const get = (url: string) => new Request(`http://localhost${url}`, { method: "GET" });
       expect(decideOwner(get(`${path}?page=2`), enabled)).toBe("kit");
-      expect(resolveRouteOwner({ method: "GET", path: `${path}/` }, enabled)).toBe("hono");
+      expect(resolveRouteOwner({ method: "GET", path: `${path}/` }, enabled)).toBe("unmatched");
       expect(resolveRouteOwner({ method: "GET", path: `${path}/__data.json` }, enabled)).toBe(
         "kit",
       );
       const disabled: OwnedRoute[] = [{ method: "GET", path: pattern, enabled: false }];
-      expect(decideOwner(get(`${path}?page=2`), disabled)).toBe("hono");
+      expect(decideOwner(get(`${path}?page=2`), disabled)).toBe("unmatched");
       expect(resolveRouteOwner({ method: "GET", path: `${path}/__data.json` }, disabled)).toBe(
-        "hono",
+        "unmatched",
       );
     },
   );
@@ -121,7 +121,7 @@ describe("frozen URL method ownership matrix", () => {
       { method: "GET", path: "/events/:key", enabled: true },
       { method: "GET", path: "/events/past", enabled: false },
     ];
-    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, withKey)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, withKey)).toBe("unmatched");
     expect(resolveRouteOwner({ method: "GET", path: "/events/spring-fete" }, withKey)).toBe("kit");
     const flipped = withKey.map((entry) =>
       entry.path === "/events/past" ? { ...entry, enabled: true } : entry,
@@ -192,8 +192,8 @@ describe("no API, feed, ops, alias or retired path is Kit-swallowed", () => {
   it.each(alwaysHono.map(({ method, path }) => [method, path] as const))(
     "%s %s stays Hono under the shipped manifest and under a hostile all-enabled manifest",
     (method, path) => {
-      expect(resolveRouteOwner({ method, path }), "shipped").toBe("hono");
-      expect(resolveRouteOwner({ method, path }, hostile), "hostile").toBe("hono");
+      expect(resolveRouteOwner({ method, path }), "shipped").toBe("unmatched");
+      expect(resolveRouteOwner({ method, path }, hostile), "hostile").toBe("unmatched");
     },
   );
 

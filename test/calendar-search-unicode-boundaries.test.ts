@@ -6,7 +6,6 @@
 // Hermetic fixtures only: mocked reads, no DB/Discord/browser by default.
 // Chromium proof is opt-in (CALENDAR_SEARCH_BROWSER_TESTS=true) and uses real
 // typing/paste — VM value assignment alone cannot catch native truncation.
-import { Hono } from "hono";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -17,7 +16,7 @@ import type { Browser, BrowserContext, Page, Route } from "playwright";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventPages } from "./helpers/events-app";
 import {
   listCalendarPast,
   listUpcoming,
@@ -47,12 +46,7 @@ vi.mock("../src/events/search-log", async (original) => ({
   recordSearch: vi.fn(async () => {}),
 }));
 
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => null,
-  async () => null,
-);
+const app = eventPages();
 const env = {
   APP_URL: "https://next.example.test",
   DISCORD_INVITE_URL: "https://discord.gg/example",

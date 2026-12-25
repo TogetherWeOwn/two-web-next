@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import { resolveKitEventEdit, type KitEventEditRow } from "../src/admin/kit-event-edit";
-import { EventFormFields } from "../src/admin/pages/event-form-fields";
 import { renderSitePage } from "../src/site-page";
 import { eventRow } from "./helpers/admin-validation-correction";
 import { attr, controlNamed, submittedFields } from "./helpers/kit-edit-controls";
@@ -23,7 +22,7 @@ beforeAll(async () => {
 afterAll(() => cleanup?.());
 
 describe("shared event public fields", () => {
-  it("uses the same escaped fields in Hono and the Kit view, at the same form positions", async () => {
+  it("escapes public fields and preserves their form positions", async () => {
     const row: KitEventEditRow = {
       eventKey: "PUBLIC01",
       title: "Public fields",
@@ -52,32 +51,27 @@ describe("shared event public fields", () => {
       },
     );
     if (result.kind !== "ok") throw new Error("expected edit view");
-    const kit = renderPage({ view: result.view });
-    const hono = String(
-      EventFormFields({ mode: "edit", values, errors: {}, action: "/admin/events/PUBLIC01" }),
-    );
-    for (const html of [kit, hono]) {
-      expect(submittedFields(html)).toMatchObject(values);
-      expect(html).not.toContain("<img src=x");
-      expect(html).not.toContain('<script>alert("notes")');
-      const form = html.slice(html.indexOf("<form"));
-      const order = [...form.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]);
-      expect(order.slice(0, 13)).toEqual([
-        "saved_baseline",
-        "title",
-        "game",
-        "description",
-        "accessibility_notes",
-        "starts_at",
-        "ends_at",
-        "timezone",
-        "location",
-        "organizer_name",
-        "join_url",
-        "join_instructions",
-        "capacity",
-      ]);
-    }
+    const html = renderPage({ view: result.view });
+    expect(submittedFields(html)).toMatchObject(values);
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain('<script>alert("notes")');
+    const form = html.slice(html.indexOf("<form"));
+    const order = [...form.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]);
+    expect(order.slice(0, 13)).toEqual([
+      "saved_baseline",
+      "title",
+      "game",
+      "description",
+      "accessibility_notes",
+      "starts_at",
+      "ends_at",
+      "timezone",
+      "location",
+      "organizer_name",
+      "join_url",
+      "join_instructions",
+      "capacity",
+    ]);
   });
 
   it.each([
@@ -96,28 +90,23 @@ describe("shared event public fields", () => {
   ])("shares retained %s values and error associations without active markup", async (name) => {
     const retained = { [name]: '</textarea><script>alert("draft")</script>' };
     const errors = { [name]: "Correct <this>" };
-    const kit = await renderSitePage({
+    const html = await renderSitePage({
       kind: "admin-event-edit",
       row: eventRow,
       values: retained,
       errors,
     });
-    const hono = String(
-      EventFormFields({ mode: "edit", values: retained, errors, action: "/admin/events/PUBLIC01" }),
-    );
     const id = `f-${name.replaceAll("_", "-")}`;
     const hinted = !["title", "game", "description", "location", "capacity"].includes(name);
-    for (const html of [kit, hono]) {
-      const control = controlNamed(html, name)!;
-      expect(submittedFields(html)[name]).toBe(retained[name]);
-      expect(attr(control, "id")).toBe(id);
-      expect(attr(control, "aria-invalid")).toBe("true");
-      expect(attr(control, "aria-describedby")).toBe(
-        hinted && !name.endsWith("_at") ? `${id}-hint ${id}-error` : `${id}-error`,
-      );
-      expect(html).toContain(`data-testid="error-${name}"`);
-      expect(html).toContain("Correct &lt;this");
-      expect(html).not.toContain('<script>alert("draft")');
-    }
+    const control = controlNamed(html, name)!;
+    expect(submittedFields(html)[name]).toBe(retained[name]);
+    expect(attr(control, "id")).toBe(id);
+    expect(attr(control, "aria-invalid")).toBe("true");
+    expect(attr(control, "aria-describedby")).toBe(
+      hinted && !name.endsWith("_at") ? `${id}-hint ${id}-error` : `${id}-error`,
+    );
+    expect(html).toContain(`data-testid="error-${name}"`);
+    expect(html).toContain("Correct &lt;this");
+    expect(html).not.toContain('<script>alert("draft")');
   });
 });

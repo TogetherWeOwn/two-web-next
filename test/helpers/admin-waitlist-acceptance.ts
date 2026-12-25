@@ -46,8 +46,8 @@ export function registerWaitlistAcceptance() {
       ).toHaveLength(0);
     });
 
-    describe.each(["Hono", "Kit"] as const)("%s actual route and Postgres", (renderer) => {
-      const roster = (raw: Record<string, string> = {}) => capturedRoster(fixture, raw, renderer);
+    describe("Kit route and Postgres", () => {
+      const roster = (raw: Record<string, string> = {}) => capturedRoster(fixture, raw);
       it("WQ-D01 keeps sub-ms timestamps, bigint legacy keys and native-id final ties exact", async () => {
         const { rows, total } = await roster({ roster_status: "waitlisted" });
         expect(total).toBe(107);

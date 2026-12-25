@@ -159,7 +159,10 @@ export const coverage = {
     ],
   },
   "/members": {
-    cases: [{ path: "/members", status: 404 }],
+    cases: [
+      { path: "/members", identity: "member" },
+      { path: "/members?q=zz-no-matches", identity: "member", state: "no-rows" },
+    ],
   },
   "/members/": {
     cases: [{ path: "/members/", status: 404 }],

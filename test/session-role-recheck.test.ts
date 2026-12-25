@@ -1,13 +1,9 @@
 // route-inventory: GET /profile
 // route-inventory: GET /admin
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminGuard, type AccessDecl, type Actor } from "../src/admin/guard";
 import type { Env } from "../src/env";
-import { bufferedMemberHtml } from "../src/member-reads";
-import { memberGate } from "../src/profiles/routes-gate";
-import type { ProfileApp } from "../src/profiles/routes-shared";
+import { memberApp, moderatorApp } from "./helpers/protected-session";
 import { STAGING_APP_URL } from "../src/qa";
 import { recheckGuildRoles } from "../src/roles";
 import { SESSION_COOKIE } from "../src/session-cookie";
@@ -605,26 +601,6 @@ describe("gates enforce the refreshed bits", () => {
       maxAge: SESSION_TTL_SECONDS,
     });
     return signed.split(";")[0]!;
-  }
-
-  function moderatorApp(store: SessionStore) {
-    const gated = new Hono<{
-      Bindings: Env;
-      Variables: { adminActor: Actor; access: AccessDecl };
-    }>();
-    gated.use("/*", adminGuard({ sessionStore: store }));
-    gated.get("/admin", (c) => {
-      c.set("access", { resource: "events", action: "view", route: "test.session-role-recheck" });
-      return bufferedMemberHtml(c, `<p>${c.get("adminActor").id}</p>`);
-    });
-    return gated;
-  }
-
-  function memberApp(store: SessionStore) {
-    const gated: ProfileApp = new Hono();
-    gated.use("/*", memberGate({ sessionStore: store }));
-    gated.get("/profile", (c) => c.html(`<p>${c.get("viewer").id}</p>`));
-    return gated;
   }
 
   it("admin guard 403s a moderator demoted since login once the cadence passes", async () => {

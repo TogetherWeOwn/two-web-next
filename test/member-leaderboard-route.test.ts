@@ -1,8 +1,8 @@
 // route-inventory: ALL /leaderboards/members
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import app from "./app";
-import type { Env, Session } from "../src/env";
+import type { Env } from "../src/env";
 import {
   type RankedMember,
   boardRows,
@@ -10,7 +10,6 @@ import {
   parseScopeParam,
   RELATIVE_NEIGHBORS,
 } from "../src/leaderboards/members";
-import { MemberBoardFilterErrorPage, MemberLeaderboardPage } from "../src/leaderboards/pages";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -90,7 +89,30 @@ describe("member leaderboard rows", () => {
   });
 });
 
-describe("member leaderboard gate on the scoped ALL registration", () => {
+async function memberSession() {
+  const store = createMemorySessionStore();
+  const token = newSessionToken();
+  await store.create({
+    tokenHash: await hashToken(token),
+    userId: "100000000000000201",
+    username: "zxq-gate-member",
+    avatar: null,
+    member: true,
+    moderator: false,
+    expiresAt: new Date(Date.now() + 3600_000),
+  });
+  const cookie = (
+    await serializeSigned("__Host-two_session", token, SESSION_SECRET, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    })
+  ).split(";")[0]!;
+  return { store, cookie };
+}
+
+describe("member leaderboard write methods", () => {
   it("does not let a guest write verb reach the board", async () => {
     const res = await app.request("/leaderboards/members", { method: "POST" }, env);
     expect(res.status).not.toBe(200);
@@ -98,29 +120,11 @@ describe("member leaderboard gate on the scoped ALL registration", () => {
   });
 
   it("never serves the board to a member on a write verb", async () => {
-    const store = createMemorySessionStore();
-    const token = newSessionToken();
-    await store.create({
-      tokenHash: await hashToken(token),
-      userId: "100000000000000201",
-      username: "zxq-gate-member",
-      avatar: null,
-      member: true,
-      moderator: false,
-      expiresAt: new Date(Date.now() + 3600_000),
-    });
-    const cookie = (
-      await serializeSigned("__Host-two_session", token, SESSION_SECRET, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-      })
-    ).split(";")[0]!;
+    const { store, cookie } = await memberSession();
     const res = await app.request(
       "/leaderboards/members",
       { method: "POST", headers: { cookie } },
-      { ...env, SESSION_STORE: store } as unknown as Env,
+      { ...env, SESSION_STORE: store },
     );
     expect(res.status).not.toBe(200);
     expect(await res.text()).not.toContain("Member leaderboard");
@@ -128,50 +132,20 @@ describe("member leaderboard gate on the scoped ALL registration", () => {
 });
 
 describe("member board pages", () => {
-  const member: Session = {
-    id: "100000000000000202",
-    username: "zxq-nav-member",
-    avatar: null,
-    member: true,
-    moderator: false,
-  };
-  const primaryNav = (html: string) => {
-    const nav = html.match(/<nav[^>]*aria-label="Primary"[^>]*>([\s\S]*?)<\/nav>/);
-    expect(nav).not.toBeNull();
-    return nav![1]!;
-  };
-
-  it.each([
-    [
-      "board",
-      () =>
-        MemberLeaderboardPage({
-          appUrl: env.APP_URL,
-          session: member,
-          query: { season: "all", scope: "overall", activity: null },
-          rows: [],
-          available: true,
-        }),
-    ],
-    [
-      "bad-filter 400",
-      () => MemberBoardFilterErrorPage({ session: member, problem: "Unknown season" }),
-    ],
-  ])("marks Leaderboard, not Events, as the current page (%s)", (_page, page) => {
-    const nav = primaryNav(page()!.toString() as string);
-    expect(nav).toMatch(/<a href="\/leaderboards\/members" aria-current="page">\s*Leaderboard/);
-    expect(nav).toMatch(/<a href="\/events">\s*Events/);
-  });
-
-  it.each([
-    ["Unknown season", "Unknown season. Show the board"],
-    [
-      "The friends scope is deferred: there is no friend graph yet.",
-      "there is no friend graph yet. Show the board",
-    ],
-  ])("ends the refused filter %j as its own sentence", (problem, lead) => {
-    const html = MemberBoardFilterErrorPage({ session: member, problem })!.toString() as string;
-    expect(html).toContain(lead);
-    expect(html).not.toContain("..");
-  });
+  it.each(["", "?season=bogus"])(
+    "marks Leaderboard as the current page for /leaderboards/members%s",
+    async (query) => {
+      const { store, cookie } = await memberSession();
+      const response = await app.request(
+        `/leaderboards/members${query}`,
+        { headers: { cookie } },
+        { ...env, SESSION_STORE: store },
+      );
+      expect(response.status).toBe(query ? 400 : 200);
+      const html = await response.text();
+      const nav = html.match(/<nav[^>]*aria-label="Primary"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+      expect(nav).toMatch(/<a[^>]*href="\/leaderboards\/members"[^>]*aria-current="page"/);
+      expect(nav).toMatch(/<a(?![^>]*aria-current)[^>]*href="\/events"[^>]*>/);
+    },
+  );
 });

@@ -7,7 +7,7 @@
 // route-inventory: PATCH /events/:key
 // route-inventory: POST /events/:key/publish
 // route-inventory: POST /events/:key/cancel
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { fetchApp } from "./helpers/fetch-app";
@@ -169,7 +169,10 @@ describe.each(["/events.json", "/events/01ARZ3NDEKTSV4RRFFQ69G5FAV"])(
     ])("keeps a %s guest at 401 JSON", async (accept) => {
       const res = await app.request(path, { headers: { accept } }, baseEnv);
       expect(res.status).toBe(401);
-      expect(await res.json()).toEqual({ error: "unauthenticated" });
+      expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
+        error: "unauthenticated",
+      });
       expect(res.headers.get("location")).toBeNull();
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(res.headers.get("vary")).toContain("Accept");
@@ -178,7 +181,10 @@ describe.each(["/events.json", "/events/01ARZ3NDEKTSV4RRFFQ69G5FAV"])(
     it("keeps a guest without Accept at 401 JSON before reading the DB", async () => {
       const res = await app.request(path, {}, baseEnv);
       expect(res.status).toBe(401);
-      expect(await res.json()).toEqual({ error: "unauthenticated" });
+      expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
+        error: "unauthenticated",
+      });
     });
   },
 );
@@ -510,6 +516,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       const res = await req(`/events/${cancelled!.eventKey}`, await as(who));
       expect(res.status).toBe(410);
       expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
         reason: "event_cancelled",
         message: "This event was cancelled.",
         event_key: cancelled!.eventKey,
@@ -694,7 +701,10 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
     for (const key of ["bad-key", String(1).padStart(26, "0")]) {
       const res = await req(`/events/${key}`, await as(MEMBER));
       expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: "not_found" });
+      expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
+        error: "not_found",
+      });
     }
     const [event] = await db.insert(events).values(eventRow(1)).returning();
     const archive = await req("/events/past");
@@ -797,6 +807,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events routes (agent-testdb)", () =>
       /data-island="rsvp-button"|data-testid="(?:rsvp-|waitlist-|event-going-count)|\/rsvp\b|<form\b/,
     );
     expect(withoutSearch.match(/<button\b[^>]*>/g)).toEqual([
+      expect.stringMatching(/<button\b[^>]*type="button"[^>]*popovertarget="site-menu"/),
       expect.stringMatching(
         /^<button\b(?=[^>]*\stype="button")(?=[^>]*\sdata-copy-feed="true")(?=[^>]*\sdata-copy-link="https:\/\/next\.example\.test\/events\.ics")[^>]*>$/,
       ),

@@ -3,11 +3,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ARTIFACTS, ROOT, build, parseKit } from "./build-ember-tokens.mjs";
 
-export const CHROME_CONSUMERS = [
-  "src/page-shell.tsx",
-  "web/src/app.html",
-  "public/site.webmanifest",
-];
+export const CHROME_CONSUMERS = ["web/src/app.html", "public/site.webmanifest"];
 
 export function check(root = ROOT) {
   build(root, true);

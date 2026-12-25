@@ -1,6 +1,5 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
-import Tag from "#lib/Tag.svelte";
 import { boardCaption, SPARKS_BOARD_PATH } from "../../../../../src/leaderboards/captions";
 import { PROFILE_FIELD_IDS } from "../../../../../src/profiles/presentation";
 import { canonicalUrl } from "../../../../../src/seo";
@@ -103,10 +102,15 @@ const destination = (
       <tbody>
         {#each rows as row}
           <tr aria-current={row.isViewer ? "true" : undefined}>
-            <td>{row.rank}</td><th scope="row">{row.username}{#if row.isViewer}{" "}<Tag variant="you">You</Tag>{/if}</th><td>{row.count}</td>
+            <td>{row.rank}</td><th scope="row">{row.username}{#if row.isViewer}{" "}<span class="ember-tag">You</span>{/if}</th><td>{row.count}</td>
           </tr>
         {/each}
       </tbody>
     </table>
   {/if}
 </EmberShell>
+
+<style>
+  table { box-shadow: var(--ember-card-shadow); }
+  .ember-tag { margin-left: 8px; color: var(--two-color-state-ok); letter-spacing: normal; text-transform: none; }
+</style>

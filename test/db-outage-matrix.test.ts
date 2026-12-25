@@ -1,8 +1,9 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { siteRouteInventory } from "./helpers/route-inventory";
+
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres, { type Sql } from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "../src/index";
+
 import testApp from "./app";
 import type { Env } from "../src/env";
 import { STAGING_APP_URL } from "../src/qa";
@@ -80,7 +81,6 @@ const MATRIX: Case[] = [
   { method: "GET", route: "/auth/discord/callback", status: 302, location: "/?n=signin_failed" },
   { method: "GET", route: "/auth/status", status: 200, format: "json" },
   { method: "GET", route: "/auth/recover", status: 200, format: "html" },
-  { method: "GET", route: "/members", status: 404, format: "html" },
   { method: "GET", route: "/members/", status: 404, format: "html" },
   { method: "GET", route: "/join/discord", status: 503, format: "html" },
   { method: "GET", route: "/join/callback", status: 503, format: "html" },
@@ -195,7 +195,7 @@ const MATRIX: Case[] = [
     format: "html",
   },
   { method: "GET", route: "/leaderboards/members", status: 503, actor: "member", format: "html" },
-  ...["/profile", "/members/:user"].map((route) => ({
+  ...["/profile", "/members", "/members/:user"].map((route) => ({
     method: "GET",
     route,
     status: 503,
@@ -332,39 +332,26 @@ const MATRIX: Case[] = [
   })),
 ];
 
-const MIDDLEWARE = [
-  "ALL /*",
-  "ALL /*",
-  "ALL /*",
-  "ALL /*",
-  "ALL /*",
-  "ALL /*",
-  "ALL /*",
-  "ALL /*",
-  "ALL /admin/*",
-  "ALL /admin/queue/*",
-  "ALL /profile",
-  "ALL /profile",
-  "ALL /leaderboards/members",
-  "ALL /leaderboards/members",
-  "ALL /members/*",
-  "ALL /members/*",
-];
-function assertInventory(router: { routes: { method: string; path: string }[] }): void {
-  const endpoints = router.routes
-    .filter((r) => r.method !== "ALL")
-    .map((r) => `${r.method} ${r.path}`);
+function assertInventory(routes = siteRouteInventory()): void {
+  const endpoints = routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`);
   const expected = MATRIX.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.route}`);
   expect(expected.length).toBeGreaterThan(0);
   expect(new Set(expected).size).toBe(expected.length);
-  // Hono stores a separate registration for each method-specific middleware.
   expect([...new Set(endpoints)].sort()).toEqual(expected.sort());
   expect(
-    router.routes
+    routes
       .filter((r) => r.method === "ALL")
-      .map((r) => `${r.method} ${r.path}`)
+      .map((r) => r.path)
       .sort(),
-  ).toEqual([...MIDDLEWARE, "ALL /events/:key/rsvp"].sort());
+  ).toEqual([
+    "/*",
+    "/admin/*",
+    "/admin/queue/*",
+    "/events/:key/rsvp",
+    "/leaderboards/members",
+    "/members/*",
+    "/profile",
+  ]);
 }
 
 it("an enabled dedicated operator preview refuses a real source socket outage", async () => {
@@ -384,7 +371,10 @@ it("an enabled dedicated operator preview refuses a real source socket outage", 
     bindings,
   );
   expect(res.status).toBe(503);
-  expect(await res.json()).toEqual({ error: "preview_unavailable" });
+  expect(await res.json()).toEqual({
+    request_id: res.headers.get("x-request-id"),
+    error: "preview_unavailable",
+  });
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   expect(clients).toHaveLength(1);
 });
@@ -407,7 +397,10 @@ it("an enabled dedicated operator redispatch refuses a real source socket outage
     bindings,
   );
   expect(res.status).toBe(503);
-  expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
+  expect(await res.json()).toEqual({
+    request_id: res.headers.get("x-request-id"),
+    error: "redispatch_unavailable",
+  });
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   expect(clients).toHaveLength(2);
 });
@@ -488,7 +481,7 @@ async function assertResponse(res: Response, row: Case): Promise<void> {
       .toMatchObject({ status: "unknown", pending: null, reserved: null, failed: null });
   }
   if (row.route === "/" && row.status === 200) {
-    expect.soft(body).toContain("The lobby is open.");
+    expect.soft(body).toContain("The lobby is <em>open</em>.");
     expect.soft(body).toContain('data-testid="discord-join"');
     expect.soft(body).not.toMatch(/>\s*0\s*</);
   }
@@ -503,7 +496,7 @@ it("uses a real refused Postgres socket, not a missing binding or throwing store
   });
 });
 
-it("covers every registered endpoint, including ALL handlers", () => assertInventory(app));
+it("covers every registered endpoint, including ALL handlers", () => assertInventory());
 it.each([
   ["GET", "/new-route"],
   ["POST", "/new-write"],
@@ -511,9 +504,9 @@ it.each([
   ["ALL", "/new-all"],
   ["ALL", "/*"],
 ])("rejects an unlisted %s %s registration", (method, path) => {
-  const copy = new Hono().route("/", app);
+  const copy = siteRouteInventory();
   assertInventory(copy);
-  copy.on(method, path, (c) => c.text("unlisted"));
+  copy.push({ method, path, auth: "public" });
   expect(() => assertInventory(copy)).toThrow();
 });
 

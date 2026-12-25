@@ -1,9 +1,10 @@
-import type { Context } from "hono";
+import { type Context } from "./http/context";
 import { adminWayBack } from "./admin-wayback";
 import { alertRequestError } from "./alerts";
 import { isDatabaseUnavailable } from "./db/errors";
 import type { SuggestedEvent } from "./events/suggestions";
 import { negotiateErrorAccept } from "./http/accepts";
+import { decodeRoutePath } from "./http/path";
 import { BRANDED_NOT_FOUND } from "./http/not-found";
 import {
   bufferedMemberHtml,
@@ -14,7 +15,7 @@ import {
 import { jsonRefusal, refusalBody } from "./json-refusal";
 import { cachedNotFoundSuggestions } from "./not-found-suggestions";
 import { acceptsJson } from "./media-type";
-import { requestRoute, safeRequestId } from "./request-log";
+import { safeRequestId } from "./request-log";
 import { renderSitePage, type SiteErrorPage } from "./site-page";
 
 function supportReference(c: Context): string | undefined {
@@ -53,7 +54,7 @@ export async function notFoundHandler(c: Context): Promise<Response> {
 export function internalErrorHandler(
   err: unknown,
   c: Context,
-  routeLabel = requestRoute(c),
+  routeLabel = "unmatched",
 ): Response | Promise<Response> {
   alertRequestError(err, {
     method: c.req.method,
@@ -112,7 +113,9 @@ export async function opsCrossOriginResponse(
 ): Promise<Response> {
   const headers = { "cache-control": "no-store, private", vary: "Accept" };
   const { pathname } = new URL(request.url);
-  if (!prefersHtmlRefusal(request.method, pathname, request.headers.get("Accept"))) {
+  if (
+    !prefersHtmlRefusal(request.method, decodeRoutePath(pathname), request.headers.get("Accept"))
+  ) {
     return Response.json(refusalBody("cross_origin", requestId), { status: 403, headers });
   }
   const page = await errorDocument({ code: 403, supportReference: safeRequestId(requestId) });
@@ -415,7 +418,7 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
   );
 }
 
-function isFeedErrorPath(path: string): boolean {
+export function isFeedErrorPath(path: string): boolean {
   return /\.rss$|\.ics$|\.md$|^\/llms\.txt$/.test(path);
 }
 
@@ -425,6 +428,20 @@ function forbiddenJsonBody(requestId: string | undefined) {
     message: "You do not have access to this.",
     ...(requestId === undefined ? {} : { request_id: requestId }),
   };
+}
+
+export async function forbiddenPageResponse(
+  request: Request,
+  requestId?: string,
+): Promise<Response> {
+  const headers = { "cache-control": "no-store, private", vary: "Accept" };
+  const supportReference = safeRequestId(requestId);
+  if (negotiateErrorAccept(request.headers.get("accept")).type === "application/json")
+    return Response.json(forbiddenJsonBody(supportReference), { status: 403, headers });
+  return new Response(await errorDocument({ code: 403, supportReference }), {
+    status: 403,
+    headers: { ...headers, "content-type": "text/html; charset=UTF-8" },
+  });
 }
 
 export function forbidden(c: Context): Response | Promise<Response> {

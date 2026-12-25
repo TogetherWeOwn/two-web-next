@@ -1,0 +1,1029 @@
+// route-inventory: GET /
+// route-inventory: GET /events
+// route-inventory: GET /events/past
+// route-inventory: GET /e/:key
+// route-inventory: GET /e/:file{.+\.md}
+// route-inventory: GET /events.md
+// route-inventory: GET /api/public/events
+// route-inventory: GET /api/public/events/:key
+// route-inventory: GET /api/public/community
+// route-inventory: GET /api/public/join
+// route-inventory: GET /join
+// route-inventory: GET /about
+// route-inventory: GET /faq
+// route-inventory: GET /rules
+// route-inventory: GET /privacy
+// route-inventory: GET /about.md
+// route-inventory: GET /faq.md
+// route-inventory: GET /rules.md
+// route-inventory: GET /privacy.md
+// route-inventory: GET /join.md
+// route-inventory: GET /tools/timezone-planner
+// route-inventory: GET /tools/timezone-planner.md
+// route-inventory: GET /llms.txt
+// route-inventory: GET /robots.txt
+// route-inventory: GET /sitemap_index.xml
+// route-inventory: GET /openapi.json
+// route-inventory: GET /hotzones
+// route-inventory: GET /hotzones/:signal
+// route-inventory: GET /events.rss
+// route-inventory: GET /events.ics
+// route-inventory: GET /events/:file{.+\.ics}
+// route-inventory: GET /discord
+// route-inventory: GET /login
+// route-inventory: GET /community
+import { PLANNER_CANONICAL } from "../src/seo-json-ld";
+import {
+  OPEN_LOBBY_EXAMPLE,
+  PLANNER_MARKDOWN,
+  PLANNER_PATH,
+  plannerPath,
+} from "../src/timezone-planner";
+import { getTableColumns } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pg-proxy";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import app from "./app";
+import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-projection";
+import { events } from "../src/db/admin-schema";
+import type { Db } from "../src/db/index";
+import type { Env } from "../src/env";
+import { GAMES_NOT_MEASURED } from "../src/hotzones/games";
+import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
+import { __resetHomeGuestCacheForTests } from "../src/home-cache";
+import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
+import { profilePages } from "./helpers/profiles-app";
+import type { MemberStatsSource } from "../src/profiles/stats";
+import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
+import {
+  createMemorySessionStore,
+  hashToken,
+  newSessionToken,
+  type SessionStore,
+} from "../src/sessions";
+import { discordWidgetHealth } from "../src/discord-widget";
+
+vi.mock("postgres", () => ({
+  default: vi.fn(() => {
+    throw new Error("database unavailable");
+  }),
+}));
+
+const PROBE_SNOWFLAKE = "987654321098765432";
+const PROBE_SNOWFLAKE_2 = "876543210987654321";
+const PROBE_SNOWFLAKE_3 = "765432109876543210";
+
+const PROBE_USERNAME = "leak-probe-\u202Erebmem-zz9\u202C\u200F";
+const PROBE_USERNAME_2 = "leak-probe-\u0301\uD83D\uDC80\u6F22\u5B57-qq4";
+const PROBE_EMAIL = "leak-probe-member-zz9@example.test";
+
+const MEMBER_NEEDLES = [
+  PROBE_SNOWFLAKE,
+  PROBE_SNOWFLAKE_2,
+  PROBE_SNOWFLAKE_3,
+  PROBE_USERNAME,
+  PROBE_USERNAME_2,
+  PROBE_EMAIL,
+];
+
+const SESSION_BEARER_RE = /two_[A-Za-z0-9_-]{43}/;
+const PROBE_SESSION = `two_${"z".repeat(43)}`;
+
+function serializePayload(data: unknown): string {
+  return JSON.stringify(data, (_key, value: unknown) =>
+    typeof value === "bigint" ? `bigint:${value.toString()}` : value,
+  );
+}
+
+function findMemberBytes(bytes: string, extraKeys: string[] = []): string[] {
+  const found = MEMBER_NEEDLES.filter((needle) => bytes.includes(needle));
+  if (SESSION_BEARER_RE.test(bytes)) found.push("session-bearer-shape");
+  for (const key of extraKeys) {
+    if (bytes.includes(key)) found.push(key);
+  }
+  return found;
+}
+
+function assertNoMemberBytes(bytes: string, route: string, extraKeys: string[] = []): void {
+  for (const needle of MEMBER_NEEDLES) {
+    expect(bytes, `${route} payload leaked ${needle}`).not.toContain(needle);
+  }
+  expect(bytes, `${route} payload leaked a session bearer`).not.toMatch(SESSION_BEARER_RE);
+  for (const key of extraKeys) {
+    expect(bytes, `${route} payload leaked ${key}`).not.toContain(key);
+  }
+}
+
+const PUBLIC_DISCORD_EVENT_ID = "111222333444555667";
+const GUILD_ID = "326474832151838730";
+
+const EVENT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const EVENT_STARTS_AT = new Date("2030-11-05T18:00:00.000Z");
+const EVENT_ENDS_AT = new Date("2030-11-05T21:00:00.000Z");
+const PAST_STARTS_AT = new Date("2020-08-05T18:00:00.000Z");
+const PAST_ENDS_AT = new Date("2020-08-05T21:00:00.000Z");
+const HOSTILE_TITLE = "Hostile Teaser Title zz9 \u6F22\u5B57";
+const HOSTILE_FEATURED_TITLE = "Hostile Featured zz9";
+
+function hostileEventRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 7,
+    icsSequence: 1n,
+    eventKey: EVENT_KEY,
+    title: HOSTILE_TITLE,
+    game: "Hostile Game qq4",
+    description: "Hostile description \u2026 \uD83D\uDC80 with maximal fields",
+    accessibilityNotes: "Hostile access notes",
+    startsAt: EVENT_STARTS_AT,
+    endsAt: EVENT_ENDS_AT,
+    timezone: "Europe/London",
+    location: "Hostile Hall qq4",
+    capacity: 25,
+    status: "published",
+    rsvpOpen: true,
+    discordEventId: PUBLIC_DISCORD_EVENT_ID,
+    discordSyncFailedAt: null,
+    discordSyncFailureCode: null,
+    syncRevision: 3,
+    syncedRevision: 2,
+    agentGrantId: null,
+    proofMarker: null,
+    agentVersion: 1,
+    createdBy: PROBE_SNOWFLAKE,
+    recurrenceFrequency: null,
+    recurrenceCount: null,
+    recurrenceEndsOn: null,
+    parentEventId: null,
+    recurrenceIndex: null,
+    createdAt: new Date("2026-09-01T10:00:00.000Z"),
+    updatedAt: new Date("2026-09-02T10:00:00.000Z"),
+    ...overrides,
+  };
+}
+
+function hostileUsers(): { id: string; username: string }[] {
+  return [
+    { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME },
+    { id: PROBE_SNOWFLAKE_2, username: PROBE_EMAIL },
+  ];
+}
+
+function hostileRsvps(eventId: number): { eventId: number; userId: string; status: string }[] {
+  return [
+    { eventId, userId: PROBE_SNOWFLAKE, status: "going" },
+    { eventId, userId: PROBE_SNOWFLAKE_2, status: "going" },
+    { eventId, userId: "100000000000000001", status: "going" },
+  ];
+}
+
+function hostileFeatured(): unknown[][] {
+  return [[11, HOSTILE_FEATURED_TITLE, "Hostile featured body", null, null, null, null, null]];
+}
+
+function hostileAttempts(): { discordId: string; outcome: string; createdAt: Date }[] {
+  return [
+    { discordId: PROBE_SNOWFLAKE, outcome: "added", createdAt: new Date("2026-01-05T18:10:00Z") },
+    {
+      discordId: PROBE_SNOWFLAKE_2,
+      outcome: "already_member",
+      createdAt: new Date("2026-01-05T18:40:00Z"),
+    },
+    { discordId: PROBE_SNOWFLAKE, outcome: "added", createdAt: new Date("2026-01-06T09:00:00Z") },
+    { discordId: PROBE_SNOWFLAKE_2, outcome: "error", createdAt: new Date("2026-01-06T10:00:00Z") },
+    { discordId: PROBE_SNOWFLAKE_3, outcome: "added", createdAt: new Date("2026-01-06T11:00:00Z") },
+  ];
+}
+
+function hostileProfiles(): { userId: string; leaderboardOptOut: boolean | null }[] {
+  return [
+    { userId: PROBE_SNOWFLAKE, leaderboardOptOut: false },
+    { userId: PROBE_SNOWFLAKE_3, leaderboardOptOut: true },
+  ];
+}
+
+function hostileTransient(): {
+  discordId: string;
+  status: "scheduled";
+  title: string;
+  description: string | null;
+  location: string | null;
+  startsAt: Date;
+  endsAt: Date | null;
+} {
+  return {
+    discordId: "222333444555666778",
+    status: "scheduled",
+    title: "Hostile Discord Transient qq4",
+    description: null,
+    location: "Discord Stage",
+    startsAt: new Date(Date.now() + 7200_000),
+    endsAt: null,
+  };
+}
+
+function hostileWidgetJson(): Record<string, unknown> {
+  return {
+    id: GUILD_ID,
+    name: "Together We Own",
+    instant_invite: "https://discord.gg/widget-invite",
+    presence_count: 42,
+    channels: [{ id: "1", name: "stage-night", position: 1 }],
+    members: [
+      { username: PROBE_USERNAME, status: "dnd" },
+      { username: PROBE_EMAIL, status: "idle" },
+      { username: PROBE_USERNAME_2, status: "online" },
+    ],
+  };
+}
+
+type FakeStored = {
+  eventRows: Record<string, unknown>[];
+  users: { id: string; username: string }[];
+  rsvps: { eventId: number; userId: string; status: string }[];
+  featured: unknown[][];
+  attempts: { discordId: string; outcome: string; createdAt: Date }[];
+  profiles: { userId: string; leaderboardOptOut: boolean | null }[];
+  eventsCount: number;
+};
+
+function storedFixture(overrides: Partial<FakeStored> = {}): FakeStored {
+  return {
+    eventRows: [],
+    users: [],
+    rsvps: [],
+    featured: [],
+    attempts: [],
+    profiles: [],
+    eventsCount: 0,
+    ...overrides,
+  };
+}
+
+function fakeDb(stored: FakeStored): Db {
+  const eventColumns = Object.keys(getTableColumns(events)) as (keyof typeof events.$inferSelect)[];
+  const toRow = (row: Record<string, unknown>): unknown[] =>
+    eventColumns.map((key) => {
+      const value = row[key as string];
+      return value instanceof Date ? value.toISOString() : (value ?? null);
+    });
+  const db = drizzle(async (sql: string, params: unknown[]) => {
+    if (sql.includes("set_config")) return { rows: [] };
+    if (sql.includes('from "featured_contents"')) {
+      const selectList = sql.slice(0, sql.indexOf('from "featured_contents"'));
+      const isBaseRead = selectList.includes('"starts_at"');
+      return { rows: isBaseRead ? stored.featured : stored.featured.map((row) => row.slice(0, 6)) };
+    }
+    if (sql.includes('from "rsvps"')) {
+      if (sql.includes('"users"') && !sql.includes("group by")) return { rows: [] };
+      const namedOnly = sql.includes('"users"');
+      const byEvent = new Map<number, number>();
+      for (const rsvp of stored.rsvps) {
+        if (rsvp.status !== "going") continue;
+        if (namedOnly) {
+          const user = stored.users.find((u) => u.id === rsvp.userId);
+          if (!user || user.username === "") continue;
+        }
+        byEvent.set(rsvp.eventId, (byEvent.get(rsvp.eventId) ?? 0) + 1);
+      }
+      return { rows: [...byEvent.entries()].map(([eventId, n]) => [eventId, n]) };
+    }
+    if (sql.includes('from "join_attempts"')) {
+      const buckets = new Map<string, number>();
+      for (const attempt of stored.attempts) {
+        if (attempt.outcome !== "added" && attempt.outcome !== "already_member") continue;
+        const profile = stored.profiles.find((p) => p.userId === attempt.discordId);
+        if (profile && profile.leaderboardOptOut === true) continue;
+        const key = `${attempt.createdAt.getUTCDay()}:${attempt.createdAt.getUTCHours()}`;
+        buckets.set(key, (buckets.get(key) ?? 0) + 1);
+      }
+      return {
+        rows: [...buckets.entries()].map(([key, n]) => {
+          const [dow, hr] = key.split(":").map(Number);
+          return [dow, hr, n];
+        }),
+      };
+    }
+    if (sql.includes('from "events"')) {
+      if (sql.includes("count(")) return { rows: [[stored.eventsCount]] };
+      if (sql.includes('"timezone"') && !sql.includes('"title"')) return { rows: [] };
+      if (sql.includes("discord_event_id") && !sql.includes('"title"')) return { rows: [] };
+      if (isEventProjection(sql))
+        return {
+          rows: stored.eventRows.map((row) =>
+            projectEventRow(sql, params, row, (value) =>
+              value instanceof Date ? value.toISOString() : (value ?? null),
+            ),
+          ),
+        };
+      return { rows: stored.eventRows.map(toRow) };
+    }
+    return { rows: [] };
+  }) as unknown as Db;
+  Object.assign(db, { transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db) });
+  return db;
+}
+
+const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
+
+function baseEnv(extra: Record<string, unknown> = {}): Env {
+  return {
+    APP_URL: "https://next.example.test",
+    DISCORD_CLIENT_ID: "client-id",
+    DISCORD_GUILD_ID: GUILD_ID,
+    DISCORD_INVITE_URL: "https://discord.gg/invite",
+    DISCORD_CLIENT_SECRET: "test-discord-client-secret",
+    DISCORD_BOT_TOKEN: "test-discord-bot-token",
+    SESSION_SECRET,
+    SESSION_STORE: createMemorySessionStore(),
+    RULES_LAST_UPDATED: "2026-01-01",
+    FEATURED_IMAGE_HOSTS: "example.test",
+    ...extra,
+  } as unknown as Env;
+}
+
+afterEach(() => {
+  __resetHomeGuestCacheForTests();
+  __resetAnonEventCacheForTests();
+  __resetApiPublicCacheForTests();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function memberCookie(
+  store: SessionStore,
+  actor: { userId: string; username: string; member: boolean; moderator: boolean },
+): Promise<string> {
+  const token = newSessionToken();
+  await store.create({
+    tokenHash: await hashToken(token),
+    userId: actor.userId,
+    username: actor.username,
+    avatar: null,
+    member: actor.member,
+    moderator: actor.moderator,
+    expiresAt: new Date(Date.now() + 3600_000),
+  });
+  return (
+    await serializeSigned("__Host-two_session", token, SESSION_SECRET, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    })
+  ).split(";")[0]!;
+}
+
+describe("no-member-data detector", () => {
+  it("flags every planted needle and the bearer shape, and passes a clean payload", () => {
+    const hostile = {
+      createdBy: PROBE_SNOWFLAKE,
+      ids: [PROBE_SNOWFLAKE_2, PROBE_SNOWFLAKE_3],
+      names: [PROBE_USERNAME, PROBE_USERNAME_2, PROBE_EMAIL],
+      bearer: PROBE_SESSION,
+    };
+    const found = findMemberBytes(serializePayload(hostile), ['"createdBy"']);
+    expect(found).toContain(PROBE_SNOWFLAKE);
+    expect(found).toContain(PROBE_SNOWFLAKE_2);
+    expect(found).toContain(PROBE_SNOWFLAKE_3);
+    expect(found).toContain(PROBE_USERNAME);
+    expect(found).toContain(PROBE_USERNAME_2);
+    expect(found).toContain(PROBE_EMAIL);
+    expect(found).toContain("session-bearer-shape");
+    expect(found).toContain('"createdBy"');
+    expect(findMemberBytes(serializePayload({ title: "clean", n: 1 }))).toEqual([]);
+    expect(findMemberBytes("__Host-two_session cookie-name prose")).toEqual([]);
+  });
+
+  it("fixtures actually carry the hostile needles", () => {
+    const bytes = serializePayload({
+      event: hostileEventRow(),
+      users: hostileUsers(),
+      rsvps: hostileRsvps(7),
+      attempts: hostileAttempts(),
+      widget: hostileWidgetJson(),
+    });
+    for (const needle of MEMBER_NEEDLES) {
+      expect(bytes, `fixture dropped ${needle}`).toContain(needle);
+    }
+  });
+});
+
+describe("Kit GET / anonymous payload", () => {
+  it("serves hostile rows with aggregates only: no createdBy, usernames or bearers", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+          featured: hostileFeatured(),
+        }),
+      ),
+      DISCORD_EVENTS: {
+        upcoming: async () => [hostileTransient()],
+        lastReadFailed: () => false,
+      },
+    });
+    const res = await app.request("/", {}, env);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain(HOSTILE_TITLE);
+    expect(html).toContain("Hostile Discord Transient qq4");
+    expect(html).toContain(HOSTILE_FEATURED_TITLE);
+    expect(html).toContain('data-testid="home-events-list"');
+
+    assertNoMemberBytes(html, "GET /", ['"createdBy"', "created_by"]);
+  });
+});
+
+describe("Kit GET /events anonymous payload", () => {
+  it("renders hostile rows with aggregates only and no member bytes", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+          eventsCount: 1,
+        }),
+      ),
+      DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
+    });
+    const res = await app.request("/events", {}, env);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain('data-testid="events-list"');
+    expect(html).toContain(HOSTILE_TITLE);
+
+    assertNoMemberBytes(html, "GET /events", ['"createdBy"', "created_by"]);
+  });
+});
+
+describe("Kit GET /events/past anonymous payload", () => {
+  it("serves hostile archive rows with no authorship snowflakes or member bytes", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [
+            hostileEventRow({
+              id: eventId,
+              startsAt: PAST_STARTS_AT,
+              endsAt: PAST_ENDS_AT,
+            }),
+          ],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+          eventsCount: 1,
+        }),
+      ),
+      DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
+    });
+    const res = await app.request("/events/past", {}, env);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain('data-testid="past-events-list"');
+    expect(html).toContain(HOSTILE_TITLE);
+
+    assertNoMemberBytes(html, "GET /events/past", ['"createdBy"', "created_by"]);
+  });
+});
+
+describe("Kit GET /e/:key anonymous payload", () => {
+  it("serves the hostile event with no authorship snowflake, attendees or bearers", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request(`/e/${EVENT_KEY}`, {}, env);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain(HOSTILE_TITLE);
+    expect(html).toContain("Hostile Hall qq4");
+    expect(html).toContain(EVENT_KEY);
+    expect(html).toContain(`/e/${EVENT_KEY}.md`);
+
+    assertNoMemberBytes(html, "GET /e/:key", ['"createdBy"', "created_by"]);
+  });
+});
+
+describe("Kit GET /e/:key.md anonymous payload", () => {
+  it("serves the hostile event Markdown with no member bytes", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request(`/e/${EVENT_KEY}.md`, {}, env);
+    expect(res.status).toBe(200);
+    const md = await res.text();
+
+    expect(md).toContain(HOSTILE_TITLE);
+
+    assertNoMemberBytes(md, "GET /e/:key.md", ["createdBy", "created_by"]);
+  });
+});
+
+describe("Kit GET /events.md anonymous payload", () => {
+  it("serves the hostile schedule Markdown with no member bytes", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request("/events.md", {}, env);
+    expect(res.status).toBe(200);
+    const md = await res.text();
+
+    expect(md).toContain(HOSTILE_TITLE);
+
+    assertNoMemberBytes(md, "GET /events.md", ["createdBy", "created_by"]);
+  });
+});
+
+describe("Kit public JSON API anonymous payloads", () => {
+  it("GET /api/public/events/:key serves the projected DTO with no member keys", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request(`/api/public/events/${EVENT_KEY}`, {}, env);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    const dto = JSON.parse(body) as Record<string, unknown>;
+
+    expect(dto["event_key"]).toBe(EVENT_KEY);
+    expect(dto["title"]).toBe(HOSTILE_TITLE);
+    expect(dto["going_count"]).toBe(2);
+    expect(dto["going_occupancy"]).toBe(3);
+    expect(dto["synced_to_discord"]).toBe(true);
+
+    assertNoMemberBytes(body, "GET /api/public/events/:key", [
+      '"createdBy"',
+      '"created_by"',
+      '"discord_event_id"',
+      '"discordEventId"',
+    ]);
+  });
+
+  it("GET /api/public/events serves the projected collection with no member keys", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+          eventsCount: 1,
+        }),
+      ),
+    });
+    const res = await app.request("/api/public/events", {}, env);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    const payload = JSON.parse(body) as {
+      data: Array<Record<string, unknown>>;
+      meta: Record<string, unknown>;
+    };
+
+    expect(payload.data).toHaveLength(1);
+    expect(payload.data[0]?.["event_key"]).toBe(EVENT_KEY);
+    expect(payload.data[0]?.["title"]).toBe(HOSTILE_TITLE);
+    expect(payload.meta["total"]).toBe(1);
+
+    assertNoMemberBytes(body, "GET /api/public/events", [
+      '"createdBy"',
+      '"created_by"',
+      '"discord_event_id"',
+      '"discordEventId"',
+    ]);
+  });
+
+  it("GET /api/public/community serves counts only with no member bytes", async () => {
+    const res = await app.request("/api/public/community", {}, baseEnv());
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    const dto = JSON.parse(body) as Record<string, unknown>;
+
+    expect(dto).toHaveProperty("member_count");
+    expect(dto).toHaveProperty("online_count");
+    expect(dto).toHaveProperty("ranks");
+
+    assertNoMemberBytes(body, "GET /api/public/community");
+  });
+
+  it("GET /api/public/join serves the env handoff with no member bytes", async () => {
+    const res = await app.request("/api/public/join", {}, baseEnv());
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    const dto = JSON.parse(body) as Record<string, unknown>;
+
+    expect(dto).toHaveProperty("intro");
+    expect(dto["invite_url"]).toBe("https://discord.gg/invite");
+
+    assertNoMemberBytes(body, "GET /api/public/join");
+  });
+});
+
+describe("Kit GET /join anonymous payload", () => {
+  it("renders aggregates only: no member usernames, emails or statuses", async () => {
+    vi.spyOn(discordWidgetHealth, "url").mockReturnValue(null);
+    vi.spyOn(discordWidgetHealth, "snapshot").mockReturnValue({
+      name: "Together We Own",
+      presenceCount: 42,
+      inviteUrl: "https://discord.gg/widget-invite",
+      channels: [{ id: "1", name: "stage-night", position: 1 }],
+      members: [
+        { username: PROBE_USERNAME, status: "dnd" },
+        { username: PROBE_EMAIL, status: "idle" },
+        { username: PROBE_USERNAME_2, status: "online" },
+      ],
+      fetchedAt: new Date("2026-01-06T12:00:00Z").getTime(),
+      guildId: GUILD_ID,
+    });
+    const res = await app.request("/join", {}, baseEnv());
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain('data-testid="join-widget-presence"');
+    expect(html).toContain("42");
+    expect(html).toContain("stage-night");
+
+    assertNoMemberBytes(html, "GET /join");
+  });
+});
+
+describe("Kit static-leaf anonymous payloads", () => {
+  it("GET /tools/timezone-planner renders a shared plan and public metadata without cookies", async () => {
+    const env = baseEnv();
+    const response = await app.request(
+      new URL(plannerPath(OPEN_LOBBY_EXAMPLE), env.APP_URL),
+      {},
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("content-security-policy")).toContain("script-src 'self'");
+    const html = await response.text();
+    expect(html).toContain(`rel="canonical" href="${PLANNER_CANONICAL}"`);
+    expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    expect(html).toContain('href="/join?source=seo_tool_timezone"');
+    expect(html).toContain(`href="${PLANNER_MARKDOWN}"`);
+    expect(html).toContain("Sat, 3:00 PM EST");
+    expect(html).not.toMatch(/1998|Sunday Squad/);
+    const schema =
+      /<script type="application\/ld\+json" data-testid="site-jsonld">([^<]+)<\/script>/.exec(
+        html,
+      )?.[1];
+    expect(JSON.parse(schema ?? "null")).toMatchObject({
+      "@type": "WebApplication",
+      applicationCategory: "UtilitiesApplication",
+      operatingSystem: "Any",
+      isAccessibleForFree: true,
+      publisher: { "@id": "https://togetherweown.com/#organization" },
+    });
+    const description = /name="description" content="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect(description.length).toBeGreaterThanOrEqual(120);
+    expect(description.length).toBeLessThanOrEqual(155);
+    assertNoMemberBytes(html, `GET ${PLANNER_PATH}`);
+  });
+
+  it.each([
+    { route: "/about", marker: "next.example.test" },
+    { route: "/faq", marker: "next.example.test" },
+    { route: "/rules", marker: "next.example.test" },
+    { route: "/privacy", marker: "legal@two.gg" },
+    { route: "/terms", marker: "Terms of Use" },
+    { route: "/tools/crossplay-checker", marker: "Deep Rock Galactic" },
+  ])("GET $route serves its leaf with no member bytes", async ({ route, marker }) => {
+    const res = await app.request(route, {}, baseEnv());
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain(marker);
+
+    assertNoMemberBytes(html, `GET ${route}`);
+  });
+});
+
+describe("Kit GET /hotzones anonymous payload", () => {
+  it("serves computed aggregates with no member bytes", async () => {
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          attempts: hostileAttempts(),
+          profiles: hostileProfiles(),
+          eventsCount: 1,
+        }),
+      ),
+    });
+    const res = await app.request("/hotzones", {}, env);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain("for season all: 3 joins across 1 scheduled gatherings.");
+
+    assertNoMemberBytes(html, "GET /hotzones");
+  });
+});
+
+describe("Kit GET /hotzones/:signal anonymous payloads", () => {
+  it("joins serves the live aggregate with no member bytes", async () => {
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          attempts: hostileAttempts(),
+          profiles: hostileProfiles(),
+          eventsCount: 1,
+        }),
+      ),
+    });
+    const res = await app.request("/hotzones/joins", {}, env);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain("Join activity for season all: 3 joins");
+
+    assertNoMemberBytes(html, "GET /hotzones/joins");
+  });
+
+  it.each(["voice", "games"] as const)(
+    "%s says it has no data and serves no member bytes",
+    async (signal) => {
+      const env = baseEnv({ ADMIN_DB: fakeDb(storedFixture()) });
+      const res = await app.request(`/hotzones/${signal}`, {}, env);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+
+      expect(html).toContain(
+        signal === "voice" ? "Voice activity is unavailable right now." : GAMES_NOT_MEASURED,
+      );
+      expect(html).not.toContain("<td>");
+
+      assertNoMemberBytes(html, `GET /hotzones/${signal}`);
+    },
+  );
+});
+
+describe("Kit feed anonymous payloads", () => {
+  it("GET /events.rss serves hostile items with no member fields", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request("/events.rss", {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/rss+xml");
+    const rss = await res.text();
+
+    expect(rss).toContain(HOSTILE_TITLE);
+    expect(rss).toContain(`/e/${EVENT_KEY}`);
+
+    assertNoMemberBytes(rss, "GET /events.rss", ["createdBy", "created_by"]);
+  });
+
+  it("GET /events.ics serves hostile events with eventKey@host UIDs and no member bytes", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request("/events.ics", {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/calendar");
+    const ics = await res.text();
+
+    expect(ics).toContain(HOSTILE_TITLE);
+    expect(ics).toContain(`UID:${EVENT_KEY}@next.example.test`);
+
+    assertNoMemberBytes(ics, "GET /events.ics", ["createdBy", "created_by"]);
+  });
+
+  it("GET /events/:key.ics serves the hostile event with no member bytes", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request(`/events/${EVENT_KEY}.ics`, {}, env);
+    expect(res.status).toBe(200);
+    const ics = await res.text();
+
+    expect(ics).toContain(HOSTILE_TITLE);
+    expect(ics).toContain(`UID:${EVENT_KEY}@next.example.test`);
+
+    assertNoMemberBytes(ics, "GET /events/:key.ics", ["createdBy", "created_by"]);
+  });
+});
+
+describe("Kit static discovery anonymous payloads", () => {
+  it("GET /tools/timezone-planner.md serves the alternate with a validator and llms.txt entry", async () => {
+    const env = baseEnv();
+    const response = await app.request(env.APP_URL + PLANNER_MARKDOWN, {}, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/markdown");
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("etag")).toBeTruthy();
+    const markdown = await response.text();
+    expect(markdown).toContain("20:00 UTC · 3:00 PM EST");
+    assertNoMemberBytes(markdown, `GET ${PLANNER_MARKDOWN}`);
+    const llms = await app.request(`${env.APP_URL}/llms.txt`, {}, env);
+    expect(await llms.text()).toContain(
+      `(${env.APP_URL}${PLANNER_PATH}): Compare two to four gaming time zones and copy Discord timestamps. Markdown: ${env.APP_URL}${PLANNER_MARKDOWN}`,
+    );
+  });
+
+  it.each([
+    { route: "/llms.txt", marker: "next.example.test" },
+    { route: "/robots.txt", marker: "next.example.test" },
+    { route: "/openapi.json", marker: "next.example.test" },
+    { route: "/about.md", marker: "next.example.test" },
+    { route: "/faq.md", marker: "next.example.test" },
+    { route: "/rules.md", marker: "next.example.test" },
+    { route: "/privacy.md", marker: "next.example.test" },
+    { route: "/terms.md", marker: "Terms of Use" },
+    { route: "/join.md", marker: "discord.gg/invite" },
+    { route: "/tools/crossplay-checker.md", marker: "Deep Rock Galactic" },
+  ])("GET $route serves static bytes with no member data", async ({ route, marker }) => {
+    const res = await app.request(route, {}, baseEnv());
+    expect(res.status).toBe(200);
+    const body = await res.text();
+
+    expect(body).toContain(marker);
+
+    assertNoMemberBytes(body, `GET ${route}`);
+  });
+
+  it("GET /sitemap_index.xml lists the hostile event URL with no member bytes", async () => {
+    const eventId = 7;
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+    });
+    const res = await app.request("/sitemap_index.xml", {}, env);
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+
+    expect(xml).toContain(`/e/${EVENT_KEY}`);
+
+    assertNoMemberBytes(xml, "GET /sitemap_index.xml", ["createdBy", "created_by"]);
+  });
+});
+
+describe("Kit vanity-redirect anonymous GETs", () => {
+  it.each([
+    { route: "/discord", location: "https://discord.gg/invite", status: 302 },
+    { route: "/login", location: "/auth/discord", status: 302 },
+    { route: "/community", location: "/", status: 302 },
+    { route: "/sitemap.xml", location: "/sitemap_index.xml", status: 301 },
+  ])("GET $route redirects with no member bytes", async ({ route, location, status }) => {
+    const res = await app.request(route, {}, baseEnv());
+    expect(res.status).toBe(status);
+    expect(res.headers.get("location")).toBe(location);
+    const body = await res.text();
+
+    expect(body.length).toBeLessThan(1024);
+
+    assertNoMemberBytes(body, `GET ${route}`);
+  });
+});
+
+function hostileMember(): MemberView {
+  return {
+    id: PROBE_SNOWFLAKE_3,
+    username: PROBE_USERNAME,
+    avatar: null,
+    bio: PROBE_USERNAME_2,
+    games: ["hostile-game-qq4"],
+    timezone: "Europe/London",
+  };
+}
+
+function memberGatedApp(member: MemberView) {
+  const sessions = createMemorySessionStore();
+  const gated = profilePages({
+    sessionStore: sessions,
+    store: createMemoryProfileStore([member]),
+    stats: ((_id: string, _signal: AbortSignal) => Promise.resolve(null)) as MemberStatsSource,
+    accessLog: async () => true,
+    throttle: async () => ({ limited: false }),
+  });
+  return { sessions, gated };
+}
+
+describe("member-gated negative controls", () => {
+  it("GET /members/:user keeps its audited read: hostile member still served to members", async () => {
+    const member = hostileMember();
+    const { sessions, gated } = memberGatedApp(member);
+    const cookie = await memberCookie(sessions, {
+      userId: PROBE_SNOWFLAKE,
+      username: PROBE_USERNAME_2,
+      member: true,
+      moderator: false,
+    });
+    const res = await gated.request(`/members/${member.id}`, { headers: { cookie } }, baseEnv());
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain(PROBE_USERNAME);
+    expect(findMemberBytes(html)).toContain(PROBE_USERNAME);
+  });
+
+  it("GET /profile keeps its audited read: the hostile own-profile still renders", async () => {
+    const member = hostileMember();
+    const { sessions, gated } = memberGatedApp(member);
+    const cookie = await memberCookie(sessions, {
+      userId: member.id,
+      username: member.username,
+      member: true,
+      moderator: false,
+    });
+    const res = await gated.request("/profile", { headers: { cookie } }, baseEnv());
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain(PROBE_USERNAME);
+    expect(findMemberBytes(html)).toContain(PROBE_USERNAME);
+  });
+
+  it("GET /events/:key keeps its gated JSON read: member session still served", async () => {
+    const eventId = 7;
+    const store = createMemorySessionStore();
+    const env = baseEnv({
+      ADMIN_DB: fakeDb(
+        storedFixture({
+          eventRows: [hostileEventRow({ id: eventId })],
+          users: hostileUsers(),
+          rsvps: hostileRsvps(eventId),
+        }),
+      ),
+      SESSION_STORE: store,
+    });
+    const cookie = await memberCookie(store, {
+      userId: PROBE_SNOWFLAKE_2,
+      username: PROBE_EMAIL,
+      member: true,
+      moderator: false,
+    });
+    const res = await app.request(
+      `/events/${EVENT_KEY}`,
+      { headers: { cookie, accept: "application/json" } },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const payload = (await res.json()) as { data: Record<string, unknown> };
+
+    expect(payload.data["event_key"]).toBe(EVENT_KEY);
+    expect(payload.data["title"]).toBe(HOSTILE_TITLE);
+    expect(payload.data["going_count"]).toBe(2);
+  });
+});

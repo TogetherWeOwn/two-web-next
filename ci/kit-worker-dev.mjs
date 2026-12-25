@@ -138,7 +138,6 @@ writeFileSync(
       AGENT_EVENTS_ENABLED: "false",
       KIT_PARITY_FIXTURE_MEMBER_BOARD: "true",
       KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
-      KIT_ROUTE_EVENT_WRITES: "true",
       ...(process.env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true"
         ? { KIT_PARITY_FIXTURE_ADMIN_DASHBOARD: "true" }
         : {}),

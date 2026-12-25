@@ -1,12 +1,13 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
 // route-inventory: POST /e/:key/rsvp
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
+import { fetchKitEventWrite } from "../src/events/kit-event-write-fetch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BODY_LIMIT_BYTES, requestBodyLimit } from "../src/body-limit";
+import { BODY_LIMIT_BYTES } from "../src/http/body-limit";
 import type { Env } from "../src/env";
-import { payloadTooLarge } from "../src/errors";
-import { profilesApp } from "../src/profiles/routes";
+import { payloadTooLarge } from "../src/error-responses";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemorySessionStore } from "../src/sessions";
 
 const APP_URL = "https://fixture.example.test";
@@ -62,26 +63,14 @@ function assertSafeReturnHref(href: string | null, expected: string) {
   expect(href).not.toContain("://");
 }
 
-function mappingFixture() {
-  const f = new Hono<{ Bindings: Env }>();
-  f.post("/members/:user", (c) => payloadTooLarge(c));
-  f.patch("/members/:user", (c) => payloadTooLarge(c));
-  f.post("/e/:key/rsvp", (c) => payloadTooLarge(c));
-  f.post("/some-future-widget", (c) => payloadTooLarge(c));
-  f.post("/admin/queue/failed/:id/redispatch", (c) => payloadTooLarge(c));
-  f.post("/api/upload", (c) => payloadTooLarge(c));
-  f.post("/events", (c) => payloadTooLarge(c));
-  f.patch("/events/:key", (c) => payloadTooLarge(c));
-  f.post("/events/:key/publish", (c) => payloadTooLarge(c));
-  f.put("/events/:key/rsvp", (c) => payloadTooLarge(c));
-  f.delete("/events/:key/rsvp", (c) => payloadTooLarge(c));
-  return f;
+function refusalFor(path: string, init: RequestInit) {
+  return payloadTooLarge(requestContext(new Request(new URL(path, APP_URL), init), { env }));
 }
 
 const HTML = { headers: { accept: "text/html" } };
 
 async function htmlFor(method: string, path: string): Promise<{ status: number; html: string }> {
-  const response = await mappingFixture().request(path, { method, ...HTML }, env);
+  const response = await refusalFor(path, { method, ...HTML });
   return { status: response.status, html: await response.text() };
 }
 
@@ -176,12 +165,6 @@ describe("over-cap member writes refuse through the real limiter with the return
     });
   }
 
-  function rsvpAdapter() {
-    const f = new Hono<{ Bindings: Env }>();
-    f.post("/e/:key/rsvp", requestBodyLimit("action"), (c) => c.text("unreached"));
-    return f;
-  }
-
   it.each([
     ["POST", "application/x-www-form-urlencoded", BODY_LIMIT_BYTES.form],
     ["PATCH", "application/json", BODY_LIMIT_BYTES.form],
@@ -213,13 +196,12 @@ describe("over-cap member writes refuse through the real limiter with the return
   );
 
   it("real POST /e/:key/rsvp over-cap is 413 HTML returning to the event", async () => {
-    const response = await rsvpAdapter().request(
-      RSVP_POST_PATH,
-      {
+    const response = await fetchKitEventWrite(
+      new Request(new URL(RSVP_POST_PATH, APP_URL), {
         method: "POST",
         body: "x".repeat(BODY_LIMIT_BYTES.action + 1),
         headers: { accept: "text/html", "content-type": "application/x-www-form-urlencoded" },
-      },
+      }),
       env,
     );
     expect(response.status).toBe(413);
@@ -235,11 +217,7 @@ describe("JSON 413 contract stays byte-stable on every pinned surface", () => {
     ["PATCH", MEMBER_PATH],
     ["POST", RSVP_POST_PATH],
   ])("%s %s with a JSON Accept keeps the exact envelope", async (method, path) => {
-    const response = await mappingFixture().request(
-      path,
-      { method, headers: { accept: "application/json" } },
-      env,
-    );
+    const response = await refusalFor(path, { method, headers: { accept: "application/json" } });
     expect(response.status).toBe(413);
     expect(response.headers.get("content-type")).toMatch(/application\/json/);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
@@ -261,7 +239,7 @@ describe("JSON 413 contract stays byte-stable on every pinned surface", () => {
         const init: RequestInit & { method: string } = accept
           ? { method, headers: { accept } }
           : { method };
-        const response = await mappingFixture().request(path, init, env);
+        const response = await refusalFor(path, init);
         expect(response.status, `accept=${accept || "(missing)"}`).toBe(413);
         expect(await response.json(), `accept=${accept || "(missing)"}`).toEqual(JSON_413);
       }
@@ -269,11 +247,10 @@ describe("JSON 413 contract stays byte-stable on every pinned surface", () => {
   );
 
   it("canonical JSON body is byte-identical", async () => {
-    const response = await mappingFixture().request(
-      MEMBER_PATH,
-      { method: "POST", headers: { accept: "application/json" } },
-      env,
-    );
+    const response = await refusalFor(MEMBER_PATH, {
+      method: "POST",
+      headers: { accept: "application/json" },
+    });
     expect(await response.text()).toBe(JSON_413_BYTES);
   });
 

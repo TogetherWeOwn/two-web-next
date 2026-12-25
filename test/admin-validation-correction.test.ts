@@ -1,6 +1,5 @@
-import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   createEvent,
   createFeatured,
@@ -12,7 +11,6 @@ import {
 import type { Db } from "../src/db/index";
 import { eventSaveBaseline, featuredSaveBaseline } from "../src/admin/save-baseline";
 import { createMemorySessionStore } from "../src/sessions";
-import { sameOrigin } from "../src/same-origin";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 import {
@@ -22,6 +20,7 @@ import {
   featuredRow,
   featuredValues,
   formFixtures,
+  formNames,
   globalError,
   key,
   summaryFragment,
@@ -48,20 +47,12 @@ beforeAll(async () => {
 });
 afterAll(() => compiler?.dispose());
 
-const names = [
-  "Hono event new",
-  "Kit event new",
-  "Hono featured new",
-  "Hono event edit",
-  "Kit event edit",
-  "Hono featured edit",
-];
 function fixture(name: string) {
   return rejected.find((f) => f.name === name)!;
 }
 
 describe("validation correction render contract", () => {
-  for (const name of names) {
+  for (const name of formNames) {
     it(`${name}: summarizes each real field error with one stable control link`, () => {
       const { html, errors, targets } = fixture(name);
       const summary = summaryFragment(html);
@@ -108,7 +99,7 @@ describe("validation correction render contract", () => {
       }
     });
   }
-  for (const name of [...names, "Kit featured new", "Kit featured edit"]) {
+  for (const name of formNames) {
     it(`${name}: an error-free form has no summary or rejected-draft marker`, () => {
       const f = clean.find((value) => value.name === name)!;
       expect(summaryFragment(f.html)).toBe("");
@@ -133,9 +124,7 @@ const db = {
 async function mounted(actor: typeof MEMBER | null = MODERATOR) {
   const sessions = createMemorySessionStore();
   const cookie = actor ? await cookieFor(sessions, actor) : "";
-  const app = new Hono()
-    .use("*", sameOrigin)
-    .route("/admin", adminApp({ sessionStore: sessions, db }));
+  const app = adminApp({ sessionStore: sessions, db });
   return { app, cookie, bindings: { ...env, ADMIN_DB: db } };
 }
 function request(cookie: string, values: Record<string, string>, origin = env.APP_URL) {

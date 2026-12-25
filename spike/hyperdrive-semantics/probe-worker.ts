@@ -1,4 +1,3 @@
-import { Hono } from "hono";
 import postgres from "postgres";
 
 // Local binding arrives as a plain `vars` string (see wrangler.probe.jsonc:
@@ -25,14 +24,12 @@ export function isTestDatabase(connectionString: string): boolean {
   }
 }
 
-const app = new Hono<{ Bindings: Env }>();
-
-app.post("/spike-run", async (c) => {
-  const cs = c.env.TEST_DB_CONNECTION_STRING ?? c.env.DB?.connectionString;
+async function probe(request: Request, env: Env) {
+  const cs = env.TEST_DB_CONNECTION_STRING ?? env.DB?.connectionString;
   if (!cs || !isTestDatabase(cs))
-    return c.json({ ok: false, error: "test_database_required" }, 400);
-  if (new URL(c.req.url).search)
-    return c.json({ ok: false, error: "query_options_not_supported" }, 400);
+    return Response.json({ ok: false, error: "test_database_required" }, { status: 400 });
+  if (new URL(request.url).search)
+    return Response.json({ ok: false, error: "query_options_not_supported" }, { status: 400 });
   const schema = "w1_spike_" + crypto.randomUUID().replaceAll("-", "");
   const clients: ReturnType<typeof postgres>[] = [];
   const open = () => {
@@ -194,7 +191,7 @@ app.post("/spike-run", async (c) => {
       detail: `uses_gin=${usesGin} rows=2001 hits=${count.n}`,
     });
     const passed = checks.filter((check) => check.pass).length;
-    return c.json(
+    return Response.json(
       {
         ok: passed === 3,
         path: "local-worker-direct-agent-testdb",
@@ -203,7 +200,7 @@ app.post("/spike-run", async (c) => {
         total: 3,
         checks,
       },
-      passed === 3 ? 200 : 500,
+      { status: passed === 3 ? 200 : 500 },
     );
   } finally {
     try {
@@ -212,7 +209,16 @@ app.post("/spike-run", async (c) => {
       await Promise.all(clients.map((client) => client.end({ timeout: 2 })));
     }
   }
-});
+}
 
-app.onError((_err, c) => c.json({ ok: false, error: "probe_error" }, 500));
-export default app;
+export default {
+  async fetch(request: Request, env: Env) {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/spike-run")
+      return new Response("404 Not Found", { status: 404 });
+    try {
+      return await probe(request, env);
+    } catch {
+      return Response.json({ ok: false, error: "probe_error" }, { status: 500 });
+    }
+  },
+};

@@ -1,16 +1,16 @@
 import { randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { adminApp } from "./helpers/admin-app";
 import type { Env } from "../src/env";
 import { pgEventStore } from "../src/jobs/events";
 import type { QueueMessage } from "../src/jobs/types";
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
+import site from "./helpers/site-app";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 
 export const REDISPATCH_DB_PREFIX = "two_web_next_tog";
@@ -221,7 +221,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   }
 
   function request(path: string, init: RequestInit = {}) {
-    const app = new Hono().route("/admin", adminApp(store));
+    const app = adminApp(store);
     return app.request(
       `${STAGING_APP_URL}${path}`,
       {
@@ -234,7 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   }
 
   async function previewAdvice(failureId: number) {
-    const app = new Hono().route("/admin", adminApp(store));
+    const app = adminApp(store);
     const res = await app.request(
       `${STAGING_APP_URL}/admin/queue/failed/${failureId}/preview`,
       { headers: { origin: STAGING_APP_URL, cookie: bearer } },
@@ -242,6 +242,43 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     );
     return { status: res.status, body: await res.json() };
   }
+
+  it("audits encoded preview and redispatch, then deduplicates a retry", async () => {
+    await sql`update events set title = 'Changed' where event_key = ${sourceIdentity}`;
+    const id = await seedDeadRow();
+    const encoded = String(id).replace(/^\d/, (digit) => "%3" + digit);
+    const bindings = { ...baseEnv((body) => void sent.push(body)), SESSION_STORE: store };
+    const headers = { origin: STAGING_APP_URL, cookie: bearer, accept: "application/json" };
+    const prefix = "/admin/queue/failed/" + encoded;
+    const preview = await site.request(prefix + "/pr%65view", { headers }, bindings);
+    expect(preview.headers.get("x-two-renderer")).toBe("kit");
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ previewOnly: true, failure: { id } });
+    expect(sent).toHaveLength(0);
+    const cookie = preview.headers.get("set-cookie")?.split(";", 1)[0] ?? bearer;
+    for (const retry of [false, true]) {
+      const response = await site.request(
+        prefix + "/redi%73patch",
+        { method: "POST", headers: { ...headers, cookie } },
+        bindings,
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-two-renderer")).toBe("kit");
+      expect(response.headers.has("set-cookie")).toBe(false);
+      const body = (await response.json()) as { deduped?: boolean };
+      expect(body).toMatchObject({ redispatched: true, failure: { id } });
+      expect(Boolean(body.deduped)).toBe(retry);
+    }
+    expect(sent).toHaveLength(1);
+    expect((await state(id)).live).toHaveLength(1);
+    const audits =
+      await sql`select description,causer_id from activity_log where subject_type='queue_failed_jobs' and subject_id=${String(id)} order by id`;
+    expect(audits).toEqual(
+      ["queue.failed.preview", "queue.failed.redispatch", "queue.failed.redispatch"].map(
+        (description) => ({ description, causer_id: operator }),
+      ),
+    );
+  });
 
   it("re-dispatches replay advice exactly once and audits the bounded receipt", async () => {
     await sql`update events set title = 'Changed' where event_key = ${sourceIdentity}`;
@@ -357,7 +394,7 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
   it("a queue failure leaves the row and the advice untouched but audits the attempt", async () => {
     await sql`update events set title = 'Changed' where event_key = ${sourceIdentity}`;
     const failureId = await seedDeadRow();
-    const app = new Hono().route("/admin", adminApp(store));
+    const app = adminApp(store);
     const res = await app.request(
       `${STAGING_APP_URL}/admin/queue/failed/${failureId}/redispatch`,
       {
@@ -369,7 +406,10 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
       }),
     );
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "redispatch_unavailable" });
+    expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
+      error: "redispatch_unavailable",
+    });
     const { dead, live, receipts } = await state(failureId);
     expect(dead).toBeDefined();
     expect(live).toHaveLength(0);

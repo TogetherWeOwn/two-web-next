@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { createContext, runInContext } from "node:vm";
 import type { AddressInfo } from "node:net";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Browser, BrowserContext, Page } from "playwright";
 import type { Env } from "../src/env";
@@ -13,7 +13,7 @@ import {
   PROFILE_OPENED_AT_FIELD,
   profileClientErrors,
 } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -65,7 +65,7 @@ async function setup(leaderboardOptOut = false) {
   };
   const store = createMemoryProfileStore([member]);
   const save = vi.spyOn(store, "save");
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async () => true,

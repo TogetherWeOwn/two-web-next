@@ -9,11 +9,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { jsx } from "hono/jsx";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { parse } from "parse5";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import type { Db } from "../src/db/index";
@@ -39,7 +38,6 @@ import {
   resolveKitEventDetail,
   type KitEventDetailStore,
 } from "../src/events/kit-detail";
-import { EventMetadata } from "../src/events/detail-leaves";
 import { RSVP_COPY } from "../src/islands/contracts";
 import { ROUTE_MANIFEST, resolveRouteOwner } from "../src/route-ownership";
 import { renderEventLeaves, renderEventReview } from "./helpers/event-leaves";
@@ -201,7 +199,7 @@ describe("event-detail route ownership", () => {
     // SvelteKit error pages inherit csr from the layouts above the failing
     // page, not from +page.server.ts: without this layout the branded 410/404
     // responses carry an inline bootstrap script the CSP (script-src 'self')
-    // blocks, while the Hono 410/404 pages carry none.
+    // blocks.
     const layout = readFileSync(
       new URL("../web/src/routes/e/[key]/+layout.server.ts", import.meta.url),
       "utf8",
@@ -1587,7 +1585,7 @@ describe("Kit detail presentation", () => {
     );
     Object.assign(db, { transaction });
     const sessionStore = createMemorySessionStore();
-    const honoEnv = {
+    const servedEnv = {
       APP_URL: `${APP_URL}/`,
       SESSION_SECRET: SECRET,
       SESSION_STORE: sessionStore,
@@ -1614,7 +1612,7 @@ describe("Kit detail presentation", () => {
       ).split(";")[0]!;
     };
     const request = (cookie?: string, path = `/e/${PUB}`) =>
-      app.request(path, cookie ? { headers: { cookie } } : {}, honoEnv);
+      app.request(path, cookie ? { headers: { cookie } } : {}, servedEnv);
 
     const guest = await request();
     expect(guest.status).toBe(200);
@@ -1642,7 +1640,7 @@ describe("Kit detail presentation", () => {
     expect(auditQueries[1]!.params).toContain(JSON.stringify(ATTENDEES.map((user) => user.id)));
     const memberHtml = await member.text();
     expect(memberHtml).toContain('data-testid="event-attendees"');
-    expect(memberHtml).toContain("Who&#39;s going (3)");
+    expect(memberHtml).toContain("Who's going (3)");
     expect(memberHtml).toContain(">ann<");
     expect(memberHtml).not.toContain('data-testid="event-join-pitch"');
 
@@ -2081,31 +2079,5 @@ describe("Kit event facts list (C6)", () => {
     expect(html).toContain('data-testid="kit-event-facts"');
     expect(html).toMatch(/<dt\b[^>]*>Game<\/dt>/);
     expect(html).not.toMatch(/<dt\b[^>]*>Host<\/dt>/);
-  });
-
-  it("leaves the shared Hono metadata host row unchanged by default", () => {
-    const model = {
-      eventKey: KEY,
-      status: "published",
-      whenText: "w",
-      endsWhenText: "e",
-      timeDatetime: "",
-      endsAt: "",
-      zoneLabel: "UTC",
-      location: null,
-      directionsUrl: null,
-      organizerName: "Vexa",
-      goingCount: 0,
-      goingOccupancy: 0,
-      capacity: null,
-      viewerMember: false,
-    };
-    const props = { model, showTimeFromNow: true, showSpotsLeft: true };
-    const hono = jsx(EventMetadata, props).toString();
-    expect(hono).toContain("<dt>Hosted by</dt>");
-    expect(hono).toContain('data-testid="event-organizer">Vexa</p>');
-    const kit = jsx(EventMetadata, { ...props, omitHost: true }).toString();
-    expect(kit).not.toContain("Hosted by");
-    expect(kit).not.toContain("event-organizer");
   });
 });

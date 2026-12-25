@@ -1,6 +1,6 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import app from "../app";
 import { events, featuredContents } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
@@ -30,6 +30,7 @@ export const HTML_READS = [
   "/leaderboards/members",
   "/e/:key",
   "/profile",
+  "/members",
   "/members/:user",
   "/admin",
   "/admin/activity-log",
@@ -68,7 +69,6 @@ export const NON_HTML_READS = [
   "/up",
   "/version",
   "/auth/status",
-  "/members",
   "/members/",
   "/events.json",
   "/events/:key",
@@ -171,21 +171,25 @@ export function pageShellFixture(status = "published") {
     )
       return { rows: [] };
     if (sql.includes('from "users"')) {
+      // The joined profile query also binds the viewer before the requested user and limit.
+      const requested = params.at(-2);
       return {
-        rows: params.includes(MEMBER_ID)
-          ? [
-              [
-                MEMBER_ID,
-                MEMBER_ID,
-                "Fixture member",
-                null,
-                "A local bio.",
-                ["Chess"],
-                "UTC",
-                now.toISOString(),
-              ],
-            ]
-          : [],
+        rows:
+          requested === MEMBER_ID
+            ? [
+                [
+                  MEMBER_ID,
+                  MEMBER_ID,
+                  "Fixture member",
+                  null,
+                  "A local bio.",
+                  ["Chess"],
+                  "UTC",
+                  false,
+                  now.toISOString(),
+                ],
+              ]
+            : [],
       };
     }
     if (sql.includes('from "events"')) {

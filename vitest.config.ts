@@ -1,9 +1,15 @@
+import { resolve } from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 
 const coverageShard = process.env.VITEST_COVERAGE_SHARD === "1";
 const parallelCi = process.env.CI_VITEST_POSTGRES_WORKERS === "2";
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "cloudflare:workers": resolve(import.meta.dirname, "test/helpers/cloudflare-workers.ts"),
+    },
+  },
   test: {
     include: ["test/**/*.test.ts", "test/**/*.test.mjs", "ci/audit-lifecycle.test.mjs"],
     exclude: [
@@ -22,7 +28,11 @@ export default defineConfig({
     // globalSetup (not setupFiles): runs in a separate process, so importing
     // the helper here cannot bind the real `postgres` driver ahead of suites
     // that vi.mock it (e.g. test/member-data-fixture.test.ts).
-    globalSetup: ["./test/global-test-db-guard.ts", "./test/global-site-pages.ts"],
+    globalSetup: [
+      "./test/global-test-db-guard.ts",
+      "./test/global-site-pages.ts",
+      "./test/global-kit-app.ts",
+    ],
     setupFiles: [
       "./test/setup-ci-vitest-postgres.ts",
       "./test/setup-discord-events-cache.ts",

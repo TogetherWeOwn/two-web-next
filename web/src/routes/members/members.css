@@ -50,7 +50,7 @@
   padding: 0 14px;
   font-size: var(--two-font-size-small);
 }
-.members-page .newcomers .tag {
+.members-page .newcomers .ember-tag {
   margin-top: 8px;
 }
 .members-page h3 a {
@@ -100,7 +100,7 @@
 .member-rows > li:hover {
   background: var(--two-color-bg-raised);
 }
-.member-rows > li > .tag {
+.member-rows > li > .ember-tag {
   grid-column: 4;
   justify-self: end;
 }
@@ -182,7 +182,7 @@
     grid-template-columns: 44px minmax(0, 1fr) auto;
     padding: 12px 0;
   }
-  .member-rows > li > .tag {
+  .member-rows > li > .ember-tag {
     grid-column: 3;
     grid-row: 1;
   }

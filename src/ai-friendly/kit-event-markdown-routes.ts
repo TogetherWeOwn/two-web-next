@@ -1,4 +1,4 @@
-import { getPath, tryDecodeURIComponent } from "hono/utils/url";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 
 export const EVENTS_MARKDOWN_PATH = "/events.md";
 export const EVENT_MARKDOWN_PATH = "/e/:file{.+\\.md}";
@@ -27,8 +27,8 @@ export const KIT_EVENT_MARKDOWN_ROUTES = [
 
 export function kitEventMarkdownKey(request: Request): string | undefined {
   // Apply the same two decode steps as Hono's route match and req.param().
-  const key = singleMarkdownPath.exec(getPath(request))?.[1];
-  return key === undefined ? undefined : tryDecodeURIComponent(key);
+  const key = singleMarkdownPath.exec(decodeRoutePath(new URL(request.url).pathname))?.[1];
+  return key === undefined ? undefined : decodeRouteParameter(key);
 }
 
 export function legacyEventMarkdownKey(
@@ -39,6 +39,6 @@ export function legacyEventMarkdownKey(
   if (decoded !== null && matchesSingleMarkdown(raw, decoded)) return undefined;
   // Match the legacy constraint after Hono's tolerant path decode. Decode
   // the capture only after matching, as Hono does for req.param("file").
-  const key = legacyMarkdownPath.exec(getPath(request))?.[1];
-  return key === undefined ? undefined : tryDecodeURIComponent(key);
+  const key = legacyMarkdownPath.exec(decodeRoutePath(new URL(request.url).pathname))?.[1];
+  return key === undefined ? undefined : decodeRouteParameter(key);
 }

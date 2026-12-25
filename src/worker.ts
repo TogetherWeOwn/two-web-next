@@ -1,21 +1,19 @@
-import app from "./index";
-import { withErrorReference } from "./http/error-reference";
-import { requestReference } from "./http/request-observation";
+/// <reference path="./kit-adapter.d.ts" />
+import adapter from "../web/.svelte-kit/cloudflare/_worker.js";
 import type { JobsEnv } from "./env";
 import { handleQueue, handleScheduled } from "./jobs/worker";
-import { installSitePageRenderer } from "./site-page";
-import { renderHonoSitePage } from "./site-page-hono";
+import { createKitWorkerFacade } from "./kit-worker-facade";
 import { createPlannerEntrypoint } from "./timezone-planner-entrypoint";
 
-installSitePageRenderer(renderHonoSitePage);
-
-const worker = {
-  async fetch(request: Request, env: JobsEnv, ctx?: ExecutionContext) {
-    const response = await app.fetch(request, env, ctx);
-    return withErrorReference(request, response, requestReference(request));
+const kit = adapter as unknown as {
+  fetch(request: Request, env: JobsEnv, ctx: ExecutionContext): Promise<Response>;
+};
+const worker = createKitWorkerFacade({
+  async fetch(request: Request, env: JobsEnv, ctx: ExecutionContext) {
+    return kit.fetch(request, env, ctx);
   },
   queue: handleQueue,
   scheduled: handleScheduled,
-} satisfies ExportedHandler<JobsEnv>;
+});
 export const PlannerEdge = createPlannerEntrypoint(worker);
 export default worker;

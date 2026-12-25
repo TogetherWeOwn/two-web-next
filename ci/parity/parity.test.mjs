@@ -34,7 +34,7 @@ import { signedCookieNames } from "./signed-cookies.mjs";
 import { buildVectors, concretePath, listPublicFiles, slug } from "./vectors.mjs";
 
 const repo = join(import.meta.dirname, "../..");
-test("production replay refuses missing/on flags, mismatched origin and wrong output shape", () => {
+test("production replay refuses mismatched origin and wrong output shape", () => {
   const config = (path) => readWranglerConfig(readFileSync(join(repo, path), "utf8"));
   const root = config("wrangler.jsonc");
   const kit = config("web/wrangler.production.jsonc");
@@ -47,16 +47,6 @@ test("production replay refuses missing/on flags, mismatched origin and wrong ou
     for (const key of ["hyperdrive", "routes", "tail_consumers", "triggers"])
       assert.ok(!(key in target), `${key} must not enter local replay`);
   }
-  for (const [flag, value] of Object.entries(kit.vars)) {
-    if (!flag.startsWith("KIT_ROUTE_")) continue;
-    assert.equal(value, "false");
-    for (const invalid of [undefined, true, false, "true"]) {
-      assert.throws(
-        () => productionTargets(root, { ...kit, vars: { ...kit.vars, [flag]: invalid } }),
-        new RegExp(`${flag}=false`),
-      );
-    }
-  }
   assert.throws(
     () =>
       productionTargets(root, { ...kit, vars: { ...kit.vars, APP_URL: "https://example.org" } }),
@@ -66,7 +56,7 @@ test("production replay refuses missing/on flags, mismatched origin and wrong ou
   const overrides = [{ main: "other.ts" }, { assets: { ...root.assets, directory: "other" } }];
   for (const override of overrides) {
     const production = { ...root.env.production, ...override };
-    assert.throws(() => productionTargets({ ...root, env: { production } }, kit), /Hono/);
+    assert.throws(() => productionTargets({ ...root, env: { production } }, kit), /root Worker/);
   }
   for (const run_worker_first of [["/*"], undefined, "false"]) {
     const assets = { ...kit.assets, run_worker_first };

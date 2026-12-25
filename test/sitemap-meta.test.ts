@@ -9,7 +9,7 @@ import type { Env } from "../src/env";
 import { GAMES_GENRE_PAGES } from "../src/games/collection-pages";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
-import { JOIN_INTRO } from "../src/pages";
+import { JOIN_INTRO } from "../src/home-copy";
 import { dispatchHookRequest } from "../src/route-ownership";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -146,13 +146,23 @@ describe("Kit sitemap catalog and read admission", () => {
       IGDB_GAMES_ENABLED: "true",
     };
 
-    const legacy = await app.request(path, {}, env);
-    expect(await legacy.text()).not.toMatch(/<loc>[^<]+\/(?:deals|games\/)/);
+    const disabled = await app.request(
+      path,
+      {},
+      {
+        ...env,
+        DEALS_HUB_ENABLED: "false",
+        IGDB_GAMES_ENABLED: "false",
+      },
+    );
+    expect(disabled.status).toBe(200);
+    expect(await disabled.text()).not.toMatch(/<loc>[^<]+\/(?:deals|games\/)/);
     expect(queryGames).not.toHaveBeenCalled();
 
-    const response = await fetchKitSeo(new Request(`${APP_URL}${path}`), env);
-    expect(response?.status).toBe(200);
-    const xml = await response?.text();
+    const response = await app.request(path, {}, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-two-renderer")).toBe("kit");
+    const xml = await response.text();
     expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
     expect(xml).toContain(`<loc>${APP_URL}/deals?view=games</loc>`);
     expect(xml).not.toContain("?store=");
@@ -322,10 +332,9 @@ describe("Kit sitemap catalog and read admission", () => {
     };
     const xmlFor = async (extra: Record<string, string>) => {
       const env = { ...harness([]).env, ADMIN_DB: db, ...flags, ...extra };
-      expect(await (await app.request(path, {}, env)).text()).not.toContain("preset=");
-      const response = await fetchKitSeo(new Request(`${APP_URL}${path}`), env);
-      expect(response?.status).toBe(200);
-      return response?.text();
+      const response = await app.request(path, {}, env);
+      expect(response.status).toBe(200);
+      return response.text();
     };
     const directories = (xml: string | undefined) =>
       xml?.match(/<loc>[^<]+\/(?:games|deals\?view=games)<\/loc>/g) ?? [];
@@ -406,7 +415,6 @@ describe("Kit sitemap catalog and read admission", () => {
     const env = { ...harness([]).env, ADMIN_DB: db, ...flags };
     const request = new Request(`${APP_URL}${path}`);
 
-    expect(await (await app.request(path, {}, env)).text()).not.toContain("?genre=");
     for (const flag of Object.keys(flags)) {
       const disabled = await fetchKitSeo(request, { ...env, [flag]: "false" });
       expect(await disabled?.text()).not.toContain("?genre=");
@@ -416,10 +424,10 @@ describe("Kit sitemap catalog and read admission", () => {
     ).not.toContain("?genre=");
     expect(genreRead).not.toHaveBeenCalled();
 
-    const response = await fetchKitSeo(request, env);
-    expect(response?.status).toBe(200);
-    const xml = await response?.text();
-    expect(xml?.match(/<loc>[^<]+\?genre=[^<]+<\/loc>/g)).toEqual([
+    const response = await app.request(path, {}, env);
+    expect(response.status).toBe(200);
+    const xml = await response.text();
+    expect(xml.match(/<loc>[^<]+\?genre=[^<]+<\/loc>/g)).toEqual([
       `<loc>${APP_URL}/games?genre=Card+%26+Board+Game</loc>`,
       `<loc>${APP_URL}/games?genre=Role-playing+%28RPG%29</loc>`,
     ]);
@@ -476,7 +484,7 @@ describe("Kit sitemap catalog and read admission", () => {
             if (!response) throw new Error("Unmapped catalog sitemap");
             return response;
           },
-          honoFetch: () => {
+          resolveUnmatched: () => {
             throw new Error("Catalog sitemap must resolve in Kit");
           },
         },

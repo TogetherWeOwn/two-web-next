@@ -1,6 +1,6 @@
 // route-inventory: POST /admin/queue/failed/:id/redispatch
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { recordAccess } from "../src/admin/store";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { Db } from "../src/db/index";
@@ -137,7 +137,10 @@ describe("redispatch I/O-free refusals precede the admin-write throttle", () => 
     const { app, cookie, bindings } = await mounted(OTHER_MODERATOR, throttle, deps.bindings);
     const response = await app.request(REDISPATCH_URL, postJson(STAGING_APP_URL, cookie), bindings);
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "operator_required" });
+    expect(await response.json()).toEqual({
+      error: "operator_required",
+      request_id: response.headers.get("x-request-id"),
+    });
     expect(throttle.store).not.toHaveBeenCalled();
     expect(throttle.sql).not.toHaveBeenCalled();
     expect(throttle.count()).toBe(WRITE_THROTTLE_PER_MINUTE);
@@ -158,7 +161,10 @@ describe("redispatch I/O-free refusals precede the admin-write throttle", () => 
         bindings,
       );
       expect(response.status).toBe(422);
-      expect(await response.json()).toEqual({ error: "invalid_failure_id" });
+      expect(await response.json()).toEqual({
+        error: "invalid_failure_id",
+        request_id: response.headers.get("x-request-id"),
+      });
       expect(throttle.store).not.toHaveBeenCalled();
       expect(throttle.sql).not.toHaveBeenCalled();
       expect(throttle.count()).toBe(WRITE_THROTTLE_PER_MINUTE);
@@ -178,7 +184,10 @@ describe("redispatch I/O-free refusals precede the admin-write throttle", () => 
       bindings,
     );
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({ error: "invalid_failure_id" });
+    expect(await response.json()).toEqual({
+      error: "invalid_failure_id",
+      request_id: response.headers.get("x-request-id"),
+    });
     expect(throttle.store).not.toHaveBeenCalled();
     expect(throttle.sql).not.toHaveBeenCalled();
     expect(throttle.count()).toBe(WRITE_THROTTLE_PER_MINUTE);
@@ -245,6 +254,7 @@ describe("redispatch controls: operator path and wire cap are unchanged", () => 
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
       error: "redispatch_refused",
+      request_id: response.headers.get("x-request-id"),
       failure: keepCandidate.preview.failure,
       disposition: keepCandidate.preview.disposition,
     });

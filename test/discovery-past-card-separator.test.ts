@@ -1,13 +1,10 @@
 // route-inventory: GET /events/past
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import {
   ARCHIVE_NOW,
   archiveReadFixture,
   archiveRow,
-  archiveTwins,
-  compileArchiveKit,
-  type ArchiveTwin,
 } from "./helpers/past-archive-search-acceptance";
 
 const VENUE_KEY = "scope-past-venue";
@@ -51,11 +48,6 @@ function timeParagraph(card: string): string {
   return match![1]!;
 }
 
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-beforeAll(async () => {
-  kit = await compileArchiveKit();
-}, 60_000);
-afterAll(() => kit?.dispose());
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(ARCHIVE_NOW);
@@ -65,46 +57,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function pastHtml(twin: ArchiveTwin): Promise<string> {
+async function pastHtml(): Promise<string> {
   const source = archiveReadFixture();
   source.replaceRows(venueRows());
   const url = "https://archive.example.test/events/past";
-  const response =
-    twin === "Hono"
-      ? await app.request(new Request(url), {}, source.env)
-      : await (async () => {
-          const { dispatchPastArchiveRequest } = await import("../src/kit-past-events");
-          return dispatchPastArchiveRequest(new Request(url), source.env, () =>
-            kit.request(new Request(url), source.env),
-          );
-        })();
+  const response = await app.request(new Request(url), {}, source.env);
   expect(response.status).toBe(200);
   return response.text();
 }
 
 describe("past-card separator pinned on the time paragraph", () => {
-  it.each(archiveTwins)(
-    "bare time line ends with the zone and carries no separator on %s",
-    async (twin: ArchiveTwin) => {
-      const time = stripTags(timeParagraph(cardBlock(await pastHtml(twin), BARE_KEY)));
-      expect(time).toContain(BARE_TZ);
-      expect(time.endsWith(BARE_TZ), "no trailing separator after the zone").toBe(true);
-      expect(time, "bare line carries no middot at all").not.toContain("·");
-      expect(time).not.toMatch(/·\s*·/);
-      expect(time).not.toMatch(/·\s*$/);
-    },
-  );
+  it("bare time line ends with the zone and carries no separator", async () => {
+    const time = stripTags(timeParagraph(cardBlock(await pastHtml(), BARE_KEY)));
+    expect(time).toContain(BARE_TZ);
+    expect(time.endsWith(BARE_TZ), "no trailing separator after the zone").toBe(true);
+    expect(time, "bare line carries no middot at all").not.toContain("·");
+    expect(time).not.toMatch(/·\s*·/);
+    expect(time).not.toMatch(/·\s*$/);
+  });
 
-  it.each(archiveTwins)(
-    "venue time line keeps one separator between zone and location on %s",
-    async (twin: ArchiveTwin) => {
-      const time = stripTags(timeParagraph(cardBlock(await pastHtml(twin), VENUE_KEY)));
-      expect(time).toContain(PAST_TZ);
-      expect(time).toContain(PAST_LOCATION);
-      expect(time).toContain("·");
-      expect(time.match(/·/g)).toHaveLength(1);
-      expect(time.indexOf(PAST_TZ)).toBeLessThan(time.indexOf("·"));
-      expect(time.indexOf("·")).toBeLessThan(time.indexOf(PAST_LOCATION));
-    },
-  );
+  it("venue time line keeps one separator between zone and location", async () => {
+    const time = stripTags(timeParagraph(cardBlock(await pastHtml(), VENUE_KEY)));
+    expect(time).toContain(PAST_TZ);
+    expect(time).toContain(PAST_LOCATION);
+    expect(time).toContain("·");
+    expect(time.match(/·/g)).toHaveLength(1);
+    expect(time.indexOf(PAST_TZ)).toBeLessThan(time.indexOf("·"));
+    expect(time.indexOf("·")).toBeLessThan(time.indexOf(PAST_LOCATION));
+  });
 });

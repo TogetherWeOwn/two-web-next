@@ -1,12 +1,11 @@
 /// <reference types="vite/client" />
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { throttled, type JoinRouteDeps } from "../src/join/route-shared";
+import { joinThrottleVerdict, type JoinRouteDeps } from "../src/join/route-shared";
 import { JOIN_THROTTLE_PER_MINUTE } from "../src/join/service";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
-import { throttleGuard, type EnvWithThrottle } from "../src/throttle";
-import app from "./app";
+import { checkRequestThrottle, type EnvWithThrottle } from "../src/throttle";
+import app from "./helpers/site-app";
 
 const CANARY = "throttle-store-down-canary-secret";
 
@@ -96,12 +95,8 @@ function joinEnv(store: JoinRouteDeps["store"]): Env {
   } as unknown as Env;
 }
 
-function probe() {
-  const a = new Hono<{ Bindings: Env }>();
-  a.get("/join-verdict", async (c) => (await throttled(c)) ?? c.body(null, 204));
-  a.get("/guard-verdict", async (c) => (await throttleGuard(c, "probe", 2)) ?? c.body(null, 204));
-  return a;
-}
+const joinVerdict = (env: Env) =>
+  joinThrottleVerdict(new Request(new URL("/join/discord", env.APP_URL)), env, undefined);
 
 function mockDiscord() {
   vi.stubGlobal(
@@ -124,36 +119,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("throttled() degrades to allow when the throttle store throws", () => {
+describe("joinThrottleVerdict degrades to allow when the throttle store throws", () => {
   it("admits when the store transaction (begin) throws", async () => {
     const { sql } = makeSql("begin");
-    const res = await probe().request(
-      "/join-verdict",
-      {},
-      joinEnv(async () => sql),
-    );
-    expect(res.status).toBe(204);
+    const verdict = await joinVerdict(joinEnv(async () => sql));
+    expect(verdict.limited).toBe(false);
   });
 
   it("admits when a throttle statement throws inside the transaction", async () => {
     const { sql } = makeSql("statement");
-    const res = await probe().request(
-      "/join-verdict",
-      {},
-      joinEnv(async () => sql),
-    );
-    expect(res.status).toBe(204);
+    const verdict = await joinVerdict(joinEnv(async () => sql));
+    expect(verdict.limited).toBe(false);
   });
 
   it("admits when resolving the store itself rejects", async () => {
-    const res = await probe().request(
-      "/join-verdict",
-      {},
+    const verdict = await joinVerdict(
       joinEnv(async () => {
         throw new Error(CANARY);
       }),
     );
-    expect(res.status).toBe(204);
+    expect(verdict.limited).toBe(false);
   });
 
   it("never echoes the thrown store error to the console", async () => {
@@ -164,24 +149,19 @@ describe("throttled() degrades to allow when the throttle store throws", () => {
       });
     }
     const { sql } = makeSql("begin");
-    const res = await probe().request(
-      "/join-verdict",
-      {},
-      joinEnv(async () => sql),
-    );
-    expect(res.status).toBe(204);
+    const verdict = await joinVerdict(joinEnv(async () => sql));
+    expect(verdict.limited).toBe(false);
     expect(JSON.stringify(calls)).not.toContain(CANARY);
   });
 
   it("healthy store: admits the budget, then refuses with 429 + Retry-After", async () => {
     const { sql, hits } = makeSql();
     const env = joinEnv(async () => sql);
-    const a = probe();
     for (let i = 0; i < JOIN_THROTTLE_PER_MINUTE; i++) {
-      expect((await a.request("/join-verdict", {}, env)).status).toBe(204);
+      expect((await joinVerdict(env)).limited).toBe(false);
     }
-    const refused = await a.request(
-      "/join-verdict",
+    const refused = await app.request(
+      "/join/discord",
       { headers: { accept: "application/json" } },
       env,
     );
@@ -191,20 +171,17 @@ describe("throttled() degrades to allow when the throttle store throws", () => {
   });
 
   it("missing store (null) still admits", async () => {
-    const res = await probe().request(
-      "/join-verdict",
-      {},
-      joinEnv(async () => null),
-    );
-    expect(res.status).toBe(204);
+    const verdict = await joinVerdict(joinEnv(async () => null));
+    expect(verdict.limited).toBe(false);
   });
 });
 
-describe("throttleGuard parity target (existing behavior, must not move)", () => {
+describe("checkRequestThrottle also admits on store failure", () => {
   it("admits when its store transaction throws", async () => {
     const { sql } = makeSql("begin");
     const env = { ...baseEnv, THROTTLE_STORE: async () => sql } as unknown as EnvWithThrottle;
-    expect((await probe().request("/guard-verdict", {}, env)).status).toBe(204);
+    const verdict = await checkRequestThrottle(new Request(baseEnv.APP_URL), env, "probe", 2);
+    expect(verdict.limited).toBe(false);
   });
 
   it("admits when resolving its store rejects", async () => {
@@ -214,7 +191,8 @@ describe("throttleGuard parity target (existing behavior, must not move)", () =>
         throw new Error(CANARY);
       },
     } as unknown as EnvWithThrottle;
-    expect((await probe().request("/guard-verdict", {}, env)).status).toBe(204);
+    const verdict = await checkRequestThrottle(new Request(baseEnv.APP_URL), env, "probe", 2);
+    expect(verdict.limited).toBe(false);
   });
 });
 

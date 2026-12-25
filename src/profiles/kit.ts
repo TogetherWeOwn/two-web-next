@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/postgres-js";
-import { generateCookie, generateSignedCookie } from "hono/cookie";
+import { clearedCookieHeader, signedCookieHeader } from "../http/signed-cookie";
 import postgres from "postgres";
 import { dbFor, type EnvWithAdminDb } from "../admin/db";
 import { botDatabaseUrl, databaseOptions } from "../db/connection";
@@ -88,13 +88,9 @@ export async function memberPageAccess(
     if (!url || !sessionSecret) return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION };
     const { pathname, search } = new URL(url);
     const dest = safeNext(pathname + search);
-    const options = { path: "/", secure: true, httpOnly: true, sameSite: "Lax" as const };
     const intendedCookie = dest
-      ? await generateSignedCookie(LOGIN_INTENDED_COOKIE, dest, sessionSecret, {
-          ...options,
-          maxAge: JOURNEY_TTL_SECONDS,
-        })
-      : generateCookie(LOGIN_INTENDED_COOKIE, "", { ...options, maxAge: 0 });
+      ? await signedCookieHeader(LOGIN_INTENDED_COOKIE, dest, sessionSecret, JOURNEY_TTL_SECONDS)
+      : clearedCookieHeader(LOGIN_INTENDED_COOKIE);
     return { kind: "redirect", location: KIT_PROFILE_LOGIN_LOCATION, intendedCookie };
   }
   return session.member ? { kind: "ok", viewer: session } : { kind: "forbidden" };
@@ -128,6 +124,7 @@ export async function resolveKitProfile(
     declareMemberResult([]);
     return { kind: "notFound" };
   }
+  declareMemberResult([member.id]);
   stats ??= startStats(member.id);
   const isOwner = viewer.userId === member.id;
   const needsMatch = !isOwner && member.games.length > 0;

@@ -1,9 +1,9 @@
+import { renderRsvpButton, eventPageModel, renderEventDetail } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RsvpButton } from "../src/events/rsvp-button";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import { RSVP_COPY, RSVP_UNKNOWN_TESTID, RSVP_REFRESH_TESTID } from "../src/islands/contracts";
 
@@ -160,6 +160,13 @@ const event: PublicEvent = {
   proofMarker: null,
   agentVersion: 1,
 };
+const integratedModel = await eventPageModel({
+  e: event,
+  member: true,
+  attendees: [{ id: "member-one", name: "One" }],
+  appUrl: "https://next.example.test",
+  now: new Date("2029-01-01"),
+});
 function browser(
   state: "open" | "going" | "going-full" | "waitlisted" | "closed" | "full" = "open",
   loginUrl = "/auth/discord?next=%2Fe%2Fraid%2Fone",
@@ -184,17 +191,15 @@ function browser(
     now: new Date("2029-01-01"),
   };
   const html = integrated
-    ? String(
-        EventPage({
-          ...props,
-          neighbors: { previous: null, next: null },
-          related: [],
-          attendees: [{ id: "member-one", name: "One" }],
-          appUrl: "https://next.example.test",
-          jsonLd: "{}",
-        }),
-      )
-    : String(RsvpButton(props));
+    ? renderEventDetail({
+        ...integratedModel,
+        rsvpOpen: e.rsvpOpen,
+        capacity: e.capacity,
+        goingCount: e.goingCount,
+        goingOccupancy: e.goingOccupancy,
+        answer: props.answer,
+      })
+    : renderRsvpButton(props);
   const page = parse(html);
   const root = page.querySelector('[data-island="rsvp-button"]')!;
   root.setAttribute("data-login-url", loginUrl);

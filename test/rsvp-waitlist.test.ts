@@ -1,20 +1,17 @@
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
-import { adminApp } from "../src/admin/routes";
+import app from "./helpers/site-app";
+import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { events, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import type { Env } from "../src/env";
-import { fetchKitEventWrite } from "../src/events/kit-event-write-fetch";
-import { KIT_EVENT_WRITE_ROUTES } from "../src/events/kit-event-write-routes";
 import { uniqueKey } from "../src/jobs/sync-event";
 import type { QueueMessage } from "../src/jobs/types";
 import { withdrawRsvp, writeRsvp } from "../src/events/rsvp";
 import { CAPACITY_BELOW_GOING, waitlistPosition } from "../src/events/waitlist";
-import { dispatchHookRequest } from "../src/route-ownership";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import {
   createMemberDataFixture,
@@ -254,7 +251,11 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       `/events/${ev.eventKey}`,
       {
         method: "POST",
-        headers: { cookie: await cookieFor("moderator", true), origin: APP_URL },
+        headers: {
+          "cf-ray": "0123456789abcdef-LHR",
+          cookie: await cookieFor("moderator", true),
+          origin: APP_URL,
+        },
         body: new URLSearchParams({
           saved_baseline: await eventSaveBaseline(current!),
           title: ev.title,
@@ -290,38 +291,65 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
   });
 
-  it("preserves the same waitlisted RSVP when event writes roll back from Kit to Hono", async () => {
+  it("stores and withdraws an encoded RSVP once without rotating the session", async () => {
+    const ev = await seed();
+    const user = PAGE_MEMBER_KEYS[0]!;
+    const cookie = await cookieFor(user);
+    const send = (method: "PUT" | "DELETE") =>
+      app.request(
+        `/events/${ev.eventKey}/%72svp`,
+        {
+          method,
+          headers: { cookie, origin: APP_URL, "content-type": "application/json" },
+          body: method === "PUT" ? JSON.stringify({ status: "going" }) : undefined,
+        },
+        env,
+      );
+
+    const saved = await send("PUT");
+    expect(saved.status).toBe(201);
+    expect(await answer(saved)).toMatchObject({ status: "going" });
+    expect(await rows(ev.id)).toMatchObject([{ userId: user, status: "going" }]);
+    const removed = await send("DELETE");
+    expect(removed.status).toBe(204);
+    expect(await rows(ev.id)).toEqual([]);
+    for (const response of [saved, removed]) {
+      expect(response.headers.get("set-cookie")).toBeNull();
+      expect(response.headers.get("x-two-renderer")).toBe("kit");
+    }
+    await assertTracked([ev.eventKey], saved.headers.get("x-request-id")!);
+    const bucket = `rsvp-write:${user}`;
+    const [hits] =
+      await client`select count(*)::int as n from web_throttle_hits where bucket = ${bucket}`;
+    expect(hits!.n).toBe(2);
+    expect(await client`select * from member_data_access_logs`).toHaveLength(0);
+    expect(await client`select * from activity_log`).toHaveLength(0);
+  });
+
+  it("keeps the waitlist position when a paused event refuses a change", async () => {
     const ev = await fullWithLine(1);
     const userId = PAGE_MEMBER_KEYS[0]!;
     const cookie = await cookieFor(userId);
     const detailPath = `/events/${ev.eventKey}`;
     const rsvpPath = `${detailPath}/rsvp`;
-    const send = (path: string, routeId: string, flag: "true" | "false", status?: string) => {
-      const url = new URL(path, APP_URL);
-      const request = new Request(url, {
-        method: status === undefined ? "GET" : "PUT",
-        headers: { cookie, origin: APP_URL, "content-type": "application/json" },
-        body: status === undefined ? undefined : JSON.stringify({ status }),
-      });
-      return dispatchHookRequest(
-        { request, url, route: { id: routeId } },
+    const send = (status: string) =>
+      app.request(
+        rsvpPath,
         {
-          appUrl: APP_URL,
-          apiFamilies: [{ flag, routes: KIT_EVENT_WRITE_ROUTES }],
-          honoFetch: async (input) => app.request(input, undefined, env),
-          resolve: ({ request, locals }) =>
-            fetchKitEventWrite(request, env, (locals as { requestId: string }).requestId),
+          method: "PUT",
+          headers: { cookie, origin: APP_URL, "content-type": "application/json" },
+          body: JSON.stringify({ status }),
         },
+        env,
       );
-    };
 
-    const joined = await send(rsvpPath, "/events/[key]/rsvp", "true", "going");
+    const joined = await send("going");
     expect(joined.headers.get("x-two-renderer")).toBe("kit");
     expect(joined.status).toBe(201);
     expect(await answer(joined)).toMatchObject({ status: "waitlisted", waitlist_position: 2 });
 
-    const detail = await send(detailPath, "/events/[key]", "false");
-    expect(detail.headers.get("x-two-renderer")).toBeNull();
+    const detail = await app.request(detailPath, { headers: { cookie } }, env);
+    expect(detail.headers.get("x-two-renderer")).toBe("kit");
     expect(detail.status).toBe(200);
     expect(await answer(detail)).toMatchObject({ event_key: ev.eventKey, waitlist_position: 2 });
     const committed = await rows(ev.id);
@@ -330,8 +358,8 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     ]);
 
     await db.update(events).set({ rsvpOpen: false }).where(eq(events.id, ev.id));
-    const refused = await send(rsvpPath, "/events/[key]/rsvp", "false", "maybe");
-    expect(refused.headers.get("x-two-renderer")).toBeNull();
+    const refused = await send("maybe");
+    expect(refused.headers.get("x-two-renderer")).toBe("kit");
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ reason: "event_not_open", why: "paused" });
     expect(await rows(ev.id)).toEqual(committed);
@@ -571,20 +599,14 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       expect(line.map((r) => r.status)).toEqual(["going", "going", "going", "waitlisted"]);
       expect(line.slice(1, 3).every((r) => r.syncedToDiscordAt === null)).toBe(true);
       expect(line[3]!.syncedToDiscordAt).not.toBeNull();
-      const [firstDelivery] = await assertTracked(
-        [ev.eventKey],
-        surface === "admin" ? undefined : "0123456789abcdef-LHR",
-      );
+      const [firstDelivery] = await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
       await completeQueuedDeliveries();
       const unlimited =
         surface === "json" ? await patch(ev.eventKey, null) : await adminEdit(ev, null);
       expect(unlimited.status).toBe(surface === "json" ? 200 : 303);
       line = await rows(ev.id);
       expect(line.every((r) => r.status === "going")).toBe(true);
-      const [nextDelivery] = await assertTracked(
-        [ev.eventKey],
-        surface === "admin" ? undefined : "0123456789abcdef-LHR",
-      );
+      const [nextDelivery] = await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
       expect(nextDelivery!.jobId).not.toBe(firstDelivery!.jobId);
       expect(nextDelivery!.idempotencyKey).not.toBe(firstDelivery!.idempotencyKey);
     },
@@ -777,9 +799,7 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     expect(html).toContain(`href="/members/${PAGE_MEMBER_KEYS[0]}">Current holder</a>`);
     expect(html).toContain(`href="/e/${previous.eventKey}" rel="prev"`);
     expect(html).toContain(`href="/e/${next.eventKey}" rel="next"`);
-    expect(html).toContain(
-      'datetime="2099-01-02T01:00:00.000Z">Thursday, 1 January 2099 at 20:00 GMT-05:00',
-    );
+    expect(html).toContain('datetime="2099-01-02T01:00:00.000Z">Fri 2 Jan, 01:00 UTC');
     expect(html).not.toContain('data-testid="event-related-join"');
     const guest = await (await request(`/e/${ev.eventKey}`, null)).text();
     expect(guest).toContain('data-waitlist-position=""');

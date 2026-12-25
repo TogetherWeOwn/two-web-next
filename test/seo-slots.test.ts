@@ -230,7 +230,7 @@ describe("Terms of Use", () => {
     expect(response.status).toBe(200);
     expect(response.headers.getSetCookie()).toEqual([]);
     expect(response.headers.get("content-type")).toContain("text/html");
-    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("content-security-policy")).toContain("style-src 'self';");
     const html = await response.text();
     expect(html).toContain('<h1 id="terms-heading">Terms of Use</h1>');

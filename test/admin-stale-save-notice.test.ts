@@ -1,19 +1,29 @@
-import { jsx } from "hono/jsx";
-import { describe, expect, it } from "vitest";
-import { StaleSaveNotice } from "../src/admin/pages/stale-save-notice";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+import { htmlText, withoutSvelteMarkers } from "./helpers/html-text";
+
+const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/AdminFormNotice.svelte");
+afterAll(cleanup);
 
 for (const kind of ["event", "featured"] as const) {
   describe(`${kind} stale-save recovery notice`, () => {
     const action = kind === "event" ? "/admin/events/evt_abc" : "/admin/featured/7";
     const render = (errors: Record<string, string> = {}, unverified = false) =>
-      String(
-        jsx(StaleSaveNotice, {
-          kind,
-          action,
-          errors,
-          unverified,
-          updatedAt: new Date("2030-01-01T10:00:00Z"),
-        }),
+      withoutSvelteMarkers(
+        renderPage(
+          {},
+          {
+            kind,
+            errors,
+            mode: "edit",
+            refused: {
+              reason: unverified ? "unverified" : "stale",
+              latestHref: action,
+              savedAt: "2030-01-01T10:00:00.000Z",
+            },
+          },
+        ),
       );
 
     it("offers explicit new-tab preservation and same-tab discard without a retry or overwrite", () => {
@@ -26,7 +36,7 @@ for (const kind of ["event", "featured"] as const) {
       expect(html).toContain('data-testid="stale-open-latest"');
       expect(html).toContain('data-testid="stale-discard-draft"');
       expect(html).toContain("Discard my changes and load the latest version");
-      expect(html).toContain("Saving this page again will be refused");
+      expect(htmlText(html)).toContain("Saving this page again will be refused");
       expect(html).not.toContain("<button");
       expect(html).toContain('datetime="2030-01-01T10:00:00.000Z"');
     });
@@ -36,7 +46,7 @@ for (const kind of ["event", "featured"] as const) {
       expect(html.match(/role="alert"/g)).toHaveLength(1);
       expect(html).toContain("Also fix before saving:");
       expect(html).toContain('href="#f-title"');
-      expect(html).toContain("Enter &lt;safe&gt; text.");
+      expect(html).toContain("Enter &lt;safe> text.");
       expect(html).not.toContain("<safe>");
     });
 

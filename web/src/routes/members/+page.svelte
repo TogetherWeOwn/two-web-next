@@ -1,7 +1,6 @@
 <script lang="ts">
 import EmberShell from "#lib/EmberShell.svelte";
 import MembersDirectoryAvatar from "#lib/MembersDirectoryAvatar.svelte";
-import Tag from "#lib/Tag.svelte";
 import { PROFILE_FIELD_IDS } from "../../../../src/profiles/presentation";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
@@ -42,7 +41,7 @@ const avatarIsland = '<script src="/islands/avatar.js" defer></' + "script>";
             <h3><a href="/members/{member.id}">{member.name}</a></h3>
             <p>{member.day}</p>
             {#if member.id === viewerId}
-              <Tag variant="you">You</Tag>
+              <span class="ember-tag">You</span>
             {:else}
               <a class="btn secondary" href="https://discord.com/users/{member.id}" rel="noreferrer">Say hi<span class="sr-only"> to {member.name} on Discord</span></a>
             {/if}
@@ -70,7 +69,7 @@ const avatarIsland = '<script src="/islands/avatar.js" defer></' + "script>";
                 {#if member.joined}<span>Joined {member.joined}</span>{/if}
               </div>
               <div class="member-games">{#each member.games as game, i (i)}<span>{game}</span>{/each}</div>
-              {#if member.id === viewerId}<Tag variant="you">You</Tag>{:else if member.isNew}<Tag variant="ok">New</Tag>{/if}
+              {#if member.id === viewerId}<span class="ember-tag">You</span>{:else if member.isNew}<span class="ember-tag">New</span>{/if}
             </li>
           {/each}
         </ul>

@@ -230,12 +230,14 @@ describe("analytics write-degradation warning docs", () => {
     expect(section).toContain("normalized_query");
     expect(section).toContain("normalized_board_key");
     expect(section).toContain("carry no member identity");
-    expect(section).toContain("warning to its `http.request` by ID, not by time window");
     expect(section).toContain(
-      "Kit-served hotzones and members-board lines carry the validated dispatch id",
+      "The Kit calendar, hot zones and members board forward the validated",
     );
-    expect(section).toContain("Kit-served event searches omit `request_id`");
-    expect(section).toContain("correlate those by time window and route");
+    expect(section).toContain(
+      "`request_id`. Use it to join search and board-view write warnings to",
+    );
+    expect(section).toContain("`http.request`");
+    expect(section).toContain("content-gap read line carries no `request_id`");
   });
 
   it("gives a read-only aggregate check on the analytics tables", () => {
@@ -359,7 +361,7 @@ describe("kit session-store outage warning docs", () => {
     expect(section).toContain("console.warn");
     expect(section).toContain("`exception`");
     expect(section).toContain("validated `request_id`");
-    expect(section).toContain("no Hono");
+    expect(section).toContain("exception class only");
   });
 
   it("states the outage-not-logout contract, the once-per-leg rule, and the silence boundaries", () => {
@@ -566,7 +568,7 @@ describe("refused-write and invite-config warning docs", () => {
   it("sources emit the documented lines with scalar-only fields", () => {
     const cases = [
       {
-        file: "src/profiles/routes-writes.tsx",
+        file: "src/profiles/kit-write.ts",
         warn: "profile.write.malformed_body",
         shed: "profile.write.shed",
       },
@@ -583,7 +585,7 @@ describe("refused-write and invite-config warning docs", () => {
       expect(source).toContain(`shedLine: "${shed}"`);
       expect(source).toContain("exception");
     }
-    expect(readFileSync("src/profiles/routes-writes.tsx", "utf8")).toContain("content_type");
+    expect(readFileSync("src/profiles/kit-write.ts", "utf8")).toContain("content_type");
     expect(readFileSync("src/events/routes-writes.ts", "utf8")).toContain("content_type");
     const budget = readFileSync("src/log-budget.ts", "utf8");
     expect(budget).toContain("console.warn");
@@ -683,7 +685,7 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
                 reads: { resource: "runbook", action: "view", route: "runbook.warn" },
               },
             ],
-            honoFetch: vi.fn(async () => new Response("hono")),
+            resolveUnmatched: vi.fn(async () => new Response("unmatched")),
             resolve: vi.fn(
               async () => new Response("kit", { headers: { "content-type": "text/html" } }),
             ),

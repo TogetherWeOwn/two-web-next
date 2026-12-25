@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
 import { adminGuard } from "./guard";
@@ -13,7 +13,7 @@ export async function fetchKitQueuePreview(
   selector: string,
   requestId: string,
 ): Promise<Response> {
-  const c = new Context<QueuePreviewVars>(request, { env, path: new URL(request.url).pathname });
+  const c = requestContext<QueuePreviewVars>(request, { env, path: new URL(request.url).pathname });
   c.set("requestId", requestId);
   try {
     const refused = await queuePreviewAdmission(

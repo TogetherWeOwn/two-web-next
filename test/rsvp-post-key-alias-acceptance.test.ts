@@ -1,5 +1,5 @@
 // route-inventory: POST /e/:key/rsvp
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { getTableName } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import app from "./app";

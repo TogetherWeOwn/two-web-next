@@ -190,7 +190,7 @@ describe("loadActivityLogPage: shared filters, paging, instants, headers", () =>
     expect(setHeaders).toHaveBeenCalledTimes(1);
   });
 
-  it("brands the outage like the Hono 503 envelope", () => {
+  it("reports service unavailable on an outage", () => {
     expect(activityLogUnavailable()).toMatchObject({ status: 503 });
   });
 });
@@ -319,7 +319,7 @@ describe("loadActivityLogPage: load failures classify and alert (acceptance)", (
   });
 });
 
-describe("Kit activity-log manifest: Hono-owned until the enablement review", () => {
+describe("Kit activity-log manifest", () => {
   it("registers GET /admin/activity-log as an audited member read", () => {
     const manifest = read("src/route-ownership.ts");
     expect(manifest).toMatch(/path:\s*"\/admin\/activity-log"/);
@@ -360,14 +360,9 @@ describe("Kit activity-log binding: thin, shared reads, outage mapped", () => {
     expect(helper).not.toMatch(/select\(|from\(|sql`/);
     expect(helper).not.toMatch(/\.properties/);
   });
-
-  it("the Hono page shares the Kit legacy-ID formatter: one copy, zero drift", () => {
-    expect(read("src/admin/pages/activity-log.tsx")).toContain("formatActivityCauser");
-    expect(read("src/admin/pages/activity-log.tsx")).not.toContain("SNOWFLAKE_ID");
-  });
 });
 
-describe("Kit activity-log page: Hono markup contract, no island, no payload", () => {
+describe("Kit activity-log page: markup contract, no island, no payload", () => {
   const page = () => read("web/src/routes/admin/activity-log/+page.svelte");
 
   it("keeps the heading, hint, filter form and table contract", () => {
@@ -401,7 +396,7 @@ describe("Kit activity-log page: Hono markup contract, no island, no payload", (
     }
   });
 
-  it("labels instants in UTC like Hono and keeps bad rows visible", () => {
+  it("labels instants in UTC and keeps bad rows visible", () => {
     expect(page()).toContain("when (UTC)");
     expect(page()).toContain("formatAdminTime");
     expect(page()).toContain('class="admin-chronology"');
@@ -436,7 +431,7 @@ describe("Kit activity-log page: Hono markup contract, no island, no payload", (
   });
 });
 
-describe("Kit parity gates record the activity-log slice as Hono-owned", () => {
+describe("Kit parity gates record the activity-log route", () => {
   it("inventories the route with its reads class", () => {
     const gates = read("docs/kit-parity-gates.md");
     expect(gates).toContain("GET /admin/activity-log");

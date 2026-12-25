@@ -6,10 +6,8 @@ import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 import { RULES, rulesPageData } from "../src/rules-content";
-import { RULES as screenRules } from "../src/screens/rules";
 import { canonicalUrl } from "../src/seo";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -109,18 +107,6 @@ export function renderPage(data) {
   }
 }
 
-function contentSectionOf(html: string): string {
-  const match = html.match(/<section[^>]*aria-labelledby="rules-heading"[\s\S]*?<\/section>/);
-  if (!match) throw new Error("rules content section is missing");
-  return normalizeSection(match[0].replace(/<!---->/g, ""));
-}
-
-async function honoRules(raw: string | undefined) {
-  const bindings = raw === undefined ? env : { ...env, RULES_LAST_UPDATED: raw };
-  const res = await app.request("/rules", {}, bindings);
-  return { res, html: await res.text() };
-}
-
 describe("rules manifest ownership", () => {
   it("ships the native rules route as a public read", () => {
     expect(ROUTE_MANIFEST).toContainEqual({
@@ -134,13 +120,12 @@ describe("rules manifest ownership", () => {
   it("owns GET and HEAD of /rules", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/rules" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/rules" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/rules" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/rules" })).toBe("unmatched");
   });
 });
 
 describe("rules shared content source", () => {
-  it("serves the same five rules to Hono, Markdown and Kit", () => {
-    expect(screenRules).toBe(RULES);
+  it("serves the same five rules to Markdown and Kit", () => {
     expect(RULES.map(([name]) => name)).toEqual(RULE_NAMES);
   });
 
@@ -154,20 +139,21 @@ describe("rules shared content source", () => {
   });
 });
 
-describe("Hono /rules contract per date fixture", () => {
+describe("served Kit /rules contract per date fixture", () => {
   it.each(FIXTURES)(
     "answers 200 with the public cache contract and no session surface ($name)",
     async (fixture) => {
-      const { res, html } = await honoRules(fixture.raw);
+      const res = await app.request("/rules", {}, { ...env, RULES_LAST_UPDATED: fixture.raw });
+      const html = await res.text();
+      expect(res.headers.get("x-two-renderer")).toBe("kit");
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("text/html");
       expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
       expect(res.headers.getSetCookie()).toHaveLength(0);
+      expect(html).toContain('href="/rules.md"');
       expect(html).toContain('data-testid="rules-list"');
       expect(html).toContain('data-testid="rules-join"');
-      expect(html).toContain(
-        '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-      );
+      expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
       if (fixture.iso === null) {
         expect(html).not.toContain("rules-last-updated");
       } else {
@@ -178,7 +164,7 @@ describe("Hono /rules contract per date fixture", () => {
   );
 });
 
-describe("Kit /rules parity with Hono", () => {
+describe("Kit /rules contract", () => {
   let renderPage: (data: ReturnType<typeof rulesPageData>) => string;
   let applicationModules: string[];
 
@@ -191,17 +177,6 @@ describe("Kit /rules parity with Hono", () => {
       /(?:^|[\\/])(?:db|database|session)(?:[\\/.]|$)/i.test(module),
     );
     expect(forbidden).toEqual([]);
-  });
-
-  it.each(FIXTURES)("matches Hono apart from Kit heading focus ($name)", async (fixture) => {
-    const data = rulesPageData(APP_URL, fixture.raw);
-    const kitHtml = renderPage(data);
-    const { html: honoHtml } = await honoRules(fixture.raw);
-    const kitContent = contentSectionOf(kitHtml).replace(
-      /(<h[12] id="[^"]+") tabindex="-1"(>)/g,
-      "$1$2",
-    );
-    expect(kitContent).toBe(contentSectionOf(honoHtml));
   });
 
   it.each(FIXTURES)("keeps the semantic and a11y contract ($name)", (fixture) => {
@@ -231,14 +206,10 @@ describe("Kit /rules parity with Hono", () => {
     }
   });
 
-  it("keeps the markdown-alternate discovery both renderers share", async () => {
+  it("keeps the Markdown alternate link", () => {
     const kit = renderPage(rulesPageData(APP_URL, "2026-09-01"));
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/rules.md"']) {
       expect(kit).toContain(token);
-    }
-    const { html: honoHtml } = await honoRules("2026-09-01");
-    for (const token of ['rel="alternate"', 'href="/rules.md"']) {
-      expect(honoHtml).toContain(token);
     }
   });
 

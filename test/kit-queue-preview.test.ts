@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchKitQueuePreview } from "../src/admin/kit-queue-preview";
-import {
-  queuePreviewAdmission,
-  queuePreviewHandler,
-  respondQueuePreview,
-} from "../src/admin/queue-preview";
-import { buildAdminApp } from "../src/admin/routes";
+import { queuePreviewAdmission, respondQueuePreview } from "../src/admin/queue-preview";
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MODERATOR } from "./helpers/member-data";
@@ -34,15 +29,7 @@ describe("native queue preview middleware", () => {
     vi.clearAllMocks();
   });
 
-  it("matches the admission, guard and handler order registered in admin routes", async () => {
-    const guard = vi.fn();
-    const [matched] = buildAdminApp(guard).router.match("GET", path.slice("/admin".length));
-    expect(matched.map(([[handler]]) => handler)).toEqual([
-      queuePreviewAdmission,
-      guard,
-      queuePreviewHandler,
-    ]);
-
+  it("checks admission before the session and denies a failed preview", async () => {
     const store = createMemorySessionStore();
     const sessionBindings = { ...bindings, SESSION_STORE: store };
     const cookie = await cookieFor(store, MODERATOR);

@@ -38,14 +38,17 @@ journeys: see [visual-regression.md](visual-regression.md).
 
 ## Kit parity
 
-After these journeys, the same job runs the Kit parity project
-(`playwright.kit-parity.config.ts`, `e2e/kit-parity/parity.spec.ts`): the
-no-login journeys above plus the authenticated member-board journey (guest
-bounce, member views, grammar refusals; one shared QA login replayed to both
-targets), parameterized to run against both the Hono worker
-and the adapter-built Kit Worker on the same seeded database, with
-origin-normalized body comparison, manifest-derived renderer expectations,
-mobile/desktop viewports and a startup probe. The JSON report feeds
+The Kit parity project (`playwright.kit-parity.config.ts`,
+`e2e/kit-parity/parity.spec.ts`) runs the no-login journeys above and checks
+guest redirects, member views and invalid filters on the member board. The
+E2E Worker and the adapter-built Kit Worker use the same seeded database.
+The fixture logs in once on the E2E Worker and seeds a separate session for
+the same QA member on the Kit Worker. Each full board read rotates that
+Worker's session, so the fixture keeps the latest cookie for each Worker.
+
+The project compares origin-normalized bodies, checks renderer expectations
+from the manifest, exercises mobile and desktop viewports and runs a startup
+probe. The JSON report feeds
 `ci/check-kit-parity.mjs`, which fails loud on all-skipped/empty like the
 staging ledger. Status/header, semantic DOM, no-JS and preview-URL gates live
 in `ci/kit-parity-gates.mjs`; worker and generated-asset budgets in

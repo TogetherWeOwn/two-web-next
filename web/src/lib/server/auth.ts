@@ -1,8 +1,6 @@
-import { env } from "cloudflare:workers";
 import { opsCrossOriginResponse } from "../../../../src/error-responses";
-import { STAGING_APP_URL } from "../../../../src/qa";
 
-const KIT_AUTH_ROUTES = [
+const sessionRoutes = [
   { method: "GET", path: "/auth/status" },
   { method: "GET", path: "/auth/discord/redirect" },
   { method: "GET", path: "/auth/discord" },
@@ -11,7 +9,7 @@ const KIT_AUTH_ROUTES = [
   { method: "GET", path: "/join/callback" },
   { method: "POST", path: "/logout" },
   { method: "POST", path: "/logout/everywhere" },
-].map((route) => ({ ...route, enabled: true, reads: "public" }) as const);
+].map((route) => ({ ...route, enabled: true, reads: "public", allowEncoded: true }) as const);
 
 const KIT_QA_AUTH_ROUTE = {
   method: "POST",
@@ -20,13 +18,11 @@ const KIT_QA_AUTH_ROUTE = {
   reads: "public",
   dynamic: {
     id: "/auth/qa/[identity]",
-    matches: (raw: string, decoded: string) => raw === decoded && /^\/auth\/qa\/[^/%]+$/.test(raw),
+    matches: (_raw: string, decoded: string) => /^\/auth\/qa\/[^/]+$/.test(decoded),
   },
 } as const;
 
-export function kitAuthRoutes(appUrl: string) {
-  return appUrl === STAGING_APP_URL ? [...KIT_AUTH_ROUTES, KIT_QA_AUTH_ROUTE] : KIT_AUTH_ROUTES;
-}
+export const KIT_AUTH_ROUTES = [...sessionRoutes, KIT_QA_AUTH_ROUTE];
 
 export function authOriginRefusal(request: Request, requestId: string) {
   return opsCrossOriginResponse(request, requestId);

@@ -1,8 +1,8 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -132,7 +132,7 @@ describe("event public host and join-details acceptance", () => {
     const html = await response.text();
 
     expect(response.status).toBe(200);
-    expect(html).toContain("Riley &lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; friends");
+    expect(html).toContain('Riley &lt;img src=x onerror="alert(1)"> &amp; friends');
     expect(html).not.toContain('<img src=x onerror="alert(1)">');
     expect(html).toContain('href="https://meet.example.test/room-42"');
     expect(html).toContain("Use the public lobby; do not share attendee links.");

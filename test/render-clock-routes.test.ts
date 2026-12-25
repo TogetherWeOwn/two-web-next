@@ -10,13 +10,14 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import type { PublicEvent } from "../src/events/reads";
+import siteApp from "./helpers/site-app";
 import { cancellationEvent } from "./helpers/calendar-cancellation";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const APP_URL = "http://127.0.0.1:8788";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const WALLS = ["2026-11-07T12:00:00Z", "2031-01-01T00:00:00Z"];
-const ONGOING = "Happening now";
+const ONGOING = 'data-testid="event-ongoing"';
 const FIXED_TITLE = "Fixed cutoff archive row";
 const CONTROL_TITLE = "Control past archive row";
 
@@ -85,7 +86,6 @@ function fakeDb(): Db {
   }) as unknown as Db;
 }
 
-let app: typeof import("../src/index").default;
 let clock: typeof import("../src/render-clock");
 let cache: typeof import("../src/events/anon-cache");
 let access: typeof import("../src/admin/store-access");
@@ -103,7 +103,6 @@ let scratch = "";
 beforeAll(async () => {
   vi.stubGlobal("__TWO_LOCAL_CAPTURE__", true);
   clock = await import("../src/render-clock");
-  app = (await import("../src/index")).default;
   cache = await import("../src/events/anon-cache");
   access = await import("../src/admin/store-access");
   const { createMemorySessionStore } = await import("../src/sessions");
@@ -173,9 +172,9 @@ afterEach(() => {
 
 const atWall = (wall: string) =>
   vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date(wall));
-const honoGet = (path: string, flag: "true" | "false") => {
+const kitGet = (path: string, flag: "true" | "false") => {
   cache.__resetAnonEventCacheForTests();
-  return app.request(new Request(APP_URL + path), undefined, makeEnv(flag));
+  return siteApp.request(new Request(APP_URL + path), undefined, makeEnv(flag));
 };
 
 async function kitDetail(flag: "true" | "false") {
@@ -214,10 +213,10 @@ async function kitPast(flag: "true" | "false") {
 }
 
 describe("real route wiring of the fixed SSR capture clock", () => {
-  it("renders Hono GET /e/:key from the fixed instant at any host wall time", async () => {
+  it("renders Kit GET /e/:key from the fixed instant at any host wall time", async () => {
     for (const wall of WALLS) {
       atWall(wall);
-      const response = await honoGet(`/e/${KEY}`, "true");
+      const response = await kitGet(`/e/${KEY}`, "true");
       expect(response.status).toBe(200);
       expect(response.headers.get(clock.SSR_CAPTURE_HEADER)).toBe(clock.SSR_CAPTURE_INSTANT);
       const html = await response.text();
@@ -226,10 +225,10 @@ describe("real route wiring of the fixed SSR capture clock", () => {
     }
   });
 
-  it("renders Hono GET /events/past against the fixed archive cutoff at any host wall time", async () => {
+  it("renders Kit GET /events/past against the fixed archive cutoff at any host wall time", async () => {
     for (const wall of WALLS) {
       atWall(wall);
-      const response = await honoGet("/events/past", "true");
+      const response = await kitGet("/events/past", "true");
       expect(response.status).toBe(200);
       expect(response.headers.get(clock.SSR_CAPTURE_HEADER)).toBe(clock.SSR_CAPTURE_INSTANT);
       const html = await response.text();
@@ -257,12 +256,12 @@ describe("real route wiring of the fixed SSR capture clock", () => {
   it("falls back to the live clock with no marker when the runtime opt-out is false", async () => {
     for (const wall of WALLS) {
       atWall(wall);
-      const detail = await honoGet(`/e/${KEY}`, "false");
+      const detail = await kitGet(`/e/${KEY}`, "false");
       expect(detail.status).toBe(200);
       expect(detail.headers.has(clock.SSR_CAPTURE_HEADER)).toBe(false);
       expect(await detail.text()).not.toContain(ONGOING);
 
-      const archive = await honoGet("/events/past", "false");
+      const archive = await kitGet("/events/past", "false");
       expect(archive.status).toBe(200);
       expect(archive.headers.has(clock.SSR_CAPTURE_HEADER)).toBe(false);
       const html = await archive.text();

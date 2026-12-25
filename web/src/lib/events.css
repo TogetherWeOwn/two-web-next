@@ -307,6 +307,10 @@ section.events-page {
 .events-page .schedule-badge + p {
   margin-left: 8px;
 }
+.events-page .schedule-info :is(h3, h4) .schedule-badge {
+  margin-left: 8px;
+  letter-spacing: normal;
+}
 .events-page [data-testid="event-cancelled"] {
   border-color: color-mix(in srgb, var(--two-color-warn) 45%, transparent);
   color: var(--two-color-warn);
@@ -466,9 +470,8 @@ section.events-page {
     order: 1;
     margin-left: 0;
   }
-  .events-page .segments {
-    flex: 1;
-    width: auto;
+  .events-page .schedule-subscribe {
+    margin-left: auto;
   }
   .events-page .schedule-row {
     grid-template-columns: minmax(0, 1fr);
@@ -489,6 +492,12 @@ section.events-page {
   }
   .events-page input[type="search"] {
     flex: 1 1 190px;
+  }
+}
+@media (max-width: 480px) {
+  .events-page .segments {
+    flex: 1;
+    width: auto;
   }
 }
 @media (forced-colors: active) {

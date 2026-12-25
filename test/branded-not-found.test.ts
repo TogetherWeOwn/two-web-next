@@ -1,8 +1,10 @@
+import { serializeOuter } from "parse5";
+import { parseRenderedPage, renderedElements } from "../ci/rendered-page.mjs";
 import { expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { renderNotFoundDocument } from "../src/error-responses";
 import { brandedNotFoundFallback } from "../src/http/not-found";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { cachedNotFoundSuggestions } from "../src/not-found-suggestions";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 
@@ -23,13 +25,18 @@ const request = new Request(`${env.APP_URL}/parity-unregistered`, {
 });
 const headRequest = new Request(request, { method: "HEAD" });
 
+// The installed layout adds document metadata outside the recovery content.
+function recoveryContent(html: string) {
+  const [main] = renderedElements(parseRenderedPage(html), { tag: "main" });
+  if (!main) throw new Error("Missing not-found recovery content");
+  return serializeOuter(main);
+}
+
 it("preserves the mounted wildcard document and headers for GET and HEAD", async () => {
   vi.mocked(cachedNotFoundSuggestions).mockResolvedValue(suggestions);
   const get = await app.request(request, undefined, env);
   const head = await app.request(headRequest, undefined, env);
-  const bytes = Buffer.from(await get.arrayBuffer());
-
-  const html = bytes.toString();
+  const html = await get.text();
   expect(get.status).toBe(404);
   expect(html).toContain("We cannot find that page");
   expect(html).toContain("Café &amp; board games");
@@ -53,6 +60,7 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
       "x-permitted-cross-domain-policies": "none",
       "x-request-id": "0123456789abcdef",
       "x-robots-tag": "noindex, nofollow",
+      "x-two-renderer": "kit",
       "x-xss-protection": "0",
     }
   `);
@@ -68,7 +76,7 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
     ["cache-control", get.headers.get("cache-control")],
     ["content-type", get.headers.get("content-type")],
   ]);
-  expect(Buffer.from(await fallback.arrayBuffer())).toEqual(bytes);
+  expect(recoveryContent(await fallback.text())).toEqual(recoveryContent(html));
   expect(headFallback.status).toBe(fallback.status);
   expect([...headFallback.headers]).toEqual([...fallback.headers]);
   expect(headFallback.body).toBeNull();
@@ -77,17 +85,17 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
 
 it("serves only the literal retired directory read without entering page or member handlers", async () => {
   const render = vi.fn((_path: string) => renderNotFoundDocument(suggestions));
-  const hono = vi.fn(async () => new Response("Hono"));
+  const unmatched = vi.fn(async () => new Response("unmatched"));
   const deps = {
     appUrl: env.APP_URL,
     notFoundPage: render,
-    honoFetch: hono,
+    resolveUnmatched: unmatched,
     resolve: vi.fn(),
     sessionFor: vi.fn(),
     accessSink: vi.fn(),
   } satisfies HookDispatchDeps;
   const dispatch = (request: Request, url = new URL(request.url), isDataRequest = false) =>
-    dispatchHookRequest({ request, url, route: { id: "/[...path]" }, isDataRequest }, deps);
+    dispatchHookRequest({ request, url, route: { id: null }, isDataRequest }, deps);
   vi.mocked(cachedNotFoundSuggestions).mockResolvedValue(suggestions);
 
   for (const method of ["GET", "HEAD"]) {
@@ -103,12 +111,20 @@ it("serves only the literal retired directory read without entering page or memb
     const native = await dispatch(probe);
     expect(native.status).toBe(404);
     expect(native.headers.get("x-two-renderer")).toBe("kit");
-    native.headers.delete("x-two-renderer");
     expect([...native.headers]).toEqual([...direct.headers]);
-    expect(await native.text()).toBe(await direct.text());
+    const body = await direct.text();
+    const isolated = await native.text();
+    if (method === "HEAD") {
+      expect(body).toBe("");
+      expect(isolated).toBe("");
+    } else {
+      expect(body).toContain("Café &amp; board games");
+      expect(body).not.toContain("private-canary");
+      expect(recoveryContent(isolated)).toBe(recoveryContent(body));
+    }
   }
   expect(render.mock.calls).toEqual([["/members/"]]);
-  expect(hono).not.toHaveBeenCalled();
+  expect(unmatched).not.toHaveBeenCalled();
 
   const bare = new Request(`${env.APP_URL}/members/`);
   for (const [path, method] of [
@@ -121,13 +137,13 @@ it("serves only the literal retired directory read without entering page or memb
   ]) {
     const probe = new Request(`${env.APP_URL}${path}`, { method });
     await dispatch(probe, new URL(bare.url));
-    expect(hono).toHaveBeenLastCalledWith(probe);
+    expect(unmatched).toHaveBeenLastCalledWith(probe);
   }
   await dispatch(bare, undefined, true);
-  expect(hono).toHaveBeenLastCalledWith(bare);
+  expect(unmatched).toHaveBeenLastCalledWith(bare);
   const foreign = new Request("https://foreign.example.test/members/");
   await dispatch(foreign, new URL(bare.url));
-  expect(hono).toHaveBeenLastCalledWith(foreign);
+  expect(unmatched).toHaveBeenLastCalledWith(foreign);
   expect(render).toHaveBeenCalledTimes(1);
   expect(deps.resolve).not.toHaveBeenCalled();
   expect(deps.sessionFor).not.toHaveBeenCalled();
@@ -140,7 +156,7 @@ it("gives a browser the branded page for an unknown deals or games address", asy
     appUrl: env.APP_URL,
     catalog: { games: "true", deals: "true", index: "true" },
     notFoundPage: render,
-    honoFetch: vi.fn(),
+    resolveUnmatched: vi.fn(),
     resolve: vi.fn(),
   } satisfies HookDispatchDeps;
   const dispatch = (

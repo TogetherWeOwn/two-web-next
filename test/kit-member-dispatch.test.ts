@@ -74,7 +74,7 @@ const recording = () => {
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: vi.fn(async () => new Response("kit")),
   manifest: MEMBER_MANIFEST,
   sessionFor: vi.fn(async () => authenticated(VIEWER)),
@@ -351,7 +351,7 @@ describe("dispatchHookRequest member reads (Kit branch)", () => {
       eventFor(`/members/${SUBJECT}/__data.json?x-sveltekit-invalidated=011`),
       deps,
     );
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
     expect(deps.resolve).not.toHaveBeenCalled();
     expect(entries).toEqual([]);
   });
@@ -648,6 +648,7 @@ describe("decideRoute", () => {
       { method: "GET", path: "/hotzones/joins", enabled: true, reads: "public" },
       { method: "GET", path: "/hotzones/voice", enabled: true, reads: "public" },
       { method: "GET", path: "/hotzones/games", enabled: true, reads: "public" },
+      { method: "GET", path: "/hotzones/:signal", enabled: true, reads: "public" },
       {
         method: "GET",
         path: "/leaderboards/members",

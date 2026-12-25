@@ -1,5 +1,4 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
@@ -71,7 +70,7 @@ it.each([
     SESSION_STORE: store,
     ADMIN_DB: drizzle(query),
   };
-  const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+  const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
   for (const [cookie, status] of [
     [undefined, 302],
     [await cookieFor(store, MEMBER), 403],
@@ -90,7 +89,7 @@ it.each([
           throw new Error("unexpected form submission");
         },
       },
-      honoFetch,
+      resolveUnmatched,
       resolve: async (owned) =>
         fetchKitFeaturedLegacy(
           owned.request,
@@ -116,7 +115,7 @@ it.each([
     if (method === "HEAD" || status === 301) expect(await response.text()).toBe("");
     if (status !== 301) expect(query).not.toHaveBeenCalled();
   }
-  expect(honoFetch).not.toHaveBeenCalled();
+  expect(resolveUnmatched).not.toHaveBeenCalled();
   if (routeId === featuredEditRoute) {
     expect(query).toHaveBeenCalledTimes(1);
     expect(query.mock.calls[0]?.slice(0, 2)).toEqual([
@@ -179,7 +178,7 @@ it.each([
   const url = new URL(path, requestOrigin);
   const request = new Request(url, { method, headers: { host: host ?? url.host } });
   const resolve = vi.fn(async () => new Response(null, { status: 301 }));
-  const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+  const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
   const response = await dispatchHookRequest(
     { request, url, route: { id: routeId }, isDataRequest },
     {
@@ -191,14 +190,14 @@ it.each([
         },
       },
       resolve,
-      honoFetch,
+      resolveUnmatched,
     },
   );
   expect(response.status).toBe(owned ? 301 : 404);
   expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(owned ? "kit" : null);
   expect(resolve).toHaveBeenCalledTimes(owned ? 1 : 0);
-  expect(honoFetch).toHaveBeenCalledTimes(owned ? 0 : 1);
-  if (!owned) expect(honoFetch).toHaveBeenCalledWith(request);
+  expect(resolveUnmatched).toHaveBeenCalledTimes(owned ? 0 : 1);
+  if (!owned) expect(resolveUnmatched).toHaveBeenCalledWith(request);
 });
 
 const legacyCreate = `${events}/create`;
@@ -227,7 +226,7 @@ it.each([
   } = mode;
   const request = new Request(`${requestOrigin}${path}?ignored=1`, { method });
   const resolve = vi.fn(async () => new Response("", { status: 301 }));
-  const honoFetch = vi.fn(async () => new Response("fallback", { status: 404 }));
+  const resolveUnmatched = vi.fn(async () => new Response("fallback", { status: 404 }));
   const result = await dispatchHookRequest(
     { request, url: new URL(request.url), route: { id: routeId }, isDataRequest },
     {
@@ -246,14 +245,14 @@ it.each([
         expiredWrite: null,
       }),
       resolve,
-      honoFetch,
+      resolveUnmatched,
     },
   );
   expect(result.status).toBe(owned ? 301 : 404);
   expect(result.headers.get(KIT_RENDERER_HEADER)).toBe(owned ? "kit" : null);
   expect(resolve).toHaveBeenCalledTimes(owned ? 1 : 0);
-  expect(honoFetch).toHaveBeenCalledTimes(owned ? 0 : 1);
-  if (!owned) expect(honoFetch).toHaveBeenCalledWith(request);
+  expect(resolveUnmatched).toHaveBeenCalledTimes(owned ? 0 : 1);
+  if (!owned) expect(resolveUnmatched).toHaveBeenCalledWith(request);
 });
 
 it("registers the exact event duplication path on its dedicated endpoint", () => {
@@ -270,8 +269,7 @@ it.each(["guest", "unknown", "member", "moderator"] as const)(
   "admits %s via shared session state",
   async (role) => {
     const request = new Request(loopback + events);
-    const context = new Context(request, { env, path: events });
-    const result = await kitAdminAdmission(context, async () => ({
+    const result = await kitAdminAdmission(request, env, async () => ({
       status: role === "member" || role === "moderator" ? "authenticated" : role,
       session: { ...MODERATOR, avatar: null, moderator: role === "moderator" },
       returnTo: null,
@@ -288,11 +286,50 @@ it.each(["guest", "unknown", "member", "moderator"] as const)(
   },
 );
 
+it.each([
+  ["guest", 401, "unauthenticated"],
+  ["member", 403, "forbidden"],
+  ["unknown", 503, "db_unavailable"],
+] as const)(
+  "preserves the JSON refusal and request ID on a %s admin write",
+  async (role, status, error) => {
+    const requestId = "0123456789abcdef";
+    const request = new Request(loopback + events, {
+      method: "POST",
+      headers: { accept: "application/json", referer: "https://other.example/admin" },
+    });
+    const result = await kitAdminAdmission(
+      request,
+      env,
+      async () => ({
+        status: role === "member" ? "authenticated" : role,
+        session: role === "member" ? { ...MEMBER, avatar: null } : null,
+        returnTo: null,
+        joinResult: null,
+        expiredWrite: null,
+      }),
+      requestId,
+    );
+    if (result.kind !== "refused") throw new Error("Unexpected admin admission");
+    const { response } = result;
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.headers.get("vary")).toBe(role === "guest" ? "Cookie" : "Accept");
+    expect(response.headers.get("retry-after")).toBe(role === "unknown" ? "60" : null);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await response.json()).toMatchObject({
+      error,
+      request_id: requestId,
+      ...(role === "guest" ? { recovery: "/auth/recover?next=%2Fadmin%2Fevents%2Fnew" } : {}),
+    });
+  },
+);
+
 it("refuses a throwing session bridge and logs only the error class", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
-    const context = new Context(new Request(loopback + events), { env, path: events });
-    const result = await kitAdminAdmission(context, async () => {
+    const request = new Request(loopback + events);
+    const result = await kitAdminAdmission(request, env, async () => {
       throw new TypeError("test detail");
     });
     expect(result).toMatchObject({ kind: "refused", response: { status: 503 } });
@@ -345,18 +382,16 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
     new Request(`${loopback}${path}${suffix}`, { method, headers: { origin }, body });
   const requestId = "0123456789abcdef";
   expect((await fetchKitEventForm(request("GET"), env, actor, requestId)).status).toBe(404);
-  expect(
-    (
-      await fetchKitEventForm(
-        new Request(`${loopback}${path.replace("seed", "%73eed")}`, { method: "POST" }),
-        env,
-        actor,
-        requestId,
-      )
-    ).status,
-  ).toBe(404);
+  const encoded = path.replace("seed", "%73eed");
+  const oversized = new Request(loopback + encoded, {
+    method: "POST",
+    body: new URLSearchParams({ pad: "x".repeat(4093) }),
+  });
+  expect((await fetchKitEventForm(oversized, env, actor, requestId)).status).toBe(413);
+  const other = new Request(loopback + path.replace(action, "%252F" + action), { method: "POST" });
+  expect((await fetchKitEventForm(other, env, actor, requestId)).status).toBe(404);
 
-  const honoFetch = vi.fn(async () => new Response("fallback"));
+  const resolveUnmatched = vi.fn(async () => new Response("fallback"));
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
     const { runAdminEventEditorAction, runAdminCancel, runAdminRsvpForm } = locals as {
       runAdminEventEditorAction: () => Promise<Response>;
@@ -378,7 +413,7 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
   const deps = {
     appUrl: loopback,
     featuredImageHosts: "",
-    honoFetch,
+    resolveUnmatched,
     resolve,
     sessionFor,
     admin: {
@@ -395,7 +430,7 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
     new Request(`${loopback}${path.replace("seed", "%73eed")}`, { method: "POST" }),
   ]) {
     expect(await (await dispatchHookRequest(context(fallback), deps)).text()).toBe("fallback");
-    expect(honoFetch).toHaveBeenLastCalledWith(fallback);
+    expect(resolveUnmatched).toHaveBeenLastCalledWith(fallback);
   }
   const cross = await dispatchHookRequest(
     context(request("POST", "", "https://other.example")),
@@ -476,7 +511,7 @@ it.each(
       joinResult: null,
       expiredWrite: null,
     }));
-    const honoFetch = vi.fn(async () => new Response(null, { status: 303 }));
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 303 }));
     const resolve = vi.fn(async () => new Response(null, { status: 500 }));
     const response = await dispatchHookRequest(
       { request, url, route: { id: routeId }, isDataRequest },
@@ -489,14 +524,14 @@ it.each(
           },
         },
         sessionFor,
-        honoFetch,
+        resolveUnmatched,
         resolve,
       },
     );
     expect(response.status).toBe(303);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(owned ? "kit" : null);
     expect(sessionFor).toHaveBeenCalledTimes(owned ? 1 : 0);
-    expect(honoFetch).toHaveBeenCalledTimes(owned ? 0 : 1);
+    expect(resolveUnmatched).toHaveBeenCalledTimes(owned ? 0 : 1);
     expect(resolve).not.toHaveBeenCalled();
   },
 );

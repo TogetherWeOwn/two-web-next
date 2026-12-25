@@ -25,60 +25,35 @@ const { compile } = webRequire("svelte/compiler");
 const APP_URL = "https://kit-parity.invalid";
 
 const worktree = fileURLToPath(root);
-async function buildHonoBundle(scratch, outfile) {
-  const entry = join(scratch, "kit-e2e-hono-entry.mjs");
-  writeFileSync(
-    entry,
-    `
-import { getTableColumns } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pg-proxy";
-import app from ${JSON.stringify(join(worktree, "test/app.ts"))};
-import { events } from ${JSON.stringify(join(worktree, "src/db/admin-schema.ts"))};
 export function eventRow(n) {
   const date = new Date(Date.UTC(2020, 0, n + 1, 19, 0, 0));
   return {
-    id: n, icsSequence: 1n, eventKey: "kit-parity-" + n, title: "Parity night <&> " + n,
-    game: n % 2 ? "Valheim" : null, description: null,
-    startsAt: date, endsAt: date, timezone: "Europe/London", location: null,
-    capacity: n % 3 === 0 ? 12 : null, status: "past",
-    discordEventId: null, discordSyncFailedAt: null, discordSyncFailureCode: null,
-    createdBy: null, rsvpOpen: true, recurrenceFrequency: null,
-    recurrenceCount: null, recurrenceEndsOn: null, parentEventId: null, recurrenceIndex: null,
-    createdAt: date, updatedAt: date,
+    id: n,
+    icsSequence: 1n,
+    eventKey: "kit-parity-" + n,
+    title: "Parity night <&> " + n,
+    game: n % 2 ? "Valheim" : null,
+    description: null,
+    startsAt: date,
+    endsAt: date,
+    timezone: "Europe/London",
+    location: null,
+    capacity: n % 3 === 0 ? 12 : null,
+    status: "past",
+    discordEventId: null,
+    discordSyncFailedAt: null,
+    discordSyncFailureCode: null,
+    createdBy: null,
+    rsvpOpen: true,
+    recurrenceFrequency: null,
+    recurrenceCount: null,
+    recurrenceEndsOn: null,
+    parentEventId: null,
+    recurrenceIndex: null,
+    createdAt: date,
+    updatedAt: date,
   };
 }
-export function archive(total, appUrl) {
-  const rows = Array.from({ length: total }, (_, i) => eventRow(total - i));
-  const db = drizzle(async (sql, params) => {
-    if (sql.startsWith('select count(*) from "events"')) return { rows: [[total]] };
-    if (sql.includes('from "rsvps"')) return { rows: [] };
-    const hasOffset = sql.includes(" offset ");
-    const offset = hasOffset ? Number(params.at(-1)) : 0;
-    const limit = Number(params.at(hasOffset ? -2 : -1));
-    const columns = Object.keys(getTableColumns(events));
-    return { rows: rows.slice(offset, offset + limit).map((row) => columns.map((k) => {
-      const value = row[k];
-      return value instanceof Date ? value.toISOString() : value;
-    })) };
-  });
-  const env = { APP_URL: appUrl, ADMIN_DB: db };
-  return { rows, request: (path) => app.request(path, {}, env) };
-}
-`,
-  );
-  await build({
-    entryPoints: [entry],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    outfile,
-    jsx: "automatic",
-    logLevel: "warning",
-    absWorkingDir: worktree,
-    nodePaths: [join(worktree, "node_modules"), join(worktree, "web/node_modules")],
-  });
-}
-
 async function buildKitBundle(scratch, outfile) {
   const entry = join(scratch, "kit-e2e-entry.mjs");
   writeFileSync(
@@ -343,11 +318,8 @@ async function unitParity() {
   try {
     symlinkSync(resolve("node_modules"), join(scratch, "node_modules"), "dir");
     symlinkSync(resolve("web/node_modules"), join(scratch, "web_node_modules"), "dir");
-    const honoBundle = join(scratch, "hono.mjs");
     const kitBundle = join(scratch, "kit.mjs");
-    await buildHonoBundle(scratch, honoBundle);
     const kitModules = await buildKitBundle(scratch, kitBundle);
-    const { archive } = await import(pathToFileURL(honoBundle).href);
     const { renderPage } = await import(pathToFileURL(kitBundle).href);
     const appShell = readFileSync(new URL("src/app.html", webDir), "utf8");
     const applicationModules = kitModules.filter((module) => !module.includes("node_modules/"));
@@ -367,19 +339,13 @@ async function unitParity() {
       { path: "/events/past?page=9", page: 9, total: 25, pager: [] },
     ];
     for (const { path, page, total, pager } of states) {
-      const { rows, request } = archive(total, APP_URL);
-      const res = await request(path);
-      check(`${path} (total ${total}): Hono answers 200`, res.status === 200, `got ${res.status}`);
-      const honoHtml = await res.text();
+      const rows = Array.from({ length: total }, (_, i) => eventRow(total - i));
       const pageSize = 20;
       const totalPages = Math.ceil(total / pageSize);
       const keys =
         page > totalPages
           ? []
           : rows.slice((page - 1) * pageSize, page * pageSize).map((r) => r.eventKey);
-      console.log(`--- Hono ${path} ---`);
-      expectArchive(honoHtml, { keys, pager });
-
       const kitRows = keys.map((key) => {
         const row = rows.find((r) => r.eventKey === key);
         return {
@@ -414,17 +380,6 @@ async function unitParity() {
 
       const kitSection = sectionOf(kitHtml);
       if (keys.length > 0) assertEmberArchive(kitSection);
-      const same = normalize(sectionOf(honoHtml)) === normalize(stripEmberDelta(kitSection));
-      check(
-        `${path}: archive section matches after validated presentation delta`,
-        same,
-        "section HTML differs",
-      );
-      if (!same && process.env.KIT_E2E_DUMP) {
-        const { writeFileSync } = await import("node:fs");
-        writeFileSync(process.env.KIT_E2E_DUMP + "-hono.html", sectionOf(honoHtml));
-        writeFileSync(process.env.KIT_E2E_DUMP + "-kit.html", sectionOf(kitHtml));
-      }
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { parseFeaturedForm, ValidationError } from "../src/admin/validation";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import { activityLog, events, featuredContents } from "../src/db/admin-schema";

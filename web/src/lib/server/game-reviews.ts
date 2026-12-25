@@ -1,7 +1,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
-import { Context } from "hono";
 import { dbFor } from "../../../../src/admin/db";
+import { publicRateLimitResponse } from "../../../../src/error-responses";
 import {
   gameReviewsEnabled,
   handleGameReviewRequest,
@@ -14,7 +14,7 @@ import { resolveRequestSession } from "../../../../src/kit-session";
 import { SESSION_COOKIE } from "../../../../src/session-cookie";
 import { roleRecheckConfigFor } from "../../../../src/session-role-refresh";
 import { hashToken, isValidSessionToken } from "../../../../src/sessions";
-import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../../../../src/throttle";
+import { checkRequestThrottle, WRITE_THROTTLE_PER_MINUTE } from "../../../../src/throttle";
 
 const sessionCookie = new Set([SESSION_COOKIE]);
 
@@ -48,7 +48,14 @@ export function gameReviewEndpoint({ request }: Pick<RequestEvent, "request">) {
   return handleGameReviewRequest(request, env, {
     principal: () => reviewMember(request),
     store: reviewStore,
-    limitRequest: () =>
-      throttleGuard(new Context(request, { env }), "game-reviews", WRITE_THROTTLE_PER_MINUTE),
+    limitRequest: async () => {
+      const ip = await checkRequestThrottle(
+        request,
+        env,
+        "game-reviews",
+        WRITE_THROTTLE_PER_MINUTE,
+      );
+      return ip.limited ? publicRateLimitResponse(request, undefined, ip.retryAfter) : null;
+    },
   });
 }

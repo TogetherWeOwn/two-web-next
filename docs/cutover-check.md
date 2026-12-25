@@ -234,9 +234,10 @@ make check
 `check` runs the selftest in the required CI job. Selftests use only loopback
 HTTP/TLS servers, injected DNS stubs, disposable certificates and local files.
 They do not query real domains, follow external redirects, use Discord secrets
-or connect to any database. Vitest also feeds actual Hono-rendered static-leaf
-HTML into the canonical/indexing gates and actual retired diagnostic and bare
-member-index responses into the URL-status gates in both phases (`test/cutover-routes.test.mjs`).
+or connect to any database. In both phases, `test/cutover-routes.test.mjs` checks
+canonical links and indexing on SvelteKit HTML for `/about`, `/faq`, `/rules`
+and `/privacy`. It checks the response status for retired diagnostics and the
+bare member index.
 Retired-path fixtures pin 404 independently of `URL_CASES` and reject 200s/redirects;
 the actual-route tests supply no database bindings. These are in-process
 requests with no database connections or live sockets. The rest of the suite uses local fixtures when
@@ -245,7 +246,7 @@ requests with no database connections or live sockets. The rest of the suite use
 Implementation references:
 - [RFC 9309 robots parsing](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.2)
 - [Robots meta and X-Robots-Tag directive/scope syntax](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag)
-- [Hono local request testing](https://hono.dev/docs/api/hono#request) (environment binding overload verified in installed Hono types)
+- [In-process request routing](../test/app.ts) and [SvelteKit test server](../test/helpers/site-app.ts)
 - [Node DNS Resolver API](https://nodejs.org/docs/latest-v24.x/api/dns.html#class-dnspromisesresolver)
 - [curl --resolve](https://curl.se/docs/manpage.html#--resolve),
   [--disable](https://curl.se/docs/manpage.html#--disable) and
