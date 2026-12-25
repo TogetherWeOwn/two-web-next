@@ -9,6 +9,7 @@ import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { adminBookmark } from "./admin/kit-featured-legacy";
 import { adminWritePath, kitFeaturedAction } from "./admin/kit-serving";
+import { fetchKitAlertProbe, KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { fetchKitQaLogin } from "./auth/qa-login";
 import { writeKitProfileEndpoint } from "./profiles/kit-write";
 import { KIT_PROFILE_WRITE_PATH, profileWritePath } from "./profiles/kit-write-route";
@@ -28,9 +29,11 @@ import { KIT_STATIC_FEED_PATHS } from "./events/kit-static-feed-routes";
 import { fetchEventRead } from "./events/read-request";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRouteParameter, decodeRoutePath } from "./http/path";
+import { fetchKitCspReports, KIT_CSP_REPORTS_ROUTE } from "./kit-csp-reports-fetch";
 import { KIT_SECURITY_TXT_ROUTE } from "./kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "./kit-seo-routes";
 import { withPinnedAssetCache } from "./pinned-assets";
+import { fetchKitStagingVoiceProbe, KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
 import { KIT_PUBLIC_API_ROUTES, PUBLIC_API_PATHS } from "./public-data/kit-routes";
 import { publicApiHandlers } from "./public-data/routes";
 import { isPublicApiPath, publicApiNotFound } from "./public-data/unknown-path";
@@ -64,13 +67,11 @@ function needsLegacyHandler(method: string, path: string, env: Env): boolean {
       /^\/e\/.+\.md$/.test(path)
     );
   }
-  if (path === "/mcp" && method === "OPTIONS") return true;
+  if (path === "/mcp" && (method === "POST" || method === "OPTIONS"))
+    return (env.KIT_ROUTE_MCP ?? "true") !== "true";
   return (
     method === "POST" &&
-    (path === "/mcp" ||
-      path === "/api/agent-events" ||
-      path === "/csp-reports" ||
-      path.startsWith("/__probe/") ||
+    ((path === "/api/agent-events" && (env.KIT_ROUTE_AGENT_EVENTS ?? "true") !== "true") ||
       (authRollback &&
         (path.startsWith("/auth/qa/") || path === "/logout" || path === "/logout/everywhere")))
   );
@@ -83,13 +84,23 @@ function formWritePath(method: string, path: string) {
   if (affiliatePatchPath(path)) return AFFILIATE_PATCH_PATH;
 }
 
+// The host check allows a different port, while the core ops family requires
+// the exact origin. Keep the same admission checks and response on those URLs.
+function probeOrReport(request: Request, env: Env, path: string, id: string) {
+  if (request.method !== "POST") return;
+  if (path === KIT_ALERT_PROBE_ROUTE.path) return () => fetchKitAlertProbe(request, env, id);
+  if (KIT_STAGING_VOICE_ROUTES.some((route) => route.path === path))
+    return () => fetchKitStagingVoiceProbe(request, env, id);
+  if (path === KIT_CSP_REPORTS_ROUTE.path) return () => fetchKitCspReports(request, env);
+}
+
 async function publicMiss(
   request: Request,
   env: Env,
   path: string,
   id: string,
   write: string | undefined,
-  operator: ReturnType<typeof operatorFallback>,
+  respond: (() => Promise<Response> | null) | undefined,
   notFoundPage: (path: string) => Promise<string>,
 ): Promise<Response> {
   if (
@@ -103,7 +114,8 @@ async function publicMiss(
     })
   )
     return opsCrossOriginResponse(request, id);
-  if (operator) return operator.respond();
+  const response = respond?.();
+  if (response) return response;
   if (write === KIT_PROFILE_WRITE_PATH)
     return writeKitProfileEndpoint(request, env, id, "fallback");
   if (write === AFFILIATE_PATCH_PATH) return fetchKitAffiliatePrograms(request, env, id);
@@ -193,6 +205,7 @@ export async function fetchPublicFallback(
   if (needsLegacyHandler(request.method, path, env)) return;
   const operator = operatorFallback(request, env, path, id);
   if ((operator?.flag ?? "true") !== "true") return;
+  const respond = operator?.respond ?? probeOrReport(request, env, path, id);
   const write = formWritePath(request.method, path);
   if (write === KIT_PROFILE_WRITE_PATH && (env.KIT_ROUTE_PROFILE_WRITES ?? "true") !== "true")
     return;
@@ -202,12 +215,12 @@ export async function fetchPublicFallback(
     ? detail[1]
       ? PUBLIC_API_PATHS.event
       : KIT_EVENT_JSON_ROUTE.path
-    : (operator?.path ?? write ?? "unmatched");
+    : (operator?.path ?? write ?? (respond ? path : "unmatched"));
   try {
     if (!detail)
       return {
         path: route,
-        response: await publicMiss(request, env, path, id, write, operator, notFoundPage),
+        response: await publicMiss(request, env, path, id, write, respond, notFoundPage),
       };
     // Decode the original segment once. A stray percent followed by
     // escaped digits must never combine into a second, valid escape.

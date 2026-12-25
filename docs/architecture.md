@@ -20,7 +20,8 @@ The [server hook](../web/src/hooks.server.ts) consults the
 HTML error and refusal responses. Kit handles public misses, including
 unknown public API paths, and checks the host before looking up assets.
 Kit checks the session and role on protected misses and old bookmarks.
-Explicit rollbacks and some machine requests still reach [the Hono app](../src/index.tsx).
+Kit also handles probes, CSP reports, MCP and agent events. Explicit route
+rollbacks still reach [the Hono app](../src/index.tsx).
 
 The Hono app applies these global middleware in order.
 
@@ -274,7 +275,7 @@ Read from: [web/package.json](../web/package.json),
   [protected request handler](../src/http/protected-request.ts) checks
   roles before returning a private response. Queue aliases and
   misses use the same staging admission checks as the literal paths.
-  Some machine requests and explicit rollbacks still use the
+  Explicit rollbacks still use the
   [in-process Hono app](../web/src/lib/server/hono.ts).
 - [spike/](../spike/) holds the Hyperdrive-semantics probe only. Status:
   the live Hyperdrive-to-Neon staging run on 2026-10-01 passed 3/3 after an

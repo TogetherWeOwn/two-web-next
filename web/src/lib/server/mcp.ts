@@ -6,8 +6,8 @@ import { safeRequestId } from "../../../../src/http/request-log";
 import { handleMcp } from "../../../../src/mcp/routes";
 
 const routes = [
-  { method: "POST", path: "/mcp", enabled: true, reads: "public" },
-  { method: "OPTIONS", path: "/mcp", enabled: true, reads: "public" },
+  { method: "POST", path: "/mcp", enabled: true, allowEncoded: true, reads: "public" },
+  { method: "OPTIONS", path: "/mcp", enabled: true, allowEncoded: true, reads: "public" },
 ] as const;
 
 export function kitMcpFamily() {
