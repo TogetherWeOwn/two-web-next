@@ -40,7 +40,7 @@ async function expectParity(f: Fixture, cookie: string, authenticated: boolean, 
 describe("detached Kit auth status parity", () => {
   it("leaves all status methods with Hono", () => {
     for (const method of ["GET", "HEAD", "POST", "OPTIONS"]) {
-      expect(decideOwner(new Request(KIT_URL, { method }))).toBe("hono");
+      expect(decideOwner(new Request(KIT_URL, { method }))).toBe("unmatched");
     }
   });
 

@@ -79,8 +79,8 @@ describe("events index ownership under Kit (failing-first)", () => {
   });
 
   it("keeps POST /events and GET /events.json on Hono", () => {
-    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/events.json" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/events.json" })).toBe("unmatched");
     expect(
       ROUTE_MANIFEST.some(
         (entry) => entry.method === "POST" && entry.path === "/events" && entry.enabled,
@@ -100,7 +100,7 @@ describe("events index ownership under Kit (failing-first)", () => {
       url: new URL(request.url),
       route: { id: "/events" },
     };
-    const honoFetch = vi.fn(async () => new Response("hono", { status: 200 }));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched", { status: 200 }));
     const resolve = vi.fn(
       async () =>
         new Response("<main>kit list</main>", {
@@ -111,12 +111,12 @@ describe("events index ownership under Kit (failing-first)", () => {
 
     const response = await dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
     });
 
     expect(resolve).toHaveBeenCalledOnce();
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   });
 
@@ -136,23 +136,23 @@ describe("events index ownership under Kit (failing-first)", () => {
       route: { id: "/events" },
     };
     let usedAtHandoff: boolean | null = null;
-    const honoFetch = vi.fn(async (req: Request) => {
+    const resolveUnmatched = vi.fn(async (req: Request) => {
       usedAtHandoff = req.bodyUsed;
-      return new Response("hono-post", { status: 200 });
+      return new Response("unmatched-post", { status: 200 });
     });
     const resolve = vi.fn(async () => new Response("kit", { status: 200 }));
     expect(request.bodyUsed).toBe(false);
 
     const response = await dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
     });
 
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(usedAtHandoff).toBe(false);
     expect(resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono-post");
+    expect(await response.text()).toBe("unmatched-post");
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 
@@ -165,18 +165,18 @@ describe("events index ownership under Kit (failing-first)", () => {
       url: new URL(request.url),
       route: { id: "/[...path]" },
     };
-    const honoFetch = vi.fn(async () => new Response("hono-json", { status: 200 }));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched-json", { status: 200 }));
     const resolve = vi.fn(async () => new Response("kit", { status: 200 }));
 
     const response = await dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
     });
 
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono-json");
+    expect(await response.text()).toBe("unmatched-json");
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 });

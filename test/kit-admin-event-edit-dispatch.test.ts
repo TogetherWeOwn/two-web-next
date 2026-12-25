@@ -75,7 +75,7 @@ const editResolve = () => async () => {
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: editResolve(),
   manifest: editManifest(),
   sessionFor: vi.fn(async () => localsFor("authenticated", MOD_ID)),
@@ -119,7 +119,7 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
         { request, url: new URL(request.url), route: { id: "/admin/events/[key]" } },
         depsFor(),
       );
-      expect(await res.text()).toBe("hono");
+      expect(await res.text()).toBe("unmatched");
       expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
     }
   });
@@ -193,7 +193,7 @@ describe("legacy event edit alias dispatch", () => {
     const accessSink = vi.fn(async () => null);
     const adminRenewalFor = vi.fn(async () => null);
     const sessionFor = vi.fn(async () => locals);
-    const honoFetch = vi.fn(async () => new Response("hono"));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched"));
     const response = dispatchHookRequest(event, {
       appUrl,
       manifest,
@@ -206,12 +206,20 @@ describe("legacy event edit alias dispatch", () => {
         },
       },
       resolve,
-      honoFetch,
+      resolveUnmatched,
       sessionFor,
       accessSink,
       adminRenewalFor,
     });
-    return { response, request, resolve, honoFetch, sessionFor, accessSink, adminRenewalFor };
+    return {
+      response,
+      request,
+      resolve,
+      resolveUnmatched,
+      sessionFor,
+      accessSink,
+      adminRenewalFor,
+    };
   }
 
   it.each(["GET", "HEAD"])("releases an admitted %s without a subject read", async (method) => {
@@ -225,7 +233,7 @@ describe("legacy event edit alias dispatch", () => {
     expect(result.resolve).toHaveBeenCalledOnce();
     expect(result.adminRenewalFor).toHaveBeenCalledTimes(method === "GET" ? 1 : 0);
     expect(result.accessSink).not.toHaveBeenCalled();
-    expect(result.honoFetch).not.toHaveBeenCalled();
+    expect(result.resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it.each([STAGING_APP_URL, apex])("releases the bookmark on %s", async (appUrl) => {
@@ -234,7 +242,7 @@ describe("legacy event edit alias dispatch", () => {
     expect(response.status).toBe(301);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(result.resolve).toHaveBeenCalledOnce();
-    expect(result.honoFetch).not.toHaveBeenCalled();
+    expect(result.resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -250,7 +258,7 @@ describe("legacy event edit alias dispatch", () => {
       expect(response.headers.get("location")).toBe(status === 302 ? "/auth/discord" : null);
       expect(result.resolve).not.toHaveBeenCalled();
       expect(result.adminRenewalFor).not.toHaveBeenCalled();
-      expect(result.honoFetch).not.toHaveBeenCalled();
+      expect(result.resolveUnmatched).not.toHaveBeenCalled();
     },
   );
 
@@ -269,7 +277,7 @@ describe("legacy event edit alias dispatch", () => {
     expect(response.status).toBe(post ? 403 : 302);
     expect(response.headers.get("location")).toBe(post ? null : "/auth/discord");
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
-    expect(result.honoFetch).not.toHaveBeenCalled();
+    expect(result.resolveUnmatched).not.toHaveBeenCalled();
     expect(result.sessionFor).not.toHaveBeenCalled();
     expect(result.resolve).not.toHaveBeenCalled();
   });

@@ -98,7 +98,9 @@ function kitRecoveryFixture(publicBudget = "60") {
       },
     });
   });
-  const honoFetch = vi.fn(async (request: Request) => app.request(request, undefined, bindings));
+  const resolveUnmatched = vi.fn(async (request: Request) =>
+    app.request(request, undefined, bindings),
+  );
   const sessionFor = vi.fn();
   const send = (query = "", method = "GET", accept = "text/html", isDataRequest = false) => {
     const url = new URL(recoveryPath + query, env.APP_URL);
@@ -113,14 +115,14 @@ function kitRecoveryFixture(publicBudget = "60") {
         appUrl: env.APP_URL,
         publicEnv: bindings,
         notFoundPage: () => renderNotFoundDocument(),
-        honoFetch,
+        resolveUnmatched,
         resolve,
         sessionFor,
         recoveryPage: (input, render, id) => dispatchKitRecovery(input, bindings, render, id),
       },
     );
   };
-  return { fake, honoFetch, resolve, sessionFor, send };
+  return { fake, resolveUnmatched, resolve, sessionFor, send };
 }
 
 async function readIntendedCookie(response: Response): Promise<unknown> {
@@ -295,7 +297,7 @@ describe("recovery outcomes through the injected renderer", () => {
   it.each(["GET", "HEAD"])(
     "%s admits and signs recovery before Kit renders without running the Hono app",
     async (method) => {
-      const { fake, honoFetch, resolve, sessionFor, send } = kitRecoveryFixture("1");
+      const { fake, resolveUnmatched, resolve, sessionFor, send } = kitRecoveryFixture("1");
       const query = "?next=%2Fprofile%3Fedit%3D1";
       const res = await send(query, method);
       expect(res.status).toBe(200);
@@ -341,7 +343,7 @@ describe("recovery outcomes through the injected renderer", () => {
       ]);
       expect(resolve).toHaveBeenCalledTimes(1);
       expect(sessionFor).not.toHaveBeenCalled();
-      expect(honoFetch).not.toHaveBeenCalled();
+      expect(resolveUnmatched).not.toHaveBeenCalled();
     },
   );
 
@@ -377,20 +379,20 @@ describe("recovery outcomes through the injected renderer", () => {
   );
 
   it("returns a Kit 404 for the data URL without issuing recovery state or spending either budget", async () => {
-    const { fake, honoFetch, resolve, sessionFor, send } = kitRecoveryFixture();
+    const { fake, resolveUnmatched, resolve, sessionFor, send } = kitRecoveryFixture();
     const response = await send("?next=%2Fprofile", "GET", "application/json", true);
     expect(response.status).toBe(404);
     expect(response.headers.has("set-cookie")).toBe(false);
     expect(response.headers.get("x-two-renderer")).toBe("kit");
     expect(await response.text()).not.toContain('data-testid="recovery-retry"');
     expect(fake.throttle).toEqual([]);
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();
   });
 
   it("recovery throttle refuses before setting a cookie or rendering", async () => {
-    const { fake, honoFetch, resolve, send } = kitRecoveryFixture();
+    const { fake, resolveUnmatched, resolve, send } = kitRecoveryFixture();
     for (let hit = 0; hit < 10; hit++) {
       fake.throttle.push({ bucket: "login-recover:anon", at: Date.now() });
     }
@@ -404,11 +406,11 @@ describe("recovery outcomes through the injected renderer", () => {
     expect(await res.text()).toContain(`data-testid="error-support-reference">${requestId}</code>`);
     expect(fake.throttle.at(-1)?.bucket).toBe("events-read:anon");
     expect(resolve).not.toHaveBeenCalled();
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it("returns the correlated private error when the recovery render throws", async () => {
-    const { honoFetch, resolve, send } = kitRecoveryFixture();
+    const { resolveUnmatched, resolve, send } = kitRecoveryFixture();
     resolve.mockRejectedValueOnce(new Error("synthetic recovery render failure"));
     const res = await send();
     expect(res.status).toBe(500);
@@ -416,7 +418,7 @@ describe("recovery outcomes through the injected renderer", () => {
     expect(res.headers.get("x-request-id")).toBe(requestId);
     expect(await res.text()).toContain(`data-testid="error-support-reference">${requestId}</code>`);
     expect(cookiesFrom(res)).not.toContain("__Host-two_expired_write=");
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it("join denial renders the shared shell at 200 with no echo, no exchange and cleared journey cookies", async () => {

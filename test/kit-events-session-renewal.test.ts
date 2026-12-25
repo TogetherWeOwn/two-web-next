@@ -64,7 +64,7 @@ async function site({ moderator = false, status = 200 } = {}) {
     };
     return dispatchHookRequest(event, {
       appUrl: APP_URL,
-      honoFetch: async () => new Response("hono"),
+      resolveUnmatched: async () => new Response("unmatched"),
       resolve: page,
       eventsPage: (incoming, render) => dispatchEventsRequest(incoming, env, render),
       eventsRenewalFor: kitEventsRenewalFor(env),

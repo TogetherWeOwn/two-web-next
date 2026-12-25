@@ -148,7 +148,7 @@ async function throughKit(
     { request, url: new URL(request.url), route: { id: "/[...path]" }, locals: {} },
     {
       appUrl: ORIGIN,
-      honoFetch: async (original) => {
+      resolveUnmatched: async (original) => {
         expect(original).toBe(request);
         forwards += 1;
         return fetch(original);

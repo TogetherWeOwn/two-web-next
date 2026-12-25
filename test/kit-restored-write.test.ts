@@ -64,7 +64,7 @@ async function dispatch(
       { method: "GET", path: "/events/past", enabled: true, reads: "public" },
       { method: "GET", path: "/auth/error", enabled: true, reads: "public" },
     ],
-    honoFetch: async () => new Response("must not hono", { status: 500 }),
+    resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
     resolve: async (e) => resolve(e as HookEventLike),
     ...extra,
   });
@@ -210,7 +210,7 @@ describe("dispatch: locals and root load composition", () => {
       appUrl: APP_URL,
       sessionSecret: SECRET,
       manifest: [{ method: "GET", path: "/about", enabled: true, reads: "public" }],
-      honoFetch: async () => new Response("no", { status: 500 }),
+      resolveUnmatched: async () => new Response("no", { status: 500 }),
       resolve: async (e) => {
         seen = rootLoad({ locals: (e as HookEventLike).locals as Record<string, unknown> });
         return html();

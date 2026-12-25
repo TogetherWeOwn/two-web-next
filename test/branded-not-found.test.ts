@@ -81,7 +81,7 @@ it("serves only the two literal retired directory reads without entering page or
   const deps = {
     appUrl: env.APP_URL,
     notFoundPage: render,
-    honoFetch: hono,
+    resolveUnmatched: hono,
     resolve: vi.fn(),
     sessionFor: vi.fn(),
     accessSink: vi.fn(),
@@ -142,7 +142,7 @@ it("gives a browser the branded page for an unknown deals or games address", asy
     appUrl: env.APP_URL,
     catalog: { games: "true", deals: "true", index: "true" },
     notFoundPage: render,
-    honoFetch: vi.fn(),
+    resolveUnmatched: vi.fn(),
     resolve: vi.fn(),
   } satisfies HookDispatchDeps;
   const dispatch = (

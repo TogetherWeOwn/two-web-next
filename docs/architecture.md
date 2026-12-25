@@ -23,7 +23,7 @@ Kit checks the session and role on protected misses and old bookmarks.
 Kit also handles probes, CSP reports, MCP and agent events. To roll back any endpoint,
 restore the [recorded Worker version](runbook.md#worker-rollback).
 
-The old [Hono app](../src/index.tsx) remains in the bundle during removal.
+Only legacy fixtures import the old [Hono app](../src/index.tsx). The Worker has no catch-all route or bridge to it.
 Its middleware runs in this order in the legacy fixtures.
 
 1. Request logging plus static security headers and the staging robots tag,
@@ -49,10 +49,10 @@ closed to guest sessions and unavailable DB features rather than crashing.
 
 ### Agent ingress boundaries
 
-The Kit endpoint and Hono fallback both enforce the upload cap before calling
+The Kit endpoint enforces the upload cap before calling
 [route.ts](../src/agent-events/route.ts) with the request, HTTP request ID,
 bindings and Worker lifetime callback. The ownership hook selects Kit for the
-literal `POST /api/agent-events` when its flag is enabled.
+literal `POST /api/agent-events` and handles method refusals.
 
 [src/agent-events/service.ts](../src/agent-events/service.ts) is the public
 re-export barrel; its numbered check-order header remains authoritative.
@@ -231,8 +231,7 @@ sign-out-everywhere (`POST /logout/everywhere`) revokes every live row for the
 acting member through the same hash-only sweep as fresh login, leaving other
 members live. The Kit hook admits the exact logout POSTs, checking the host and origin before the endpoints run. The
 [Kit response builders](../src/kit-sign-out.ts) enforce the action-body cap
-before the shared logout throttle, then call the same revocation and recovery
-handlers as the Hono fallback.
+before the shared logout throttle, then call the revocation and recovery handlers.
 Operators can revoke
 one member's active sessions with
 [bin/revoke-sessions.mjs](../bin/revoke-sessions.mjs) (dry-run count by
@@ -257,7 +256,7 @@ shared QA throttle, and roster refresh precedes session issuance.
 ## 7. Companion trees and their status
 
 Read from: [web/package.json](../web/package.json),
-[web/src/lib/server/hono.ts](../web/src/lib/server/hono.ts),
+[web/src/hooks.server.ts](../web/src/hooks.server.ts),
 [spike/hyperdrive-semantics/findings.md](../spike/hyperdrive-semantics/findings.md),
 [e2e/fixtures.ts](../e2e/fixtures.ts), [e2e/worker.ts](../e2e/worker.ts),
 [ci/check-config-docs.mjs](../ci/check-config-docs.mjs),

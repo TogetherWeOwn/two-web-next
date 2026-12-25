@@ -235,23 +235,23 @@ describe("unknown and retired URLs stay 404", () => {
 describe("Kit error surfaces", () => {
   it("missing /_app/* assets never gain the Kit marker", async () => {
     expect(resolveRouteOwner({ method: "GET", path: "/_app/immutable/chunks/abc.js" })).toBe(
-      "hono",
+      "unmatched",
     );
     const request = new Request(new URL("/_app/immutable/chunks/abc.js", env.APP_URL).href, {
       headers: { host: "next.example.test" },
     });
     const event = { request, url: new URL(request.url), route: { id: "/_app/immutable/x" } };
-    const honoFetch = vi.fn(async () => new Response("hono-asset", { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched-asset", { status: 404 }));
     const resolveFn = vi.fn(async () => new Response("must not resolve"));
     const res = await dispatchHookRequest(event, {
       appUrl: env.APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve: resolveFn,
     });
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(resolveFn).not.toHaveBeenCalled();
     expect(res.headers.get("x-two-renderer")).toBeNull();
-    expect(await res.text()).toBe("hono-asset");
+    expect(await res.text()).toBe("unmatched-asset");
   });
 
   it("a hostile Host is refused before Kit resolve with no host echo", async () => {
@@ -259,15 +259,15 @@ describe("Kit error surfaces", () => {
       headers: { host: "evil.example" },
     });
     const event = { request, url: new URL(request.url), route: { id: "/events/past" } };
-    const honoFetch = vi.fn(async () => new Response("hono"));
+    const resolveUnmatched = vi.fn(async () => new Response("hono"));
     const resolveFn = vi.fn(async () => new Response("must not resolve"));
     await dispatchHookRequest(event, {
       appUrl: env.APP_URL,
       manifest: [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }],
-      honoFetch,
+      resolveUnmatched,
       resolve: resolveFn,
     });
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(resolveFn).not.toHaveBeenCalled();
 
     const f = new Hono<{ Bindings: Env }>();

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("cloudflare:workers", () => ({
@@ -7,7 +7,6 @@ vi.mock("cloudflare:workers", () => ({
 }));
 
 import {
-  HONO_FALLBACK_ROUTE_ID,
   KIT_PUBLIC_TOOLS_FAMILY,
   KIT_RENDERER_HEADER,
   KIT_RENDERER_VALUE,
@@ -34,7 +33,7 @@ it.each(["/tools/timezone-planner", "/tools/game-picker?platforms=pc&size=4"])(
     const response = await dispatchHookRequest(apiEvent(path, { appUrl }), handlers);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(handlers.resolve).toHaveBeenCalledOnce();
-    expect(handlers.honoFetch).not.toHaveBeenCalled();
+    expect(handlers.resolveUnmatched).not.toHaveBeenCalled();
   },
 );
 
@@ -70,7 +69,7 @@ function deps(overrides = {}) {
   return {
     appUrl: APP_URL,
     featuredImageHosts: "",
-    honoFetch: vi.fn(async () => new Response("hono", { status: 200 })),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched", { status: 200 })),
     resolve: vi.fn(async () => new Response("kit", { status: 200 })),
     ...overrides,
   };
@@ -205,21 +204,15 @@ describe("hooks.server route ownership wiring", () => {
     ]);
   });
 
-  it("pins HONO_FALLBACK_ROUTE_ID to the real catch-all route directory", () => {
-    expect(HONO_FALLBACK_ROUTE_ID).toBe("/[...path]");
-    const serverUrl = new URL("../web/src/routes/[...path]/+server.ts", import.meta.url);
-    expect(existsSync(serverUrl)).toBe(true);
-  });
-
-  it("returns honoFetch before resolve for a Hono-owned path, undecorated", async () => {
+  it("returns resolveUnmatched before resolve for a unmatched path, undecorated", async () => {
     const event = trustedEvent("/nope");
     const d = deps();
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
-    expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched.mock.calls[0][0]).toBe(event.request);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono");
+    expect(await response.text()).toBe("unmatched");
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
     expect(response.headers.get("Content-Security-Policy")).toBeNull();
   });
@@ -238,25 +231,25 @@ describe("hooks.server route ownership wiring", () => {
     const event = { request, url: new URL(request.url), route: { id: "/events/past" } };
     let usedAtHandoff = null;
     const d = deps({
-      honoFetch: vi.fn(async (req) => {
+      resolveUnmatched: vi.fn(async (req) => {
         usedAtHandoff = req.bodyUsed;
         expect(req.method).toBe("POST");
         expect(req.headers.get("cookie")).toBe("session=abc");
         expect(await req.json()).toMatchObject({ title: "Seed swap" });
-        return new Response("hono-post", { status: 200 });
+        return new Response("unmatched-post", { status: 200 });
       }),
     });
     expect(request.bodyUsed).toBe(false);
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
-    expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched.mock.calls[0][0]).toBe(event.request);
     expect(usedAtHandoff).toBe(false);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono-post");
+    expect(await response.text()).toBe("unmatched-post");
   });
 
-  it("routes a POST on a Kit-enabled GET path to Hono, body unread", async () => {
+  it("routes a POST on a Kit-enabled GET path to the unmatched handler, body unread", async () => {
     const body = JSON.stringify({ title: "Seed swap" });
     const request = new Request(new URL("/events/past", APP_URL).href, {
       method: "POST",
@@ -267,29 +260,29 @@ describe("hooks.server route ownership wiring", () => {
     let usedAtHandoff = null;
     const d = deps({
       manifest: KIT_MANIFEST,
-      honoFetch: vi.fn(async (req) => {
+      resolveUnmatched: vi.fn(async (req) => {
         usedAtHandoff = req.bodyUsed;
-        return new Response("hono-post", { status: 200 });
+        return new Response("unmatched-post", { status: 200 });
       }),
     });
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
-    expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched.mock.calls[0][0]).toBe(event.request);
     expect(usedAtHandoff).toBe(false);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono-post");
+    expect(await response.text()).toBe("unmatched-post");
   });
 
-  it("routes a path outside the manifest to Hono even when another path is Kit-enabled", async () => {
+  it("routes a path outside the manifest to the unmatched handler even when another path is Kit-enabled", async () => {
     const event = trustedEvent("/nope");
     const d = deps({ manifest: KIT_MANIFEST });
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
-    expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched.mock.calls[0][0]).toBe(event.request);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono");
+    expect(await response.text()).toBe("unmatched");
   });
 
   it("routes HEAD on a Kit-enabled GET path to Kit", async () => {
@@ -305,7 +298,7 @@ describe("hooks.server route ownership wiring", () => {
 
     await dispatchHookRequest(event, d);
     expect(d.resolve).toHaveBeenCalledOnce();
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it("decodes an encoded path before the dispatch decision", async () => {
@@ -316,7 +309,7 @@ describe("hooks.server route ownership wiring", () => {
     });
     const kitResponse = await dispatchHookRequest(kit, dKit);
     expect(dKit.resolve).toHaveBeenCalledOnce();
-    expect(dKit.honoFetch).not.toHaveBeenCalled();
+    expect(dKit.resolveUnmatched).not.toHaveBeenCalled();
     expect(await kitResponse.text()).toBe("kit");
   });
 
@@ -329,12 +322,12 @@ describe("hooks.server route ownership wiring", () => {
 
     const response = await dispatchHookRequest(event, d);
     expect(d.resolve).toHaveBeenCalledOnce();
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
     expect(event.request.url).toContain("?page=2");
     expect(await response.text()).toBe("kit");
   });
 
-  it("answers an untrusted URL host via Hono with the body unread, even with a trusted Host header", async () => {
+  it("answers an untrusted URL host via the unmatched handler with the body unread, even with a trusted Host header", async () => {
     const KIT_POST_MANIFEST = [
       { method: "GET", path: "/events/past", enabled: true, reads: "public" },
       { method: "POST", path: "/events/past", enabled: true, reads: "public" },
@@ -353,25 +346,25 @@ describe("hooks.server route ownership wiring", () => {
     let usedAtHandoff = null;
     const d = deps({
       manifest: KIT_POST_MANIFEST,
-      honoFetch: vi.fn(async (req) => {
+      resolveUnmatched: vi.fn(async (req) => {
         usedAtHandoff = req.bodyUsed;
         expect(req.method).toBe("POST");
         expect(req.headers.get("cookie")).toBe("session=abc");
         expect(await req.json()).toMatchObject({ title: "Seed swap" });
-        return new Response("hono-untrusted", { status: 200 });
+        return new Response("unmatched-untrusted", { status: 200 });
       }),
     });
     expect(request.bodyUsed).toBe(false);
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
-    expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched.mock.calls[0][0]).toBe(event.request);
     expect(usedAtHandoff).toBe(false);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono-untrusted");
+    expect(await response.text()).toBe("unmatched-untrusted");
   });
 
-  it("answers an untrusted URL host via Hono even for a Kit-owned GET", async () => {
+  it("answers an untrusted URL host via the unmatched handler even for a Kit-owned GET", async () => {
     const request = new Request("https://evil.example/events/past", {
       headers: { host: "example.com" },
     });
@@ -379,10 +372,10 @@ describe("hooks.server route ownership wiring", () => {
     const d = deps({ manifest: KIT_MANIFEST });
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
-    expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched.mock.calls[0][0]).toBe(event.request);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono");
+    expect(await response.text()).toBe("unmatched");
   });
 
   it("decorates a Kit-owned HTML page: marker, security headers, charset, robots tag", async () => {
@@ -394,7 +387,7 @@ describe("hooks.server route ownership wiring", () => {
 
     const response = await dispatchHookRequest(event, d);
     expect(d.resolve).toHaveBeenCalledOnce();
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(response.headers.get("Content-Security-Policy")).toMatch(/default-src 'self'/);
@@ -430,7 +423,7 @@ describe("hooks.server route ownership wiring", () => {
     });
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(response.headers.get("Content-Type")).toBe("application/json");
@@ -452,7 +445,7 @@ describe("hooks.server route ownership wiring", () => {
     expect(response.headers.get("X-Robots-Tag")).toBeNull();
   });
 
-  it("propagates a resolve failure without replaying through Hono", async () => {
+  it("propagates a resolve failure without replaying the request", async () => {
     const event = trustedEvent("/events/past");
     const failure = new Error("kit resolve blew up");
     const d = deps({
@@ -463,36 +456,18 @@ describe("hooks.server route ownership wiring", () => {
     });
 
     await expect(dispatchHookRequest(event, d)).rejects.toThrow(failure);
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
   });
 
-  it("answers untrusted hosts via Hono before the ownership decision", async () => {
+  it("answers untrusted hosts via the unmatched handler before the ownership decision", async () => {
     const event = trustedEvent("/events/past", "evil.example");
     const d = deps({ manifest: KIT_MANIFEST });
 
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
-    expect(d.honoFetch.mock.calls[0][0]).toBe(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched.mock.calls[0][0]).toBe(event.request);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await response.text()).toBe("hono");
-  });
-
-  it("returns the catch-all fallback without marker, headers, or charset fix", async () => {
-    const event = trustedEvent("/events/past");
-    event.route = { id: HONO_FALLBACK_ROUTE_ID };
-    const d = deps({
-      manifest: KIT_MANIFEST,
-      resolve: vi.fn(async () => kitHtmlResponse()),
-    });
-
-    const response = await dispatchHookRequest(event, d);
-    expect(d.resolve).toHaveBeenCalledOnce();
-    expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
-    expect(response.headers.get("Content-Security-Policy")).toBeNull();
-    expect(response.headers.get("X-Content-Type-Options")).toBeNull();
-    expect(response.headers.get("Content-Type")).toBe("text/html");
-    expect(response.headers.get("X-Robots-Tag")).toBeNull();
-    expect(await response.text()).toBe("<html>kit page</html>");
+    expect(await response.text()).toBe("unmatched");
   });
 
   it("wires hooks.server.ts as a pure env binding with no owner seam", async () => {
@@ -523,9 +498,9 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain("kitEventsSessionFor(env)");
     expect(source).toContain("kitEventsJourneyFor(env)");
     expect(source).toContain("journeyFor: kitEventsJourneyFor(env),\n        requestId,");
-    expect(source).toContain(
-      "honoFetch: (request) => {\n      honoOwned = true;\n      return honoFetch(request);",
-    );
+    expect(source).toContain("publicEnv: env");
+    expect(source).toContain("notFoundPage: async");
+    expect(source).not.toContain("resolveUnmatched:");
     expect(source).toContain("opts as Parameters<typeof resolve>[1]");
     expect(source).toContain("featuredImageHosts: env.FEATURED_IMAGE_HOSTS");
     expect(source).toContain("appUrl: env.APP_URL");
@@ -586,7 +561,7 @@ describe("Kit queue preview dispatch", () => {
     const { d, event } = setup(path);
     const response = await dispatchHookRequest(event, d);
     expect(d.resolve).toHaveBeenCalledExactlyOnceWith(event);
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
     expect(d.sessionFor).not.toHaveBeenCalled();
     expect(event.locals.requestId).toBe(response.headers.get("x-request-id"));
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
@@ -608,7 +583,7 @@ describe("Kit queue preview dispatch", () => {
   ])("leaves %s %s outside the literal preview route", async (method, url) => {
     const { d, event } = setup(url, { method });
     const response = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledExactlyOnceWith(event.request);
     expect(d.resolve).not.toHaveBeenCalled();
     expect(d.sessionFor).not.toHaveBeenCalled();
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
@@ -626,22 +601,22 @@ describe("dormant API family admission", () => {
     const response = await dispatchHookRequest(event, d);
     if (response.headers.get(KIT_RENDERER_HEADER) === KIT_RENDERER_VALUE) {
       expect(d.resolve).toHaveBeenCalledExactlyOnceWith(event);
-      expect(d.honoFetch).not.toHaveBeenCalled();
+      expect(d.resolveUnmatched).not.toHaveBeenCalled();
       return "kit";
     }
-    expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledExactlyOnceWith(event.request);
     expect(d.resolve).not.toHaveBeenCalled();
     expect(event.request.bodyUsed).toBe(false);
-    return "hono";
+    return "unmatched";
   }
 
   it.each([
-    [undefined, undefined, "hono", "hono"],
-    ["false", "false", "hono", "hono"],
-    ["true", "false", "kit", "hono"],
-    ["false", "true", "hono", "kit"],
+    [undefined, undefined, "unmatched", "unmatched"],
+    ["false", "false", "unmatched", "unmatched"],
+    ["true", "false", "kit", "unmatched"],
+    ["false", "true", "unmatched", "kit"],
     ["true", "true", "kit", "kit"],
-    ["TRUE", "1", "hono", "hono"],
+    ["TRUE", "1", "unmatched", "unmatched"],
   ])("selects each family's method only with its own flag (%s, %s)", async (r, w, get, post) => {
     const families = [
       { flag: r, routes: [read] },
@@ -657,26 +632,26 @@ describe("dormant API family admission", () => {
     [`${path}/`, {}],
     [`${path}/__data.json`, {}],
     ["/api/fixture-sibling", {}],
-    [path, { routeId: HONO_FALLBACK_ROUTE_ID }],
+    [path, { routeId: "/unmatched" }],
     [path, { host: "untrusted.example" }],
-  ])("leaves %s with Hono outside the exact trusted endpoint", async (url, options) => {
-    expect(await owner(apiEvent(url, options), { flag: "true", routes: [read] })).toBe("hono");
+  ])("leaves %s unmatched outside the exact trusted endpoint", async (url, options) => {
+    expect(await owner(apiEvent(url, options), { flag: "true", routes: [read] })).toBe("unmatched");
   });
 
   it("uses the request pathname even when Kit sees the decoded path", async () => {
     const event = apiEvent("/api/%66ixture", { routeId: path });
     event.url.pathname = path;
-    expect(await owner(event, { flag: "true", routes: [read] })).toBe("hono");
+    expect(await owner(event, { flag: "true", routes: [read] })).toBe("unmatched");
   });
 
-  it.each(["rss", "md"])("keeps encoded %s detail suffixes on Hono", async (suffix) => {
+  it.each(["rss", "md"])("keeps encoded %s detail suffixes unmatched", async (suffix) => {
     const family = { flag: "true", routes: [KIT_EVENT_JSON_ROUTE] };
     const literal = `/events/missing.${suffix}`;
     for (const method of ["GET", "HEAD"]) {
       const options = { method, routeId: KIT_EVENT_JSON_ROUTE.dynamic.id };
       const encoded = apiEvent(`/events/missing%2E${suffix}`, options);
       encoded.url.pathname = literal;
-      expect(await owner(encoded, family)).toBe("hono");
+      expect(await owner(encoded, family)).toBe("unmatched");
       expect(await owner(apiEvent(literal, options), family)).toBe("kit");
     }
   });
@@ -702,19 +677,19 @@ describe("dormant API family admission", () => {
     );
     expect(sessionFor).not.toHaveBeenCalled();
     expect(d.resolve).toHaveBeenCalledExactlyOnceWith(event);
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
   });
 
-  it("keeps absent, disabled, conflicting, asset and parameter entries with Hono", async () => {
-    expect(await owner(apiEvent(path))).toBe("hono");
+  it("keeps absent, disabled, conflicting, asset and parameter entries unmatched", async () => {
+    expect(await owner(apiEvent(path))).toBe("unmatched");
     expect(
       await owner(apiEvent(path), { flag: "true", routes: [{ ...read, enabled: false }] }),
-    ).toBe("hono");
+    ).toBe("unmatched");
     const enabled = { flag: "true", routes: [read] };
-    expect(await owner(apiEvent(path), enabled, enabled)).toBe("hono");
+    expect(await owner(apiEvent(path), enabled, enabled)).toBe("unmatched");
     for (const excluded of ["/_app/fixture.js", "/api/items/[id]"]) {
       const routes = [{ ...read, path: excluded }];
-      expect(await owner(apiEvent(excluded), { flag: "true", routes })).toBe("hono");
+      expect(await owner(apiEvent(excluded), { flag: "true", routes })).toBe("unmatched");
     }
   });
 
@@ -729,7 +704,7 @@ describe("dormant API family admission", () => {
         apiFamilies: [{ flag: "true", routes: [{ ...read, path: pathname }] }],
       });
       await dispatchHookRequest(event, d);
-      expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);
+      expect(d.resolveUnmatched).toHaveBeenCalledExactlyOnceWith(event.request);
       expect(d.resolve).not.toHaveBeenCalled();
     }
   });
@@ -750,30 +725,30 @@ describe("dormant API family admission", () => {
     ["/events/key%2Eics", {}],
     ["/events/key.json", {}],
     ["/api/key.ics", {}],
-    [calendarPath, { routeId: HONO_FALLBACK_ROUTE_ID }],
+    [calendarPath, { routeId: "/unmatched" }],
     [calendarPath, { host: "untrusted.example" }],
-  ])("leaves %s with Hono outside the mounted calendar read", async (pathname, options) => {
+  ])("leaves %s unmatched outside the mounted calendar read", async (pathname, options) => {
     expect(await owner(apiEvent(pathname, { routeId: calendarId, ...options }), feeds)).toBe(
-      "hono",
+      "unmatched",
     );
   });
 
-  it("keeps dynamic family conflicts and existing page reservations on Hono", async () => {
+  it("keeps dynamic family conflicts and existing page reservations unmatched", async () => {
     const event = apiEvent(calendarPath, { routeId: calendarId });
-    expect(await owner(event, { ...feeds, flag: "false" })).toBe("hono");
-    expect(await owner(event, feeds, feeds)).toBe("hono");
+    expect(await owner(event, { ...feeds, flag: "false" })).toBe("unmatched");
+    expect(await owner(event, feeds, feeds)).toBe("unmatched");
     const d = deps({
       manifest: [{ method: "GET", path: "/events/:key", enabled: false }],
       apiFamilies: [feeds],
     });
     await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);
+    expect(d.resolveUnmatched).toHaveBeenCalledExactlyOnceWith(event.request);
     expect(d.resolve).not.toHaveBeenCalled();
 
     const broad = { ...eventCalendar, dynamic: { ...eventCalendar.dynamic, matches: () => true } };
     for (const reserved of ["/api/key.ics", "/version", "/_app/key.ics"]) {
       const candidate = apiEvent(reserved, { routeId: calendarId });
-      expect(await owner(candidate, { flag: "true", routes: [broad] })).toBe("hono");
+      expect(await owner(candidate, { flag: "true", routes: [broad] })).toBe("unmatched");
     }
   });
 
@@ -790,7 +765,7 @@ describe("dormant API family admission", () => {
   }
 
   it.each([
-    ["/events/a/b.ics?source=%2f", "GET", HONO_FALLBACK_ROUTE_ID, "a/b"],
+    ["/events/a/b.ics?source=%2f", "GET", "/unmatched", "a/b"],
     ["/events/a%2Fb%2Eics", "HEAD", calendarId, "a/b"],
     ["/events/a%FF.ics", "GET", null, "a%FF"],
   ])(
@@ -808,11 +783,11 @@ describe("dormant API family admission", () => {
         response.headers.get("x-request-id"),
       );
       expect(d.resolve).not.toHaveBeenCalled();
-      expect(d.honoFetch).not.toHaveBeenCalled();
+      expect(d.resolveUnmatched).not.toHaveBeenCalled();
     },
   );
 
-  it("keeps legacy calendar misses, reservations and inactive or conflicting reads on Hono", async () => {
+  it("keeps legacy calendar misses, reservations and inactive or conflicting reads unmatched", async () => {
     const active = legacyFeeds();
     const broad = legacyFeeds();
     broad.legacySuffix.keyFor = () => "forced";
@@ -827,7 +802,7 @@ describe("dormant API family admission", () => {
       ["/%61pi/a/b.ics", {}, [broad]],
       ["/_app/a/b.ics", {}, [broad]],
     ]) {
-      expect(await owner(apiEvent(path, options), ...families)).toBe("hono");
+      expect(await owner(apiEvent(path, options), ...families)).toBe("unmatched");
       for (const family of families) expect(family.legacySuffix.read).not.toHaveBeenCalled();
     }
     expect(await owner(apiEvent(calendarPath, { routeId: calendarId }), active)).toBe("kit");
@@ -864,7 +839,7 @@ describe("dormant API family admission", () => {
       expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
       expect(response.headers.get("content-security-policy")).toBeTruthy();
       expect(d.resolve).toHaveBeenCalledExactlyOnceWith(event);
-      expect(d.honoFetch).not.toHaveBeenCalled();
+      expect(d.resolveUnmatched).not.toHaveBeenCalled();
       expect(sessionFor).not.toHaveBeenCalled();
       expect(authStatusCookieFor).not.toHaveBeenCalled();
       expect(log).toHaveBeenCalledTimes(1);
@@ -906,7 +881,7 @@ describe("dormant API family admission", () => {
     expect(await accepted.text()).toBe("fixture body");
     expect(sessionFor).toHaveBeenCalledExactlyOnceWith(sameOrigin);
     expect(d.resolve).toHaveBeenCalledExactlyOnceWith(sameOrigin);
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it("uses the selected family's refusal renderer before session and body work", async () => {
@@ -929,6 +904,6 @@ describe("dormant API family admission", () => {
     expect(event.request.bodyUsed).toBe(false);
     expect(sessionFor).not.toHaveBeenCalled();
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
   });
 });

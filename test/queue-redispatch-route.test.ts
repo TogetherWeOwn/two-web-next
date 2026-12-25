@@ -152,7 +152,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
         {
           appUrl: env.APP_URL,
           apiFamilies: [kitQueueRedispatchFamily(env)],
-          honoFetch: async () => new Response(null, { status: 204 }),
+          resolveUnmatched: async () => new Response(null, { status: 204 }),
           resolve,
         },
       );

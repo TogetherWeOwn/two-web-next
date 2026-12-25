@@ -189,7 +189,7 @@ async function dispatchKit(
   const res = await dispatchHookRequest(event, {
     appUrl: APP_URL,
     manifest: [{ method: "GET", path: "/about", enabled: true, reads: "public" }],
-    honoFetch: async () => new Response("must not hono", { status: 500 }),
+    resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
     resolve: resolveFn,
   });
   return { res, seen, resolveFn };
@@ -331,7 +331,7 @@ describe("Kit dispatch x-request-id", () => {
           reads: { resource: "join_attempts", action: "list", route: "admin.join-attempts.index" },
         },
       ],
-      honoFetch: async () => new Response("must not hono", { status: 500 }),
+      resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
       resolve: async (renderEvent) => {
         seen.locals = { ...(renderEvent.locals as Record<string, unknown>) };
         seen.request = renderEvent.request;
@@ -357,7 +357,7 @@ describe("Kit dispatch x-request-id", () => {
       { request: hostile, url: new URL(hostile.url), route: { id: "/about" } },
       {
         appUrl: APP_URL,
-        honoFetch: async () => new Response("hono-404", { status: 404 }),
+        resolveUnmatched: async () => new Response("unmatched-404", { status: 404 }),
         resolve: async () => new Response("must not resolve", { status: 500 }),
       },
     );

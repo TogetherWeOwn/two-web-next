@@ -74,7 +74,7 @@ function harness404() {
   }) as SessionStore["renew"];
   const deps: HookDispatchDeps = {
     appUrl: APP_URL,
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     sessionFor: kitSessionBridge(env),
     adminRenewalFor: kitAdminRenewalFor(env),
     accessSink: async () => async (entry: AccessEntry) => {

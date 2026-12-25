@@ -84,7 +84,7 @@ function harness({ viewer, sink, contentType = "text/html" }: HarnessOptions) {
   const store = createMemoryProfileStore(seedMembers());
   const deps: HookDispatchDeps = {
     appUrl: APP_URL,
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     manifest: TEST_MANIFEST,
     sessionFor: sessionFor(viewer),
     accessSink: async () =>

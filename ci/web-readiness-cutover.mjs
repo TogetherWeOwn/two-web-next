@@ -39,9 +39,6 @@ export async function buildCutoverApps(root) {
             path: "workers",
             namespace: "cutover-fixture",
           }));
-          bundle.onResolve({ filter: /^#lib\/server\/hono\.ts$/ }, () => ({
-            path: join(process.cwd(), "web/src/lib/server/hono.ts"),
-          }));
           bundle.onResolve(
             { filter: /^@sveltejs\/kit(?:\/(hooks|internal\/server))?$/ },
             ({ path }) => ({

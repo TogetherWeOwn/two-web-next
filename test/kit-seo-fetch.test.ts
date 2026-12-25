@@ -62,7 +62,7 @@ async function compare(
     if (!candidate) throw new Error("The SEO adapter declined an admitted route");
     return candidate;
   });
-  const honoFetch = vi.fn((req: Request) => fetchApp(req, env));
+  const resolveUnmatched = vi.fn((req: Request) => fetchApp(req, env));
   const sessionFor = vi.fn().mockRejectedValue(new Error("SEO dispatch read a session"));
   const response = await dispatchHookRequest(
     {
@@ -73,14 +73,14 @@ async function compare(
     },
     {
       appUrl: env.APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve,
       sessionFor,
       apiFamilies: [{ flag, routes: KIT_SEO_ROUTES }],
     },
   );
   expect(resolve).toHaveBeenCalledTimes(fallback ? 0 : 1);
-  expect(honoFetch).toHaveBeenCalledTimes(fallback ? 1 : 0);
+  expect(resolveUnmatched).toHaveBeenCalledTimes(fallback ? 1 : 0);
   expect(sessionFor).not.toHaveBeenCalled();
   expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(fallback ? null : KIT_RENDERER_VALUE);
   expect(response.status).toBe(baseline.status);
@@ -290,7 +290,7 @@ it.each([
 
 it("keeps the flag, host, path and method guards on SEO routes", async () => {
   for (const path of [ROBOTS, SITEMAP]) {
-    expect(resolveRouteOwner({ method: "GET", path })).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path })).toBe("unmatched");
     for (const flag of ["false", "TRUE"]) {
       const { response } = await compare(path, baseEnv, { flag, fallback: true });
       expect(response.status).toBe(200);

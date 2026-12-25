@@ -178,7 +178,7 @@ describe("released Kit member documents: real ownership, bridge, audit and SSR",
     expect(resolveRouteOwner({ method: "GET", path: BOARD })).toBe("kit");
     expect(resolveRouteOwner({ method: "GET", path: "/profile" })).toBe("kit");
     expect(resolveRouteOwner({ method: "GET", path: OTHER_PROFILE })).toBe("kit");
-    expect(resolveRouteOwner({ method: "PATCH", path: OTHER_PROFILE })).toBe("hono");
+    expect(resolveRouteOwner({ method: "PATCH", path: OTHER_PROFILE })).toBe("unmatched");
   });
 });
 

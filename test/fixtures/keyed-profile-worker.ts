@@ -72,7 +72,7 @@ app.get("/fixture/:mode", async (c) => {
         entries.push(entry);
         return true;
       },
-      honoFetch: async () => {
+      resolveUnmatched: async () => {
         throw new Error("Expected a Kit profile request");
       },
       resolve: async ({ locals }) => {
