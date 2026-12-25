@@ -207,7 +207,7 @@ precision suite retains its full timestamp and audit-diff assertions with a vali
 moderator snowflake fixture.
 
 Write-route request-body limits are independent of member **response** streaming.
-`test/body-limit.test.ts` fails when a registered write route is missing from its
+`test/body-limit.test.ts` fails when an inventoried write route is missing from its
 cap list, and tests actual cap+1 refusal. Agent events and CSP reports have their
 own cap tests.
 Neither those upload streams nor the 413 renderer add supported member streaming.

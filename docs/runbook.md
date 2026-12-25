@@ -882,6 +882,10 @@ before any production mutation.
 
 #### Default promotion ancestry admission
 
+No workflow runs this resolver or guard now. [`scripts/deploy.sh`](../scripts/deploy.sh)
+deploys the commit it is given, even one that is already live. This section records
+how the guard worked.
+
 The resolver (`ci/resolve-promotion-sha.mjs`) retains latest-run invalidation:
 a newer skipped, unfinished or failed staging run cannot be outvoted by an
 older pass for the same SHA. Consequently, its newest eligible candidate can
@@ -897,7 +901,7 @@ After capture, `deploy-production` runs
 **workflow-head** checkout, before candidate checkout, migration checks or any
 promotion side effects. For `workflow_run`, `schedule`, and manual dispatch
 with an empty `sha`, live production must name a full 40-hex commit. Equality
-retains the clean no-op once the renderer check passes. Otherwise GitHub's exact-SHA
+retains the clean no-op. Otherwise GitHub's exact-SHA
 `compare/<live>...<candidate>` must positively prove a forward descendant:
 `ahead`, positive integral `ahead_by`, zero `behind_by`, matching total count,
 and both base and merge-base equal to live. A behind or divergent candidate

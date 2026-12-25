@@ -310,6 +310,11 @@ owners or role memberships itself.
 
 ## Install or remove the readiness projection
 
+This procedure cannot run as written. Its install and undo operations accept only a
+ledger that ends at `1033` or `1037`. Production deploys now apply the full journal,
+which ends at a later migration, so both refuse however they are started. Do not run
+the steps below by hand. They record how the procedure was designed to run.
+
 The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
 steps as a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
 It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
