@@ -1,0 +1,87 @@
+Before and after, measured in Chromium on local builds with made-up data.
+old = main at 7374e2d6c, new = 7538aba7f. Columns are page, width, build, status, values.
+bar = colour bar height, nav = gap between links, sign = account link weights, foot = the copyright line,
+gap = card to the link under it, seg = view tab weights, hash = where /faq#faq-tickets lands under the header.
+
+/deals is 404 on both builds because the feature is off in the test settings.
+/admin answered 503 once on the new build, at 1440 px, while 20 pages opened at once just after both servers started.
+It answered 200 at 390 and 320 px. A repeat asked for /admin 18 times on each build over three fresh starts. All 36 answered 200.
+The change has no server code.
+
+8801 home ready after 0 retries, schedule loaded invite link false
+8802 home ready after 0 retries, schedule loaded invite link false
+admin 1440 new 503 {"bar":null,"sign":"","foot":null,"seg":"","sideways":false}
+admin 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Rowan 400,Sign out 500","foot":"one line, gap 8.4","seg":"","sideways":false}
+deals 1440 new 404 {"bar":"4px","header":69,"nav":16,"sign":"Sign in 400","foot":"one line, gap 8.4","seg":"","sideways":false}
+deals 1440 old 404 {"bar":"2px","header":67,"nav":18,"sign":"Sign in 500","foot":"one line, gap 8.4","seg":"","sideways":false}
+events 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Sign in 400","foot":"one line, gap 8.4","seg":"600/600 fits h42","sideways":false}
+events 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Sign in 500","foot":"one line, gap 8.4","seg":"600/500 fits h42","sideways":false}
+faq 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Sign in 400","foot":"one line, gap 8.4","seg":"","sideways":false,"hash":15}
+faq 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Sign in 500","foot":"one line, gap 8.4","seg":"","sideways":false,"hash":17}
+home 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Sign in 400","foot":"one line, gap 8.4","gap":19,"seg":"","sideways":false}
+home 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Sign in 500","foot":"one line, gap 8.4","gap":1,"seg":"","sideways":false}
+home-mod 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Rowan 400,Sign out 400","foot":"one line, gap 8.4","seg":"","sideways":false}
+home-mod 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Rowan 400,Sign out 500","foot":"one line, gap 8.4","seg":"","sideways":false}
+hotzones 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Sign in 400","foot":"one line, gap 8.4","seg":"600/600/600/600 fits h38","sideways":false}
+hotzones 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Sign in 500","foot":"one line, gap 8.4","seg":"600/500/500/500 fits h38","sideways":false}
+join 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Sign in 400","foot":"one line, gap 8.4","seg":"","sideways":false}
+join 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Sign in 500","foot":"one line, gap 8.4","seg":"","sideways":false}
+ladder 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Rowan 400,Sign out 400","foot":"one line, gap 8.4","seg":"600/600 fits h38; 600/600 fits h38; 600/600/600 fits h38","sideways":false}
+ladder 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Rowan 400,Sign out 500","foot":"one line, gap 8.4","seg":"600/500 fits h38; 600/500 fits h38; 500/500/600 fits h38","sideways":false}
+month 1440 new 200 {"bar":"4px","header":69,"nav":16,"sign":"Sign in 400","foot":"one line, gap 8.4","seg":"600/600 fits h42","sideways":false}
+month 1440 old 200 {"bar":"2px","header":67,"nav":18,"sign":"Sign in 500","foot":"one line, gap 8.4","seg":"500/600 fits h42","sideways":false}
+admin 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false}
+admin 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"","sideways":false}
+deals 390 new 404 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false}
+deals 390 old 404 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"","sideways":false}
+events 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600 fits h42","sideways":false}
+events 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"600/500 fits h42","sideways":false}
+faq 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false,"hash":15}
+faq 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"","sideways":false,"hash":17}
+home 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","gap":19,"seg":"","sideways":false} menu starts 0.0 px below header
+home 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","gap":1,"seg":"","sideways":false} menu starts 0.0 px below header
+home-mod 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false} menu starts 0.0 px below header
+home-mod 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"","sideways":false} menu starts 0.0 px below header
+hotzones 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600/600/600 fits h38","sideways":false}
+hotzones 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"600/500/500/500 fits h38","sideways":false}
+join 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false}
+join 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"","sideways":false}
+ladder 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600 fits h38; 600/600 fits h38; 600/600/600 fits h38","sideways":false}
+ladder 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"600/500 fits h38; 600/500 fits h38; 500/500/600 fits h38","sideways":false}
+month 390 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600 fits h42","sideways":false}
+month 390 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 8.4","seg":"500/600 fits h42","sideways":false}
+admin 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false}
+admin 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"","sideways":false}
+deals 320 new 404 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false}
+deals 320 old 404 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"","sideways":false}
+events 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600 fits h42","sideways":false}
+events 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"600/500 fits h42","sideways":false}
+faq 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false,"hash":15}
+faq 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"","sideways":false,"hash":17}
+home 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","gap":19,"seg":"","sideways":false} menu starts 0.0 px below header
+home 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","gap":1,"seg":"","sideways":false} menu starts 0.0 px below header
+home-mod 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false} menu starts 0.0 px below header
+home-mod 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"","sideways":false} menu starts 0.0 px below header
+hotzones 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600/600/600 fits h38","sideways":false}
+hotzones 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"600/500/500/500 fits h38","sideways":false}
+join 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"","sideways":false}
+join 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"","sideways":false}
+ladder 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600 fits h38; 600/600 fits h38; 600/600/600 fits h38","sideways":false}
+ladder 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"600/500 fits h38; 600/500 fits h38; 500/500/600 fits h38","sideways":false}
+month 320 new 200 {"bar":"4px","header":69,"sign":"","foot":"wraps, off by 0.0","seg":"600/600 fits h42","sideways":false}
+month 320 old 200 {"bar":"2px","header":67,"sign":"","foot":"wraps, off by 84.4","seg":"500/600 fits h42","sideways":false}
+finished
+
+
+Live updates on the new build (visit-live.mjs)
+339 / 157 ms bot comes up -> visitor's page
+429 / 106 ms someone joins voice -> member's page
+296 / 115 ms Discord event created -> visitor's page
+415 / 132 ms event room fills -> event page
+311 / 224 ms someone joins voice -> visitor's event page
+1160 / 882 ms someone RSVPs -> visitor's event page
+2827 / 1389 ms they withdraw at once -> visitor's event page, which waits its turn
+223 / 59 ms online count changes -> join page
+1963 / 1545 ms site deploy, then a change -> visitor's page
+127 / 133 ms connection returns -> visitor's page
+
