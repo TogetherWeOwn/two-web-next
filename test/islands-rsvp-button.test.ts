@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env, Session } from "../src/env";
 // route-inventory: POST /e/:key/rsvp
-import { registerEventRoutes } from "./helpers/events-app";
-import { sameOrigin } from "../src/same-origin";
+import { eventPages, eventWrites } from "./helpers/events-app";
 import type { ViewerRsvp } from "../src/events/reads";
 import * as rsvpService from "../src/events/rsvp";
 import {
@@ -326,9 +324,13 @@ function page(
     authReads++;
     return who;
   };
-  const app = new Hono<{ Bindings: Env }>();
-  if (protectWrites) app.use("*", sameOrigin);
-  registerEventRoutes(app, auth, auth);
+  const pages = eventPages(
+    async () => who,
+    () => {
+      authReads++;
+    },
+  );
+  const writes = eventWrites(auth);
   const env = {
     APP_URL: "https://next.example.test",
     ADMIN_DB: db as unknown as Db,
@@ -341,7 +343,12 @@ function page(
     as: (session: Session | null) => {
       who = session;
     },
-    request: (path = `/e/${KEY}`, init?: RequestInit) => app.request(path, init, env),
+    request: (path = `/e/${KEY}`, init?: RequestInit) =>
+      (protectWrites || !init?.method || init.method === "GET" ? pages : writes).request(
+        path,
+        init,
+        env,
+      ),
   };
 }
 
@@ -664,6 +671,7 @@ describe("rsvp-button SSR/server drift", () => {
 
   it("no-JS filled decoys touch no auth/DB/service and the JSON resource still refuses POST", async () => {
     const p = page({}, {}, true);
+    p.as(viewer);
     const write = vi.spyOn(rsvpService, "writeRsvp");
     const remove = vi.spyOn(rsvpService, "withdrawRsvp");
     for (const status of ["going", "withdraw"]) {

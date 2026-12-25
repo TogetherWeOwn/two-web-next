@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -27,22 +27,19 @@ async function refusalSource(source: "guard" | "shield") {
       if (text.includes("DELETE FROM web_throttle_hits")) return [];
       throw new Error("Unexpected throttle statement");
     }) as unknown as Sql);
-    const app = new Hono<{ Bindings: EnvWithThrottle }>();
-    app.get(
-      "/probe",
-      async (c) => (await throttleGuard(c, "login-callback", 10)) ?? c.text("allowed"),
-    );
+    const env = { THROTTLE_STORE: async () => sql } as unknown as EnvWithThrottle;
     return {
       code: "throttle.refused",
       payload: { throttle: "login-callback", outcome: "rate_limited" },
-      call: async () =>
-        (
-          await app.request(
-            "/probe",
-            { headers: { "cf-connecting-ip": "192.0.2.44", accept: "application/json" } },
-            { THROTTLE_STORE: async () => sql } as unknown as EnvWithThrottle,
-          )
-        ).status,
+      call: async () => {
+        const c = requestContext(
+          new Request("https://two.test/probe", {
+            headers: { "cf-connecting-ip": "192.0.2.44", accept: "application/json" },
+          }),
+          { env },
+        );
+        return ((await throttleGuard(c, "login-callback", 10)) ?? c.text("allowed")).status;
+      },
     };
   }
   const { shield } = await import("../src/agent-events/shield");
@@ -148,17 +145,14 @@ describe("CSP and refusal budgets stay independent", () => {
   it.each(["csp-first", "refusals-first"])("preserves each full burst (%s)", async (order) => {
     const guard = await refusalSource("guard");
     const shield = await refusalSource("shield");
-    const { cspReportsRoute } = await import("../src/csp-reports");
-    const app = new Hono<{ Bindings: EnvWithThrottle }>();
-    app.post("/csp-reports", cspReportsRoute);
+    const { fetchKitCspReports } = await import("../src/kit-csp-reports-fetch");
     const csp = async () => {
       for (let i = 0; i < 21; i++) {
-        const response = await app.request(
-          "/csp-reports",
-          { method: "POST", body: "malformed" },
-          {} as EnvWithThrottle,
+        const response = await fetchKitCspReports(
+          new Request("https://two.test/csp-reports", { method: "POST", body: "malformed" }),
+          {},
         );
-        expect(response.status).toBe(204);
+        expect(response?.status).toBe(204);
       }
     };
     const refusals = async () => {

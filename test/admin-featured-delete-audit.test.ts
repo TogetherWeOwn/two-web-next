@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { activityLog, featuredContents } from "../src/db/admin-schema";
 import { createMemorySessionStore, type SessionStore } from "../src/sessions";

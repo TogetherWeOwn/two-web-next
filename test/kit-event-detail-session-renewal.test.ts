@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import type { AccessEntry } from "../src/access-log";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import type { Db } from "../src/db/index";
 import { LIVE_ISLAND } from "../src/discord-live/page";

@@ -1,5 +1,4 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "../helpers/signed-cookie.mjs";
 import type { AccessEntry } from "../../src/access-log";
 import { kitSessionBridge, type KitLocals } from "../../src/kit-session";
 import { dispatchHookRequest } from "../../src/route-ownership";
@@ -13,9 +12,9 @@ installSitePageRenderer(async (page) => `<!doctype html>${JSON.stringify(page)}`
 const subject = "100000000000000101";
 const viewer = "100000000000000102";
 const secret = "keyed-profile-worker-fixture-secret-32-bytes";
-const app = new Hono();
-app.get("/fixture/:mode", async (c) => {
-  const mode = c.req.param("mode");
+async function fetch(input: Request) {
+  const [, fixture, mode] = new URL(input.url).pathname.split("/");
+  if (fixture !== "fixture" || !mode) return new Response(null, { status: 404 });
   const sessions = createMemorySessionStore();
   const store = createMemoryProfileStore([
     {
@@ -80,15 +79,18 @@ app.get("/fixture/:mode", async (c) => {
           { session: locals as KitLocals, requestedId: subject, joinResult: null },
           { store },
         );
-        if (outcome.kind === "redirect") return c.redirect(outcome.location);
-        if (outcome.kind === "forbidden") return c.body(null, 403);
+        if (outcome.kind === "redirect")
+          return new Response(null, { status: 302, headers: { location: outcome.location } });
+        if (outcome.kind === "forbidden") return new Response(null, { status: 403 });
         if (outcome.kind !== "ok") throw new Error("Unexpected profile result");
-        return c.html(`<p>${outcome.member.bio}</p>`);
+        return new Response(`<p>${outcome.member.bio}</p>`, {
+          headers: { "content-type": "text/html; charset=UTF-8" },
+        });
       },
     },
   );
   const copy = new Response(response.body, response);
   copy.headers.set("x-fixture-audit", JSON.stringify(entries));
   return copy;
-});
-export default app;
+}
+export default { fetch };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { securityHeadersFor } from "../src/headers";
 import type { Env } from "../src/env";
 

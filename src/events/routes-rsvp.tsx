@@ -1,7 +1,6 @@
 import { readSignedCookie } from "../http/signed-cookie";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { dbFor } from "../admin/db";
-import { requestBodyLimit } from "../body-limit";
+
 import type { Session } from "../env";
 import { rateLimitExceeded } from "../errors";
 import { explicitMethodRefusal } from "../http/method";
@@ -16,7 +15,7 @@ import { dispatchRsvpSync, isRsvpStatus, withdrawRsvp, writeRsvp, type RsvpAnswe
 import { resolveNativeRsvpPage, rsvpPageReturnPath } from "./reads";
 import { renderSitePage } from "../site-page";
 import { rsvpRefusalModelFor, rsvpRefusalOutcome } from "./rsvp-refusal";
-import { body, dbUnavailableJson, type App, type Ctx, type SessionReader } from "./routes-shared";
+import { body, dbUnavailableJson, type Ctx, type SessionReader } from "./routes-shared";
 
 // One answer per member per event: a singular resource. PUT 201 first / 200 re-answer,
 // DELETE 204 on a real withdrawal and 404 when it deletes nothing, any other verb 405.
@@ -152,7 +151,7 @@ export const rsvpHandlers = {
         rsvpRefusalModelFor({ status: response.status, retryAfter, eventKey: key, attendeePage }),
         (model) => renderSitePage({ kind: "rsvp-refusal", ...model }),
         {
-          status: response.status as ContentfulStatusCode,
+          status: response.status,
           ...(retryAfter ? { headers: { "Retry-After": retryAfter } } : {}),
         },
       ),
@@ -170,16 +169,3 @@ export const rsvpHandlers = {
     return error ? jsonRefusal(c, error, status) : c.body(null, status);
   },
 };
-
-export function registerRsvpRoutes(app: App, readFragmentSession: SessionReader): void {
-  app.put("/events/:key/rsvp", requestBodyLimit("action"), (c) =>
-    rsvpHandlers.json(c, c.req.param("key"), readFragmentSession),
-  );
-  app.delete("/events/:key/rsvp", requestBodyLimit("action"), (c) =>
-    rsvpHandlers.json(c, c.req.param("key"), readFragmentSession),
-  );
-  app.post("/e/:key/rsvp", requestBodyLimit("action"), (c) =>
-    rsvpHandlers.form(c, c.req.param("key"), readFragmentSession),
-  );
-  app.all("/events/:key/rsvp", rsvpHandlers.refuseMethod);
-}

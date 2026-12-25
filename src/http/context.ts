@@ -20,9 +20,6 @@ export interface Context<E = unknown> {
     readonly method: string;
     readonly url: string;
     readonly path: string;
-    param?(name: string): string | undefined;
-    readonly matchedRoutes?: readonly { path: string }[];
-    readonly routeIndex?: number;
     header(name: string): string | undefined;
     queries(name: string): string[] | undefined;
   };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { STAGING_ORIGIN } from "../operator-constants.mjs";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
@@ -80,7 +80,7 @@ export async function assertKitSourceEvidence({ worker, rootWorker, scratch, dat
       values (${sessionHash}, ${sessionHash}, ${moderator}, 'Synthetic evidence moderator', true, true,
         now() + interval '1 hour', now())`;
     const cookie = (
-      await generateSignedCookie(SESSION_COOKIE, sessionToken, FIXTURE_SECRETS.SESSION_SECRET, {
+      await serializeSigned(SESSION_COOKIE, sessionToken, FIXTURE_SECRETS.SESSION_SECRET, {
         path: "/",
         secure: true,
       })

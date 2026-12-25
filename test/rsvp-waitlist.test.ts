@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./helpers/site-app";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { events, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
@@ -251,7 +251,11 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       `/events/${ev.eventKey}`,
       {
         method: "POST",
-        headers: { cookie: await cookieFor("moderator", true), origin: APP_URL },
+        headers: {
+          "cf-ray": "0123456789abcdef-LHR",
+          cookie: await cookieFor("moderator", true),
+          origin: APP_URL,
+        },
         body: new URLSearchParams({
           saved_baseline: await eventSaveBaseline(current!),
           title: ev.title,
@@ -595,20 +599,14 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
       expect(line.map((r) => r.status)).toEqual(["going", "going", "going", "waitlisted"]);
       expect(line.slice(1, 3).every((r) => r.syncedToDiscordAt === null)).toBe(true);
       expect(line[3]!.syncedToDiscordAt).not.toBeNull();
-      const [firstDelivery] = await assertTracked(
-        [ev.eventKey],
-        surface === "admin" ? undefined : "0123456789abcdef-LHR",
-      );
+      const [firstDelivery] = await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
       await completeQueuedDeliveries();
       const unlimited =
         surface === "json" ? await patch(ev.eventKey, null) : await adminEdit(ev, null);
       expect(unlimited.status).toBe(surface === "json" ? 200 : 303);
       line = await rows(ev.id);
       expect(line.every((r) => r.status === "going")).toBe(true);
-      const [nextDelivery] = await assertTracked(
-        [ev.eventKey],
-        surface === "admin" ? undefined : "0123456789abcdef-LHR",
-      );
+      const [nextDelivery] = await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
       expect(nextDelivery!.jobId).not.toBe(firstDelivery!.jobId);
       expect(nextDelivery!.idempotencyKey).not.toBe(firstDelivery!.idempotencyKey);
     },

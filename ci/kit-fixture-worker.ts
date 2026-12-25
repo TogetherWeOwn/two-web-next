@@ -194,6 +194,7 @@ export async function buildKitApp(): Promise<{ path: string; cleanup: () => void
       entry,
       `import { create_server } from "#kit-server";
        import { manifest } from "<sveltekit:generated>/manifest.js";
+       export { manifest };
        export const server = create_server(manifest);`,
     );
     const outdir = join(scratch, "out");

@@ -293,8 +293,8 @@ Register both `${APP_URL}/auth/discord/callback` **and**
 `${APP_URL}/join/callback` on the Discord application. Use the same application
 for the public client ID, client secret and bot token.
 
-Failure/default details are implemented in [`src/index.tsx`](../src/index.tsx),
-[`src/join/route.ts`](../src/join/route.ts), [`src/invite.ts`](../src/invite.ts),
+Failure/default details are implemented in [`src/http/session.ts`](../src/http/session.ts),
+[`src/join/route-start.ts`](../src/join/route-start.ts), [`src/invite.ts`](../src/invite.ts),
 [`src/roles.ts`](../src/roles.ts), [`src/qa.ts`](../src/qa.ts),
 [`src/access-log.ts`](../src/access-log.ts),
 [`src/admin/guard.ts`](../src/admin/guard.ts),

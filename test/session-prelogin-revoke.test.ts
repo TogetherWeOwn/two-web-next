@@ -2,11 +2,11 @@
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/status
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
-import app from "./app";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import {
   createMemorySessionStore,
   hashToken,
@@ -14,7 +14,7 @@ import {
   type SessionStore,
   type Sql,
 } from "../src/sessions";
-import type { JoinRouteDeps } from "../src/join/route";
+import type { JoinRouteDeps } from "../src/join/route-shared";
 import { knownRoster } from "./helpers/known-roster";
 
 const SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -153,6 +153,24 @@ function isolatedJoin(deps: Partial<JoinRouteDeps> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("pre-login session revocation on fresh login", () => {
+  const issuedCookies = (response: Response) =>
+    response.headers
+      .getSetCookie()
+      .map((line) => line.split("=")[0])
+      .filter((name) => name === SESSION_COOKIE || name === AUTH_STATUS_COOKIE);
+
+  it("keeps the session cookie on the 500 response if status lookup fails during login", async () => {
+    const { store, env: e } = isolated();
+    mockDiscord();
+    store.statusHash = async () => {
+      throw new Error("status lookup failed");
+    };
+    const login = await discordLogin(e, "");
+    expect(login.status).toBe(500);
+    expect(issuedCookies(login)).toEqual([SESSION_COOKIE]);
+    expect(await store.get(await hashToken(bearerOf(login)))).not.toBeNull();
+  });
+
   it("a fresh ordinary login revokes the presented pre-login session", async () => {
     const { store, env: e } = isolated();
     mockDiscord();
@@ -166,6 +184,7 @@ describe("pre-login session revocation on fresh login", () => {
 
     const login = await discordLogin(e, pre.jar);
     expect(login.status).toBe(302);
+    expect(issuedCookies(login)).toEqual([SESSION_COOKIE, AUTH_STATUS_COOKIE]);
 
     expect(await store.get(pre.tokenHash)).toBeNull();
     expect(

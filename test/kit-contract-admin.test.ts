@@ -1,9 +1,8 @@
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEvent, createFeatured } from "../src/admin/store";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
@@ -100,36 +99,24 @@ async function fixture(
   };
 }
 
-describe("local registration mutation controls", () => {
-  it("detects moving the control route behind the moderator gate", async () => {
-    const mutant = new Hono<{ Bindings: Env }>();
-    const controls = app.routes.filter((route) => route.path === "/admin/ops-overrides");
-    expect(controls.length).toBeGreaterThan(0);
-    for (const route of [...app.routes.filter((route) => !controls.includes(route)), ...controls]) {
-      mutant.on(route.method, route.path, route.handler);
-    }
-    const native = await fixture("member");
-    const moved = await fixture("member", false, mutant);
-    expect((await native.request("/admin/ops-overrides")).status).toBe(401);
-    expect((await moved.request("/admin/ops-overrides")).status).toBe(403);
-    expect(native.get).not.toHaveBeenCalled();
-    expect(moved.get).toHaveBeenCalledTimes(1);
-    expect(throttleStore).not.toHaveBeenCalled();
-  });
+it("checks bearer access before the moderator gate", async () => {
+  const member = await fixture("member");
+  expect((await member.request("/admin/ops-overrides")).status).toBe(401);
+  expect(member.get).not.toHaveBeenCalled();
+  expect(throttleStore).not.toHaveBeenCalled();
+});
 
-  it("detects removal of the moderator gate on an unsupported method", async () => {
-    const mutant = new Hono<{ Bindings: Env }>();
-    expect(app.routes.some((route) => route.path === "/admin/*")).toBe(true);
-    for (const route of app.routes.filter((route) => route.path !== "/admin/*")) {
-      mutant.on(route.method, route.path, route.handler);
-    }
-    const native = await fixture("guest");
-    const ungated = await fixture("guest", false, mutant);
-    const init = { method: "DELETE", headers: { accept: "application/json" } };
-    expect((await native.request("/admin/featured/7", init)).status).toBe(401);
-    expect((await ungated.request("/admin/featured/7", init)).status).toBe(404);
-    expect(throttleStore).not.toHaveBeenCalled();
-  });
+it("applies the moderator gate to an unsupported method", async () => {
+  const guest = await fixture("guest");
+  expect(
+    (
+      await guest.request("/admin/featured/7", {
+        method: "DELETE",
+        headers: { accept: "application/json" },
+      })
+    ).status,
+  ).toBe(401);
+  expect(throttleStore).not.toHaveBeenCalled();
 });
 
 const representations = [
@@ -158,7 +145,10 @@ describe.each(representations)(
             expect(res.headers.get("www-authenticate")).toBe("Bearer");
             expect(await res.text()).toContain("Operator access required");
           } else {
-            expect(await res.json()).toEqual({ error: "evidence_forbidden" });
+            expect(await res.json()).toEqual({
+              request_id: res.headers.get("x-request-id"),
+              error: "evidence_forbidden",
+            });
           }
         }
         for (const [path, allow] of [
@@ -175,7 +165,10 @@ describe.each(representations)(
           expect(res.headers.get("content-type")).toContain("application/json");
           expect(res.headers.get("cache-control")).toBe("private, no-store");
           expect(res.headers.get("set-cookie")).toBeNull();
-          expect(await res.json()).toEqual({ error: "method_not_allowed" });
+          expect(await res.json()).toEqual({
+            request_id: res.headers.get("x-request-id"),
+            error: "method_not_allowed",
+          });
         }
         expect(f.get).not.toHaveBeenCalled();
         expect(f.rotate).not.toHaveBeenCalled();
@@ -185,7 +178,7 @@ describe.each(representations)(
   },
 );
 
-// No handler is registered for these methods. Hono runs the moderator gate
+// No handler is registered for these methods. Kit runs the moderator gate
 // before its 404, not a framework-wide 405 or a bearer fallback.
 const unsupported = [
   { method: "PUT", path: "/admin" },
@@ -237,9 +230,21 @@ describe.each(["guest", "member", "moderator"] as const)(
       const res = await f.request(path, {
         headers: { authorization: `Bearer ${CONTROL_TOKEN}`, accept: "application/json" },
       });
-      expect(res.status).toBe(principal === "guest" ? 302 : principal === "member" ? 403 : 404);
+      const dataRedirect = principal === "guest" && path.endsWith("/__data.json");
+      if (dataRedirect) {
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          type: "redirect",
+          status: 302,
+          location: "/auth/discord",
+        });
+      } else {
+        expect(res.status).toBe(principal === "guest" ? 302 : principal === "member" ? 403 : 404);
+      }
       expect(res.headers.get("allow")).toBeNull();
-      expect(res.headers.get("location")).toBe(principal === "guest" ? "/auth/discord" : null);
+      expect(res.headers.get("location")).toBe(
+        principal === "guest" && !dataRedirect ? "/auth/discord" : null,
+      );
       if (principal === "guest") expect(f.get).not.toHaveBeenCalled();
       else expect(f.get).toHaveBeenCalled();
       if (principal === "moderator") {
@@ -252,7 +257,7 @@ describe.each(["guest", "member", "moderator"] as const)(
   },
 );
 
-// Hono parseBody ignores non-form media. With a configured fixture DB these
+// The form reader ignores non-form media. With a configured fixture DB these
 // create routes validate empty fields and render 422 HTML, even for JSON Accept;
 // this records current behavior, not approval of a future Kit 415 difference.
 describe.each(representations)(

@@ -48,8 +48,7 @@ function reportLoadFailure(
  * Load the viewer page. Exactly one setHeaders call per path: SvelteKit
  * throws `header_already_set` on a double-set, so the caller must not set
  * headers again on a throw. Rows carry exact ISO instants, or null for
- * unusable timestamps; the shared adapter supplies the same UTC labels as
- * Hono.
+ * unusable timestamps. The shared adapter supplies the UTC labels.
  */
 export async function loadActivityLogPage({
   env,

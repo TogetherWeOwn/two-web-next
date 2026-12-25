@@ -191,8 +191,7 @@ function expiredWriteOf(value: string | null | undefined): string | null {
  * expires a valid flash only after the member-read boundary releases a
  * successful HTML GET; every other Kit read still leaves consumption to the
  * route that renders the banner. HEAD/POST reads leave the join flash
- * pending, matching Hono's GET-only readJoinResult, so a peek cannot
- * double-spend it.
+ * pending so a peek cannot double-spend it.
  */
 export async function readReturnJourney(
   request: Request,
@@ -348,9 +347,8 @@ export function kitEventsRenewalFor(env: Env): (event: HookEventLike) => Promise
 }
 
 /**
- * Rotating renewal for Kit-served admin reads: the post-release twin of Hono's
- * admin-guard re-stamp (src/admin/guard.ts: a current bearer mints a fresh
- * token with a fresh 120-minute window, grace reads never refresh cookies).
+ * Rotating renewal for admin reads. A current bearer mints a fresh token
+ * with a 120-minute window. Grace reads never refresh cookies.
  * The hook core calls this only after the member-read boundary releases a
  * successful GET document or the authorized legacy event create or edit redirect.
  * Refusals, failures and login bounces leave the presented bearer intact.

@@ -165,12 +165,17 @@ describe("ingress 429 request_id at the mounted route", () => {
       AGENT_EVENTS_ROUTE_PER_MINUTE: "2",
       AGENT_EVENT_SQL: fake.sql,
     } as unknown as Env;
+    const ray = "0123456789abcdef-LHR";
     const post = () =>
       app.request(
         "/api/agent-events",
         {
           method: "POST",
-          headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.7" },
+          headers: {
+            "content-type": "application/json",
+            "cf-connecting-ip": "198.51.100.7",
+            "cf-ray": ray,
+          },
           body: JSON.stringify({ op: "create", idempotency_key: key() }),
         },
         env,
@@ -182,7 +187,10 @@ describe("ingress 429 request_id at the mounted route", () => {
     const refused = await post();
     expect(refused.status).toBe(429);
     const body = (await refused.json()) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(KEYS_429);
+    expect(Object.keys(body).sort()).toEqual([...KEYS_429, "request_reference"].sort());
+    expect(refused.headers.get("x-request-id")).toBe(ray);
+    expect(body.request_reference).toBe(ray);
+    expect(body.request_id).not.toBe(ray);
     expect(typeof body.request_id).toBe("string");
     expect((body.request_id as string).length).toBeGreaterThan(0);
     expect(refused.headers.get("Retry-After")).toBe(String(body.retry_after));

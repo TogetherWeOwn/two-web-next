@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { operatorFallback } from "../src/admin/kit-operator-fallback";
-import hono from "../src/index";
+
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MODERATOR } from "./helpers/member-data";
@@ -24,7 +24,6 @@ it.each([
   ["POST", "/admin/queue/extra/redi%73patch", "redispatch_disabled"],
   ["GET", "/admin/queue/failed/1/redispatch/", "preview_disabled"],
 ] as const)("keeps %s %s disabled before reading a session", async (method, path, error) => {
-  const fallback = vi.spyOn(hono, "fetch");
   const sessions = createMemorySessionStore();
   const cookie = await cookieFor(sessions, MODERATOR);
   const get = vi.spyOn(sessions, "get");
@@ -41,12 +40,10 @@ it.each([
   expect(await response.json()).toMatchObject({ error });
   expect(response.headers.has("set-cookie")).toBe(false);
   expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(fallback).not.toHaveBeenCalled();
   expect(get).not.toHaveBeenCalled();
 });
 
 it("checks origin and method before the moderator, and the moderator before redispatch", async () => {
-  const fallback = vi.spyOn(hono, "fetch");
   const preview = "/admin/queue/failed/%31/pr%65view";
   const replay = "/admin/queue/failed/1/%72edispatch";
   for (const [path, method, allow] of [
@@ -70,14 +67,12 @@ it("checks origin and method before the moderator, and the moderator before redi
     );
   expect((await send("https://other.invalid")).status).toBe(403);
   expect((await send(origin)).status).toBe(401);
-  expect(fallback).not.toHaveBeenCalled();
 });
 
 it("keeps bearer routes independent from the moderator cookie", async () => {
   const sessions = createMemorySessionStore();
   const cookie = await cookieFor(sessions, MODERATOR);
   const get = vi.spyOn(sessions, "get");
-  const fallback = vi.spyOn(hono, "fetch");
   const bindings = {
     ...staging,
     SESSION_STORE: sessions,
@@ -111,7 +106,6 @@ it("keeps bearer routes independent from the moderator cookie", async () => {
     expect(response.headers.has("set-cookie")).toBe(false);
   }
   expect(get).not.toHaveBeenCalled();
-  expect(fallback).not.toHaveBeenCalled();
 });
 
 it.each([

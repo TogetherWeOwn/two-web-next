@@ -3,13 +3,12 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const VECTORS_PATH = "test/fixtures/parity/signed-cookies.json";
 export const VECTOR_SECRET = "parity-signed-cookie-vector-secret-not-a-real-key";
-const SIGN_CALL =
-  /\b(?:setSignedCookie\(\s*c\s*,\s*|(?:generateSignedCookie|signedCookieHeader)\(\s*)([A-Z_][A-Z0-9_]*)/g;
+const SIGN_CALL = /\bsignedCookieHeader\(\s*([A-Z_][A-Z0-9_]*)/g;
 const OPTIONS = { path: "/", secure: true, httpOnly: true, sameSite: "Lax" };
 const SAMPLES = {
   "__Host-two_session": `two_${"parityVectorSession".padEnd(43, "0")}`,
@@ -70,7 +69,7 @@ export async function buildSignedCookieVectors(root = repo) {
       );
     const vectors = [];
     for (const value of [sample, SPECIAL]) {
-      const header = await generateSignedCookie(name, value, VECTOR_SECRET, OPTIONS);
+      const header = await serializeSigned(name, value, VECTOR_SECRET, OPTIONS);
       const encoded = header.split(";")[0].slice(name.length + 1);
       vectors.push({ value, cookieValue: encoded, header });
     }
@@ -78,7 +77,7 @@ export async function buildSignedCookieVectors(root = repo) {
   }
   return {
     secret: VECTOR_SECRET,
-    library: "hono/cookie generateSignedCookie",
+    library: "Web Crypto HMAC-SHA-256",
     options: OPTIONS,
     cookies,
   };

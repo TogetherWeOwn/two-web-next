@@ -7,7 +7,6 @@ import type { ValidationError } from "./validation";
 
 export function errorPage(
   c: Context<QueuePreviewVars>,
-  // Hono's text/html helpers only accept literal status codes.
   status: 404 | 422 | 503,
   page: Omit<AdminErrorPage, "kind">,
 ) {

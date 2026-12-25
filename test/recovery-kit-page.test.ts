@@ -1,8 +1,8 @@
 // route-inventory: GET /auth/recover
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
-import { Hono } from "hono";
-import { getSignedCookie } from "hono/cookie";
+import { requestContext } from "../src/http/context";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { dispatchKitRecovery } from "../src/auth/kit-recovery";
@@ -126,11 +126,8 @@ function kitRecoveryFixture(publicBudget = "60") {
 }
 
 async function readIntendedCookie(response: Response): Promise<unknown> {
-  const probe = new Hono();
-  probe.get("/", async (c) =>
-    c.json(await getSignedCookie(c, SECRET, "__Host-two_login_intended")),
-  );
-  return (await probe.request("/", { headers: { cookie: cookiesFrom(response) } })).json();
+  const signed = await parseSigned(cookiesFrom(response), SECRET);
+  return signed["__Host-two_login_intended"];
 }
 
 function isolated() {
@@ -213,9 +210,8 @@ describe("recovery outcomes through the injected renderer", () => {
       retryUrl: "/auth/discord?next=%2Fprofile",
       retryLabel: "Log in with Discord",
     };
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/recover", (c) => renderHtmlOutcome(c, recoveryOutcome(model, renderRecovery)));
-    const res = await f.request("/recover", {}, env);
+    const c = requestContext(new Request(new URL("/recover", env.APP_URL)), { env });
+    const res = await renderHtmlOutcome(c, recoveryOutcome(model, renderRecovery));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
     const html = await res.text();
@@ -226,53 +222,52 @@ describe("recovery outcomes through the injected renderer", () => {
   });
 
   it("a 503 outage outcome keeps its status through the injected renderer", async () => {
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/recover", (c) =>
-      renderHtmlOutcome(
-        c,
-        recoveryOutcome(
-          {
-            title: "Discord is unreachable",
-            message: "We couldn't reach Discord to complete the join.",
-            retryUrl: "/join/discord",
-            retryLabel: "Try again",
-          },
-          renderRecovery,
-          { status: 503 },
-        ),
+    const c = requestContext(new Request(new URL("/recover", env.APP_URL)), { env });
+    const res = await renderHtmlOutcome(
+      c,
+      recoveryOutcome(
+        {
+          title: "Discord is unreachable",
+          message: "We couldn't reach Discord to complete the join.",
+          retryUrl: "/join/discord",
+          retryLabel: "Try again",
+        },
+        renderRecovery,
+        { status: 503 },
       ),
     );
-    const res = await f.request("/recover", {}, env);
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
     expectRecoveryShell(await res.text());
   });
 
   it("cookies set before the injected render survive on the finished response", async () => {
-    const f = new Hono<{ Bindings: Env }>();
-    const { setSignedCookie } = await import("hono/cookie");
-    f.get("/recover", async (c) => {
-      await setSignedCookie(c, "__Host-two_probe", "pending|/profile", c.env.SESSION_SECRET, {
+    const c = requestContext(new Request(new URL("/recover", env.APP_URL)), { env });
+    const cookie = await serializeSigned(
+      "__Host-two_probe",
+      "pending|/profile",
+      c.env.SESSION_SECRET,
+      {
         path: "/",
         secure: true,
         httpOnly: true,
         sameSite: "Lax",
         maxAge: 600,
-      });
-      return renderHtmlOutcome(
-        c,
-        recoveryOutcome(
-          {
-            title: "probe",
-            message: "probe",
-            retryUrl: "/join/discord",
-            retryLabel: "Try again",
-          },
-          renderRecovery,
-        ),
-      );
-    });
-    const res = await f.request("/recover", {}, env);
+      },
+    );
+    c.header("set-cookie", cookie, { append: true });
+    const res = await renderHtmlOutcome(
+      c,
+      recoveryOutcome(
+        {
+          title: "probe",
+          message: "probe",
+          retryUrl: "/join/discord",
+          retryLabel: "Try again",
+        },
+        renderRecovery,
+      ),
+    );
     expect(res.status).toBe(200);
     const set = res.headers.getSetCookie().join("\n");
     expect(set).toContain("__Host-two_probe=");

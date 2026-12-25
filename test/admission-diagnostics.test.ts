@@ -1,8 +1,7 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { warnAdmissionStoreFailure } from "../src/admission-diagnostics";
-import type { Env } from "../src/env";
-import { trustHosts } from "../src/trust-hosts";
+import siteApp from "./helpers/site-app";
 
 const ULID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PRIVATE = "private-member-value";
@@ -24,8 +23,7 @@ describe("admission diagnostics do not inspect arbitrary error properties", () =
     [{ name: PRIVATE, constructor: { name: PRIVATE } }, "unknown"],
   ])("projects %s to a fixed category", async (error, category) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/", (c) => {
+    const app = errorFixture((c) => {
       c.set("requestId", ULID);
       warnAdmissionStoreFailure(c, "join", error);
       return c.body(null, 204);
@@ -55,8 +53,7 @@ describe("admission diagnostics do not inspect arbitrary error properties", () =
             stack: { get: reads },
           });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/", (c) => {
+    const app = errorFixture((c) => {
       warnAdmissionStoreFailure(c, "profile-write", error);
       return c.body(null, 204);
     });
@@ -75,20 +72,21 @@ describe("admission diagnostics do not inspect arbitrary error properties", () =
 describe("host warning correlation uses only a validated context id", () => {
   it.each([ULID, PRIVATE])("projects context correlation %s", async (id) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const app = new Hono<{ Bindings: Env }>();
-    app.use("*", async (c, next) => {
-      c.set("requestId", id);
-      await next();
-    });
-    app.use("*", trustHosts());
-    const response = await app.request("https://hostile.example.test/", {}, {
-      APP_URL: "https://trusted.example.test",
-    } as Env);
+    const response = await siteApp.request(
+      "https://hostile.example.test/",
+      {
+        headers: { "cf-ray": id },
+      },
+      { APP_URL: "https://trusted.example.test" },
+    );
+    const requestId = response.headers.get("x-request-id");
+    if (id === ULID) expect(requestId).toBe(ULID);
+    else expect(requestId).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
     expect(response.status).toBe(404);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       JSON.stringify({
         event: "http.untrusted_host",
-        ...(id === ULID ? { request_id: ULID } : {}),
+        request_id: requestId,
         next_action: "check_app_url_and_proxy_host",
       }),
     );
