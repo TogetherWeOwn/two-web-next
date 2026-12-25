@@ -609,15 +609,15 @@ describe("rsvp-button SSR/server drift", () => {
       });
     const assertShell = (html: string) => {
       expect(html).toMatch(/^<!doctype html>/i);
-      expect(html).toContain('rel="stylesheet" href="/event-theme.css"');
       expect(html).toContain('data-theme="event"');
       expect(html).toContain('<a href="/events">← All events</a>');
       expect(html.match(/<main\b[^>]*>/g)).toHaveLength(1);
       expect(html).toContain('<main id="main" tabindex="-1">');
       expect(html).toContain("<h1>That RSVP didn't save.</h1>");
-      expect(html).toContain(`<a href="/e/${KEY}">Return to the event</a>`);
+      expect(html).toContain(`<a class="btn" href="/e/${KEY}">Return to the event</a>`);
       expect(html).not.toContain("Welcome, guest");
       expect(html).not.toContain('data-testid="signin"');
+      expect(html).not.toContain('href="/join"');
     };
     write.mockResolvedValue({ ok: false, reason: "limited", retryAfter: 5 });
     const throttled = await submit();

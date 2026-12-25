@@ -94,7 +94,7 @@ async function renderRecoveryResponse(model: RecoveryModel): Promise<string> {
   return res.text();
 }
 
-function shellTag(source: string, component = "Shell"): string {
+function shellTag(source: string, component = "EmberShell"): string {
   const start = source.indexOf(`<${component}`);
   if (start < 0) throw new Error(`expected a <${component}> invocation`);
   const end = source.indexOf(">", start);
@@ -109,7 +109,7 @@ function shellProp(tag: string, name: string): string | null {
 }
 
 function kitRecoveryTitleFor(modelTitle: string): string {
-  const tag = shellTag(recoveryLib, "SiteMetadata");
+  const tag = shellTag(recoveryLib);
   if (tag.includes("exactTitle")) return `${modelTitle} ${SITE_SUFFIX}`;
   const titleProp = shellProp(tag, "title") ?? "";
   if (titleProp.includes("Together We Own")) return `${modelTitle} ${SITE_SUFFIX} ${SITE_SUFFIX}`;
@@ -174,14 +174,14 @@ describe("Kit Recovery titles match the response byte-for-byte", () => {
     retryLabel: "Try again",
   };
 
-  it("passes a bare title to SiteMetadata instead of a pre-suffixed one", () => {
-    const titleProp = shellProp(shellTag(recoveryLib, "SiteMetadata"), "title");
-    expect(titleProp, "Recovery.svelte <SiteMetadata> title prop").not.toBeNull();
+  it("passes a bare title to the shell instead of a pre-suffixed one", () => {
+    const titleProp = shellProp(shellTag(recoveryLib), "title");
+    expect(titleProp, "Recovery.svelte <EmberShell> title prop").not.toBeNull();
     expect(titleProp ?? "").not.toContain("Together We Own");
   });
 
   it("renders through a bare title or an exactTitle, never a pre-suffixed title", () => {
-    const tag = shellTag(recoveryLib, "SiteMetadata");
+    const tag = shellTag(recoveryLib);
     const titleProp = shellProp(tag, "title") ?? "";
     const exactProp = shellProp(tag, "exactTitle");
     expect(titleProp.includes("Together We Own") && exactProp === null).toBe(false);
@@ -206,7 +206,7 @@ describe("Kit Recovery titles match the response byte-for-byte", () => {
   });
 
   it("adds no canonical or share title, matching the recovery response", () => {
-    const tag = shellTag(recoveryLib, "SiteMetadata");
+    const tag = shellTag(recoveryLib);
     expect(tag).not.toContain("canonical");
     expect(tag).not.toContain("shareTitle");
   });
@@ -229,7 +229,7 @@ describe("ErrorShell titles stay exactly as they are", () => {
     expect(suffixCount(title)).toBe(1);
   });
 
-  it("keeps the Kit ErrorShell on a bare copy.title through Shell", () => {
+  it("keeps the Kit ErrorShell on a bare copy.title through EmberShell", () => {
     const tag = shellTag(errorShellLib);
     expect(shellProp(tag, "title")).toBe("copy.title");
     expect(tag).not.toContain("Together We Own");

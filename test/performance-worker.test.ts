@@ -1,3 +1,4 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import { kitWorkerBundle } from "./helpers/kit-worker-bundle";
@@ -167,7 +168,9 @@ describe("Lighthouse fixture in Miniflare", () => {
           "A local-only community game night used to measure the real event page.",
         );
         expect(html).toContain('data-testid="event-join-pitch"');
-        expect(html).toContain('<h1 data-waitlist-position="">Lighthouse fixture game night</h1>');
+        expect(withoutSvelteMarkers(html)).toContain(
+          '<h1 data-waitlist-position="">Lighthouse fixture game night</h1>',
+        );
       }
       expectFixtureTimes(html, path, before, after);
     }

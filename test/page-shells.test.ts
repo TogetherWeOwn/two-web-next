@@ -26,7 +26,7 @@ function assertLandmarks(html: string) {
   for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) expect(nav).toMatch(/aria-label="[^"]+"/);
 }
 
-function assertShell(html: string, inlineContentCss = true) {
+function assertShell(html: string, path?: string) {
   assertLandmarks(html);
   expect(html).toMatch(
     /<body[^>]*>(?:\s|<!--[^>]*>|<div\b[^>]*>)*<a class="skip-link" href="#main">Skip to content<\/a>/,
@@ -40,14 +40,15 @@ function assertShell(html: string, inlineContentCss = true) {
   expect(html).toContain(
     '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180"',
   );
-  if (inlineContentCss && html.includes("base-theme content-theme")) {
+  if (path !== "/terms" && html.includes("base-theme content-theme")) {
     expect(html).toContain("<style>");
     expect(html).toContain(".content-page");
     expect(html).not.toContain('rel="stylesheet"');
   } else if (html.includes("base-theme homepage-theme")) {
     expect(html).not.toContain("<style>");
     expect(html).toContain('rel="stylesheet" href="/theme.css"');
-    expect(html).toContain('href="/fonts/ember-home-sans-v1.woff2" as="font"');
+    const font = path === "/" ? "ember-home-sans-v1" : "mona-sans-latin-wght";
+    expect(html).toContain(`href="/fonts/${font}.woff2" as="font"`);
   } else {
     expect(html).toContain('rel="stylesheet" href="/styles.css"');
   }
@@ -89,7 +90,7 @@ describe("every GET HTML route uses an accessible page shell (local fixtures)", 
       const response = await pageShellFixture().request(concretePath(pattern));
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("text/html");
-      assertShell(await response.text(), pattern !== "/terms");
+      assertShell(await response.text(), pattern);
     },
   );
 });
@@ -133,7 +134,7 @@ describe("operational HTML shells with an exact local upstream fixture", () => {
         const html = await response.text();
         assertLandmarks(html);
         expect(withoutSvelteMarkers(html)).toMatch(
-          /<body>\s*<div class="kit-admin[^"]*">\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+          /<body>\s*<div class="ember-shell base-theme kit-admin">\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
         );
         expect(html).toContain('rel="stylesheet" href="/styles.css"');
         expect(html).toContain("control-token holders only");
@@ -152,18 +153,20 @@ it.each([
 ])("%s opts into the shared schedule theme without vendor scripts", async (path) => {
   const html = await (await pageShellFixture().request(path)).text();
   assertShell(html);
-  expect(html).toMatch(/<(?:body|div) class="base-theme [^"]*\bschedule-theme\b/);
+  expect(html).toContain('class="ember-shell base-theme schedule-theme" data-theme="schedule"');
   expect(html).toContain('rel="stylesheet" href="/theme.css"');
-  expect(html).toContain('rel="stylesheet" href="/schedule-theme.css"');
-  if (path !== "/events/past") expect(html).toContain('href="/theme-tokens.css"');
-  expect(html).toMatch(/class="bar site-header\b/);
+  expect(html).not.toContain('href="/schedule-theme.css"');
+  if (path !== "/events/past") {
+    expect(html).toContain('href="/theme-tokens.css"');
+    expect(html).toContain('href="/kit-events-controls.css"');
+  }
+  expect(html).toContain('<header class="ember-top" data-kit-site-header');
   expect(html).toContain('<a href="/events" aria-current="page">Events</a>');
-  expect(html).toContain(`<nav aria-label="${path === "/events/past" ? "Site" : "Footer"}">`);
+  expect(html).toContain('<nav aria-label="Footer">');
   expect(html).toContain('class="schedule-heading"');
   const scripts =
     path === "/events/past"
       ? [
-          '<script src="/islands/site-header-menu.js" defer>',
           '<script src="/islands/copy-link.js" defer>',
           '<script src="/islands/past-events.js" defer>',
         ]
@@ -206,7 +209,9 @@ it.each([
 
 it("keeps event detail on its own theme, outside the schedule-only sheet", async () => {
   const html = await (await pageShellFixture().request(`/e/${EVENT_KEY}`)).text();
-  expect(html).toContain('href="/event-theme.css"');
+  expect(html).toContain('class="ember-shell base-theme event-theme" data-theme="event"');
+  expect(html).toContain('class="event-layout');
+  expect(html).not.toContain('href="/event-theme.css"');
   expect(html).not.toContain('href="/schedule-theme.css"');
   expect(html).not.toContain('class="events-page"');
 });

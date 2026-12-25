@@ -214,11 +214,15 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
         env,
       )
     ).text();
-    const adminLink =
-      '<a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">Moderator admin</a>';
+    const adminLink = '<a href="/admin">Admin</a>';
     expect(asMember).not.toContain("/admin");
     expect(asMod).toContain(adminLink);
-    expect(withoutSvelteMarkers(asMod.replace(adminLink, ""))).toBe(withoutSvelteMarkers(asMember));
+    const memberLink = `href="/profile">${BOB.username}</a>`;
+    const moderatorLink = `href="/profile">${MOD.username}</a>`;
+    expect(asMember).toContain(memberLink);
+    expect(asMod).toContain(moderatorLink);
+    const normalized = asMod.replace(adminLink, "").replace(moderatorLink, memberLink);
+    expect(withoutSvelteMarkers(normalized)).toBe(withoutSvelteMarkers(asMember));
   });
 
   it("every signed-in member gets a sign-out form on both profile routes; only moderators get the admin link", async () => {
@@ -231,12 +235,8 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
       const headers = { cookie: await cookieFor(sessions, row) };
       for (const path of ["/profile", `/members/${ALICE.userId}`]) {
         const html = await (await app.request(path, { headers }, env)).text();
-        expect(html, `${row.username} ${path}`).toContain(
-          '<form method="post" action="/logout" data-testid="profile-signout">',
-        );
-        expect(html.includes('data-testid="profile-admin-link"'), `${row.username} ${path}`).toBe(
-          admin,
-        );
+        expect(html, `${row.username} ${path}`).toContain('<form method="post" action="/logout">');
+        expect(html.includes('href="/admin"'), `${row.username} ${path}`).toBe(admin);
       }
     }
   });
@@ -428,7 +428,7 @@ describe("member-access-log (memory doubles)", () => {
         expect(refused.headers.get("cache-control")).toBe("private, no-store");
         const refusedBody = await refused.text();
         expect(refusedBody).toContain("Together We Own");
-        expect(refusedBody).toContain('<a class="brand" href="/"');
+        expect(refusedBody).toContain('<a class="ember-logo" href="/"');
         expect(refusedBody).not.toContain("alice");
         expect(log).toHaveLength(0);
         expect(spy).toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -388,7 +389,7 @@ describe("Event page parity (fixture-only)", () => {
     expect(response.status).toBe(410);
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
-    expect(html).toContain("<h1>Chess night</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Chess night</h1>");
     expect(html).toContain("https://schema.org/EventCancelled");
     expect(html).not.toMatch(/rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link/);
   });

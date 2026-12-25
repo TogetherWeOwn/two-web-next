@@ -24,7 +24,6 @@ const EXISTING_SCRIPTS = [
   "/islands/event-time-from-now.js",
   "/islands/going-count.js",
   "/islands/rsvp-button.js",
-  "/islands/site-header-menu.js",
 ];
 
 for (const view of SHARE_VIEWS) {

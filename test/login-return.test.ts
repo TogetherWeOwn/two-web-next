@@ -615,7 +615,16 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const guest = await app.request(`/e/${KEY}`, {}, envFor(store));
     expect(guest.status).toBe(410);
-    expect(await res.text()).toBe(await guest.text());
+    const signedIn = await res.text();
+    const publicHtml = await guest.text();
+    expect(signedIn).toContain('href="/profile">420000000000000042</a>');
+    expect(signedIn).toContain('action="/logout"');
+    expect(publicHtml).not.toContain("420000000000000042");
+    expect(publicHtml).not.toContain('action="/logout"');
+    expect(publicHtml).toContain('href="/join">Join</a>');
+    const outsideHeader = (html: string) => html.split(/<header\b[^>]*>[\s\S]*?<\/header>/);
+    expect(outsideHeader(signedIn)).toHaveLength(2);
+    expect(outsideHeader(signedIn)).toEqual(outsideHeader(publicHtml));
   });
 
   it("a cancelled event still renders 410 when the session store is down", async () => {

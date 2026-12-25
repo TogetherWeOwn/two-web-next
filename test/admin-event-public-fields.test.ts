@@ -53,7 +53,7 @@ describe("shared event public fields", () => {
     if (result.kind !== "ok") throw new Error("expected edit view");
     const html = renderPage({ view: result.view });
     expect(submittedFields(html)).toMatchObject(values);
-    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<img src=x");
     expect(html).not.toContain('<script>alert("notes")');
     const form = html.slice(html.indexOf("<form"));
     const order = [...form.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]);

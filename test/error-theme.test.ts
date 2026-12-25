@@ -82,7 +82,8 @@ describe("base-theme error and recovery shells without a DB binding", () => {
       expect(html).not.toContain("private fixture details");
       if (status === 503) {
         expect(html).not.toMatch(/href="\/auth\//);
-        expect(html.match(/href="\/join"/g)).toHaveLength(2);
+        // The menu, the header button and the page's own link.
+        expect(html.match(/href="\/join"/g)).toHaveLength(3);
       }
     },
   );

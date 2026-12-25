@@ -152,7 +152,7 @@ it("renders the review section with the member's own review and report controls"
     const html = page(true);
     for (const part of [
       "4.5 out of 5 from 3 member reviews",
-      '<p role="status" class="review-notice svelte-',
+      '<p role="status" class="review-notice notice svelte-',
       "Review saved.</p>",
       '<input type="checkbox" name="consent" value="yes" required=""',
       "on this game page and at the game's public review address (/game-reviews/example-game).",

@@ -42,20 +42,23 @@ const labels = {
 </section>
 
 <style>
-  section { color: var(--t1); font: var(--text-body)/var(--leading-body) var(--font-ui); }
-  h2, p { margin: 0; }
-  h2 {
-    font: var(--font-weight-display) var(--text-h2)/var(--leading-heading) var(--font-display);
-    letter-spacing: var(--tracking-h2);
+  section {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 4px 16px;
+    color: var(--t1);
+    font: var(--text-body)/var(--leading-body) var(--font-ui);
   }
+  h2, p { margin: 0; }
   .gloss, time, .meta {
     color: var(--t3);
     font: var(--text-label)/var(--leading-label) var(--font-data);
     letter-spacing: var(--tracking-label);
   }
   .gloss, .meta { text-transform: uppercase; }
-  .gloss { margin-block: var(--space-2) var(--space-5); }
-  ol { padding: 0; margin: 0; list-style: none; }
+  .gloss { text-align: end; }
+  ol { grid-column: 1 / -1; padding: 0; margin: 14px 0 0; list-style: none; }
   li {
     display: grid;
     grid-template-columns: 118px 28px minmax(0, 1fr);
@@ -88,6 +91,8 @@ const labels = {
   .title { font-weight: var(--font-weight-semibold); }
   .detail { color: var(--t2); font-size: var(--text-ui); }
   @media (max-width: 820px) {
+    section { grid-template-columns: minmax(0, 1fr); }
+    .gloss { text-align: start; }
     li { grid-template-columns: 28px minmax(0, 1fr); }
     .track { grid-column: 1; grid-row: 1 / span 2; }
     time { grid-column: 2; text-align: start; margin-block-end: var(--space-1); }

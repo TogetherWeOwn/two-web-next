@@ -126,15 +126,14 @@ describe("content-leaf inlined CSS", () => {
   });
 
   it.each(["/about", "/faq", "/rules"])(
-    "%s serves the inlined block under a hash-allowlisted CSP",
+    "%s links the shared styles under the pinned content policy",
     async (path) => {
       const response = await app.request(path, {}, env);
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-      expect(html).not.toContain('rel="stylesheet"');
-      expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-      expect(html).not.toContain('.woff2" as="font"');
+      expect(html).not.toMatch(/<style[\s>]/i);
+      expect(html).toContain('rel="stylesheet" href="/styles.css"');
+      expect(html).toContain('rel="stylesheet" href="/theme.css"');
       const csp = response.headers.get("content-security-policy") ?? "";
       expect(csp).toContain(`style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
       expect(csp).not.toContain("unsafe-inline");

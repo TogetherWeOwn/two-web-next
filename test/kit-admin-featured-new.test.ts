@@ -57,7 +57,7 @@ describe("Kit featured-new page contract", () => {
 
   it("renders inside the admin chrome with its own title and ships no hydration bundle", () => {
     expect(source).toContain("<title>New featured slot — TWO admin</title>");
-    expect(source).toContain('class="brand" href="/admin"');
+    expect(source).toContain('class="admin-home" href="/admin"');
     expect(source).toMatch(/<h1[^>]*>New featured slot<\/h1>/);
     expect(load).toContain("csr = false");
   });

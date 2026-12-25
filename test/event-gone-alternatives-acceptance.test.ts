@@ -1,5 +1,6 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /events/:file{.+\.ics}
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -253,17 +254,21 @@ describe("preserved gone contract (CONTROL: green before and after)", () => {
     expect(html).toContain('name="robots" content="noindex, nofollow"');
   });
 
-  it("renders byte-identical HTML for guest and member (session-free)", async () => {
+  it("keeps the cancellation and alternatives identical under guest and member navigation", async () => {
     const source = servedFixture();
     const guestHtml = await (await source.request()).text();
     const memberHtml = await (await source.request(await source.memberCookie())).text();
-    expect(memberHtml).toBe(guestHtml);
+    expect(guestHtml).not.toContain('action="/logout"');
+    expect(memberHtml).toContain('href="/profile">member</a>');
+    const guestMain = guestHtml.match(/<main\b[\s\S]*?<\/main>/)?.[0];
+    expect(guestMain).toContain('data-testid="event-cancelled-alternatives"');
+    expect(memberHtml).toContain(guestMain);
   });
 
   it("keeps JSON-LD cancelled status and the way back to upcoming", async () => {
     const source = servedFixture();
     const html = await (await source.request()).text();
-    expect(html).toContain("<h1>Chess night</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Chess night</h1>");
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
     expect(html).toContain("https://schema.org/EventCancelled");
     expect(html).toContain('href="/events">See upcoming events</a>');

@@ -27,7 +27,7 @@ let { roster }: { roster: KitEventEditRosterView } = $props();
       <input id="roster-q" name="roster_q" type="search" value={roster.query.q} />
     </div>
     <div class="field">
-      <button type="submit" class="btn">Search</button>
+      <button type="submit" class="btn secondary">Search</button>
     </div>
   </form>
   <p id="roster-scroll-hint">Scroll horizontally to see all columns on smaller screens.</p>
