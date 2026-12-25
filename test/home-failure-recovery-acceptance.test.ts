@@ -144,7 +144,7 @@ describe("acceptance: other notices gain no retry link", () => {
 });
 
 describe("acceptance: notice copy is byte-identical", () => {
-  it("pins all six sentences at the shared source", () => {
+  it("pins every sentence at the shared source", () => {
     expect({ ...HOME_NOTICES }).toEqual({
       joined: "You're in. Welcome to the TWO Discord.",
       already_member: "Signed in. You're already in the TWO Discord.",
@@ -155,6 +155,8 @@ describe("acceptance: notice copy is byte-identical", () => {
         "You cancelled the Discord sign-in, so we didn't sign you in. Nothing changed — try again whenever you like.",
       signin_unavailable:
         "Discord did not answer just now, so we could not sign you in. This is on Discord, not you — please try again in a minute.",
+      signout_incomplete:
+        "This browser was already signed out, so we couldn't sign out your other devices. Sign in again to sign them out.",
     });
   });
 });

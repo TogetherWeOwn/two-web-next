@@ -34,13 +34,17 @@ export async function signOut(
 ): Promise<Response> {
   const everywhere = path === "/logout/everywhere";
   const token = await readSignedCookie(request, SESSION_COOKIE, env.SESSION_SECRET);
+  let location = everywhere ? "/?n=signout_incomplete" : "/";
   if (isValidSessionToken(token)) {
     try {
       const store = await storeFor();
       const hash = await hashToken(token);
       if (everywhere) {
         const session = await store.get(hash);
-        if (session) await store.revokeUserSessions(session.userId, REVOKE_ALL_EXCEPT);
+        if (session) {
+          await store.revokeUserSessions(session.userId, REVOKE_ALL_EXCEPT);
+          location = "/";
+        }
       } else {
         await store.revoke(hash);
         const statusHash = await readSignedCookie(request, AUTH_STATUS_COOKIE, env.SESSION_SECRET);
@@ -53,7 +57,7 @@ export async function signOut(
       return revocationUnavailable(request, requestId);
     }
   }
-  const headers = new Headers({ location: "/" });
+  const headers = new Headers({ location });
   if (everywhere) headers.set("cache-control", "no-store, private");
   for (const name of [SESSION_COOKIE, AUTH_STATUS_COOKIE, EXPIRED_WRITE_COOKIE])
     headers.append("set-cookie", clearedCookieHeader(name));

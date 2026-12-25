@@ -46,7 +46,7 @@ mounted. Old `/auth/discord/redirect` links now redirect to a fresh
 
 ## Homepage notices
 
-The home page recognizes exactly these six `n` notices. The query only selects
+The home page recognizes exactly these seven `n` notices. The query only selects
 which copy to display; anyone can type it. It does not prove that a callback ran,
 that sign-in succeeded, or that the person is a Discord member.
 
@@ -58,13 +58,14 @@ that sign-in succeeded, or that the person is a Discord member.
 | `signin_failed` | "Discord sign-in didn't complete. Please try again." | This is the generic sign-in failure, not a diagnosis of cancellation or a Discord outage. Start a fresh sign-in at `/auth/discord`; if it repeats, report the failure without sharing callback parameters. |
 | `signin_denied` | "You cancelled the Discord sign-in, so we didn't sign you in. Nothing changed — try again whenever you like." | This is the cancelled-consent outcome, distinct from a generic failure or provider outage. If the person wants to continue, follow the page's **Try signing in again** link to a fresh `/auth/discord` journey. The query alone does not prove that consent was cancelled. |
 | `signin_unavailable` | "Discord did not answer just now, so we could not sign you in. This is on Discord, not you — please try again in a minute." | This is the provider-unavailable outcome during code exchange or user lookup. Wait a minute and try a fresh sign-in; do not infer an outage from the generic `signin_failed` copy. |
+| `signout_incomplete` | "This browser was already signed out, so we couldn't sign out your other devices. Sign in again to sign them out." | **Sign out everywhere** was pressed on a page whose session had already ended, so no other device was signed out. A fresh sign-in ends every other session. |
 
 The browser shows only the site's own wording; it does not expose Discord's
 `error_description`. Do not treat a notice name or sentence as evidence of
 authentication, current membership, or the cause of a failure. The three
 sign-in failure notices (`signin_failed`, `signin_denied`,
-`signin_unavailable`) each render a **Try signing in again** link to a fresh
-`/auth/discord` journey; `join_failed` instead offers the invite link.
+`signin_unavailable`) and `signout_incomplete` each render a **Try signing in
+again** link to a fresh `/auth/discord` journey; `join_failed` instead offers the invite link.
 
 `join_failed` belongs to the **sign-in** flow. A failed automatic add still
 issues a non-member session, so the notice does not mean the person joined.
@@ -243,7 +244,7 @@ reset credentials, edit database rows, deploy or restart anything.
 
 ## Source-to-guide checklist
 
-- [x] **Notices:** [shared notice copy](../src/home-copy.ts) supplies all six exact
+- [x] **Notices:** [shared notice copy](../src/home-copy.ts) supplies all seven exact
   values; [auth routes](../src/auth/routes.ts) distinguish generic failure,
   cancelled consent and provider unavailability. Mapped in
   [Homepage notices](#homepage-notices), including the warning that `?n=` is
@@ -267,7 +268,7 @@ This guide describes the implementation, not a live staging certification:
   recovery wording, attempt recording and successful-session issuance.
 - [Join service](../src/join/service.ts): outcomes, safe return validation,
   throttling and the direct Discord add-member call.
-- [Homepage notice copy](../src/home-copy.ts): the six recognized notices.
+- [Homepage notice copy](../src/home-copy.ts): the seven recognized notices.
 - [Return journey](../src/return-journey.ts): signed explicit and intended
   destinations and their precedence.
 - [Write recovery](../src/write-recovery.tsx): expired-write redirects,

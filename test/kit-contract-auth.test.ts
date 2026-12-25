@@ -318,7 +318,9 @@ describe("Auth method, slash and Accept dispatch", () => {
           "https://discord.com/oauth2/authorize?",
         );
       } else if (path.startsWith("/logout")) {
-        expect(canonical.headers.get("location")).toBe("/");
+        expect(canonical.headers.get("location")).toBe(
+          path === "/logout" ? "/" : "/?n=signout_incomplete",
+        );
         expect(canonical.headers.getSetCookie()).toContain(
           `${SESSION_COOKIE}=; Max-Age=0${cookieFlags}`,
         );

@@ -83,6 +83,7 @@ describe("acceptance: signin failure notices still offer a retry", () => {
     { notice: "signin_failed" as const, viewer: "member", session: kitMember },
     { notice: "signin_unavailable" as const, viewer: "guest", session: null },
     { notice: "signin_unavailable" as const, viewer: "member", session: kitMember },
+    { notice: "signout_incomplete" as const, viewer: "guest", session: null },
   ])("Kit ?n=$notice keeps its retry ($viewer)", ({ notice, session }) => {
     const html = renderHome(baseData({ notice, session }));
     const retries = retryAnchors(html);
@@ -121,7 +122,7 @@ describe("acceptance: other notices gain no retry", () => {
 });
 
 describe("acceptance: notice copy is byte-identical, no new kinds", () => {
-  it("pins all six sentences at the shared source (no copy rewrite)", () => {
+  it("pins every sentence at the shared source (no copy rewrite)", () => {
     expect({ ...HOME_NOTICES }).toEqual({
       joined: "You're in. Welcome to the TWO Discord.",
       already_member: "Signed in. You're already in the TWO Discord.",
@@ -132,6 +133,8 @@ describe("acceptance: notice copy is byte-identical, no new kinds", () => {
         "You cancelled the Discord sign-in, so we didn't sign you in. Nothing changed — try again whenever you like.",
       signin_unavailable:
         "Discord did not answer just now, so we could not sign you in. This is on Discord, not you — please try again in a minute.",
+      signout_incomplete:
+        "This browser was already signed out, so we couldn't sign out your other devices. Sign in again to sign them out.",
     });
     expect(Object.keys(HOME_NOTICES).sort()).toEqual(
       [
@@ -141,6 +144,7 @@ describe("acceptance: notice copy is byte-identical, no new kinds", () => {
         "signin_denied",
         "signin_failed",
         "signin_unavailable",
+        "signout_incomplete",
       ].sort(),
     );
   });

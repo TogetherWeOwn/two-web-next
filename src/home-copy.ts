@@ -12,11 +12,13 @@ export const HOME_NOTICES = {
     "You cancelled the Discord sign-in, so we didn't sign you in. Nothing changed — try again whenever you like.",
   signin_unavailable:
     "Discord did not answer just now, so we could not sign you in. This is on Discord, not you — please try again in a minute.",
+  signout_incomplete:
+    "This browser was already signed out, so we couldn't sign out your other devices. Sign in again to sign them out.",
 } as const;
 
 export type HomeNotice = keyof typeof HOME_NOTICES;
 
-/** The `?n=` value the homepage accepts: exactly one of the six keys, else no notice. */
+/** The `?n=` value the homepage accepts: exactly one of these keys, else no notice. */
 export function parseHomeNotice(value: string | null): HomeNotice | null {
   if (!value || !Object.hasOwn(HOME_NOTICES, value)) return null;
   return value as HomeNotice;
@@ -27,6 +29,7 @@ const FLASH_SUPPRESSED_NOTICES: ReadonlySet<string> = new Set([
   "signin_failed",
   "signin_denied",
   "signin_unavailable",
+  "signout_incomplete",
 ]);
 
 export function resolveHomeFlash(
