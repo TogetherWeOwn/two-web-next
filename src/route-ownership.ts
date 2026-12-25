@@ -710,8 +710,7 @@ async function dispatchOwnedRequest(
   const admin = deps.admin;
   if (admin && admitsKitAdmin(event.request, event.url, event.isDataRequest, deps.appUrl)) {
     const queuePreview =
-      admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW === "true" &&
-      event.request.method === "GET" &&
+      (admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW ?? "true") === "true" &&
       event.route?.id === KIT_QUEUE_PREVIEW_ID &&
       decideRoute(event.request, [KIT_QUEUE_PREVIEW_ROUTE], event.url);
     const featuredLegacy = familyRouteFor(event, ROUTE_MANIFEST, [

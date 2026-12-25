@@ -129,10 +129,10 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       { flag: env.KIT_ROUTE_PUBLIC_API ?? "true", routes: KIT_PUBLIC_API_ROUTES },
       kitMcpFamily(),
       kitEventMarkdownFamily(),
-      { flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES },
+      { flag: env.KIT_ROUTE_SEO ?? "true", routes: KIT_SEO_ROUTES },
       { flag: env.KIT_ROUTE_SECURITY_TXT ?? "true", routes: [KIT_SECURITY_TXT_ROUTE] },
       {
-        flag: env.KIT_ROUTE_ADMIN_SOURCE_EVIDENCE,
+        flag: env.KIT_ROUTE_ADMIN_SOURCE_EVIDENCE ?? "true",
         routes: KIT_SOURCE_EVIDENCE_ROUTES,
         crossOriginRefusal: (request, requestId) =>
           refuseSourceEvidenceOrigin(request, env, requestId),

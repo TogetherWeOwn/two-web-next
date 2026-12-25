@@ -125,7 +125,7 @@ default. See [configuration](../config.md).
 | Public API | `/api/public/*`, `/openapi.json` | GET |
 | Text for machines | `/llms.txt`, `/*.md`, `/e/:file.md` | GET |
 | MCP and agents | `/mcp`, `/api/agent-events` | POST; OPTIONS for `/mcp` |
-| Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
+| Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap.xml`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
 
 ### Endpoint migration order
 
@@ -143,8 +143,10 @@ callback and sign-out journeys before deleting their fallback.
    Markdown. Each family keeps its own explicit `false` rollback setting.
    Verify draft visibility, HEAD, conditional reads and cache validators in
    production before removing those handlers.
-3. Move MCP, agent event ingestion, queue and source-evidence operations. Keep
-   method refusals and staging restrictions intact.
+3. Kit handles robots, the sitemap index and its origin redirect, read-only MCP,
+   queue preview and source evidence by default. Each has a rollback setting
+   in [configuration](../config.md). Preview and verification stay restricted
+   to staging. Migrate agent ingestion and redispatch separately from reads.
 4. Verify the sign-in family, then migrate profile writes, RSVP and event
    mutations separately. Verify session renewal and revocation, CSRF, audit
    and native form responses before removing each fallback.

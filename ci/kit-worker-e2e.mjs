@@ -892,6 +892,7 @@ export default {
   }
   // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
   const readRollback = {
+    KIT_ROUTE_SEO: "false",
     KIT_ROUTE_FEEDS: "false",
     KIT_ROUTE_EVENT_JSON: "false",
     KIT_ROUTE_PUBLIC_API: "false",
@@ -1248,7 +1249,6 @@ export default {
       KIT_ROUTE_FEEDS: "true",
       KIT_ROUTE_EVENT_JSON: "false",
       KIT_ROUTE_PUBLIC_API: "false",
-      KIT_ROUTE_SEO: "false",
     }),
     startKit("kit-event-json-and-feeds-on", {
       APP_URL: honoWithSession.origin,

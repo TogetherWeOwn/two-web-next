@@ -64,6 +64,7 @@ async function assertMountedEndpoints() {
     [
       ["GET", "/robots.txt"],
       ["GET", sitemap],
+      ["GET", "/sitemap.xml"],
     ],
   );
   assert.deepEqual(
@@ -312,6 +313,20 @@ export async function assertStaticFeedParity({
         "if-modified-since": "Fri, 01 Jan 2100 00:00:00 GMT",
         cookie: "__Host-two_session=fixture",
       };
+      const renderer = target === seoOn || target === feedOn ? "kit" : null;
+      for (const method of ["GET", "HEAD"]) {
+        const label = `${method} /sitemap.xml`;
+        const result = await request(target, "/sitemap.xml?crawler=1", {
+          method,
+          headers,
+          status: 301,
+          renderer,
+        });
+        assert.equal(result.headers.get("location"), sitemap, label);
+        assert.equal(result.body, "", label);
+        if (target === hono) baseline.set(label, result);
+        else compare(result, baseline.get(label), target, label);
+      }
       for (const [path, type, expectedHits] of [
         ["/robots.txt", "text/plain", 0],
         [sitemap, "application/xml", 2],
@@ -322,7 +337,7 @@ export async function assertStaticFeedParity({
             method,
             headers,
             status: 200,
-            renderer: target === seoOn ? "kit" : null,
+            renderer,
           });
           if (target === hono) baseline.set(label, result);
           else compare(result, baseline.get(label), target, label);
@@ -355,7 +370,6 @@ export async function assertStaticFeedParity({
       }
 
       await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 58)`;
-      const renderer = target === seoOn ? "kit" : null;
       const json = await request(target, sitemap, {
         status: 429,
         renderer,
@@ -496,8 +510,6 @@ export async function assertStaticFeedParity({
       ["HEAD", "/robots.txt/", 404],
       ["GET", `${sitemap}/`, 404],
       ["GET", "/robots.txt/__data.json", 404],
-      ["GET", "/sitemap.xml", 301],
-      ["HEAD", "/sitemap.xml", 301],
       ["POST", "/robots.txt", 404],
       ["OPTIONS", sitemap, 404],
       ["POST", sitemap, 403, "https://example.invalid"],
