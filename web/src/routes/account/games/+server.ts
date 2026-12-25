@@ -63,7 +63,7 @@ export const POST: RequestHandler = ({ request }) => {
     },
     find: async (slug) => (await store()).find(slug),
     set: async (memberId, igdbId, list) => (await store()).set(memberId, igdbId, list),
-    remove: async (memberId, slug) => (await store()).remove(memberId, slug),
+    remove: async (memberId, slug, from) => (await store()).remove(memberId, slug, from),
     saveEdition: async (memberId, igdbId, selection) => {
       const client = gdaReadClient(env);
       if (!client) return false;
