@@ -59,13 +59,15 @@ generated production config. That bundle shrank.
 | Production config `_worker.js` | 4,312,840 / 975,629 | 4,012,334 / 912,245 |
 
 These are single builds on Node 24.22.1. Small differences in generated files
-can change the gzip count by a few bytes. To compare both outputs in a clean
-checkout with the lockfile dependencies installed, run the following commands.
+can change the gzip count by a few bytes. Run these commands from the root of
+a clean checkout with the lockfile dependencies installed. The absolute output
+path keeps both measurements under the root `dist/` directory even though the
+production config lives in `web/`.
 
 ```sh
 make build
 node ci/production-kit-config.mjs web/wrangler.production.jsonc web/wrangler.production.deploy.jsonc
-npx wrangler deploy --dry-run --config web/wrangler.production.deploy.jsonc --outdir dist/production
+npx wrangler deploy --dry-run --config web/wrangler.production.deploy.jsonc --outdir "$PWD/dist/production"
 node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -76,6 +78,9 @@ for (const path of ["dist/worker.js", "dist/production/_worker.js"]) {
 JS
 npm run worker-budget
 ```
+
+The two lines of sizes show raw bytes followed by gzip bytes. The final
+command checks only the root bundle and exits 1 while it exceeds the gzip limit.
 
 **Recommendation.** Keep the root check at its current limit. For a separate
 production bundle check, the repository rule gives 5,015,552 raw and
