@@ -181,7 +181,7 @@ const nextVoiceEvent = $derived.by(() => {
           <strong>{countsSnapshot.memberCount}</strong> members{#if countsSnapshot.onlineCount != null}
             {" · "}<strong>{countsSnapshot.onlineCount}</strong> online{/if}
           {#if countsSnapshot.stale}
-            {" · Last seen "}<time datetime={countsSnapshot.observedAt}>{countsSnapshot.observedAt.replace("T", " ").replace("Z", " UTC")}</time>
+            {" · Last seen "}<time datetime={countsSnapshot.observedAt}>{cardTimeLabel(new Date(countsSnapshot.observedAt), "UTC")} UTC</time>
           {/if}
         </p>
       {/if}

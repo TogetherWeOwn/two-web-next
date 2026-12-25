@@ -162,9 +162,9 @@ describe("Kit home SSR render: session-aware header and hero", () => {
       expect(html).not.toContain("In voice now");
       if (stale) {
         expect(html).toContain('data-stale="true"');
-        expect(html).toContain("Last seen");
-        expect(html).toContain('datetime="2026-09-30T12:00:00.001Z"');
-        expect(html).toContain("2026-09-30 12:00:00.001 UTC");
+        expect(html).toContain(
+          'Last seen <time datetime="2026-09-30T12:00:00.001Z">Wed 30 Sep, 12:00 UTC</time>',
+        );
       } else {
         expect(html).not.toContain("Last seen");
       }
