@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./helpers/site-app";
 import {

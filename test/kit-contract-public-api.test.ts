@@ -9,7 +9,7 @@ import { readCounts } from "../src/counts";
 import type { Env } from "../src/env";
 import { fetchEventRead } from "../src/events/read-request";
 import { getPublicApiEvent, listPublicApiEvents, type PublicApiEvent } from "../src/events/reads";
-import { publicReadGuard } from "../src/events/routes-shared";
+import { fetchPublicReadGuard } from "../src/events/routes-shared";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
 import { getOpenApiDocument } from "../src/public-data/openapi";
 import { publicApiHandlers } from "../src/public-data/routes";
@@ -28,7 +28,7 @@ vi.mock("../src/events/reads", async (importOriginal) => ({
 }));
 vi.mock("../src/events/routes-shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/routes-shared")>()),
-  publicReadGuard: vi.fn(),
+  fetchPublicReadGuard: vi.fn(),
 }));
 
 const ORIGIN = "https://next.example.test";
@@ -95,23 +95,29 @@ function noCorsOrCookie(res: Response) {
 }
 
 function denyAdmission() {
-  vi.mocked(publicReadGuard).mockImplementation(
+  vi.mocked(fetchPublicReadGuard).mockImplementation(
     async () => new Response("limited", { status: 429, headers: { "retry-after": "42" } }),
   );
 }
+
+// Capture the Worker bindings while the request-local environment is active.
+const countBindings = vi.fn();
 
 beforeEach(() => {
   vi.resetAllMocks();
   __resetApiPublicCacheForTests();
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2099-01-01T00:00:00Z"));
-  vi.mocked(publicReadGuard).mockResolvedValue(null);
+  vi.mocked(fetchPublicReadGuard).mockResolvedValue(null);
   vi.mocked(dbFor).mockResolvedValue({} as NonNullable<Awaited<ReturnType<typeof dbFor>>>);
   vi.mocked(listPublicApiEvents).mockResolvedValue({ rows: [row], total: 1, page: 1 });
   vi.mocked(getPublicApiEvent).mockResolvedValue(row);
-  vi.mocked(readCounts).mockResolvedValue({
-    memberCount: 12,
-    onlineCount: 4,
-    ranks: [{ key: "regular", label: "Regular", memberCount: 7 }],
+  vi.mocked(readCounts).mockImplementation(async (bindings) => {
+    countBindings({ ...bindings });
+    return {
+      memberCount: 12,
+      onlineCount: 4,
+      ranks: [{ key: "regular", label: "Regular", memberCount: 7 }],
+    };
   });
   vi.stubGlobal(
     "fetch",
@@ -217,12 +223,13 @@ describe("mounted public API: methods and conditional HEAD", () => {
         expect(dbFor).toHaveBeenCalledOnce();
         const reader = path === DETAIL ? getPublicApiEvent : listPublicApiEvents;
         expect(reader).toHaveBeenCalledOnce();
-        expect(vi.mocked(publicReadGuard).mock.invocationCallOrder[0]).toBeLessThan(
+        expect(vi.mocked(fetchPublicReadGuard).mock.invocationCallOrder[0]).toBeLessThan(
           vi.mocked(dbFor).mock.invocationCallOrder[0]!,
         );
       } else if (path === "/api/public/community") {
-        expect(readCounts).toHaveBeenCalledExactlyOnceWith(env);
-        expect(vi.mocked(publicReadGuard).mock.invocationCallOrder[0]).toBeLessThan(
+        expect(readCounts).toHaveBeenCalledOnce();
+        expect(countBindings).toHaveBeenCalledExactlyOnceWith(env);
+        expect(vi.mocked(fetchPublicReadGuard).mock.invocationCallOrder[0]).toBeLessThan(
           vi.mocked(readCounts).mock.invocationCallOrder[0]!,
         );
       } else {
@@ -255,8 +262,6 @@ describe("mounted public API: methods and conditional HEAD", () => {
       }
       for (const etag of [head.headers.get("etag")!, `W/${head.headers.get("etag")}`, "*"]) {
         const conditional = await request(path, "HEAD", { "if-none-match": etag });
-        // Current Hono helper accepts weak and wildcard validators. This records
-        // native behavior, not approval of a future renderer's validator policy.
         expect(conditional.status).toBe(304);
         expect(await conditional.text()).toBe("");
         expect(conditional.headers.get("etag")).toBe(head.headers.get("etag"));
@@ -268,8 +273,8 @@ describe("mounted public API: methods and conditional HEAD", () => {
         noCorsOrCookie(conditional);
       }
       expect(reads.map((read) => vi.mocked(read).mock.calls.length)).toEqual(coldCalls);
-      if (path === "/openapi.json") expect(publicReadGuard).not.toHaveBeenCalled();
-      else expect(publicReadGuard).toHaveBeenCalledTimes(5);
+      if (path === "/openapi.json") expect(fetchPublicReadGuard).not.toHaveBeenCalled();
+      else expect(fetchPublicReadGuard).toHaveBeenCalledTimes(5);
       noCorsOrCookie(head);
       noCorsOrCookie(get);
     },
@@ -299,7 +304,7 @@ describe("mounted public API: methods and conditional HEAD", () => {
         }
         noCorsOrCookie(res);
       }
-      expect(publicReadGuard).not.toHaveBeenCalled();
+      expect(fetchPublicReadGuard).not.toHaveBeenCalled();
       noReads();
     },
   );
@@ -311,7 +316,7 @@ describe("mounted public API: methods and conditional HEAD", () => {
       error: "cross_origin",
       request_id: res.headers.get("x-request-id"),
     });
-    expect(publicReadGuard).not.toHaveBeenCalled();
+    expect(fetchPublicReadGuard).not.toHaveBeenCalled();
     noReads();
   });
 });
@@ -335,7 +340,7 @@ describe("mounted public API: admission precedes cache and validation", () => {
       }
       noCorsOrCookie(res);
     }
-    expect(publicReadGuard).toHaveBeenCalledTimes(2);
+    expect(fetchPublicReadGuard).toHaveBeenCalledTimes(2);
     noReads();
   });
 
@@ -348,7 +353,7 @@ describe("mounted public API: admission precedes cache and validation", () => {
         expect(res.status).toBe(429);
         expect(res.headers.get("retry-after")).toBe("42");
       }
-      expect(publicReadGuard).toHaveBeenCalledTimes(2);
+      expect(fetchPublicReadGuard).toHaveBeenCalledTimes(2);
       noReads();
     },
   );
@@ -374,7 +379,7 @@ describe("mounted public API: literal paths and decoded event keys", () => {
         });
       } else expect(await res.text()).toContain("We cannot find that page");
     }
-    expect(publicReadGuard).not.toHaveBeenCalled();
+    expect(fetchPublicReadGuard).not.toHaveBeenCalled();
     noReads();
   });
 
@@ -402,7 +407,7 @@ describe("mounted public API: literal paths and decoded event keys", () => {
         },
       });
       expect(validatePublicSchema(body, "PublicDataError")).toEqual([]);
-      expect(publicReadGuard).toHaveBeenCalledOnce();
+      expect(fetchPublicReadGuard).toHaveBeenCalledOnce();
       noReads();
     },
   );
@@ -445,7 +450,7 @@ describe("mounted public API: literal paths and decoded event keys", () => {
       get.headers.get("content-security-policy"),
     );
     expect(await head.text()).toBe("");
-    expect(publicReadGuard).not.toHaveBeenCalled();
+    expect(fetchPublicReadGuard).not.toHaveBeenCalled();
     noReads();
   });
 });

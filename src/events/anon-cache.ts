@@ -70,7 +70,7 @@ export function anonEventsKey(method: string, pathAndSearch: string, island: boo
 export function anonPastKey(
   method: string,
   page: number,
-  renderer: "hono" | "kit" = "hono",
+  renderer: "tolerant" | "kit" = "tolerant",
 ): string {
   return `${method} /events/past page=${page} renderer=${renderer}`;
 }

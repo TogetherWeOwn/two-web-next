@@ -12,7 +12,7 @@ import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app, { FALLBACK_INVITE } from "./app";
 import { aboutPageData } from "../src/about-content";

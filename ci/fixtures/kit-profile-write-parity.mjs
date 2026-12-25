@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import { chromium } from "playwright";
 import postgres from "postgres";
 import { assertSteamProfile } from "./kit-steam-profile.mjs";
@@ -287,7 +287,7 @@ export async function assertKitProfileWriteParity({ kit, steam, root, databaseUr
     await sql`
       insert into web_sessions (token_hash, user_id, username, member, moderator, expires_at, roles_checked_at)
       values (${hash}, ${id}, 'Synthetic Profile', ${member}, ${mod}, now() + interval '10 minutes', now())`;
-    const signed = await generateSignedCookie("__Host-two_session", token, secret, {
+    const signed = await serializeSigned("__Host-two_session", token, secret, {
       path: "/",
       secure: true,
     });

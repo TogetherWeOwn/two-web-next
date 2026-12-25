@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { KIT_EVENT_JSON_ROUTE } from "../../src/events/kit-json-routes.ts";
 import { KIT_STATIC_FEED_ROUTES } from "../../src/events/kit-static-feed-routes.ts";
@@ -172,12 +172,10 @@ export async function assertStaticFeedParity({
     sessionLineages.push(hash);
     await sql`insert into web_sessions (token_hash, status_hash, user_id, username, member, moderator, expires_at)
       values (${hash}, ${hash}, '900000000000009106', 'Synthetic Feed Viewer', true, ${moderator}, now() + interval '15 minutes')`;
-    const signed = await generateSignedCookie(
-      SESSION_COOKIE,
-      token,
-      FIXTURE_SECRETS.SESSION_SECRET,
-      { path: "/", secure: true },
-    );
+    const signed = await serializeSigned(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
+      path: "/",
+      secure: true,
+    });
     return signed.split(";", 1)[0];
   }
 

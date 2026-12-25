@@ -1,8 +1,7 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { describe, expect, it } from "vitest";
-import type { Env } from "../src/env";
 import type { Sql } from "../src/sessions";
-import { throttle, throttleGuard, type EnvWithThrottle } from "../src/throttle";
+import { throttleGuard, type EnvWithThrottle } from "../src/throttle";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 
 function fixture() {
@@ -18,18 +17,21 @@ function fixture() {
     if (query.includes("DELETE FROM web_throttle_hits")) return [];
     throw new Error("Unexpected throttle statement");
   }) as unknown as Sql);
-  const app = new Hono<{ Bindings: Env }>();
-  app.post("/write", throttle("client", 2), (c) => c.body(null, 204));
-  app.get("/read", async (c) => (await throttleGuard(c, "client", 2)) ?? c.body(null, 204));
   const env = { THROTTLE_STORE: async () => sql } as EnvWithThrottle;
-  const request = (headers: Record<string, string> = {}, path = "/write") =>
-    app.request(path, { method: path === "/write" ? "POST" : "GET", headers }, env);
+  const request = async (headers: Record<string, string> = {}, path = "/write") => {
+    const req = new Request(new URL(path, "https://two.test"), {
+      method: path === "/write" ? "POST" : "GET",
+      headers,
+    });
+    const c = requestContext(req, { env });
+    return (await throttleGuard(c, "client", 2)) ?? c.body(null, 204);
+  };
   const from = (ip: string, path?: string) => request({ "cf-connecting-ip": ip }, path);
   return { hits, request, from };
 }
 
 describe("throttle client address keys", () => {
-  it("shares a /64 budget across changing IPv6 interface identifiers in both guard forms", async () => {
+  it("shares a /64 budget across changing IPv6 interface identifiers on reads and writes", async () => {
     const { from, hits } = fixture();
     expect((await from("2001:db8:abcd:1234::1")).status).toBe(204);
     expect((await from("2001:db8:abcd:1234:ffff:eeee:dddd:cccc", "/read")).status).toBe(204);

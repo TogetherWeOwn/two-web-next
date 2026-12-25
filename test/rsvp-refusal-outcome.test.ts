@@ -1,5 +1,5 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { errorFixture } from "./helpers/error-response";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -17,11 +17,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
-import {
-  createMemberDataFixture,
-  testDatabaseUrl,
-  type MemberDataFixture,
-} from "./helpers/member-data-db";
+import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { events } from "../src/db/admin-schema";
 
 const APP_URL = "https://next.example.test";
@@ -148,11 +144,8 @@ describe("rsvp refusal outcome", () => {
     const outcome: HtmlOutcome<RsvpRefusalModel> = rsvpRefusalOutcome(model, renderer, {
       status: 403,
     });
-    const probe = new Hono<{ Bindings: Env }>();
-    probe.get("/once", (c) => renderHtmlOutcome(c, outcome));
-    probe.get("/twice", async (c) => {
-      const first = await renderHtmlOutcome(c, outcome);
-      void first;
+    const probe = errorFixture(async (c) => {
+      if (c.req.path === "/twice") await renderHtmlOutcome(c, outcome);
       return renderHtmlOutcome(c, outcome);
     });
     const first = await probe.request("/once", {}, baseEnv);

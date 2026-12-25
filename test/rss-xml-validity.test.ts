@@ -1,12 +1,13 @@
-import { Hono } from "hono";
+import { readEventSession } from "../src/events/read-session";
+import { siteApp as app } from "./helpers/site-app";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import type { Env } from "../src/env";
 import { eventIcs, eventsIcsCollection, eventsRss } from "../src/events/feeds";
 import { listFeed } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+
+vi.mock("../src/events/read-session", () => ({ readEventSession: vi.fn() }));
 
 vi.mock("../src/events/reads", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/reads")>()),
@@ -170,9 +171,7 @@ describe("RSS XML character validity", () => {
         },
       }),
     } as EnvWithAdminDb;
-    const app = new Hono<{ Bindings: Env }>();
-    const readSession = vi.fn().mockResolvedValue(null);
-    registerEventRoutes(app, readSession, readSession);
+    const readSession = vi.mocked(readEventSession);
     const req = (validator?: string) =>
       app.request(
         "/events.rss",

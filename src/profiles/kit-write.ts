@@ -151,8 +151,9 @@ export async function writeKitProfileEndpoint(
   env: Env,
   requestId?: string,
   source: WriteSource = "route",
+  deps: WriteDeps = {},
 ): Promise<Response> {
-  const result = await writeKitProfile(request, env, requestId, { source });
+  const result = await writeKitProfile(request, env, requestId, { ...deps, source });
   return result instanceof Response ? result : renderProfileWriteDraft(env, result, source);
 }
 

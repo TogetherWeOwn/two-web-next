@@ -1,4 +1,3 @@
-import type { MiddlewareHandler } from "hono";
 import { type Context } from "./http/context";
 import postgres from "postgres";
 import { rateLimitExceeded } from "./errors";
@@ -13,8 +12,6 @@ export const WRITE_THROTTLE_PER_MINUTE = 30;
 
 export type ThrottleStore = () => Promise<Sql | null>;
 export type EnvWithThrottle = Env & { THROTTLE_STORE?: ThrottleStore };
-
-const THROTTLED = Symbol.for("two-web-next.throttled");
 
 export async function throttleStore(c: { env: Env }): Promise<Sql | null> {
   const injected = (c.env as EnvWithThrottle).THROTTLE_STORE;
@@ -121,21 +118,3 @@ export async function throttleGuard<E extends { Bindings: Env }>(
   const verdict = await checkRequestThrottle(c.req.raw, c.env, name, max);
   return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : null;
 }
-
-/**
- * Route middleware: `app.post(path, throttle("logout", 30), handler)`. Bucket is
- * `<name>:<client ip>`; a store failure allows (a missed count beats a 500).
- * The returned handler carries a marker the every-POST-throttled audit reads.
- */
-export function throttle(name: string, max: number): MiddlewareHandler<{ Bindings: Env }> {
-  const mw: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
-    const limited = await throttleGuard(c, name, max);
-    if (limited) return limited;
-    await next();
-  };
-  (mw as unknown as Record<symbol, boolean>)[THROTTLED] = true;
-  return mw;
-}
-
-export const isThrottleMiddleware = (fn: unknown): boolean =>
-  typeof fn === "function" && (fn as unknown as Record<symbol, boolean>)[THROTTLED] === true;

@@ -4,7 +4,7 @@ import postgres from "postgres";
 import app from "./app";
 import type { Env } from "../src/env";
 import { rulesLastUpdated } from "../src/rules-last-updated";
-import { rulesLastUpdated as exportedRulesLastUpdated } from "../src/index";
+import { rulesLastUpdated as exportedRulesLastUpdated } from "../src/rules-last-updated";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {

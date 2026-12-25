@@ -4,7 +4,7 @@
 // state this app issues is a UUID, so a multi-kilobyte value is never
 // legitimate. Without an inbound bound, a valid-state holder can make the
 // callback POST an arbitrarily large `code` to Discord on every hit.
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";

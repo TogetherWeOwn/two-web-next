@@ -1,7 +1,7 @@
 import { dbFor } from "../admin/db";
 import { isDatabaseUnavailable } from "../db/errors";
 import type { Session } from "../env";
-import { honoReadWire, type EventReadWire } from "./read-request";
+import { type EventReadWire } from "./read-request";
 import { OUTAGE_RETRY_AFTER_SECONDS } from "../error-responses";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import {
@@ -15,9 +15,9 @@ import {
   parseFeedGameScope,
 } from "./feeds";
 import { canonicalEventKey, eventKeyAllowed } from "./keys";
-import { EVENT_CALENDAR_ROUTE } from "./kit-event-calendar-route";
+
 import { getEventRow, listFeed } from "./reads";
-import { unavailableFeed, type App, type SessionReader } from "./routes-shared";
+import { unavailableFeed } from "./routes-shared";
 
 /** Strong validator over the bytes; preserve queued headers, but never read or issue a session here. */
 async function feedResponse(
@@ -132,15 +132,3 @@ export const feedHandlers = {
     });
   },
 };
-
-export function registerFeedRoutes(app: App, readSession: SessionReader): void {
-  app.get("/events.rss", (c) => feedHandlers.rss(honoReadWire(c)));
-  app.get("/events.ics", (c) => feedHandlers.calendar(honoReadWire(c)));
-  app.get(EVENT_CALENDAR_ROUTE, (c) =>
-    feedHandlers.eventCalendar(
-      honoReadWire(c),
-      () => c.req.param("file").slice(0, -4),
-      () => readSession(c),
-    ),
-  );
-}

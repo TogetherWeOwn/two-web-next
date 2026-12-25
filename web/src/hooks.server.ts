@@ -93,7 +93,10 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       deals: env.DEALS_HUB_ENABLED,
       index: env.GAMES_INDEX_ENABLED,
     },
-    sessionSecret: env.SESSION_SECRET,
+    // Public endpoints and CSP reports never restore a write.
+    get sessionSecret() {
+      return env.SESSION_SECRET;
+    },
     publicEnv: env,
     notFoundPage: async (path) =>
       renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),

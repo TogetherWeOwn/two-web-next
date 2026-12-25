@@ -1,10 +1,11 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./helpers/site-app";
 import { eventSearchLogs, events } from "../src/db/admin-schema";
-import { createDb, type Db } from "../src/db/index";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { schema, adminSchema, type Db } from "../src/db/index";
 import {
   createMemberDataFixture,
   testDatabaseUrl,
@@ -334,7 +335,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event search (agent-testdb)", () => 
   });
 
   it("serves /admin 200 when a loaded host delays the widget transactions before their DB-side caps (TOG-12177)", async () => {
-    const slow = createDb(process.env.DATABASE_URL!);
+    const slow = drizzle(lockClient(), { schema: { ...schema, ...adminSchema } });
     const session = (
       slow as unknown as { session: { transaction: (...args: unknown[]) => Promise<unknown> } }
     ).session;
@@ -343,7 +344,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event search (agent-testdb)", () => 
       await new Promise((r) => setTimeout(r, 250));
       return begin(...args);
     };
-    const locker = postgres(process.env.DATABASE_URL!, { max: 1 });
+    const locker = lockClient();
     try {
       await locker.begin(async (tx) => {
         await tx`lock table event_search_logs in access exclusive mode`;

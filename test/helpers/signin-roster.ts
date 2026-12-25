@@ -1,7 +1,7 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { expect, vi } from "vitest";
 import type { Env } from "../../src/env";
-import { AUTH_STATUS_COOKIE } from "../../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../../src/http/auth-status";
 import { QA_HEADER } from "../../src/qa";
 import { SESSION_COOKIE } from "../../src/session-cookie";
 import {

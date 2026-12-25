@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import hono from "../src/index";
+
 import { PINNED_ASSET_CACHE_CONTROL } from "../src/pinned-assets";
 import { env } from "./helpers/member-data";
 import site from "./helpers/site-app";
@@ -21,7 +21,6 @@ it.each([
   "/memberships",
   "/ll%256ds.txt",
 ])("keeps the public HTML miss on Kit for %s", async (path) => {
-  const fallback = vi.spyOn(hono, "fetch");
   for (const method of ["GET", "HEAD"]) {
     const response = await site.request(path, { method }, env);
     expect(response.status).toBe(404);
@@ -34,11 +33,9 @@ it.each([
     if (method === "HEAD") expect(body).toBe("");
     else expect(body).toContain('data-testid="error-home"');
   }
-  expect(fallback).not.toHaveBeenCalled();
 });
 
 it("checks host and origin before assets or public misses", async () => {
-  const fallback = vi.spyOn(hono, "fetch");
   const fetch = vi.fn(async () => new Response("asset"));
   const bindings = { ...env, ASSETS: { fetch } };
   for (const path of ["/hotzones/bogus?season=bad", "/hotzones/%FF", "/alerts/stop", "/missing"]) {
@@ -64,11 +61,9 @@ it("checks host and origin before assets or public misses", async () => {
   );
   expect(rejected.status).toBe(404);
   expect(fetch).not.toHaveBeenCalled();
-  expect(fallback).not.toHaveBeenCalled();
 });
 
 it("preserves asset bodies and pinned font caching only on successful lookups", async () => {
-  const fallback = vi.spyOn(hono, "fetch");
   const fetch = vi.fn(
     async (request: Request) =>
       new Response(request.method === "HEAD" ? null : "asset", {
@@ -90,13 +85,11 @@ it("preserves asset bodies and pinned font caching only on successful lookups", 
   expect(miss.status).toBe(404);
   expect(miss.headers.get("cache-control")).toContain("no-store");
   expect(fetch).toHaveBeenCalledTimes(3);
-  expect(fallback).not.toHaveBeenCalled();
 });
 
 it.each(["/api/public", "/api/public/unknown", "/%61pi/public/unknown", "/api/public/events/"])(
   "returns the public API error before any asset lookup for %s",
   async (path) => {
-    const fallback = vi.spyOn(hono, "fetch");
     const fetch = vi.fn(async () => new Response("unexpected asset"));
     for (const method of ["GET", "HEAD", "OPTIONS", "POST"]) {
       const result = await site.request(
@@ -119,6 +112,5 @@ it.each(["/api/public", "/api/public/unknown", "/%61pi/public/unknown", "/api/pu
         });
     }
     expect(fetch).not.toHaveBeenCalled();
-    expect(fallback).not.toHaveBeenCalled();
   },
 );
