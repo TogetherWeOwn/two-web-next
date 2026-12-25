@@ -12,6 +12,7 @@
   var pages = new Map();
   var pending = null;
   var opening = false;
+  var place = null;
   var shown = address();
   var status = document.createElement("p");
   status.className = "sr-only";
@@ -58,7 +59,7 @@
     status.textContent = "";
     notice.remove();
     main.removeAttribute("aria-busy");
-    main.style.opacity = "";
+    main.style.cssText = "";
   }
 
   function show(page, control) {
@@ -173,6 +174,25 @@
     }
     shown = path;
     show(page, control);
+    if (!control && place !== null) scrollTo(0, place);
+  }
+
+  // The browser puts the scroll back right after popstate, too soon for a view that is still
+  // being read. Room is made for one frame, before it is painted, to learn the place.
+  function findPlace() {
+    var request = pending;
+    place = null;
+    if (!request) return;
+    var from = scrollY;
+    main.style.minHeight = "9999999px";
+    // Without this, Firefox scrolls within the old height.
+    main.getBoundingClientRect();
+    requestAnimationFrame(() => {
+      if (pending !== request) return;
+      if (scrollY !== from) place = scrollY;
+      scrollTo(0, from);
+      main.style.minHeight = "";
+    });
   }
 
   keep(shown, document.cloneNode(true), performance.timeOrigin, 0);
@@ -202,6 +222,9 @@
   addEventListener("popstate", () => {
     // The skip link also fires popstate, with nothing to restore.
     if (address() === shown) settle();
-    else void go(address());
+    else {
+      void go(address());
+      findPlace();
+    }
   });
 })();
