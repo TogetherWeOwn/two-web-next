@@ -175,11 +175,12 @@ export async function completeDiscordLogin(
       });
 
   const member = join === "joined" || join === "already_member";
-  // Without an answer from Discord, this session gets no member access, but the saved
+  // Without an answer about this person, the session gets no member access, but the saved
   // membership stays: price alerts, Steam sync and the leaderboard depend on it.
   const unanswered =
     botBlank ||
     join === "rate_limited" ||
+    join === "unauthorized" ||
     join === "provider_outage" ||
     join === "transport_failure";
   await issueLoginSession(

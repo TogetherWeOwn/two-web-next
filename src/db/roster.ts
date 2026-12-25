@@ -4,7 +4,7 @@ export type RosterUpsert = {
   id: string;
   username: string;
   avatar: string | null;
-  /** Null when Discord gave no answer. A saved account then keeps its membership. */
+  /** Null when Discord gave no answer about this person. A saved account then keeps its membership. */
   member: boolean | null;
 };
 

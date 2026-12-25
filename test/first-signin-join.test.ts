@@ -254,7 +254,9 @@ describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated sc
   it.each([
     ["rate limits the request", 429, true],
     ["is down", 503, true],
+    ["rejects our bot token", 401, true],
     ["refuses the member", 403, false],
+    ["finds the member's server list full", 400, false],
   ])("when Discord %s (%s), a member's saved membership is %s", async (_why, status, member) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     await sql`INSERT INTO users (id, username, member) VALUES ('42', 'Before', true)

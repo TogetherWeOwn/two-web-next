@@ -27,6 +27,7 @@ const CLASSIFIED = [
   "joined",
   "already_member",
   "rate_limited",
+  "unauthorized",
   "forbidden",
   "provider_outage",
   "transport_failure",
@@ -118,11 +119,7 @@ describe("addGuildMember classifies failures by kind and status", () => {
       () => new Response(markerBody(50035), { status: 400 }),
       "failed",
     ],
-    [
-      "401 keeps the generic fallback",
-      () => new Response(markerBody(0), { status: 401 }),
-      "failed",
-    ],
+    ["401 rejected bot token", () => new Response(markerBody(0), { status: 401 }), "unauthorized"],
     [
       "404 keeps the generic fallback",
       () => new Response(markerBody(10004), { status: 404 }),
@@ -185,6 +182,7 @@ describe("join journey seam: the classified result reaches finishJoin and degrad
   it.each([
     [201, "joined"],
     [204, "already_member"],
+    [401, "unauthorized"],
     [403, "forbidden"],
     [429, "rate_limited"],
     [503, "provider_outage"],
@@ -217,7 +215,7 @@ describe("join journey seam: the classified result reaches finishJoin and degrad
   const botReturning = (result: string, requestId: string | null = null): BotAdd =>
     (async () => ({ result: result as JoinResult, requestId })) as BotAdd;
 
-  it.each(["forbidden", "provider_outage", "transport_failure", "failed"])(
+  it.each(["unauthorized", "forbidden", "provider_outage", "transport_failure", "failed"])(
     "finishJoin degrades (never throws, never signs in) on classified failure %s",
     async (classified) => {
       await expect(
@@ -343,6 +341,7 @@ describe("join callback handling: every classified failure degrades exactly like
   }
 
   it.each([
+    ["401 rejected bot token", markerPut(401)],
     ["403 forbidden (50001 body)", markerPut(403, 50001)],
     ["500 provider_outage", markerPut(500)],
     ["503 provider_outage", markerPut(503)],
@@ -442,6 +441,7 @@ describe("login callback handling: classified auto-join failures sign in as non-
   }
 
   it.each([
+    ["401 rejected bot token", markerPut(401), "unauthorized"],
     ["403 forbidden (50001 body)", markerPut(403, 50001), "forbidden"],
     ["429 rate_limited", markerPut(429), "rate_limited"],
     ["500 provider_outage", markerPut(500), "provider_outage"],
