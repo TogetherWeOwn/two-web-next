@@ -125,7 +125,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         },
       },
       kitStaticTextFamily(env),
-      { flag: env.KIT_ROUTE_EVENT_JSON, routes: [KIT_EVENT_JSON_ROUTE] },
+      { flag: env.KIT_ROUTE_EVENT_JSON ?? "true", routes: [KIT_EVENT_JSON_ROUTE] },
       { flag: env.KIT_ROUTE_PUBLIC_API, routes: KIT_PUBLIC_API_ROUTES },
       kitMcpFamily(),
       kitEventMarkdownFamily(),

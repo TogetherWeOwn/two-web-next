@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
-import { cookieFor, env, EVENT_KEY, MEMBER, seed } from "./helpers/member-data";
+import { cookieFor, env, EVENT_KEY, MEMBER, MODERATOR, seed } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import site from "./helpers/site-app";
 
@@ -87,5 +87,18 @@ describe.skipIf(!process.env.DATABASE_URL)("event read defaults on the installed
     expect(list.body).toContain(EVENT_KEY);
     expect(list.body).not.toContain(draftTitle);
     await compare("/events.json?event_key=invalid%2Fkey", "KIT_ROUTE_FEEDS", 422, member);
+  });
+
+  it("limits event JSON to signed-in viewers and drafts to moderators", async () => {
+    const moderator = await cookieFor(store, MODERATOR);
+    const path = "/events/" + EVENT_KEY;
+    const preview = "/events/" + draft;
+    await compare(path, "KIT_ROUTE_EVENT_JSON", 401);
+    const detail = await compare(path, "KIT_ROUTE_EVENT_JSON", 200, member);
+    expect(detail.body).toContain("Friday night games");
+    expect(detail.cache).toContain("private");
+    await compare(preview, "KIT_ROUTE_EVENT_JSON", 403, member);
+    const allowed = await compare(preview, "KIT_ROUTE_EVENT_JSON", 200, moderator);
+    expect(allowed.body).toContain(draftTitle);
   });
 });
