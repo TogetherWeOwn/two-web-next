@@ -43,7 +43,9 @@ describe("static text and vanity redirects on the installed Kit hook", () => {
     expect(current.cache).toBe("public, max-age=3600");
     expect(current.etag).toBeTruthy();
     expect(current.body.length).toBeGreaterThan(0);
-    expect(await read(path, "HEAD")).toEqual({ ...current, body: "" });
+    const head = await read(path, "HEAD");
+    expect(head).toEqual({ ...current, body: "" });
+    expect(head).toEqual(await read(path, "HEAD", "false"));
     for (const method of ["GET", "HEAD"]) {
       const cached = await read(path, method, undefined, current.etag!);
       expect(cached).toEqual(await read(path, method, "false", current.etag!));
