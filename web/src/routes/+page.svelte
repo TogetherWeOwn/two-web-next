@@ -146,7 +146,8 @@ const nextVoiceEvent = $derived.by(() => {
   {/if}
   <section class="hero kit-home" aria-labelledby="home-heading" data-live="home-hero">
     <div>
-      <p class="strap">A close-knit gaming clan / mostly evenings / 18+</p>
+      <!-- A member's live headline brings its own pill. -->
+      {#if homeVoice?.audience !== "member"}<p class="strap">A close-knit gaming clan / mostly evenings / 18+</p>{/if}
       {#if homeVoice}
         <LiveSentence view={homeVoice} nextEvent={nextVoiceEvent} headingId="home-heading" showActions={false} />
       {:else}

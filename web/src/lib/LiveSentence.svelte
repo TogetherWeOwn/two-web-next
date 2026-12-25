@@ -27,8 +27,8 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
 
 <div class="sentence">
   {#if view.snapshot}
-    <p class="freshness" class:frozen>
-      <span aria-hidden="true"></span>From our Discord · <VoiceAge snapshot={view.snapshot} />
+    <p class={view.audience === "member" ? "strap" : "freshness"} class:frozen>
+      {#if view.audience === "guest"}<span aria-hidden="true"></span>{/if}From our Discord · <VoiceAge snapshot={view.snapshot} />
     </p>
   {/if}
   <h1 id={headingId}>{sentence.lead}{#if sentence.accent}{" "}<em>{sentence.accent}</em>{/if}</h1>
