@@ -5,6 +5,7 @@ import { payloadTooLarge } from "../error-responses";
 import { internalErrorHandler } from "../errors";
 import { gameReviewsEnabled } from "../games/review-handler";
 import { gameReviewStore } from "../games/reviews";
+import { decodeRoutePath } from "../http/path";
 import { jsonRefusal } from "../json-refusal";
 import { serveProtectedRequest } from "../http/protected-request";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
@@ -25,7 +26,11 @@ export const KIT_GAME_REVIEW_ADMIN_ROUTES = [
     path: decide,
     enabled: true,
     reads: "public",
-    dynamic: { id: "/admin/game-reviews/[id]", matches: (path: string) => decidePath.test(path) },
+    dynamic: {
+      id: "/admin/game-reviews/[id]",
+      encoding: "decoded",
+      matches: (decoded: string) => decidePath.test(decoded),
+    },
   },
 ] as const;
 
@@ -74,7 +79,7 @@ async function readWrite<T>(request: Request, parse: (value: unknown) => T | nul
 }
 
 export async function fetchKitGameReviewQueue(request: Request, env: Env, requestId: string) {
-  const path = new URL(request.url).pathname;
+  const path = decodeRoutePath(new URL(request.url).pathname);
   const read = path === index && (request.method === "GET" || request.method === "HEAD");
   const remove = path === index && request.method === "POST";
   const id = request.method === "POST" ? decidePath.exec(path)?.[1] : undefined;

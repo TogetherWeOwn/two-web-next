@@ -8,7 +8,8 @@ function dynamicWrite(method: string, path: string, id: string, pattern: RegExp)
     reads: "public",
     dynamic: {
       id,
-      matches: (raw: string, decoded = raw) => pattern.test(decoded),
+      encoding: "decoded",
+      matches: (decoded: string) => pattern.test(decoded),
     },
   } as const;
 }
