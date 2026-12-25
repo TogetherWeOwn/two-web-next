@@ -5,7 +5,7 @@ An open page shows how many people are in voice, how many members are online and
 ## Sub-features
 
 - `live-guest` shows a visitor the total in voice, never a name.
-- `live-member` shows a member how many people are in each room they can see. It names them only once the bot says who is hidden, and never anyone who is.
+- `live-member` shows a member how many people are in each room they can see. It names them only once the bot says who is hidden, and never anyone who is or who has no site profile.
 - `live-event` shows the event's voice room on its page and keeps the member signed in.
 - `live-visitor` keeps both going counts on a visitor's event page current.
 - `live-pace` turns a rush of changes into one event page update every 8 seconds, and keeps the page's "Updated" age true while it waits.

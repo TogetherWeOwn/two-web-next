@@ -147,16 +147,27 @@ try {
         await expect(member.locator(".directory-avatar")).toHaveCount(0);
         await capture(member, "member-live");
 
-        // Once the bot can tell who is hidden, the others are named.
-        await bot.change((picture) => (picture.hidden_ids = [SUBJECT.userId]));
-        await expect(rooms).toContainText(MODERATOR.username);
-        await expect(rooms).not.toContainText(SUBJECT.username);
-        await expect(hero).not.toContainText(MODERATOR.username);
+        // Once the bot can tell who is hidden, it names those with a site profile. MODERATOR has none.
+        await bot.change((picture) => (picture.hidden_ids = []));
+        await expect(rooms).toContainText(SUBJECT.username);
+        await expect(rooms).toContainText("7 people");
+        const named = await member.content();
+        for (const part of [MODERATOR.username, MODERATOR.userId])
+          assert.ok(!named.includes(part), "Nobody without a profile is named");
+        const logged =
+          await client`SELECT DISTINCT subject_user_ids AS ids FROM member_data_access_logs
+          WHERE viewer_discord_id = ${MEMBER.userId} AND route = 'home'`;
+        assert.deepEqual(
+          logged.map(({ ids }) => ids),
+          [[SUBJECT.userId]],
+          "The access log lists only who was named",
+        );
+        await expect(hero).not.toContainText(SUBJECT.username);
         await capture(member, "member-names");
         await measure(
           "someone in voice hides -> member's page",
-          () => bot.change((picture) => picture.hidden_ids.push(MODERATOR.userId)),
-          () => expect(rooms).not.toContainText(MODERATOR.username),
+          () => bot.change((picture) => picture.hidden_ids.push(SUBJECT.userId)),
+          () => expect(rooms).not.toContainText(SUBJECT.username),
         );
         await expect(rooms).toContainText("7 people");
 
