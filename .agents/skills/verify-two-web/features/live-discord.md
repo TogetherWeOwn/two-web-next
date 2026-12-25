@@ -1,11 +1,11 @@
 # See Discord change on an open page
 
-An open page shows who is in voice, how many members are online and Discord's events, and updates by itself when they change.
+An open page shows how many people are in voice, how many members are online and Discord's events, and updates by itself when they change.
 
 ## Sub-features
 
 - `live-guest` shows a visitor the total in voice, never a name.
-- `live-member` shows a member the people in each room they can see.
+- `live-member` shows a member how many people are in each room they can see, and never who.
 - `live-event` shows the event's voice room on its page and keeps the member signed in.
 - `live-visitor` keeps both going counts on a visitor's event page current.
 - `live-pace` turns a rush of changes into one event page update every 8 seconds, and keeps the page's "Updated" age true while it waits.
@@ -29,7 +29,7 @@ two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live.mjs" "$proof/l
 - **Down.** Before the bot's first post, expect **Voice numbers are not available right now.** and no numbers.
 - **Change.** The bot starts, someone joins voice, an event appears, the event's room fills and the online count changes. Each time, expect the open page to change without a reload.
 - **Going.** A member RSVPs and withdraws. Expect both counts on the visitor's open event page to follow, with no warning. Expect the same on a page whose sign-in has ended.
-- **Private.** A visitor never sees a member's name or the room that only staff can see.
+- **Private.** Nobody sees the name or picture of a person in voice. A visitor never sees the room that only staff can see.
 - **Recovery.** Restart the Worker, then take the browser offline and back. Expect the open page to catch up without a reload.
 
 The log ends with the delay of each change in milliseconds.

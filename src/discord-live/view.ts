@@ -14,14 +14,13 @@ export type VoiceView =
   | { audience: "member"; snapshot: (Age & { rooms: readonly ShownRoom[] }) | null };
 
 /**
- * The live voice rooms for one page. Undefined while live data is switched off.
- * Call it inside the page's member-read boundary, which records whose names
- * were shown.
+ * The live voice rooms for one page, with how many people are in each but not
+ * who. Undefined while live data is switched off.
  */
 export async function voiceView(
   live: LiveReading | null,
   member: boolean,
-  openDb: () => Promise<Db | null>,
+  _openDb: () => Promise<Db | null>,
 ): Promise<VoiceView | undefined> {
   if (!live) return undefined;
   const audience = member ? "member" : "guest";
@@ -30,7 +29,8 @@ export async function voiceView(
   const age = { freshness: live.freshness, ageMs: live.ageMs };
   if (voice.audience === "guest")
     return { audience: "guest", snapshot: { ...age, count: voice.count, rooms: voice.rooms } };
-  const occupied = voice.rooms.some((room) => room.memberIds.length > 0);
-  const rooms = await nameOccupants(occupied ? await openDb() : null, voice.rooms);
+  // Without a database nobody is named. The site cannot see yet who hid in Discord, by an
+  // analytics opt-out or through staff.
+  const rooms = await nameOccupants(null, voice.rooms);
   return { audience: "member", snapshot: { ...age, rooms } };
 }
