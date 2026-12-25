@@ -65,10 +65,12 @@ path keeps both measurements under the root `dist/` directory even though the
 production config lives in `web/`.
 
 ```sh
-make build
-node ci/production-kit-config.mjs web/wrangler.production.jsonc web/wrangler.production.deploy.jsonc
-npx wrangler deploy --dry-run --config web/wrangler.production.deploy.jsonc --outdir "$PWD/dist/production"
-node --input-type=module <<'JS'
+(
+  set -e
+  make build
+  node ci/production-kit-config.mjs web/wrangler.production.jsonc web/wrangler.production.deploy.jsonc
+  npx wrangler deploy --dry-run --config web/wrangler.production.deploy.jsonc --outdir "$PWD/dist/production"
+  node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 for (const path of ["dist/worker.js", "dist/production/_worker.js"]) {
@@ -76,7 +78,8 @@ for (const path of ["dist/worker.js", "dist/production/_worker.js"]) {
   console.log(path, bytes.length, gzipSync(bytes).length);
 }
 JS
-npm run worker-budget
+  npm run worker-budget
+)
 ```
 
 The two lines of sizes show raw bytes followed by gzip bytes. The final

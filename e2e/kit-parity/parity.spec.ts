@@ -154,12 +154,12 @@ async function seedKitMember() {
   const identity = QA_IDENTITIES["qa-member"]!;
   const bearer = `two_${randomBytes(32).toString("base64url")}`;
   const statusHash = createHash("sha256").update(bearer).digest("hex");
+  const signature = createHmac("sha256", kitFixtureSessionSecret()).update(bearer).digest("base64");
   await withSessionDb(async (sql) => {
     await sql`
       insert into web_sessions (token_hash, status_hash, user_id, username, member, moderator, expires_at)
       values (${statusHash}, ${statusHash}, ${identity.discordId}, ${identity.username}, true, false, now() + interval '120 minutes')`;
   });
-  const signature = createHmac("sha256", kitFixtureSessionSecret()).update(bearer).digest("base64");
   return { cookie: `__Host-two_session=${bearer}.${signature}`, statusHash };
 }
 
