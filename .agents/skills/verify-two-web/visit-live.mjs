@@ -129,17 +129,22 @@ try {
         await member.goto("/");
         const rooms = member.locator('[data-live="home-hero"]');
         await expect(rooms).toContainText("Raid 1");
-        await expect(rooms).not.toContainText(SUBJECT.username);
+        await expect(rooms).toContainText("3 people");
+        const update = member.waitForResponse(
+          (response) => response.request().headers()["x-two-island"] === "live",
+        );
         await measure(
           "someone joins voice -> member's page",
           () => bot.change(setVoice([SUBJECT.userId, MODERATOR.userId, ...others, "1", "2"])),
-          () => expect(rooms).toContainText(SUBJECT.username),
+          () => expect(rooms).toContainText("7 people"),
         );
         await expect(hero).toContainText("7 of us are in voice right now.");
-        await expect(hero).not.toContainText(SUBJECT.username);
-        // Discord's pictures cannot load here, so each one gives way to its plain circle.
-        await expect(rooms.locator(".directory-avatar").first()).toBeVisible();
-        await expect(rooms.locator(".directory-avatar img")).toHaveCount(0);
+        // Neither the page nor the update it fetched says who they are.
+        for (const html of [await (await update).text(), await member.content()])
+          for (const person of [SUBJECT, MODERATOR])
+            for (const part of [person.username, person.userId])
+              assert.ok(!html.includes(part), "Nobody in voice is named");
+        await expect(member.locator(".directory-avatar")).toHaveCount(0);
         await capture(member, "member-live");
 
         await measure(
