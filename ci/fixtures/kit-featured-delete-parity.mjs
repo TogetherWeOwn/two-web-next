@@ -68,12 +68,11 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
       [kit, nativeRow.id, true],
       [off, honoRow.id, false],
     ]) {
-      const owned = target === kit;
       const editPath = `${list}/${id}`;
       const path = `${editPath}/delete`;
       const directPath = path + "?/unsupported";
       const headers = { ...html, "cf-connecting-ip": ip, "x-forwarded-for": ip };
-      const form = { method: "POST", owned, body: new URLSearchParams() };
+      const form = { method: "POST", body: new URLSearchParams() };
       const admitted = { ...form, headers: { ...headers, cookie } };
       const json = {
         ...admitted,
@@ -190,7 +189,6 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
       for (const replayTarget of [kit, off]) {
         const missing = await visit(replayTarget, path, 404, {
           ...admitted,
-          owned: replayTarget === kit,
         });
         assert.match(missing.text, /Featured content not found/);
         assert.equal(missing.headers.get("location"), null);
@@ -207,6 +205,6 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
     }
   }
   console.log(
-    "PASS installed Worker featured delete native and direct submissions, recovery, cap, bounded write, full snapshot audit, cache retirement, replay, and Hono fallback",
+    "PASS installed Worker featured delete native and direct submissions, recovery, cap, bounded write, full snapshot audit, cache retirement, and replay",
   );
 }

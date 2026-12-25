@@ -8,7 +8,7 @@ import * as eventReads from "../src/events/reads";
 import * as featuredReads from "../src/featured";
 import { featuredImageAllowed, featuredImageSrc } from "../src/featured-image";
 import { adminApp } from "./helpers/admin-app";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { waitForNoBlockedQueries } from "./helpers/wait-for-no-lock-waiters";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";

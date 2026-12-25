@@ -1,12 +1,7 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
-import { adminGuard, type AccessDecl, type Actor } from "../src/admin/guard";
 import type { Env } from "../src/env";
-import { bufferedMemberHtml } from "../src/member-reads";
-import { profileStores } from "../src/profiles/routes-stores";
-import { registerGate } from "../src/profiles/routes-gate";
-import type { ProfileApp } from "../src/profiles/routes-shared";
+import { protectedSession } from "./helpers/protected-session";
 import {
   createMemorySessionStore,
   hashToken,
@@ -83,37 +78,20 @@ function storeWithRotationLog(real: SessionStore, rotations: string[]): SessionS
 }
 
 function profileApp(store: SessionStore, rotations?: string[]) {
-  const app: ProfileApp = new Hono();
-  const deps = { sessionStore: store, accessLog: async () => true };
-  registerGate(app, deps, profileStores(deps));
-  app.get("/profile", async (c) => {
+  return protectedSession("member", store, async (id) => {
     if (rotations) await rotateDuringHandler(store, rotations.at(-1)!, MEMBER);
-    return bufferedMemberHtml(c, `<p>${c.get("viewer").id}</p>`);
+    return `<p>${id}</p>`;
   });
-  return app;
 }
 
 function adminApp(store: SessionStore, rotations?: string[]) {
-  const app = new Hono<{
-    Bindings: Env;
-    Variables: { adminActor: Actor; access: AccessDecl };
-  }>();
-  app.use("/*", adminGuard({ sessionStore: store }));
-  app.get("/admin", async (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-cookie" });
+  return protectedSession("moderator", store, async (id, path) => {
+    if (path === "/admin/missing") return new Response("Not found", { status: 404 });
+    if (path === "/admin/redirect")
+      return new Response("Redirecting", { status: 302, headers: { location: "/admin" } });
     if (rotations) await rotateDuringHandler(store, rotations.at(-1)!, MODERATOR);
-    return bufferedMemberHtml(c, `<p>${c.get("adminActor").id}</p>`);
+    return `<p>${id}</p>`;
   });
-  app.get("/admin/missing", (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-cookie-missing" });
-    return bufferedMemberHtml(c, "Not found", 404);
-  });
-  app.get("/admin/redirect", (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-cookie-redirect" });
-    c.header("location", "/admin");
-    return bufferedMemberHtml(c, "Redirecting", 302);
-  });
-  return app;
 }
 
 describe("renewed session cookies follow the live bearer", () => {

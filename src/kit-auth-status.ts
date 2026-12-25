@@ -15,7 +15,7 @@ export async function kitAuthStatusResponse(
   const cookies = signedCookiePairs(header, STATUS_COOKIE_NAMES);
   const { authenticated, status } = await readAuthStatus(
     async (name) =>
-      header ? verifySignedCookie(cookies.get(name), env.SESSION_SECRET, "hono") : null,
+      header ? verifySignedCookie(cookies.get(name), env.SESSION_SECRET, "tolerant") : null,
     () => storeForEnv(env),
     requestId,
   );

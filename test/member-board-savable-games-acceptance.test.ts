@@ -1,7 +1,7 @@
 // route-inventory: GET /leaderboards/members
 
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { noHiddenMembers } from "./helpers/bot-reads";

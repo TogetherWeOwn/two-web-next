@@ -58,7 +58,6 @@ type Observation = {
 export type DealsReadOutcome = "local_only" | "upstream_success" | "upstream_fallback";
 
 const observations = new AsyncLocalStorage<Observation>();
-const responseStatuses = new WeakMap<Response, number>();
 const referenceKey = Symbol.for("two-web-next.request-references");
 type Reference = { id: string; result?: HttpResult };
 const scope = globalThis as typeof globalThis & { [referenceKey]?: WeakMap<Request, Reference> };
@@ -81,11 +80,6 @@ export function requestReference(request: Request): string {
   const id = selectRequestId(request.headers.get("cf-ray"));
   references.set(request, { id });
   return id;
-}
-
-export function withObservedStatus(response: Response, status: number): Response {
-  responseStatuses.set(response, status);
-  return response;
 }
 
 export function setObservedRoute(request: Request, route: string, phases?: object): boolean {
@@ -257,7 +251,7 @@ export async function observeHttpRequest(
     let status = 500;
     try {
       const response = await work();
-      status = responseStatuses.get(response) ?? response.status;
+      status = response.status;
       return response;
     } catch (error) {
       observeHttpError(error, exceptionClass(error));

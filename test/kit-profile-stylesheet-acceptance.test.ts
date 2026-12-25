@@ -366,7 +366,7 @@ describe("stylesheet-only ownership and token controls", () => {
       expect(entry).toMatchObject({ enabled: true, method: "GET" });
       for (const method of ["GET", "HEAD", "POST", "PATCH"]) {
         expect(decideOwner(new Request(`${APP_URL}${path}`, { method }))).toBe(
-          method === "GET" || method === "HEAD" ? "kit" : "hono",
+          method === "GET" || method === "HEAD" ? "kit" : "unmatched",
         );
       }
     }

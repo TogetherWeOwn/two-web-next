@@ -1,10 +1,8 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
-import type { Env } from "../src/env";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { PUBLIC_EVENT_READS_PER_MINUTE } from "../src/events/routes-shared";
-import app from "./app";
+import app from "./helpers/site-app";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { Sql } from "../src/sessions";
@@ -176,11 +174,17 @@ describe("session-adjacent reads on the shared budget", () => {
     const f = fixture();
     const guest = await f.request("/events.json");
     expect(guest.status).toBe(401);
-    expect(await guest.json()).toEqual({ error: "unauthenticated" });
+    expect(await guest.json()).toEqual({
+      request_id: guest.headers.get("x-request-id"),
+      error: "unauthenticated",
+    });
     const member = await f.login();
     const res = await f.request("/events.json", { headers: { cookie: member.cookie } });
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "db_unavailable" });
+    expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
+      error: "db_unavailable",
+    });
   });
 
   it("throttles /auth/status on an exhausted shared budget with the JSON envelope", async () => {

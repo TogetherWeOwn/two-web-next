@@ -1,7 +1,7 @@
-import type { Context } from "hono";
+import { type Context, formFields } from "../http/context";
 import type { QueuePreviewVars } from "./queue-preview";
 
-function formData(body: Record<string, string | File>): Record<string, unknown> {
+function formData(body: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body)) {
     if (typeof v === "string") out[k] = v;
@@ -13,7 +13,7 @@ export async function parsedForm(
   c: Context<QueuePreviewVars>,
 ): Promise<Record<string, unknown> | null> {
   try {
-    return formData(await c.req.parseBody());
+    return formData(await formFields(c.req.raw));
   } catch {
     return null;
   }

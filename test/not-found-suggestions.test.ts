@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { renderSitePage } from "../src/site-page";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +18,7 @@ const event = {
 
 describe("404 recovery markup", () => {
   it("renders escaped event links and machine-readable dates", async () => {
-    const app = new Hono();
-    app.get("/", async (c) =>
+    const app = errorFixture(async (c) =>
       c.html(await renderSitePage({ kind: "error", code: 404, suggestions: [event] }), 404),
     );
     const res = await app.request("/");
@@ -34,8 +33,7 @@ describe("404 recovery markup", () => {
   });
 
   it("offers a labelled GET search and browse link without any suggestions", async () => {
-    const app = new Hono();
-    app.get("/", async (c) =>
+    const app = errorFixture(async (c) =>
       c.html(await renderSitePage({ kind: "error", code: 404, suggestions: [] }), 404),
     );
     const res = await app.request("/");

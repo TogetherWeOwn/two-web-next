@@ -31,7 +31,7 @@ contracts and goldens describe the original migration baseline.
 | `GET /admin/events/:key/edit` | `web/src/routes/admin/events/[key]/edit/+server.ts` (guarded 301 to `/admin/events/:key`, drops the query, GET renews a current moderator session, HEAD is bodyless) | events/view (`admin.events.legacy-edit`, moderator viewer, no event lookup) |
 | `GET /admin/join-attempts` | `web/src/routes/admin/join-attempts/+page.svelte` (`csr=false` via the group layout, shared `listJoinAttempts`/`parseJoinAttemptsQuery`/`joinAttemptsUrl` reads with the retention window and exact Discord/request-id search, classified-outage 503 mapping, private no-store, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; the detail links target the Kit detail page below) | join_attempts/list (`admin.join-attempts.index`, bridged moderator viewer) |
 | `GET /admin/join-attempts/:id` | `web/src/routes/admin/join-attempts/[id]/+page.svelte` (`csr=false` via the group layout, shared `getJoinAttempt` retention-window lookup with the Hono canonical-ID admission, classified-outage 503 mapping, private no-store, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; same outcome/source/time/trace fields, em-dash fallbacks and back navigation as the Hono detail, no raw provider/token payload) | join_attempts/view (`admin.join-attempts.show`, bridged moderator viewer) |
-| `GET /auth/recover` | `web/src/routes/auth/recover/+page.svelte` (`csr=false`, shared `#lib/Recovery.svelte` over the `RecoveryModel` shape). Both owners use the same guard order and intended-cookie signer. Kit calls the controller before resolving the document. Data URLs fall through to Hono without running recovery admission. | public |
+| `GET /auth/recover` | `web/src/routes/auth/recover/+page.svelte` (`csr=false`, shared `#lib/Recovery.svelte` over the `RecoveryModel` shape). Kit validates the destination and signs the login-intended cookie before resolving the document. The data URL returns a 404 without running recovery admission. | public |
 | `GET /profile` | `web/src/routes/profile/+page.svelte` (`csr=false`, one shared `web/src/lib/ProfileView.svelte`, member record + optional stats) | member (`profile`/`view`/`profile`) |
 | `GET /members/:user` | `web/src/routes/members/[user]/+page.svelte` (same shared view; retired `/members` directory has no route) | member (`profile`/`view`/`profiles.show`) |
 | `GET /hotzones` | `web/src/routes/hotzones/+page.svelte` (`csr=false`, thin binding over `loadHotzonesIndexData` in `src/kit-hotzones.ts`, shared `HotzoneGrid.svelte`; season grammar 400s before any read, outage 503, anonymous board-view log, same `public, max-age=300` as the Hono handler) | public |
@@ -40,7 +40,7 @@ contracts and goldens describe the original migration baseline.
 | `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; says that nobody records which hours people play) | public |
 | `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`). Kit serves event JSON at `/events/:key` and calendars at `/events/:key.ics` by default. | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) |
 | `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: authorization, season/scope/activity parsing, ranking read and `private, no-store`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) |
-| everything else | an endpoint family, or `[...path]` → `honoFetch` | — |
+| everything else | a Kit endpoint or the Kit fallback for aliases and misses. | — |
 
 The member board and the profile pages reuse the existing auth-status
 controller for stale-tab recovery and bounded sign-out. The dispatch hook adds
@@ -192,19 +192,17 @@ local Worker fixtures at each viewport above.
 
 The existing loopback workers and parity fixture already serve these anonymous
 GET pages; the browser context blocks external requests. The current journey
-needs no QA login (the single shared login belongs to the member-board tests).
+needs no QA login.
 Keep data assertions fixture-stable: pin semantic labels rather than a live
 join-count value.
 
-In `browser-smoke`, after the seed and before any browser journey mutates
-shared state, the dedicated `events-index.visual.spec.ts` captures the Kit
-`/events` page. Kit dependencies/build and this visual run precede the public-page
-visual suite and critical browser journeys. The full `parity.spec.ts` run stays
-after the critical journeys. Each parity worker spends one shared QA login and
-inserts one ranking RSVP in the disposable test database before the first
-cache-settling read. Teardown deletes only that worker's inserted row. This
-ordering keeps both visual suites on the clean seed state. The parity run is
-followed by `node ci/check-kit-parity.mjs` (loud ledger).
+The former `browser-smoke` job ran `events-index.visual.spec.ts` for the Kit
+`/events` page and the public-page visual suite on clean seed data before
+the critical journeys. It ran `parity.spec.ts` last, followed by
+`node ci/check-kit-parity.mjs`. Order matters because each Playwright worker
+logs in once on the E2E Worker and inserts a ranking RSVP before the first
+cache-settling read. Teardown removes that RSVP and uses the Kit session's
+status hash to remove its session and grace rows even after rotation.
 
 One baseline integrator owns `e2e/visual/__screenshots__/` and
 `e2e/visual/__screenshots-kit__/`: parallel migration cards never commit
@@ -270,7 +268,7 @@ need the original renderer.
   diff limit; past it the diff API returns 406 and Devin Review fails without
   reviewing. Biome skips these directories. The committed set was
   recorded at `9822a6e60c6b2229c8b823bb481c87fb29fa85c9`.
-- `test/fixtures/parity/signed-cookies.json` holds `hono/cookie` vectors for
+- `test/fixtures/parity/signed-cookies.json` holds independent Web Crypto signature vectors for
   every cookie `src/` signs (`node ci/parity/signed-cookies.mjs --write`).
 - `npm run check:route-parity` records the root Worker twice and
   fails on any difference. While the runtime inputs match the committed
@@ -391,15 +389,16 @@ session — those journeys ledger as skipped WITH the reason, never as a
 quiet pass. The signed-in non-member 403 cannot be minted by the QA seam
 (both QA identities are members), so it stays pinned hermetically
 (`test/member-leaderboard-seasonal-relative-acceptance.test.ts`,
-`test/kit-members.test.ts`). The journey uses the E2E and Kit Worker fixtures in
-`e2e/kit-parity/parity.spec.ts`, which spends one shared QA login for both
-targets: the session row is shared, and the spec re-signs the bearer token
-with the Kit fixture's own synthetic secret (`ci/kit-worker-dev.mjs`) for
-the Kit target, since the isolated fixture deliberately does not share the
-E2E worker's signing secret. The Kit target answers from the Kit load
-itself.
-The spec asserts the `kit` renderer marker on the Kit target for the served
-board to check which renderer answered.
+`test/kit-members.test.ts`).
+
+In `e2e/kit-parity/parity.spec.ts`, the E2E Worker issues a session through
+`POST /auth/qa/qa-member`. For the same QA member, `seedKitMember()` inserts
+a separate session in the disposable database and signs a new cookie with
+the Kit fixture's own secret. Each full board read rotates that Worker's
+session without invalidating the other Worker's cookie. The spec starts each
+browser visit with the target's latest cookie and copies the updated browser
+state back to that target's request context. It checks for
+`x-two-renderer: kit` on both boards.
 
 Exit codes mirror the staging gate: 0 pass, 1 journeys failed, 2
 misconfigured (one-sided URLs, non-allowlisted hosts) or all-skipped/empty
@@ -503,9 +502,10 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
 - Separately, [`parity.spec.ts`](../e2e/kit-parity/parity.spec.ts) captures
   full-page `member-board-<view>-<viewport>.png` images against the built Kit
   Worker for default/relative (populated QA member) and season/activity (empty)
-  views at both widths. It reuses the journey's single shared QA login. The
-  same spec captures the guest archive's populated and out-of-range states at
-  both widths. The populated state uses the deterministic seeded past row.
+  views at both widths. Each capture starts with the Kit Worker's latest
+  session cookie for the QA member. The same spec captures the guest archive's
+  populated and out-of-range states at both widths. The populated state uses
+  the deterministic seeded past row.
   It checks DOM/state parity for both states. These screenshots land in the Kit
   baseline directory too, but their actuals are in
   `test-results-kit-parity/`, not `test-results-kit-visual/`.
@@ -553,11 +553,9 @@ to 256B — the repository rule in `ci/budgets/README.md`):
 
 ## Parameterized journeys (`playwright.kit-parity.config.ts`)
 
-Both fixtures use Kit by default for `/events.json`, `/events.rss`,
-`/events.ics` and `/events/:key.ics`. Rerun the same journeys with
-`KIT_ROUTE_FEEDS=false` to check the Hono fallback on both Workers.
-The separate `KIT_ROUTE_EVENT_JSON=false` switch restores Hono for
-`/events/:key` without changing the feeds.
+Both fixtures use Kit for `/events.json`, `/events.rss`, `/events.ics`,
+`/events/:key.ics` and `/events/:key`. To compare releases, use separate
+builds. See [Worker rollback](runbook.md#worker-rollback).
 
 `e2e/kit-parity/parity.spec.ts` runs the journeys — past-archive
 paging and refusals (including successful Older/Newer/Back turns over 24
@@ -566,7 +564,7 @@ island contract, `/events.json` routing and privacy, normalized calendar-section
 equality), join-landing funnel, auth-recovery outcome, hot-zone grids and
 signal navigation, public feeds/SEO, reserved/API surface, cross-origin
 refusals, and the authenticated member-board journey (guest bounce, member
-views, grammar refusals; one shared QA login) — against both the E2E Worker
+views and grammar refusals) — against both the E2E Worker
 and the built Kit Worker in one run. The fixture-based unit contract and
 hot-zone Vitest suites also run in CI; preview fetch is an operator-run check.
 Bodies are origin-normalized before comparison (the E2E fixture pins the virtual
@@ -615,11 +613,11 @@ CI evidence.
 
 No tokens, session cookies, Discord secrets or PII in any artifact, log or
 ledger. Public journeys (archive, join, recovery, feeds/SEO,
-reserved/API) send no QA token and run with no logins; the hot-zone unit
-contract also sends no token; the one shared
-authenticated journey is the member board — one shared QA login in
-`e2e:kit-parity` (bearer replayed to both targets, re-signed for the Kit
-fixture secret) and one login per base in preview-gate mode only when
+reserved/API) and the hot-zone unit contract need no QA token or login.
+For the member board, `e2e:kit-parity` sends the QA login only to the E2E
+Worker. The Kit fixture seeds its own session for the same QA member.
+Each Worker rotates its session independently. The spec never sends one
+Worker's cookie to the other. The preview gate logs in once per base only when
 `KIT_PARITY_QA_TOKEN` is set. Every compared body is scrubbed and the gate
 ledgers are scanned for token shapes before upload. Token-bearing requests
 elsewhere go through `e2e/qa-request.mjs`; the failure-only scrub

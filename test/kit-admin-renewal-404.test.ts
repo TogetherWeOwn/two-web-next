@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import type { Env } from "../src/env";
@@ -74,7 +74,7 @@ function harness404() {
   }) as SessionStore["renew"];
   const deps: HookDispatchDeps = {
     appUrl: APP_URL,
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     sessionFor: kitSessionBridge(env),
     adminRenewalFor: kitAdminRenewalFor(env),
     accessSink: async () => async (entry: AccessEntry) => {

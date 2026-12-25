@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import type { Env } from "../src/env";
@@ -15,12 +14,7 @@ import {
   type KitProfileRequest,
 } from "../src/profiles/kit";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
-import {
-  consumeLoginReturn,
-  LOGIN_INTENDED_COOKIE,
-  LOGIN_NEXT_COOKIE,
-} from "../src/return-journey";
-import { decideRoute } from "../src/route-ownership";
+import { takeLoginReturn, LOGIN_INTENDED_COOKIE, LOGIN_NEXT_COOKIE } from "../src/return-journey";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string): string => readFileSync(join(root, p), "utf8");
@@ -101,10 +95,11 @@ const cookieHeader = (jar: Jar): string =>
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
 
-const callback = new Hono<{ Bindings: Env }>();
-callback.get("/consume", async (c) => c.text((await consumeLoginReturn(c)) ?? "default"));
 const consume = (jar: Jar) =>
-  callback.request("/consume", { headers: { cookie: cookieHeader(jar) } }, env);
+  takeLoginReturn(
+    new Request(env.APP_URL, { headers: { cookie: cookieHeader(jar) } }),
+    env.SESSION_SECRET,
+  );
 
 const guestBounce = async (url: string, requestedId: string | null) => {
   const deps = depsFor();
@@ -133,8 +128,8 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     const jar = applySetCookie({}, outcome.intendedCookie!);
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const done = await consume(jar);
-    expect(await done.text()).toBe("/profile?tab=games");
-    const cleared = done.headers.getSetCookie().join("\n");
+    expect(done.returnTo).toBe("/profile?tab=games");
+    const cleared = done.cookies.join("\n");
     expect(cleared).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
     expect(cleared).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
   });
@@ -147,7 +142,7 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     expect(outcome.intendedCookie, "bounce must carry the intended cookie").toBeTruthy();
     const jar = applySetCookie({}, outcome.intendedCookie!);
     const done = await consume(jar);
-    expect(await done.text()).toBe(`/members/${ALICE}?from=board`);
+    expect(done.returnTo).toBe(`/members/${ALICE}?from=board`);
   });
 
   it("the Kit read side agrees: readReturnJourney resolves the same destination", async () => {
@@ -161,7 +156,7 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     expect(journey.returnTo).toBe(`/members/${BOB}`);
   });
 
-  it("the intended cookie carries the Hono bounce attributes and a 600s TTL", async () => {
+  it("the intended cookie carries the login bounce attributes and a 600s TTL", async () => {
     const { outcome } = await guestBounce(`${APP}/profile`, null);
     const setCookie = outcome.intendedCookie ?? "";
     expect(setCookie.startsWith(`${LOGIN_INTENDED_COOKIE}=`)).toBe(true);
@@ -180,7 +175,7 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     expect(decodeURIComponent(value)).not.toBe("/profile");
     jar[LOGIN_INTENDED_COOKIE] = `${value.slice(0, -1)}${value.endsWith("A") ? "B" : "A"}`;
     const done = await consume(jar);
-    expect(await done.text()).toBe("default");
+    expect(done.returnTo).toBeNull();
   });
 
   it("a destination at exactly 512 bytes records a live cookie", async () => {
@@ -191,7 +186,7 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     const jar = applySetCookie({}, outcome.intendedCookie!);
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const done = await consume(jar);
-    expect(await done.text()).toBe(dest);
+    expect(done.returnTo).toBe(dest);
   });
 
   it.each([
@@ -219,7 +214,7 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
       applySetCookie(jar, outcome.intendedCookie!);
       expect(jar[LOGIN_INTENDED_COOKIE]).toBeUndefined();
       const done = await consume(jar);
-      expect(await done.text()).toBe("default");
+      expect(done.returnTo).toBeNull();
     },
   );
 
@@ -243,7 +238,7 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     const jar = jarFromResponse(res);
     expect(jar[LOGIN_INTENDED_COOKIE], "boundary must release the intended cookie").toBeTruthy();
     const done = await consume(jar);
-    expect(await done.text()).toBe(`/members/${ALICE}`);
+    expect(done.returnTo).toBe(`/members/${ALICE}`);
   });
 });
 
@@ -310,7 +305,7 @@ describe("passing controls: gate order and callback safety are unchanged", () =>
     ["garbage", "not-a-signed-value"],
   ])("a forged %s intended cookie is ignored at consume time", async (_label, value) => {
     const done = await consume({ [LOGIN_INTENDED_COOKIE]: value });
-    expect(await done.text()).toBe("default");
+    expect(done.returnTo).toBeNull();
   });
 
   it.each([
@@ -331,10 +326,8 @@ describe("passing controls: gate order and callback safety are unchanged", () =>
       ).split(";")[0]!;
       const jar: Jar = { [LOGIN_INTENDED_COOKIE]: signed.slice(LOGIN_INTENDED_COOKIE.length + 1) };
       const done = await consume(jar);
-      expect(await done.text()).toBe("default");
-      expect(done.headers.getSetCookie().join("\n")).toContain(
-        `${LOGIN_INTENDED_COOKIE}=; Max-Age=0`,
-      );
+      expect(done.returnTo).toBeNull();
+      expect(done.cookies.join("\n")).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
       const journey = await readReturnJourney(
         new Request(`${APP}/auth/discord`, { headers: { cookie: cookieHeader(jar) } }),
         SESSION_SECRET,

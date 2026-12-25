@@ -1,14 +1,13 @@
 # Database-outage contract
 
-The executable route inventory lives in `test/db-outage-matrix.test.ts`. Every
-registered Hono endpoint needs an explicit entry; middleware registrations are
-not endpoints. The matrix uses a refused loopback Postgres address, never a
-production or staging database. Redirect responses are inspected without
-following them, so no Discord/OAuth request is made. Requests use the configured
-trusted origin; the inventory still inspects the real router and pins every
-middleware registration, including TrustHosts and same-origin guards. The
-retired `/health`, `/healthz` and `/db-ping` diagnostics are not registered;
-join-attempt detail and both admin/API RSVP pause/reopen routes are covered.
+`test/db-outage-matrix.test.ts` compares the method and path of each endpoint
+in `siteRouteInventory()` (`test/helpers/route-inventory.ts`) with its outage
+matrix. It checks the `ALL` hook paths and RSVP fallback separately. The test
+sends requests to the Kit app with a trusted origin and a refused loopback
+Postgres address. It inspects redirects without following them and makes no
+Discord or OAuth requests. The retired `/health`, `/healthz` and `/db-ping`
+diagnostics are absent from the inventory. The matrix covers
+join-attempt detail and both admin and API RSVP pause/reopen routes.
 The legacy `/auth/discord/redirect` alias remains database-free. The ordinary
 login start persists a one-use journey and retains its `/?n=signin_failed`
 redirect when persistence fails. A matching-state callback whose journey
@@ -73,14 +72,17 @@ same envelope when the observed handler fails with a classified outage or the
 audit write fails; every other refusal (contract violation, unclassified error)
 stays its plain 503. Neither path serves the buffered member contents.
 The 503 envelope is branded HTML for browsers and sanitized JSON for JSON
-callers, private/no-store and varied on Accept. Every Hono outage 503 — the `db_unavailable` envelope and its buffered twin, `eventsUnavailable`, the maintenance page and the inline event legs — emits `Retry-After: 60` (`OUTAGE_RETRY_AFTER_SECONDS` in `src/error-responses.ts`), so machine clients wait 60 seconds before retrying.
+callers, private/no-store and varied on Accept.
+Shared database-outage 503 responses default to `Retry-After: 60`
+(`OUTAGE_RETRY_AFTER_SECONDS` in `src/error-responses.ts`). The feed handlers
+in `src/events/routes-feeds.ts` use the same delay for database outages.
 Negotiated routes compare the
 quality of HTML and JSON using the most-specific matching media range; an
 explicit `q=0` cannot be overridden by a wildcard. Equal-quality choices use
 specificity, then header order, with HTML as the default/fallback. JSON-only
-event methods and `/events.json` retain their `{error, message}` JSON envelope
+event methods and `/events.json` return JSON with `error` and `message`
 regardless of Accept, including pre-handler session failures. Machine ingress
-also remains JSON-only but preserves its separate `{reason, message}` contract:
+also remains JSON-only and uses `reason` and `message`. For example,
 configured store outages return `reason: ingress_unavailable`, never driver
 details or the event API's `error` field.
 Post-handler audit failure replaces the finalized response: protected data is

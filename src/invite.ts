@@ -34,7 +34,7 @@ function discordInvite(url: string): string | null {
     )
   )
     return null;
-  // Serialize Unicode before Hono redirects, preserving existing query and fragment escapes.
+  // Serialize Unicode before redirecting, preserving existing query and fragment escapes.
   return parts.href;
 }
 

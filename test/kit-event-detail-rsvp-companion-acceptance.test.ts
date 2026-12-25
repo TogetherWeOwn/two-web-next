@@ -414,8 +414,8 @@ describe("acceptance: disclosure and audit subjects match the route declaration"
   });
 });
 
-describe("acceptance: JSON/ICS have no Kit entries and RSVP mutations stay Hono-owned", () => {
-  it("the shipped manifest carries no JSON, feed, or mutation entry", () => {
+describe("acceptance: Kit separates the page manifest from JSON, ICS and RSVP endpoints", () => {
+  it("the page manifest carries no JSON, feed, or mutation entry", () => {
     const suspect = ROUTE_MANIFEST.filter((entry) => /ics|json|rss|rsvp|__data/i.test(entry.path));
     expect(suspect).toEqual([]);
     expect(
@@ -431,17 +431,13 @@ describe("acceptance: JSON/ICS have no Kit entries and RSVP mutations stay Hono-
     ["POST", `/e/${KEY}/rsvp`],
     ["PUT", `/events/${KEY}/rsvp`],
     ["DELETE", `/events/${KEY}/rsvp`],
-  ])("%s %s decides away from Kit: Hono answers", (method, path) => {
+  ])("%s %s is an endpoint outside the page manifest", (method, path) => {
     expect(
       decideRoute(new Request(new URL(path, APP_URL).href, { method }), ROUTE_MANIFEST),
     ).toBeUndefined();
   });
 
-  it("the Hono RSVP controller keeps the only mutation authority", () => {
-    const rsvp = read("src/events/routes-rsvp.tsx");
-    expect(rsvp).toContain('app.put("/events/:key/rsvp"');
-    expect(rsvp).toContain('app.delete("/events/:key/rsvp"');
-    expect(rsvp).toContain('app.post("/e/:key/rsvp"');
+  it("the no-JS control posts to the event RSVP endpoint", () => {
     const detail = read("web/src/lib/EventDetail.svelte");
     const control = read("web/src/lib/EventRsvp.svelte");
     expect(detail).toContain("<EventRsvp {model} />");

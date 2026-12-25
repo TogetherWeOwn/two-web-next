@@ -1,10 +1,10 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 // route-inventory: POST /logout
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import type { Env } from "../src/env";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {

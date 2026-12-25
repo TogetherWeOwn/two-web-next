@@ -75,7 +75,7 @@ export default defineConfig({
                 },
                 {
                   name: "admin",
-                  test: /\/(?:src\/(?:admin\/|index\.tsx$)|web\/src\/routes\/(?:\+page\.svelte$|admin\/.*\.svelte$))/,
+                  test: /\/(?:src\/admin\/|web\/src\/routes\/(?:\+page\.svelte$|admin\/.*\.svelte$))/,
                 },
                 {
                   name: "profiles",

@@ -1,10 +1,9 @@
 import { renderCalCard, renderMonthGrid } from "./helpers/event-pages";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env, Session } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 
-import { registerEventRoutes } from "./helpers/events-app";
+import { eventPages } from "./helpers/events-app";
 import { listCalendarPast, listUpcoming, listUpcomingForMonth } from "../src/events/reads";
 import type { CalRow } from "../src/events/pages-calendar-row";
 import { loadEventsPage } from "../src/kit-events";
@@ -182,12 +181,7 @@ const session = (): Session | null =>
         moderator: false,
       }
     : null;
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => session(),
-  async () => session(),
-);
+const app = eventPages(async () => session());
 const fixtureDb = {} as import("../src/db/index").Db;
 const discordSource = {
   upcoming: async () => [discordScheduleEvent()],

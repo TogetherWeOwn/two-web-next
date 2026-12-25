@@ -40,13 +40,9 @@ import {
   PLANNER_PATH,
   plannerPath,
 } from "../src/timezone-planner";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-projection";
@@ -73,115 +69,6 @@ vi.mock("postgres", () => ({
     throw new Error("database unavailable");
   }),
 }));
-
-type HonoPayloadRow = {
-  id: string;
-  method: "GET";
-  route: string;
-  kind: "payload" | "redirect";
-};
-
-const PUBLIC_HONO_GETS: HonoPayloadRow[] = [
-  { id: "hono-payload:home", method: "GET", route: "/", kind: "payload" },
-  { id: "hono-payload:events", method: "GET", route: "/events", kind: "payload" },
-  { id: "hono-payload:events-past", method: "GET", route: "/events/past", kind: "payload" },
-  { id: "hono-payload:event-detail", method: "GET", route: "/e/:key", kind: "payload" },
-  { id: "hono-payload:event-detail-md", method: "GET", route: "/e/:key.md", kind: "payload" },
-  { id: "hono-payload:events-md", method: "GET", route: "/events.md", kind: "payload" },
-  { id: "hono-payload:api-events", method: "GET", route: "/api/public/events", kind: "payload" },
-  {
-    id: "hono-payload:api-events-item",
-    method: "GET",
-    route: "/api/public/events/:key",
-    kind: "payload",
-  },
-  {
-    id: "hono-payload:api-community",
-    method: "GET",
-    route: "/api/public/community",
-    kind: "payload",
-  },
-  {
-    id: "hono-payload:discord-sync",
-    method: "GET",
-    route: "/leaderboards/discord-sync",
-    kind: "payload",
-  },
-  { id: "hono-payload:api-join", method: "GET", route: "/api/public/join", kind: "payload" },
-  { id: "hono-payload:join", method: "GET", route: "/join", kind: "payload" },
-  { id: "hono-payload:about", method: "GET", route: "/about", kind: "payload" },
-  { id: "hono-payload:faq", method: "GET", route: "/faq", kind: "payload" },
-  { id: "hono-payload:rules", method: "GET", route: "/rules", kind: "payload" },
-  { id: "hono-payload:privacy", method: "GET", route: "/privacy", kind: "payload" },
-  { id: "hono-payload:terms", method: "GET", route: "/terms", kind: "payload" },
-  { id: "hono-payload:about-md", method: "GET", route: "/about.md", kind: "payload" },
-  { id: "hono-payload:faq-md", method: "GET", route: "/faq.md", kind: "payload" },
-  { id: "hono-payload:rules-md", method: "GET", route: "/rules.md", kind: "payload" },
-  { id: "hono-payload:privacy-md", method: "GET", route: "/privacy.md", kind: "payload" },
-  { id: "hono-payload:terms-md", method: "GET", route: "/terms.md", kind: "payload" },
-  { id: "hono-payload:join-md", method: "GET", route: "/join.md", kind: "payload" },
-  { id: "hono-payload:llms", method: "GET", route: "/llms.txt", kind: "payload" },
-  {
-    id: "hono-payload:crossplay",
-    method: "GET",
-    route: "/tools/crossplay-checker",
-    kind: "payload",
-  },
-  {
-    id: "hono-payload:crossplay-md",
-    method: "GET",
-    route: "/tools/crossplay-checker.md",
-    kind: "payload",
-  },
-  {
-    id: "hono-payload:timezone-planner",
-    method: "GET",
-    route: "/tools/timezone-planner",
-    kind: "payload",
-  },
-  {
-    id: "hono-payload:timezone-planner-md",
-    method: "GET",
-    route: "/tools/timezone-planner.md",
-    kind: "payload",
-  },
-  { id: "hono-payload:robots", method: "GET", route: "/robots.txt", kind: "payload" },
-  { id: "hono-payload:sitemap", method: "GET", route: "/sitemap_index.xml", kind: "payload" },
-  { id: "hono-payload:openapi", method: "GET", route: "/openapi.json", kind: "payload" },
-  { id: "hono-payload:hotzones", method: "GET", route: "/hotzones", kind: "payload" },
-  {
-    id: "hono-payload:hotzones-joins",
-    method: "GET",
-    route: "/hotzones/joins",
-    kind: "payload",
-  },
-  {
-    id: "hono-payload:hotzones-voice",
-    method: "GET",
-    route: "/hotzones/voice",
-    kind: "payload",
-  },
-  {
-    id: "hono-payload:hotzones-games",
-    method: "GET",
-    route: "/hotzones/games",
-    kind: "payload",
-  },
-  { id: "hono-payload:feed-rss", method: "GET", route: "/events.rss", kind: "payload" },
-  { id: "hono-payload:feed-ics", method: "GET", route: "/events.ics", kind: "payload" },
-  {
-    id: "hono-payload:feed-event-ics",
-    method: "GET",
-    route: "/events/:key.ics",
-    kind: "payload",
-  },
-  { id: "hono-payload:discord-redirect", method: "GET", route: "/discord", kind: "redirect" },
-  { id: "hono-payload:login-redirect", method: "GET", route: "/login", kind: "redirect" },
-  { id: "hono-payload:community-redirect", method: "GET", route: "/community", kind: "redirect" },
-  { id: "hono-payload:sitemap-redirect", method: "GET", route: "/sitemap.xml", kind: "redirect" },
-];
-
-const CHECK_ID_RE = /^hono-payload:[a-z0-9-]+$/;
 
 const PROBE_SNOWFLAKE = "987654321098765432";
 const PROBE_SNOWFLAKE_2 = "876543210987654321";
@@ -520,19 +407,9 @@ describe("no-member-data detector", () => {
       expect(bytes, `fixture dropped ${needle}`).toContain(needle);
     }
   });
-
-  it("the route table carries one stable check ID per anonymous GET", () => {
-    const ids = PUBLIC_HONO_GETS.map((row) => row.id);
-    expect(new Set(ids).size, "duplicate check IDs").toBe(ids.length);
-    for (const row of PUBLIC_HONO_GETS) {
-      expect(row.id, `unstable check ID ${row.id}`).toMatch(CHECK_ID_RE);
-      expect(row.method).toBe("GET");
-    }
-    expect(PUBLIC_HONO_GETS.length).toBeGreaterThan(30);
-  });
 });
 
-describe("Hono GET / anonymous payload", () => {
+describe("Kit GET / anonymous payload", () => {
   it("serves hostile rows with aggregates only: no createdBy, usernames or bearers", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -562,7 +439,7 @@ describe("Hono GET / anonymous payload", () => {
   });
 });
 
-describe("Hono GET /events anonymous payload", () => {
+describe("Kit GET /events anonymous payload", () => {
   it("renders hostile rows with aggregates only and no member bytes", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -587,7 +464,7 @@ describe("Hono GET /events anonymous payload", () => {
   });
 });
 
-describe("Hono GET /events/past anonymous payload", () => {
+describe("Kit GET /events/past anonymous payload", () => {
   it("serves hostile archive rows with no authorship snowflakes or member bytes", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -618,7 +495,7 @@ describe("Hono GET /events/past anonymous payload", () => {
   });
 });
 
-describe("Hono GET /e/:key anonymous payload", () => {
+describe("Kit GET /e/:key anonymous payload", () => {
   it("serves the hostile event with no authorship snowflake, attendees or bearers", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -643,7 +520,7 @@ describe("Hono GET /e/:key anonymous payload", () => {
   });
 });
 
-describe("Hono GET /e/:key.md anonymous payload", () => {
+describe("Kit GET /e/:key.md anonymous payload", () => {
   it("serves the hostile event Markdown with no member bytes", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -665,7 +542,7 @@ describe("Hono GET /e/:key.md anonymous payload", () => {
   });
 });
 
-describe("Hono GET /events.md anonymous payload", () => {
+describe("Kit GET /events.md anonymous payload", () => {
   it("serves the hostile schedule Markdown with no member bytes", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -687,7 +564,7 @@ describe("Hono GET /events.md anonymous payload", () => {
   });
 });
 
-describe("Hono public JSON API anonymous payloads", () => {
+describe("Kit public JSON API anonymous payloads", () => {
   it("GET /api/public/events/:key serves the projected DTO with no member keys", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -781,11 +658,11 @@ describe("Hono public JSON API anonymous payloads", () => {
     const res = await app.request("/leaderboards/discord-sync", {}, { ...baseEnv(), ...urls });
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.text()).toBe('{"list":null}');
+    expect(await res.json()).toEqual({ list: null, request_id: expect.any(String) });
   });
 });
 
-describe("Hono GET /join anonymous payload", () => {
+describe("Kit GET /join anonymous payload", () => {
   it("renders aggregates only: no member usernames, emails or statuses", async () => {
     vi.spyOn(discordWidgetHealth, "url").mockReturnValue(null);
     vi.spyOn(discordWidgetHealth, "snapshot").mockReturnValue({
@@ -813,7 +690,7 @@ describe("Hono GET /join anonymous payload", () => {
   });
 });
 
-describe("Hono static-leaf anonymous payloads", () => {
+describe("Kit static-leaf anonymous payloads", () => {
   it("GET /tools/timezone-planner renders a shared plan and public metadata without cookies", async () => {
     const env = baseEnv();
     const response = await app.request(
@@ -866,7 +743,7 @@ describe("Hono static-leaf anonymous payloads", () => {
   });
 });
 
-describe("Hono GET /hotzones anonymous payload", () => {
+describe("Kit GET /hotzones anonymous payload", () => {
   it("serves computed aggregates with no member bytes", async () => {
     const env = baseEnv({
       ADMIN_DB: fakeDb(
@@ -887,7 +764,7 @@ describe("Hono GET /hotzones anonymous payload", () => {
   });
 });
 
-describe("Hono GET /hotzones/:signal anonymous payloads", () => {
+describe("Kit GET /hotzones/:signal anonymous payloads", () => {
   it("joins serves the live aggregate with no member bytes", async () => {
     const env = baseEnv({
       ADMIN_DB: fakeDb(
@@ -925,7 +802,7 @@ describe("Hono GET /hotzones/:signal anonymous payloads", () => {
   );
 });
 
-describe("Hono feed anonymous payloads", () => {
+describe("Kit feed anonymous payloads", () => {
   it("GET /events.rss serves hostile items with no member fields", async () => {
     const eventId = 7;
     const env = baseEnv({
@@ -992,7 +869,7 @@ describe("Hono feed anonymous payloads", () => {
   });
 });
 
-describe("Hono static discovery anonymous payloads", () => {
+describe("Kit static discovery anonymous payloads", () => {
   it("GET /tools/timezone-planner.md serves the alternate with a validator and llms.txt entry", async () => {
     const env = baseEnv();
     const response = await app.request(env.APP_URL + PLANNER_MARKDOWN, {}, env);
@@ -1051,7 +928,7 @@ describe("Hono static discovery anonymous payloads", () => {
   });
 });
 
-describe("Hono vanity-redirect anonymous GETs", () => {
+describe("Kit vanity-redirect anonymous GETs", () => {
   it.each([
     { route: "/discord", location: "https://discord.gg/invite", status: 302 },
     { route: "/login", location: "/auth/discord", status: 302 },
@@ -1157,49 +1034,5 @@ describe("member-gated negative controls", () => {
     expect(payload.data["event_key"]).toBe(EVENT_KEY);
     expect(payload.data["title"]).toBe(HOSTILE_TITLE);
     expect(payload.data["going_count"]).toBe(2);
-  });
-});
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-
-function readPackageScripts(): Record<string, string> {
-  const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
-    scripts?: Record<string, string>;
-  };
-  return pkg.scripts ?? {};
-}
-
-describe("S7 agent-runnable gate", () => {
-  it("npm run check:hono-payloads reports every route-table ID as JSON", () => {
-    const scripts = readPackageScripts();
-    const command = scripts["check:hono-payloads"];
-    expect(
-      command,
-      "missing S7 gate: package.json needs a check:hono-payloads script reporting PUBLIC_HONO_GETS",
-    ).toBeTruthy();
-    const target = command!.match(/node\s+(\S+\.mjs)/)?.[1];
-    expect(target, `unparseable gate command: ${command}`).toBeTruthy();
-    const targetPath = resolve(root, target!);
-    expect(existsSync(targetPath), `missing gate file: ${target}`).toBe(true);
-
-    const run = spawnSync("node", [targetPath, "--format", "json"], {
-      cwd: root,
-      timeout: 120_000,
-      encoding: "utf8",
-    });
-    expect(run.status, `gate failed: ${run.stderr}`.slice(0, 2000)).toBe(0);
-    const report = JSON.parse(run.stdout) as {
-      checks?: Array<{ id?: unknown; route?: unknown; status?: unknown }>;
-    };
-    expect(Array.isArray(report.checks), "gate must report a checks array").toBe(true);
-    const checks = report.checks!;
-    const byId = new Map(checks.map((check) => [check.id, check]));
-    for (const row of PUBLIC_HONO_GETS) {
-      const check = byId.get(row.id);
-      expect(check, `gate report missing stable check ID ${row.id}`).toBeTruthy();
-      expect(check!.route).toBe(row.route);
-      expect(check!.status).toBe("pass");
-    }
-    expect(checks.length).toBe(PUBLIC_HONO_GETS.length);
   });
 });

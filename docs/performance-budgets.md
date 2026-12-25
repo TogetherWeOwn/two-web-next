@@ -14,7 +14,7 @@ A green `Check` alone does not establish that these measurements ran.
 - `npm run worker-budget` checks `dist/worker.js` from the root dry run.
   The Kit output has [separate budgets](kit-parity-gates.md).
 
-## Main Worker bundle
+## Root Worker bundle
 
 The root Worker (`src/worker.ts` via `wrangler.jsonc`) wraps the built Kit
 adapter. `ci/check-worker-bundle.mjs` measures the dry-run output `dist/worker.js`
@@ -34,9 +34,8 @@ is fixed while numeric ceilings stay configurable in
 with `next_action`), `--dry-run` is the same read-only measurement, and
 unknown flags exit 2 before any subprocess or write.
 
-Measured 2026-10-18 with wrangler 4.149.0
-(`npx wrangler deploy --dry-run --outdir dist`; the `--env production`
-dry-run builds byte-identical output, so one ceiling covers both):
+The current ceilings come from the October 18, 2026 root dry run with
+Wrangler 4.149.0. They cover `dist/worker.js` only.
 
 | Bundle | Raw / gzip bytes | Ceiling |
 |---|---:|---:|
@@ -44,8 +43,54 @@ dry-run builds byte-identical output, so one ceiling covers both):
 
 Ceilings are measured size x1.25 rounded up (raw to 512 B, gzip to 256 B),
 the repository x1.25 rule in `ci/budgets/README.md`. Never relax a
-ceiling to turn a build green; a raise needs its own reviewed decision
+ceiling to turn a build green. A raise needs its own reviewed decision
 explaining what grew and why.
+
+### What changed in #3688
+
+The root entry began importing the Kit adapter in #3688. The gzip check passed
+on its parent and failed after the change. Production already used Kit.
+[The release script](../scripts/deploy.sh) builds a separate Worker with the
+generated production config. That bundle shrank.
+
+| Wrangler 4.161.0 dry run, raw / gzip bytes | `7374e2d6` | `88b7e1f4` |
+| --- | ---: | ---: |
+| Root `dist/worker.js` | 1,764,774 / 504,846 | 2,987,057 / 888,617 |
+| Production config `_worker.js` | 4,312,840 / 975,629 | 4,012,334 / 912,245 |
+
+These are single builds on Node 24.22.1. Small differences in generated files
+can change the gzip count by a few bytes. Run these commands from the root of
+a clean checkout with the lockfile dependencies installed. The absolute output
+path keeps both measurements under the root `dist/` directory even though the
+production config lives in `web/`.
+
+```sh
+(
+  set -e
+  make build
+  node ci/production-kit-config.mjs web/wrangler.production.jsonc web/wrangler.production.deploy.jsonc
+  npx wrangler deploy --dry-run --config web/wrangler.production.deploy.jsonc --outdir "$PWD/dist/production"
+  node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+for (const path of ["dist/worker.js", "dist/production/_worker.js"]) {
+  const bytes = readFileSync(path);
+  console.log(path, bytes.length, gzipSync(bytes).length);
+}
+JS
+  npm run worker-budget
+)
+```
+
+The two lines of sizes show raw bytes followed by gzip bytes. The final
+command checks only the root bundle and exits 1 while it exceeds the gzip limit.
+
+**Recommendation.** Keep the root check at its current limit. For a separate
+production bundle check, the repository rule gives 5,015,552 raw and
+1,140,480 gzip bytes from the first post-removal build. That proposal covers
+the whole upload after Wrangler bundles the adapter and its imports. It needs
+review before adoption. The existing Kit adapter budget measures the entry
+file before Wrangler bundles it.
 
 ## Minified public assets
 

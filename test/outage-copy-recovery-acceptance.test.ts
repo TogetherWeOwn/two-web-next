@@ -4,11 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { databaseUnavailable, maintenanceHandler } from "../src/errors";
-import { requestLog } from "../src/request-log";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
@@ -108,10 +107,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function hono503() {
-  const app = new Hono<{ Bindings: Env }>();
-  app.use("*", requestLog);
-  app.get("/503", maintenanceHandler());
+async function maintenance503() {
+  const app = errorFixture(maintenanceHandler(), { logged: true });
   return app.request(
     `${ORIGIN}/503?next=https://evil.example/&q=${PRIVATE}`,
     {
@@ -159,9 +156,9 @@ function link(html: string, testid: string) {
   };
 }
 
-const RENDERERS = ["Hono", "Kit"] as const;
+const RENDERERS = ["handler", "Kit"] as const;
 async function documentFor(renderer: (typeof RENDERERS)[number]) {
-  return renderer === "Hono" ? (await hono503()).text() : renderKit(503);
+  return renderer === "handler" ? (await maintenance503()).text() : renderKit(503);
 }
 
 describe.each(RENDERERS)("%s 503 recovery", (renderer) => {
@@ -197,8 +194,8 @@ describe.each(RENDERERS)("%s 503 recovery", (renderer) => {
 });
 
 describe("preservation controls", () => {
-  it("Hono keeps private/no-store, 503, the support reference and no redirect", async () => {
-    const response = await hono503();
+  it("The maintenance handler keeps private/no-store, 503, the support reference and no redirect", async () => {
+    const response = await maintenance503();
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toContain("private");
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -207,9 +204,8 @@ describe("preservation controls", () => {
     expect(await response.text()).toContain(REQUEST_ID);
   });
 
-  it("Hono negotiated outage never prints an unusable configured invite", async () => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/events", (c) => databaseUnavailable(c));
+  it("The negotiated outage never prints an unusable configured invite", async () => {
+    const app = errorFixture(databaseUnavailable);
     const response = await app.request(
       `${ORIGIN}/events`,
       { headers: { accept: "text/html" } },

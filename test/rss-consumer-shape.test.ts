@@ -1,5 +1,5 @@
 // route-inventory: GET /events.rss
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";

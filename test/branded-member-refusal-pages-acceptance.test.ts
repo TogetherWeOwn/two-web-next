@@ -4,7 +4,7 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
 
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";

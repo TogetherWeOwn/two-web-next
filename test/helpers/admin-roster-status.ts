@@ -259,7 +259,6 @@ export async function compileRosterKit() {
     platform: "node",
     write: false,
     loader: { ".css": "empty" },
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },
     logLevel: "silent",
@@ -359,8 +358,8 @@ export async function readRoster(
       appUrl: env.APP_URL,
       featuredImageHosts: "",
       manifest,
-      honoFetch: async () => {
-        throw new Error("unexpected Hono fallback in Kit fixture");
+      resolveUnmatched: async () => {
+        throw new Error("unexpected unmatched request in Kit fixture");
       },
       sessionFor: async () => locals,
       accessSink: async () => (entry) => recordAccess(fixture.db, entry),
