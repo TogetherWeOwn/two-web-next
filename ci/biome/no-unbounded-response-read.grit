@@ -81,7 +81,6 @@ or {
       r".*/bin/version-check\.mjs",
       r".*/ci/check-auth-perf\.mjs",
       r".*/ci/check-production-triggers\.mjs",
-      r".*/ci/db-readiness-projection\.mjs",
       r".*/ci/github-metadata-json\.mjs",
       r".*/ci/post-deploy-watch\.mjs",
       r".*/ci/production-deploy-gate\.mjs",
