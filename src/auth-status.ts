@@ -1,17 +1,10 @@
-import type { Context, Next } from "hono";
-import { deleteCookie, generateSignedCookie, getSignedCookie } from "hono/cookie";
+import { readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
+import { type Context, type Next } from "./http/context";
 import { AUTH_STATUS_COOKIE, AUTH_STATUS_HEADERS, readAuthStatus } from "./http/auth-status";
 import { SESSION_TTL_SECONDS, type SessionStore } from "./sessions";
 
 export { AUTH_STATUS_COOKIE };
-const OPTIONS = {
-  path: "/",
-  secure: true,
-  httpOnly: true,
-  sameSite: "Lax" as const,
-  maxAge: SESSION_TTL_SECONDS,
-};
-type Ctx = Context<any>;
+type Ctx = Context;
 
 /** This signed hash can probe liveness only. It is never accepted as a login token. */
 export async function enableAuthStatus(
@@ -35,28 +28,22 @@ export async function prepareAuthStatus(
 ): Promise<(() => void) | null> {
   const key = knownKey === undefined ? await store.statusHash(tokenHash) : knownKey;
   if (!key) return null;
-  const cookie = await generateSignedCookie(AUTH_STATUS_COOKIE, key, c.env.SESSION_SECRET, OPTIONS);
+  const cookie = await signedCookieHeader(
+    AUTH_STATUS_COOKIE,
+    key,
+    c.env.SESSION_SECRET,
+    SESSION_TTL_SECONDS,
+  );
   return () => {
     c.header("set-cookie", cookie, { append: true });
     c.set("authStatusEnabled", true);
   };
 }
 
-export function clearAuthStatus(c: Ctx): void {
-  // Mirror OPTIONS (minus maxAge): a clearing Set-Cookie without
-  // HttpOnly/SameSite is flagged by scanners (ZAP 10010/10054).
-  deleteCookie(c, AUTH_STATUS_COOKIE, {
-    path: "/",
-    secure: true,
-    httpOnly: true,
-    sameSite: "Lax",
-  });
-}
-
 export async function authStatus(c: Ctx, storeFor: () => Promise<SessionStore>): Promise<Response> {
   for (const [name, value] of Object.entries(AUTH_STATUS_HEADERS)) c.header(name, value);
   const { authenticated, status } = await readAuthStatus(
-    (name) => getSignedCookie(c, c.env.SESSION_SECRET, name),
+    (name) => readSignedCookie(c.req.raw, name, c.env.SESSION_SECRET),
     storeFor,
     c.get("requestId"),
   );

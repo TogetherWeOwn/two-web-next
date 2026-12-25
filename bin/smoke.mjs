@@ -8,12 +8,13 @@ import { hasExpectedSitemaps, headerIndexingRules } from "../ci/robots-directive
 
 export const SMOKE_PROBE_KEY = "00000000000000000000000001";
 
-const html = [
+/** Pages and text a healthy release serves. A rollback check also reads the release before it. */
+export const html = [
   ["/", /The lobby is open/],
   ["/about", /About Together We Own/],
   ["/faq", /Frequently asked questions/],
   ["/rules", /id="rules-heading"/],
-  ["/privacy", /Privacy policy/],
+  ["/privacy", /Privacy [Pp]olicy/],
   ["/events", /id="events-heading"/],
   ["/events/past", /id="past-events-heading"/],
   ["/join", /id="join-heading"/],

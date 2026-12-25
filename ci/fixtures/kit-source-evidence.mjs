@@ -32,14 +32,10 @@ export default {
     const local = new URL(incoming.url);
     if (local.pathname === "/favicon.ico") return worker.fetch(incoming, env, context);
     const profile = incoming.headers.get("x-fixture-evidence-profile");
-    const mode = incoming.headers.get("x-fixture-evidence-owner");
     if (!Object.hasOwn(profiles, profile)) return new Response(null, { status: 400 });
     const bindings = {
       ...env,
       APP_URL: profile === "outside" ? local.origin : ${JSON.stringify(STAGING_ORIGIN)},
-      KIT_ROUTE_ADMIN: mode === "on" ? "false" : "true",
-      KIT_ROUTE_ADMIN_SOURCE_EVIDENCE: mode === "default" ? undefined :
-        String(mode === "on" || mode === "both"),
       ...profiles[profile],
     };
     const url = new URL(bindings.APP_URL);
@@ -53,7 +49,6 @@ export default {
       request.headers.delete("x-fixture-evidence-stream");
     }
     request.headers.delete("x-fixture-evidence-profile");
-    request.headers.delete("x-fixture-evidence-owner");
     request.headers.set("host", url.host);
     if (request.headers.get("origin") === local.origin) request.headers.set("origin", url.origin);
     const response = await withEnv(bindings, () => worker.fetch(request, bindings, context));
@@ -64,7 +59,7 @@ export default {
   );
 }
 
-export async function assertKitSourceEvidence({ worker, honoWorker, scratch, databaseUrl, start }) {
+export async function assertKitSourceEvidence({ worker, rootWorker, scratch, databaseUrl, start }) {
   const sql = postgres(databaseUrl, { max: 1 });
   const job = randomUUID();
   const source = `sync-event:01${randomBytes(12).toString("hex").toUpperCase()}`;
@@ -104,7 +99,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
     };
     const targets = [];
     for (const [name, main] of [
-      ["hono", honoWorker],
+      ["root", rootWorker],
       ["kit", worker],
     ]) {
       const entry = join(scratch, `source-evidence-${name}.mjs`);
@@ -114,7 +109,6 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
 
     async function read(
       target,
-      mode,
       {
         url = path,
         method = "GET",
@@ -124,10 +118,9 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
         status,
         error,
         profile = "normal",
-        exact = true,
       },
     ) {
-      const label = `${target.name} ${mode} ${profile} ${method} ${url}`;
+      const label = `${target.name} ${profile} ${method} ${url}`;
       const requestId = "0123456789abcdef";
       const response = await fetch(`${target.origin}${url}`, {
         method,
@@ -147,7 +140,6 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
           "cf-ray": requestId,
           origin: target.origin,
           authorization: `Bearer ${token}`,
-          "x-fixture-evidence-owner": mode,
           "x-fixture-evidence-profile": profile,
           ...(streamed ? { "x-fixture-evidence-stream": "1" } : {}),
           ...headers,
@@ -157,11 +149,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
       const text = await response.text();
       assert.equal(response.status, status, label);
       const transportRefusal = error === "cross_origin" || status === 413;
-      assert.equal(
-        response.headers.get("x-two-renderer"),
-        (mode === "on" || mode === "both") && exact ? "kit" : null,
-        label,
-      );
+      assert.equal(response.headers.get("x-two-renderer"), "kit", label);
       assert.equal(
         response.headers.get("cache-control"),
         transportRefusal ? "no-store, private" : "private, no-store",
@@ -226,23 +214,21 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
       }
     }
 
-    const [hono, kit] = targets;
+    const [root, kit] = targets;
     async function compare(options) {
-      const direct = await read(hono, "direct", options);
-      assert.equal(await read(kit, "off", options), direct);
-      assert.equal(await read(kit, "on", options), direct);
+      const direct = await read(root, options);
+      assert.equal(await read(kit, options), direct);
       return direct;
     }
     const successfulRead = { status: 200 };
-    const expectedHash = await compare(successfulRead);
-    assert.equal(await read(kit, "default", successfulRead), expectedHash);
-    assert.equal(await read(kit, "both", successfulRead), expectedHash);
-    await read(kit, "both", {
+    await compare(successfulRead);
+    await read(kit, {
       status: 403,
       error: "evidence_forbidden",
       headers: { authorization: "Bearer wrong", cookie },
     });
     await compare({ status: 200, method: "HEAD" });
+    await compare({ status: 200, url: path.replace("evidence", "%65vidence") });
     for (const profile of ["disabled", "outside"]) {
       await compare({ status: 404, error: "evidence_disabled", profile });
     }
@@ -265,14 +251,12 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
       status: 422,
       error: "invalid_failure_id",
       url: `/admin/queue/source-evidence/%30${id}`,
-      exact: false,
     });
     for (const suffix of ["/", "/__data.json"]) {
       await compare({
         status: 404,
         error: "preview_disabled",
         url: `${path}${suffix}`,
-        exact: false,
       });
     }
     await compare({
@@ -312,7 +296,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
     });
     assert.deepEqual(await Promise.all([fixtureRows(), fixtureSessions(), readAudits()]), before);
     console.log(
-      "PASS installed source-evidence Hono fallback and Kit bearer, response, and read-only parity",
+      "PASS installed source-evidence root and installed Kit bearer, response, and read-only parity",
     );
   } finally {
     try {

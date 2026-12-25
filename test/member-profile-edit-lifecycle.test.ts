@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { jsx } from "hono/jsx";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PROFILE_COPY,
   PROFILE_EMPTY_COPY,
@@ -9,7 +8,7 @@ import {
   PROFILE_NEW_MEMBER_TESTID,
   PROFILE_PENDING_TESTID,
 } from "../src/islands/contracts";
-import { ProfilePage } from "../src/profiles/pages";
+import { renderProfile } from "./helpers/profile-view";
 
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 
@@ -144,8 +143,9 @@ class Element {
   }
 }
 
-function fixture(search = "") {
+function fixture(search = "", profile?: { hidden: boolean; dataset: { profileVersion: string } }) {
   const document = {
+    addEventListener: vi.fn(),
     activeElement: null as Element | null,
     createElement: (tag: string): Element => new Element(tag, document),
     createTextNode: (text: string): Element => {
@@ -174,6 +174,7 @@ function fixture(search = "") {
   const identityEdit = node(identityActions, "a");
   identityEdit.setAttribute("href", "#edit-heading");
   const root = node(page, "section", "profile-edit");
+  if (profile) Object.assign(root, { closest: () => profile });
   root.setAttribute("data-island", "member-profile");
   root.setAttribute("data-member-id", "100000000000000001");
   const heading = node(root, "h2");
@@ -209,6 +210,7 @@ function fixture(search = "") {
   const timers: (() => void)[] = [];
   const window = new EventTarget();
   runInNewContext(binder, {
+    AbortController: profile ? AbortController : undefined,
     document,
     window,
     fetch,
@@ -258,6 +260,336 @@ function fixture(search = "") {
 }
 
 describe("shipped member-profile edit lifecycle", () => {
+  it.each([false, true])(
+    "covers a dirty profile before sign-out navigation even if cancelled (pending check: %s)",
+    async (pending) => {
+      const profile = { hidden: true, dataset: { profileVersion: "current" } };
+      const f = fixture("", profile);
+      const match = new Response(null, { headers: { "x-two-profile-version": "current" } });
+      f.window.dispatchEvent(new Event("pageshow"));
+      f.requests[0]!.resolve(match);
+      await flush();
+      expect(profile.hidden).toBe(false);
+      f.enter({ bio: "Unsaved" });
+
+      const logout = f.document.createElement("form");
+      const assign = vi.fn(() => ({
+        covered: profile.hidden,
+        cancelled: f.departure().defaultPrevented,
+      }));
+      const confirmed = deferred<Response>();
+      runInNewContext(readFileSync("public/islands/auth-status.js", "utf8"), {
+        window: f.window,
+        document: { ...f.document, querySelector: () => logout },
+        location: { assign },
+        fetch: () => confirmed.promise,
+        setTimeout: vi.fn(),
+        clearTimeout: vi.fn(),
+        CustomEvent,
+      });
+      logout.dispatch("submit");
+      expect(profile.hidden).toBe(false);
+      if (pending) f.window.dispatchEvent(new Event("focus"));
+      confirmed.resolve(new Response(null, { status: 303 }));
+      await flush();
+      expect(assign).toHaveBeenCalledWith("/");
+      expect(assign).toHaveReturnedWith({ covered: true, cancelled: true });
+
+      if (pending) f.requests[1]!.resolve(match);
+      await flush();
+      expect(profile.hidden).toBe(true);
+      f.window.dispatchEvent(new Event("focus"));
+      f.requests.at(-1)!.resolve(match);
+      await flush();
+      expect(profile.hidden).toBe(true);
+      expect(f.form.elements.bio!.value).toBe("Unsaved");
+      expect(f.departure().defaultPrevented).toBe(true);
+    },
+  );
+
+  describe("a sign-out reply after the 10 second deadline", () => {
+    const matching = () => new Response(null, { headers: { "x-two-profile-version": "current" } });
+    const confirmed = () => new Response(null, { status: 303 });
+
+    async function timedOutSignOut() {
+      const profile = { hidden: true, dataset: { profileVersion: "current" } };
+      const f = fixture("", profile);
+      f.window.dispatchEvent(new Event("pageshow"));
+      f.requests[0]!.resolve(matching());
+      await flush();
+      f.enter({ bio: "Unsaved" });
+
+      const logout = f.document.createElement("form");
+      const button = Object.assign(f.document.createElement("button"), { disabled: false });
+      button.setAttribute("type", "submit");
+      logout.appendChild(button);
+      const attempts: ReturnType<typeof deferred<Response>>[] = [];
+      const deadlines: (() => void)[] = [];
+      const assign = vi.fn();
+      const tellOtherTabs = vi.fn();
+      runInNewContext(readFileSync("public/islands/auth-status.js", "utf8"), {
+        window: f.window,
+        document: { ...f.document, querySelector: () => logout },
+        location: { assign },
+        localStorage: { setItem: tellOtherTabs },
+        fetch: () => {
+          const attempt = deferred<Response>();
+          attempts.push(attempt);
+          return attempt.promise;
+        },
+        setTimeout: (callback: () => void, ms: number) => ms === 10_000 && deadlines.push(callback),
+        clearTimeout: vi.fn(),
+        CustomEvent,
+      });
+      const alert = () =>
+        logout.querySelector('[role="alert"]')?.getAttribute("data-testid") ?? null;
+      logout.dispatch("submit");
+      deadlines[0]!();
+      expect([profile.hidden, alert(), button.disabled]).toEqual([
+        false,
+        "logout-unconfirmed",
+        false,
+      ]);
+      return { ...f, profile, logout, button, attempts, alert, assign, tellOtherTabs };
+    }
+
+    it("hides private details once confirmed, without leaving the page or losing the draft", async () => {
+      const f = await timedOutSignOut();
+      f.attempts[0]!.resolve(confirmed());
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      f.requests.at(-1)!.resolve({ ok: false, status: 0, type: "opaqueredirect" });
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      expect(f.assign).not.toHaveBeenCalled();
+      // Other windows hear one profile recheck carrying only the time, never an auth recheck.
+      expect(f.tellOtherTabs.mock.calls).toEqual([
+        ["two:profile-recheck", expect.stringMatching(/^\d+$/)],
+      ]);
+      expect(f.form.elements.bio!.value).toBe("Unsaved");
+      expect(f.departure().defaultPrevented).toBe(true);
+    });
+
+    it.each(["refused", "failed"])("keeps the profile and retry when it %s", async (outcome) => {
+      const f = await timedOutSignOut();
+      if (outcome === "refused") f.attempts[0]!.resolve(new Response(null, { status: 503 }));
+      else f.attempts[0]!.reject(new Error("offline"));
+      await flush();
+      expect([f.profile.hidden, f.alert(), f.button.disabled]).toEqual([
+        false,
+        "logout-unconfirmed",
+        false,
+      ]);
+
+      f.logout.dispatch("submit");
+      f.attempts[1]!.resolve(confirmed());
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      expect(f.assign).toHaveBeenCalledWith("/");
+      expect(f.tellOtherTabs).toHaveBeenCalledOnce();
+    });
+
+    it("hides private details when an earlier attempt is confirmed during a later one", async () => {
+      const f = await timedOutSignOut();
+      f.logout.dispatch("submit");
+      f.attempts[0]!.resolve(confirmed());
+      await flush();
+      expect([f.profile.hidden, f.button.disabled]).toEqual([true, true]);
+      f.requests.at(-1)!.resolve({ ok: false, status: 0, type: "opaqueredirect" });
+      f.attempts[1]!.resolve(new Response(null, { status: 503 }));
+      await flush();
+      expect([f.profile.hidden, f.alert(), f.button.disabled]).toEqual([
+        true,
+        "logout-error",
+        false,
+      ]);
+    });
+
+    it("keeps a newer sign-in by the same member and its draft", async () => {
+      const f = await timedOutSignOut();
+      f.attempts[0]!.resolve(confirmed());
+      await flush();
+      expect(f.profile.hidden).toBe(true);
+      f.requests.at(-1)!.resolve(matching());
+      await flush();
+      expect(f.profile.hidden).toBe(false);
+      expect(f.form.elements.bio!.value).toBe("Unsaved");
+    });
+  });
+
+  describe.each(["broadcast", "storage"])(
+    "a second visible window when the first signs out late (%s)",
+    (path) => {
+      const matching = () =>
+        new Response(null, { headers: { "x-two-profile-version": "current" } });
+      const windows: EventTarget[] = [];
+      afterEach(() => {
+        for (const window of windows.splice(0)) window.dispatchEvent(new Event("pagehide"));
+      });
+
+      async function open() {
+        const profile = { hidden: true, dataset: { profileVersion: "current" } };
+        const f = fixture("", profile);
+        const logout = f.document.createElement("form");
+        const replies: ReturnType<typeof deferred<Response>>[] = [];
+        const sent: string[] = [];
+        const deadlines: (() => void)[] = [];
+        const navigate = vi.fn();
+        const stored: string[] = [];
+        runInNewContext(readFileSync("public/islands/auth-status.js", "utf8"), {
+          window: f.window,
+          document: { ...f.document, querySelector: () => logout },
+          location: { assign: navigate, reload: navigate, pathname: "/profile", search: "" },
+          BroadcastChannel: path === "broadcast" ? BroadcastChannel : undefined,
+          localStorage: {
+            setItem(key: string, newValue: string) {
+              stored.push(key);
+              for (const other of windows)
+                if (other !== f.window)
+                  other.dispatchEvent(Object.assign(new Event("storage"), { key, newValue }));
+            },
+          },
+          fetch: (url: string) => {
+            sent.push(url);
+            const reply = deferred<Response>();
+            replies.push(reply);
+            return reply.promise;
+          },
+          setTimeout: (callback: () => void, ms: number) => {
+            if (ms === 10_000) deadlines.push(callback);
+            else setTimeout(callback, 0);
+            return 1;
+          },
+          clearTimeout: vi.fn(),
+          AbortController,
+          CustomEvent,
+        });
+        windows.push(f.window);
+        f.window.dispatchEvent(new Event("pageshow"));
+        f.requests[0]!.resolve(matching());
+        await flush();
+        f.enter({ bio: "Unsaved" });
+        expect(profile.hidden).toBe(false);
+        return { ...f, profile, logout, replies, sent, deadlines, navigate, stored };
+      }
+      async function timedOut() {
+        const [first, second] = [await open(), await open()];
+        first.logout.dispatch("submit");
+        first.deadlines[0]!();
+        return { first, second };
+      }
+      // Real channels deliver after a few turns, so give an unwanted message time to arrive.
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+      it("hides the profile there without focus, a session check or navigation", async () => {
+        const { first, second } = await timedOut();
+        first.replies[0]!.resolve(new Response(null, { status: 303 }));
+        await settle();
+        expect([first.profile.hidden, second.profile.hidden]).toEqual([true, true]);
+        second.requests.at(-1)!.resolve({ ok: false, status: 0, type: "opaqueredirect" });
+        await settle();
+        expect(second.profile.hidden).toBe(true);
+        expect(second.form.elements.bio!.value).toBe("Unsaved");
+        expect(second.sent).toEqual([]);
+        expect(first.stored).not.toContain("two:auth-recheck");
+        for (const window of [first, second]) expect(window.navigate).not.toHaveBeenCalled();
+      });
+
+      it("shows the profile and draft again there after a newer sign-in", async () => {
+        const { first, second } = await timedOut();
+        first.replies[0]!.resolve(new Response(null, { status: 303 }));
+        await settle();
+        expect(second.profile.hidden).toBe(true);
+        second.requests.at(-1)!.resolve(matching());
+        await settle();
+        expect(second.profile.hidden).toBe(false);
+        expect(second.form.elements.bio!.value).toBe("Unsaved");
+      });
+
+      it.each(["refused", "failed"])(
+        "leaves the profile there alone when it %s",
+        async (outcome) => {
+          const { first, second } = await timedOut();
+          if (outcome === "refused") first.replies[0]!.resolve(new Response(null, { status: 503 }));
+          else first.replies[0]!.reject(new Error("offline"));
+          await settle();
+          expect([first.profile.hidden, second.profile.hidden]).toEqual([false, false]);
+          expect(second.requests).toHaveLength(1);
+
+          first.logout.dispatch("submit");
+          first.replies[1]!.resolve(new Response(null, { status: 303 }));
+          await settle();
+          expect(first.navigate).toHaveBeenCalledWith("/");
+          expect(second.profile.hidden).toBe(true);
+          expect(second.sent).toEqual(["/auth/status"]);
+        },
+      );
+    },
+  );
+
+  it("only reveals the owner and games for the latest matching profile check", async () => {
+    const profile = { hidden: true, dataset: { profileVersion: "original" } };
+    const root = { closest: () => profile, querySelector: () => null };
+    const window = new EventTarget();
+    const document = Object.assign(new EventTarget(), { querySelector: () => root });
+    const location = { reload: vi.fn() };
+    const pending = deferred<Response>();
+    const reply = (version: string) =>
+      new Response(null, { headers: { "x-two-profile-version": version } });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(reply("original"))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(reply("different owner or edition"));
+    runInNewContext(binder, { window, document, location, fetch, AbortController });
+
+    window.dispatchEvent(new Event("pageshow"));
+    await flush();
+    expect(profile.hidden).toBe(false);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(profile.hidden).toBe(true);
+    window.dispatchEvent(new Event("pageshow"));
+    window.dispatchEvent(new Event("two:auth-recheck"));
+    await flush();
+    pending.resolve(reply("original"));
+    await flush();
+    expect(profile.hidden).toBe(true);
+    expect(location.reload).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("focus"));
+    await flush();
+    expect(profile.hidden).toBe(true);
+    expect(location.reload).toHaveBeenCalledOnce();
+  });
+
+  it.each(["#account-games", "#saved-games", "#missing", ""])(
+    "goes to the section the address names once the profile first shows (%s)",
+    async (hash) => {
+      const profile = { hidden: true, dataset: { profileVersion: "current" } };
+      const root = { closest: () => profile, querySelector: () => null };
+      const window = new EventTarget();
+      const shownWhenScrolled: [string, boolean][] = [];
+      const document = Object.assign(new EventTarget(), {
+        querySelector: () => root,
+        getElementById: (id: string) =>
+          ["account-games", "saved-games"].includes(id)
+            ? { scrollIntoView: () => shownWhenScrolled.push([id, !profile.hidden]) }
+            : null,
+      });
+      const fetch = vi.fn(
+        async () => new Response(null, { headers: { "x-two-profile-version": "current" } }),
+      );
+      runInNewContext(binder, { window, document, location: { hash }, fetch, AbortController });
+      for (const event of ["pageshow", "focus"]) {
+        window.dispatchEvent(new Event(event));
+        await flush();
+        expect(profile.hidden).toBe(false);
+      }
+      expect(shownWhenScrolled).toEqual(hash.endsWith("-games") ? [[hash.slice(1), true]] : []);
+    },
+  );
+
   it("warns only while the profile differs from its accepted baseline", async () => {
     const f = fixture();
     expect(f.departure().defaultPrevented).toBe(false);
@@ -827,7 +1159,7 @@ describe("shipped member-profile edit lifecycle", () => {
   });
 
   it("preserves the visible no-JS POST form and hides enhancement-only re-edit control", () => {
-    const html = jsx(ProfilePage, {
+    const html = renderProfile({
       member: {
         id: "100000000000000001",
         username: "Fixture",
@@ -838,13 +1170,13 @@ describe("shipped member-profile edit lifecycle", () => {
       },
       isOwner: true,
       appUrl: "https://next.example.test",
-    }).toString();
+    });
     expect(html).toMatch(
       /<form method="post" action="\/members\/100000000000000001" data-testid="profile-form">/,
     );
     expect(html).toContain('name="_method" value="PATCH"');
     expect(html).toMatch(
-      /<div data-testid="profile-edit-control" hidden=""><button class="btn" type="button" data-testid="profile-edit-again">/,
+      /<div data-testid="profile-edit-control" hidden=""><button[^>]* type="button" data-testid="profile-edit-again">/,
     );
     expect(html).toContain('data-testid="profile-bio"');
     expect(html).toContain('data-testid="profile-games"');
@@ -852,7 +1184,7 @@ describe("shipped member-profile edit lifecycle", () => {
     expect(html).toContain('name="website"');
     expect(html).toContain('name="formOpenedAt"');
     expect(html).toContain('type="reset" data-testid="profile-cancel"');
-    const viewer = jsx(ProfilePage, {
+    const viewer = renderProfile({
       member: {
         id: "100000000000000001",
         username: "Fixture",
@@ -863,7 +1195,7 @@ describe("shipped member-profile edit lifecycle", () => {
       },
       isOwner: false,
       appUrl: "https://next.example.test",
-    }).toString();
+    });
     expect(viewer).not.toContain('data-testid="profile-edit-again"');
     expect(viewer).not.toContain('data-testid="profile-new-member"');
   });

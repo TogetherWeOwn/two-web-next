@@ -180,35 +180,24 @@ describe("GET /discord invite floor", () => {
 });
 
 describe("join recovery invite", () => {
-  it.each<[string, string]>([
-    ...malformedInvites.map((configured): [string, string] => [configured, FALLBACK_INVITE]),
-    ...campaignInvites.map((configured): [string, string] => [
-      configured,
-      new URL(configured).href,
-    ]),
-    [
-      "https://discord.com/invite/Ab_12-cD?utm_source=web#campaign",
-      "https://discord.com/invite/Ab_12-cD?utm_source=web#campaign",
-    ],
-    ["https://discord.com/login", FALLBACK_INVITE],
-    ["https://discord.com/oauth2/authorize", FALLBACK_INVITE],
-    ["https://synthetic-user:synthetic-password@discord.gg/Ab12", FALLBACK_INVITE],
-    ["https://discord.gg:8443/Ab12", FALLBACK_INVITE],
-  ])("uses the same validated destination: %s", async (configured, destination) => {
-    const e: EnvWithJoin = {
-      ...env,
-      DISCORD_INVITE_URL: configured,
-      JOIN_DEPS: { store: async () => null },
-    };
-    const network = vi.fn(() => {
-      throw new Error("recovery must not call Discord");
-    });
-    vi.stubGlobal("fetch", network);
-    const res = await app.request("/join/callback?error=access_denied", {}, e);
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
-    if (configured !== destination) expect(html).not.toContain(configured);
-    expect(network).not.toHaveBeenCalled();
-  });
+  it.each([...malformedInvites, ...campaignInvites])(
+    "leads to the join page and never prints the configured value: %s",
+    async (configured) => {
+      const e: EnvWithJoin = {
+        ...env,
+        DISCORD_INVITE_URL: configured,
+        JOIN_DEPS: { store: async () => null },
+      };
+      const network = vi.fn(() => {
+        throw new Error("recovery must not call Discord");
+      });
+      vi.stubGlobal("fetch", network);
+      const res = await app.request("/join/callback?error=access_denied", {}, e);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('href="/join" data-testid="recovery-invite"');
+      expect(html).not.toContain(configured.replaceAll("&", "&amp;"));
+      expect(network).not.toHaveBeenCalled();
+    },
+  );
 });

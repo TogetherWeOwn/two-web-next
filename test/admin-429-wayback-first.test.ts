@@ -46,8 +46,6 @@ const RECOVERABILITY_PHRASES = [
   "back button",
 ];
 
-const INVITE = "https://discord.gg/invite";
-
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });
@@ -155,7 +153,7 @@ describe("admin-path 429 shows the admin way back (Hono)", () => {
       expect(html).toContain("Slow down a little");
       expectWayback(html, href);
       expect(html).toContain('data-testid="error-invite"');
-      expect(html).toContain(`href="${INVITE}"`);
+      expect(html).toContain('href="/join"');
       expect(html).toContain('data-testid="error-home"');
       expectNoStoreWork(throttle);
     },
@@ -163,7 +161,7 @@ describe("admin-path 429 shows the admin way back (Hono)", () => {
 
   it("non-admin 429 carries no admin way back", async () => {
     const { rateLimitExceeded } = await import("../src/errors");
-    const fixture = new Hono();
+    const fixture = new Hono<{ Bindings: import("../src/env").Env }>();
     fixture.get("/429", (c) => rateLimitExceeded(c));
     const response = await fixture.request("/429", {}, env);
     expect(response.status).toBe(429);
@@ -205,7 +203,7 @@ describe("admin-path 429 shows the admin way back (Hono)", () => {
 
   it("bare JSON envelope keeps its exact bytes", async () => {
     const { rateLimitExceeded } = await import("../src/errors");
-    const fixture = new Hono();
+    const fixture = new Hono<{ Bindings: import("../src/env").Env }>();
     fixture.get("/limited", (c) => rateLimitExceeded(c, 30));
     const response = await fixture.request(
       "/limited",
@@ -238,7 +236,7 @@ describe("draft-loss honesty", () => {
 describe("404/410/403/413 shells untouched", () => {
   it("forbidden keeps its shell with no admin way back", async () => {
     const { forbidden } = await import("../src/errors");
-    const fixture = new Hono();
+    const fixture = new Hono<{ Bindings: import("../src/env").Env }>();
     fixture.get("/forbidden", (c) => forbidden(c));
     const response = await fixture.request("/forbidden", {}, env);
     expect(response.status).toBe(403);
@@ -250,7 +248,7 @@ describe("404/410/403/413 shells untouched", () => {
 
   it("not-found keeps its shell with no admin way back", async () => {
     const { notFoundHandler } = await import("../src/errors");
-    const fixture = new Hono();
+    const fixture = new Hono<{ Bindings: import("../src/env").Env }>();
     fixture.notFound(notFoundHandler);
     const response = await fixture.request("/definitely-not-here", {}, env);
     expect(response.status).toBe(404);
@@ -262,7 +260,7 @@ describe("404/410/403/413 shells untouched", () => {
 
   it("gone keeps its shell with no admin way back", async () => {
     const { gone } = await import("../src/errors");
-    const fixture = new Hono();
+    const fixture = new Hono<{ Bindings: import("../src/env").Env }>();
     fixture.get("/gone", (c) => gone(c));
     const response = await fixture.request("/gone", {}, env);
     expect(response.status).toBe(410);
@@ -274,7 +272,7 @@ describe("404/410/403/413 shells untouched", () => {
 
   it("payload-too-large keeps its shell with no admin way back", async () => {
     const { payloadTooLarge } = await import("../src/errors");
-    const fixture = new Hono();
+    const fixture = new Hono<{ Bindings: import("../src/env").Env }>();
     fixture.post("/upload", (c) => payloadTooLarge(c));
     const response = await fixture.request("/upload", { method: "POST" }, env);
     expect(response.status).toBe(413);

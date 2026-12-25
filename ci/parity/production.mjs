@@ -30,26 +30,19 @@ import { listPublicFiles, METHODS, slug } from "./vectors.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const build = ".svelte-kit/cloudflare";
-const families = ["ARCHIVE", "STATIC", "EVENTS", "HOME", "JOIN"];
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 export function productionTargets(root, kit) {
   const production = root.env?.production;
   assert.equal(production?.name, "two-web-next-production");
   const hono = { ...root, ...production };
-  assert.equal(hono.main, "src/worker.ts", "expected the pure Hono entry");
-  assert.equal(hono.assets?.directory, "./public", "expected the pure Hono assets");
+  assert.equal(hono.main, "src/worker.ts", "expected the root Worker entry");
+  assert.equal(hono.assets?.directory, "./public", "expected the root Worker assets");
   assert.equal(kit.name, production.name, "candidate script must match production");
   const origin = new URL(production.vars.APP_URL);
   assert.equal(origin.protocol, "https:");
   assert.equal(kit.vars?.APP_URL, origin.origin, "candidate must use the production origin");
   assert.equal(production.vars.APP_URL, origin.origin);
-  const keys = Object.keys(kit.vars).filter((key) => key.startsWith("KIT_ROUTE_"));
-  const flags = {};
-  for (const flag of new Set([...families.map((name) => `KIT_ROUTE_${name}`), ...keys])) {
-    assert.equal(kit.vars[flag], "false", `production parity requires ${flag}=false`);
-    flags[flag] = kit.vars[flag];
-  }
   assert.equal(kit.main, `${build}/${ENTRY_NAME}`);
   assert.equal(kit.assets?.directory, build);
   for (const assets of [hono.assets, kit.assets]) assert.equal(assets?.binding, "ASSETS");
@@ -64,7 +57,6 @@ export function productionTargets(root, kit) {
     return { main, compatibility_date, compatibility_flags, assets, queues, vars };
   };
   return {
-    flags,
     hono: local(hono, join(repo, hono.main), join(repo, hono.assets.directory)),
     kit: (worker, assets) => local(kit, worker, assets),
   };
@@ -351,7 +343,7 @@ async function main() {
   const rootText = rootBytes.toString();
   const kitText = kitBytes.toString();
   assertKitProductionCandidate(rootText, kitText);
-  const { hono, kit, flags } = productionTargets(
+  const { hono, kit } = productionTargets(
     readWranglerConfig(rootText),
     readWranglerConfig(kitText),
   );
@@ -363,7 +355,6 @@ async function main() {
   const identity = {
     ...context,
     productionOrigin: hono.vars.APP_URL,
-    flags,
     honoConfigSha256: hash(rootBytes),
     kitConfigSha256: hash(kitBytes),
     installedOutputSha256: hash(JSON.stringify(files)),
@@ -448,7 +439,7 @@ async function main() {
       cutoverReadiness,
     };
     await save("comparison.json", comparison);
-    console.log(report(diff, "Hono vs installed Kit (production origin, all families off)"));
+    console.log(report(diff, "Root vs installed Kit (production origin)"));
     console.log(report({ ...assets, approved: [], unused: [] }, "pre-hook and edge asset parity"));
     if (diff.failures.length || assets.failures.length) {
       process.exitCode = 1;

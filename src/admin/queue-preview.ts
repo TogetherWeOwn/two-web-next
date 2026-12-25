@@ -1,6 +1,6 @@
-import type { Context, Next } from "hono";
+import { type Context, type Next } from "../http/context";
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 import { parseFailureId, previewFailedJob, type FailedJobPreview } from "../jobs/preview";
 import { bufferedMemberJson, declareMemberResult } from "../member-reads";
@@ -20,7 +20,7 @@ export type QueuePreviewVars = {
 function previewFailureId(c: Context<QueuePreviewVars>, selector?: string): number | null {
   const preview = c.get("queuePreviewAudit");
   if (preview) return preview.failure.id;
-  return parseFailureId(selector ?? c.req.param("id") ?? "");
+  return parseFailureId(selector ?? c.req.param?.("id") ?? "");
 }
 
 export async function recordQueuePreviewAccess(
@@ -44,7 +44,7 @@ export async function recordQueuePreviewAccess(
           observedAt: { before: null, after: preview.observedAt },
         })})`;
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 
@@ -93,7 +93,7 @@ export async function queuePreviewAdmission(
 }
 
 export function queuePreviewHandler(c: Context<QueuePreviewVars>) {
-  return respondQueuePreview(c, c.req.param("id") ?? "");
+  return respondQueuePreview(c, c.req.param?.("id") ?? "");
 }
 
 export async function respondQueuePreview(c: Context<QueuePreviewVars>, selector: string) {

@@ -3,7 +3,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { generateSignedCookie } from "hono/cookie";
 import postgres from "postgres";
-import { KIT_EVENT_CALENDAR_ROUTE } from "../../src/events/kit-event-calendar-route.ts";
 import { KIT_EVENT_JSON_ROUTE } from "../../src/events/kit-json-routes.ts";
 import { KIT_STATIC_FEED_ROUTES } from "../../src/events/kit-static-feed-routes.ts";
 import { KIT_SECURITY_TXT_ROUTE } from "../../src/kit-security-txt-route.ts";
@@ -64,6 +63,7 @@ async function assertMountedEndpoints() {
     [
       ["GET", "/robots.txt"],
       ["GET", sitemap],
+      ["GET", "/sitemap.xml"],
     ],
   );
   assert.deepEqual(
@@ -95,21 +95,19 @@ async function assertMountedEndpoints() {
   );
   assert.deepEqual(
     detailRoutes.map(({ id }) => id),
-    [KIT_EVENT_CALENDAR_ROUTE.dynamic.id, KIT_EVENT_JSON_ROUTE.dynamic.id],
+    ["/events/[key].ics", KIT_EVENT_JSON_ROUTE.dynamic.id],
     "the calendar suffix matches before the generic detail endpoint",
   );
   assert.equal(detailRoutes[0].page, null, "per-event ICS is endpoint only");
   assert.equal(typeof detailRoutes[0].endpoint, "function", "per-event ICS is mounted");
   assert.deepEqual(
-    inventory
-      .filter(({ path }) => path === KIT_EVENT_CALENDAR_ROUTE.path)
-      .map(({ method }) => method),
+    inventory.filter(({ path }) => path === "/events/:file{.+\\.ics}").map(({ method }) => method),
     ["GET"],
-    "mounted Hono per-event ICS registration",
+    "recorded per-event ICS registration",
   );
 }
 
-async function request(worker, path, { method = "GET", headers, status, renderer = null }) {
+async function request(worker, path, { method = "GET", headers, status }) {
   const label = `${worker.name}: ${method} ${path}`;
   const response = await fetch(`${worker.origin}${path}`, {
     method,
@@ -124,7 +122,7 @@ async function request(worker, path, { method = "GET", headers, status, renderer
   });
   const body = await response.text();
   if (status !== undefined) assert.equal(response.status, status, label);
-  assert.equal(response.headers.get("x-two-renderer"), renderer, `${label}: owner`);
+  assert.equal(response.headers.get("x-two-renderer"), "kit", `${label}: owner`);
   const id = response.headers.get("x-request-id");
   assert.match(id ?? "", /^(?:[0-7][0-9A-HJKMNP-TV-Z]{25}|[0-9a-f]{16}(?:-[A-Z]{3})?)$/i, label);
   assert.notEqual(id, "0123456789abcdef", `${label}: ignores caller request ID`);
@@ -153,24 +151,15 @@ function sessionRenewal(headers) {
 }
 
 export async function assertStaticFeedParity({
-  hono,
+  root,
   kit,
-  feedOn,
-  startKit,
+  installed,
   startSecurityTxtPair,
   databaseUrl,
   assertSubscriptionRollback,
 }) {
   await assertMountedEndpoints();
-  const seoOn = await startKit("kit-seo-on", {
-    APP_URL: `${hono.origin}/`,
-    KIT_ROUTE_FEEDS: "false",
-    KIT_ROUTE_SEO: "true",
-    KIT_ROUTE_SECURITY_TXT: "false",
-    KIT_ROUTE_EVENT_JSON: "true",
-    KIT_ROUTE_EVENT_WRITES: "true",
-  });
-  const modes = [hono, kit, seoOn, feedOn];
+  const modes = [root, kit, installed];
   const sql = postgres(databaseUrl, { max: 1 });
   const writeBucket = `event-write:${fixtureIp}`;
   const buckets = [`events-read:${fixtureIp}`, writeBucket];
@@ -200,8 +189,8 @@ export async function assertStaticFeedParity({
         .replaceAll(result.id, "REQUEST_ID");
     assert.equal(actual.status, direct.status, path);
     assert.equal(
-      normalize(actual, target === kit ? kit.origin : hono.origin),
-      normalize(direct, hono.origin),
+      normalize(actual, target === kit ? kit.origin : root.origin),
+      normalize(direct, root.origin),
       `${target.name}: ${path} body`,
     );
     for (const name of wireHeaders) {
@@ -215,9 +204,9 @@ export async function assertStaticFeedParity({
     if (target !== kit) assert.equal(actual.headers.get("etag"), direct.headers.get("etag"), path);
   }
 
-  async function compareFallback(target, method, path, status, origin = hono.origin) {
+  async function compareBoundary(target, method, path, status, origin = root.origin) {
     const options = { method, status, headers: { origin } };
-    const direct = await request(hono, path, options);
+    const direct = await request(root, path, options);
     const actual = await request(target, path, options);
     compare(actual, direct, target, path);
   }
@@ -235,16 +224,15 @@ export async function assertStaticFeedParity({
     for (const method of ["GET", "HEAD"]) {
       const path = `${securityTxt}?crawler=1`;
       const options = { method, status: 200, headers };
-      const httpBaseline = await request(hono, path, options);
+      const httpBaseline = await request(root, path, options);
       const httpsBaseline = await request(direct, path, options);
       for (const [target, baseline] of [
         [kit, httpBaseline],
-        [seoOn, httpBaseline],
+        [installed, httpBaseline],
         [enabled, httpsBaseline],
       ]) {
         const actual = await request(target, path, {
           ...options,
-          renderer: target === enabled ? "kit" : null,
         });
         compare(actual, baseline, target, path);
         assert.equal(actual.headers.get("content-type"), "text/plain; charset=utf-8");
@@ -293,7 +281,7 @@ export async function assertStaticFeedParity({
       if (status !== 200) assert.equal(actual.headers.get("cache-control"), "no-store, private");
     }
     console.log(
-      "PASS built Worker security.txt absent/off/on: host policy, exact ownership and wire parity",
+      "PASS built Worker security.txt on root and installed builds: host policy, exact ownership and wire parity",
     );
   }
 
@@ -303,7 +291,7 @@ export async function assertStaticFeedParity({
       const ip = `192.0.2.${130 + index}`;
       const bucket = `events-read:${ip}`;
       buckets.push(bucket);
-      const canonical = target === kit ? kit.origin : hono.origin;
+      const canonical = target === kit ? kit.origin : root.origin;
       const headers = {
         "cf-connecting-ip": ip,
         "x-forwarded-for": ip,
@@ -312,6 +300,18 @@ export async function assertStaticFeedParity({
         "if-modified-since": "Fri, 01 Jan 2100 00:00:00 GMT",
         cookie: "__Host-two_session=fixture",
       };
+      for (const method of ["GET", "HEAD"]) {
+        const label = `${method} /sitemap.xml`;
+        const result = await request(target, "/sitemap.xml?crawler=1", {
+          method,
+          headers,
+          status: 301,
+        });
+        assert.equal(result.headers.get("location"), sitemap, label);
+        assert.equal(result.body, "", label);
+        if (target === root) baseline.set(label, result);
+        else compare(result, baseline.get(label), target, label);
+      }
       for (const [path, type, expectedHits] of [
         ["/robots.txt", "text/plain", 0],
         [sitemap, "application/xml", 2],
@@ -322,9 +322,8 @@ export async function assertStaticFeedParity({
             method,
             headers,
             status: 200,
-            renderer: target === seoOn ? "kit" : null,
           });
-          if (target === hono) baseline.set(label, result);
+          if (target === root) baseline.set(label, result);
           else compare(result, baseline.get(label), target, label);
           assert.equal(result.headers.get("content-type"), `${type}; charset=UTF-8`, label);
           assert.equal(result.headers.get("cache-control"), "public, max-age=3600", label);
@@ -355,10 +354,8 @@ export async function assertStaticFeedParity({
       }
 
       await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 58)`;
-      const renderer = target === seoOn ? "kit" : null;
       const json = await request(target, sitemap, {
         status: 429,
-        renderer,
         headers: { ...headers, accept: "application/json" },
       });
       const retryAfter = json.headers.get("retry-after");
@@ -380,13 +377,12 @@ export async function assertStaticFeedParity({
         const html = await request(target, sitemap, {
           method,
           status: 429,
-          renderer,
           headers: { ...headers, accept: "application/json;q=0, text/html" },
         });
         assert.match(html.headers.get("retry-after") ?? "", /^[1-9][0-9]*$/);
         assert.equal(html.headers.get("content-type"), "text/html; charset=UTF-8");
         if (method === "GET") assert.ok(html.body.includes(html.id), `${label}: support reference`);
-        if (target === hono) baseline.set(label, html);
+        if (target === root) baseline.set(label, html);
         else compare(html, baseline.get(label), target, label);
       }
       const [{ count }] =
@@ -395,7 +391,7 @@ export async function assertStaticFeedParity({
     }
 
     console.log(
-      "PASS Worker robots and sitemap absent/off/on: ownership, wire parity, visibility and read budget",
+      "PASS Worker robots and sitemap on both builds: ownership, wire parity, visibility and read budget",
     );
   }
 
@@ -410,11 +406,8 @@ export async function assertStaticFeedParity({
       return count;
     };
     const headers = { "cf-connecting-ip": readIp, "x-forwarded-for": readIp };
-    for (const [target, renderer] of [
-      [kit, null],
-      [seoOn, "kit"],
-    ]) {
-      await request(target, eventPath, { status: 401, headers, renderer });
+    for (const target of [kit, installed]) {
+      await request(target, eventPath, { status: 401, headers });
       assert.equal(
         await throttleHits(readWriteBucket),
         0,
@@ -437,13 +430,12 @@ export async function assertStaticFeedParity({
       assert.equal(
         await throttleHits(writeBucket),
         expectedHits,
-        `Hono ${method} ${path}: event-write hits`,
+        `Kit local ${method} ${path}: event-write hits`,
       );
-      const result = await request(seoOn, path, {
+      const result = await request(installed, path, {
         method,
         status,
-        headers: { origin: hono.origin },
-        renderer: "kit",
+        headers: { origin: root.origin },
       });
       expectedHits += hits;
       assert.equal(
@@ -453,7 +445,7 @@ export async function assertStaticFeedParity({
       );
       if (method === "OPTIONS") assert.equal(result.headers.get("allow"), "PUT, DELETE");
     }
-    console.log("PASS installed Kit event write mounts with the flag absent and enabled");
+    console.log("PASS installed Kit event write mounts with both local and canonical origins");
 
     await assertSecurityTxtParity();
     const publicPath = eventCalendar(eventKeys[0]);
@@ -480,26 +472,29 @@ export async function assertStaticFeedParity({
       ["GET", "/events/line%0Abreak.ics", 401],
       ["GET", `/events/${eventKeys[0]}`, 401],
       ["GET", `/api/public/events/${eventKeys[0]}.ics`, 422],
-      ["GET", "/version", 200],
     ]) {
-      await compareFallback(feedOn, method, path, status, origin);
+      await compareBoundary(installed, method, path, status, origin);
     }
+    compare(
+      await request(installed, "/version", { status: 200 }),
+      await request(root, "/version", { status: 200 }),
+      installed,
+      "/version",
+    );
     for (const [method, path, status, origin] of [
       ["GET", "/%72obots.txt", 200],
       ["GET", "/sitemap%5Findex.xml", 200],
       ["HEAD", "/robots.txt/", 404],
       ["GET", `${sitemap}/`, 404],
       ["GET", "/robots.txt/__data.json", 404],
-      ["GET", "/sitemap.xml", 301],
-      ["HEAD", "/sitemap.xml", 301],
       ["POST", "/robots.txt", 404],
       ["OPTIONS", sitemap, 404],
       ["POST", sitemap, 403, "https://example.invalid"],
     ]) {
-      await compareFallback(seoOn, method, path, status, origin);
+      await compareBoundary(installed, method, path, status, origin);
     }
-    await request(feedOn, "/about", { status: 200, renderer: "kit" });
-    await request(feedOn, "/events/past", { status: 200, renderer: "kit" });
+    await request(installed, "/about", { status: 200 });
+    await request(installed, "/events/past", { status: 200 });
 
     await sql`insert into events (event_key, title, game, description, status, starts_at, ends_at, updated_at)
       values (${eventKeys[0]}, 'Fixture Racing Night', 'Fixture Racing', 'seo-fixture-private-content', 'published',
@@ -529,9 +524,8 @@ export async function assertStaticFeedParity({
       const run = (target, options) =>
         request(target, path, {
           ...options,
-          renderer: target === feedOn ? "kit" : null,
         });
-      const baseline = await run(hono, { status: 200 });
+      const baseline = await run(root, { status: 200 });
       for (const target of modes) {
         const get = await run(target, {
           status: 200,
@@ -572,18 +566,23 @@ export async function assertStaticFeedParity({
 
     const invalidPath = "/events.ics?game=Line%0ABreak";
     const invalidOptions = { status: 400, headers: { "if-none-match": "*" } };
-    const invalid = await request(hono, invalidPath, invalidOptions);
+    const invalid = await request(root, invalidPath, invalidOptions);
     assert.equal(invalid.body, "Invalid game filter.");
     assert.equal(invalid.headers.get("cache-control"), "no-store");
     for (const target of modes.slice(1)) {
       const actual = await request(target, invalidPath, {
         ...invalidOptions,
-        renderer: target === feedOn ? "kit" : null,
       });
       compare(actual, invalid, target, invalidPath);
     }
 
-    await compareFallback(feedOn, "GET", "/events%2Erss", 200);
+    const rssAlias = "/events%2Erss";
+    compare(
+      await request(installed, rssAlias, { status: 200 }),
+      await request(root, rssAlias, { status: 200 }),
+      installed,
+      rssAlias,
+    );
 
     const detailBaseline = new Map();
     for (const [index, target] of modes.entries()) {
@@ -593,10 +592,9 @@ export async function assertStaticFeedParity({
       const run = async (label, path, { headers, ...options }) => {
         const result = await request(target, path, {
           ...options,
-          renderer: target === feedOn ? "kit" : null,
           headers: { "cf-connecting-ip": ip, "x-forwarded-for": ip, ...headers },
         });
-        if (target === hono) detailBaseline.set(label, result);
+        if (target === root) detailBaseline.set(label, result);
         else compare(result, detailBaseline.get(label), target, `${label}: ${path}`);
         return result;
       };
@@ -758,10 +756,10 @@ export async function assertStaticFeedParity({
       sessionRenewal(memberHead.headers);
     }
     console.log(
-      "PASS built Worker per-event ICS absent/off/on: path and method ownership, one budget charge, public, draft renewal and refusal parity",
+      "PASS built Worker per-event ICS on root and installed builds: path and method ownership, one budget charge, public, draft renewal and refusal parity",
     );
     console.log(
-      "PASS built Worker legacy ICS suffix absent/off/on: raw and encoded refusals, alias validators and canonical query redirects",
+      "PASS built Worker legacy ICS suffix on root and installed builds: raw and encoded refusals, alias validators and canonical query redirects",
     );
 
     let directLimit;
@@ -772,16 +770,15 @@ export async function assertStaticFeedParity({
       await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 59)`;
       buckets.push(bucket);
       const headers = { "cf-connecting-ip": ip, "x-forwarded-for": ip, accept: "application/json" };
-      const renderer = target === feedOn ? "kit" : null;
-      await request(target, "/events.ics", { status: 200, headers, renderer });
-      const limited = await request(target, "/events.rss", { status: 429, headers, renderer });
+      await request(target, "/events.ics", { status: 200, headers });
+      const limited = await request(target, "/events.rss", { status: 429, headers });
       assert.equal(limited.body, "Too many requests");
       assert.equal(limited.headers.get("cache-control"), "no-store, private");
       assert.match(limited.headers.get("retry-after") ?? "", /^[1-9][0-9]*$/);
       if (directLimit) compare(limited, directLimit, target, "/events.rss");
       else directLimit = limited;
       const calendarAlias = `/events/${eventKeys[0]}%2Eics`;
-      const aliasLimit = await request(target, calendarAlias, { status: 429, headers, renderer });
+      const aliasLimit = await request(target, calendarAlias, { status: 429, headers });
       assert.equal(aliasLimit.body, "Too many requests");
       assert.match(aliasLimit.headers.get("retry-after") ?? "", /^[1-9][0-9]*$/);
       if (directAliasLimit) compare(aliasLimit, directAliasLimit, target, calendarAlias);
@@ -795,7 +792,7 @@ export async function assertStaticFeedParity({
       );
     }
     console.log(
-      "PASS built Worker static feeds absent/off/on: exact routes, wire parity and one shared budget charge",
+      "PASS built Worker static feeds on root and installed builds: exact routes, wire parity and one shared budget charge",
     );
   } finally {
     try {

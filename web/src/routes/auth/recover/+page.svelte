@@ -10,5 +10,4 @@ let { data }: PageProps = $props();
   message={data.message}
   retryUrl={data.retryUrl}
   retryLabel={data.retryLabel}
-  inviteUrl={data.inviteUrl}
 />

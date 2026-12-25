@@ -230,12 +230,14 @@ describe("analytics write-degradation warning docs", () => {
     expect(section).toContain("normalized_query");
     expect(section).toContain("normalized_board_key");
     expect(section).toContain("carry no member identity");
-    expect(section).toContain("warning to its `http.request` by ID, not by time window");
     expect(section).toContain(
-      "Kit-served hotzones and members-board lines carry the validated dispatch id",
+      "The Kit calendar, hot zones and members board forward the validated",
     );
-    expect(section).toContain("Kit-served event searches omit `request_id`");
-    expect(section).toContain("correlate those by time window and route");
+    expect(section).toContain(
+      "`request_id`. Use it to join search and board-view write warnings to",
+    );
+    expect(section).toContain("`http.request`");
+    expect(section).toContain("content-gap read line carries no `request_id`");
   });
 
   it("gives a read-only aggregate check on the analytics tables", () => {
@@ -683,7 +685,7 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
                 reads: { resource: "runbook", action: "view", route: "runbook.warn" },
               },
             ],
-            honoFetch: vi.fn(async () => new Response("hono")),
+            resolveUnmatched: vi.fn(async () => new Response("unmatched")),
             resolve: vi.fn(
               async () => new Response("kit", { headers: { "content-type": "text/html" } }),
             ),

@@ -15,8 +15,6 @@ export const REGIONS = {
   "us-east": { label: "US East", zone: "America/New_York" },
   "us-west": { label: "US West", zone: "America/Los_Angeles" },
   "us-mountain": { label: "US Mountain", zone: "America/Denver" },
-  uk: { label: "UK (GMT/BST)", zone: "Europe/London" },
-  "eu-central": { label: "Central Europe (CET/CEST)", zone: "Europe/Berlin" },
   india: { label: "India", zone: "Asia/Kolkata" },
   japan: { label: "Japan", zone: "Asia/Tokyo" },
   "au-east": { label: "Australia East", zone: "Australia/Sydney" },

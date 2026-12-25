@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { eq } from "drizzle-orm";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import app from "./app";
+import { htmlText } from "./helpers/html-text";
 import type { Env } from "../src/env";
 import { events } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
@@ -23,6 +24,7 @@ import {
   testDatabaseUrl,
   type MemberDataFixture,
 } from "./helpers/member-data-db";
+import { knownRoster } from "./helpers/known-roster";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -54,6 +56,7 @@ function isolated(extra: Record<string, unknown> = {}) {
   const store = createMemorySessionStore();
   const env = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fakeSql() },
     ...extra,
@@ -322,8 +325,8 @@ describe("url.intended (auth-gate bounce)", () => {
     );
     expect(landing.status).toBe(200);
     const html = await landing.text();
-    expect(html).toContain("couldn&#39;t add you to the Discord automatically");
-    expect(html).toContain("Join with an invite link instead");
+    expect(htmlText(html)).toContain("couldn't add you to the Discord automatically");
+    expect(html).toMatch(/href="\/join">Join with an invite link instead<\/a>/);
   });
 });
 
@@ -378,7 +381,9 @@ describe("join_result flash (legacy AlreadyMemberReinviteTest)", () => {
     const first = await app.request("/", { headers: { cookie: sendJar(jar) } }, env);
     const html = await first.text();
     expect(html).toContain('data-testid="join-result"');
-    expect(html).toContain("You are in. Finish Discord&#39;s rules screening before you can post.");
+    expect(htmlText(html)).toContain(
+      "You are in. Finish Discord's rules screening before you can post.",
+    );
     expect(html).not.toContain('data-testid="notice"');
     const after = jarFrom(first, jar);
     expect(after[JOIN_RESULT_COOKIE]).toBeUndefined();
@@ -468,6 +473,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
   const envFor = (store: SessionStore) =>
     ({
       ...baseEnv,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: store,
       get ADMIN_DB() {
         return db;
@@ -504,8 +510,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     expect(res.headers.get("vary")?.toLowerCase()).toContain("cookie");
     const html = await res.text();
     expect(html).toContain('data-testid="event-join-pitch"');
-    expect(html).toContain(
-      "Game nights get posted here first. Join the Discord and you&#39;ll see them before they land on this page.",
+    expect(htmlText(html)).toContain(
+      "Game nights get posted here first. Join the Discord and you'll see them before they land on this page.",
     );
     expect(html).toContain(`href="/join?next=%2Fe%2F${KEY}" data-testid="discord-join"`);
   });
@@ -598,15 +604,27 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     expect(await second.text()).not.toContain('data-testid="join-result"');
   });
 
-  it("a cancelled event never touches the session and is never cacheable", async () => {
+  it("a cancelled event never renews the session and is never cacheable", async () => {
     await db.update(events).set({ status: "cancelled" }).where(eq(events.eventKey, KEY));
     const store = createMemorySessionStore();
     const cookie = await sessionCookie(store, { userId: "420000000000000042", member: true });
     const res = await app.request(`/e/${KEY}`, { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(410);
-    expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-two_session="))).toBe(false);
+    expect(res.headers.getSetCookie()).toEqual([]);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("vary")?.toLowerCase()).toContain("cookie");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const guest = await app.request(`/e/${KEY}`, {}, envFor(store));
+    expect(guest.status).toBe(410);
+    const signedIn = await res.text();
+    const publicHtml = await guest.text();
+    expect(signedIn).toContain('href="/profile">420000000000000042</a>');
+    expect(signedIn).toContain('action="/logout"');
+    expect(publicHtml).not.toContain("420000000000000042");
+    expect(publicHtml).not.toContain('action="/logout"');
+    expect(publicHtml).toContain('href="/join">Join</a>');
+    const outsideHeader = (html: string) => html.split(/<header\b[^>]*>[\s\S]*?<\/header>/);
+    expect(outsideHeader(signedIn)).toHaveLength(2);
+    expect(outsideHeader(signedIn)).toEqual(outsideHeader(publicHtml));
   });
 
   it("a cancelled event still renders 410 when the session store is down", async () => {
@@ -714,7 +732,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     expect(guest.headers.get("cache-control")).toBe("public, max-age=60");
     expect(guest.headers.get("vary")?.toLowerCase()).toContain("cookie");
     const html = await guest.text();
-    expect(html).toContain('href="/join/discord?next=%2Fevents" data-testid="signin"');
+    expect(html).toContain('href="/auth/discord?next=%2Fevents" data-testid="signin"');
     expect(html).toContain("Sign in with Discord");
 
     const store = createMemorySessionStore();

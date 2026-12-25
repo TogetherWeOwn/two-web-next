@@ -123,7 +123,7 @@ async function expectRecoveryWithReference(
   expect(html).toContain(expected.title);
   expect(html).toContain('data-testid="recovery-retry"');
   expect(html).toContain('data-testid="recovery-invite"');
-  expect(html).toContain("https://discord.gg/invite");
+  expect(html).toContain('href="/join" data-testid="recovery-invite"');
   expect(html).not.toContain(DESCRIPTION_SECRET);
   expect(html).not.toContain("fixture-access-token");
   const headerId = res.headers.get("x-request-id");
@@ -173,7 +173,7 @@ describe("join recovery shows the support reference on every recovery path", () 
     );
     const { headerId } = await expectRecoveryWithReference(res, {
       status: 200,
-      title: "Join didn&#39;t complete",
+      title: "Join didn't complete",
     });
     expect(headerId).toBe(RAY);
     expect(calls).toHaveLength(0);
@@ -235,7 +235,7 @@ describe("join recovery shows the support reference on every recovery path", () 
     });
     const { headerId } = await expectRecoveryWithReference(res, {
       status: 200,
-      title: "We couldn&#39;t add you automatically",
+      title: "We couldn't add you automatically",
     });
     expect(headerId).toBe(RAY);
   });

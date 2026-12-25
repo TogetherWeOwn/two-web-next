@@ -27,7 +27,7 @@ import {
 import { inviteDestination } from "../invite";
 import { wallDateIso, wallTimeHm } from "../islands/contracts";
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION } from "../mcp/identity";
-import { JOIN_INTRO } from "../screens/join";
+import { JOIN_INTRO } from "../home-copy";
 import {
   API_PUBLIC_BOUNDS,
   PUBLIC_API_GAME_MAX_LENGTH,
@@ -395,7 +395,7 @@ export const publicApiHandlers = {
     const raw = readKey();
     if (!parsePublicEventId(raw))
       return apiError(c, "invalid_request", "That event key is not valid.", 422);
-    const key = apiPublicCacheKey("GET", c.req.path, "");
+    const key = apiPublicCacheKey("GET", `${PUBLIC_API_PATHS.events}/${raw}`, "");
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
     const generation = apiPublicCacheGeneration();

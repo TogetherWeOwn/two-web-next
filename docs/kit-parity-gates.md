@@ -1,60 +1,62 @@
 # Kit journey, visual and performance parity gates
 
-Card 9/43 of the SvelteKit migration. These gates prove every migrated Kit
-route renders the Hono contract before it owns traffic. They flip with
-`src/route-ownership.ts` `ROUTE_MANIFEST.enabled`, never with a hard-coded
-renderer name: disabling an entry rolls the route back to Hono and the gates
-expect Hono for the right reason. This table describes the default Kit Worker
-manifest, not production deployment or the restrictive staging rollout manifest.
+SvelteKit owns the pages below for every client on GET and HEAD
+([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The local fixtures exercise
+Kit with different data and bindings. The `hono` target name in the Playwright
+parity suite still identifies the E2E Worker on port 8787. Its page requests
+now reach the Kit adapter through `src/worker.ts`. References to Hono page
+contracts and goldens describe the original migration baseline.
 
 ## Route inventory
 
-| Route | Kit handler | Reads | Owner today |
-| --- | --- | --- | --- |
-| `GET /` | `web/src/routes/+page.svelte` (`csr=false`, shared `src/home-copy` + readers, no island) | member/list (`home`; viewer's own RSVPs only) | Kit (`enabled: true`; HEAD follows GET, POST stays with Hono) |
-| `GET /events/past` | `web/src/routes/events/past/+page.svelte` (`csr=false`, shared `/islands/past-events.js`) | public | Kit (`enabled: true`) |
-| `GET /events` | `web/src/routes/events/+server.ts` (server-only `CalendarScreen.svelte` in the shared document shell; no client entry, same `/islands/events-calendar.js`; `POST /events` and `/events.json` stay Hono) | public | Kit (`enabled: true`) |
-| `GET /about` | `web/src/routes/about/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/about-content.ts`) | public | Kit (`enabled: true`) |
-| `GET /privacy` | `web/src/routes/privacy/+page.svelte` (`csr=false`, shared `POLICY_MARKDOWN`/`POLICY_VERSION` source, no island) | public | Hono (`enabled: false`) |
-| `GET /rules` | `web/src/routes/rules/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/rules-content.ts`) | public | Hono (`enabled: false`) |
-| `GET /faq` | `web/src/routes/faq/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/faq-content.ts`) | public | Kit (`enabled: true`) |
-| `GET /join` | `web/src/routes/join/+page.svelte` (`csr=false`, shared `/islands/join-widget.js`; `/join/discord` + `/join/callback` stay Hono) | public | Kit (`enabled: true`) |
-| `GET /admin` | `web/src/routes/admin/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome and `/islands/auth-status.js` tab-sync controller, `decideKitAdminGuard` layout guard, signed probe cookie appended by the hook only to successful moderator admin documents, bounded `dashboardJoinFunnel`/`topZeroResultSearches` widgets with a classified-outage 503 mapping) | dashboard/view (`admin.dashboard`, bridged moderator viewer) | Hono (`enabled: false`) |
-| `GET /admin/featured` | `web/src/routes/admin/featured/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, bounded shared `listFeatured` read with the Hono filter/sort/page shape and a classified-outage 503 mapping, publish/window status via the shared `featuredStatus()`, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; the new link targets the Kit `/admin/featured/new` page, the edit links target the Kit `/admin/featured/:id` page, and the guarded `/admin/featured-contents` legacy redirect follows Admin ownership) | featured_contents/list (`admin.featured.index`, bridged moderator viewer) | Hono (`enabled: false`) |
-| `GET /admin/featured/new` | `web/src/routes/admin/featured/new/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, private no-store, no database read, plain form for `POST /admin/featured` with the exact Hono field names and hint copy, the shared `/islands/auth-status.js` shell tab-sync controller plus the deferred dirty-draft/double-submit guard island (`data-event-editor` + `/islands/admin-event-editor.js`, progressive with `csr=false`); the create POST and the guarded `/admin/featured-contents/create` legacy redirect follow Admin ownership) | featured_contents/view (`admin.featured.create`, bridged moderator viewer) | Hono (`enabled: false`) |
-| `GET /admin/featured/:id` | `web/src/routes/admin/featured/[id]/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, private no-store, shared `getFeatured` read with the Hono canonical-ID admission and a classified-outage 503 mapping, form values in the exact Hono `featuredValues()` shape, preview status via the shared `featuredStatus()`, plain forms for `POST /admin/featured/:id` and `POST /admin/featured/:id/delete` with the existing field names and hint copy, the shared `/islands/auth-status.js` shell tab-sync controller plus the deferred dirty-draft/double-submit guard island (`data-event-editor` + `/islands/admin-event-editor.js`, progressive with `csr=false`) on the edit form, the delete action as a POST form (never a link); both form POSTs follow Admin ownership and use the shared edit and delete actions. The guarded `/admin/featured-contents/:id/edit` legacy redirect also follows Admin ownership) | featured_contents/view (`admin.featured.edit`, bridged moderator viewer) | Hono (`enabled: false`) |
-| `GET /admin/activity-log` | `web/src/routes/admin/activity-log/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title and `/islands/auth-status.js` tab-sync controller, `decideKitAdminGuard` layout guard, shared `listActivityLog` projection with bounded subject/causer filters and newest-first paging plus a one-row lookahead, shared `formatActivityCauser` legacy labeling, ISO `<time datetime>` instants, no `properties` selection or render; hook appends the signed probe cookie only to successful moderator admin documents) | activity_log/list (`admin.activity-log.index`, bridged moderator viewer; snowflake causers audited, legacy/null causers contribute no subject) | Hono (`enabled: false`) |
-| `GET /admin/events` | `web/src/routes/admin/events/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, shared bounded `listEvents` helper with a classified-outage 503 mapping, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; the Admin hook supplies the shared create controller for `POST /admin/events`) | events/list (`admin.events.index`, bridged moderator viewer; subject-free `events` + `going-counts` reads, like the Hono handler) | Kit under `KIT_ROUTE_ADMIN` and its origin rules. Hono handles the fallback. |
-| `GET /admin/events/new` | `web/src/routes/admin/events/new/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, empty `buildEventCreateView` with the Hono 422 values/errors shape, private no-store, shared `/islands/auth-status.js` shell tab-sync controller plus `/islands/admin-event-text-limits.js` + `/islands/admin-event-editor.js` progressive islands; `POST /admin/events` uses the shared create controller under Admin ownership, preserving draft-first creation, weekly recurrence (max 52), wall-time/timezone validation, the body cap, throttle, error aggregation, retained values and the 303) | events/view (`admin.events.create`, bridged moderator viewer; no store read on fresh GET, like the Hono handler) | Kit under `KIT_ROUTE_ADMIN` and its origin rules. Hono handles the fallback. |
-| `GET /admin/events/create` | `web/src/routes/admin/events/create/+server.ts` (exact route ahead of `:key`; moderator admission in the admin dispatcher; private 301 to `/admin/events/new` with the query dropped, eligible GETs renew the session, HEAD is bodyless) | events/view (`admin.events.legacy-create`, bridged moderator viewer; no event lookup) | Kit for literal GET and HEAD under `KIT_ROUTE_ADMIN` and its origin rules. Hono handles the fallback. The literal POST follows the parameterized form controller. |
-| `GET /admin/events/:key` | `web/src/routes/admin/events/[key]/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, shared `getEvent` read with the Hono wall-value/status/series shape plus the Hono 422 values/errors shape, shared bounded `listRoster` page with the Hono search/facet/sort/paging copy and a classified-outage 503 mapping, private no-store, plain POST forms using the shared update controller for native and direct submissions, with baseline, retained draft, roster privacy and post-commit write-back parity, shared `/islands/auth-status.js` shell tab-sync controller plus `/islands/admin-event-text-limits.js` + `/islands/admin-event-editor.js` progressive islands, no removal affordance) | events/view (`admin.events.edit`, bridged moderator viewer; roster members audited, failed audit refuses the whole render) | Kit under `KIT_ROUTE_ADMIN` and its origin rules. Hono handles the fallback. |
-| `GET /admin/events/:key/edit` | `web/src/routes/admin/events/[key]/edit/+server.ts` (guarded 301 to `/admin/events/:key`, drops the query, GET renews a current moderator session, HEAD is bodyless) | events/view (`admin.events.legacy-edit`, moderator viewer, no event lookup) | Kit for literal GET and HEAD under `KIT_ROUTE_ADMIN` and its origin rules. Hono handles encoded paths, trailing slashes, data requests and other methods. |
-| `GET /admin/join-attempts` | `web/src/routes/admin/join-attempts/+page.svelte` (`csr=false` via the group layout, shared `listJoinAttempts`/`parseJoinAttemptsQuery`/`joinAttemptsUrl` reads with the retention window and exact Discord/request-id search, classified-outage 503 mapping, private no-store, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; the detail links target the Kit detail page below) | join_attempts/list (`admin.join-attempts.index`, bridged moderator viewer) | Kit (`enabled: true`) |
-| `GET /admin/join-attempts/:id` | `web/src/routes/admin/join-attempts/[id]/+page.svelte` (`csr=false` via the group layout, shared `getJoinAttempt` retention-window lookup with the Hono canonical-ID admission, classified-outage 503 mapping, private no-store, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; same outcome/source/time/trace fields, em-dash fallbacks and back navigation as the Hono detail, no raw provider/token payload) | join_attempts/view (`admin.join-attempts.show`, bridged moderator viewer) | Kit (`enabled: true`) |
-| `GET /auth/recover` | `web/src/routes/auth/recover/+page.svelte` (`csr=false`, shared `#lib/Recovery.svelte` over the `RecoveryModel` shape). Both owners use the same guard order and intended-cookie signer. Kit calls the controller before resolving the document. Data URLs fall through to Hono without running recovery admission. | public | Kit (`enabled: true`) |
-| `GET /profile` | `web/src/routes/profile/+page.svelte` (`csr=false`, one shared `web/src/lib/ProfileView.svelte`, member record + optional stats) | member (`profile`/`view`/`profile`) | Hono (`enabled: false`) |
-| `GET /members/:user` | `web/src/routes/members/[user]/+page.svelte` (same shared view; retired `/members` directory has no route) | member (`profile`/`view`/`profiles.show`) | Hono (`enabled: false`) |
-| `GET /hotzones` | `web/src/routes/hotzones/+page.svelte` (`csr=false`, thin binding over `loadHotzonesIndexData` in `src/kit-hotzones.ts`, shared `renderHotzoneGrid`; season grammar 400s before any read, outage 503, anonymous board-view log, same `public, max-age=300` as the Hono handler) | public | Kit (`enabled: true`) |
-| `GET /hotzones/joins` | `web/src/routes/hotzones/[signal]/+page.svelte` (`csr=false`, thin binding over `loadHotzoneSignalData` in `src/kit-hotzones.ts`, shared `renderHotzoneGrid`; locked joins/voice/games vocabulary with unknown segments 404, live joins aggregate, same 400/503/log/cache shape as the Hono handler) | public | Kit (`enabled: true`) |
-| `GET /hotzones/voice` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the estimated prior grid, never a live aggregate) | public | Kit (`enabled: true`) |
-| `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the estimated prior grid, never a live aggregate) | public | Kit (`enabled: true`) |
-| `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`; JSON/ICS stay Hono-owned) | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) | Hono (`enabled: false`; enablement blocker: the RSVP companion — the detail read renews the sliding session post-release, matching Hono's re-stamp) |
-| `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: same gate order, season/scope/activity grammar, ranking read and `private, no-store` as `src/leaderboards/routes.tsx`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) | Kit (`enabled: true`; enabled after the executed parity journey below earned the fresh privacy verdict) |
-| everything else | none yet (Kit `[...path]` catch-all → `honoFetch`) | — | Hono |
+| Route | Kit handler | Reads |
+| --- | --- | --- |
+| `GET /` | `web/src/routes/+page.svelte` (`csr=false`, shared `src/home-copy` + readers, no island) | member/list (`home`; viewer's own RSVPs only) |
+| `GET /events/past` | `web/src/routes/events/past/+page.svelte` (`csr=false`, shared `/islands/past-events.js`) | public |
+| `GET /events` | `web/src/routes/events/+server.ts` (server-only `CalendarScreen.svelte` in the shared document shell, no client entry, shared `/islands/events-calendar.js`). Kit handles `GET /events.json` and `POST /events` by default. | public |
+| `GET /about` | `web/src/routes/about/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/about-content.ts`) | public |
+| `GET /privacy` | `web/src/routes/privacy/+page.svelte` (`csr=false`, shared `POLICY_MARKDOWN`/`POLICY_VERSION` source, no island) | public |
+| `GET /rules` | `web/src/routes/rules/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/rules-content.ts`) | public |
+| `GET /faq` | `web/src/routes/faq/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/faq-content.ts`) | public |
+| `GET /join` | `web/src/routes/join/+page.svelte` (`csr=false`, shared `/islands/join-widget.js`). Kit handles `/join/discord` and `/join/callback` by default. | public |
+| `GET /admin` | `web/src/routes/admin/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome and `/islands/auth-status.js` tab-sync controller, `decideKitAdminGuard` layout guard, signed probe cookie appended by the hook only to successful moderator admin documents, bounded `dashboardJoinFunnel`/`topZeroResultSearches` widgets with a classified-outage 503 mapping) | dashboard/view (`admin.dashboard`, bridged moderator viewer) |
+| `GET /admin/featured` | `web/src/routes/admin/featured/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, bounded shared `listFeatured` read with the Hono filter/sort/page shape and a classified-outage 503 mapping, publish/window status via the shared `featuredStatus()`, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; the new link targets the Kit `/admin/featured/new` page, the edit links target the Kit `/admin/featured/:id` page, and the guarded `/admin/featured-contents` legacy redirect follows Admin ownership) | featured_contents/list (`admin.featured.index`, bridged moderator viewer) |
+| `GET /admin/featured/new` | `web/src/routes/admin/featured/new/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, private no-store, no database read, plain form for `POST /admin/featured` with the exact Hono field names and hint copy, the shared `/islands/auth-status.js` shell tab-sync controller plus the deferred dirty-draft/double-submit guard island (`data-event-editor` + `/islands/admin-event-editor.js`, progressive with `csr=false`); the create POST and the guarded `/admin/featured-contents/create` legacy redirect follow Admin ownership) | featured_contents/view (`admin.featured.create`, bridged moderator viewer) |
+| `GET /admin/featured/:id` | `web/src/routes/admin/featured/[id]/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, private no-store, shared `getFeatured` read with the Hono canonical-ID admission and a classified-outage 503 mapping, form values in the exact Hono `featuredValues()` shape, preview status via the shared `featuredStatus()`, plain forms for `POST /admin/featured/:id` and `POST /admin/featured/:id/delete` with the existing field names and hint copy, the shared `/islands/auth-status.js` shell tab-sync controller plus the deferred dirty-draft/double-submit guard island (`data-event-editor` + `/islands/admin-event-editor.js`, progressive with `csr=false`) on the edit form, the delete action as a POST form (never a link); both form POSTs follow Admin ownership and use the shared edit and delete actions. The guarded `/admin/featured-contents/:id/edit` legacy redirect also follows Admin ownership) | featured_contents/view (`admin.featured.edit`, bridged moderator viewer) |
+| `GET /admin/activity-log` | `web/src/routes/admin/activity-log/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title and `/islands/auth-status.js` tab-sync controller, `decideKitAdminGuard` layout guard, shared `listActivityLog` projection with bounded subject/causer filters and newest-first paging plus a one-row lookahead, shared `formatActivityCauser` legacy labeling, ISO `<time datetime>` instants, no `properties` selection or render; hook appends the signed probe cookie only to successful moderator admin documents) | activity_log/list (`admin.activity-log.index`, bridged moderator viewer; snowflake causers audited, legacy/null causers contribute no subject) |
+| `GET /admin/events` | `web/src/routes/admin/events/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, shared bounded `listEvents` helper with a classified-outage 503 mapping, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; the Admin hook supplies the shared create controller for `POST /admin/events`) | events/list (`admin.events.index`, bridged moderator viewer; subject-free `events` + `going-counts` reads, like the Hono handler) |
+| `GET /admin/events/new` | `web/src/routes/admin/events/new/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, empty `buildEventCreateView` with the Hono 422 values/errors shape, private no-store, shared `/islands/auth-status.js` shell tab-sync controller plus `/islands/admin-event-text-limits.js` + `/islands/admin-event-editor.js` progressive islands; `POST /admin/events` uses the shared create controller under Admin ownership, preserving draft-first creation, weekly recurrence (max 52), wall-time/timezone validation, the body cap, throttle, error aggregation, retained values and the 303) | events/view (`admin.events.create`, bridged moderator viewer; no store read on fresh GET, like the Hono handler) |
+| `GET /admin/events/create` | `web/src/routes/admin/events/create/+server.ts` (exact route ahead of `:key`; moderator admission in the admin dispatcher; private 301 to `/admin/events/new` with the query dropped, eligible GETs renew the session, HEAD is bodyless) | events/view (`admin.events.legacy-create`, bridged moderator viewer; no event lookup) |
+| `GET /admin/events/:key` | `web/src/routes/admin/events/[key]/+page.svelte` (`csr=false`, shared `AdminShell.svelte` chrome per-child title, `decideKitAdminGuard` layout guard, shared `getEvent` read with the Hono wall-value/status/series shape plus the Hono 422 values/errors shape, shared bounded `listRoster` page with the Hono search/facet/sort/paging copy and a classified-outage 503 mapping, private no-store, plain POST forms using the shared update controller for native and direct submissions, with baseline, retained draft, roster privacy and post-commit write-back parity, shared `/islands/auth-status.js` shell tab-sync controller plus `/islands/admin-event-text-limits.js` + `/islands/admin-event-editor.js` progressive islands, no removal affordance) | events/view (`admin.events.edit`, bridged moderator viewer; roster members audited, failed audit refuses the whole render) |
+| `GET /admin/events/:key/edit` | `web/src/routes/admin/events/[key]/edit/+server.ts` (guarded 301 to `/admin/events/:key`, drops the query, GET renews a current moderator session, HEAD is bodyless) | events/view (`admin.events.legacy-edit`, moderator viewer, no event lookup) |
+| `GET /admin/join-attempts` | `web/src/routes/admin/join-attempts/+page.svelte` (`csr=false` via the group layout, shared `listJoinAttempts`/`parseJoinAttemptsQuery`/`joinAttemptsUrl` reads with the retention window and exact Discord/request-id search, classified-outage 503 mapping, private no-store, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; the detail links target the Kit detail page below) | join_attempts/list (`admin.join-attempts.index`, bridged moderator viewer) |
+| `GET /admin/join-attempts/:id` | `web/src/routes/admin/join-attempts/[id]/+page.svelte` (`csr=false` via the group layout, shared `getJoinAttempt` retention-window lookup with the Hono canonical-ID admission, classified-outage 503 mapping, private no-store, no page-specific island beyond the shared `/islands/auth-status.js` shell tab-sync controller; same outcome/source/time/trace fields, em-dash fallbacks and back navigation as the Hono detail, no raw provider/token payload) | join_attempts/view (`admin.join-attempts.show`, bridged moderator viewer) |
+| `GET /auth/recover` | `web/src/routes/auth/recover/+page.svelte` (`csr=false`, shared `#lib/Recovery.svelte` over the `RecoveryModel` shape). Kit validates the destination and signs the login-intended cookie before resolving the document. The data URL returns a 404 without running recovery admission. | public |
+| `GET /profile` | `web/src/routes/profile/+page.svelte` (`csr=false`, one shared `web/src/lib/ProfileView.svelte`, member record + optional stats) | member (`profile`/`view`/`profile`) |
+| `GET /members/:user` | `web/src/routes/members/[user]/+page.svelte` (same shared view; retired `/members` directory has no route) | member (`profile`/`view`/`profiles.show`) |
+| `GET /hotzones` | `web/src/routes/hotzones/+page.svelte` (`csr=false`, thin binding over `loadHotzonesIndexData` in `src/kit-hotzones.ts`, shared `HotzoneGrid.svelte`; season grammar 400s before any read, outage 503, anonymous board-view log, same `public, max-age=300` as the Hono handler) | public |
+| `GET /hotzones/joins` | `web/src/routes/hotzones/[signal]/+page.svelte` (`csr=false`, thin binding over `loadHotzoneSignalData` in `src/kit-hotzones.ts`, shared `HotzoneGrid.svelte`; locked joins/voice/games vocabulary with unknown segments 404, live joins aggregate, same 400/503/log/cache shape as the Hono handler) | public |
+| `GET /hotzones/voice` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; serves the average number of people in voice for each hour from the bot, or says it has none) | public |
+| `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; says that nobody records which hours people play) | public |
+| `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`). Kit serves event JSON at `/events/:key` and calendars at `/events/:key.ics` by default. | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) |
+| `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: authorization, season/scope/activity parsing, ranking read and `private, no-store`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) |
+| everything else | a Kit endpoint or the Kit fallback for aliases and misses. | — |
 
-The member board and the held profile twins reuse the existing auth-status
+The member board and the profile pages reuse the existing auth-status
 controller for stale-tab recovery and bounded sign-out. The dispatch hook adds
 it only to authenticated member full HTML GETs on these three owned manifest
 entries, after the exact buffered response clears the member-read audit boundary.
 Only then may it attach the signed read-only status probe; HEAD, fragments, data,
 refused reads and public pages gain neither. The probe never authenticates a
 member or renews the server session. Admin probe behavior remains separate,
-including its existing fragment-cookie scope. Profile holds above remain unchanged.
+including its existing fragment-cookie scope.
 `test/kit-member-auth-documents.test.ts` covers the real dispatch/bridge/audit/SSR
 path; `ci/kit-member-auth-browser.test.mjs` executes two-page Chromium fixtures
 against the minified controller (expiry versus 503, dirty drafts, successful,
-refused and ten-second uncertain sign-out). The `a11y` job TAP-verifies all 15
-browser cases; the Hono-only visual/Lighthouse gates do not exercise Kit routes.
+refused and ten-second uncertain sign-out). The public visual suite and
+accessibility checks exercise Kit pages with local fixtures. Lighthouse
+measures [eight guest pages](performance-budgets.md) with synthetic reads.
+Use the member-auth browser results for cross-tab sign-out and draft recovery.
 
 Add one row per migrated route with its reads class (`public` routes render
 outside the member-read boundary; anything else is member data). The gates
@@ -88,12 +90,13 @@ the fixture confer no data permissions.
 
 ## QA lane ordering
 
-In the `check` job, Kit gates run after shell/runtime basics and before any
-claim of journey parity:
+The migration used the following sequence. Check individual reports for
+execution evidence. The current [CI workflow](../.github/workflows/ci.yml)
+runs type checks and builds without scheduling the full browser sequence.
 
 1. Kit workspace install + `svelte-check` (shell basics)
-2. `node ci/kit-preview-e2e.mjs` (archive route only: section contract,
-   Hono pg-proxy bundle vs Kit SSR bundle, plus the browser shell fixture)
+2. `node ci/kit-preview-e2e.mjs` (Kit archive SSR with synthetic rows,
+   pagination and empty states, plus the browser shell fixture)
 3. `node ci/kit-parity-gates.mjs` (unit by default, preview when both
    preview URLs are set; unit mode exercises the home OAuth and invite-fallback
    states and the hot-zone and member-board branches on fixtures — per-entry
@@ -107,21 +110,16 @@ claim of journey parity:
    contract; API dispatch, cross-origin form refusal, public favicon and the
    native event-read benchmark below)
 
-Steps 1–5 spend no logins. Step 3 runs in unit mode in CI: no workflow sets
-the preview URLs or `KIT_PARITY_QA_TOKEN`. Preview-mode member-board checks
-are an operator-run gate and spend one QA login per base only when the token
-is set. The only authenticated Kit-parity journey in CI is `e2e:kit-parity` in
-`browser-smoke` (member board, one shared QA login); the critical `npm run e2e`
-journeys in the same job log in separately. The parity suite's raw
+Step 3 defaults to unit mode. Preview-mode member-board checks spend one
+QA login per base only when the operator sets `KIT_PARITY_QA_TOKEN`.
+The parity suite's raw
 no-JavaScript API checks fetch all four hot-zone paths on both targets
 (`e2e/kit-parity/parity.spec.ts`, "index and signals serve aggregate grids").
 Its rendered browser journey loads `/hotzones`, follows `/hotzones/joins`, and
 loads `/hotzones/voice` and `/hotzones/games` at desktop (1280×800) and
 mobile (390×844) widths ("hotzones … shows the grids and follows signal nav"),
-asserting the acceptance contract below. CI also covers shared helper
-branches through the canonical `/hotzones` fixture in the step-3 unit contract
-and the hot-zone Vitest suites. Preview fetches are operator-run evidence, not
-CI evidence.
+asserting the acceptance contract below. The step-3 unit contract and
+the hot-zone Vitest suites cover the shared helpers.
 
 ### Native event-read benchmark
 
@@ -164,33 +162,26 @@ The runner writes `artifacts/kit-event-read-benchmark.json`.
 
 ### Voice and games rendered acceptance contract
 
-The public, read-only browser journey in `e2e/kit-parity/parity.spec.ts` pins
-this contract; it adds no new fixture, credential, staging/production data dependency, login, screenshot
-baseline, or route. Run it on both the local Hono worker and built Kit Worker,
-for each viewport above. Assertions are observable rendered-page behavior:
+The public, read-only journey in `e2e/kit-parity/parity.spec.ts` checks both
+local Worker fixtures at each viewport above.
 
-- **Voice page:** direct load `/hotzones/voice` returns 200 HTML; the visible
-  heading is `voice hot zone`; the page explains that voice activity is a
-  season-independent seeded estimate pending bot event-store calibration and
-  shows a numeric total estimate. The one rendered grid is a labelled, focusable
-  scroll region containing a table with weekday rows and hour columns; its
-  caption is `Season-independent seeded estimate of voice activity (hours in UTC)`.
-- **Games page:** same contract for `/hotzones/games`, with `games` substituted
-  for `voice` in the heading, estimate copy and caption.
+- **Voice page:** direct load `/hotzones/voice` returns 200 HTML and the visible
+  heading is `voice hot zone`. These servers have no bot database, so the page
+  says that voice activity is unavailable and has no grid.
+- **Games page:** direct load `/hotzones/games` returns 200 HTML and the visible
+  heading is `games hot zone`. The page says that nobody records which hours
+  people play, and it has no grid.
 - **Navigation:** from `/hotzones`, each Voice heatmap and Games heatmap link
   is visible and navigates to its matching page. Each signal page's visible
   cross-signal links include All hot zones, joins, voice and games. Preserve
-  the existing Joins heatmap path as a control; it remains a live aggregate,
-  not an estimate.
-- **Desktop and mobile layout:** each page has exactly one grid region and no
-  document-level horizontal overflow. At 390×844, its 42rem-wide table remains
-  horizontally scrollable inside the labelled region (not the page); at
-  1280×800 the region remains rendered without clipping the page.
+  the existing Joins heatmap path as a control; it shows recorded joins.
+- **Desktop and mobile layout:** neither page has a grid region or document-level
+  horizontal overflow. The joins page covers the scrollable grid.
 - **Public/privacy contract:** each target is guest rendered, has no sign-out
   control or member identifiers, retains `noindex, follow`, a canonical link,
-  and `public, max-age=300`; the Kit response carries the manifest-derived
-  Kit marker (pinned as `kit`) and Hono carries no renderer marker. Voice and
-  games remain estimates even when the joins fixture has live data.
+  and `public, max-age=300`. Both local Workers serve these pages with
+  `x-two-renderer: kit`. The old parity assertion that the `hono` target
+  omits the marker predates the page migration.
 - **Failure/empty boundaries:** malformed `?season=bogus` returns 400 before
   a grid, an unknown signal returns 404, and a database outage maps to 503;
   these are status/error contracts, not alternative rendered success screens.
@@ -201,33 +192,29 @@ for each viewport above. Assertions are observable rendered-page behavior:
 
 The existing loopback workers and parity fixture already serve these anonymous
 GET pages; the browser context blocks external requests. The current journey
-needs no QA login (the single shared login belongs to the member-board tests).
-Keep data assertions fixture-stable: pin semantic labels, grid dimensions and
-nonnegative numeric totals rather than the seeded WhatPulse cells or a live
+needs no QA login.
+Keep data assertions fixture-stable: pin semantic labels rather than a live
 join-count value.
 
-In `browser-smoke`, after the seed and before any browser journey mutates
-shared state, the dedicated `events-index.visual.spec.ts` captures the Kit
-`/events` page. Kit dependencies/build and this visual run precede the Hono
-visual suite and critical browser journeys. The full `parity.spec.ts` run stays
-after the critical journeys. Each parity worker spends one shared QA login and
-inserts one ranking RSVP in the disposable test database before the first
-cache-settling read. Teardown deletes only that worker's inserted row. This
-ordering keeps both visual suites on the clean seed state. The parity run is
-followed by `node ci/check-kit-parity.mjs` (loud ledger).
+The former `browser-smoke` job ran `events-index.visual.spec.ts` for the Kit
+`/events` page and the public-page visual suite on clean seed data before
+the critical journeys. It ran `parity.spec.ts` last, followed by
+`node ci/check-kit-parity.mjs`. Order matters because each Playwright worker
+logs in once on the E2E Worker and inserts a ranking RSVP before the first
+cache-settling read. Teardown removes that RSVP and uses the Kit session's
+status hash to remove its session and grace rows even after rotation.
 
 One baseline integrator owns `e2e/visual/__screenshots__/` and
 `e2e/visual/__screenshots-kit__/`: parallel migration cards never commit
 baselines directly; they attach `*-actual.png` evidence and the integrator
-reviews and commits. This keeps the 18 Hono baselines attributable.
+reviews and commits. This keeps the 18 public-page baselines attributable.
 
 ## Pure-Hono route parity goldens (`ci/parity/`)
 
-Every later migration card must show it changed no route contract compared
-with **pure Hono**, not with the strangler Kit build: that build already
-differs before its hook runs (trailing-slash 308, method handling, automatic
-304). So the goldens are recorded from root `wrangler.jsonc` (main
-`src/worker.ts`) and never from a Kit or staging Worker.
+The committed goldens capture the old Hono Worker. A new recording with
+root `wrangler.jsonc` runs the current `src/worker.ts`. Build Kit first with
+`npm --prefix web run build`. Keep the old recording for comparisons that
+need the original renderer.
 
 - `ci/parity/record.mjs` runs the target Worker under `wrangler dev --local`
   (never `vite dev`) behind `ci/parity/harness.ts`. Each run gets a fresh clone
@@ -283,14 +270,14 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
   recorded at `9822a6e60c6b2229c8b823bb481c87fb29fa85c9`.
 - `test/fixtures/parity/signed-cookies.json` holds `hono/cookie` vectors for
   every cookie `src/` signs (`node ci/parity/signed-cookies.mjs --write`).
-- `npm run check:route-parity` (the `check` job) records pure Hono twice and
+- `npm run check:route-parity` records the root Worker twice and
   fails on any difference. While the runtime inputs match the committed
   goldens' `index.json`, it also fails if a fresh run differs from them; once
   `src/` moves on it prints a notice instead, and the next parity card
   re-records before comparing. `node ci/parity/compare.mjs --baseline <golden>
   --config <wrangler config>` records any other Worker and compares it.
 
-| Route group | Goldens | Owner today |
+| Route group | Goldens | Owner at the original comparison |
 | --- | --- | --- |
 | Public pages (`/`, `/about`, `/faq`, `/rules`, `/privacy`, `/join`, `/community`, `/discord`, `/login`, `/members`, `/hotzones*`, `/events`, `/events/past`) | `routes/*.json`, `kit/hotzones_*.json` | Hono (Kit for enabled manifest entries on preview/staging only) |
 | Markdown, feeds and SEO (`*.md`, `/events.ics`, `/events.rss`, `/events.json`, `/llms.txt`, `/robots.txt`, `/sitemap_index.xml`, `/.well-known/security.txt`) | `routes/*.json` | Hono |
@@ -300,9 +287,9 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
 | Moderator admin (`/admin`, `/admin/events*`, `/admin/featured*`, `/admin/activity-log`, `/admin/join-attempts*`) | `routes/admin*.json` | Hono |
 | Bearer and staging-operator admin (`/admin/ops-overrides`, `/admin/queue/*`) | `routes/admin_ops-overrides.json`, `routes/admin_queue_*.json` | Hono |
 | Public API, OpenAPI, MCP and agent ingress (`/api/public/*`, `/openapi.json`, `/mcp`, `/api/agent-events`) | `routes/api_*.json`, `routes/openapi.json.json`, `routes/mcp.json` | Hono |
-| Health and version (`/up`, `/version`) | `routes/up.json`, `routes/version.json` | Kit for literal GET and HEAD when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
-| CSP sink (`/csp-reports`) | `routes/csp-reports.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
-| Alert probe (`/__probe/alert`) | `routes/__probe_alert.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. Only canonical staging admits QA calls. |
+| Health and version (`/up`, `/version`) | `routes/up.json`, `routes/version.json` | Kit for literal GET and HEAD when the [operational route gates](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
+| CSP sink (`/csp-reports`) | `routes/csp-reports.json` | Kit for literal POST when the [operational route gates](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
+| Alert probe (`/__probe/alert`) | `routes/__probe_alert.json` | Kit for literal POST when the [operational route gates](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. Only canonical staging admits QA calls. |
 | Wildcard middleware and branded 404 (`/*`, `/admin/*`, `/admin/queue/*`, `/members/*`) | `routes/ALL.json`, `routes/*_ALL.json` | Hono |
 | Static assets (`public/**`) | `static/*.json` | Hono worker-first from `ASSETS` on the pure Hono Worker. The Kit Worker serves them from the edge with `web/_headers` ([`ci/kit-asset-routing.mjs`](../ci/kit-asset-routing.mjs)). |
 
@@ -386,9 +373,8 @@ unconditional private, no-store pin. The static-leaf contracts (`about`,
 `faq`) add the shared Leaf markers (h1 heading id, strap, `about-facts` /
 `faq-list` testids with the first question group, the same-origin `/join`
 action) and the public 3600s cache both handlers set. The preview readiness
-probe on the Kit base requires HTTP 200. It accepts the Kit marker or Hono's
-unmarked response because rollout flags control ownership separately from
-the page manifest. `POST /api/*` must never carry the Kit marker.
+probe on the Kit base requires HTTP 200. It accepts the Kit marker or an
+unmarked response, so it also runs against an older build. `POST /api/*` must never carry the Kit marker.
 
 The member-board journeys are the authenticated arm. In preview mode they
 run only when `KIT_PARITY_QA_TOKEN` carries the staging QA token: the gate
@@ -403,22 +389,16 @@ session — those journeys ledger as skipped WITH the reason, never as a
 quiet pass. The signed-in non-member 403 cannot be minted by the QA seam
 (both QA identities are members), so it stays pinned hermetically
 (`test/member-leaderboard-seasonal-relative-acceptance.test.ts`,
-`test/kit-members.test.ts`). The same journey executes in CI against the
-local Hono worker and the built Kit Worker in
-`e2e/kit-parity/parity.spec.ts`, which spends one shared QA login for both
-targets: the session row is shared, and the spec re-signs the bearer token
-with the Kit fixture's own synthetic secret (`ci/kit-worker-dev.mjs`) for
-the Kit target, since the isolated fixture deliberately does not share the
-Hono worker's signing secret. The Kit target answers from the Kit load
-itself: the fixture worker carries `KIT_PARITY_FIXTURE_MEMBER_BOARD=true`,
-which `fixtureManifestFor` (`src/route-ownership.ts`) honours only for an
-http loopback `APP_URL`, enabling just this entry in the fixture's manifest.
-The shipped manifest now owns the board on Kit everywhere deployed, so the
-fixture flag is redundant for this entry; returning the shipped entry to
-`enabled: false` restores Hono ownership as the rollback.
-The spec asserts the `kit` renderer marker on the Kit target for the served
-board, so a fixture that stops owning the route fails the journey instead
-of silently comparing Hono against Hono.
+`test/kit-members.test.ts`).
+
+In `e2e/kit-parity/parity.spec.ts`, the E2E Worker issues a session through
+`POST /auth/qa/qa-member`. For the same QA member, `seedKitMember()` inserts
+a separate session in the disposable database and signs a new cookie with
+the Kit fixture's own secret. Each full board read rotates that Worker's
+session without invalidating the other Worker's cookie. The spec starts each
+browser visit with the target's latest cookie and copies the updated browser
+state back to that target's request context. It checks for
+`x-two-renderer: kit` on both boards.
 
 Exit codes mirror the staging gate: 0 pass, 1 journeys failed, 2
 misconfigured (one-sided URLs, non-allowlisted hosts) or all-skipped/empty
@@ -439,21 +419,21 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
 
 ## Visual gates
 
-- The 18 Hono baselines in `e2e/visual/__screenshots__/` remain attributable:
+- The 18 public-page baselines in `e2e/visual/__screenshots__/` remain attributable:
   `playwright.visual.config.ts` keeps `updateSnapshots: "missing"` (CI never
   rewrites an existing baseline) and the wiring test pins the spec's baseline
   directory. See `docs/visual-regression.md` for the accept flow.
 - Kit redesign baselines live in `e2e/visual/__screenshots-kit__/` only.
   `ci/kit-visual-accept.mjs` writes ONLY under that directory — the
   destination is fixed, not derived from artifact paths, so it can never
-  touch the Hono baselines — and reads ONLY the Kit suite's own folders
+  touch the public-page baselines — and reads ONLY the Kit suite's own folders
   (`test-results-kit-visual/`, `test-results-kit-parity/`,
-  `__screenshots-kit__/`), ignoring Hono actuals in the shared failure
+  `__screenshots-kit__/`), ignoring public-page actuals in the shared failure
   artifact. Use `node ci/kit-visual-accept.mjs [--dry-run] [--format json]
   <artifact-root>` for Kit-only acceptance. Actual replacement authority comes
   only from the existing exact `test-results-kit-visual` or
   `test-results-kit-parity` segments inside the artifact; baseline copies
-  retain the existing `e2e/visual/__screenshots-kit__` path. Hono and
+  retain the existing `e2e/visual/__screenshots-kit__` path. Public-page and
   unrelated/lookalike screenshots have no Kit replacement authority. The
   extraction folder's name is not a suite marker. The Kit visual config has
   its own Playwright output directory so the later parity run cannot clear
@@ -506,10 +486,10 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
   The entrypoint captures populated guest `/events` against the built Kit
   Worker at desktop (1280×800) and mobile (390×844), before mutable journeys:
   exactly three seeded upcoming rows and the zero-RSVP count must be present.
-  The imported viewer suite uses offline Hono/Kit SSR fixtures with served CSS,
-  aborts every browser request, and needs no live login or DB. Its 16 snapshot cases
-  cross Hono/Kit × overall/relative × both widths × forced colors none/active.
-  `member-board-viewer-<twin>-<scope>-<viewport>-<forcedColors>.png` is a
+  The imported viewer suite uses offline Kit SSR with served CSS and blocks
+  network requests. Its eight viewer snapshots cover overall and relative
+  boards at both widths with forced colors off and on.
+  `member-board-viewer-kit-<scope>-<viewport>-<forcedColors>.png` is a
   viewport-only capture after scrolling, not a full-page capture. Assertions
   cover a visible viewer marker (a distinct outline/border in forced colors),
   readable sticky headers, opaque headers in normal colors, viewer visibility
@@ -522,9 +502,10 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
 - Separately, [`parity.spec.ts`](../e2e/kit-parity/parity.spec.ts) captures
   full-page `member-board-<view>-<viewport>.png` images against the built Kit
   Worker for default/relative (populated QA member) and season/activity (empty)
-  views at both widths. It reuses the journey's single shared QA login. The
-  same spec captures the guest archive's populated and out-of-range states at
-  both widths. The populated state uses the deterministic seeded past row.
+  views at both widths. Each capture starts with the Kit Worker's latest
+  session cookie for the QA member. The same spec captures the guest archive's
+  populated and out-of-range states at both widths. The populated state uses
+  the deterministic seeded past row.
   It checks DOM/state parity for both states. These screenshots land in the Kit
   baseline directory too, but their actuals are in
   `test-results-kit-parity/`, not `test-results-kit-visual/`.
@@ -572,27 +553,30 @@ to 256B — the repository rule in `ci/budgets/README.md`):
 
 ## Parameterized journeys (`playwright.kit-parity.config.ts`)
 
+Both fixtures use Kit for `/events.json`, `/events.rss`, `/events.ics`,
+`/events/:key.ics` and `/events/:key`. To compare releases, use separate
+builds. See [Worker rollback](runbook.md#worker-rollback).
+
 `e2e/kit-parity/parity.spec.ts` runs the journeys — past-archive
 paging and refusals (including successful Older/Newer/Back turns over 24
 seeded rows that `afterAll` sweeps), the events list (seeded row, calendar
-island contract, JSON read staying Hono-owned, normalized calendar-section
+island contract, `/events.json` routing and privacy, normalized calendar-section
 equality), join-landing funnel, auth-recovery outcome, hot-zone grids and
 signal navigation, public feeds/SEO, reserved/API surface, cross-origin
 refusals, and the authenticated member-board journey (guest bounce, member
-views, grammar refusals; one shared QA login) — against both the Hono worker
+views and grammar refusals) — against both the E2E Worker
 and the built Kit Worker in one run. The fixture-based unit contract and
 hot-zone Vitest suites also run in CI; preview fetch is an operator-run check.
-Bodies are origin-normalized before comparison (Hono pins the virtual
+Bodies are origin-normalized before comparison (the E2E fixture pins the virtual
 staging origin, Kit pins its own `APP_URL`; host strings differ by design).
 The `webcal://` feed origins normalize to a distinct token from the
 `https://` origins, so the subscribe-link scheme stays in the contract,
-sections compare through the shared framework-tolerant treatment, renderer
-expectations are per target (Kit: manifest-derived, Hono: always null), and
+sections compare through the shared framework-tolerant treatment, and
 the archive page is driven at desktop and mobile widths with a horizontal
 overflow assertion and a page-error watch. Seeded rows pin non-empty
 collections so an empty fixture cannot pass silently.
 
-The generated loopback Kit Worker enables `KIT_ROUTE_EVENT_WRITES` for the
+The generated loopback Kit Worker uses the default Kit handlers for the
 synthetic RSVP and moderator event-write journey. The journey verifies renderer
 selection, body and role refusal, persisted waitlist rank and scoped withdrawal,
 the native form response, and the moderator lifecycle on disposable Postgres.
@@ -629,11 +613,11 @@ CI evidence.
 
 No tokens, session cookies, Discord secrets or PII in any artifact, log or
 ledger. Public journeys (archive, join, recovery, feeds/SEO,
-reserved/API) send no QA token and run with no logins; the hot-zone unit
-contract also sends no token; the one shared
-authenticated journey is the member board — one shared QA login in
-`e2e:kit-parity` (bearer replayed to both targets, re-signed for the Kit
-fixture secret) and one login per base in preview-gate mode only when
+reserved/API) and the hot-zone unit contract need no QA token or login.
+For the member board, `e2e:kit-parity` sends the QA login only to the E2E
+Worker. The Kit fixture seeds its own session for the same QA member.
+Each Worker rotates its session independently. The spec never sends one
+Worker's cookie to the other. The preview gate logs in once per base only when
 `KIT_PARITY_QA_TOKEN` is set. Every compared body is scrubbed and the gate
 ledgers are scanned for token shapes before upload. Token-bearing requests
 elsewhere go through `e2e/qa-request.mjs`; the failure-only scrub

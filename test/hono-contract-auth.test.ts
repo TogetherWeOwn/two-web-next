@@ -271,7 +271,7 @@ const routes = [
   { path: "/auth/qa/qa-member", method: "POST", status: 204 },
 ];
 
-describe("Hono auth method, slash and Accept dispatch", () => {
+describe("Auth method, slash and Accept dispatch", () => {
   it.each(routes.flatMap((r) => ACCEPTS.map((accept) => ({ ...r, accept }))))(
     "$method $path with Accept $accept keeps dispatch exact",
     async ({ path, method, status, accept }) => {
@@ -338,7 +338,11 @@ describe("Hono auth method, slash and Accept dispatch", () => {
       const head = await headFixture.request(path, "HEAD", accept);
       expect(get.status).toBe(status);
       expect(head.status).toBe(status);
-      expect([...head.headers]).toEqual([...get.headers]);
+      const expectedHeaders = new Headers(get.headers);
+      if (path === "/auth/recover") {
+        expectedHeaders.set("content-length", String((await get.arrayBuffer()).byteLength));
+      }
+      expect([...head.headers]).toEqual([...expectedHeaders]);
       expect(await head.text()).toBe("");
       expect(jar(head)).toBe(jar(get));
       expect(headFixture.selectThrottle.mock.calls.length).toBe(

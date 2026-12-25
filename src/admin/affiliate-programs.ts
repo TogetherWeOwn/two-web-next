@@ -1,5 +1,5 @@
 import { asc, eq, sql } from "drizzle-orm";
-import type { Context, Next } from "hono";
+import { type Context, type Next } from "../http/context";
 import { requestBodyLimit } from "../body-limit";
 import type { Db } from "../db";
 import { affiliateLinkMethods, storeAffiliateConfigs as stores } from "../db/catalog-schema";
@@ -157,6 +157,12 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
   });
 }
 
+export function readAffiliatePrograms(db: Db) {
+  return nonSensitiveRead("affiliate-programs", () =>
+    db.select().from(stores).orderBy(asc(stores.storeKey)).limit(100),
+  );
+}
+
 export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
   const db = await dbFor(c);
   c.set("access", {
@@ -166,22 +172,20 @@ export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
     ...(db && { auditWithoutSubjects: true }),
   });
   if (!db) return bufferedMemberJson(c, { error: "unavailable" }, 503);
-  const programs = await nonSensitiveRead("affiliate-programs", () =>
-    db.select().from(stores).orderBy(asc(stores.storeKey)).limit(100),
-  );
+  const programs = await readAffiliatePrograms(db);
   return bufferedMemberJson(c, { programs });
 }
 
 export async function admitPatch(
   c: Context<AffiliateVars>,
   next: Next,
-  key = c.req.param("store"),
+  key = c.req.param?.("store"),
 ) {
   const store = key && key.length <= 32 && STORE_KEY.test(key) ? key : null;
   if (!store) return jsonRefusal(c, "not_found", 404);
   if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
     return jsonRefusal(c, "unsupported_media_type", 415);
-  const patch = parsePatch(await c.req.json<unknown>().catch(() => null));
+  const patch = parsePatch(await c.req.raw.json<unknown>().catch(() => null));
   if (!patch) return jsonRefusal(c, "invalid", 400);
   c.set("affiliatePatch", { store, patch });
   await next();

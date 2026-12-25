@@ -67,7 +67,7 @@ Rules:
   Do not backfill it: new migrations append above the highest reserved
   web number and numbering stays monotonic-forward (same as the older
   `1014` → `1016` gap recorded in the
-  [cutover ledger](cutover-migration-ledger.md)).
+  [cutover ledger](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/cutover-migration-ledger.md)).
 - Web migrations must keep the C1 zero-replatform constraints: `jsonb`
   operators, the GIN index on `member_data_access_logs`, and
   `SELECT … FOR UPDATE` row locks stay working through Hyperdrive
@@ -255,8 +255,10 @@ and bridge `/up` results before and after narrowing the synthetic login, and
 checks scoped app and audit access and the unchanged journal. This is database
 compatibility evidence, not staging or deployed Worker rollback qualification.
 
-The rehearsal also builds the current Kit server hook and the standalone Hono
-Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Verify the
+The [readiness rehearsal](../ci/web-readiness-cutover.mjs) builds the Kit
+server hook and the Worker entry point in `src/worker.ts` with
+`__TWO_WEB_1033_COMPAT__` defined at build time. The Worker wraps the built
+SvelteKit adapter. Verify the
 [live v16 notice and sign-off](operations/03_release.md#before-rolling-out-sign-in-dates)
 before any production rollout of the sign-in date or seeding. Migration `1060` is
 required even in the compatibility build because all PostgreSQL logins
@@ -304,7 +306,7 @@ owners or role memberships itself.
 ## Install or remove the readiness projection
 
 The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
-steps as a separately authorized operator action after the [production release gate](../CONTRIBUTING.md#production-release-gate).
+steps as a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
 It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
 journal, and accepts only `1033_session-roles-checked-at` or `1037_waitlist-offers`
 as the exact ledger end. Keep `1038` deferred.
@@ -337,7 +339,7 @@ Recheck `/up` and the ledger after the inverse.
 
 Install the projection while direct ledger access still works. Qualify the
 compatible Hono artifact and direct-ledger fallback on the exact ledger before
-selecting Hono through the [protected release workflow](kit-cutover-release.md).
+selecting Hono through the [protected release workflow](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-cutover-release.md).
 Confirm the live Web and Jobs `DB` bindings both resolve to `two_web_app` on
 the intended branch. Confirm Web's `BOT_DB` points to the separate Bot reader.
 The `db-serving-ledger-isolation` dispatch starts the forward change only at

@@ -1,9 +1,9 @@
+import { renderRsvpButton, eventPageModel, renderEventDetail } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RsvpButton } from "../src/events/rsvp-button";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import { RSVP_COPY, RSVP_UNKNOWN_TESTID, RSVP_REFRESH_TESTID } from "../src/islands/contracts";
 
@@ -160,9 +160,16 @@ const event: PublicEvent = {
   proofMarker: null,
   agentVersion: 1,
 };
+const integratedModel = await eventPageModel({
+  e: event,
+  member: true,
+  attendees: [{ id: "member-one", name: "One" }],
+  appUrl: "https://next.example.test",
+  now: new Date("2029-01-01"),
+});
 function browser(
   state: "open" | "going" | "going-full" | "waitlisted" | "closed" | "full" = "open",
-  loginUrl = "/join/discord?next=%2Fe%2Fraid%2Fone",
+  loginUrl = "/auth/discord?next=%2Fe%2Fraid%2Fone",
   integrated = false,
   overrides: Partial<PublicEvent> = {},
 ) {
@@ -184,17 +191,15 @@ function browser(
     now: new Date("2029-01-01"),
   };
   const html = integrated
-    ? String(
-        EventPage({
-          ...props,
-          neighbors: { previous: null, next: null },
-          related: [],
-          attendees: [{ id: "member-one", name: "One" }],
-          appUrl: "https://next.example.test",
-          jsonLd: "{}",
-        }),
-      )
-    : String(RsvpButton(props));
+    ? renderEventDetail({
+        ...integratedModel,
+        rsvpOpen: e.rsvpOpen,
+        capacity: e.capacity,
+        goingCount: e.goingCount,
+        goingOccupancy: e.goingOccupancy,
+        answer: props.answer,
+      })
+    : renderRsvpButton(props);
   const page = parse(html);
   const root = page.querySelector('[data-island="rsvp-button"]')!;
   root.setAttribute("data-login-url", loginUrl);
@@ -675,7 +680,7 @@ describe("RsvpButton shipped binder", () => {
     const notice = b.get("rsvp-session-expired")!;
     expect(notice.getAttribute("role")).toBe("alert");
     expect(notice.focused).toBe(false);
-    expect(notice.children[1]!.href).toBe("/join/discord?next=%2Fe%2Fraid%2Fone");
+    expect(notice.children[1]!.href).toBe("/auth/discord?next=%2Fe%2Fraid%2Fone");
     expect(field.focused).toBe(true);
     expect(button.disabled).toBe(false);
     expect(b.root.getAttribute("data-outcome-unknown")).toBeNull();
@@ -707,7 +712,7 @@ describe("RsvpButton shipped binder", () => {
         const notice = b.get("rsvp-session-expired")!;
         expect(notice.getAttribute("role")).toBe("alert");
         expect(notice.focused).toBe(false);
-        expect(notice.children[1]!.href).toBe("/join/discord?next=%2Fe%2Fraid%2Fone");
+        expect(notice.children[1]!.href).toBe("/auth/discord?next=%2Fe%2Fraid%2Fone");
       }
       expect(form.focused).toBe(true);
       expect(b.requests).toHaveLength(1);
@@ -862,18 +867,18 @@ describe("RsvpButton shipped binder", () => {
       const notice = b.get("rsvp-session-expired")!;
       expect(notice.getAttribute("role")).toBe("alert");
       expect(notice.focused).toBe(true);
-      expect(notice.children[1]!.href).toBe("/join/discord?next=%2Fe%2Fraid%2Fone");
+      expect(notice.children[1]!.href).toBe("/auth/discord?next=%2Fe%2Fraid%2Fone");
       expect(b.get("rsvp-going")!.disabled).toBe(false);
       expect(b.broadcasts).toHaveLength(0);
     },
   );
 
   it.each([
-    ["javascript:alert(1)", "/join/discord?next=%2Fe%2Fraid%2Fone"],
-    ["https://evil.example.test/phish", "/join/discord?next=%2Fe%2Fraid%2Fone"],
-    ["", "/join/discord?next=%2Fe%2Fraid%2Fone"],
-    ["/join/discord?next=%2Fe%2Fother", "/join/discord?next=%2Fe%2Fother"],
-    ["/join/discord", "/join/discord"],
+    ["javascript:alert(1)", "/auth/discord?next=%2Fe%2Fraid%2Fone"],
+    ["https://evil.example.test/phish", "/auth/discord?next=%2Fe%2Fraid%2Fone"],
+    ["", "/auth/discord?next=%2Fe%2Fraid%2Fone"],
+    ["/auth/discord?next=%2Fe%2Fother", "/auth/discord?next=%2Fe%2Fother"],
+    ["/auth/discord", "/auth/discord"],
   ])(
     "never assigns hostile mount text %s to the login href (falls back or keeps contract shape)",
     async (raw, expected) => {
@@ -888,7 +893,7 @@ describe("RsvpButton shipped binder", () => {
   it.each([
     "javascript:alert(1)",
     "https://evil.example/phish",
-    "/join/discord?next=%2Fe%2Fother",
+    "/auth/discord?next=%2Fe%2Fother",
     "/auth/recover?next=%",
   ])("falls back to the SSR join link for hostile recovery value %s", async (recovery) => {
     const b = browser();
@@ -897,7 +902,7 @@ describe("RsvpButton shipped binder", () => {
     await b.settle();
     const notice = b.get("rsvp-session-expired")!;
     expect(notice.getAttribute("role")).toBe("alert");
-    expect(notice.children[1]!.href).toBe("/join/discord?next=%2Fe%2Fraid%2Fone");
+    expect(notice.children[1]!.href).toBe("/auth/discord?next=%2Fe%2Fraid%2Fone");
     expect(b.get("rsvp-going")!.disabled).toBe(false);
     expect(b.root.getAttribute("aria-busy")).toBeNull();
     expect(b.requests).toHaveLength(1);
@@ -915,7 +920,7 @@ describe("RsvpButton shipped binder", () => {
     await b.settle();
     const notice = b.get("rsvp-session-expired")!;
     expect(notice.getAttribute("role")).toBe("alert");
-    expect(notice.children[1]!.href).toBe("/join/discord?next=%2Fe%2Fraid%2Fone");
+    expect(notice.children[1]!.href).toBe("/auth/discord?next=%2Fe%2Fraid%2Fone");
     expect(b.get("rsvp-going")!.disabled).toBe(false);
     expect(b.root.getAttribute("aria-busy")).toBeNull();
     expect(b.requests).toHaveLength(1);

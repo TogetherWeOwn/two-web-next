@@ -14,7 +14,7 @@ test("staging join funnel answers without a session and entries redirect to Disc
   await expect(await homeArrivalHeading(page, home, "guest")).toBeVisible();
   const cta = page.getByTestId("join");
   await expect(cta).toBeVisible();
-  expect(await cta.getAttribute("href")).toBe("/auth/discord");
+  expect(await cta.getAttribute("href")).toBe("/join");
 
   // Explicitly empty: the `request` fixture does not inherit this file's
   // storageState override, so probe through a guest context like auth.spec.

@@ -19,7 +19,7 @@ import {
 } from "../src/events/kit-detail";
 import type { KitRequestSession } from "../src/kit-session";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
 
 const APP_URL = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -72,7 +72,7 @@ function eventRow(over: Partial<EventRow> = {}): EventRow {
   };
 }
 
-async function honoHtml(row: EventRow): Promise<{ status: number; html: string }> {
+async function servedHtml(row: EventRow): Promise<{ status: number; html: string }> {
   const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
   const db = drizzle(async (sql, params) => {
     if (sql.includes('from "rsvps"')) {
@@ -91,13 +91,13 @@ async function honoHtml(row: EventRow): Promise<{ status: number; html: string }
     }
     return { rows: [] };
   });
-  const honoEnv = {
+  const servedEnv = {
     APP_URL: `${APP_URL}/`,
     SESSION_SECRET: SECRET,
     SESSION_STORE: createMemorySessionStore(),
     ADMIN_DB: db as unknown as Db,
   } as unknown as Env;
-  const res = await app.request(`/e/${KEY}`, {}, honoEnv);
+  const res = await app.request(`/e/${KEY}`, {}, servedEnv);
   return { status: res.status, html: await res.text() };
 }
 
@@ -274,9 +274,9 @@ function expectNoDirectionsArtifacts(html: string): void {
   expect(html).not.toContain("maps/search");
 }
 
-describe("Hono directions link (RED: missing until the build lands)", () => {
+describe("Directions link on the served event page", () => {
   it("shows a Get directions link with the shared testid when a venue is present", async () => {
-    const { status, html } = await honoHtml(eventRow());
+    const { status, html } = await servedHtml(eventRow());
     expect(status).toBe(200);
     const anchors = directionsAnchors(html);
     expect(anchors).toHaveLength(1);
@@ -287,7 +287,7 @@ describe("Hono directions link (RED: missing until the build lands)", () => {
   });
 
   it("pins the maps-query encoding for hostile venue strings", async () => {
-    const { status, html } = await honoHtml(eventRow({ location: HOSTILE_VENUE }));
+    const { status, html } = await servedHtml(eventRow({ location: HOSTILE_VENUE }));
     expect(status).toBe(200);
     const anchors = directionsAnchors(html);
     expect(anchors).toHaveLength(1);
@@ -298,7 +298,7 @@ describe("Hono directions link (RED: missing until the build lands)", () => {
   });
 
   it("keeps a breakout venue inside the attribute and the text", async () => {
-    const { html } = await honoHtml(eventRow({ location: BREAKOUT_VENUE }));
+    const { html } = await servedHtml(eventRow({ location: BREAKOUT_VENUE }));
     expect(html).not.toContain('<script>alert("xss")</script>');
     expect(html).not.toContain('"></a><script>');
     const anchors = directionsAnchors(html);
@@ -308,7 +308,7 @@ describe("Hono directions link (RED: missing until the build lands)", () => {
   });
 
   it("places the link inside the Where block next to the venue text", async () => {
-    const { html } = await honoHtml(eventRow());
+    const { html } = await servedHtml(eventRow());
     const where = whereBlock(html);
     expect(where, "Where block carries the venue and the directions link").not.toBeNull();
     expect(where).toContain('data-testid="event-venue"');
@@ -356,24 +356,24 @@ describe("Kit directions link (RED: missing until the build lands)", () => {
   });
 });
 
-describe("Hono/Kit directions parity (RED: byte-identical hrefs)", () => {
+describe("The served page and component agree on directions links", () => {
   it.each([PLAIN_VENUE, HOSTILE_VENUE])(
     "serves the same href on both renderers for %s",
     async (venue) => {
-      const { html: hono } = await honoHtml(eventRow({ location: venue }));
+      const { html: served } = await servedHtml(eventRow({ location: venue }));
       const kit = await kitHtml(eventRow({ location: venue }));
-      const honoAnchors = directionsAnchors(hono);
+      const servedAnchors = directionsAnchors(served);
       const kitAnchors = directionsAnchors(kit);
-      expect(honoAnchors).toHaveLength(1);
+      expect(servedAnchors).toHaveLength(1);
       expect(kitAnchors).toHaveLength(1);
-      expect(kitAnchors[0]!.href).toBe(honoAnchors[0]!.href);
+      expect(kitAnchors[0]!.href).toBe(servedAnchors[0]!.href);
     },
   );
 });
 
 describe("absent venue (CONTROL: Where TBD block, no directions artifacts)", () => {
-  it("renders the Where TBD block and no directions artifacts when the venue is null (Hono)", async () => {
-    const { status, html } = await honoHtml(eventRow({ location: null }));
+  it("renders the Where TBD block and no directions artifacts when the venue is null (served page)", async () => {
+    const { status, html } = await servedHtml(eventRow({ location: null }));
     expect(status).toBe(200);
     expect(html).toContain("<dt>Where</dt>");
     expect(html).toContain('data-testid="event-venue-tbd"');
@@ -381,8 +381,8 @@ describe("absent venue (CONTROL: Where TBD block, no directions artifacts)", () 
     expectNoDirectionsArtifacts(html);
   });
 
-  it("treats an empty venue like no venue (Hono)", async () => {
-    const { status, html } = await honoHtml(eventRow({ location: "" }));
+  it("treats an empty venue like no venue (served page)", async () => {
+    const { status, html } = await servedHtml(eventRow({ location: "" }));
     expect(status).toBe(200);
     expect(html).toContain("<dt>Where</dt>");
     expect(html).toContain('data-testid="event-venue-tbd"');
@@ -403,7 +403,7 @@ describe("absent venue (CONTROL: Where TBD block, no directions artifacts)", () 
       join_url: JOIN_URL,
       join_instructions: "Bring headphones.",
     });
-    const { status, html } = await honoHtml(row);
+    const { status, html } = await servedHtml(row);
     expect(status).toBe(200);
     expectNoDirectionsArtifacts(html);
     expect(html).toContain('data-testid="event-public-join-link"');
@@ -415,8 +415,8 @@ describe("absent venue (CONTROL: Where TBD block, no directions artifacts)", () 
   });
 
   it("keeps the venue text byte-identical on both renderers", async () => {
-    const { html: hono } = await honoHtml(eventRow());
-    expect(venueText(hono)).toBe(PLAIN_VENUE);
+    const { html: served } = await servedHtml(eventRow());
+    expect(venueText(served)).toBe(PLAIN_VENUE);
     expect(venueText(await kitHtml(eventRow()))).toBe(PLAIN_VENUE);
   });
 });

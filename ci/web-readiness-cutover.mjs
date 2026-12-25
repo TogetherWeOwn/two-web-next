@@ -39,9 +39,6 @@ export async function buildCutoverApps(root) {
             path: "workers",
             namespace: "cutover-fixture",
           }));
-          bundle.onResolve({ filter: /^#lib\/server\/hono\.ts$/ }, () => ({
-            path: join(process.cwd(), "web/src/lib/server/hono.ts"),
-          }));
           bundle.onResolve(
             { filter: /^@sveltejs\/kit(?:\/(hooks|internal\/server))?$/ },
             ({ path }) => ({
@@ -71,21 +68,14 @@ export async function buildCutoverApps(root) {
     pgEventStore,
     apps: [
       {
-        sha: "cutover Hono rollback",
+        sha: "root Kit Worker",
         app: { request: (url, init, env) => worker.fetch(new Request(url, init), env) },
       },
       {
-        sha: "cutover Kit fallback",
+        sha: "Kit hook",
         app: {
           request(url, init, bindings) {
-            setEnv({
-              ...bindings,
-              KIT_ROUTE_ARCHIVE: "false",
-              KIT_ROUTE_STATIC: "false",
-              KIT_ROUTE_EVENTS: "false",
-              KIT_ROUTE_HOME: "false",
-              KIT_ROUTE_JOIN: "false",
-            });
+            setEnv(bindings);
             const event = {
               request: new Request(url, init),
               url: new URL(url),

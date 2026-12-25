@@ -77,31 +77,32 @@ test("Kit home consumes the signed join flash on GET only", async ({ request }) 
 });
 
 for (const target of targets) {
-  test(`${target.name}: guest join CTA enters the Hono-owned OAuth flow`, async ({ browser }) => {
+  test(`${target.name}: guest join CTA enters the Kit OAuth flow`, async ({ browser }) => {
     const context = await isolatedPage(browser, target);
     try {
       const page = await context.newPage();
       const returnTo = "/join?source=home";
       const landing = await page.goto(`/join?next=${encodeURIComponent(returnTo)}`);
       expect(landing?.status()).toBe(200);
-      expect(landing?.headers()["x-two-renderer"] ?? null).toBe(
-        target.name === "kit" ? "kit" : null,
+      expect(landing?.headers()["x-two-renderer"]).toBe("kit");
+      const header = page.getByRole("banner");
+      const signIn = header.getByRole("link", { name: "Sign in with Discord", exact: true });
+      const join = header
+        .getByRole("navigation", { name: "Primary" })
+        .getByRole("link", { name: "Join", exact: true });
+      await expect(signIn).toBeVisible();
+      await expect(signIn).toHaveAttribute(
+        "href",
+        `/auth/discord?next=${encodeURIComponent(returnTo)}`,
       );
-      if (target.name === "kit") {
-        const header = page.getByRole("banner");
-        const signIn = header.getByRole("link", { name: "Sign in with Discord", exact: true });
-        const join = header.locator('a[href="/join"]');
-        await expect(signIn).toBeVisible();
-        await expect(signIn).toHaveAttribute("href", "/auth/discord");
-        await expect(join).toHaveCount(0);
-        await page.setViewportSize({ width: 390, height: 844 });
-        await header.getByRole("link", { name: "Menu", exact: true }).click();
-        await expect(signIn).toBeVisible();
-        await expect(join).toHaveCount(0);
-        await header.getByRole("link", { name: "Close menu" }).click();
-      } else {
-        await expect(page.getByText("Welcome, guest")).toBeVisible();
-      }
+      await expect(join).toHaveAttribute("aria-current", "page");
+      await expect(join).toHaveAttribute("href", "/join");
+      await page.setViewportSize({ width: 390, height: 844 });
+      const menu = header.getByRole("button", { name: "Menu", exact: true });
+      await menu.click();
+      await expect(signIn).toBeVisible();
+      await expect(join).toHaveAttribute("aria-current", "page");
+      await menu.click();
       await expect(page.getByText("Sign out")).toHaveCount(0);
 
       const cta = page.getByTestId("join-oneclick");
@@ -116,7 +117,7 @@ for (const target of targets) {
         cta.click(),
       ]);
       expect(oauth.status()).toBe(302);
-      expect(oauth.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(oauth.headers()["x-two-renderer"]).toBe("kit");
       const location = oauth.headers()["location"];
       expect(location).toBeTruthy();
       const authorize = new URL(location!);
@@ -135,18 +136,17 @@ for (const target of targets) {
       const returned = await page.goto(`/join/callback?${query}`);
       const callback = await callbackResponse;
       expect(callback.status()).toBe(302);
-      expect(callback.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(callback.headers()["x-two-renderer"]).toBe("kit");
       expect(callback.headers().location).toBe(returnTo);
       await expect(page).toHaveURL(`${target.origin}${returnTo}`);
       expect(returned?.status()).toBe(200);
-      expect(returned?.headers()["x-two-renderer"] ?? null).toBe(
-        target.name === "kit" ? "kit" : null,
-      );
+      expect(returned?.headers()["x-two-renderer"]).toBe("kit");
       expect(returned?.headers()["cache-control"]).toMatch(
         /^(private, no-store|no-store, private)$/,
       );
       const status = await context.request.get("/auth/status");
       expect(status.status()).toBe(200);
+      expect(status.headers()["x-two-renderer"]).toBe("kit");
       expect(await status.json()).toEqual({ authenticated: true });
       await expect(page.getByTestId("join-result")).toContainText("You are already in the server.");
       await expect(page.getByTestId("reinvite-link")).toHaveAttribute("href", "/discord");
@@ -158,7 +158,7 @@ for (const target of targets) {
     }
   });
 
-  test(`${target.name}: recovery and failed callback preserve Hono status/cache without a session`, async ({
+  test(`${target.name}: recovery and failed callback preserve status and cache policy without a session`, async ({
     browser,
   }) => {
     const clientIp = target.name === "hono" ? "192.0.2.117" : "192.0.2.118";
@@ -169,15 +169,13 @@ for (const target of targets) {
       const recovery = await page.goto(`${target.origin}/auth/recover${query}`);
       expect(recovery?.status()).toBe(200);
       expect(recovery?.headers()["cache-control"]).toBe("no-store, private");
-      expect(recovery?.headers()["x-two-renderer"] ?? null).toBe(
-        target.name === "kit" ? "kit" : null,
-      );
+      expect(recovery?.headers()["x-two-renderer"]).toBe("kit");
       await expect(page.getByRole("heading", { name: "Your session expired" })).toBeVisible();
       await expect(page.getByTestId("recovery-retry")).toHaveAttribute(
         "href",
         "/auth/discord?next=%2Fprofile%3Fedit%3D1",
       );
-      await expect(page.getByTestId("recovery-invite")).toHaveAttribute("href", "/discord");
+      await expect(page.getByTestId("recovery-invite")).toHaveAttribute("href", "/join");
       expect((await context.cookies()).some((cookie) => cookie.name === "__Host-two_session")).toBe(
         false,
       );
@@ -185,7 +183,7 @@ for (const target of targets) {
 
       const start = await context.request.get(`${target.origin}/join/discord`, { maxRedirects: 0 });
       expect(start.status()).toBe(302);
-      expect(start.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(start.headers()["x-two-renderer"]).toBe("kit");
       const startLocation = start.headers()["location"];
       expect(startLocation).toBeTruthy();
       const authorize = new URL(startLocation!);
@@ -197,7 +195,7 @@ for (const target of targets) {
       );
       expect(callback?.status()).toBe(200);
       expect(callback?.headers()["cache-control"]).toBe("no-store, private");
-      expect(callback?.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(callback?.headers()["x-two-renderer"]).toBe("kit");
       await expect(page.getByRole("heading", { name: "Join cancelled" })).toBeVisible();
       await expect(page.getByTestId("recovery-retry")).toHaveAttribute("href", "/join/discord");
       await expect(page.getByTestId("recovery-invite")).toBeVisible();
@@ -207,12 +205,12 @@ for (const target of targets) {
       expect((await callback?.allHeaders())?.["set-cookie"] ?? "").not.toContain(
         "__Host-two_session=",
       );
-      if (target.name === "kit") await captureJoin(page, "hono-denied");
+      if (target.name === "kit") await captureJoin(page, "kit-denied");
 
       const expired = await page.goto(`${target.origin}/join/callback?code=fixture&state=stale`);
       expect(expired?.status()).toBe(200);
       expect(expired?.headers()["cache-control"]).toBe("no-store, private");
-      expect(expired?.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(expired?.headers()["x-two-renderer"]).toBe("kit");
       await expect(page.getByRole("heading", { name: "Join link expired" })).toBeVisible();
       expect((await context.cookies()).some((cookie) => cookie.name === "__Host-two_session")).toBe(
         false,
@@ -233,7 +231,7 @@ for (const target of targets) {
       );
       expect(blocked?.status()).toBe(200);
       expect(blocked?.headers()["cache-control"]).toBe("no-store, private");
-      expect(blocked?.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(blocked?.headers()["x-two-renderer"]).toBe("kit");
       await expect(
         page.getByRole("heading", { name: "We couldn't add you automatically" }),
       ).toBeVisible();
@@ -243,7 +241,7 @@ for (const target of targets) {
       expect((await blocked?.allHeaders())?.["set-cookie"] ?? "").not.toContain(
         "__Host-two_session=",
       );
-      if (target.name === "kit") await captureJoin(page, "hono-bot-fallback");
+      if (target.name === "kit") await captureJoin(page, "kit-bot-fallback");
 
       const outageStart = await context.request.get(`${target.origin}/join/discord`, {
         maxRedirects: 0,
@@ -257,7 +255,7 @@ for (const target of targets) {
       );
       expect(outage?.status()).toBe(503);
       expect(outage?.headers()["cache-control"]).toBe("no-store, private");
-      expect(outage?.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(outage?.headers()["x-two-renderer"]).toBe("kit");
       await expect(page.getByRole("heading", { name: "Discord is unreachable" })).toBeVisible();
       expect((await context.cookies()).some((cookie) => cookie.name === "__Host-two_session")).toBe(
         false,
@@ -265,7 +263,7 @@ for (const target of targets) {
       expect((await outage?.allHeaders())?.["set-cookie"] ?? "").not.toContain(
         "__Host-two_session=",
       );
-      if (target.name === "kit") await captureJoin(page, "hono-oauth-outage");
+      if (target.name === "kit") await captureJoin(page, "kit-oauth-outage");
     } finally {
       await context.close();
     }

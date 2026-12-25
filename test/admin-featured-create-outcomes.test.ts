@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { featuredContents } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -67,7 +67,7 @@ describe("featured create guard pins (memory store, no DB)", () => {
     });
   });
 
-  it("serves the Hono new form to a moderator with the create action", async () => {
+  it("serves the new form to a moderator with the create action", async () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MOD);
     const res = await adminApp(store).request("/featured/new", { headers: { cookie } }, env);
@@ -204,6 +204,6 @@ describe.skipIf(!process.env.DATABASE_URL)("featured create outcomes (agent-test
     const edit = await app().request(`/featured/${id}`, { headers: { cookie } }, liveEnv());
     const editHtml = await edit.text();
     expect(editHtml).not.toContain(payload);
-    expect(editHtml).toContain("&lt;script&gt;");
+    expect(editHtml).toContain("&lt;script>");
   });
 });

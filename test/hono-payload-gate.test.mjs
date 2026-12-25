@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import rawApp from "../src/index";
 import app from "./app";
-import { routeInventory } from "./helpers/route-inventory";
+import { siteRouteInventory } from "./helpers/route-inventory";
 import {
   AUXILIARY_GETS,
   auditCoverage,
@@ -24,7 +24,7 @@ const cleanAssertions = () => [
 
 describe("Hono payload coverage", () => {
   it("classifies every mounted GET and refuses unlisted or stale coverage", () => {
-    const inventory = routeInventory(rawApp);
+    const inventory = siteRouteInventory(rawApp);
     expect(auditCoverage(inventory, rows)).toEqual({
       unlisted: [],
       stale: [],
@@ -101,7 +101,7 @@ describe("Hono payload coverage", () => {
     expect(
       routeForAssertion(
         rows,
-        assertion("Hono GET /hotzones/:signal anonymous payloads", "voice serves estimate"),
+        assertion("Hono GET /hotzones/:signal anonymous payloads", "voice says it has no data"),
       ),
     ).toBe("hono-payload:hotzones-voice");
     expect(

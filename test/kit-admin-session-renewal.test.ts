@@ -41,6 +41,7 @@ const MOD_ID = "100000000000000111";
 const MEMBER_ID = "100000000000000222";
 const SUBJECT = "100000000000000333";
 const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 const LIST_PATH = "/admin/join-attempts";
 const DETAIL_PATH = "/admin/join-attempts/42";
 const ADMIN_MARKER = "join-attempts-audit-list";
@@ -140,10 +141,10 @@ function harness(options: HarnessOptions = {}) {
     renewCalls.push({ tokenHash, expiresAt });
     return rawRenew(tokenHash, expiresAt);
   }) as SessionStore["renew"];
-  const honoFetch = vi.fn(async () => new Response("hono"));
+  const resolveUnmatched = vi.fn(async () => new Response("unmatched"));
   const deps: HookDispatchDeps = {
     appUrl: APP_URL,
-    honoFetch,
+    resolveUnmatched,
     manifest: options.manifest,
     sessionFor: kitSessionBridge(env),
     ...(renewal ? { adminRenewalFor: kitAdminRenewalFor(env) } : {}),
@@ -168,7 +169,7 @@ function harness(options: HarnessOptions = {}) {
     entries,
     env,
     events,
-    honoFetch,
+    resolveUnmatched,
     renewCalls,
     rotateCalls,
     store,
@@ -480,7 +481,8 @@ describe("anonymous, refused and non-document reads never rotate", () => {
     const tokenHash = await hashToken(token);
     const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
     expect(res.status).toBe(503);
-    expect(await res.clone().text()).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(await res.clone().text()).toContain(OUTAGE_TITLE);
     expect(sessionSets(res)).toEqual([]);
     expectNoRotation(h);
     expect(await h.store.get(tokenHash)).not.toBeNull();
@@ -549,8 +551,8 @@ describe("anonymous, refused and non-document reads never rotate", () => {
       eventFor(h.path, h.routeId, cookie, "POST", { origin: APP_URL }),
       h.deps,
     );
-    expect(h.honoFetch).toHaveBeenCalledTimes(1);
-    expect(await res.text()).toBe("hono");
+    expect(h.resolveUnmatched).toHaveBeenCalledTimes(1);
+    expect(await res.text()).toBe("unmatched");
     expect(sessionSets(res)).toEqual([]);
     expect(writes).toEqual([]);
     expectNoRotation(h);
@@ -617,28 +619,8 @@ describe("route ownership", () => {
     });
   });
 
-  it("a shipped Hono-owned admin path never rotates", async () => {
-    const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin");
-    expect(shipped?.enabled).toBe(false);
-    const h = harness({ path: "/admin", routeId: "/admin", renewal: false });
-    const { cookie, token } = await mint(h.store, MODERATOR);
-    const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
-    expect(h.honoFetch).toHaveBeenCalledTimes(1);
-    expect(await res.text()).toBe("hono");
-    expect(sessionSets(res)).toEqual([]);
-    expectNoRotation(h);
-    expect(await h.store.get(await hashToken(token))).not.toBeNull();
-  });
-
-  it("a manifest-enabled future admin path rotates", async () => {
-    const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events");
-    expect(shipped?.enabled).toBe(false);
-    if (!shipped) throw new Error("shipped GET /admin/events manifest entry missing");
-    const h = harness({
-      path: "/admin/events",
-      routeId: "/admin/events",
-      manifest: [{ ...shipped, enabled: true }],
-    });
+  it("the admin event list rotates", async () => {
+    const h = harness({ path: "/admin/events", routeId: "/admin/events" });
     const { cookie, token } = await mint(h.store, MODERATOR);
     const res = await dispatchHookRequest(eventFor(h.path, h.routeId, cookie), h.deps);
     expect(res.status).toBe(200);

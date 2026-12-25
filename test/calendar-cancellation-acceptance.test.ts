@@ -1,15 +1,14 @@
+import { renderCalCard, renderMonthGrid } from "./helpers/event-pages";
 import { Hono } from "hono";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env, Session } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
-import { CalCard } from "../src/events/pages-calendar-card";
-import { MonthGrid } from "../src/events/pages-calendar-grid";
-import { registerEventRoutes } from "../src/events/routes";
+
+import { registerEventRoutes } from "./helpers/events-app";
 import { listCalendarPast, listUpcoming, listUpcomingForMonth } from "../src/events/reads";
 import type { CalRow } from "../src/events/pages-calendar-row";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   cancellationData,
   cancellationEvent,
@@ -51,7 +50,7 @@ function expectCancelledCount(card: string, count: number): void {
 }
 
 async function card(e: CalRow, member: boolean, isPast: boolean): Promise<string> {
-  return jsx(CalCard, {
+  return renderCalCard({
     e,
     zone: "Europe/London",
     now: new Date("2099-01-01T12:00:00Z"),
@@ -59,7 +58,7 @@ async function card(e: CalRow, member: boolean, isPast: boolean): Promise<string
     member,
     inviteUrl: "https://discord.gg/example",
     loginReturnTo: cancellationPath,
-  }).toString();
+  });
 }
 
 function gridLinks(html: string): { href: string; visible: string; name: string }[] {
@@ -116,12 +115,12 @@ describe("cancelled CalCard acceptance", () => {
       expect(published.includes("Sign in")).toBe(!member);
       if (!member) {
         expect(published).toContain(
-          "/join/discord?next=%2Fevents%3Fview%3Dcalendar%26month%3D2099-01%26past%3D1",
+          "/auth/discord?next=%2Fevents%3Fview%3Dcalendar%26month%3D2099-01%26past%3D1",
         );
       }
       const transient = await card(discordScheduleEvent(), member, false);
       expect(renderedText(transient)).toContain("RSVP in Discord");
-      expect(transient).toContain('href="https://discord.gg/example"');
+      expect(transient).toContain(member ? 'href="https://discord.gg/example"' : 'href="/join"');
       expect(renderedText(transient)).not.toMatch(/going|existing responses|cancelled/i);
       for (const row of [publishedScheduleEvent(), discordScheduleEvent()]) {
         const past = await card(row, member, true);
@@ -133,21 +132,11 @@ describe("cancelled CalCard acceptance", () => {
 
 describe("cancelled MonthGrid acceptance", () => {
   const render = async () =>
-    jsx(MonthGrid, {
+    renderMonthGrid({
       state: cancellationState,
-      weeks: [
-        [
-          {
-            iso: "2099-01-15",
-            day: 15,
-            inMonth: true,
-            isToday: false,
-            events: [cancellationEvent(), publishedScheduleEvent(), discordScheduleEvent()],
-          },
-        ],
-      ],
+      rows: [cancellationEvent(), publishedScheduleEvent(), discordScheduleEvent()],
       zone: "Europe/London",
-    }).toString();
+    });
 
   it("visibly distinguishes the cancelled entry without relying on color", async () => {
     const links = gridLinks(await render());
@@ -230,84 +219,85 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe.each(viewers)("Hono/Kit mixed schedule cancellation (member=%s)", (viewer) => {
-  it.each(["list", "calendar"])(
-    "keeps native/fragment %s semantics and navigation",
-    async (view) => {
-      member = viewer;
-      const renders: string[] = [];
-      const path = `/events?view=${view}&month=2099-01&past=1`;
-      for (const island of [false, true]) {
-        const request = new Request(`https://next.example.test${path}`, {
-          headers: island ? { "x-two-island": "events-calendar" } : {},
-        });
-        const response = await app.request(request, undefined, env);
-        expect(response.status).toBe(200);
-        const data = await loadEventsPage({
-          env,
-          url: new URL(request.url),
-          method: "GET",
-          island,
-          request,
-          setHeaders: () => {},
-          deleteJoinCookie: () => {},
-          dbForFn: async () => fixtureDb,
-          sessionForFn: async () => session(),
-          journeyForFn: async () => null,
-          discordForFn: () => discordSource,
-          now: new Date("2099-01-01T12:00:00Z"),
-        });
-        const kit = await renderEventsHtml(data, {});
-        expect(kit.status).toBe(200);
-        renders.push(await response.text(), kit.body);
-      }
-      const keys = [
-        "01ARZ3NDEKTSV4RRFFQ69G5FAA",
-        "discord-123456789012345678",
-        "01ARZ3NDEKTSV4RRFFQ69G5FAB",
-        "01ARZ3NDEKTSV4RRFFQ69G5FAC",
-      ];
-      for (const html of renders) {
-        expect(html).toContain('data-cal-zone="content"');
-        expect(html).toContain('name="q"');
-        const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1];
-        expect(canonical).toBeDefined();
-        expect(canonical).toBe(/<link rel="canonical" href="([^"]+)"/.exec(renders[0]!)?.[1]);
-        if (!viewer) expect(renderedText(html)).toContain("Join the Discord");
-        if (view === "list") {
-          expect([...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1])).toEqual(keys);
-          for (const key of keys)
-            expect(renderedCard(html, key)).toBe(renderedCard(renders[0]!, key));
-          const published = renderedCard(html, keys[2]!);
-          expect(renderedText(published)).toContain("7 going");
-          expect(published.includes("Sign in")).toBe(!viewer);
-          if (!viewer)
-            expect(published).toContain(
-              "/join/discord?next=%2Fevents%3Fview%3Dlist%26month%3D2099-01%26past%3D1",
+describe.each(viewers)(
+  "Kit route and component mixed schedule cancellation (member=%s)",
+  (viewer) => {
+    it.each(["list", "calendar"])(
+      "keeps native/fragment %s semantics and navigation",
+      async (view) => {
+        member = viewer;
+        const renders: string[] = [];
+        const path = `/events?view=${view}&month=2099-01&past=1`;
+        for (const island of [false, true]) {
+          const request = new Request(`https://next.example.test${path}`, {
+            headers: island ? { "x-two-island": "events-calendar" } : {},
+          });
+          const response = await app.request(request, undefined, env);
+          expect(response.status).toBe(200);
+          const data = await loadEventsPage({
+            env,
+            url: new URL(request.url),
+            method: "GET",
+            island,
+            request,
+            setHeaders: () => {},
+            deleteJoinCookie: () => {},
+            dbForFn: async () => fixtureDb,
+            sessionForFn: async () => session(),
+            journeyForFn: async () => null,
+            discordForFn: () => discordSource,
+            now: new Date("2099-01-01T12:00:00Z"),
+          });
+          const kit = await renderEventsHtml(data, {});
+          expect(kit.status).toBe(200);
+          renders.push(await response.text(), kit.body);
+        }
+        const keys = [
+          "01ARZ3NDEKTSV4RRFFQ69G5FAA",
+          "discord-123456789012345678",
+          "01ARZ3NDEKTSV4RRFFQ69G5FAB",
+          "01ARZ3NDEKTSV4RRFFQ69G5FAC",
+        ];
+        for (const html of renders) {
+          expect(html).toContain('data-cal-zone="content"');
+          expect(html).toContain('name="q"');
+          const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1];
+          expect(canonical).toBeDefined();
+          expect(canonical).toBe(/<link rel="canonical" href="([^"]+)"/.exec(renders[0]!)?.[1]);
+          if (!viewer) expect(renderedText(html)).toContain("Join the Discord");
+          if (view === "list") {
+            expect([...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1])).toEqual(keys);
+            const published = renderedCard(html, keys[2]!);
+            expect(renderedText(published)).toContain("7 going");
+            expect(published.includes("Sign in")).toBe(!viewer);
+            if (!viewer)
+              expect(published).toContain(
+                "/auth/discord?next=%2Fevents%3Fview%3Dlist%26month%3D2099-01%26past%3D1",
+              );
+            expect(renderedText(renderedCard(html, keys[1]!))).toContain("RSVP in Discord");
+          } else {
+            expect(gridLinks(html)).toHaveLength(3);
+            expect(gridLinks(html)).toEqual(gridLinks(renders[0]!));
+            expect(gridLinks(html)[0]!.href).toBe(
+              "/events?event=01ARZ3NDEKTSV4RRFFQ69G5FAA&past=1#event-01ARZ3NDEKTSV4RRFFQ69G5FAA",
             );
-          expect(renderedText(renderedCard(html, keys[1]!))).toContain("RSVP in Discord");
-        } else {
-          expect(gridLinks(html)).toHaveLength(3);
-          expect(gridLinks(html)).toEqual(gridLinks(renders[0]!));
-          expect(gridLinks(html)[0]!.href).toBe(
-            "/events?event=01ARZ3NDEKTSV4RRFFQ69G5FAA&past=1#event-01ARZ3NDEKTSV4RRFFQ69G5FAA",
-          );
-        }
-      }
-      for (const html of renders) {
-        if (view === "list") {
-          for (const key of [keys[0]!, keys[3]!]) {
-            const retained = renderedCard(html, key);
-            expectNoCancelledInvitation(retained);
-            expectCancelledCount(retained, 73);
-            expect(retained).not.toContain(`href="/e/${key}"`);
           }
-        } else {
-          const jump = gridLinks(html)[0]!;
-          expect(jump.visible).toMatch(/cancelled/i);
-          expect(jump.name).toMatch(/cancelled/i);
         }
-      }
-    },
-  );
-});
+        for (const html of renders) {
+          if (view === "list") {
+            for (const key of [keys[0]!, keys[3]!]) {
+              const retained = renderedCard(html, key);
+              expectNoCancelledInvitation(retained);
+              expectCancelledCount(retained, 73);
+              expect(retained).not.toContain(`href="/e/${key}"`);
+            }
+          } else {
+            const jump = gridLinks(html)[0]!;
+            expect(jump.visible).toMatch(/cancelled/i);
+            expect(jump.name).toMatch(/cancelled/i);
+          }
+        }
+      },
+    );
+  },
+);

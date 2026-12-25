@@ -14,6 +14,7 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 import { EXPIRED_WRITE_COOKIE } from "../src/write-recovery";
 import { fixtureDiscord, mergeCookies } from "./fixtures/session-recovery";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { knownRoster } from "./helpers/known-roster";
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -40,6 +41,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const sent: SyncMessage[] = [];
     const env = {
       ...baseEnv,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: store,
       DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       SYNC_EVENT_QUEUE: { send: async (m: SyncMessage) => void sent.push(m) },

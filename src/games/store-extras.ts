@@ -1,6 +1,7 @@
 import { sql as drizzleSql } from "drizzle-orm";
 import type postgres from "postgres";
 import { z } from "zod";
+import { readResponseJson, ResponseTooLargeError } from "../../lib/response-body.mjs";
 import type { Db } from "../db";
 import { retrySeconds } from "../steam/provider";
 
@@ -54,24 +55,12 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
       throw new RateLimitedError(retrySeconds(response.headers.get("retry-after")));
     throw new UpstreamError(`status ${response.status}`);
   }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-  let text = "";
-  let bytes = 0;
   try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > cap) throw new UpstreamError("response too large");
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-    return JSON.parse(text + decoder.decode()) as unknown;
+    return await readResponseJson(response, cap, { fatal: true });
   } catch (error) {
-    throw error instanceof UpstreamError ? error : new UpstreamError("invalid JSON");
-  } finally {
-    void reader.cancel().catch(() => {});
-    reader.releaseLock();
+    throw new UpstreamError(
+      error instanceof ResponseTooLargeError ? "response too large" : "invalid JSON",
+    );
   }
 }
 

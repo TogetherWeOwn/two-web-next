@@ -15,6 +15,7 @@ import {
 import { requireSuccessfulCi, requireSuccessfulMainPushCi } from "./staging-deploy-gate.mjs";
 import { validateStagingIdentityPair } from "./staging-provenance.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
+import { readResponseJson } from "../lib/response-body.mjs";
 
 export const AUTOMATIC_PROMOTION_EVENTS = new Set([
   "workflow_dispatch",
@@ -543,7 +544,7 @@ export async function requireStagingEvidence(
     if (!response.ok) {
       throw new Error(`Staging evidence request failed (HTTP ${response.status})`);
     }
-    return response.json();
+    return readResponseJson(response);
   }
   const titles = { "deploy.yml": deployTitle(sha), "e2e-staging.yml": e2eTitle(sha) };
   const evidence = [];
@@ -661,7 +662,7 @@ export async function requireStagingSoakIfEvident(
     if (!response.ok) {
       throw new Error(`Staging soak lookup failed (HTTP ${response.status})`);
     }
-    return response.json();
+    return readResponseJson(response);
   }
   const title = e2eTitle(sha);
   const named = [];
@@ -1034,7 +1035,7 @@ export async function fetchPassiveLedgers(
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`Passive ledger lookup failed (HTTP ${response.status})`);
-    return response.json();
+    return readResponseJson(response);
   }
   const runs = [];
   if (expectedRunId !== undefined) {
@@ -1260,7 +1261,7 @@ const KIT_BINDING_KEYS = (
 const KIT_CONFIG_KEYS = new Set(
   (
     "$schema name main compatibility_date compatibility_flags observability workers_dev " +
-    "preview_urls placement tail_consumers version_metadata keep_vars triggers queues assets hyperdrive vars"
+    "preview_urls placement tail_consumers version_metadata keep_vars triggers queues assets hyperdrive durable_objects vars"
   ).split(" "),
 );
 
@@ -1272,12 +1273,8 @@ export function assertKitProductionCandidate(rootText, kitText, checkoutRoot = u
     throw new Error("Kit candidate must name the root production Worker two-web-next-production");
   }
   for (const flag of KIT_ROUTE_FLAGS) {
-    if (
-      ["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN"].includes(flag) &&
-      kit.vars?.[flag] === undefined
-    )
-      continue;
-    if (kit.vars?.[flag] !== "false") throw new Error(`Kit candidate ${flag} must be "false"`);
+    if (kit.vars?.[flag] !== undefined && kit.vars[flag] !== "false")
+      throw new Error(`Kit candidate ${flag} must be "false"`);
   }
   if (!Array.isArray(kit.triggers?.crons) || kit.triggers.crons.length !== 0) {
     throw new Error("Kit candidate must declare empty crons");

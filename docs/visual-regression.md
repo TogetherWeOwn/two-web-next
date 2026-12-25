@@ -52,11 +52,12 @@ Each baseline exists at both widths (`<name>-desktop.png`, `<name>-mobile.png`).
 ## Evidence lookup
 
 The stable lookup keys here are existing spec/config paths, not a new gate.
-The removed `e2e.yml` owned execution order and artifact paths; the commands below still run locally.
+The commands and artifact paths below describe the former `e2e.yml` workflow.
+The suites use local Workers and require a GitHub Actions Linux runner.
 
 | Spec / gate | Existing command | Evidence location |
 | --- | --- | --- |
-| [`public-pages.visual.ts`](../e2e/visual/public-pages.visual.ts) (Hono) | `npx playwright test --config playwright.visual.config.ts` in `browser-smoke` | `test-results-visual/`, `playwright-report-visual/`, `e2e/visual/__screenshots__/` |
+| [`public-pages.visual.ts`](../e2e/visual/public-pages.visual.ts) (public pages) | `npx playwright test --config playwright.visual.config.ts` in `browser-smoke` | `test-results-visual/`, `playwright-report-visual/`, `e2e/visual/__screenshots__/` |
 | [`events-index.visual.spec.ts`](../e2e/kit-parity/events-index.visual.spec.ts) (imports viewer visuals) | `npx playwright test --config playwright.kit-visual.config.ts` in `browser-smoke`, before mutable journeys | `test-results-kit-visual/`, `e2e/visual/__screenshots-kit__/`; list reporter only, no Kit-visual HTML report |
 | [`parity.spec.ts`](../e2e/kit-parity/parity.spec.ts) and [`auth-boundaries.spec.ts`](../e2e/kit-parity/auth-boundaries.spec.ts) | `npx playwright test --config playwright.kit-parity.config.ts e2e/kit-parity/parity.spec.ts e2e/kit-parity/auth-boundaries.spec.ts` in `browser-smoke`, after critical journeys | `test-results-kit-parity/`, `playwright-report-kit-parity/`, `test-results/kit-parity-journeys.json`; `ci/check-kit-parity.mjs` writes `test-results/kit-parity-ledger.{json,md}` |
 
@@ -70,10 +71,12 @@ evidence. Do not fake runner variables to bypass
 See [Kit visual states](kit-parity-gates.md#visual-gates) and the
 [read-only performance lookup](performance-budgets.md#read-only-evidence-lookup).
 
-Local fixture screenshots show rendering only; Hono a11y/Lighthouse gates do
-not exercise Kit routes. Kit-specific execution needs its own reports, and
-neither fixture screenshots nor CI parity prove a live release. Use the
-[release contract](releases.md) for exact-revision deployed evidence.
+The public visual suite runs the built SvelteKit pages through
+[`e2e/worker.ts`](../e2e/worker.ts). The separate Kit visual suite keeps its
+own baselines. Accessibility checks use local database fixtures and Lighthouse
+uses synthetic guest reads. Both exercise Kit pages within their own route
+lists. Each report covers only the states that suite ran. Use the
+[release contract](operations/03_release.md) for exact-revision deployed evidence.
 
 ## Font evidence primitives
 
@@ -107,13 +110,13 @@ The visual report retains viewport and selected compositor PNGs, plus heading, t
 1. Download `e2e-failure-<run_id>-<run_attempt>` from the failed `browser-smoke`
    run and attempt; the exact workflow name is
    `e2e-failure-${{ github.run_id }}-${{ github.run_attempt }}`. The failure-only
-   upload retains files for 7 days and ignores missing paths. It includes Hono
+   upload retains files for 7 days and ignores missing paths. It includes public-page
    expected/actual/diff images under `test-results-visual/`, committed and newly
    generated baselines in `e2e/visual/__screenshots__/`, and the HTML report in
    `playwright-report-visual/`. It also collects `test-results/`,
    `playwright-report/`, `test-results-kit-visual/`, `test-results-kit-parity/`,
    `playwright-report-kit-parity/` and `e2e/visual/__screenshots-kit__/` when
-   present; Kit screenshots must use the Kit accept script below, not Hono's.
+   present. Use the Kit accept script below for the separate Kit suite.
    If the artifact or a required image is missing, check the exact attempt's
    step logs, upload condition and retention. A skipped/not-started suite or an
    expired/missing upload is not a visual PASS. Obtain the matching evidence
@@ -123,11 +126,11 @@ The visual report retains viewport and selected compositor PNGs, plus heading, t
 3. Run `node ci/visual-accept.mjs <unzipped-artifact-dir>`, which copies each
    `*-actual.png` over its baseline and each new baseline into place. Only
    actual images under the exact `test-results-visual` directory segment inside
-   the extracted artifact have Hono replacement authority. An extraction folder
+   the extracted artifact can replace public-page baselines. An extraction folder
    named like a suite does not itself confer authority. Unrelated, lookalike
    and Kit suite screenshots are ignored. A reviewed actual supersedes the
    stale committed copy of the same baseline inside the artifact. Copies under
-   the existing Hono baseline path can add absent baselines or match identical
+   the existing public-page baseline path can add absent baselines or match identical
    bytes, but cannot replace differing checkout bytes; a reviewed matching
    actual outranks its stale artifact copy. A baseline-directory copy alone can
    add a genuinely absent baseline or match an existing one (a byte-identical
@@ -177,7 +180,7 @@ The visual report retains viewport and selected compositor PNGs, plus heading, t
    artifact is read or a baseline written. Refusals exit 1. Output names files
    by baseline filename or artifact-relative path, never an absolute path or
    file bytes. Stable `code` values: `OK`, `UNKNOWN_FLAG`, `MISSING_ARG`,
-   `EXTRA_ARGS`, `ARTIFACT_NOT_FOUND`, `NO_CANDIDATES`, `NO_CHANGES` (Hono
+   `EXTRA_ARGS`, `ARTIFACT_NOT_FOUND`, `NO_CANDIDATES`, `NO_CHANGES` (public suite
    only), `COLLISION`, `STALE_COPY_CONFLICT`, `IO_ERROR`, `SOURCE_SYMLINK`,
    `DESTINATION_SYMLINK`, `ARTIFACT_LIMIT`; each comes with a `next_action`.
 4. Commit the updated baselines in the same PR and say why in the PR body.

@@ -17,6 +17,7 @@ import {
   loadCatalogDeals,
   loadCatalogGame,
   loadCatalogStoreDeals,
+  loadDiscoveryOffers,
   loadSponsoredDeal,
   lowestVerifiedUsdPrice,
   relatedGames,
@@ -30,6 +31,7 @@ import { handleIgdbScheduled } from "../src/games/igdb-job";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliate";
 import { recordStorePrices } from "../src/games/deal-prices";
+import { discoveryDealCards } from "../src/games/gda-read";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
 import { type SteamPopularity, steamPopularity } from "../src/games/worldwide-popularity";
 import app from "../src/index";
@@ -1253,6 +1255,91 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     ).toEqual([{ historical_low_cents: 200, is_historical_low: false }]);
   });
 
+  it("keeps a Steam discount but not a low claim that its recorded prices contradict", async () => {
+    const { client, db, dispose } = await createJobsFixture(process.env.DATABASE_URL!);
+    try {
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at) values
+        (9000020, 'beaten-low', 'Beaten Low', true, now(), now() + interval '1 day'),
+        (9000021, 'true-low', 'True Low', true, now(), now() + interval '1 day')`;
+      const record = (
+        at: Date,
+        store: "steam" | "humble-bundle",
+        prices: [string, number, number][],
+      ) =>
+        recordStorePrices(
+          client,
+          store,
+          at,
+          prices.map(([offerKey, igdbId, priceMinor]) => ({
+            offerKey,
+            igdbId,
+            priceMinor,
+            productUrl: `https://store.steampowered.com/app/${offerKey}`,
+            discounted: true,
+            validUntil: new Date(at.getTime() + 1_800_000),
+          })),
+        );
+      const first = new Date();
+      const second = new Date(first.getTime() + 1);
+      expect(
+        await record(first, "steam", [
+          ["201", 9000020, 499],
+          ["202", 9000021, 1499],
+        ]),
+      ).toBe(2);
+      expect(await record(first, "humble-bundle", [["203", 9000021, 499]])).toBe(1);
+      expect(
+        await record(second, "steam", [
+          ["201", 9000020, 999],
+          ["202", 9000021, 999],
+        ]),
+      ).toBe(2);
+
+      const offers = await loadDiscoveryOffers(db);
+      expect(offers.map(({ slug, historicalLowMinor }) => [slug, historicalLowMinor])).toEqual([
+        ["beaten-low", 499],
+        ["true-low", 999],
+      ]);
+      const quoted = (productId: string, checkedAt: Date) => ({
+        store: "steam" as const,
+        productId,
+        prices: [
+          {
+            region: "us" as const,
+            status: "priced" as const,
+            checkedAt: checkedAt.toISOString(),
+            price: { currency: "USD", exponent: 2, initialMinor: 1999, finalMinor: 999 },
+            lows: {
+              currency: "USD",
+              allTime: {
+                finalMinor: 999,
+                since: new Date(first.getTime() - 2 * 86_400_000).toISOString(),
+                sinceExact: true,
+              },
+            },
+          },
+        ],
+      });
+      for (const checkedAt of [second, new Date(first.getTime() - 4 * 3_600_000)]) {
+        const cards = await discoveryDealCards(
+          {
+            steamPricesBatch: async (ids) => ({
+              ok: true,
+              data: new Map(ids.map((id) => [id, quoted(id, checkedAt)])),
+            }),
+          },
+          offers,
+        );
+        expect(cards).toMatchObject([
+          { slug: "beaten-low", price: "USD\u00a09.99", recentLow: false },
+          { slug: "true-low", price: "USD\u00a09.99", recentLow: true },
+        ]);
+      }
+    } finally {
+      await dispose();
+    }
+  });
+
   it("lets only moderators configure affiliate programs and audits committed settings", async () => {
     const sessions = createMemorySessionStore();
     const moderator = await cookieFor(sessions, MODERATOR);
@@ -2012,9 +2099,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(capped).toHaveLength(100);
       expect(capped.every(({ currency }) => currency === "GBP")).toBe(true);
 
-      for (const community of [true, false]) {
+      const cards = Array.from({ length: GAMES_INDEX_PAGE_SIZE + 2 }, (_, i) => i + 1);
+      // Price order: free, the unlinkable and capped offers, then games with no USD price.
+      const byPrice = [25, 1, 2, ...cards.slice(2, 24), 26];
+      for (const [sort, community, order] of [
+        ["popular", true, cards],
+        ["popular", false, cards],
+        ["price", true, byPrice],
+        ["price", false, byPrice],
+      ] as const) {
         for (const page of [1, 2]) {
-          const options = { sort: "popular", page, community, deals: true } as const;
+          const options = { sort, page, community, deals: true };
           statements.length = 0;
           const baseline = await listGamesIndex(db, options);
           const prices = await db.execute<{ slug: string; card_offers: CardOffer[] | null }>(query`
@@ -2044,7 +2139,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
             statement.lastIndexOf(") page"),
           );
           expect(paged).toContain("OFFSET");
-          expect(paged).not.toContain("game_deals");
+          expect(paged).not.toContain("json_agg(offer)");
+          expect(paged.includes("game_deals"), "only the price sort reads offers to page").toBe(
+            sort === "price",
+          );
           expect(statement).toContain("g.igdb_id = page.igdb_id");
           expect(result).toEqual({
             games: baseline.games.map((game) => ({
@@ -2053,23 +2151,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
             })),
             hasNext: page === 1,
           });
-          if (page === 1) {
-            expect(result.games).toHaveLength(GAMES_INDEX_PAGE_SIZE);
-            expect(result.games[0]).toMatchObject({
-              slug: "card-01",
-              priceUsdCents: 399,
-              community: community ? { owned: 10 } : null,
-            });
-            expect(result.games.slice(1).map(({ priceUsdCents }) => priceUsdCents)).toEqual(
-              Array(GAMES_INDEX_PAGE_SIZE - 1).fill(null),
-            );
-            expect(result.games[1]?.community).toBeNull();
-          } else {
-            expect(result.games.map(({ slug, priceUsdCents }) => [slug, priceUsdCents])).toEqual([
-              ["card-25", 0],
-              ["card-26", null],
-            ]);
-          }
+          expect(
+            result.games.map((game) => [game.slug, game.priceUsdCents, game.community]),
+          ).toEqual(
+            order
+              .slice((page - 1) * GAMES_INDEX_PAGE_SIZE, page * GAMES_INDEX_PAGE_SIZE)
+              .map((n) => [
+                `card-${String(n).padStart(2, "0")}`,
+                n === 1 ? 399 : n === 25 ? 0 : null,
+                community && n === 1 ? { owned: 10 } : null,
+              ]),
+          );
         }
       }
       statements.length = 0;

@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { recordAccess } from "../src/admin/store";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -8,7 +8,7 @@ import { observeMemberReads } from "../src/db/member-reads";
 import { getMemberHomeRsvps } from "../src/events/member-home-rsvps";
 import { memberReadResponse } from "../src/member-reads";
 import { users } from "../src/db/schema";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createDbProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore } from "../src/sessions";
 import {
@@ -32,7 +32,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let db: Db;
     let sessions = createMemorySessionStore();
     const profileApp = (connection = db) =>
-      profilesApp({
+      profilePages({
         sessionStore: sessions,
         store: createDbProfileStore(connection),
         accessLog: (entry) => recordAccess(connection, entry),

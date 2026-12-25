@@ -1,14 +1,14 @@
 // route-inventory: GET /e/:key
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { kitEventDetailStore, resolveKitEventDetail } from "../src/events/kit-detail";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
 import { adjacentKey } from "./helpers/event-adjacent-preview";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
 import { renderSeriesDetail } from "./helpers/event-series-context-render";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 let fixture: MemberDataFixture;
 let db: Db;
@@ -24,10 +24,8 @@ const env = () =>
     ADMIN_DB: db,
   }) as unknown as Env;
 
-beforeAll(async () => {
-  fixture = await createMemberDataFixture(
-    process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres",
-  );
+useEventReadFixture((created) => {
+  fixture = created;
   db = drizzle(async (sql, params) => {
     const trace = { sql, params, rows: 0, columns: [] as string[] };
     traces.push(trace);
@@ -48,7 +46,6 @@ beforeAll(async () => {
     };
   }) as unknown as Db;
 });
-afterAll(async () => fixture?.dispose());
 beforeEach(async () => {
   await fixture.reset();
   reject = null;
@@ -68,13 +65,9 @@ beforeEach(async () => {
   traces.length = 0;
 });
 
-async function render(twin: "Hono" | "Kit", id = 20) {
+async function render(id = 20) {
   const configured = env();
-  if (twin === "Hono") {
-    const response = await app.request(`/e/${adjacentKey(id)}`, {}, configured);
-    expect(response.status).toBe(200);
-    return { html: await response.text(), headers: Object.fromEntries(response.headers) };
-  }
+
   const outcome = await resolveKitEventDetail({
     key: adjacentKey(id),
     search: "",
@@ -124,7 +117,7 @@ function expectPreview(anchor: string, instant: string, formatted: string, venue
   expect(text(locations[0]![1]!)).toBe(venue);
 }
 
-it("AP15 RED: Hono preserves an imported global neighbor with an unrepresentable instant", async () => {
+it("Preserves an imported global neighbor with an unrepresentable instant", async () => {
   await fixture.client`
     insert into events (id, event_key, title, starts_at, ends_at, timezone, location, status)
     values
@@ -139,7 +132,7 @@ it("AP15 RED: Hono preserves an imported global neighbor with an unrepresentable
   expect(imported!.year).toBe(280000);
   expect(new Date(imported!.starts_at).getTime()).toBeNaN();
 
-  const { html, headers } = await render("Hono", 40);
+  const { html, headers } = await render(40);
   const next = link(html, "event-next");
   expect(target(html, "event-next")).toBe(`/e/${adjacentKey(50)}`);
   expect(text(next)).toBe("Next event: Imported far-future night → Imported north hall");
@@ -148,12 +141,7 @@ it("AP15 RED: Hono preserves an imported global neighbor with an unrepresentable
   const previous = link(html, "event-previous");
   expect(target(html, "event-previous")).toBe(`/e/${adjacentKey(25)}`);
   expect(text(previous)).toContain("Friday game night");
-  expectPreview(
-    previous,
-    "2030-06-15T19:00:00.000Z",
-    "Saturday, 15 June 2030 at 19:00 GMT+00:00",
-    "Global next room",
-  );
+  expectPreview(previous, "2030-06-15T19:00:00.000Z", "Sat 15 Jun, 19:00 UTC", "Global next room");
   expect(html).not.toContain('data-testid="event-series-nav"');
   const related = [
     ...html.matchAll(/<a\b[^>]*data-testid="event-related-link"[^>]*>[\s\S]*?<\/a>/g),
@@ -165,90 +153,74 @@ it("AP15 RED: Hono preserves an imported global neighbor with an unrepresentable
   expect(traces.filter((q) => isGlobal(q.sql))).toHaveLength(2);
 });
 
-for (const twin of ["Hono", "Kit"] as const) {
-  describe(`${twin} adjacent previews preserve production read contracts`, () => {
-    it("AP07 CONTROL: global chronology differs from series index without extra queries or private reads", async () => {
-      const { html, headers } = await render(twin);
-      expect(target(html, "event-previous")).toBe(`/e/${adjacentKey(15)}`);
-      expect(target(html, "event-next")).toBe(`/e/${adjacentKey(25)}`);
-      expect(target(html, "event-series-previous")).toBe(`/e/${adjacentKey(10)}`);
-      expect(target(html, "event-series-next")).toBe(`/e/${adjacentKey(30)}`);
-      for (const [id, instant, honoLabel, kitLabel, venue] of [
-        [
-          "event-previous",
-          "2030-06-13T19:00:00.000Z",
-          "Thursday, 13 June 2030 at 19:00 GMT+00:00",
-          "Thu 13 Jun, 19:00 UTC",
-          "Global previous room",
-        ],
-        [
-          "event-next",
-          "2030-06-15T19:00:00.000Z",
-          "Saturday, 15 June 2030 at 19:00 GMT+00:00",
-          "Sat 15 Jun, 19:00 UTC",
-          "Global next room",
-        ],
-        [
-          "event-series-previous",
-          "2030-06-21T19:00:00.000Z",
-          "Friday, 21 June 2030 at 20:00 GMT+01:00",
-          "Fri 21 Jun, 19:00 UTC",
-          "Series previous room",
-        ],
-        [
-          "event-series-next",
-          "2030-06-07T19:00:00.000Z",
-          "Friday, 7 June 2030 at 15:00 GMT-04:00",
-          "Fri 7 Jun, 19:00 UTC",
-          "Series next room",
-        ],
-      ] as const) {
-        expectPreview(link(html, id), instant, twin === "Hono" ? honoLabel : kitLabel, venue);
-      }
-      expect(html).not.toMatch(/Hidden draft|Hidden cancelled|Hidden venue|Ended event/);
-      expect(headers["cache-control"]).toBe("private, no-store");
-      expect(headers["vary"]).toBe("Cookie");
-      expect(traces).toHaveLength(7);
-      expect(traces.filter((q) => q.sql.includes('"event_key" ='))).toHaveLength(1);
-      expect(traces.filter((q) => /member_data_access_logs|from "users"/.test(q.sql))).toHaveLength(
-        0,
-      );
-      const series = traces.filter((q) => isSeries(q.sql));
-      expect(series).toHaveLength(1);
-      expect(series[0]!.rows).toBe(3);
-      expect(series[0]!.columns).toHaveLength(12);
-      const limit = /\blimit\s+\$(\d+)/i.exec(series[0]!.sql);
-      expect(limit).not.toBeNull();
-      expect(series[0]!.params[Number(limit![1]) - 1]).toBe(53);
-      expect(series[0]!.sql.split(/\bfrom\b/i)[0]).not.toMatch(
-        /description|join_url|join_instructions/,
-      );
-    });
-
-    it.each(["series", "global"] as const)(
-      "AP08 CONTROL: failed %s decorative read does not take down detail or the other rail",
-      async (failure) => {
-        reject = failure;
-        const { html, headers } = await render(twin);
-        expect(html).toContain("Current night");
-        expect(html).toContain('data-island="rsvp-button"');
-        expect(headers["cache-control"]).toBe("private, no-store");
-        expect(html).not.toContain(
-          `data-testid="${failure === "series" ? "event-series-nav" : "event-pagination"}"`,
-        );
-        expect(target(html, failure === "series" ? "event-next" : "event-series-next")).toBe(
-          `/e/${adjacentKey(failure === "series" ? 25 : 30)}`,
-        );
-        expect(traces).toHaveLength(7);
-      },
+describe(`Kit adjacent previews preserve production read contracts`, () => {
+  it("AP07 CONTROL: global chronology differs from series index without extra queries or private reads", async () => {
+    const { html, headers } = await render();
+    expect(target(html, "event-previous")).toBe(`/e/${adjacentKey(15)}`);
+    expect(target(html, "event-next")).toBe(`/e/${adjacentKey(25)}`);
+    expect(target(html, "event-series-previous")).toBe(`/e/${adjacentKey(10)}`);
+    expect(target(html, "event-series-next")).toBe(`/e/${adjacentKey(30)}`);
+    for (const [id, instant, kitLabel, venue] of [
+      [
+        "event-previous",
+        "2030-06-13T19:00:00.000Z",
+        "Thu 13 Jun, 19:00 UTC",
+        "Global previous room",
+      ],
+      ["event-next", "2030-06-15T19:00:00.000Z", "Sat 15 Jun, 19:00 UTC", "Global next room"],
+      [
+        "event-series-previous",
+        "2030-06-21T19:00:00.000Z",
+        "Fri 21 Jun, 19:00 UTC",
+        "Series previous room",
+      ],
+      ["event-series-next", "2030-06-07T19:00:00.000Z", "Fri 7 Jun, 19:00 UTC", "Series next room"],
+    ] as const) {
+      expectPreview(link(html, id), instant, kitLabel, venue);
+    }
+    expect(html).not.toMatch(/Hidden draft|Hidden cancelled|Hidden venue|Ended event/);
+    expect(headers["cache-control"]).toBe("private, no-store");
+    expect(headers["vary"]).toBe("Cookie");
+    expect(traces).toHaveLength(7);
+    expect(traces.filter((q) => q.sql.includes('"event_key" ='))).toHaveLength(1);
+    expect(traces.filter((q) => /member_data_access_logs|from "users"/.test(q.sql))).toHaveLength(
+      0,
     );
-
-    it("AP09 CONTROL: standalone has no series query and keeps the six-read global path", async () => {
-      const { html } = await render(twin, 15);
-      expect(html).toContain('data-testid="event-pagination"');
-      expect(html).not.toContain('data-testid="event-series-nav"');
-      expect(traces).toHaveLength(6);
-      expect(traces.filter((q) => isSeries(q.sql))).toHaveLength(0);
-    });
+    const series = traces.filter((q) => isSeries(q.sql));
+    expect(series).toHaveLength(1);
+    expect(series[0]!.rows).toBe(3);
+    expect(series[0]!.columns).toHaveLength(12);
+    const limit = /\blimit\s+\$(\d+)/i.exec(series[0]!.sql);
+    expect(limit).not.toBeNull();
+    expect(series[0]!.params[Number(limit![1]) - 1]).toBe(53);
+    expect(series[0]!.sql.split(/\bfrom\b/i)[0]).not.toMatch(
+      /description|join_url|join_instructions/,
+    );
   });
-}
+
+  it.each(["series", "global"] as const)(
+    "AP08 CONTROL: failed %s decorative read does not take down detail or the other rail",
+    async (failure) => {
+      reject = failure;
+      const { html, headers } = await render();
+      expect(html).toContain("Current night");
+      expect(html).toContain('data-island="rsvp-button"');
+      expect(headers["cache-control"]).toBe("private, no-store");
+      expect(html).not.toContain(
+        `data-testid="${failure === "series" ? "event-series-nav" : "event-pagination"}"`,
+      );
+      expect(target(html, failure === "series" ? "event-next" : "event-series-next")).toBe(
+        `/e/${adjacentKey(failure === "series" ? 25 : 30)}`,
+      );
+      expect(traces).toHaveLength(7);
+    },
+  );
+
+  it("AP09 CONTROL: standalone has no series query and keeps the six-read global path", async () => {
+    const { html } = await render(15);
+    expect(html).toContain('data-testid="event-pagination"');
+    expect(html).not.toContain('data-testid="event-series-nav"');
+    expect(traces).toHaveLength(6);
+    expect(traces.filter((q) => isSeries(q.sql))).toHaveLength(0);
+  });
+});

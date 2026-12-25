@@ -1,0 +1,10 @@
+language js
+
+or {
+  `$url ?? $fallback`,
+  `$url || $fallback`
+} where {
+  $url <: r"[\s\S]*DATABASE_URL[\s\S]*",
+  $fallback <: r"[\"'`]postgres(?:ql)?:[\s\S]*",
+  register_diagnostic(span=$fallback, message="Tests must not pick a database the runner did not supply. Remove this fallback and open the fixture with useEventReadFixture from test/helpers/event-read-fixture.ts, which skips locally and fails in CI when DATABASE_URL is missing.", severity="error")
+}

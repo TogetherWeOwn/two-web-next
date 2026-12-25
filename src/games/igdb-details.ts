@@ -141,6 +141,31 @@ export const detailFields = [
   ...relations.map((field) => `${field}.id,${field}.name,${field}.slug`),
 ].join(",");
 
+export const detailRowLimits = {
+  involved_companies: 50,
+  release_dates: 100,
+  franchises: 100,
+  collections: 100,
+  age_ratings: 30,
+  "age_ratings.rating_content_descriptions": 50,
+  game_modes: 100,
+  player_perspectives: 100,
+  themes: 100,
+  keywords: 100,
+  multiplayer_modes: 50,
+  screenshots: 24,
+  artworks: 24,
+  videos: 20,
+  websites: 50,
+  external_games: 100,
+  dlcs: 50,
+  expansions: 50,
+  standalone_expansions: 50,
+  bundles: 50,
+  similar_games: 50,
+} as const;
+type RowField = keyof typeof detailRowLimits;
+
 function validRows<T>(schema: z.ZodType<T>, value: unknown, limit: number): T[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, limit).flatMap((raw) => {
@@ -175,21 +200,26 @@ export function projectIgdbDetails(
 ) {
   const { data: game } = expanded.safeParse(row);
   if (!game) return null;
-  const companies = validRows(company, game.involved_companies, 50);
-  const names = (value: unknown) => nameList(validRows(named, value, 100));
-  const links = (value: unknown) =>
-    validRows(relatedGame, value, 50).filter((game) => game.id !== id);
-  const releases = validRows(release, game.release_dates, 100);
-  const descriptors = (rows: unknown) =>
+  const rows = <T>(schema: z.ZodType<T>, field: RowField) =>
+    validRows(schema, game[field], detailRowLimits[field]);
+  const companies = rows(company, "involved_companies");
+  const names = (field: RowField) => nameList(rows(named, field));
+  const links = (field: RowField) => rows(relatedGame, field).filter((game) => game.id !== id);
+  const releases = rows(release, "release_dates");
+  const descriptors = (value: unknown) =>
     [
       ...new Set(
-        validRows(contentDescription, rows, 50).flatMap(
+        validRows(
+          contentDescription,
+          value,
+          detailRowLimits["age_ratings.rating_content_descriptions"],
+        ).flatMap(
           ({ description_type, description }) => description_type?.name ?? description ?? [],
         ),
       ),
     ].sort();
   const appIds = new Set(
-    validRows(external, game.external_games, 100).flatMap(({ uid, url }) =>
+    rows(external, "external_games").flatMap(({ uid, url }) =>
       new URL(url).pathname.split("/")[2] === uid && Number(uid) <= 4_294_967_295
         ? [Number(uid)]
         : [],
@@ -221,19 +251,19 @@ export function projectIgdbDetails(
         status: status?.name,
       })),
       franchises: [
-        ...new Set([...(game.franchise ? [game.franchise.name] : []), ...names(game.franchises)]),
+        ...new Set([...(game.franchise ? [game.franchise.name] : []), ...names("franchises")]),
       ],
-      collections: names(game.collections),
-      ageRatings: validRows(ageRating, game.age_ratings, 30).map((item) => ({
+      collections: names("collections"),
+      ageRatings: rows(ageRating, "age_ratings").map((item) => ({
         organization: item.organization.name,
         rating: item.rating_category.rating,
         descriptors: descriptors(item.rating_content_descriptions),
       })),
-      modes: names(game.game_modes),
-      multiplayer: validRows(multiplayer, game.multiplayer_modes, 50),
-      perspectives: names(game.player_perspectives),
-      themes: names(game.themes),
-      keywords: names(game.keywords),
+      modes: names("game_modes"),
+      multiplayer: rows(multiplayer, "multiplayer_modes"),
+      perspectives: names("player_perspectives"),
+      themes: names("themes"),
+      keywords: names("keywords"),
       timeToBeat: timing
         ? {
             main: timing.hastily,
@@ -242,26 +272,26 @@ export function projectIgdbDetails(
             count: timing.count,
           }
         : null,
-      screenshots: validRows(image, game.screenshots, 24),
-      artworks: validRows(image, game.artworks, 24),
-      videos: validRows(video, game.videos, 20),
+      screenshots: rows(image, "screenshots"),
+      artworks: rows(image, "artworks"),
+      videos: rows(video, "videos"),
       popularity: [...popularity.values()].sort((a, b) => a.type - b.type),
-      websites: validRows(website, game.websites, 50),
+      websites: rows(website, "websites"),
       critics:
         game.aggregated_rating === undefined
           ? null
           : { score: game.aggregated_rating, count: game.aggregated_rating_count },
       players: game.rating === undefined ? null : { score: game.rating, count: game.rating_count },
-      dlcs: links(game.dlcs),
-      expansions: [...links(game.expansions), ...links(game.standalone_expansions)],
-      bundles: links(game.bundles),
+      dlcs: links("dlcs"),
+      expansions: [...links("expansions"), ...links("standalone_expansions")],
+      bundles: links("bundles"),
       editions: extras.editions
         .filter((edition) => edition.version_parent === id && edition.id !== id)
         .slice(0, 50)
         .map(({ id, slug, name, version_title }) => ({ id, slug, name: version_title ?? name })),
       baseGame: game.version_parent && game.version_parent.id !== id ? game.version_parent : null,
       editionTitle: game.version_title,
-      similar: links(game.similar_games),
+      similar: links("similar_games"),
     },
   };
 }

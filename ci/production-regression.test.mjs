@@ -549,14 +549,14 @@ function githubArtifacts({ runs, artifacts, commit = SHA, zipResponse, seen = {}
     }
     assert.equal(init.headers.Authorization, "Bearer fixture-only");
     if (parsed.pathname.endsWith("/actions/workflows/e2e-staging.yml/runs")) {
-      return { ok: true, json: async () => ({ workflow_runs: runs }) };
+      return Response.json({ workflow_runs: runs });
     }
     if (/\/actions\/runs\/\d+$/.test(parsed.pathname)) {
       return Response.json(runs.find((run) => parsed.pathname.endsWith(`/${run.id}`)) ?? {});
     }
     if (/\/actions\/runs\/\d+\/artifacts$/.test(parsed.pathname)) {
       seen.artifactsRun = parsed.pathname.match(/runs\/(\d+)\//)[1];
-      return { ok: true, json: async () => ({ artifacts }) };
+      return Response.json({ artifacts });
     }
     if (parsed.pathname.endsWith("/zip")) {
       assert.equal(init.redirect, "manual");
@@ -1027,22 +1027,16 @@ function stagingRunsApi(runs, { status = 200 } = {}) {
   return async (url) => {
     const parsed = new URL(url);
     if (parsed.pathname.endsWith(`/commits/${SHA}`)) {
-      return {
-        ok: true,
-        json: async () => ({ commit: { committer: { date: "2026-10-30T00:00:00Z" } } }),
-      };
+      return Response.json({ commit: { committer: { date: "2026-10-30T00:00:00Z" } } });
     }
     assert.ok(parsed.pathname.endsWith("/actions/workflows/e2e-staging.yml/runs"));
     assert.equal(parsed.searchParams.get("created"), ">=2026-10-29T00:00:00.000Z");
     if (status !== 200) return { ok: false, status };
     const page = Number(parsed.searchParams.get("page"));
-    return {
-      ok: true,
-      json: async () => ({
-        total_count: runs.length,
-        workflow_runs: runs.slice((page - 1) * 100, page * 100),
-      }),
-    };
+    return Response.json({
+      total_count: runs.length,
+      workflow_runs: runs.slice((page - 1) * 100, page * 100),
+    });
   };
 }
 const stagingPass = (id, updated_at) => ({

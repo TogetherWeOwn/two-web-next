@@ -19,13 +19,14 @@ export const FAQS: Array<{
         "Approve once with Discord on the join page and we'll add you to the server — or use the Discord invite link instead. Then accept the rules on Discord's membership screen: that's the gate, and it's how we know you're really in.",
         { label: "Join page", href: "/join" },
       ],
+      ["Who can join?", "Adults aged 18 or older who live outside the EU/EEA and the UK."],
       [
-        "Do I need an invite, referral, or eligibility check?",
-        "No. The doors are open — no invite code, no referral, no waitlist. If you can open the join page, you're eligible.",
+        "Do I need an invite or a referral?",
+        "No. You can join without a personal invite or a referral.",
       ],
       [
         "Is there an application, interview, or skill requirement?",
-        "No application, no interview, no tryout. Everyone starts as a Prospect: show up a few times, play, become a Member. The ladder records trust and time, not grind.",
+        "No application, no interview, no tryout. There are two ranks, Prospect then Member, and you don't need to play a game to become a Member.",
       ],
       [
         "Can friends on PS5, Xbox and PC play with us?",
@@ -49,16 +50,17 @@ export const FAQS: Array<{
     ],
   },
   {
-    section: "Ranks and rewards",
+    section: "Ranks and XP",
     sectionId: "faq-ranks",
     items: [
       [
-        "How do ranks, XP, and role rewards work?",
-        "Hanging out earns XP: messages earn 15 XP (at most once a minute), voice time earns 5 XP per minute. At certain levels the bot grants you a role reward automatically — it never takes an earned reward away.",
+        "How does XP work?",
+        "Hanging out earns XP: messages earn 15 XP (at most once a minute), voice time earns 5 XP per minute.",
       ],
+      ["What are the ranks?", "Two, in order: Prospect → Member."],
       [
-        "What are the rank rungs?",
-        "Five, in order: Prospect → Member → Soldier → Veteran → Legend. Ranks stack — a Veteran still holds everything below. Legend is still unclaimed.",
+        "How do I become a Member?",
+        "Staff can make you a Member by hand. You don't have to play a game, and that includes anyone who has opted out of activity tracking.",
       ],
     ],
   },
@@ -89,11 +91,12 @@ export const FAQS: Array<{
       ],
       [
         "How do I RSVP, and what do the answers mean?",
-        "On the website, log in with Discord first — signed-out visitors get a log-in prompt instead of a button. Use I'm in to mark yourself Going (Going expresses your plan to show up; it is not measured attendance), and use Can't make it to withdraw. Inside Discord, you can also answer with /rsvp as Going, Interested, or Declined. Event seat caps and waitlists are not active at launch.",
+        "On the website, log in with Discord first — signed-out visitors get a log-in prompt instead of a button. Use I'm in to mark yourself Going (Going expresses your plan to show up; it is not measured attendance), and use Can't make it to withdraw. Event seat caps and waitlists are not active at launch.",
       ],
       [
         "Do I get event reminders in Discord?",
-        "If you RSVP inside Discord with /rsvp as Going or Interested (not Declined), our bot posts at most one best-effort reminder in that event's Discord channel during the final 15 minutes before start. Reminders are channel-only (never DMs) with notification pings suppressed, or a count-only summary if the attendee list is very large.",
+        "Website RSVPs don't trigger Discord reminders. For a reminder, use your calendar. Our calendar subscription and .ics downloads include an alert 30 minutes before start, but not every calendar app supports it. If yours doesn't, set your own reminder there.",
+        { label: "Events page", href: "/events" },
       ],
       [
         "What if my website RSVP says syncing, or I couldn't confirm it?",

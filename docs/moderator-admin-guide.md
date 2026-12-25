@@ -52,8 +52,8 @@ expires within two hours (120 minutes after its last session-refreshing page vie
 normal browsing can rotate and extend that idle window, but never beyond
 24 hours from the login that started the session lineage. Rotation preserves
 that start time; reaching the absolute cap requires a fresh sign-in and role
-lookup. Kit-served admin pages rotate the session exactly like the Hono
-panel, under the same absolute cap, and run the same mid-session recheck.
+lookup. SvelteKit serves the admin pages and rotates the session on them under
+that cap. It runs the same mid-session recheck.
 For immediate invalidation — during an incident, or while Discord is
 unavailable — an authorized operator should run the command below. It does not depend on the
 moderator signing out. First dry-run, check the active-session count, then apply
@@ -234,8 +234,8 @@ submission, not live validation, and does not disappear merely because you type.
 
 Ordinary form loads do not move focus. The existing unsaved-draft departure
 warning stays armed after rejection and while you correct the draft; navigating
-away can still discard it. Kit presentations use the same form actions: rejected
-POSTs are rendered by Hono, not a second Kit save or error endpoint.
+away can still discard it. Each form has one endpoint. It saves the draft or
+returns the rejected form.
 
 ## Recover a stale event or featured draft
 
@@ -309,21 +309,13 @@ mutating buttons submit immediately with no action-confirmation dialog.
 Double-check the event/slot and intended action before pressing one. The event
 editor's separate browser warning for unsaved changes is not action approval.
 
-### Kit admin shells (shipped; join-attempts pair Kit-served)
+### How the admin pages are served
 
-Each of the 10 admin GET routes above also ships a Kit shell. The
-mixed-mode truth: the migration is GET-only; all 11 POST form actions stay
-Hono with no manifest entries of their own. Most shell entries in
-`src/route-ownership.ts` (`ROUTE_MANIFEST`) still read `enabled: false`, so
-Hono serves those pages; the join-attempts list and detail entries read
-`enabled: true`, so Kit serves those two pages wherever the Kit handler
-runs. Kit shells reuse the same guard,
-reads, filters, sort, pagination and copy, mirroring the event/featured
-CRUD, RSVP roster, and join-attempts audit workflows below; the remaining
-shells stay disabled pending their enablement reviews described in
-[Kit parity gates](kit-parity-gates.md).
+SvelteKit serves every admin page in the table below, for every moderator. It
+also serves the endpoints behind all 11 admin forms: seven for events and four
+for featured slots. No setting or flag chooses another version of a page.
 
-| Admin path | Kit shell |
+| Admin path | Page |
 |---|---|
 | `/admin` | `web/src/routes/admin/+page.svelte` |
 | `/admin/events` | `web/src/routes/admin/events/+page.svelte` |
@@ -336,24 +328,17 @@ shells stay disabled pending their enablement reviews described in
 | `/admin/join-attempts` | `web/src/routes/admin/join-attempts/+page.svelte` |
 | `/admin/join-attempts/:id` | `web/src/routes/admin/join-attempts/[id]/+page.svelte` |
 
-All shells render inside the shared `web/src/lib/AdminShell.svelte` chrome
+All pages render inside the shared `web/src/lib/AdminShell.svelte` chrome
 with server-side rendering only (no client takeover): moderator-only pages
 with a skip link, `noindex, nofollow`, no canonical link, and no guest
-chrome. If a shell ever misbehaves after enablement, the rollback is a
-manifest disable: returning its entry to `enabled: false` hands the route
-back to the unchanged Hono handler. Each shell is pinned by its Kit suite —
-`test/kit-admin-*` for dashboard, events and featured,
-`test/kit-join-attempt*` and `test/kit-activity-log*` for those shells. The
-Kit parity gates additionally cover the enabled join-attempts pair:
-`PARITY_ROUTES` in `ci/kit-parity-gates.mjs` covers public routes
-(including `/events/past`, `/join`, `/auth/recover`, `/about`, `/faq`, and
-the hot-zone paths), the authenticated member leaderboard
-(`/leaderboards/members`) and the moderator join-attempts list and detail;
-the remaining moderator-admin journeys stay Hono-only, ledgered as skipped.
+chrome. If a page misbehaves after a release, the rollback is the previous
+Worker version ([roll back a merge](operations/03_release.md#roll-back-a-merge)).
+The tests are `test/kit-admin-*` for the dashboard, events and featured pages,
+and `test/kit-join-attempt*` and `test/kit-activity-log*` for the others.
 
 ## Create, edit and publish an event
 
-Before publishing, use the [event page content readiness checklist](event-content-readiness.md) to confirm members can decide whether and how to attend.
+Before publishing, use the [event page content readiness checklist](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/event-content-readiness.md) to confirm members can decide whether and how to attend.
 
 1. Open `/admin/events`, choose **New event**, or open an existing event by its
    title. **Search** matches titles and saved games; **Status** filters `draft`, `published`,
@@ -376,7 +361,7 @@ Before publishing, use the [event page content readiness checklist](event-conten
    | Description | Optional, at most 1000 characters. |
    | Accessibility notes | Optional, at most 1000 characters. Confirmed access details only; shown on the event page under Accessibility. |
    | Starts / Ends | Required local wall time, `YYYY-MM-DD HH:mm`; end must be after start. |
-   | Timezone | Recognized timezone; defaults to `Europe/London`. Local form times are interpreted in this zone and stored as UTC. |
+   | Timezone | Recognized timezone; defaults to `America/Chicago`. Local form times are interpreted in this zone and stored as UTC. |
    | Location | Optional for drafts; required to publish, at most 255 characters. |
    | Organizer name | Optional, at most 500 characters. Shown on the event page as Hosted by; name only a host who has agreed to be listed. |
    | Public joining link | Optional, at most 2048 characters. Must be a public http(s) URL without sign-in credentials; shown on published pages as the joining link. |
@@ -436,7 +421,7 @@ leave-page warning for unsaved changes (including after a rejected Save).
    Members can now see this event.** The editor and list still offer their direct
    Publish actions; those keep the existing editor landing.
 
-Hono and Kit share the preview chrome without duplicating the member rendering.
+The preview adds its own chrome around the member page and does not duplicate it.
 
 ### Cancel, past events and unsupported controls
 
@@ -444,7 +429,7 @@ Hono and Kit share the preview chrome without duplicating the member rendering.
   published events. Cancellation is terminal: no reopen or republish. Make an
   approved replacement event if needed. Check carefully; there is no confirmation
   dialog. Old public links remain a cancelled-event page, not a missing record.
-  Use the [event cancellation and reschedule communication checklist](events-communications.md)
+  Use the [event cancellation and reschedule communication checklist](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/events-communications.md)
   after verifying the site state.
 - `past` is a list filter/status, not something moderators set with a button.
 - **Duplicate as draft** on edit copies a draft, published or cancelled event
@@ -492,7 +477,7 @@ informational, never an invitation. What both moderators and members see:
 
 To notify the people behind the existing responses, use the read-only RSVP
 roster for planning and the [event cancellation and reschedule communication
-checklist](events-communications.md) for the message. Do not report the
+checklist](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/events-communications.md) for the message. Do not report the
 existing-responses count as attendance.
 
 ### Pause or reopen RSVPs
@@ -875,8 +860,8 @@ widespread repeated join/sign-in failures promptly.
 
 For maintainers checking this guide:
 
-- [Admin routes](../src/admin/routes.tsx): complete route inventory and form actions.
-- [Admin pages](../src/admin/pages.tsx), [validation](../src/admin/validation.ts),
+- [Admin dispatch](../src/route-ownership.ts) and [form actions](../src/admin/kit-serving.ts).
+- [Admin pages](../web/src/routes/admin/), [validation](../src/admin/validation.ts),
   [store](../src/admin/store.ts) ([event writes](../src/admin/store-event-writes.ts),
   [event reads](../src/admin/store-event-reads.ts),
   [access log](../src/admin/store-access.ts)), [recurrence](../src/admin/recurrence.ts),
@@ -896,9 +881,9 @@ For maintainers checking this guide:
   set comparison, exit codes and bounded counts-only report.
 - [Event sync](../src/events/sync.ts), [public event reads](../src/events/reads.ts)
   and [RSVP rules](../src/events/rsvp.ts): asynchronous write-back and public behavior.
-- [App routes](../src/index.tsx), [public pages](../src/pages.tsx),
+- [App routes](../web/src/routes/), [homepage](../web/src/routes/+page.svelte),
   [missed-search widget](../src/events/search-log.ts) and
-  [error pages](../src/error-pages.tsx): current homepage wiring and diagnostic copy.
+  [error pages](../web/src/lib/ErrorShell.svelte): current homepage wiring and diagnostic copy.
 - [Admin tests](../test/admin.test.ts), [admin read tests](../test/admin-reads.test.ts)
   and [event search tests](../test/event-search.test.ts): executable behavior checks.
 - [Route ownership](../src/route-ownership.ts) and the

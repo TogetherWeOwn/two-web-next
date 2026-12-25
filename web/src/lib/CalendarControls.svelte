@@ -35,6 +35,7 @@ import {
 import { feedUrl, webcalUrl } from "../../../src/events/feeds";
 import { SUBSCRIPTION_GUIDANCE } from "../../../src/events/subscription-copy";
 import SegmentedControl from "./SegmentedControl.svelte";
+import eventsCss from "./events.css?url&no-inline";
 
 let {
   state,
@@ -89,7 +90,7 @@ let searchStatus = $derived.by(() => {
 <div data-cal-zone="head">
   <link rel="stylesheet" href="/kit-events-controls.css" />
   {#if island}<link rel="stylesheet" href="/theme-tokens.css?kit-events-controls" />{/if}
-  <link rel="stylesheet" href="/kit-events-schedule.css" />
+  <link rel="stylesheet" href={eventsCss} />
   <SegmentedControl label={EVENTS_VIEW_GROUP_LABEL} items={[
     { href: calendarUrl({ ...state, view: "list" }), label: "List", current: state.view === "list", testId: EVENTS_VIEW_LIST_TESTID },
     { href: calendarUrl({ ...state, view: "calendar" }), label: "Calendar", current: state.view === "calendar", testId: EVENTS_VIEW_CALENDAR_TESTID },

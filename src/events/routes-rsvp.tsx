@@ -1,4 +1,4 @@
-import { getSignedCookie } from "hono/cookie";
+import { readSignedCookie } from "../http/signed-cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { dbFor } from "../admin/db";
 import { requestBodyLimit } from "../body-limit";
@@ -14,7 +14,7 @@ import { expiredWriteBounce } from "../write-recovery";
 import { canonicalEventKey, eventKeyAllowed } from "./keys";
 import { dispatchRsvpSync, isRsvpStatus, withdrawRsvp, writeRsvp, type RsvpAnswer } from "./rsvp";
 import { resolveNativeRsvpPage, rsvpPageReturnPath } from "./reads";
-import { renderRsvpRefusal } from "./rsvp-refusal-hono";
+import { renderSitePage } from "../site-page";
 import { rsvpRefusalModelFor, rsvpRefusalOutcome } from "./rsvp-refusal";
 import { body, dbUnavailableJson, type App, type Ctx, type SessionReader } from "./routes-shared";
 
@@ -35,7 +35,7 @@ const closed = (c: Ctx, why: string) =>
 async function member(c: Ctx, readFragmentSession: SessionReader): Promise<Session | Response> {
   const session = await readFragmentSession(c);
   if (!session) {
-    const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
+    const token = await readSignedCookie(c.req.raw, SESSION_COOKIE, c.env.SESSION_SECRET);
     if (isValidSessionToken(token)) return expiredWriteBounce(c, true);
     return jsonRefusal(c, "unauthenticated", 401);
   }
@@ -150,7 +150,7 @@ export const rsvpHandlers = {
       c,
       rsvpRefusalOutcome(
         rsvpRefusalModelFor({ status: response.status, retryAfter, eventKey: key, attendeePage }),
-        renderRsvpRefusal,
+        (model) => renderSitePage({ kind: "rsvp-refusal", ...model }),
         {
           status: response.status as ContentfulStatusCode,
           ...(retryAfter ? { headers: { "Retry-After": retryAfter } } : {}),

@@ -14,7 +14,7 @@ login start persists a one-use journey and retains its `/?n=signin_failed`
 redirect when persistence fails. A matching-state callback whose journey
 consume throws a classified database outage reaches the branded 503 before
 any Discord call. See the [auth callback](../src/auth/routes.ts) and
-[`internalErrorHandler`](../src/error-responses.tsx). Genuine strays keep
+[`internalErrorHandler`](../src/error-responses.ts). Genuine strays keep
 `signin_failed`/`signin_denied`. Store acquisition
 and unclassified consume errors keep their existing fallback. Offline throwing
 store and replay controls live in `test/callback-journey-outage.test.ts`.
@@ -73,7 +73,7 @@ same envelope when the observed handler fails with a classified outage or the
 audit write fails; every other refusal (contract violation, unclassified error)
 stays its plain 503. Neither path serves the buffered member contents.
 The 503 envelope is branded HTML for browsers and sanitized JSON for JSON
-callers, private/no-store and varied on Accept. Every Hono outage 503 — the `db_unavailable` envelope and its buffered twin, `eventsUnavailable`, the maintenance page and the inline event legs — emits `Retry-After: 60` (`OUTAGE_RETRY_AFTER_SECONDS` in `src/error-responses.tsx`), so machine clients wait 60 seconds before retrying.
+callers, private/no-store and varied on Accept. Every Hono outage 503 — the `db_unavailable` envelope and its buffered twin, `eventsUnavailable`, the maintenance page and the inline event legs — emits `Retry-After: 60` (`OUTAGE_RETRY_AFTER_SECONDS` in `src/error-responses.ts`), so machine clients wait 60 seconds before retrying.
 Negotiated routes compare the
 quality of HTML and JSON using the most-specific matching media range; an
 explicit `q=0` cannot be overridden by a wildcard. Equal-quality choices use

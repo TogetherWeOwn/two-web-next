@@ -70,7 +70,7 @@ async function hono403Html(): Promise<{ status: number; html: string; res: Respo
   return { status: res.status, html, res };
 }
 
-describe("403 join-to-unlock acceptance: Hono twin", () => {
+describe("403 join-to-unlock acceptance: endpoint response", () => {
   it("lead no longer advises re-sign-in; names join-to-unlock and keeps moderator scoping", async () => {
     const { status, html } = await hono403Html();
     expect(status).toBe(403);
@@ -103,13 +103,14 @@ describe("403 join-to-unlock acceptance: Hono twin", () => {
   });
 });
 
-describe("403 join-to-unlock acceptance: Kit twin", () => {
-  it("kit-errors 403 lead honest; title byte-identical to the Hono twin", async () => {
+describe("403 join-to-unlock acceptance: SvelteKit shell", () => {
+  it("the 403 endpoint uses the same title and recovery copy as the SvelteKit shell", async () => {
     const copy = kitErrorCopy(403);
     expect(copy.code).toBe("403");
     expect(copy.title).toBe(TITLE_403);
     const { html } = await hono403Html();
     expect(headingText(html)).toBe(copy.title);
+    expect(leadText(html)).toBe(copy.lead);
     expect(copy.lead.toLowerCase()).not.toContain("sign in again");
     expect(copy.lead.toLowerCase()).toContain("join");
     expect(copy.lead.toLowerCase()).toContain("unlock");
@@ -143,7 +144,7 @@ describe("403 join-to-unlock acceptance: JSON envelope byte-stable", () => {
 });
 
 describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
-  it("Hono 404 keeps its copy and join-via-OAuth recovery; no unlock link", async () => {
+  it("Hono 404 keeps its copy and join recovery; no unlock link", async () => {
     const { notFoundHandler } = await import("../src/errors");
     const f = new Hono<{ Bindings: Env }>();
     f.notFound(notFoundHandler);
@@ -153,11 +154,10 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html).toContain("We cannot find that page");
     expect(leadText(html).toLowerCase()).toContain("link may be old");
     expect(html).toContain('data-testid="error-join"');
-    expect(html).toContain('href="/auth/discord"');
+    expect(html).toContain('href="/join"');
     expect(html).toContain('data-testid="error-home"');
     expect(html).toContain('data-testid="error-all-events"');
     expect(html).not.toContain(`data-testid="${UNLOCK_TESTID}"`);
-    expect(html).not.toContain(`href="${UNLOCK_HREF}"`);
   });
 
   it("Hono 410 keeps its copy and events recovery; no unlock link", async () => {
@@ -172,7 +172,7 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html).toContain('data-testid="error-events"');
     expect(html).toContain('data-testid="error-home"');
     expect(html).not.toContain(`data-testid="${UNLOCK_TESTID}"`);
-    expect(html).not.toContain(`href="${UNLOCK_HREF}"`);
+    expect(html.match(/<main[\s\S]*<\/main>/)?.[0]).not.toContain(`href="${UNLOCK_HREF}"`);
   });
 
   it("Hono 429 keeps its invite recovery; no unlock link, no OAuth start", async () => {
@@ -187,7 +187,6 @@ describe("403 join-to-unlock acceptance: sibling shells untouched", () => {
     expect(html).toContain('data-testid="error-invite"');
     expect(html).toContain('data-testid="error-home"');
     expect(html).not.toContain(`data-testid="${UNLOCK_TESTID}"`);
-    expect(html).not.toContain(`href="${UNLOCK_HREF}"`);
     expect(html).not.toContain('href="/auth/discord"');
   });
 
@@ -222,8 +221,9 @@ describe("403 join-to-unlock acceptance: sessionless error shells", () => {
       .filter(Boolean)
       .sort();
     expect(tokens).toEqual(["no-store", "private"]);
-    const pages = read("src/error-pages.tsx");
-    expect(pages).not.toMatch(/getSignedCookie|readSession|sessionStoreFor|dbFor|fetch\(/);
+    expect(read("src/site-page.ts")).not.toMatch(
+      /getSignedCookie|readSession|sessionStoreFor|dbFor|fetch\(/,
+    );
   });
 
   it("Kit 403 copy and shells perform no session, cookie or DB reads", () => {

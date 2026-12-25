@@ -2,7 +2,7 @@
 // route-inventory: GET /join
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -123,10 +123,15 @@ function mockDiscord({
         return Response.json({ access_token: token });
       }
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42") && (init as RequestInit)?.method === "PUT")
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042") && (init as RequestInit)?.method === "PUT")
         return new Response(null, { status: joinStatus });
-      if (url.includes("/members/42"))
+      if (url.includes("/members/100000000000000042"))
         return Response.json({ roles: memberRoles, joined_at: "2024-01-01T00:00:00Z" });
       return new Response("unexpected", { status: 500 });
     }),
@@ -148,6 +153,14 @@ async function startJoin(e: Env, query = "") {
 const finishJoinCb = (e: Env, state: string, cookie: string, extra = "code=abc") =>
   app.request(`/join/callback?${extra}&state=${state}`, { headers: { cookie } }, e);
 
+beforeEach(() => {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    if (input === `https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/widget.json`) {
+      return Response.json({});
+    }
+    throw new Error("Unexpected Discord request");
+  });
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("sanitizeSource (legacy JoinController::rememberSource)", () => {
@@ -247,7 +260,12 @@ describe("throttle + attempt units (Postgres fixed window)", () => {
   it("a missing store degrades to allow; attempts are a no-op", async () => {
     expect(await checkJoinThrottle(null, "join:unit", 10)).toEqual({ limited: false });
     await expect(
-      recordAttempt(null, { outcome: "added", source: null, requestId: null, discordId: "42" }),
+      recordAttempt(null, {
+        outcome: "added",
+        source: null,
+        requestId: null,
+        discordId: "100000000000000042",
+      }),
     ).resolves.toBeUndefined();
   });
 
@@ -257,10 +275,15 @@ describe("throttle + attempt units (Postgres fixed window)", () => {
       outcome: "added",
       source: "web-homepage",
       requestId: "req-1",
-      discordId: "42",
+      discordId: "100000000000000042",
     });
     expect(attempts).toEqual([
-      { outcome: "added", source: "web-homepage", requestId: "req-1", discordId: "42" },
+      {
+        outcome: "added",
+        source: "web-homepage",
+        requestId: "req-1",
+        discordId: "100000000000000042",
+      },
     ]);
   });
 });
@@ -304,7 +327,11 @@ describe("W15 join landing and recovery parity", () => {
     const { env: e } = isolated();
     const next = "/events?month=2026-10";
     const res = await app.request(`/join?next=${encodeURIComponent(next)}`, {}, e);
-    expect(await res.text()).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
+    const html = await res.text();
+    expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
+    expect(html).toContain(
+      `href="/auth/discord?next=${encodeURIComponent(next)}" data-testid="signin" aria-label="Sign in with Discord"`,
+    );
   });
 
   it.each(["https://evil.test/", "//evil.test/", "/\\evil.test", "javascript:alert(1)"])(
@@ -315,6 +342,9 @@ describe("W15 join landing and recovery parity", () => {
         await app.request(`/join?next=${encodeURIComponent(next)}`, {}, e)
       ).text();
       expect(html).toContain('href="/join/discord"');
+      expect(html).toContain(
+        'href="/auth/discord" data-testid="signin" aria-label="Sign in with Discord"',
+      );
       expect(html).not.toContain(encodeURIComponent(next));
     },
   );
@@ -325,7 +355,7 @@ describe("W15 join landing and recovery parity", () => {
     expect(html).toContain('data-testid="join-widget-load"');
     expect(html).toContain("data-join-widget");
     expect(html).toContain('referrerpolicy="no-referrer"');
-    expect(html).toContain('<script src="/islands/join-widget.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/join-widget.js" defer></script>');
     expect(html).not.toContain("<iframe");
   });
 
@@ -337,7 +367,7 @@ describe("W15 join landing and recovery parity", () => {
     // value via getAttribute, so decode the same way here.
     const href = anchor?.match(/href="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&");
     expect(href).toMatch(/^https:\/\/discord\.com\/widget\?id=\d{10,25}&theme=dark$/);
-    expect(html).toMatch(/class="join-preview"[\s\S]*data-join-widget/);
+    expect(html).toMatch(/class="join-preview\b[^"]*"[\s\S]*data-join-widget/);
     const binder = readFileSync(
       new NodeURL("../public/islands/join-widget.js", import.meta.url),
       "utf8",
@@ -390,7 +420,7 @@ describe("W15 join landing and recovery parity", () => {
   });
 
   it.each(["", "javascript:alert(1)", "https://evil.test/invite"])(
-    "uses the static Discord invite on recovery when configuration is unusable: %s",
+    "recovery leads to /join, whatever the configured invite: %s",
     async (invite) => {
       const { env: e } = isolated();
       const html = await (
@@ -400,7 +430,7 @@ describe("W15 join landing and recovery parity", () => {
           { ...e, DISCORD_INVITE_URL: invite },
         )
       ).text();
-      expect(html).toContain('href="https://discord.gg/4GwEDNRTtx"');
+      expect(html).toContain('href="/join" data-testid="recovery-invite"');
       if (invite) expect(html).not.toContain(invite);
     },
   );
@@ -441,7 +471,12 @@ describe("W15 join landing and recovery parity", () => {
     expect(res.headers.get("location")).toBe("/events");
     expect(res.headers.getSetCookie().join("\n")).toContain("__Host-two_session=");
     expect(fake.attempts).toEqual([
-      { outcome: "already_member", source: "returning", requestId: null, discordId: "42" },
+      {
+        outcome: "already_member",
+        source: "returning",
+        requestId: null,
+        discordId: "100000000000000042",
+      },
     ]);
     expect(res.headers.getSetCookie().join("\n")).toContain("__Host-two_join_next=; Max-Age=0");
   });
@@ -566,7 +601,9 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=joined");
 
-    const put = calls.find((c) => c.url.includes("/members/42") && c.init?.method === "PUT")!;
+    const put = calls.find(
+      (c) => c.url.includes("/members/100000000000000042") && c.init?.method === "PUT",
+    )!;
     expect((put.init?.headers as Record<string, string>).authorization).toBe("Bot bot-token");
     expect(JSON.parse(put.init?.body as string)).toEqual({ access_token: "user-token" });
 
@@ -574,7 +611,12 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
     expect(await home.text()).toContain("Rick");
 
     expect(fake.attempts).toEqual([
-      { outcome: "added", source: "web-homepage", requestId: null, discordId: "42" },
+      {
+        outcome: "added",
+        source: "web-homepage",
+        requestId: null,
+        discordId: "100000000000000042",
+      },
     ]);
   });
 
@@ -593,10 +635,13 @@ describe("GET /join/callback (synchronous bot add + sign-in)", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain("We couldn't add you automatically");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).toContain('data-testid="recovery-retry"');
-    expect(fake.attempts[0]).toMatchObject({ outcome: "degraded", discordId: "42" });
+    expect(fake.attempts[0]).toMatchObject({
+      outcome: "degraded",
+      discordId: "100000000000000042",
+    });
   });
 
   it("renders the recovery page (never an error echo) when consent is denied", async () => {
@@ -690,6 +735,14 @@ describe.skipIf(!process.env.DATABASE_URL)("join journey (agent-testdb)", () => 
     await admin?.end();
   });
 
+  beforeEach(() => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (input === `https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/widget.json`) {
+        return Response.json({});
+      }
+      throw new Error("Unexpected Discord request");
+    });
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   it("migrateJoin is a no-op on a migrated database and heals a fresh one", async () => {
@@ -725,7 +778,9 @@ describe.skipIf(!process.env.DATABASE_URL)("join journey (agent-testdb)", () => 
       { outcome: string; source: string | null; discord_id: string | null }[]
     >`
       SELECT outcome, source, discord_id FROM join_attempts`;
-    expect(attempts).toEqual([{ outcome: "added", source: "web-homepage", discord_id: "42" }]);
+    expect(attempts).toEqual([
+      { outcome: "added", source: "web-homepage", discord_id: "100000000000000042" },
+    ]);
     const hits = await sql<{ n: string }[]>`SELECT count(*)::text AS n FROM web_throttle_hits`;
     expect(Number(hits[0]!.n)).toBeGreaterThanOrEqual(2);
 

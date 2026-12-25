@@ -7,7 +7,6 @@ import type { Env } from "../src/env";
 import type { Db } from "../src/db/index";
 import { events } from "../src/db/admin-schema";
 import type { KitRequestSession } from "../src/kit-session";
-import type { JoinResult } from "../src/return-journey";
 import { memberReadResponse } from "../src/member-reads";
 import {
   dispatchEventDetailRequest,
@@ -307,15 +306,12 @@ describe("acceptance: companion gate order through the shared seams", () => {
   });
 });
 
-describe("acceptance: disclosure and audit subjects match the Hono declarations", () => {
+describe("acceptance: disclosure and audit subjects match the route declaration", () => {
   const DECLARATION = { resource: "member", action: "list", route: "events.page" } as const;
 
-  it("the shipped manifest entry carries the Hono handler's declaration, disabled", () => {
-    expect(read("src/events/routes-detail.tsx")).toContain(
-      'resource: "member", action: "list", route: "events.page"',
-    );
+  it("the shipped manifest entry carries the member list declaration", () => {
     const entry = ROUTE_MANIFEST.find((r) => r.method === "GET" && r.path === "/e/:key");
-    expect(entry).toEqual({ method: "GET", path: "/e/:key", enabled: false, reads: DECLARATION });
+    expect(entry).toEqual({ method: "GET", path: "/e/:key", enabled: true, reads: DECLARATION });
   });
 
   async function releaseAs(
@@ -447,10 +443,10 @@ describe("acceptance: JSON/ICS have no Kit entries and RSVP mutations stay Hono-
     expect(rsvp).toContain('app.delete("/events/:key/rsvp"');
     expect(rsvp).toContain('app.post("/e/:key/rsvp"');
     const detail = read("web/src/lib/EventDetail.svelte");
-    const control = read("src/events/rsvp-button.tsx");
-    expect(detail).toContain("{@html model.detailHtml.rsvp}");
+    const control = read("web/src/lib/EventRsvp.svelte");
+    expect(detail).toContain("<EventRsvp {model} />");
     expect(control).toContain(
-      '<form method="post" action={rsvpActionHref(e.eventKey, attendeePage)}',
+      '<form method="post" action={rsvpActionHref(model.eventKey, model.attendeesPaging.page)}',
     );
     expect(read("src/events/attendee-paths.ts")).toContain(
       "`/e/${encodeURIComponent(eventKey)}/rsvp`",

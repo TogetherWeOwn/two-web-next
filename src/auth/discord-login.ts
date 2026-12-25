@@ -4,7 +4,8 @@ import type { Env } from "../env";
 import { publicRateLimitResponse } from "../error-responses";
 import { safeRequestId } from "../http/request-log";
 import { signedCookieHeader } from "../http/signed-cookie";
-import { loginNextCookie } from "../return-journey";
+import { safeNext } from "../join/service";
+import { loginIntendedCookie, loginNextCookie } from "../return-journey";
 import { hashToken, type SessionStore } from "../sessions";
 import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle } from "../throttle";
 import { firstQueryValue } from "./discord-redirect";
@@ -29,8 +30,15 @@ export async function startDiscordLogin(
     AUTH_THROTTLE_PER_MINUTE,
   );
   if (verdict.limited) {
-    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+    return publicRateLimitResponse(request, requestId, verdict.retryAfter);
   }
+  const next = firstQueryValue(new URL(request.url).search, "next");
+  // "Try signing in again" carries no destination, so keep it for that retry.
+  const failed = async () => {
+    const returnTo = safeNext(next);
+    const kept = returnTo ? [await loginIntendedCookie(returnTo, env.SESSION_SECRET)] : [];
+    return redirect("/?n=signin_failed", kept);
+  };
   const state = crypto.randomUUID();
   const store = await storeFor().catch((err: unknown) => {
     console.warn("auth login-start store unavailable", {
@@ -39,19 +47,17 @@ export async function startDiscordLogin(
     });
     return null;
   });
-  if (!store) return redirect("/?n=signin_failed");
+  if (!store) return failed();
   try {
     await store.journeys.sweepExpired();
-    if (!(await store.journeys.issue(await hashToken(state), "auth")))
-      return redirect("/?n=signin_failed");
+    if (!(await store.journeys.issue(await hashToken(state), "auth"))) return failed();
   } catch (err) {
     console.warn("auth login-start journey failed", {
       exception: exceptionClass(err),
       request_id: safeRequestId(requestId),
     });
-    return redirect("/?n=signin_failed");
+    return failed();
   }
-  const next = firstQueryValue(new URL(request.url).search, "next");
   return redirect(authorizeUrl(env.DISCORD_CLIENT_ID, discordCallbackUri(env), state), [
     await loginNextCookie(next, env.SESSION_SECRET),
     await signedCookieHeader(STATE_COOKIE, state, env.SESSION_SECRET, STATE_TTL_SECONDS),

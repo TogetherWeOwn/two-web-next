@@ -30,7 +30,7 @@ const registrationKeys = new Set(inventory.map(routeKey));
 const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 const families = [
-  ["ops", "API-3", 23],
+  ["ops", "API-3", 24],
   ["assets", null, 0],
   ["feeds", "API-4", 5],
   ["public-api", "API-4", 5],
@@ -68,7 +68,7 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
     expect(selection.size).toBe(count);
     expect(selection).toEqual(new Set(expected.map(routeKey)));
     const changed = rows.filter(
-      (row) => projectFixtureOwner(row, selection, () => "hono") === "kit",
+      (row) => projectFixtureOwner(row, selection, () => "unmatched") === "kit",
     );
     expect(changed).toEqual(expected);
     for (const key of selection) expect(registrationKeys.has(key), key).toBe(true);
@@ -77,7 +77,7 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
   it("accounts for separately classified endpoints, method fallbacks, middleware and assets", () => {
     const names = new Set(families.map(([family]) => family));
     const tagged = rows.filter((row) => row.kind === "endpoint" && row.family !== null);
-    expect(tagged).toHaveLength(81);
+    expect(tagged).toHaveLength(82);
     for (const row of tagged) {
       expect(names.has(row.family), routeKey(row)).toBe(true);
       expect(methods).toContain(row.method);
@@ -97,7 +97,7 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
 
   it.each([
     ["event-writes", "/events", "kit"],
-    ["admin", "/admin/events", "hono"],
+    ["admin", "/admin/events", "kit"],
   ])(
     "selects the %s POST while preserving the current GET and HEAD owners",
     (family, path, reader) => {
@@ -105,7 +105,7 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
       const off = new Set();
       const write = { method: "POST", path };
       const manifest = [{ ...write, enabled: true }, ...ROUTE_MANIFEST];
-      expect(projectFixtureOwner(write, off, resolveRouteOwner)).toBe("hono");
+      expect(projectFixtureOwner(write, off, resolveRouteOwner)).toBe("unmatched");
       expect(projectFixtureOwner(write, selection, resolveRouteOwner)).toBe("kit");
       expect(resolveRouteOwner(write, manifest)).toBe("kit");
       for (const method of ["GET", "HEAD"]) {
@@ -131,17 +131,17 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
       const probes = [path, sibling, `${path}/`].flatMap((candidate) =>
         methods.map((method) => ({ method, path: candidate })),
       );
-      expect(probes.every((pair) => resolveRouteOwner(pair) === "hono")).toBe(true);
+      expect(probes.every((pair) => resolveRouteOwner(pair) === "unmatched")).toBe(true);
       const manifest = probes
         .filter(({ method }) => method !== "HEAD")
         .map((pair) => ({ ...pair, enabled: true }));
       const releases = [{ method: registered, path }];
       const disabled = manifest.map((entry) => ({ ...entry, enabled: false }));
       for (const pair of probes) {
-        expect(resolveRouteOwner(pair, manifest), routeKey(pair)).toBe("hono");
+        expect(resolveRouteOwner(pair, manifest), routeKey(pair)).toBe("unmatched");
         const request = new Request(`https://example.test${pair.path}`, { method: pair.method });
-        expect(decideOwner(request, manifest), routeKey(pair)).toBe("hono");
-        expect(resolveRouteOwner(pair, disabled, releases), routeKey(pair)).toBe("hono");
+        expect(decideOwner(request, manifest), routeKey(pair)).toBe("unmatched");
+        expect(resolveRouteOwner(pair, disabled, releases), routeKey(pair)).toBe("unmatched");
         expect(resolveRouteOwner(pair, manifest, releases), routeKey(pair)).toBe(
           projectFixtureOwner(pair, selection, resolveRouteOwner),
         );
@@ -159,19 +159,21 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
     const sibling = { ...api, path: "/api/public/community" };
     const manifest = [pattern, { ...api, enabled: true }, { ...sibling, enabled: true }];
     expect(resolveRouteOwner({ ...api, method: "head" }, manifest, [api])).toBe("kit");
-    expect(resolveRouteOwner(sibling, manifest, [api])).toBe("hono");
-    expect(resolveRouteOwner(api, [pattern], [api])).toBe("hono");
-    expect(resolveRouteOwner(pattern, [pattern], [pattern])).toBe("hono");
+    expect(resolveRouteOwner(sibling, manifest, [api])).toBe("unmatched");
+    expect(resolveRouteOwner(api, [pattern], [api])).toBe("unmatched");
+    expect(resolveRouteOwner(pattern, [pattern], [pattern])).toBe("unmatched");
     for (const path of [
       "/api/public/%65vents",
       "/api/public/events/__data.json",
       "/api/public/events/%5F%5Fdata.json",
     ]) {
-      expect(resolveRouteOwner({ ...api, path }, manifest, [api]), path).toBe("hono");
+      expect(resolveRouteOwner({ ...api, path }, manifest, [api]), path).toBe("unmatched");
     }
     for (const path of ["/_app", "/_app/immutable/example.js"]) {
       const asset = { method: "GET", path };
-      expect(resolveRouteOwner(asset, [{ ...asset, enabled: true }], [asset]), path).toBe("hono");
+      expect(resolveRouteOwner(asset, [{ ...asset, enabled: true }], [asset]), path).toBe(
+        "unmatched",
+      );
     }
   });
 
@@ -198,8 +200,8 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
       expect(enabled.has(key), key).toBe(false);
       const { request, response } = recording.get(`routes/${file}.json`)[method];
       expect(response.status, routeKey(request)).toBe(status);
-      expect(resolveRouteOwner(request), routeKey(request)).toBe("hono");
-      expect(resolveRouteOwner(request, manifest), routeKey(request)).toBe("hono");
+      expect(resolveRouteOwner(request), routeKey(request)).toBe("unmatched");
+      expect(resolveRouteOwner(request, manifest), routeKey(request)).toBe("unmatched");
     }
     const rsvp = recording.get("routes/events_key_rsvp.json");
     for (const method of ["PUT", "DELETE"]) {

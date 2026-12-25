@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
-import { registerEventRoutes } from "../src/events/routes";
+import { registerEventRoutes } from "./helpers/events-app";
 import {
   listCalendarPast,
   listUpcoming,

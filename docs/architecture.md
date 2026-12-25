@@ -1,6 +1,6 @@
 # Architecture overview
 
-The Together We Own website: Hono on Cloudflare Workers, TypeScript,
+The Together We Own website: SvelteKit on Cloudflare Workers, TypeScript,
 Drizzle + Postgres, server-rendered HTML with plain JavaScript islands.
 This page says how a request flows through the Worker, where background work
 runs, who owns which tables, and what each directory is. For setup and daily
@@ -13,13 +13,18 @@ see the [runbook](./runbook.md).
 Read from: [src/worker.ts](../src/worker.ts),
 [src/index.tsx](../src/index.tsx), [src/db/](../src/db/).
 
-The Worker entry ([src/worker.ts](../src/worker.ts)) is three lines of
-wiring: `fetch` goes to the Hono app, `queue` and `scheduled` go to the jobs
-handlers in [src/jobs/worker.ts](../src/jobs/worker.ts). All HTTP behavior
-lives in the Hono app composed in [src/index.tsx](../src/index.tsx).
+The Worker serves SvelteKit through its Cloudflare adapter. The local
+entry also wires queue and scheduled events to [the jobs handlers](../src/jobs/worker.ts).
+The [server hook](../web/src/hooks.server.ts) consults the
+[route manifest](../src/route-ownership.ts). Svelte renders the pages and
+HTML error and refusal responses. Kit handles public misses, including
+unknown public API paths, and checks the host before looking up assets.
+Kit checks the session and role on protected misses and old bookmarks.
+Kit also handles probes, CSP reports, MCP and agent events. To roll back any endpoint,
+restore the [recorded Worker version](runbook.md#worker-rollback).
 
-Global middleware runs in this order for every request
-([src/index.tsx](../src/index.tsx)):
+Only legacy fixtures import the old [Hono app](../src/index.tsx). The Worker has no catch-all route or bridge to it.
+Its middleware runs in this order in the legacy fixtures.
 
 1. Request logging plus static security headers and the staging robots tag,
    with handler errors settled to the branded 500 (`app.use`).
@@ -31,12 +36,8 @@ Route-scoped middleware applies per route instead: body-size budgets on the
 agent-events and logout/QA posts, admission and throttles on the agent
 ingress, and the QA gate on the staging-only QA sign-in.
 
-Routes are a mix of direct handlers and mounted sub-apps
-([src/index.tsx](../src/index.tsx)): the static leaves (`registerStaticLeaves`),
-the policy/SEO leaves (`registerSeoLeaves`: `/privacy`, `/sitemap_index.xml`,
-`/robots.txt`, `POST /csp-reports`), the join journey (`registerJoinRoutes`),
-`POST /api/agent-events`, the error handlers, `/admin`,
-`/` for profiles, event routes, and the alert probe.
+The endpoint app mounts sign-in and join callbacks, agent ingress, feeds,
+profile and event writes, moderator actions, probes and machine endpoints.
 
 There is no global database pool. Each request builds a short-lived client
 from `databaseUrl(c.env)` with `databaseOptions`
@@ -48,10 +49,10 @@ closed to guest sessions and unavailable DB features rather than crashing.
 
 ### Agent ingress boundaries
 
-The Kit endpoint and Hono fallback both enforce the upload cap before calling
+The Kit endpoint enforces the upload cap before calling
 [route.ts](../src/agent-events/route.ts) with the request, HTTP request ID,
 bindings and Worker lifetime callback. The ownership hook selects Kit for the
-literal `POST /api/agent-events` when its flag is enabled.
+literal `POST /api/agent-events` and handles method refusals.
 
 [src/agent-events/service.ts](../src/agent-events/service.ts) is the public
 re-export barrel; its numbered check-order header remains authoritative.
@@ -172,6 +173,39 @@ from the bot-owned read-only views `web_v1.live_counts` and
 `rank_order`, failures degrading to hidden counts rather than errors. The
 web never migrates bot tables or queries member-level bot data.
 
+### Live Discord data
+
+The bot posts its whole picture of the server to
+`POST /internal/discord-live/v1/ingest` after each change and at least every
+10 seconds: who is in which voice room, who may see each room, member, online
+and rank counts, and Discord's scheduled events. Each post replaces the last
+one, so the next post repairs a missed one.
+
+One Durable Object, [`LiveHub`](../src/discord-live/hub.ts), checks the
+signature and keeps the newest picture in memory, never in storage. A page
+reads it through [`readLive`](../src/discord-live/reader.ts), which returns
+only what that viewer may know. The hub also holds one WebSocket per open page
+and sends it a new revision when that viewer's part changes. The browser script
+[`live.js`](../assets/islands/live.js) then fetches the same page again and
+updates its `data-live` parts, so the server alone decides what each person
+sees. RSVP and event writes on the site send a new revision the same way.
+Visitors have no session for `/events.json`, so an event page fetched without
+one also carries its going count for the script to show. An event page refreshes
+at most every 8 seconds, because its reads count toward the
+[60 a minute](event-read-admission.md) that one address may make.
+The hub accepts 2,000 sockets in all and 50 from one
+[client address](throttling.md#address-selection). A page it refuses checks for
+itself every 15 to 30 seconds instead.
+
+To make a page live: call `readLive` before the page's other reads, return
+`live: livePage(live)` from its load, render `<LiveFeed live={data.live} />`,
+and give each changing part its own `data-live` name. Leave script-driven
+controls outside those parts.
+
+Data older than 30 seconds shows its age, after 2 minutes the page calls it
+frozen, and after 10 minutes the page says it has none. A restarted hub starts
+empty and recovers with the bot's next post.
+
 ## 6. Auth and sessions
 
 Read from: [src/sessions.ts](../src/sessions.ts),
@@ -195,11 +229,9 @@ sessions have a 120-minute sliding window with rotation on authenticated reads
 `created_at`; a fresh login is required at the cap. Logout revokes the row;
 sign-out-everywhere (`POST /logout/everywhere`) revokes every live row for the
 acting member through the same hash-only sweep as fresh login, leaving other
-members live. The Kit hook admits the exact logout POSTs when the Auth family
-is enabled, checking the host and origin before the endpoints run. The
+members live. The Kit hook admits the exact logout POSTs, checking the host and origin before the endpoints run. The
 [Kit response builders](../src/kit-sign-out.ts) enforce the action-body cap
-before the shared logout throttle, then call the same revocation and recovery
-handlers as the Hono fallback.
+before the shared logout throttle, then call the revocation and recovery handlers.
 Operators can revoke
 one member's active sessions with
 [bin/revoke-sessions.mjs](../bin/revoke-sessions.mjs) (dry-run count by
@@ -224,25 +256,25 @@ shared QA throttle, and roster refresh precedes session issuance.
 ## 7. Companion trees and their status
 
 Read from: [web/package.json](../web/package.json),
-[web/src/lib/server/hono.ts](../web/src/lib/server/hono.ts),
+[web/src/hooks.server.ts](../web/src/hooks.server.ts),
 [spike/hyperdrive-semantics/findings.md](../spike/hyperdrive-semantics/findings.md),
 [e2e/fixtures.ts](../e2e/fixtures.ts), [e2e/worker.ts](../e2e/worker.ts),
 [ci/check-config-docs.mjs](../ci/check-config-docs.mjs),
 [bin/smoke.mjs](../bin/smoke.mjs), [bin/json-smoke.mjs](../bin/json-smoke.mjs).
 
 - [web/](../web/) (`two-web-next-kit` in
-  [web/package.json](../web/package.json)) is the SvelteKit strangler and
-  the accepted single page renderer
-  ([ADR 0001](adr/0001-sveltekit-page-renderer.md)), not yet the production
-  Worker: the hook
-  ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) picks exactly one
-  renderer per request from the method-aware manifest in
-  [src/route-ownership.ts](../src/route-ownership.ts) before Kit resolve,
-  and Hono-owned paths (the default, including disabled native routes and the
-  reserved APIs) go to the unchanged in-process Hono app
-  ([web/src/lib/server/hono.ts](../web/src/lib/server/hono.ts)). Status:
-  preview and staging only, not serving production traffic; page families
-  move per the ADR's retirement register.
+  [web/package.json](../web/package.json)) is the SvelteKit app and the
+  production Worker. It renders every page
+  ([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The hook
+  ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) matches the request
+  against [src/route-ownership.ts](../src/route-ownership.ts).
+  [Kit’s fallback](../src/kit-public-fallback.ts) handles encoded reads,
+  moderator and profile write aliases, and public misses. The form handlers
+  use [request state](../src/http/context.ts) built from Fetch requests and
+  responses. [Signed cookies](../src/http/signed-cookie.ts) use Web Crypto. On paths such as `/admin/nope`, the
+  [protected request handler](../src/http/protected-request.ts) checks
+  roles before returning a private response. Queue aliases and
+  misses use the same staging admission checks as the literal paths.
 - [spike/](../spike/) holds the Hyperdrive-semantics probe only. Status:
   the live Hyperdrive-to-Neon staging run on 2026-10-01 passed 3/3 after an
   earlier pre-SQL refusal was fixed, per the "Live Hyperdrive → Neon staging
@@ -309,21 +341,21 @@ exactly once.
 | `src/csp-reports.ts` | http-guard |
 | `src/db/` | persistence |
 | `src/discord-http.ts` | auth |
+| `src/discord-live/` | bot |
 | `src/discord-widget.ts` | join |
 | `src/discord.ts` | auth |
 | `src/ember-fallback-style.ts` | http-guard |
 | `src/env.ts` | entry |
-| `src/error-pages.tsx` | entry |
 | `src/error-registration.ts` | entry |
-| `src/error-responses.tsx` | entry |
-| `src/errors.tsx` | entry |
+| `src/error-responses.ts` | entry |
+| `src/errors.ts` | entry |
 | `src/events/` | events |
 | `src/events-critical-css.ts` | events |
 | `src/exception-class.ts` | observability |
 | `src/featured-eligibility.ts` | content |
 | `src/featured-image.ts` | content |
 | `src/featured-policy.ts` | content |
-| `src/featured-status.tsx` | content |
+| `src/featured-status.ts` | content |
 | `src/featured.ts` | content |
 | `src/fixture-origin.ts` | http-guard |
 | `src/freeze-banner.ts` | http-guard |
@@ -348,18 +380,18 @@ exactly once.
 | `src/jobs/` | jobs |
 | `src/jobs-worker.ts` | jobs |
 | `src/join/` | join |
+| `src/join-notice.ts` | join |
 | `src/kit-access-sink.ts` | profiles |
 | `src/kit-auth-status.ts` | auth |
-| `src/kit-content-chunk.ts` | entry |
 | `src/kit-csp-reports-fetch.ts` | http-guard |
 | `src/kit-errors.ts` | entry |
 | `src/kit-event-states.ts` | events |
-| `src/kit-events-html.tsx` | events |
 | `src/kit-events.ts` | events |
 | `src/kit-home-panels.ts` | content |
 | `src/kit-hotzones.ts` | events |
 | `src/kit-members.ts` | profiles |
 | `src/kit-past-events.ts` | events |
+| `src/kit-public-fallback.ts` | entry |
 | `src/kit-restored-write.ts` | entry |
 | `src/kit-security-txt-fetch.ts` | entry |
 | `src/kit-security-txt-route.ts` | entry |
@@ -368,11 +400,11 @@ exactly once.
 | `src/kit-session.ts` | auth |
 | `src/kit-sign-out.ts` | auth |
 | `src/kit-staging-static.ts` | entry |
+| `src/kit-adapter.d.ts` | entry |
 | `src/kit-worker-facade.ts` | http-guard |
 | `src/kit-worker-response.ts` | http-guard |
 | `src/leaderboards/` | profiles |
 | `src/leaf-critical-css.ts` | content |
-| `src/live/` | bot |
 | `src/log-budget.ts` | observability |
 | `src/mcp/` | content |
 | `src/media-type.ts` | http-guard |
@@ -382,23 +414,18 @@ exactly once.
 | `src/not-found-suggestions.ts` | content |
 | `src/oauth-code-state-length.ts` | auth |
 | `src/oauth-journeys.ts` | auth |
-| `src/page-shell.tsx` | content |
-| `src/pages.tsx` | content |
 | `src/pinned-assets.ts` | content |
 | `src/privacy-content.ts` | content |
 | `src/privacy-edge-cache.ts` | http-guard |
 | `src/privacy-edge-entrypoint.ts` | entry |
-| `src/privacy-edge-render.ts` | entry |
 | `src/privacy-edge-request.ts` | http-guard |
 | `src/privacy-edge-router.ts` | entry |
-| `src/privacy-history.ts` | content |
 | `src/privacy.ts` | content |
 | `src/probes/` | observability |
 | `src/profiles/` | profiles |
 | `src/public-data/` | content |
 | `src/qa.ts` | auth |
 | `src/recovery-outcome.ts` | entry |
-| `src/recovery-hono.tsx` | entry |
 | `src/release-tag.ts` | observability |
 | `src/request-log.ts` | observability |
 | `src/return-journey.ts` | auth |
@@ -409,7 +436,6 @@ exactly once.
 | `src/rules-content.ts` | content |
 | `src/rules-last-updated.ts` | content |
 | `src/same-origin.ts` | http-guard |
-| `src/screens/` | content |
 | `src/security-txt.ts` | content |
 | `src/seo.ts` | content |
 | `src/seo-json-ld.ts` | content |
@@ -421,6 +447,7 @@ exactly once.
 | `src/session-revocation.ts` | auth |
 | `src/session-role-refresh.ts` | auth |
 | `src/sessions.ts` | auth |
+| `src/site-page.ts` | entry |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
 | `src/status-worker/` | observability |
@@ -428,7 +455,6 @@ exactly once.
 | `src/throttle.ts` | http-guard |
 | `src/timezone-planner-edge.ts` | content |
 | `src/timezone-planner-entrypoint.ts` | content |
-| `src/timezone-planner-view.tsx` | content |
 | `src/timezone-planner.ts` | content |
 | `src/trust-hosts.ts` | http-guard |
 | `src/up-body.ts` | observability |

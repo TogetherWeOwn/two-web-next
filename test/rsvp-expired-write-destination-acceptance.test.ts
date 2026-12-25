@@ -9,7 +9,7 @@ const env = {
   SESSION_SECRET: "local-fixture-secret-at-least-32-bytes-long",
 };
 
-const app = new Hono();
+const app = new Hono<{ Bindings: import("../src/env").Env }>();
 app.all("*", (c) => expiredWriteBounce(c, true));
 
 async function destination(path: string, method: string, referer?: string) {

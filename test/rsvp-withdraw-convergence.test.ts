@@ -1,3 +1,4 @@
+import { renderRsvpButton } from "./helpers/event-pages";
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
 // route-inventory: POST /e/:key/rsvp
@@ -24,7 +25,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import type { PublicEvent } from "../src/events/reads";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -158,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const res = await submitWithdraw(ev.key, null);
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe(
-        `/join/discord?next=${encodeURIComponent(`/e/${ev.key}`)}`,
+        `/auth/discord?next=${encodeURIComponent(`/e/${ev.key}`)}`,
       );
     });
 
@@ -335,10 +336,10 @@ function browser() {
     returnTo: "/e/raid/one",
     now: new Date("2029-01-01"),
   };
-  const html = String(RsvpButton(props));
+  const html = renderRsvpButton(props);
   const page = parse(html);
   const root = page.querySelector('[data-island="rsvp-button"]')!;
-  root.setAttribute("data-login-url", "/join/discord?next=%2Fe%2Fraid%2Fone");
+  root.setAttribute("data-login-url", "/auth/discord?next=%2Fe%2Fraid%2Fone");
   const requests: {
     url: string;
     init: RequestInit;

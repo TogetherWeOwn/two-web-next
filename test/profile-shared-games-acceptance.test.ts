@@ -14,7 +14,7 @@ import type { Env } from "../src/env";
 import { PROFILE_EMPTY_COPY } from "../src/islands/contracts";
 import { memberReadResponse } from "../src/member-reads";
 import { resolveKitProfile, type KitProfileRequest } from "../src/profiles/kit";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import {
   createMemorySessionStore,
@@ -81,7 +81,7 @@ function harness(viewerGames: string[], memberGames: string[], opts: { logDown?:
     memberRow(MEMBER.userId, MEMBER.username, memberGames),
   ]);
   const log: AccessEntry[] = [];
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async (e) => {
@@ -176,7 +176,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe("Hono shared-games highlight (RED)", () => {
+describe("Shared games on member profiles", () => {
   it("RED: an exact shared game is marked; the rest stay plain", async () => {
     const { app, sessions } = harness(["Go", "Quake"], ["Chess", "Go", "Doom"]);
     const res = await app.request(
@@ -241,7 +241,7 @@ describe("Hono shared-games highlight (RED)", () => {
     expectMarked(items[1]!, "D&D");
     expectUnmarked(items[2]!, "Go");
     expect(html).not.toContain("<b>Chess</b>");
-    expect(html).toContain("&lt;b&gt;Chess&lt;/b&gt;");
+    expect(html).toContain("&lt;b>Chess&lt;/b>");
     expect(html).toContain("D&amp;D");
   });
 
@@ -286,7 +286,7 @@ describe("Hono shared-games highlight (RED)", () => {
   });
 });
 
-describe("Hono shared-games highlight (GUARD: preserved behavior)", () => {
+describe("Shared game privacy and access", () => {
   it("GUARD: no overlap lists every game with zero markers and no placeholder", async () => {
     const { app, sessions } = harness(["Go"], ["Chess", "Doom"]);
     const res = await app.request(

@@ -195,7 +195,7 @@ describe("unadmitted access_denied renders cancelled-consent copy", () => {
     expect(html).not.toContain("Approvals last ten minutes");
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('data-testid="recovery-invite"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(html).not.toContain(DESCRIPTION_SECRET);
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     expect(calls).toHaveLength(0);
@@ -239,7 +239,7 @@ describe("unadmitted access_denied renders cancelled-consent copy", () => {
     expect(html).toContain("Approvals last ten minutes");
     expect(html).not.toContain("Join cancelled");
     expect(html).toContain('data-testid="recovery-retry"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
   });
 });
 
@@ -274,7 +274,7 @@ describe("rate-limited bot add answers 503 with throttle copy", () => {
     expect(html).not.toContain(PROVIDER_MARKER);
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('data-testid="recovery-invite"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     return html;
   }
@@ -313,7 +313,7 @@ describe("rate-limited bot add answers 503 with throttle copy", () => {
     const { res } = await joinCallback(e, botAnswer(403, "37"));
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).not.toMatch(THROTTLE_WORDS);
     expect(res.headers.get("retry-after")).toBeNull();
     expect(fake.attempts).toEqual([
@@ -358,7 +358,7 @@ describe("exchange 429 names throttling instead of unreachable", () => {
     expect(html).not.toContain(PROVIDER_MARKER);
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('data-testid="recovery-invite"');
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     expect(calls.map((c) => c.path)).toEqual(expected.legs);
     return html;

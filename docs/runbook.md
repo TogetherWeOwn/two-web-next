@@ -15,7 +15,7 @@
 
 This is the Cloudflare Worker runbook, not the frozen Laravel/VPS runbook.
 Start here for releases, queue incidents and database recovery; use
-[observability triage](runbook-observability.md) to go from a notification to a
+[observability triage](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/runbook-observability.md) to go from a notification to a
 likely PR, [log-line alerts](runbook-alerts.md) for fingerprints and
 [shared Postgres](db-migrations.md) for migration ownership and backup policy.
 The [parity matrix](parity.md) records what is implemented versus still missing.
@@ -255,15 +255,16 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
 4. Follow [the PR contract](../CONTRIBUTING.md). Run the fixture-only test, the
    smoke suite, and the link check below; record the results and verify the two
    dates above against the source pin and `expiry - 90 × 24 hours` in UTC.
-   The [required checks](../CONTRIBUTING.md#branch-protection-and-required-checks)
+   The [required checks](operations/03_release.md#production-release-gate)
    must pass on the exact head before the PR merges. No database is needed:
 
    ```sh
    env -u DATABASE_URL -u CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB npx --no-install vitest run test/security-txt.test.ts
    npm run test:smoke
    node --test ci/gradual-promote-gate-acceptance.test.mjs ci/gradual-promote-proof/proof.test.mjs
+   node ci/check-script-paths.mjs
    ```
-5. Use the existing [release flow](releases.md) and
+5. Use the existing [release flow](operations/03_release.md) and
    [deployment procedure](#deploy-and-record-the-rollback-pointer), preserving
    the approved artifact, staging evidence, production gates and rollback pointer.
    A merged PR alone does not renew the published file. After staging deployment,
@@ -301,7 +302,11 @@ Every merge to `main` deploys production: the
 admits only `main` and has no reviewers or wait timer. Nothing runs between the
 merge and the deploy, so what gates production is the required `Check` job and review
 before the merge. The run posts a `deploy / production` commit status, and has 15
-minutes. Runs queue in the `two-web-next-production` group and are never cancelled.
+minutes. The `two-web-next-production` group runs one at a time and keeps up to 100
+waiting runs. They start in the order they began to wait for the lock, which can
+differ from merge or dispatch order. GitHub cancels a run that arrives when 100 are
+already waiting. If an older commit deployed last, dispatch `operation=deploy` from
+`main`.
 
 What a run does, in order: builds the Kit Worker and the minified assets, checks
 Worker secret names and the moderator config, applies migrations
@@ -311,10 +316,15 @@ domains, promotes it 5% → 50% → 100% with a smoke check and a live error-rat
 at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
 after the first traffic change restores the version that was live before.
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
-config except the route-family and catalog flags (`KIT_ROUTE_*`, `DEALS_*` and a few
+config except the live product flags (`DEALS_*` and a few
 others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which
 stay as the live Worker has them. Change those in Cloudflare, except
-`GAMES_INDEX_ENABLED`, which the source contract owns.
+`GAMES_INDEX_ENABLED` and `GAMES_FILTERS_ENABLED`, which the source contract owns.
+
+To turn off either flag, set it to `"false"` in both `web/wrangler.production.jsonc` and
+`env.production` in `wrangler.jsonc`, then merge. Do not revert the change that made the
+flag source-owned or delete its line: the upload would then omit the flag and inherit
+the live `true`.
 
 `Deploy production` also takes a manual `workflow_dispatch` from `main`, to redeploy
 `main` after a Cloudflare secret or variable change or after a failed run.
@@ -366,10 +376,9 @@ Detach with `cutover_mode=events-edge-disable` on protected main before any app 
 
 The exact HTTPS `/privacy` route uses `two-web-privacy-edge-production` and
 the serving Worker's `PrivacyEdge` entrypoint. Clean anonymous visitors get
-the Kit document while the route is attached, even while the route manifest
-assigns ordinary privacy requests to Hono. Both render the same published
-policy source. The entrypoint caches anonymous HTML by active Worker version
-for five minutes and returns
+the cached document while the route is attached. Without it, SvelteKit
+answers the request from the same published policy source. The entrypoint
+caches anonymous HTML by active Worker version for five minutes and returns
 `x-two-privacy-cache: hit` or `miss` with `Cache-Control: private, no-store`.
 Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.
@@ -388,8 +397,20 @@ Its ID and the dispatch commit must match the apex `/up` revision.
 
 The smoke compares the release policy version with Markdown, a warm Kit hit
 and the bypass documents. It also checks the canonical and security headers.
-A failed or cancelled attach triggers detach. If cleanup is interrupted,
-dispatch `operation=privacy-edge-detach` from protected `main`.
+A failed, timed-out or cancelled attach triggers detach. Nothing cleans up after
+the runner is lost, or after a run is force-cancelled or cancelled during its
+detach. In those cases dispatch `operation=privacy-edge-detach` from protected
+`main`. A release hold does not block detach.
+
+Detach waits for the running production run and every run already waiting. A later
+run does not cancel it. Each deploy ahead can take up to 15 minutes. If 100 runs are
+already waiting, GitHub cancels the new detach before its job starts. Dispatch it
+again when a place is free.
+
+To confirm a detach, open its run. The **Detach the privacy route for rollback** step
+must succeed and log `Privacy edge detached`. If the run was cancelled or that step
+failed, the route can still be attached. Fix any logged error and dispatch detach
+again. A repeat is safe.
 
 Detach restores normal route ownership for all requests, including clean
 anonymous visits. Dispatch it before rolling the app back to a release that
@@ -413,15 +434,16 @@ A Worker-only release deploys independently. This covers a web Worker version
 upload, promotion, rollback, or a Worker config, flag or secret change that
 does not touch the database. It needs no shared window and does not wait for a
 bot release. It still follows the
-[production release gate](../CONTRIBUTING.md#production-release-gate), keeps
+[production release gate](operations/03_release.md#production-release-gate), keeps
 its own 30-minute health and error watch, and records one log line in the web
 release log and one in the bot release log. A release that also applies a
 migration holds the shared window for the migration step only.
 
 ### Timezone planner edge cache
 
-Build the isolated test packet with `xfs-qualification.yml` and `planner_edge_build=true`. Deploy with IAD placement, version metadata and the gateway's workers.dev origin for both Workers. Prove miss, hit, bypass, invalidation and rollback, then delete the test site.
-With the approved app SHA serving, dispatch `deploy-timezone-planner-edge.yml` with that SHA and `planner_edge=attach`. The workflow attempts cleanup on attach or smoke failure. Run `planner_edge=detach` after runner loss or to restore direct routing. Watch health for 30 minutes.
+No workflow attaches or detaches this route. #3527 removed
+`deploy-timezone-planner-edge.yml`. The gateway code and
+`edge/wrangler.timezone-planner.jsonc` remain.
 
 ### Diagnose a queued shared staging deploy
 
@@ -705,6 +727,24 @@ Use the explicit known-good version recorded before the release. Do not accept
 Wrangler's implicit previous-version default in a concurrent release incident.
 Keep required resources/bindings in place; never delete a queue to roll back.
 
+SvelteKit serves every endpoint. Retired route variables have no effect,
+including values retained by `keep_vars`. Before retiring the switches, verify
+that [#3730](https://github.com/TogetherWeOwn/two-web-next/pull/3730),
+[#3731](https://github.com/TogetherWeOwn/two-web-next/pull/3731) and
+[#3733](https://github.com/TogetherWeOwn/two-web-next/pull/3733) are live and
+checked. Record the serving **Worker Version ID** for
+`two-web-next-production`, its commit and the live checks in the release record.
+Confirm that version is still restorable before replacing it. The deployment
+ID and commit SHA cannot be used as the rollback target.
+
+To undo a routing change, restore the recorded good version from before
+that change using the command below. Verify the serving version and repeat
+the affected flows. For a source rollback, revert later Hono removal PRs one
+at a time, newest to oldest, down to and including the affected PR and use
+the normal release process. The admin and member misses changed in
+[#3729](https://github.com/TogetherWeOwn/two-web-next/pull/3729) already
+required a whole-version rollback or a source revert.
+
 #### Production
 
 Run `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the recorded
@@ -874,9 +914,8 @@ also refuses promotion; it never falls back to the first proof.
 
 Only `workflow_dispatch` with a nonblank, full SHA matching the resolved
 candidate selects the separate explicit redeploy/recovery route. Apply the
-[production release gate](../CONTRIBUTING.md#production-release-gate), including
-independent exact-candidate approval, tier review, exact-SHA CI and incident and
-rollback requirements. `migrations_applied=true` does not bypass
+[production release gate](operations/03_release.md#production-release-gate).
+`migrations_applied=true` does not bypass
 default ancestry admission, and neither does an empty-SHA manual dispatch.
 Ordinary mode also checks the production homepage in preflight and again under
 the production mutation lock. A Kit response or an inconclusive renderer check
@@ -1894,7 +1933,7 @@ Sources: [src/index.tsx](../src/index.tsx), [auth routes](../src/auth/routes.ts)
 [event routes](../src/events/routes.tsx), [profile routes](../src/profiles/routes.tsx) (gate in [`routes-gate.ts`](../src/profiles/routes-gate.ts), saves in [`routes-writes.tsx`](../src/profiles/routes-writes.tsx)),
 [admin guard](../src/admin/guard.ts), [admin routes](../src/admin/routes.tsx),
 [access logging](../src/access-log.ts), [agent ingress](../src/agent-events/route.ts),
-[error handler](../src/error-responses.tsx). The homepage fallback is already present at
+[error handler](../src/error-responses.ts). The homepage fallback is already present at
 [`eed3c8b`, `src/index.tsx:271–277`](https://github.com/TogetherWeOwn/two-web-next/blob/eed3c8b8976986d6aeb7f97e1b656d7bbbaf85c7/src/index.tsx#L271-L277),
 not conditional on an unmerged outage fix. Offline evidence:
 [session/event failure fixtures](../test/home-events.test.ts),
@@ -2386,7 +2425,7 @@ protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
 
-For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
+For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
 For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
 A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
@@ -2436,8 +2475,9 @@ that coordinate the Kit version with the edge cache namespace.
 hub and `/deals?store=<slug>` pages. Cache API entries are local to each
 location, keyed by URL and edge version, and live at most 60 seconds. The origin
 grants the TTL in `x-two-deals-edge-document` only to the fixed-header fill. The
-grant shrinks to one second before the soonest offer `valid_until` and is withheld
-near expiry, so a cached page does not show an expired offer. A page rendered
+grant shrinks to one second before the soonest offer `valid_until`, or before an
+older quote that supplies a discount expires, and is withheld near expiry. So a
+cached page does not show an expired offer or discount. A page rendered
 while the price service was unavailable can stay cached for up to 60 seconds, and
 a Kit-only deploy or flag change does not clear entries before they expire. Responses carry
 `Cache-Control: private, no-store` and `x-two-deals-cache: HIT|MISS`.

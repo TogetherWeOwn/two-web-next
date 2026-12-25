@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
+import { parse } from "parse5";
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { mergePatchInput, type PatchBase } from "../src/admin/store";
 import { ValidationError, wallToUtc } from "../src/admin/validation";
 import * as writeback from "../src/admin/writeback";
@@ -11,6 +12,9 @@ import type { Env } from "../src/env";
 import { sameOrigin } from "../src/same-origin";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
+import { renderSitePage } from "../src/site-page";
+import { eventRow } from "./helpers/admin-validation-correction";
+import { attr, controlNamed, elements, submittedFields, textOf } from "./helpers/kit-edit-controls";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const APP_URL = "https://next.example.test";
@@ -29,13 +33,6 @@ const FORM = {
 const GAP =
   "That time never occurred in Europe/London — clocks skipped forward over it. Pick a time outside the gap.";
 const invalid = (raw: string) => `Not a date and time (want YYYY-MM-DD HH:mm): ${raw}`;
-const escape = (raw: string) =>
-  raw
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-
 function expectFormErrors(
   html: string,
   values: Record<string, string>,
@@ -45,32 +42,43 @@ function expectFormErrors(
   expect(html).toContain("Check the highlighted fields and try again.");
   const visible = [...html.matchAll(/data-testid="error-([^"]+)"/g)].map((m) => m[1]);
   expect(visible.sort()).toEqual(Object.keys(errors).sort());
+  const submitted = submittedFields(html);
+  const nodes = elements(parse(html));
   for (const name of ["title", "starts_at", "ends_at", "timezone"]) {
     const id = `f-${name.replaceAll("_", "-")}`;
-    const field = [...html.matchAll(/<div class="field">([\s\S]*?)<\/div>/g)].find((m) =>
-      m[1]!.includes(`name="${name}"`),
-    )?.[1];
-    expect(field, name).toBeDefined();
-    expect(field).toContain(`<label for="${id}">`);
-    const input = field!.match(/<input\b[^>]*>/)?.[0];
-    expect(input).toContain(`id="${id}"`);
-    expect(input).toContain(`value="${escape(values[name]!)}"`);
-    if (errors[name]) {
-      expect(input).toContain('aria-invalid="true"');
-      const hintPrefix = field!.includes(`id="${id}-hint"`) ? `${id}-hint ` : "";
-      expect(input).toContain(`aria-describedby="${hintPrefix}${id}-error"`);
-      expect(field).toMatch(new RegExp(`<p[^>]*id="${id}-error"[^>]*role="alert"`));
-      expect(field).toContain(escape(errors[name]!));
-    } else {
-      expect(input).not.toContain("aria-invalid");
-      const hintOnly = field!.includes(`id="${id}-hint"`)
-        ? `aria-describedby="${id}-hint"`
-        : "aria-describedby";
-      if (field!.includes(`id="${id}-hint"`)) expect(input).toContain(hintOnly);
-      else expect(input).not.toContain(hintOnly);
-    }
+    const input = controlNamed(html, name);
+    expect(input?.tagName, name).toBe("input");
+    expect(attr(input!, "id")).toBe(id);
+    expect(html).toContain(`<label for="${id}">`);
+    expect(submitted[name]).toBe(values[name]);
+    const hint = html.includes(`id="${id}-hint"`) ? `${id}-hint` : undefined;
+    expect(attr(input!, "aria-invalid")).toBe(errors[name] ? "true" : undefined);
+    expect(attr(input!, "aria-describedby")).toBe(
+      errors[name] ? [hint, `${id}-error`].filter(Boolean).join(" ") : hint,
+    );
+    const error = nodes.find((el) => attr(el, "id") === `${id}-error`);
+    expect(error && textOf(error).trim()).toBe(errors[name]);
+    if (error) expect(attr(error, "role")).toBe("alert");
   }
 }
+
+it.each(["new", "edit"] as const)(
+  "%s: a refused form keeps HTML-sensitive input and its field errors",
+  async (mode) => {
+    const values = { ...FORM, starts_at: '<bad&time>"', timezone: "Unknown/Zone" };
+    const errors = {
+      starts_at: invalid('<bad&time>"'),
+      timezone: "Unknown timezone: Unknown/Zone.",
+    };
+    const html = await renderSitePage(
+      mode === "new"
+        ? { kind: "admin-event-new", values, errors }
+        : { kind: "admin-event-edit", row: eventRow, values, errors, rosterHiddenNotice: true },
+    );
+    expectFormErrors(html, values, errors);
+    expect(html).not.toContain("<bad");
+  },
+);
 
 it("keeps the shared wallToUtc error keys and second-fold resolution unchanged", () => {
   for (const [raw, timezone, fields] of [

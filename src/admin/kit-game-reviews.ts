@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { payloadTooLarge } from "../error-responses";
@@ -6,7 +6,7 @@ import { internalErrorHandler } from "../errors";
 import { gameReviewsEnabled } from "../games/review-handler";
 import { gameReviewStore } from "../games/reviews";
 import { jsonRefusal } from "../json-refusal";
-import { bufferedMemberJson } from "../member-reads";
+import { serveProtectedRequest } from "../http/protected-request";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import { adminGuard } from "./guard";
@@ -81,21 +81,20 @@ export async function fetchKitGameReviewQueue(request: Request, env: Env, reques
   if (!gameReviewsEnabled(env) || (!read && !remove && !id))
     return new Response(null, { status: 404 });
 
-  const c = new Context<QueuePreviewVars>(request, { env, path });
+  if (read)
+    return serveProtectedRequest(request, env, requestId, path, "moderator", {
+      access: { resource: "game_reviews", action: "list", route: "admin.game-reviews.index" },
+      async render() {
+        const db = await dbFor({ env });
+        if (!db) return Response.json({ error: "unavailable" }, { status: 503 });
+        return Response.json({ reviews: await gameReviewStore(db).moderationQueue() });
+      },
+    });
+  const c = requestContext<QueuePreviewVars>(request, { env, path });
   c.set("requestId", requestId);
   try {
     const denied = await admitModerator(c, async () => {
       const db = await dbFor(c);
-      if (read) {
-        c.set("access", {
-          resource: "game_reviews",
-          action: "list",
-          route: "admin.game-reviews.index",
-        });
-        if (!db) return void bufferedMemberJson(c, { error: "unavailable" }, 503);
-        const reviews = await gameReviewStore(db).moderationQueue();
-        return void bufferedMemberJson(c, { reviews });
-      }
       const input = await readWrite(request, (value) =>
         remove ? parseRemoval(value) : parseDecision(value),
       );

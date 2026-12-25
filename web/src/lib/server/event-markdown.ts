@@ -27,7 +27,6 @@ async function respondToMarkdown(
       error,
       request,
       keyFor ? EVENT_MARKDOWN_PATH : EVENTS_MARKDOWN_PATH,
-      env.DISCORD_INVITE_URL,
       id,
     );
     return request.method === "HEAD" ? new Response(null, response) : response;
@@ -45,7 +44,7 @@ export function eventMarkdown(kind: "collection" | "detail"): RequestHandler {
 
 export function kitEventMarkdownFamily() {
   return {
-    flag: env.KIT_ROUTE_EVENT_MARKDOWN,
+    flag: "true",
     routes: KIT_EVENT_MARKDOWN_ROUTES,
     legacySuffix: {
       path: EVENT_MARKDOWN_PATH,

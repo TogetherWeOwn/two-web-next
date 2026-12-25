@@ -178,8 +178,9 @@ verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Include a successful login with a blocked roster refresh. Sweep its expired
 session, then run another prune and verify the saved data survives.
 Production activation requires the approved retention disclosure to be published,
-Privacy & Legal Officer sign-off for wishlist and saved edition retention
-and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
+[member-data release evidence](config.md#member-data-release-evidence) in the
+release PR for wishlist and saved edition retention and delivery logging, and
+the [production release gate](operations/03_release.md#production-release-gate).
 Before activation record isolated hosted staging results on the exact protected
 main candidate, separate proof of real sign-in coverage, and a verified backup
 and restore rehearsal. The synthetic Jobs drill cannot prove issuer coverage.
@@ -356,9 +357,7 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
 npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA" \
-  --var "KIT_ROUTE_ARCHIVE:false" --var "KIT_ROUTE_STATIC:false" --var "KIT_ROUTE_EVENTS:false" \
-  --var "KIT_ROUTE_HOME:false" --var "KIT_ROUTE_JOIN:false"
+npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the

@@ -12,7 +12,8 @@ import type { AccessEntry } from "../src/access-log";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Db } from "../src/db/index";
 import { resolveKitProfile } from "../src/profiles/kit";
-import { profilesApp, type ProfileDeps } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
+import { type ProfileDeps } from "../src/profiles/routes";
 import {
   MEMBER_MILESTONES_CAP,
   MEMBER_STATS_BUDGET_MS,
@@ -39,7 +40,7 @@ const fullMember = {
   member_id: MEMBER,
   joined_at: "2025-01-01T00:00:00Z",
   tenure_days: "637",
-  rank_key: "community_regular",
+  rank_key: "member",
   is_current_member: true,
 };
 const milestoneRows = [
@@ -56,7 +57,10 @@ function fixture(
   memberRows: Record<string, unknown>[] = [fullMember],
   rows: Record<string, unknown>[] = milestoneRows,
 ) {
-  const execute = vi.fn().mockResolvedValueOnce(memberRows).mockResolvedValueOnce(rows);
+  const execute = vi
+    .fn(async (_query: unknown): Promise<unknown> => [])
+    .mockResolvedValueOnce(memberRows)
+    .mockResolvedValueOnce(rows);
   const session = {
     prepareQuery: (query: unknown) => ({ execute: () => execute(query) }),
   } as unknown as PgSession;
@@ -78,7 +82,7 @@ function deferred<T>() {
 async function harness(db: Db, deps: Pick<ProfileDeps, "stats"> = {}) {
   const sessions = createMemorySessionStore();
   const log: AccessEntry[] = [];
-  const app = profilesApp({
+  const app = profilePages({
     ...deps,
     sessionStore: sessions,
     throttle: async () => ({ limited: false }),
@@ -126,14 +130,14 @@ const statsSection = (html: string): string | null =>
   html.match(/<section\b[^>]*data-testid="profile-stats"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? null;
 
 function expectMembershipFacts(block: string): void {
-  expect(block).toContain("Community Regular");
+  expect(block).toContain('data-testid="profile-rank">Member</dd>');
   expect(block).toContain("1 Jan 2025");
   expect(block).toContain("637 days");
   expect(block).toContain("Current member");
 }
 
 function expectNoStatsFacts(html: string): void {
-  expect(html).not.toContain("Community Regular");
+  expect(html).not.toContain('data-testid="profile-rank">Member</dd>');
   expect(html).not.toContain("1 Jan 2025");
   expect(html).not.toContain("637 days");
 }
@@ -250,7 +254,7 @@ describe("readMemberStats preserves membership when milestones fail", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
     });
     expect(stats?.milestones ?? []).toEqual([]);
@@ -262,7 +266,7 @@ describe("readMemberStats preserves membership when milestones fail", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
       milestonesTruncated: false,
       milestones: [],
@@ -362,7 +366,7 @@ describe("stats budget, cancellation, and late settlement", () => {
     expect(stats).toMatchObject({
       joinedAt: new Date(fullMember.joined_at),
       tenureDays: 637,
-      rankKey: "community_regular",
+      rankKey: "member",
       isCurrentMember: true,
     });
     expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
@@ -430,7 +434,7 @@ describe("stats budget, cancellation, and late settlement", () => {
   });
 });
 
-describe("Hono partial, unavailable, and truncated states", () => {
+describe("Profile partial, unavailable, and truncated states", () => {
   it("RED: milestones failure keeps membership and reads as unavailable", async () => {
     const { db, execute } = fixture();
     execute
@@ -584,7 +588,7 @@ describe("Hono partial, unavailable, and truncated states", () => {
   });
 });
 
-describe("Hono editor, privacy, and audit pins", () => {
+describe("Profile editor, privacy, and audit pins", () => {
   it("RED: an invalid owner form keeps its draft and the partial membership facts", async () => {
     const { db, execute } = fixture();
     execute
@@ -614,7 +618,7 @@ describe("Hono editor, privacy, and audit pins", () => {
     const html = await res.text();
     expect(res.status).toBe(422);
     expect(html).toContain("Choose a valid IANA timezone");
-    expect(html).toContain("New &lt;bio&gt;");
+    expect(html).toContain("New &lt;bio>");
     expect(html).toContain("Chess\nGo");
     expect(html).toContain('value="Invalid/Zone"');
     const block = statsSection(html);
@@ -675,7 +679,7 @@ describe("Hono editor, privacy, and audit pins", () => {
   });
 });
 
-describe("Kit twin renders the same stats states", () => {
+describe("ProfileView stats states", () => {
   const viewerSession = (userId: string) =>
     ({
       status: "authenticated",

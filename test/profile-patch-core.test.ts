@@ -9,7 +9,7 @@ import {
   type ProfileWriteBody,
 } from "../src/islands/contracts-member-profile";
 import { patchProfileJson, profileDraftValues, saveProfilePatch } from "../src/profiles/patch-core";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -57,7 +57,7 @@ function fixture(role: Role, limited = false) {
     throttle,
   };
 
-  async function hono(method: string, body: unknown = VALID) {
+  async function request(method: string, body: unknown = VALID) {
     const sessionStore = createMemorySessionStore();
     const headers = new Headers({ accept: "application/json", "content-type": "application/json" });
     if (role !== "guest") {
@@ -77,7 +77,7 @@ function fixture(role: Role, limited = false) {
       });
       headers.set("cookie", signed.split(";")[0]!);
     }
-    return profilesApp({
+    return profilePages({
       sessionStore,
       store,
       stats: async () => null,
@@ -89,7 +89,7 @@ function fixture(role: Role, limited = false) {
       ENV,
     );
   }
-  return { viewerId, deps, find, save, readJson, accessLog, hono };
+  return { viewerId, deps, find, save, readJson, accessLog, request };
 }
 
 describe("dormant profile JSON PATCH core", () => {
@@ -116,7 +116,7 @@ describe("dormant profile JSON PATCH core", () => {
         expect(f.find).toHaveBeenCalledBefore(f.readJson);
         expect(f.readJson).toHaveBeenCalledBefore(f.save);
       } else {
-        const response = await f.hono("PATCH", body);
+        const response = await f.request("PATCH", body);
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual(SAVED);
       }
@@ -143,7 +143,7 @@ describe("dormant profile JSON PATCH core", () => {
         kind: "saved",
         body: SAVED,
       });
-      const response = await f.hono("PATCH", body);
+      const response = await f.request("PATCH", body);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(SAVED);
       expect(f.save).not.toHaveBeenCalled();
@@ -174,7 +174,7 @@ describe("dormant profile JSON PATCH core", () => {
       );
 
       const live = fixture(role, limited);
-      const response = await live.hono("PATCH");
+      const response = await live.request("PATCH");
       expect(live.deps.throttle.mock.calls).toEqual(f.deps.throttle.mock.calls);
       expect(response.status).toBe(status);
       if (limited) expect(response.headers.get("retry-after")).toBe("31");
@@ -186,23 +186,26 @@ describe("dormant profile JSON PATCH core", () => {
     },
   );
 
-  it.each(["GET", "HEAD"])("the Hono audit fixture records a cross-member %s", async (method) => {
-    const f = fixture("non-owner");
-    const response = await f.hono(method);
-    expect(response.status).toBe(200);
-    if (method === "HEAD") expect(await response.text()).toBe("");
-    expect(f.accessLog).toHaveBeenCalledExactlyOnceWith({
-      viewerDiscordId: OTHER,
-      viewerUserId: OTHER,
-      resource: "profile",
-      action: "view",
-      subjectUserIds: [OWNER],
-      route: "profiles.show",
-    });
-    const self = fixture("owner");
-    expect((await self.hono(method)).status).toBe(200);
-    expect(self.accessLog).not.toHaveBeenCalled();
-  });
+  it.each(["GET", "HEAD"])(
+    "the profile audit fixture records a cross-member %s",
+    async (method) => {
+      const f = fixture("non-owner");
+      const response = await f.request(method);
+      expect(response.status).toBe(200);
+      if (method === "HEAD") expect(await response.text()).toBe("");
+      expect(f.accessLog).toHaveBeenCalledExactlyOnceWith({
+        viewerDiscordId: OTHER,
+        viewerUserId: OTHER,
+        resource: "profile",
+        action: "view",
+        subjectUserIds: [OWNER],
+        route: "profiles.show",
+      });
+      const self = fixture("owner");
+      expect((await self.request(method)).status).toBe(200);
+      expect(self.accessLog).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [{ bio: "No list" }, "invalid"],

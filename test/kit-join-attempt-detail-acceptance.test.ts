@@ -223,7 +223,7 @@ describe("acceptance: detail route classification and audited release", () => {
   const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
     appUrl: APP_URL,
     featuredImageHosts: "",
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     resolve: vi.fn(
       async () =>
         new Response(
@@ -272,7 +272,8 @@ describe("acceptance: detail route classification and audited release", () => {
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     const body = await res.text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain("We will be right back");
     expect(body).not.toContain(SUBJECT);
     expect(body).not.toContain(VIEWER);
   });
@@ -287,7 +288,8 @@ describe("acceptance: detail route classification and audited release", () => {
     );
     expect(res.status).toBe(503);
     const body = await res.text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain("We will be right back");
     expect(body).not.toContain(SUBJECT);
   });
 

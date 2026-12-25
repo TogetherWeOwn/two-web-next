@@ -123,10 +123,15 @@ function mockDiscord({
         return Response.json({ access_token: USER_TOKEN });
       }
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42") && (init as RequestInit)?.method === "PUT")
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042") && (init as RequestInit)?.method === "PUT")
         return new Response(null, { status: joinStatus });
-      if (url.includes("/members/42"))
+      if (url.includes("/members/100000000000000042"))
         return Response.json({ roles: memberRoles, joined_at: "2024-01-01T00:00:00Z" });
       return new Response("unexpected", { status: 500 });
     }),
@@ -194,7 +199,7 @@ describe("join callback with an INSERT-throwing analytics store", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Join cancelled");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(sessionCookie(res)).not.toContain("__Host-two_session=");
     expect(calls).toHaveLength(0);
     expect(fake.attemptInsertTries).toBe(1);
@@ -256,8 +261,8 @@ describe("join callback with an INSERT-throwing analytics store", () => {
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
-    expect(html).toContain("https://discord.gg/invite");
+    expect(html).toContain("We couldn't add you automatically");
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
     expect(sessionCookie(res)).not.toContain("__Host-two_session=");
     expect(fake.attemptInsertTries).toBe(1);
     expect(fake.attempts).toEqual([]);
@@ -294,7 +299,7 @@ describe("join callback with an INSERT-throwing analytics store", () => {
         outcome: "added",
         source: "web-homepage",
         requestId: null,
-        discordId: "42",
+        discordId: "100000000000000042",
       }),
     ).resolves.toBeUndefined();
     expectNoLeak(lines, "");
@@ -345,7 +350,7 @@ describe("healthy-store controls (same journeys, analytics rows land)", () => {
     const { state, cookie } = await startJoin(e);
     const res = await finishJoinCb(e, state!, cookie);
     expect(res.status).toBe(200);
-    expect(fake.attempts).toMatchObject([{ outcome: "degraded", discordId: "42" }]);
+    expect(fake.attempts).toMatchObject([{ outcome: "degraded", discordId: "100000000000000042" }]);
   });
 
   it("success records added, signs the member in and redirects", async () => {
@@ -357,7 +362,12 @@ describe("healthy-store controls (same journeys, analytics rows land)", () => {
     expect(res.headers.get("location")).toBe("/?n=joined");
     expect(sessionCookie(res)).toMatch(/__Host-two_session=[^;]/);
     expect(fake.attempts).toEqual([
-      { outcome: "added", source: "web-homepage", requestId: null, discordId: "42" },
+      {
+        outcome: "added",
+        source: "web-homepage",
+        requestId: null,
+        discordId: "100000000000000042",
+      },
     ]);
   });
 });

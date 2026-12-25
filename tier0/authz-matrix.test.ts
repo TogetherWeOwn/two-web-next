@@ -1,7 +1,7 @@
 import { serializeSigned } from "hono/utils/cookie";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "../test/helpers/admin-app";
 import { authStatus, enableAuthStatus } from "../src/auth-status";
 import type { Env, Session } from "../src/env";
 import { registerEventRoutes, type SessionReader } from "../src/events/routes";
@@ -337,7 +337,7 @@ describe("tier-0 event session-gate matrix", () => {
     expect(res.status).toBe(401);
   });
 
-  it("guest POST /e/:key/rsvp (no-JS adapter) redirects into the join flow", async () => {
+  it("guest POST /e/:key/rsvp (no-JS adapter) redirects to sign-in", async () => {
     const res = await eventsApp(null).request(
       `/e/${EVENT_KEY}/rsvp`,
       {
@@ -349,8 +349,7 @@ describe("tier-0 event session-gate matrix", () => {
     );
     expect(res.status).toBe(303);
     const location = res.headers.get("location") ?? "";
-    expect(location).toContain("/join/discord");
-    expect(location).toContain("next=");
+    expect(location).toBe(`/auth/discord?next=${encodeURIComponent(`/e/${EVENT_KEY}`)}`);
   });
 
   for (const [role, session, expected] of [

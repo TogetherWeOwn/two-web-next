@@ -1,14 +1,15 @@
 // route-inventory: GET /e/:key
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { kitEventDetailStore, resolveKitEventDetail } from "../src/events/kit-detail";
 import { getEventSeriesContext, type SeriesEventRef } from "../src/events/reads";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
 import { renderSeriesDetail } from "./helpers/event-series-context-render";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -103,7 +104,7 @@ async function kit(id = 12) {
   return outcome.model;
 }
 
-async function hono(id = 12) {
+async function served(id = 12) {
   const response = await app.request(`/e/${key(id)}`, {}, env());
   expect(response.status).toBe(200);
   return response.text();
@@ -116,10 +117,8 @@ function nav(html: string) {
   return html.match(/<nav[^>]*data-testid="event-series-nav"[\s\S]*?<\/nav>/)?.[0] ?? "";
 }
 
-beforeAll(async () => {
-  fixture = await createMemberDataFixture(
-    process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres",
-  );
+useEventReadFixture((created) => {
+  fixture = created;
   db = drizzle(async (sql, params) => {
     const raw = await fixture.client.unsafe(sql, params as never[]).raw();
     const rows = raw.map((values) =>
@@ -147,16 +146,13 @@ beforeAll(async () => {
     return { rows };
   }) as unknown as Db;
 });
-afterAll(async () => {
-  await fixture?.dispose();
-});
 beforeEach(async () => {
   await fixture.reset();
   traces.length = 0;
 });
 
 describe("series timestamp and historical visibility through production reads", () => {
-  it.each(["shared read", "production Kit resolver", "Hono route"])(
+  it.each(["shared read", "production Kit resolver", "Kit route"])(
     "drops a raw year-280000 sibling before hosts and adjacency: %s",
     async (path) => {
       await smallRun();
@@ -183,7 +179,7 @@ describe("series timestamp and historical visibility through production reads", 
         expect(model.series?.previous?.key).toBe(key(11));
         expect(model.series?.next?.key).toBe(key(13));
       } else {
-        const html = await hono();
+        const html = await served();
         expect(hosts(html)).toBe("Current host, Root host, Previous host, Next host");
         expect(nav(html)).toContain(`/e/${key(11)}`);
         expect(nav(html)).toContain(`/e/${key(13)}`);
@@ -194,9 +190,9 @@ describe("series timestamp and historical visibility through production reads", 
 
   it.each([
     { kind: "mixed", path: "Kit" },
-    { kind: "mixed", path: "Hono" },
+    { kind: "mixed", path: "route" },
     { kind: "entirely past", path: "Kit" },
-    { kind: "entirely past", path: "Hono" },
+    { kind: "entirely past", path: "route" },
   ])("includes historic hosts and both neighbors: $kind / $path", async ({ kind, path }) => {
     await smallRun();
     await fixture.client`update events set status = 'past' where id in (10, 11)`;
@@ -226,7 +222,7 @@ describe("series timestamp and historical visibility through production reads", 
       expect(model.series?.previous?.key).toBe(key(11));
       expect(model.series?.next?.key).toBe(key(13));
     } else {
-      const html = await hono();
+      const html = await served();
       expect(hosts(html)).toBe("Current host, Root host, Previous host, Next host");
       expect(nav(html)).toContain(`/e/${key(11)}`);
       expect(nav(html)).toContain(`/e/${key(13)}`);
@@ -269,7 +265,7 @@ describe("bounded series projection from actual SQL results", () => {
     traces.length = 0;
     const model = await kit(10);
     expect(model.series).toBeNull();
-    const html = await hono(10);
+    const html = await served(10);
     expect(html).not.toContain("event-series-hosts");
     expect(html).not.toContain("event-series-nav");
   });
@@ -346,14 +342,14 @@ describe("bounded series projection from actual SQL results", () => {
     expect(traces).toHaveLength(0);
   });
 
-  it("a recurring singleton plus hidden siblings omits read, Hono and Kit series context", async () => {
+  it("a recurring singleton plus hidden siblings omits series context in the read, resolver and route", async () => {
     await insert(10, { host: "Root host" });
     await insert(11, { status: "draft", host: "Hidden draft" });
     await insert(12, { status: "cancelled", host: "Hidden cancelled" });
     await expect(getEventSeriesContext(db, ROOT)).resolves.toBeNull();
     expect(seriesReads()).toHaveLength(1);
-    const html = await hono(10);
-    expect(html).toContain('data-testid="event-organizer">Root host');
+    const html = await served(10);
+    expect(html).toMatch(/data-testid="event-organizer"[^>]*>Root host/);
     expect(html).not.toContain("event-series-hosts");
     expect(html).not.toContain("event-series-nav");
     const model = await kit(10);

@@ -8,7 +8,7 @@ import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -61,7 +61,7 @@ function expectedDestination(item: BoundaryCase): string {
   return `${PATH}?${params}`;
 }
 
-function honoRow(over: Partial<typeof events.$inferSelect> = {}): typeof events.$inferSelect {
+function servedRow(over: Partial<typeof events.$inferSelect> = {}): typeof events.$inferSelect {
   const start = new Date("2030-01-10T20:00:00Z");
   return {
     id: 7,
@@ -97,8 +97,8 @@ function honoRow(over: Partial<typeof events.$inferSelect> = {}): typeof events.
   };
 }
 
-function honoFixture() {
-  const row = honoRow();
+function servedFixture() {
+  const row = servedRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
   const toRow = () =>
     columns.map((key) => (row[key] instanceof Date ? (row[key] as Date).toISOString() : row[key]));
@@ -192,7 +192,7 @@ const outsiderKitSession = (): KitRequestSession => ({
 
 function kitStore(): KitEventDetailStore {
   const event = {
-    ...honoRow(),
+    ...servedRow(),
     goingCount: ATTENDEES.length,
     goingOccupancy: ATTENDEES.length,
   } as PublicEvent;
@@ -321,11 +321,11 @@ describe("auth return boundary byte table", () => {
 });
 
 describe.each([
-  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },
+  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/auth/discord" },
   { audience: "non-member join", testid: "event-roster-members-only", joinPath: "/join" },
-])("Hono boundary: $audience", ({ testid, joinPath }) => {
+])("Served page: $audience", ({ testid, joinPath }) => {
   it.each(BOUNDARY_CASES)("$label lands on the expected destination", async (item) => {
-    const source = honoFixture();
+    const source = servedFixture();
     const cookie =
       testid === "event-roster-members-only" ? await source.outsiderCookie() : undefined;
     const response = await source.request(cookie, `${PATH}${item.search}`);
@@ -339,7 +339,7 @@ describe.each([
 });
 
 describe.each([
-  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/join/discord" },
+  { audience: "guest sign-in", testid: "event-roster-guest-nudge", joinPath: "/auth/discord" },
   { audience: "non-member join", testid: "event-roster-members-only", joinPath: "/join" },
 ])("Kit boundary: $audience", ({ testid, joinPath }) => {
   it.each(BOUNDARY_CASES)("$label lands on the expected destination", async (item) => {

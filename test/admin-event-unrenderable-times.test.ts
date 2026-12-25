@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { build } from "esbuild";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";
@@ -20,8 +19,7 @@ import {
   serializeEventListRow,
   type KitEventListView,
 } from "../src/admin/kit-events";
-import { EventsPage } from "../src/admin/pages";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { mergePatchInput, type EventListRow, type PatchBase } from "../src/admin/store";
 import { ValidationError } from "../src/admin/validation-shared";
 import { events } from "../src/db/admin-schema";
@@ -74,55 +72,6 @@ function listRow(over: Partial<EventListRow> & { eventKey: string }): EventListR
     ...rest,
   } as EventListRow;
 }
-
-describe("Hono moderator inventory with an unrenderable stored time", () => {
-  const normal = listRow({ eventKey: "EVTNORMAL1", title: "Friday game night" });
-  const badStart = listRow({
-    eventKey: "EVTBADSTART",
-    title: "Imported night (broken start)",
-    startsAt: INVALID,
-    status: "draft",
-  });
-  const badEnd = listRow({
-    eventKey: "EVTBADEND1",
-    title: "Imported night (broken end)",
-    endsAt: INVALID,
-  });
-
-  it("renders every row: finite rows byte-identical, bad rows visibly flagged", () => {
-    const html = String(
-      jsx(EventsPage, {
-        rows: [normal, badStart, badEnd],
-        query: parseEventListQuery({}),
-        hasNext: false,
-      }),
-    );
-    expect(html).toContain(
-      '<time datetime="2026-11-01T18:00:00.000Z">2026-11-01T18:00:00.000Z</time>',
-    );
-    expect(html).toContain("/admin/events/EVTBADSTART");
-    expect(html).toContain("Imported night (broken start)");
-    expect(html).toContain('data-testid="event-status-EVTBADSTART"');
-    expect(html).toContain('data-testid="event-unrenderable-time-EVTBADSTART"');
-    expect(html).toContain("Unrenderable time");
-    expect(html).toContain('data-testid="event-unrenderable-time-EVTBADEND1"');
-    expect(html).not.toContain('datetime=""');
-    expect(html).not.toContain("Invalid Date");
-  });
-
-  it("offers no RSVP pause/reopen for a published row whose end is unrenderable", () => {
-    const html = String(
-      jsx(EventsPage, {
-        rows: [badEnd],
-        query: parseEventListQuery({}),
-        hasNext: false,
-      }),
-    );
-    expect(html).not.toContain("rsvp-pause");
-    expect(html).not.toContain("rsvp-reopen");
-    expect(html).not.toContain("Pause RSVPs");
-  });
-});
 
 describe("Kit moderator inventory with an unrenderable stored time", () => {
   it("serializes nonfinite instants as empty strings and keeps the row", () => {
@@ -291,6 +240,23 @@ process.stdout.write(renderList(JSON.parse(readFileSync(0, "utf8"))));`,
       expect(html).toContain("(unrenderable end time)");
     });
 
+    it.each([true, false])(
+      "withholds RSVP controls when the published end is unusable (rsvpOpen=%s)",
+      (rsvpOpen) => {
+        const row = listRow({ eventKey: "EVTBADEND1", rsvpOpen, endsAt: INVALID });
+        const html = renderList(buildEventListView(parseEventListQuery({}), [row]));
+        expect(html).toContain('data-testid="event-unrenderable-time-EVTBADEND1"');
+        expect(html).not.toContain("rsvp-pause");
+        expect(html).not.toContain("rsvp-reopen");
+        expect(html).not.toContain("Pause RSVPs");
+        expect(html).not.toContain("Reopen RSVPs");
+        const valid = { ...row, endsAt: new Date("2099-12-01T22:00:00Z") };
+        const control = renderList(buildEventListView(parseEventListQuery({}), [valid]));
+        const action = rsvpOpen ? "rsvp-pause" : "rsvp-reopen";
+        expect(control).toContain(`action="/admin/events/${row.eventKey}/${action}"`);
+      },
+    );
+
     it("emits no empty datetime attribute and no Invalid Date text", () => {
       const html = renderList(mixedView());
       expect(html).not.toContain('datetime=""');
@@ -325,7 +291,7 @@ describe("Kit event edit with unrenderable stored times", () => {
     };
   }
 
-  it("opens with empty time fields the moderator can correct, like the Hono twin", async () => {
+  it("opens with empty time fields the moderator can correct", async () => {
     const outcome = await resolveKitEventEdit("EVTBADSTART", {}, depsFor(baseRow));
     if (outcome.kind !== "ok") throw new Error("expected ok");
     expect(outcome.view.title).toBe("Imported night (broken start)");
@@ -492,7 +458,7 @@ describe("stored infinity timestamps through the admin routes (isolated fixture)
     const html = await res.text();
     expect(html).toContain("Friday game night");
     expect(html).toContain(
-      '<time datetime="2026-11-01T18:00:00.000Z">2026-11-01T18:00:00.000Z</time>',
+      '<time datetime="2026-11-01T18:00:00.000Z">2026-11-01 18:00:00.000 UTC</time>',
     );
     expect(html).toContain("Imported night (broken start)");
     expect(html).toContain('data-testid="event-unrenderable-time-01ARZ3NDEKTSV4RRFFQ69G5FAB"');

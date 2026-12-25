@@ -1,22 +1,12 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import type { EventMissingModel } from "../../../src/kit-event-states";
 
 let { model }: { model: EventMissingModel } = $props();
 </script>
 
-<Shell title="We cannot find that page" robots="noindex, nofollow" theme="home">
+<EmberShell title="We cannot find that page" robots="noindex, nofollow" theme="home">
   <section class="hero recovery-hero" aria-labelledby="error-heading">
-    <div class="hero-detail hero-detail-left" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
-    <div class="hero-detail hero-detail-right" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
     <p class="recovery-code" aria-hidden="true">404</p>
     <h1 id="error-heading">We cannot find that page</h1>
     <p class="lead">
@@ -24,7 +14,7 @@ let { model }: { model: EventMissingModel } = $props();
       and say hello.
     </p>
     <p class="recovery-actions">
-      <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
+      <a class="btn" href="/join" data-testid="error-join">Join with Discord</a>
       <a href="/" data-testid="error-home">Back to the homepage</a>
     </p>
   </section>
@@ -35,9 +25,9 @@ let { model }: { model: EventMissingModel } = $props();
   >
     <h2 id="error-events-heading">Happening soon</h2>
     {#if model.suggestions.length > 0}
-      <ul class="facts">
+      <ul class="link-rows">
         {#each model.suggestions as suggestion (suggestion.key)}
-          <li class="card">
+          <li>
             <a href="/e/{suggestion.key}" data-testid="error-event-suggestion">{suggestion.title}</a>
             <p>
               <time datetime={suggestion.datetime}>{suggestion.whenText}</time>
@@ -69,4 +59,4 @@ let { model }: { model: EventMissingModel } = $props();
       </div>
     </form>
   </section>
-</Shell>
+</EmberShell>

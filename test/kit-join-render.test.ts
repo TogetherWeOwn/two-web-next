@@ -15,6 +15,7 @@ function joinData(overrides: Record<string, unknown> = {}): Record<string, unkno
     widgetUrl: null,
     widgetSnapshot: null,
     oneClickHref: "/join/discord?next=%2Fevents&source=web-homepage",
+    returnTo: "/events",
     appUrl: "https://example.test",
     joinResult: null,
     notice: null,
@@ -34,6 +35,7 @@ describe("Kit join SSR", () => {
   it("renders the safe handoff and invite fallback without a widget", () => {
     const html = renderPage(joinData());
     expect(html).toContain("An 18+ evening Discord gaming community · English");
+    expect(html).toMatch(/href="\/auth\/discord\?next=%2Fevents"[^>]*data-testid="signin"/);
     expect(html).toContain('href="/join/discord?next=%2Fevents&amp;source=web-homepage"');
     expect(html).toContain('href="https://discord.gg/invite"');
     expect(html).toContain('data-testid="join-widget-fallback"');

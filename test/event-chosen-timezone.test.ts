@@ -3,8 +3,6 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { getTableColumns } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import type { Browser, BrowserContext, Page } from "playwright";
@@ -14,7 +12,6 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
 import { collectImportedCss } from "./helpers/kit-imported-css";
 
 interface BrowserElement {
@@ -48,8 +45,6 @@ const BUTTON_TESTID = "event-chosen-timezone-button";
 const STATUS_TESTID = "event-chosen-timezone-status";
 const EXAMPLES_TESTID = "event-chosen-timezone-examples";
 const COMPARE = /compare/i;
-const VIEWS = ["Hono", "Kit"] as const;
-type View = (typeof VIEWS)[number];
 
 const CASES = [
   {
@@ -323,31 +318,14 @@ function kitBundle() {
   return kitPromise;
 }
 
-async function renderFixture(view: View, range: RangeCase) {
+async function renderFixture(range: RangeCase) {
   const row = eventRow(range);
   const env = {
     APP_URL: ORIGIN,
     SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
     SESSION_STORE: createMemorySessionStore(),
   } as unknown as TestEnv;
-  if (view === "Hono") {
-    const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
-    env.ADMIN_DB = drizzle(async (sql) => {
-      if (sql.includes('from "rsvps"')) return { rows: [] };
-      if (sql.includes('"event_key" ='))
-        return {
-          rows: [
-            columns.map((key) =>
-              row[key] instanceof Date ? (row[key] as Date).toISOString() : row[key],
-            ),
-          ],
-        };
-      return { rows: [] };
-    }) as unknown as Db;
-    const response = await app.request(`/e/${KEY}`, {}, env);
-    expect(response.status, "fixture must reach the real detail, not an error page").toBe(200);
-    return { html: await response.text(), client: "" };
-  }
+
   const store: KitEventDetailStore = {
     dbForFn: async () => ({}) as Db,
     getEventFn: async () => ({ ...row, goingCount: 0, goingOccupancy: 0 }),
@@ -629,273 +607,266 @@ function openingTag(html: string, testid: string, tag: string): string {
   return html.slice(open, end + 1);
 }
 
-for (const view of VIEWS) {
-  describe(`${view} chosen timezone server contract`, () => {
-    it("positive control: no-JS HTML retains both host instants and calendar links", async () => {
-      for (const range of CASES) {
-        const { html } = await renderFixture(view, range);
-        expect(html).toContain(`<time datetime="${range.start}">${range.hostStart}</time>`);
-        expect(html).toContain(`<time datetime="${range.end}">${range.hostEnd}</time>`);
-        expect(html).toContain(KEY);
-        expect(html).toContain("event-ics");
-        expect(html).toContain("event-google-calendar");
-        expect(html).not.toContain("In America/New_York");
-        expect(html).not.toContain("In Asia/Tokyo");
-      }
-    });
-
-    it("positive control: existing device-time actions stay untouched", async () => {
-      for (const range of CASES) {
-        const { html } = await renderFixture(view, range);
-        for (const testid of [
-          "event-device-timezone-starts-button",
-          "event-device-timezone-ends-button",
-        ]) {
-          const tag = openingTag(html, testid, "button");
-          expect(tag).toContain('type="button"');
-          expect(tag).toContain("hidden");
-        }
-        for (const testid of [
-          "event-device-timezone-starts-status",
-          "event-device-timezone-ends-status",
-        ]) {
-          const tag = openingTag(html, testid, "p");
-          expect(tag).toContain('role="status"');
-        }
-      }
-    });
-
-    it("serves one labelled bounded chosen-zone mount with examples and Compare action", async () => {
-      for (const range of CASES) {
-        const { html } = await renderFixture(view, range);
-        const structure = assertStructure(html, range);
-        const { nodes, mount, row, list, label, input, examples, button, status, times, rows } =
-          structure;
-        const body = nodes.find((node) => node.tagName === "body");
-        const bodyStart = body?.sourceCodeLocation?.startTag?.endOffset;
-        const bodyEnd = html.lastIndexOf("</body>");
-        expect(bodyStart, "controls retain the complete document wrapper").toBeDefined();
-        expect(bodyEnd).toBeGreaterThan(bodyStart!);
-        const insert = (offset: number, replacement: string): HtmlEdit => ({
-          startOffset: offset,
-          endOffset: offset,
-          replacement,
-        });
-        const decoy = sourceHtml(html, mount);
-        const serialized = JSON.stringify({ metadata: decoy }).replace(/</g, "\\u003c");
-        const escaped = decoy.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-        const inert = `<script type="application/json">${serialized}</script><script>const chosenCopy=${serialized};</script><!--${decoy}--><p>${escaped}</p><template>${decoy}</template><span data-event-chosen-timezone-copy></span>`;
-        const positive = editedHtml(html, [
-          insert(bodyStart!, '<label for="unrelated-zone">Unrelated field</label>'),
-          insert(bodyEnd, inert),
-        ]);
-        expect(positive).toContain(serialized);
-        assertStructure(positive, range);
-        for (const [type, max] of [
-          ["search", 32],
-          [undefined, 128],
-        ] as const) {
-          assertStructure(
-            editedHtml(html, [
-              attributeEdit(input, "type", type ? `type="${type}"` : ""),
-              attributeEdit(input, "maxlength", `maxlength="${max}"`),
-            ]),
-            range,
-          );
-        }
-
-        const rejects = (name: string, edits: HtmlEdit[]) => {
-          expect(
-            () => assertStructure(editedHtml(html, edits), range),
-            `${view}: ${range.name}: ${name}`,
-          ).toThrow();
-        };
-        for (const offset of [bodyStart!, bodyEnd]) {
-          rejects(`real non-dd mount outside the metadata at ${offset}`, [
-            insert(offset, "<span data-event-chosen-timezone></span>"),
-          ]);
-        }
-        rejects("missing mount attribute", [attributeEdit(mount, "data-event-chosen-timezone")]);
-        rejects("removed mount", [elementEdit(mount, "")]);
-        rejects("duplicated real mount", [elementEdit(mount, decoy.repeat(2))]);
-        const rowEnd = row.sourceCodeLocation?.endTag?.startOffset;
-        expect(rowEnd).toBeDefined();
-        for (const control of [input, examples, button, status]) {
-          const testid = attribute(control, "data-testid")!;
-          const original = sourceHtml(html, control);
-          rejects(`missing ${testid}`, [elementEdit(control, "")]);
-          rejects(`missing testid ${testid}`, [attributeEdit(control, "data-testid")]);
-          rejects(`duplicate inside mount ${testid}`, [elementEdit(control, original.repeat(2))]);
-          rejects(`duplicate outside row ${testid}`, [insert(bodyEnd, original)]);
-          rejects(`wrong native element ${testid}`, [
-            elementEdit(control, `<span data-testid="${testid}"></span>`),
-          ]);
-          rejects(`relocated outside mount but inside row ${testid}`, [
-            elementEdit(control, ""),
-            insert(rowEnd!, original),
-          ]);
-          rejects(`relocated outside row ${testid}`, [
-            elementEdit(control, ""),
-            insert(bodyEnd, original),
-          ]);
-        }
-        const inputId = attribute(input, "id")!;
-        rejects("missing chosen label", [elementEdit(label, "")]);
-        rejects("duplicate local label", [elementEdit(label, sourceHtml(html, label).repeat(2))]);
-        rejects("duplicate external label binding", [insert(bodyEnd, sourceHtml(html, label))]);
-        rejects("relocated label", [
-          elementEdit(label, ""),
-          insert(bodyEnd, sourceHtml(html, label)),
-        ]);
-        rejects("missing label binding", [attributeEdit(label, "for")]);
-        rejects("wrong label binding", [attributeEdit(label, "for", 'for="wrong-input"')]);
-        rejects("missing input id", [attributeEdit(input, "id")]);
-        rejects("empty input id", [attributeEdit(input, "id", 'id=""')]);
-        rejects("duplicate external input id", [insert(bodyEnd, `<input id="${inputId}">`)]);
-        rejects("wrong label copy", [
-          elementEdit(label, `<label for="${inputId}">Choose region</label>`),
-        ]);
-        rejects("missing maxlength", [attributeEdit(input, "maxlength")]);
-        for (const max of ["", "31", "129", "64x"]) {
-          rejects(`invalid maxlength ${JSON.stringify(max)}`, [
-            attributeEdit(input, "maxlength", `maxlength="${max}"`),
-          ]);
-        }
-        rejects("non-text native input", [attributeEdit(input, "type", 'type="radio"')]);
-        for (const extra of ['role="combobox"', "disabled", "readonly"]) {
-          rejects(`malformed input ${extra}`, [attributeEdit(input, "hidden", `hidden ${extra}`)]);
-        }
-        for (const control of [row, input, button]) {
-          rejects(`missing initial hiding on ${control.tagName}`, [
-            attributeEdit(control, "hidden"),
-          ]);
-        }
-        rejects("unbounded examples copy", [
-          elementEdit(examples, `<p data-testid="${EXAMPLES_TESTID}">${"x".repeat(300)}</p>`),
-        ]);
-        rejects("missing IANA examples", [
-          elementEdit(examples, `<p data-testid="${EXAMPLES_TESTID}">Choose a region</p>`),
-        ]);
-        rejects("missing Compare button type", [attributeEdit(button, "type")]);
-        rejects("submitting Compare button", [attributeEdit(button, "type", 'type="submit"')]);
-        rejects("wrong Compare copy", [
-          elementEdit(button, sourceHtml(html, button).replace("Compare times", "Show host time")),
-        ]);
-        for (const name of ["role", "aria-live"]) {
-          rejects(`missing status ${name}`, [attributeEdit(status, name)]);
-        }
-        rejects("wrong status role", [attributeEdit(status, "role", 'role="alert"')]);
-        rejects("wrong live mode", [attributeEdit(status, "aria-live", 'aria-live="off"')]);
-        for (const prefill of ["Already converted", "<span></span>"]) {
-          rejects(`prefilled status ${prefill}`, [
-            elementEdit(status, sourceHtml(html, status).replace("</p>", `${prefill}</p>`)),
-          ]);
-        }
-        rejects("wrong Event details list label", [
-          attributeEdit(list, "aria-label", 'aria-label="Other details"'),
-        ]);
-        rejects("chosen row belongs to another closest dl", [
-          elementEdit(row, ""),
-          insert(bodyEnd, `<dl aria-label="Other details">${sourceHtml(html, row)}</dl>`),
-        ]);
-        const listStart = list.sourceCodeLocation?.startTag?.endOffset;
-        expect(listStart).toBeDefined();
-        rejects("decoy instant precedes the binder's host times", [
-          insert(listStart!, '<time datetime="2000-01-01T00:00:00.000Z">Decoy</time>'),
-        ]);
-        for (const [index, time] of times.entries()) {
-          rejects(`removed host instant ${index}`, [elementEdit(time, "")]);
-          rejects(`missing machine instant ${index}`, [attributeEdit(time, "datetime")]);
-          rejects(`wrong machine instant ${index}`, [
-            attributeEdit(time, "datetime", 'datetime="2000-01-01T00:00:00.000Z"'),
-          ]);
-          rejects(`wrong host text ${index}`, [
-            elementEdit(time, `<time datetime="${attribute(time, "datetime")}">Wrong host</time>`),
-          ]);
-          rejects(`removed host row ${index}`, [elementEdit(rows[index]!, "")]);
-          for (const control of [
-            structure.deviceButtons[index]!,
-            structure.deviceStatuses[index]!,
-          ]) {
-            const testid = attribute(control, "data-testid")!;
-            rejects(`missing device ${testid}`, [elementEdit(control, "")]);
-            rejects(`duplicate external device ${testid}`, [
-              insert(bodyEnd, sourceHtml(html, control)),
-            ]);
-          }
-        }
-        rejects("extra real device mount outside the list", [
-          insert(bodyEnd, "<span data-event-device-timezone></span>"),
-        ]);
-        for (const [name, pair] of [
-          ["host instants", times],
-          ["host rows", rows],
-          ["device mounts", structure.deviceMounts],
-          ["device buttons", structure.deviceButtons],
-          ["device statuses", structure.deviceStatuses],
-          ["chosen input and action", [input, button]],
-          ["examples and status", [examples, status]],
-        ] as const) {
-          rejects(`cross-wired or reordered ${name}`, [
-            elementEdit(pair[0]!, sourceHtml(html, pair[1]!)),
-            elementEdit(pair[1]!, sourceHtml(html, pair[0]!)),
-          ]);
-        }
-        rejects("duplicated Starts in place of Ends", [
-          elementEdit(times[1]!, sourceHtml(html, times[0]!)),
-        ]);
-        rejects("swapped machine values without swapping text", [
-          attributeEdit(times[0]!, "datetime", `datetime="${range.end}"`),
-          attributeEdit(times[1]!, "datetime", `datetime="${range.start}"`),
-        ]);
-        rejects("chosen row before Ends", [
-          elementEdit(row, ""),
-          insert(elementEdit(rows[1]!, "").startOffset, sourceHtml(html, row)),
-        ]);
-      }
-    });
-
-    it("shipped island bytes carry the chosen mount (source and minified agree)", async () => {
-      const islandDir = join(WORKTREE, "public", "islands");
-      const shipped = readdirSync(islandDir)
-        .filter((name) => name.endsWith(".js"))
-        .map((name) => readFileSync(join(islandDir, name), "utf8"));
-      expect(
-        shipped.some((bytes) => bytes.includes("data-event-chosen-timezone")),
-        "at least one shipped island must bind the chosen mount; regenerate with npm run build:assets",
-      ).toBe(true);
-      expect(
-        shipped.some((bytes) => bytes.includes(INPUT_TESTID) && bytes.includes(BUTTON_TESTID)),
-        "shipped bytes must address the chosen input and Compare action",
-      ).toBe(true);
-      const sources: string[] = [];
-      for (const name of readdirSync(join(WORKTREE, "assets", "islands"))) {
-        if (name.endsWith(".js"))
-          sources.push(readFileSync(join(WORKTREE, "assets", "islands", name), "utf8"));
-      }
-      sources.push(readFileSync(join(WORKTREE, "assets", "event-device-timezone.ts"), "utf8"));
-      try {
-        sources.push(readFileSync(join(WORKTREE, "assets", "event-chosen-timezone.ts"), "utf8"));
-      } catch {}
-      expect(
-        sources.some(
-          (text) =>
-            text.includes("data-event-chosen-timezone") ||
-            text.includes("eventRangeInChosenTimezone"),
-        ),
-        "a reviewed assets/ source must carry the chosen logic; public/ is build output only",
-      ).toBe(true);
-    });
-
-    it("device-timezone guide distinguishes chosen instants from device clock helpers", async () => {
-      const guide = readFileSync(join(WORKTREE, "docs", "event-device-timezone.md"), "utf8");
-      expect(guide).toMatch(/chosen/i);
-      expect(guide).toMatch(/device/i);
-      expect(guide).toMatch(/IANA|identifier/i);
-      expect(guide).toMatch(/start.*end|both|range/is);
-    });
+describe(`Kit chosen timezone server contract`, () => {
+  it("positive control: no-JS HTML retains both host instants and calendar links", async () => {
+    for (const range of CASES) {
+      const { html } = await renderFixture(range);
+      expect(html).toContain(`<time datetime="${range.start}">${range.hostStart}</time>`);
+      expect(html).toContain(`<time datetime="${range.end}">${range.hostEnd}</time>`);
+      expect(html).toContain(KEY);
+      expect(html).toContain("event-ics");
+      expect(html).toContain("event-google-calendar");
+      expect(html).not.toContain("In America/New_York");
+      expect(html).not.toContain("In Asia/Tokyo");
+    }
   });
-}
+
+  it("positive control: existing device-time actions stay untouched", async () => {
+    for (const range of CASES) {
+      const { html } = await renderFixture(range);
+      for (const testid of [
+        "event-device-timezone-starts-button",
+        "event-device-timezone-ends-button",
+      ]) {
+        const tag = openingTag(html, testid, "button");
+        expect(tag).toContain('type="button"');
+        expect(tag).toContain("hidden");
+      }
+      for (const testid of [
+        "event-device-timezone-starts-status",
+        "event-device-timezone-ends-status",
+      ]) {
+        const tag = openingTag(html, testid, "p");
+        expect(tag).toContain('role="status"');
+      }
+    }
+  });
+
+  it("serves one labelled bounded chosen-zone mount with examples and Compare action", async () => {
+    for (const range of CASES) {
+      const { html } = await renderFixture(range);
+      const structure = assertStructure(html, range);
+      const { nodes, mount, row, list, label, input, examples, button, status, times, rows } =
+        structure;
+      const body = nodes.find((node) => node.tagName === "body");
+      const bodyStart = body?.sourceCodeLocation?.startTag?.endOffset;
+      const bodyEnd = html.lastIndexOf("</body>");
+      expect(bodyStart, "controls retain the complete document wrapper").toBeDefined();
+      expect(bodyEnd).toBeGreaterThan(bodyStart!);
+      const insert = (offset: number, replacement: string): HtmlEdit => ({
+        startOffset: offset,
+        endOffset: offset,
+        replacement,
+      });
+      const decoy = sourceHtml(html, mount);
+      const serialized = JSON.stringify({ metadata: decoy }).replace(/</g, "\\u003c");
+      const escaped = decoy.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      const inert = `<script type="application/json">${serialized}</script><script>const chosenCopy=${serialized};</script><!--${decoy}--><p>${escaped}</p><template>${decoy}</template><span data-event-chosen-timezone-copy></span>`;
+      const positive = editedHtml(html, [
+        insert(bodyStart!, '<label for="unrelated-zone">Unrelated field</label>'),
+        insert(bodyEnd, inert),
+      ]);
+      expect(positive).toContain(serialized);
+      assertStructure(positive, range);
+      for (const [type, max] of [
+        ["search", 32],
+        [undefined, 128],
+      ] as const) {
+        assertStructure(
+          editedHtml(html, [
+            attributeEdit(input, "type", type ? `type="${type}"` : ""),
+            attributeEdit(input, "maxlength", `maxlength="${max}"`),
+          ]),
+          range,
+        );
+      }
+
+      const rejects = (name: string, edits: HtmlEdit[]) => {
+        expect(
+          () => assertStructure(editedHtml(html, edits), range),
+          `Kit: ${range.name}: ${name}`,
+        ).toThrow();
+      };
+      for (const offset of [bodyStart!, bodyEnd]) {
+        rejects(`real non-dd mount outside the metadata at ${offset}`, [
+          insert(offset, "<span data-event-chosen-timezone></span>"),
+        ]);
+      }
+      rejects("missing mount attribute", [attributeEdit(mount, "data-event-chosen-timezone")]);
+      rejects("removed mount", [elementEdit(mount, "")]);
+      rejects("duplicated real mount", [elementEdit(mount, decoy.repeat(2))]);
+      const rowEnd = row.sourceCodeLocation?.endTag?.startOffset;
+      expect(rowEnd).toBeDefined();
+      for (const control of [input, examples, button, status]) {
+        const testid = attribute(control, "data-testid")!;
+        const original = sourceHtml(html, control);
+        rejects(`missing ${testid}`, [elementEdit(control, "")]);
+        rejects(`missing testid ${testid}`, [attributeEdit(control, "data-testid")]);
+        rejects(`duplicate inside mount ${testid}`, [elementEdit(control, original.repeat(2))]);
+        rejects(`duplicate outside row ${testid}`, [insert(bodyEnd, original)]);
+        rejects(`wrong native element ${testid}`, [
+          elementEdit(control, `<span data-testid="${testid}"></span>`),
+        ]);
+        rejects(`relocated outside mount but inside row ${testid}`, [
+          elementEdit(control, ""),
+          insert(rowEnd!, original),
+        ]);
+        rejects(`relocated outside row ${testid}`, [
+          elementEdit(control, ""),
+          insert(bodyEnd, original),
+        ]);
+      }
+      const inputId = attribute(input, "id")!;
+      rejects("missing chosen label", [elementEdit(label, "")]);
+      rejects("duplicate local label", [elementEdit(label, sourceHtml(html, label).repeat(2))]);
+      rejects("duplicate external label binding", [insert(bodyEnd, sourceHtml(html, label))]);
+      rejects("relocated label", [
+        elementEdit(label, ""),
+        insert(bodyEnd, sourceHtml(html, label)),
+      ]);
+      rejects("missing label binding", [attributeEdit(label, "for")]);
+      rejects("wrong label binding", [attributeEdit(label, "for", 'for="wrong-input"')]);
+      rejects("missing input id", [attributeEdit(input, "id")]);
+      rejects("empty input id", [attributeEdit(input, "id", 'id=""')]);
+      rejects("duplicate external input id", [insert(bodyEnd, `<input id="${inputId}">`)]);
+      rejects("wrong label copy", [
+        elementEdit(label, `<label for="${inputId}">Choose region</label>`),
+      ]);
+      rejects("missing maxlength", [attributeEdit(input, "maxlength")]);
+      for (const max of ["", "31", "129", "64x"]) {
+        rejects(`invalid maxlength ${JSON.stringify(max)}`, [
+          attributeEdit(input, "maxlength", `maxlength="${max}"`),
+        ]);
+      }
+      rejects("non-text native input", [attributeEdit(input, "type", 'type="radio"')]);
+      for (const extra of ['role="combobox"', "disabled", "readonly"]) {
+        rejects(`malformed input ${extra}`, [attributeEdit(input, "hidden", `hidden ${extra}`)]);
+      }
+      for (const control of [row, input, button]) {
+        rejects(`missing initial hiding on ${control.tagName}`, [attributeEdit(control, "hidden")]);
+      }
+      rejects("unbounded examples copy", [
+        elementEdit(examples, `<p data-testid="${EXAMPLES_TESTID}">${"x".repeat(300)}</p>`),
+      ]);
+      rejects("missing IANA examples", [
+        elementEdit(examples, `<p data-testid="${EXAMPLES_TESTID}">Choose a region</p>`),
+      ]);
+      rejects("missing Compare button type", [attributeEdit(button, "type")]);
+      rejects("submitting Compare button", [attributeEdit(button, "type", 'type="submit"')]);
+      rejects("wrong Compare copy", [
+        elementEdit(button, sourceHtml(html, button).replace("Compare times", "Show host time")),
+      ]);
+      for (const name of ["role", "aria-live"]) {
+        rejects(`missing status ${name}`, [attributeEdit(status, name)]);
+      }
+      rejects("wrong status role", [attributeEdit(status, "role", 'role="alert"')]);
+      rejects("wrong live mode", [attributeEdit(status, "aria-live", 'aria-live="off"')]);
+      for (const prefill of ["Already converted", "<span></span>"]) {
+        rejects(`prefilled status ${prefill}`, [
+          elementEdit(status, sourceHtml(html, status).replace("</p>", `${prefill}</p>`)),
+        ]);
+      }
+      rejects("wrong Event details list label", [
+        attributeEdit(list, "aria-label", 'aria-label="Other details"'),
+      ]);
+      rejects("chosen row belongs to another closest dl", [
+        elementEdit(row, ""),
+        insert(bodyEnd, `<dl aria-label="Other details">${sourceHtml(html, row)}</dl>`),
+      ]);
+      const listStart = list.sourceCodeLocation?.startTag?.endOffset;
+      expect(listStart).toBeDefined();
+      rejects("decoy instant precedes the binder's host times", [
+        insert(listStart!, '<time datetime="2000-01-01T00:00:00.000Z">Decoy</time>'),
+      ]);
+      for (const [index, time] of times.entries()) {
+        rejects(`removed host instant ${index}`, [elementEdit(time, "")]);
+        rejects(`missing machine instant ${index}`, [attributeEdit(time, "datetime")]);
+        rejects(`wrong machine instant ${index}`, [
+          attributeEdit(time, "datetime", 'datetime="2000-01-01T00:00:00.000Z"'),
+        ]);
+        rejects(`wrong host text ${index}`, [
+          elementEdit(time, `<time datetime="${attribute(time, "datetime")}">Wrong host</time>`),
+        ]);
+        rejects(`removed host row ${index}`, [elementEdit(rows[index]!, "")]);
+        for (const control of [structure.deviceButtons[index]!, structure.deviceStatuses[index]!]) {
+          const testid = attribute(control, "data-testid")!;
+          rejects(`missing device ${testid}`, [elementEdit(control, "")]);
+          rejects(`duplicate external device ${testid}`, [
+            insert(bodyEnd, sourceHtml(html, control)),
+          ]);
+        }
+      }
+      rejects("extra real device mount outside the list", [
+        insert(bodyEnd, "<span data-event-device-timezone></span>"),
+      ]);
+      for (const [name, pair] of [
+        ["host instants", times],
+        ["host rows", rows],
+        ["device mounts", structure.deviceMounts],
+        ["device buttons", structure.deviceButtons],
+        ["device statuses", structure.deviceStatuses],
+        ["chosen input and action", [input, button]],
+        ["examples and status", [examples, status]],
+      ] as const) {
+        rejects(`cross-wired or reordered ${name}`, [
+          elementEdit(pair[0]!, sourceHtml(html, pair[1]!)),
+          elementEdit(pair[1]!, sourceHtml(html, pair[0]!)),
+        ]);
+      }
+      rejects("duplicated Starts in place of Ends", [
+        elementEdit(times[1]!, sourceHtml(html, times[0]!)),
+      ]);
+      rejects("swapped machine values without swapping text", [
+        attributeEdit(times[0]!, "datetime", `datetime="${range.end}"`),
+        attributeEdit(times[1]!, "datetime", `datetime="${range.start}"`),
+      ]);
+      rejects("chosen row before Ends", [
+        elementEdit(row, ""),
+        insert(elementEdit(rows[1]!, "").startOffset, sourceHtml(html, row)),
+      ]);
+    }
+  });
+
+  it("shipped island bytes carry the chosen mount (source and minified agree)", async () => {
+    const islandDir = join(WORKTREE, "public", "islands");
+    const shipped = readdirSync(islandDir)
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => readFileSync(join(islandDir, name), "utf8"));
+    expect(
+      shipped.some((bytes) => bytes.includes("data-event-chosen-timezone")),
+      "at least one shipped island must bind the chosen mount; regenerate with npm run build:assets",
+    ).toBe(true);
+    expect(
+      shipped.some((bytes) => bytes.includes(INPUT_TESTID) && bytes.includes(BUTTON_TESTID)),
+      "shipped bytes must address the chosen input and Compare action",
+    ).toBe(true);
+    const sources: string[] = [];
+    for (const name of readdirSync(join(WORKTREE, "assets", "islands"))) {
+      if (name.endsWith(".js"))
+        sources.push(readFileSync(join(WORKTREE, "assets", "islands", name), "utf8"));
+    }
+    sources.push(readFileSync(join(WORKTREE, "assets", "event-device-timezone.ts"), "utf8"));
+    try {
+      sources.push(readFileSync(join(WORKTREE, "assets", "event-chosen-timezone.ts"), "utf8"));
+    } catch {}
+    expect(
+      sources.some(
+        (text) =>
+          text.includes("data-event-chosen-timezone") ||
+          text.includes("eventRangeInChosenTimezone"),
+      ),
+      "a reviewed assets/ source must carry the chosen logic; public/ is build output only",
+    ).toBe(true);
+  });
+
+  it("device-timezone guide distinguishes chosen instants from device clock helpers", async () => {
+    const guide = readFileSync(join(WORKTREE, "docs", "event-device-timezone.md"), "utf8");
+    expect(guide).toMatch(/chosen/i);
+    expect(guide).toMatch(/device/i);
+    expect(guide).toMatch(/IANA|identifier/i);
+    expect(guide).toMatch(/start.*end|both|range/is);
+  });
+});
 
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "event chosen timezone browser acceptance",
@@ -911,13 +882,8 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       await browser?.close();
     });
 
-    async function open(
-      view: View,
-      range: RangeCase,
-      failure?: IntlFailure,
-      javaScriptEnabled = true,
-    ) {
-      const fixture = await renderFixture(view, range);
+    async function open(range: RangeCase, failure?: IntlFailure, javaScriptEnabled = true) {
+      const fixture = await renderFixture(range);
       const context = await browser.newContext({
         locale: "en-GB",
         timezoneId: range.device,
@@ -993,8 +959,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         await route.fulfill({ status: 204 });
       });
       await page.goto(`${ORIGIN}/e/${KEY}`);
-      if (view === "Kit" && javaScriptEnabled)
-        await page.addScriptTag({ url: `${ORIGIN}/Detail-client.js` });
+      if (javaScriptEnabled) await page.addScriptTag({ url: `${ORIGIN}/Detail-client.js` });
       return { page, context, errors };
     }
 
@@ -1151,252 +1116,246 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       await page.keyboard.press("Enter");
     }
 
-    for (const view of VIEWS) {
-      it(`${view}: positive control, real no-JS browser keeps host schedule and links usable`, async () => {
-        const range = CASES[0];
-        const { page, errors } = await open(view, range, undefined, false);
-        expect(await page.locator(`.event-meta time[datetime="${range.start}"]`).innerText()).toBe(
-          range.hostStart,
+    it(`Kit: positive control, real no-JS browser keeps host schedule and links usable`, async () => {
+      const range = CASES[0];
+      const { page, errors } = await open(range, undefined, false);
+      expect(await page.locator(`.event-meta time[datetime="${range.start}"]`).innerText()).toBe(
+        range.hostStart,
+      );
+      expect(await page.locator(`.event-meta time[datetime="${range.end}"]`).innerText()).toBe(
+        range.hostEnd,
+      );
+      expect(await page.locator('[data-testid="event-ics"]').count()).toBe(1);
+      expect(await page.locator('[data-testid="event-google-calendar"]').count()).toBe(1);
+      expect(errors).toEqual([]);
+    });
+    it(`Kit: real no-JS browser hides the whole chosen-zone row, label and examples`, async () => {
+      for (const range of [CASES[0], CASES[2]]) {
+        const { page, errors } = await open(range, undefined, false);
+        const row = await chosenRowVisibility(page);
+        expect(row.found).toEqual({
+          row: true,
+          label: true,
+          heading: true,
+          input: true,
+          examples: true,
+          button: true,
+          status: true,
+        });
+        expect(row.rowText).toContain("Timezone (IANA identifier)");
+        expect(row.visible).toEqual({
+          row: false,
+          label: false,
+          heading: false,
+          input: false,
+          examples: false,
+          button: false,
+          status: false,
+        });
+        const body = await page.locator("body").innerText();
+        expect(body).not.toContain("Compare in another timezone");
+        expect(body).not.toContain("Timezone (IANA identifier)");
+        expect(body).not.toContain("e.g. America/Chicago");
+        expect(body).not.toContain("Compare times");
+        expect(await page.locator(`.event-meta time[datetime="${range.start}"]`).isVisible()).toBe(
+          true,
         );
-        expect(await page.locator(`.event-meta time[datetime="${range.end}"]`).innerText()).toBe(
-          range.hostEnd,
-        );
-        expect(await page.locator('[data-testid="event-ics"]').count()).toBe(1);
-        expect(await page.locator('[data-testid="event-google-calendar"]').count()).toBe(1);
         expect(errors).toEqual([]);
-      });
-      it(`${view}: real no-JS browser hides the whole chosen-zone row, label and examples`, async () => {
-        for (const range of [CASES[0], CASES[2]]) {
-          const { page, errors } = await open(view, range, undefined, false);
-          const row = await chosenRowVisibility(page);
-          expect(row.found).toEqual({
-            row: true,
-            label: true,
-            heading: true,
-            input: true,
-            examples: true,
-            button: true,
-            status: true,
-          });
-          expect(row.rowText).toContain("Timezone (IANA identifier)");
-          expect(row.visible).toEqual({
-            row: false,
-            label: false,
-            heading: false,
-            input: false,
-            examples: false,
-            button: false,
-            status: false,
-          });
-          const body = await page.locator("body").innerText();
-          expect(body).not.toContain("Compare in another timezone");
-          expect(body).not.toContain("Timezone (IANA identifier)");
-          expect(body).not.toContain("e.g. Europe/London");
-          expect(body).not.toContain("Compare times");
-          expect(
-            await page.locator(`.event-meta time[datetime="${range.start}"]`).isVisible(),
-          ).toBe(true);
-          expect(errors).toEqual([]);
-        }
-      });
-      it(`${view}: with JS the whole chosen-zone row is revealed together`, async () => {
-        const { page, errors } = await open(view, CASES[0]);
-        await expect
-          .poll(async () => (await chosenRowVisibility(page)).visible)
-          .toEqual({
-            row: true,
-            label: true,
-            heading: true,
-            input: true,
-            examples: true,
-            button: true,
-            status: true,
-          });
-        expect(errors).toEqual([]);
-      });
-      it(`${view}: page load does not convert, steal focus, or change the machine instant`, async () => {
-        const range = CASES[0];
-        const { page, errors } = await open(view, range);
-        expect(await page.locator(`.event-meta time[datetime="${range.start}"]`).innerText()).toBe(
-          range.hostStart,
-        );
+      }
+    });
+    it(`Kit: with JS the whole chosen-zone row is revealed together`, async () => {
+      const { page, errors } = await open(CASES[0]);
+      await expect
+        .poll(async () => (await chosenRowVisibility(page)).visible)
+        .toEqual({
+          row: true,
+          label: true,
+          heading: true,
+          input: true,
+          examples: true,
+          button: true,
+          status: true,
+        });
+      expect(errors).toEqual([]);
+    });
+    it(`Kit: page load does not convert, steal focus, or change the machine instant`, async () => {
+      const range = CASES[0];
+      const { page, errors } = await open(range);
+      expect(await page.locator(`.event-meta time[datetime="${range.start}"]`).innerText()).toBe(
+        range.hostStart,
+      );
+      expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe("");
+      expect(await page.locator("body").innerText()).not.toContain("GMT-04:00");
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
+      expect(errors).toEqual([]);
+    });
+    it(`Kit: positive control, device actions still convert one instant each`, async () => {
+      const range = CASES[0];
+      const { page, errors } = await open(range);
+      const starts = page.getByTestId("event-device-timezone-starts-button");
+      expect(await starts.count()).toBe(1);
+      await starts.click();
+      await expect
+        .poll(() => page.getByTestId("event-device-timezone-starts-status").innerText())
+        .toMatch(/device|your (?:local |time)|my time/i);
+      expect(await page.getByTestId("event-device-timezone-ends-status").innerText()).toBe("");
+      expect(errors).toEqual([]);
+    });
+    for (const range of CASES) {
+      it(`Kit: ${range.name}`, async () => {
+        const { page, context, errors } = await open(range);
+        const initial = await invariant(page, range);
+        const cookies = await context.cookies();
+        const before = await visibleText(page);
+        const assertNoEffects = await guardSideEffects(page);
+        await fillChosen(page, range.chosen);
         expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe("");
-        expect(await page.locator("body").innerText()).not.toContain("GMT-04:00");
-        expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
-        expect(errors).toEqual([]);
-      });
-      it(`${view}: positive control, device actions still convert one instant each`, async () => {
-        const range = CASES[0];
-        const { page, errors } = await open(view, range);
-        const starts = page.getByTestId("event-device-timezone-starts-button");
-        expect(await starts.count()).toBe(1);
-        await starts.click();
-        await expect
-          .poll(() => page.getByTestId("event-device-timezone-starts-status").innerText())
-          .toMatch(/device|your (?:local |time)|my time/i);
-        expect(await page.getByTestId("event-device-timezone-ends-status").innerText()).toBe("");
-        expect(errors).toEqual([]);
-      });
-      for (const range of CASES) {
-        it(`${view}: ${range.name}`, async () => {
-          const { page, context, errors } = await open(view, range);
-          const initial = await invariant(page, range);
-          const cookies = await context.cookies();
-          const before = await visibleText(page);
-          const assertNoEffects = await guardSideEffects(page);
-          await fillChosen(page, range.chosen);
-          expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe("");
-          await activateChosen(page);
-          await expect
-            .poll(async () => addedText(before, await visibleText(page)))
-            .toMatch(range.startDate);
-          const result = addedText(before, await visibleText(page));
-          expect(result).toContain(range.chosen);
-          expect(result).toMatch(range.startDate);
-          expect(result).toMatch(range.startTime);
-          expect(result).toMatch(range.startOffset);
-          expect(result).toMatch(range.endDate);
-          expect(result).toMatch(range.endTime);
-          expect(result).toMatch(range.endOffset);
-          const status = await page.getByTestId(STATUS_TESTID).innerText();
-          expect(status).toContain(range.chosen);
-          expect(status).toMatch(range.startTime);
-          expect(status).toMatch(range.endTime);
-          const endpoints = splitChosenStatus(status);
-          expect(endpoints.zone).toBe(range.chosen);
-          expect(endpoints.start, "text after 'starts' is the start instant").toBe(
-            range.chosenStart,
-          );
-          expect(endpoints.end, "text after 'ends' is the end instant").toBe(range.chosenEnd);
-          expect(endpoints.start).toMatch(range.startDate);
-          expect(endpoints.start).toMatch(range.startTime);
-          expect(endpoints.start).toMatch(range.startOffset);
-          expect(endpoints.end).toMatch(range.endDate);
-          expect(endpoints.end).toMatch(range.endTime);
-          expect(endpoints.end).toMatch(range.endOffset);
-          expect(await page.getByTestId(STATUS_TESTID).getAttribute("role")).toBe("status");
-          expect(await page.getByTestId(STATUS_TESTID).getAttribute("aria-live")).toBe("polite");
-          expect(
-            await page.evaluate(() => document.activeElement?.tagName),
-            "announcement must not move focus",
-          ).toBe("BUTTON");
-          expect(await invariant(page, range)).toEqual(initial);
-          expect(await context.cookies()).toEqual(cookies);
-          await assertNoEffects();
-          expect(errors).toEqual([]);
-        });
-      }
-      for (const [range, padded] of [
-        [CASES[0], " America/New_York "],
-        [CASES[2], "\tAmerica/New_York  "],
-        [CASES[1], "  Asia/Tokyo"],
-      ] as const) {
-        it(`${view}: ignores surrounding whitespace in ${JSON.stringify(padded)} (${range.name})`, async () => {
-          const { page, context, errors } = await open(view, range);
-          const initial = await invariant(page, range);
-          const cookies = await context.cookies();
-          const assertNoEffects = await guardSideEffects(page);
-          await fillChosen(page, padded);
-          expect(
-            await page.getByTestId(INPUT_TESTID).inputValue(),
-            "padding reaches the handler",
-          ).toBe(padded);
-          expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe("");
-          await activateChosen(page);
-          await expect
-            .poll(() => page.getByTestId(STATUS_TESTID).innerText())
-            .toContain(range.chosen);
-          const status = await page.getByTestId(STATUS_TESTID).innerText();
-          expect(status).toBe(
-            `In ${range.chosen}: starts ${range.chosenStart}; ends ${range.chosenEnd}.`,
-          );
-          const endpoints = splitChosenStatus(status);
-          expect(endpoints.start).toBe(range.chosenStart);
-          expect(endpoints.end).toBe(range.chosenEnd);
-          expect(await page.getByTestId(INPUT_TESTID).inputValue()).toBe(padded);
-          expect(await invariant(page, range)).toEqual(initial);
-          expect(await context.cookies()).toEqual(cookies);
-          await assertNoEffects();
-          expect(errors).toEqual([]);
-        });
-      }
-      for (const zone of ZONE_FAILURES) {
-        it(`${view}: ${zone.mode} zone gives honest guidance, never fabricated times`, async () => {
-          const range = CASES[0];
-          const { page, errors } = await open(view, range);
-          const initial = await invariant(page, range);
-          const before = await visibleText(page);
-          const assertNoEffects = await guardSideEffects(page);
-          await fillChosen(page, zone.value);
-          await activateChosen(page);
-          const guidance = async () => addedText(before, await visibleText(page));
-          await expect
-            .poll(guidance)
-            .toMatch(
-              /unavailable|unable|could not|couldn't|cannot|can't|not supported|unknown|invalid/i,
-            );
-          const result = await guidance();
-          expect(result).toMatch(/host|shown above|calendar/i);
-          expect(result).not.toMatch(/15:00|17:00|3:00\s*pm|5:00\s*pm/i);
-          expect(result).not.toMatch(/GMT[+-]\d{2}:\d{2}/);
-          expect(await invariant(page, range)).toEqual(initial);
-          await assertNoEffects();
-          expect(errors, "zone failures must not escape browser handlers").toEqual([]);
-        });
-      }
-      for (const failure of INTL_FAILURES) {
-        it(`${view}: ${failure} gives honest fallback, never a fabricated range`, async () => {
-          const range = CASES[0];
-          const { page, errors } = await open(view, range, failure);
-          const initial = await invariant(page, range);
-          const before = await visibleText(page);
-          const assertNoEffects = await guardSideEffects(page);
-          const input = page.getByTestId(INPUT_TESTID);
-          const button = page.getByTestId(BUTTON_TESTID);
-          expect(await input.count(), "missing labelled chosen-zone input").toBe(1);
-          expect(await button.count(), "missing explicit Compare times action").toBe(1);
-          const canActivate = await button.isEnabled();
-          if (canActivate) {
-            await fillChosen(page, range.chosen);
-            await activateChosen(page);
-          }
-          const guidance = async () =>
-            canActivate
-              ? addedText(before, await visibleText(page))
-              : (await visibleText(page)).join(" ");
-          await expect
-            .poll(guidance)
-            .toMatch(/unavailable|unable|could not|couldn't|cannot|can't|not supported/i);
-          const result = await guidance();
-          expect(result).toMatch(/host|shown above|calendar/i);
-          expect(result).not.toContain("America/New_York");
-          expect(result).not.toMatch(/15:00|17:00|3:00\s*pm|5:00\s*pm/i);
-          expect(await invariant(page, range)).toEqual(initial);
-          await assertNoEffects();
-          expect(errors, "Intl failures must not escape browser handlers").toEqual([]);
-        });
-      }
-      it(`${view}: repeated activation recomputes only on request`, async () => {
-        const range = CASES[0];
-        const { page, errors } = await open(view, range);
-        await fillChosen(page, "America/New_York");
         await activateChosen(page);
         await expect
-          .poll(() => page.getByTestId(STATUS_TESTID).innerText())
-          .toContain("America/New_York");
-        const first = await page.getByTestId(STATUS_TESTID).innerText();
-        expect(first).toMatch(/15:00|3:00\s*pm/i);
-        await fillChosen(page, "Asia/Tokyo");
-        expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe(first);
-        await activateChosen(page);
-        await expect
-          .poll(() => page.getByTestId(STATUS_TESTID).innerText())
-          .toContain("Asia/Tokyo");
-        const second = await page.getByTestId(STATUS_TESTID).innerText();
-        expect(second).not.toContain("America/New_York");
-        expect(second).toMatch(/08:30|8:30\s*am|04:00|4:00\s*am/i);
+          .poll(async () => addedText(before, await visibleText(page)))
+          .toMatch(range.startDate);
+        const result = addedText(before, await visibleText(page));
+        expect(result).toContain(range.chosen);
+        expect(result).toMatch(range.startDate);
+        expect(result).toMatch(range.startTime);
+        expect(result).toMatch(range.startOffset);
+        expect(result).toMatch(range.endDate);
+        expect(result).toMatch(range.endTime);
+        expect(result).toMatch(range.endOffset);
+        const status = await page.getByTestId(STATUS_TESTID).innerText();
+        expect(status).toContain(range.chosen);
+        expect(status).toMatch(range.startTime);
+        expect(status).toMatch(range.endTime);
+        const endpoints = splitChosenStatus(status);
+        expect(endpoints.zone).toBe(range.chosen);
+        expect(endpoints.start, "text after 'starts' is the start instant").toBe(range.chosenStart);
+        expect(endpoints.end, "text after 'ends' is the end instant").toBe(range.chosenEnd);
+        expect(endpoints.start).toMatch(range.startDate);
+        expect(endpoints.start).toMatch(range.startTime);
+        expect(endpoints.start).toMatch(range.startOffset);
+        expect(endpoints.end).toMatch(range.endDate);
+        expect(endpoints.end).toMatch(range.endTime);
+        expect(endpoints.end).toMatch(range.endOffset);
+        expect(await page.getByTestId(STATUS_TESTID).getAttribute("role")).toBe("status");
+        expect(await page.getByTestId(STATUS_TESTID).getAttribute("aria-live")).toBe("polite");
+        expect(
+          await page.evaluate(() => document.activeElement?.tagName),
+          "announcement must not move focus",
+        ).toBe("BUTTON");
+        expect(await invariant(page, range)).toEqual(initial);
+        expect(await context.cookies()).toEqual(cookies);
+        await assertNoEffects();
         expect(errors).toEqual([]);
       });
     }
+    for (const [range, padded] of [
+      [CASES[0], " America/New_York "],
+      [CASES[2], "\tAmerica/New_York  "],
+      [CASES[1], "  Asia/Tokyo"],
+    ] as const) {
+      it(`Kit: ignores surrounding whitespace in ${JSON.stringify(padded)} (${range.name})`, async () => {
+        const { page, context, errors } = await open(range);
+        const initial = await invariant(page, range);
+        const cookies = await context.cookies();
+        const assertNoEffects = await guardSideEffects(page);
+        await fillChosen(page, padded);
+        expect(
+          await page.getByTestId(INPUT_TESTID).inputValue(),
+          "padding reaches the handler",
+        ).toBe(padded);
+        expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe("");
+        await activateChosen(page);
+        await expect
+          .poll(() => page.getByTestId(STATUS_TESTID).innerText())
+          .toContain(range.chosen);
+        const status = await page.getByTestId(STATUS_TESTID).innerText();
+        expect(status).toBe(
+          `In ${range.chosen}: starts ${range.chosenStart}; ends ${range.chosenEnd}.`,
+        );
+        const endpoints = splitChosenStatus(status);
+        expect(endpoints.start).toBe(range.chosenStart);
+        expect(endpoints.end).toBe(range.chosenEnd);
+        expect(await page.getByTestId(INPUT_TESTID).inputValue()).toBe(padded);
+        expect(await invariant(page, range)).toEqual(initial);
+        expect(await context.cookies()).toEqual(cookies);
+        await assertNoEffects();
+        expect(errors).toEqual([]);
+      });
+    }
+    for (const zone of ZONE_FAILURES) {
+      it(`Kit: ${zone.mode} zone gives honest guidance, never fabricated times`, async () => {
+        const range = CASES[0];
+        const { page, errors } = await open(range);
+        const initial = await invariant(page, range);
+        const before = await visibleText(page);
+        const assertNoEffects = await guardSideEffects(page);
+        await fillChosen(page, zone.value);
+        await activateChosen(page);
+        const guidance = async () => addedText(before, await visibleText(page));
+        await expect
+          .poll(guidance)
+          .toMatch(
+            /unavailable|unable|could not|couldn't|cannot|can't|not supported|unknown|invalid/i,
+          );
+        const result = await guidance();
+        expect(result).toMatch(/host|shown above|calendar/i);
+        expect(result).not.toMatch(/15:00|17:00|3:00\s*pm|5:00\s*pm/i);
+        expect(result).not.toMatch(/GMT[+-]\d{2}:\d{2}/);
+        expect(await invariant(page, range)).toEqual(initial);
+        await assertNoEffects();
+        expect(errors, "zone failures must not escape browser handlers").toEqual([]);
+      });
+    }
+    for (const failure of INTL_FAILURES) {
+      it(`Kit: ${failure} gives honest fallback, never a fabricated range`, async () => {
+        const range = CASES[0];
+        const { page, errors } = await open(range, failure);
+        const initial = await invariant(page, range);
+        const before = await visibleText(page);
+        const assertNoEffects = await guardSideEffects(page);
+        const input = page.getByTestId(INPUT_TESTID);
+        const button = page.getByTestId(BUTTON_TESTID);
+        expect(await input.count(), "missing labelled chosen-zone input").toBe(1);
+        expect(await button.count(), "missing explicit Compare times action").toBe(1);
+        const canActivate = await button.isEnabled();
+        if (canActivate) {
+          await fillChosen(page, range.chosen);
+          await activateChosen(page);
+        }
+        const guidance = async () =>
+          canActivate
+            ? addedText(before, await visibleText(page))
+            : (await visibleText(page)).join(" ");
+        await expect
+          .poll(guidance)
+          .toMatch(/unavailable|unable|could not|couldn't|cannot|can't|not supported/i);
+        const result = await guidance();
+        expect(result).toMatch(/host|shown above|calendar/i);
+        expect(result).not.toContain("America/New_York");
+        expect(result).not.toMatch(/15:00|17:00|3:00\s*pm|5:00\s*pm/i);
+        expect(await invariant(page, range)).toEqual(initial);
+        await assertNoEffects();
+        expect(errors, "Intl failures must not escape browser handlers").toEqual([]);
+      });
+    }
+    it(`Kit: repeated activation recomputes only on request`, async () => {
+      const range = CASES[0];
+      const { page, errors } = await open(range);
+      await fillChosen(page, "America/New_York");
+      await activateChosen(page);
+      await expect
+        .poll(() => page.getByTestId(STATUS_TESTID).innerText())
+        .toContain("America/New_York");
+      const first = await page.getByTestId(STATUS_TESTID).innerText();
+      expect(first).toMatch(/15:00|3:00\s*pm/i);
+      await fillChosen(page, "Asia/Tokyo");
+      expect(await page.getByTestId(STATUS_TESTID).innerText()).toBe(first);
+      await activateChosen(page);
+      await expect.poll(() => page.getByTestId(STATUS_TESTID).innerText()).toContain("Asia/Tokyo");
+      const second = await page.getByTestId(STATUS_TESTID).innerText();
+      expect(second).not.toContain("America/New_York");
+      expect(second).toMatch(/08:30|8:30\s*am|04:00|4:00\s*am/i);
+      expect(errors).toEqual([]);
+    });
   },
 );

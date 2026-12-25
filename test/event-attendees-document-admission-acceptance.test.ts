@@ -1,8 +1,9 @@
+import { eventPageModel, renderEventDetail } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 
 type Listener = (event: FakeEvent) => void;
@@ -343,6 +344,11 @@ const baseEvent: PublicEvent = {
 
 type Attendee = { id: string; name: string };
 
+const baseModel = await eventPageModel({
+  e: baseEvent,
+  member: true,
+  appUrl: "https://next.example.test",
+});
 function renderPage(opts: {
   attendees: readonly Attendee[];
   viewerGoing: boolean;
@@ -353,34 +359,19 @@ function renderPage(opts: {
 }): string {
   const eventKey = opts.eventKey ?? EVENT_KEY;
   const signedIn = opts.signedIn ?? opts.member ?? true;
-  return String(
-    EventPage({
-      e: {
-        ...baseEvent,
-        eventKey,
-        title: opts.title ?? baseEvent.title,
-        goingCount: opts.attendees.length,
-        goingOccupancy: opts.attendees.length,
-      },
-      session: signedIn
-        ? {
-            id: VIEWER.id,
-            username: opts.member === false ? "outsider" : "vera",
-            avatar: null,
-            member: opts.member ?? true,
-            moderator: false,
-          }
-        : null,
-      member: opts.member ?? true,
-      answer: opts.viewerGoing ? { status: "going", syncedToDiscordAt: null } : null,
-      returnTo: `/e/${eventKey}`,
-      neighbors: { previous: null, next: null },
-      related: [],
-      attendees: [...opts.attendees],
-      appUrl: "https://next.example.test",
-      jsonLd: "{}",
-    }),
-  );
+  return renderEventDetail({
+    ...baseModel,
+    eventKey,
+    title: opts.title ?? baseModel.title,
+    goingCount: opts.attendees.length,
+    goingOccupancy: opts.attendees.length,
+    viewerAuthenticated: signedIn,
+    showJoinPitch: !signedIn,
+    viewerMember: opts.member ?? true,
+    answer: opts.viewerGoing ? { status: "going", syncedToDiscordAt: null } : null,
+    attendeesRefreshHref: "/e/" + eventKey,
+    attendees: [...opts.attendees],
+  });
 }
 
 const ERROR_DOCUMENT =

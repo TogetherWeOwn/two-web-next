@@ -61,23 +61,14 @@ async function assertInventory() {
   }
 }
 
-export async function assertEventReadsParity({
-  hono,
-  unset,
-  feedOn,
-  combinedOn,
-  eventJsonOn,
-  publicApiOn,
-  databaseUrl,
-}) {
+export async function assertEventReadsParity({ root, installed, databaseUrl }) {
   await assertInventory();
   const sql = postgres(databaseUrl, { max: 1 });
-  const workers = [hono, unset, eventJsonOn, publicApiOn, feedOn];
+  const workers = [root, installed];
   const ips = new Map(workers.map((worker, index) => [worker, `192.0.2.${150 + index}`]));
   const buckets = [...ips.values()].map((ip) => `events-read:${ip}`);
   const combinedIp = "192.0.2.155";
   const combinedBucket = `events-read:${combinedIp}`;
-  ips.set(combinedOn, combinedIp);
   const sessions = [];
   const memberId = "900000000000013200";
   const moderatorId = "900000000000013201";
@@ -98,8 +89,8 @@ export async function assertEventReadsParity({
     return signed.split(";", 1)[0];
   }
 
-  async function read(worker, path, { method = "GET", headers = {} } = {}) {
-    const ip = ips.get(worker);
+  async function read(worker, path, { method = "GET", headers = {}, client } = {}) {
+    const ip = client ?? ips.get(worker);
     const response = await fetch(`${worker.origin}${path}`, {
       method,
       redirect: "manual",
@@ -115,33 +106,18 @@ export async function assertEventReadsParity({
     return rows.map(({ bucket, hits }) => ({ bucket, hits }));
   }
 
-  async function compare(
-    path,
-    status,
-    { kit = true, headers, method, ownEtag, cache, plain429 = false } = {},
-  ) {
+  async function compare(path, status, { headers, method, ownEtag, cache, plain429 = false } = {}) {
     let baseline;
     const results = [];
-    const enabled =
-      path.startsWith(collection) || path.endsWith(".ics")
-        ? feedOn
-        : path.startsWith("/events/")
-          ? eventJsonOn
-          : publicApiOn;
     for (const worker of workers) {
       const index = results.length;
       const requestHeaders = { ...headers };
       if (ownEtag) requestHeaders["if-none-match"] = ownEtag[index];
-      if (method === "POST")
-        requestHeaders.origin ??= worker === unset ? unset.origin : hono.origin;
+      if (method === "POST") requestHeaders.origin ??= root.origin;
       const { response, body } = await read(worker, path, { method, headers: requestHeaders });
       const label = `${worker.name}: ${method ?? "GET"} ${path}`;
       assert.equal(response.status, status, label);
-      assert.equal(
-        response.headers.get("x-two-renderer"),
-        kit && worker === enabled ? "kit" : null,
-        label,
-      );
+      assert.equal(response.headers.get("x-two-renderer"), "kit", label);
       assert.equal(response.headers.get("set-cookie"), null, label);
       assert.equal(response.headers.get("access-control-allow-origin"), null, label);
       assert.equal(response.headers.get("access-control-allow-credentials"), null, label);
@@ -150,7 +126,7 @@ export async function assertEventReadsParity({
       assert.ok(requestId, label);
       let normalized = body
         .replaceAll(requestId, "REQUEST_ID")
-        .replaceAll(worker.origin, hono.origin);
+        .replaceAll(worker.origin, root.origin);
       if (status === 429) {
         const retry = response.headers.get("retry-after");
         assert.match(retry ?? "", /^(?:[1-5]?\d|60)$/);
@@ -171,7 +147,7 @@ export async function assertEventReadsParity({
         }
       }
       if (path.endsWith(".ics")) {
-        const host = new URL(worker === unset ? unset.origin : hono.origin).host;
+        const host = new URL(root.origin).host;
         const uid = `UID:${published}@${host}\r\n`;
         assert.ok(body.includes(uid), `${label}: UID uses configured authority`);
         normalized = normalized.replace(uid, `UID:${published}@FIXTURE_HOST\r\n`);
@@ -198,7 +174,7 @@ export async function assertEventReadsParity({
       if (cache !== "public") wire.push(cacheControl);
       const etag = response.headers.get("etag");
       if (path !== "/openapi.json" && !path.endsWith(".ics")) wire.push(etag);
-      if (worker === hono) baseline = wire;
+      if (worker === root) baseline = wire;
       else assert.deepEqual(wire, baseline, label);
       assert.ok(
         !body.includes(privateField) && !body.includes(memberId) && !body.includes(moderatorId),
@@ -220,7 +196,7 @@ export async function assertEventReadsParity({
       ["GET", "/api/public/%65vents?game=none", 200],
       ["GET", `${event(published)}/__data.json`, 404],
     ])
-      await compare(path, status, { kit: false, method });
+      await compare(path, status, { method });
 
     for (const path of [collection, ...publicSnapshots]) {
       for (const [method, suffix, status] of [
@@ -229,11 +205,10 @@ export async function assertEventReadsParity({
         ["HEAD", "/", 404],
         ["GET", "/__data.json", 404],
       ]) {
-        await compare(path + suffix, status, { method, kit: false });
+        await compare(path + suffix, status, { method });
       }
       await compare(path, 403, {
         method: "POST",
-        kit: false,
         headers: { origin: "https://example.invalid", accept: "application/json" },
       });
     }
@@ -242,7 +217,7 @@ export async function assertEventReadsParity({
       ["/api/public/%63ommunity", 200],
       ["/api/public/%6Aoin", 200],
     ]) {
-      await compare(path, status, { kit: false });
+      await compare(path, status);
     }
 
     await sql`insert into events (event_key, title, game, status, starts_at, ends_at, join_instructions)
@@ -291,7 +266,7 @@ export async function assertEventReadsParity({
       cache: "private, no-store",
     });
     assert.equal(
-      new URL(login.headers.get("location"), hono.origin).searchParams.get("next"),
+      new URL(login.headers.get("location"), root.origin).searchParams.get("next"),
       collectionUrl,
     );
     const [invalid] = await compare(`${collection}?event_key=invalid%2Fkey`, 422, {
@@ -383,7 +358,14 @@ export async function assertEventReadsParity({
       }
       if (path === publicEvent(published)) assert.deepEqual(Object.keys(body), eventFields);
       if (path === publicSnapshots[0]) {
-        assert.deepEqual(body, { member_count: null, online_count: null, ranks: [] });
+        assert.deepEqual(body, {
+          member_count: null,
+          online_count: null,
+          ranks: [
+            { key: "prospect", label: "Prospect", member_count: null },
+            { key: "member", label: "Member", member_count: null },
+          ],
+        });
       }
       if (path === publicSnapshots[1]) {
         assert.deepEqual(Object.keys(body), ["intro", "invite_url"]);
@@ -392,7 +374,7 @@ export async function assertEventReadsParity({
       }
       if (path === "/openapi.json") {
         assert.equal(body.openapi, "3.1.0");
-        assert.equal(body.servers[0].url, hono.origin);
+        assert.equal(body.servers[0].url, root.origin);
         assert.deepEqual(Object.keys(body.paths).sort(), [
           "/api/public/community",
           "/api/public/events",
@@ -440,7 +422,7 @@ export async function assertEventReadsParity({
       [event(published), detail[0], member],
     ];
     for (const [index, [path, expected, headers]] of combinedCases.entries()) {
-      const result = await read(combinedOn, path, { headers });
+      const result = await read(installed, path, { headers, client: combinedIp });
       assert.equal(result.response.status, 200, path);
       assert.equal(result.response.headers.get("x-two-renderer"), "kit", path);
       assert.equal(
@@ -452,10 +434,10 @@ export async function assertEventReadsParity({
       assert.deepEqual(
         await hitCounts([combinedBucket]),
         [{ bucket: combinedBucket, hits: index + 1 }],
-        `${path}: combined rollout charges the shared read bucket once`,
+        `${path}: calendar and JSON charges the shared read bucket once`,
       );
     }
-    const { response } = await read(eventJsonOn, "/events/past");
+    const { response } = await read(installed, "/events/past");
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("x-two-renderer"), "kit");
 
@@ -484,7 +466,6 @@ export async function assertEventReadsParity({
       for (const dot of [".", "%2E"]) {
         for (const method of ["GET", "HEAD"]) {
           await compare(`/events/missing${dot}${suffix}`, 429, {
-            kit: dot === ".",
             method,
             plain429: true,
             headers: { accept: "application/json" },

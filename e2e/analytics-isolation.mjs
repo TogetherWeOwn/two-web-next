@@ -103,9 +103,9 @@ export async function observeAnalytics(
     }
     if (target.pathname === "/privacy") {
       const headings = [
-        [1, "Privacy policy"],
-        [2, "Who we are, and what this covers"],
-        [2, "Cookies and tracking"],
+        [1, "Privacy Policy"],
+        [2, "Who to contact"],
+        [2, "Your browser and our logs"],
       ];
       for (const [level, name] of headings) {
         await page.getByRole("heading", { level, name, exact: true }).waitFor({ timeout: 5_000 });

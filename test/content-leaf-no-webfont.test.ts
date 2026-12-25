@@ -2,7 +2,6 @@ import { readdirSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
-import { Layout } from "../src/pages";
 import { FONT_PINS } from "./helpers/font-pins";
 
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -82,7 +81,6 @@ describe("content leaves use the optional display face", () => {
   it("guards only the homepage-specific display rules", () => {
     expect(displayTargets(LEAF_CRITICAL_CSS).length).toBeGreaterThanOrEqual(7);
     expect(guardsOf(LEAF_CRITICAL_CSS)).toEqual([
-      ".base-theme:not(.content-theme) .hero.kit-home h1",
       ".base-theme:not(.content-theme) .event-band .home-event-link h3",
     ]);
   });
@@ -180,14 +178,5 @@ describe("content leaves use the optional display face", () => {
       .filter((file) => file.endsWith(".woff2"))
       .sort();
     expect(files).toEqual(Object.keys(FONT_PINS).sort());
-  });
-
-  it("preloads no font for the content shell but keeps it elsewhere", () => {
-    const content = Layout({ title: "Fixture", theme: "content" })!.toString();
-    expect(content).not.toContain('.woff2" as="font"');
-    for (const theme of ["home", "event", "join", "profile", "schedule"] as const) {
-      const html = Layout({ title: "Fixture", theme })!.toString();
-      expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
-    }
   });
 });
