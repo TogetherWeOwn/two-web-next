@@ -1,0 +1,1800 @@
+[
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 320,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 344,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 360,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 390,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 480,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 600,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 768,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 820,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 821,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 1024,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "visitor",
+  "state": "missing",
+  "width": 1440,
+  "overflow": 0,
+  "found": false
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan /",
+   "mostly evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 344,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly",
+   "evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 360,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly",
+   "evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 390,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly",
+   "evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 480,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly",
+   "evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 600,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly",
+   "evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 768,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly",
+   "evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 820,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 821,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 1024,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "missing",
+  "width": 1440,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "A close-knit gaming clan / mostly evenings / 18+"
+  ],
+  "sentence": "A close-knit gaming clan / mostly evenings / 18+",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 344,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 360,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 390,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 480,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 600,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 768,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 820,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 821,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 1024,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "fresh",
+  "width": 1440,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s",
+   "ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 344,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 360,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 390,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 480,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 600,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 768,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 820,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 821,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 1024,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "fresh",
+  "width": 1440,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 344,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 360,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 390,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 480,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 600,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 768,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 820,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 821,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 1024,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "45 s",
+  "width": 1440,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s",
+   "ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 344,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 360,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 390,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 480,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 600,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 768,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 44 s ago"
+  ],
+  "sentence": "From our Discord · Updated 44 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 820,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 45 s ago"
+  ],
+  "sentence": "From our Discord · Updated 45 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 821,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 45 s ago"
+  ],
+  "sentence": "From our Discord · Updated 45 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 1024,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 45 s ago"
+  ],
+  "sentence": "From our Discord · Updated 45 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "45 s",
+  "width": 1440,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 45 s ago"
+  ],
+  "sentence": "From our Discord · Updated 45 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min",
+   "ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 33.6
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 344,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 360,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 390,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 480,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 600,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 768,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 820,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 821,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 1024,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale",
+  "width": 1440,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced",
+   "2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 344,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2",
+   "min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 360,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min",
+   "ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 390,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min",
+   "ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 480,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min",
+   "ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 600,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min",
+   "ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 768,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min",
+   "ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 820,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 821,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 1024,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "member",
+  "state": "stale",
+  "width": 1440,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 2 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 2 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 28.8
+ },
+ {
+  "who": "visitor",
+  "state": "stale 3 min",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced 3 min",
+   "ago"
+  ],
+  "sentence": "From our Discord · Last synced 3 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 33.6
+ },
+ {
+  "who": "member",
+  "state": "stale 3 min",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Last synced",
+   "3 min ago"
+  ],
+  "sentence": "From our Discord · Last synced 3 min ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(242, 193, 78)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ },
+ {
+  "who": "visitor",
+  "state": "fresh again",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(95, 211, 154)",
+   "radius": "999px",
+   "textStartsAfter": 15
+  },
+  "height": 16.8
+ },
+ {
+  "who": "member",
+  "state": "fresh again",
+  "width": 320,
+  "overflow": 0,
+  "found": true,
+  "lines": [
+   "From our Discord · Updated 0 s",
+   "ago"
+  ],
+  "sentence": "From our Discord · Updated 0 s ago",
+  "inOrder": true,
+  "spill": 0,
+  "dot": {
+   "width": "7px",
+   "height": "7px",
+   "colour": "rgb(255, 92, 126)",
+   "radius": "50%",
+   "textStartsAfter": 28
+  },
+  "height": 45.6
+ }
+]
