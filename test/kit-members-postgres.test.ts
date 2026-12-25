@@ -1462,6 +1462,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           confirmed: [confirmed(MEMBER.userId), ...protectedOwners.map(confirmed)],
           unconfirmed: [{ memberId: OUTSIDER.userId, expiresAt: edge }],
         });
+        const cleanupOff = pgPruneStores(pruneClient, {
+          addressExpiry: async () => ({ ...granted, stopped: true }),
+        });
+        await expect(pruneModelTables(cleanupOff, now)).resolves.toMatchObject({
+          memberAlertEmails: 0,
+        });
         const stores = pgPruneStores(pruneClient, {
           accountRetention: true,
           addressExpiry: async () => granted,
