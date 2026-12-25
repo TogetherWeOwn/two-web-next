@@ -476,6 +476,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         await tx`delete from web_session_grace where predecessor_hash in (
             select predecessor_hash from web_session_grace
             where user_id = ${userId}
+              and status_hash = any(string_to_array(${lineages}, ','))
               and predecessor_hash != ${exceptTokenHash} and successor_hash != ${exceptTokenHash}
             for update skip locked
           )`;
