@@ -65,7 +65,7 @@ async function compare(
   const url = input.startsWith("/") ? new URL(input, appUrl) : new URL(input);
   const request = new Request(url, { ...init, headers });
   const baseline = await fetchApp(new Request(request), env);
-  const honoFetch = vi.fn((req: Request) => fetchApp(req, env));
+  const resolveUnmatched = vi.fn((req: Request) => fetchApp(req, env));
   const resolve = vi.fn<Parameters<typeof dispatchHookRequest>[1]["resolve"]>(async (event) => {
     const response = fetchKitSecurityTxt(event.request, env);
     if (!response) throw new Error("The security.txt adapter declined an admitted route");
@@ -81,7 +81,7 @@ async function compare(
     },
     {
       appUrl,
-      honoFetch,
+      resolveUnmatched,
       resolve,
       sessionFor,
       apiFamilies: [{ flag, routes: [KIT_SECURITY_TXT_ROUTE] }],
@@ -89,7 +89,7 @@ async function compare(
   );
 
   expect(resolve).toHaveBeenCalledTimes(candidate ? 1 : 0);
-  expect(honoFetch).toHaveBeenCalledTimes(candidate ? 0 : 1);
+  expect(resolveUnmatched).toHaveBeenCalledTimes(candidate ? 0 : 1);
   expect(sessionFor).not.toHaveBeenCalled();
   expect(unexpectedRead).not.toHaveBeenCalled();
   expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(candidate ? KIT_RENDERER_VALUE : null);

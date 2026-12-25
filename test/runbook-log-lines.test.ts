@@ -685,7 +685,7 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
                 reads: { resource: "runbook", action: "view", route: "runbook.warn" },
               },
             ],
-            honoFetch: vi.fn(async () => new Response("hono")),
+            resolveUnmatched: vi.fn(async () => new Response("unmatched")),
             resolve: vi.fn(
               async () => new Response("kit", { headers: { "content-type": "text/html" } }),
             ),

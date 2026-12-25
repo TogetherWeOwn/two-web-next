@@ -476,7 +476,7 @@ describe("Kit sitemap catalog and read admission", () => {
             if (!response) throw new Error("Unmapped catalog sitemap");
             return response;
           },
-          honoFetch: () => {
+          resolveUnmatched: () => {
             throw new Error("Catalog sitemap must resolve in Kit");
           },
         },

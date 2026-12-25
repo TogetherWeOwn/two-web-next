@@ -18,13 +18,13 @@ import { env } from "./helpers/member-data";
 const appUrl = "https://togetherweown.com";
 describe("catalog route and affiliate boundaries", () => {
   const resolve = vi.fn();
-  const honoFetch = vi.fn();
+  const resolveUnmatched = vi.fn();
   const sessionFor = vi.fn();
   async function request(path: string, catalog?: HookDispatchDeps["catalog"], method = "GET") {
     const url = new URL(path, appUrl);
     return dispatchHookRequest(
       { url, request: new Request(url, { method }), route: null, locals: {} },
-      { appUrl, resolve, honoFetch, sessionFor, catalog },
+      { appUrl, resolve, resolveUnmatched, sessionFor, catalog },
     );
   }
 
@@ -41,7 +41,7 @@ describe("catalog route and affiliate boundaries", () => {
       if (method === "HEAD") expect(await responses[i]?.text()).toBe("");
     }
     expect(resolve).not.toHaveBeenCalled();
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();
     const legacy = await app.fetch(new Request(`${appUrl}/games/known`), {
       ...env,
@@ -169,7 +169,7 @@ describe("catalog route and affiliate boundaries", () => {
           {
             appUrl,
             apiFamilies: [KIT_STATIC_TEXT_FAMILY],
-            honoFetch: async (request) => app.fetch(request, bindings),
+            resolveUnmatched: async (request) => app.fetch(request, bindings),
             resolve: async ({ request }) =>
               (await fetchKitStaticText(request, bindings)) ?? new Response(null, { status: 405 }),
             sessionFor,

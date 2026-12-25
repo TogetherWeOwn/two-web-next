@@ -18,7 +18,6 @@ import { KIT_SECURITY_TXT_ROUTE } from "../../src/kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "../../src/kit-seo-routes";
 import { KIT_STATIC_TEXT_FAMILY } from "../../src/static-public";
 import { kitAccessSink } from "../../src/kit-access-sink";
-import { preserveHonoDataResponse } from "../../src/kit-worker-facade";
 import { cachedNotFoundSuggestions } from "../../src/not-found-suggestions";
 import {
   kitAdminRenewalFor,
@@ -66,7 +65,6 @@ import { authOriginRefusal, KIT_AUTH_ROUTES } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
 import { opsOriginRefusal } from "#lib/server/ops.ts";
 import { kitMcpFamily } from "#lib/server/mcp.ts";
-import { honoFetch } from "#lib/server/hono.ts";
 import { resolveProfileWrite } from "#lib/server/profile-write.ts";
 import { pendingSitePage, renderKitSitePage } from "#lib/server/site-page.ts";
 import { webmcpPilotEnabled, withWebmcpPilot } from "../../src/webmcp-pilot";
@@ -85,7 +83,6 @@ const admitCapture: Handle = ({ event, resolve }) => {
 };
 
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
-  let honoOwned = false;
   if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
   const eventOriginRefusal = (request: Request, requestId: string) =>
     refuseKitEventWriteOrigin(request, env, requestId);
@@ -169,10 +166,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     ],
     versionMetadata: env.CF_VERSION_METADATA,
     featuredImageHosts: env.FEATURED_IMAGE_HOSTS,
-    honoFetch: (request) => {
-      honoOwned = true;
-      return honoFetch(request);
-    },
     resolve: (hookEvent, opts) => {
       const owned = hookEvent as Parameters<typeof resolve>[0];
       const render = () => resolve(owned, opts as Parameters<typeof resolve>[1]);
@@ -205,22 +198,18 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     afterMemberRead: (event, response) =>
       recordQueuedBoardView(event.locals, response.status, recordBoardView),
   }).then(async (result) => {
-    if (event.isDataRequest && !honoOwned) return result;
+    if (event.isDataRequest) return result;
     const referenced = withErrorReference(
       event.request,
       result,
       observation.requestReference(event.request),
     );
-    if (honoOwned || !webmcpPilotEnabled(env)) return referenced;
+    if (!webmcpPilotEnabled(env)) return referenced;
     return withWebmcpPilot(event.request, await referenced);
   });
-  const result =
-    typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
-      ? captureResponse(event.request, env, response)
-      : response;
-  if (!honoOwned || !event.isDataRequest) return result;
-  const carried = preserveHonoDataResponse(event.request, result);
-  return observation.withObservedStatus(carried, result.status);
+  return typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
+    ? captureResponse(event.request, env, response)
+    : response;
 };
 
 const observeResponse: Handle = ({ event, resolve }) =>

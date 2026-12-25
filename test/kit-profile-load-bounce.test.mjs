@@ -204,7 +204,7 @@ describe("/profile real response for its owner", () => {
         manifest: ROUTE_MANIFEST.map((entry) =>
           entry.path === "/profile" ? { ...entry, enabled: true } : entry,
         ),
-        honoFetch: async () => new Response(null, { status: 500 }),
+        resolveUnmatched: async () => new Response(null, { status: 500 }),
         sessionFor: async () => ({
           status: "authenticated",
           session: { userId: USER, username: "alice", member: true, moderator: false },

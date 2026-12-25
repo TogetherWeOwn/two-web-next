@@ -170,7 +170,7 @@ async function samplingFixture() {
             { request, url, route: { id: PATH } },
             {
               appUrl: env.APP_URL,
-              honoFetch(req) {
+              resolveUnmatched(req) {
                 fallbackCalls++;
                 return fetchApp(req, env);
               },

@@ -359,8 +359,8 @@ export async function readRoster(
       appUrl: env.APP_URL,
       featuredImageHosts: "",
       manifest,
-      honoFetch: async () => {
-        throw new Error("unexpected Hono fallback in Kit fixture");
+      resolveUnmatched: async () => {
+        throw new Error("unexpected unmatched request in Kit fixture");
       },
       sessionFor: async () => locals,
       accessSink: async () => (entry) => recordAccess(fixture.db, entry),

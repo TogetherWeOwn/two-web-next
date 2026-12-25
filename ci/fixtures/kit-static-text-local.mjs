@@ -36,7 +36,7 @@ await assertStaticTextParity((request, env) => {
           sessionReads++;
           throw new Error("Static endpoints must not call the session bridge");
         },
-        honoFetch: (original) => {
+        resolveUnmatched: (original) => {
           assert.equal(original, request);
           hono++;
           return app.fetch(original, env);

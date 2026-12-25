@@ -160,7 +160,7 @@ export async function fetchPublicFallback(
   id: string,
   trusted: boolean,
   notFoundPage: (path: string) => Promise<string>,
-): Promise<{ path: string; response: Response } | undefined> {
+): Promise<{ path: string; response: Response }> {
   if (!trusted) {
     console.warn(
       JSON.stringify({
@@ -204,7 +204,8 @@ export async function fetchPublicFallback(
       return { path: route, response };
     }
     const response = await fetchKitEventDetailJson(request, env, key, id);
-    if (response) return { path: route, response };
+    if (!response) throw new Error("Expected an event detail read");
+    return { path: route, response };
   } catch (error) {
     return { path: route, response: await unhandledEndpointError(error, request, route, id) };
   }

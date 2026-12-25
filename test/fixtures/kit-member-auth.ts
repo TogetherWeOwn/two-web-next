@@ -165,7 +165,7 @@ export function kitMemberAuthFixture(
             ),
           }
         : {}),
-      honoFetch: async () =>
+      resolveUnmatched: async () =>
         new Response("Hono fallback", { headers: { "x-fixture-fallback": "1" } }),
       sessionFor: async (hookEvent) => {
         state.sessionReads++;

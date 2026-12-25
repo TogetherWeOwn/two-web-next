@@ -49,8 +49,7 @@ type VisibilityClass =
   | "member-session"
   | "moderator-admin"
   | "auth-or-probe"
-  | "internal"
-  | "hono-fallback";
+  | "internal";
 
 const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
   "public-anonymous": [
@@ -195,7 +194,6 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "__site/recovery/+page.server.ts",
     "__site/rsvp-refusal/+page.server.ts",
   ],
-  "hono-fallback": ["[...path]/+server.ts"],
 };
 
 type TestEnv = EnvWithAdminDb & { SESSION_STORE?: SessionStore };
@@ -236,7 +234,6 @@ type KitRequestHandler = (event: {
 }) => Promise<Response> | Response;
 
 const ENV_KEY = "__TWO_VISIBILITY_REGRESSION_ENV__";
-const HONO_KEY = "__TWO_VISIBILITY_REGRESSION_HONO__";
 const globalState = globalThis as Record<string, unknown>;
 
 function baseEnv(overrides: Partial<TestEnv> = {}): TestEnv {
@@ -335,17 +332,12 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
         target: "ES2022",
         module: "ESNext",
         jsx: "react-jsx",
-        jsxImportSource: "hono/jsx",
       },
     },
     plugins: [
       {
         name: "visibility-regression-kit-runtime",
         setup(plugin) {
-          plugin.onResolve({ filter: /^#lib\/server\/hono\.ts$/ }, () => ({
-            path: "hono-stub",
-            namespace: "kit-test",
-          }));
           plugin.onResolve({ filter: /^#lib\// }, (args) => ({
             path: resolve(webLibRoot, args.path.slice("#lib/".length)),
           }));
@@ -418,15 +410,6 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
             `,
             loader: "js",
           }));
-          plugin.onLoad({ filter: /^hono-stub$/, namespace: "kit-test" }, () => ({
-            contents: `
-              export function honoFetch(request) {
-                const fn = globalThis[${JSON.stringify(HONO_KEY)}];
-                return fn ? fn(request) : new Response("hono-fallback", { status: 200 });
-              }
-            `,
-            loader: "js",
-          }));
         },
       },
     ],
@@ -490,7 +473,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete globalState[ENV_KEY];
-  delete globalState[HONO_KEY];
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
@@ -534,15 +516,7 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
   const emptyCookies: CookieJar = { get: () => undefined, set: () => {}, delete: () => {} };
 
   it("returns branded 404 with no-store and noindex on /members and /members/ without redirecting", async () => {
-    let honoCalls = 0;
     let resolveCalls = 0;
-    globalState[HONO_KEY] = () => {
-      honoCalls += 1;
-      return new Response("unexpected-hono", {
-        status: 302,
-        headers: { location: "/auth/discord" },
-      });
-    };
 
     for (const [method, path] of [
       ["GET", "/members"],
@@ -568,16 +542,10 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
       expect(response.headers.get("cache-control")).toBe("no-store, private");
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     }
-    expect(honoCalls).toBe(0);
     expect(resolveCalls).toBe(0);
   });
 
   it("keeps /members/:user routed past the retired /members 404", async () => {
-    let honoCalls = 0;
-    globalState[HONO_KEY] = () => {
-      honoCalls += 1;
-      return new Response("unexpected-hono");
-    };
     const response = await hooksMod.handle({
       event: {
         request: new Request(`${APP}/members/${OWNER_ID}`),
@@ -590,7 +558,6 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
       resolve: async () => new Response("kit-member-route"),
     });
     expect(await response.text()).toBe("kit-member-route");
-    expect(honoCalls).toBe(0);
   });
 });
 

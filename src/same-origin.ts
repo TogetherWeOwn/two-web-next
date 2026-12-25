@@ -1,6 +1,6 @@
-import { type Context } from "./http/context";
-import { createMiddleware } from "hono/factory";
+import type { MiddlewareHandler } from "hono";
 import type { Env } from "./env";
+import type { Context } from "./http/context";
 import { jsonRefusal } from "./json-refusal";
 import { forbidden, prefersHtmlError, varyAccept } from "./errors";
 import { isSameOriginAllowed } from "./http/same-origin";
@@ -14,7 +14,7 @@ export function crossOriginRefusal(c: Context) {
   return jsonRefusal(c, "cross_origin", 403);
 }
 
-export const sameOrigin = createMiddleware<{ Bindings: Env }>(async (c, next) => {
+export const sameOrigin: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   if (
     !isSameOriginAllowed({
       method: c.req.method,
@@ -30,4 +30,4 @@ export const sameOrigin = createMiddleware<{ Bindings: Env }>(async (c, next) =>
     return crossOriginRefusal(c);
   }
   return next();
-});
+};

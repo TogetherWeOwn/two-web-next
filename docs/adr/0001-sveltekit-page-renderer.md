@@ -142,8 +142,8 @@ for both immediate recovery and a source revert.
 ## Consequences
 
 - New page work goes into `web/` only.
-- The old router remains in the bundle until the next removal step. Setting
-  an old route variable no longer selects it.
+- The Kit hook handles unmatched requests. The production Worker has no
+  catch-all bridge to the old router. Only legacy test fixtures still use it.
 - A page or endpoint rollback restores the recorded known-good Worker version.
 - Local accessibility and Lighthouse fixtures exercise Kit with isolated
   data. The renderer census distinguishes HTML bodies from HEAD metadata.
