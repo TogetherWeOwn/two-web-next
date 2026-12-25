@@ -149,9 +149,11 @@ callback and sign-out journeys before deleting their fallback.
    to staging. Kit also handles agent ingestion and redispatch by default.
    Their enablement gates are independent of routing. Check idempotent replay
    and audit-before-send on staging before deleting the fallback handlers.
-4. Verify the sign-in family, then migrate profile writes, RSVP and event
-   mutations separately. Verify session renewal and revocation, CSRF, audit
-   and native form responses before removing each fallback.
+4. Kit handles Discord login, Join OAuth, status and logout by default. QA
+   login stays disabled outside staging. Verify session renewal and revocation
+   across rollback. Migrate profile writes, RSVP and moderator event mutations
+   separately. Verify CSRF, audit and native form responses before removing
+   each fallback.
 5. Remove the remaining middleware and catch-all after the path and method
    inventory has no gaps. Replace remaining Hono context and cookie helpers,
    then remove the dependency in its own change.
