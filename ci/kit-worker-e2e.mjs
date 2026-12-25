@@ -892,7 +892,8 @@ export default {
     return startWorker(name, entry, directory, secret, vars);
   }
   // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
-  const readRollback = {
+  const rollback = {
+    KIT_ROUTE_PROFILE_WRITES: "false",
     KIT_ROUTE_SEO: "false",
     KIT_ROUTE_FEEDS: "false",
     KIT_ROUTE_EVENT_JSON: "false",
@@ -907,7 +908,7 @@ export default {
       ? await prepareAdminLifecycleFixture(honoEntry, join(scratch, "hono-lifecycle.mjs"))
       : honoEntry,
     join(repo, "public"),
-    readRollback,
+    rollback,
   );
   const kitWithSession = await startAdminProbe(
     "kit-session",
@@ -915,7 +916,7 @@ export default {
       ? await prepareAdminLifecycleFixture(worker, join(scratch, "kit-off-lifecycle.mjs"))
       : worker,
     assets,
-    readRollback,
+    rollback,
   );
   await Promise.all(
     [honoWithSession, kitWithSession].map((instance) =>
@@ -934,9 +935,7 @@ export default {
         return instance.origin;
       },
     });
-    const profile = await startWorker("kit-profile-write", worker, assets, secret, {
-      KIT_ROUTE_PROFILE_WRITES: "true",
-    });
+    const profile = await startWorker("kit-profile-write", worker, assets, secret);
     await listen(profile.child, profile.origin, () => profile.log);
     const { assertKitProfileWriteParity } = await import("./fixtures/kit-profile-write-parity.mjs");
     const { prepareKitSteamFixture, fixtureSteamVars } = await import(
@@ -1397,7 +1396,7 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
       join(repo, "src/worker.ts"),
       join(repo, "public"),
       secret,
-      readRollback,
+      rollback,
     );
     await listen(markdownHono.child, markdownHono.origin, () => markdownHono.log);
     const { assertEventMarkdownParity } = await import("./fixtures/kit-event-markdown-parity.mjs");

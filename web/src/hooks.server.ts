@@ -84,6 +84,7 @@ const admitCapture: Handle = ({ event, resolve }) => {
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
   if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
+  const profileWrites = env.KIT_ROUTE_PROFILE_WRITES ?? "true";
   const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: {
@@ -138,7 +139,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
           refuseSourceEvidenceOrigin(request, env, requestId),
       },
       {
-        flag: env.KIT_ROUTE_PROFILE_WRITES,
+        flag: profileWrites,
         routes: KIT_PROFILE_WRITE_ROUTES,
         crossOriginRefusal: authOriginRefusal,
       },
@@ -164,9 +165,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     resolve: (hookEvent, opts) => {
       const owned = hookEvent as Parameters<typeof resolve>[0];
       const render = () => resolve(owned, opts as Parameters<typeof resolve>[1]);
-      return env.KIT_ROUTE_PROFILE_WRITES === "true"
-        ? resolveProfileWrite(owned, render, env)
-        : render();
+      return profileWrites === "true" ? resolveProfileWrite(owned, render, env) : render();
     },
     recoveryPage: (request, render, requestId) =>
       dispatchKitRecovery(request, env, render, requestId),
