@@ -2411,28 +2411,27 @@ routine from [migration 1054](retention-ledger.md#game-review-retention-operatio
 Serve the approved review disclosure in Privacy Policy Version 14 and the review
 licence in Terms Version 2 with reviews off. Verify both documents in HTML and
 Markdown. Use the same `Version 2 — Effective YYYY-MM-DD` line in both Terms
-formats. Qualify the exact main SHA in `xfs-qualification` with
-`qualify_cutover=true`, `cutover_profile=catalog` and `game_reviews=true`.
-The isolated proof exercises the review route and the disabled baseline.
+formats.
 
-After the independent release review, run the catalog release (the
-`deploy-production` `catalog` mode was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until it is replaced this is a
-separately authorized operator step) in
-`catalog` mode with `game_reviews=true`, the qualified attempt and the UUID
-and digest of the reviews-off catalog. The workflow verifies legal text,
-the retention epoch and staging evidence before probing the promoted route.
+`GAME_REVIEWS_ENABLED` is an operator-owned setting. A merge never changes it on
+the live web Worker. Follow the
+[production release gate](operations/03_release.md#production-release-gate) to turn
+it on, then probe the review route. The isolated catalog rehearsal and the catalog
+release mode no longer exist.
 
-Watch for 30 minutes. Use the enabled qualification and dispatch settings for
-later catalog releases. To undo the first enablement, roll back through the
-protected workflow to the recorded reviews-off catalog UUID.
+Watch for 30 minutes. To undo the first enablement, put the old value back as the
+release gate describes.
 
 ## Secret rotation pointer (procedure only)
 
-For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
-Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
-For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
-A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
-Clear the Environment secret after use. Direct secret writes strip the commit tag.
+Follow the [production release gate](operations/03_release.md#production-release-gate). No
+workflow or script rotates Worker secrets today, so a rotation is a separately
+authorized operator step. The packet reissue tool is gone: it accepted only versions
+built by the [removed release workflow](https://github.com/TogetherWeOwn/two-web-next/pull/3520), and `scripts/deploy.sh` does not upload
+that kind.
+An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the
+production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`.
+Direct secret writes strip the commit tag.
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.

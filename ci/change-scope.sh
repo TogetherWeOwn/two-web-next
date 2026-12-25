@@ -70,7 +70,7 @@ if [ -s "$files" ]; then
     while IFS=$'\t' read -r name previous || [ -n "$name" ]; do
       for path in "$name" ${previous:+"$previous"}; do
         case "$path" in
-          ci/kit-cutover-evidence.test.mjs|ci/kit-cutover-deploy.test.mjs|\
+          ci/kit-cutover-evidence.test.mjs|\
           ci/db-permissions-repair.test.mjs|ci/db-permissions-restore-replay.test.mjs|\
           ci/production-db-identity.test.mjs|ci/staging-provenance.test.mjs) ;;
           *) skip_ui_audits=false ;;
