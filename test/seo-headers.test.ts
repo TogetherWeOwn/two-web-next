@@ -5,7 +5,7 @@ import app from "./app";
 import { robotsTagFor, SECURITY_HEADERS } from "../src/headers";
 import { robotsTagFor as robotsDecision } from "../src/http/robots";
 import { fetchApp, requestApp } from "./helpers/fetch-app";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
@@ -309,8 +309,8 @@ describe("homepage degraded fallback", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Together We Own");
-    expect(html).toContain("The lobby is open.");
-    expect(html).toContain("No application. No interview.");
+    expect(html).toContain("The lobby is <em>open</em>.");
+    expect(html).toContain("No tryout, no skill bar");
     expect(html).toContain("Not a crowd. A place that knows your name.");
     expect(html).toContain('data-testid="join"');
     expect(html).not.toContain('data-testid="member-count"');
@@ -333,7 +333,7 @@ describe("profile share tags (TOG-6793)", () => {
     ]);
     return {
       sessions,
-      app: profilesApp({ sessionStore: sessions, store, accessLog: async () => true }),
+      app: profilePages({ sessionStore: sessions, store, accessLog: async () => true }),
     };
   }
 
@@ -460,7 +460,7 @@ describe("security headers per route class", () => {
       expect(res.headers.get("cache-control"), url).toBe("no-store, private");
       expect(res.headers.get("X-Robots-Tag"), url).toBe("noindex, nofollow");
     }
-    const prod = await rawApp.request("https://togetherweown.com/", {}, apex);
+    const prod = await app.request("https://togetherweown.com/", {}, apex);
     expect(prod.status).toBe(200);
     expect(prod.headers.get("X-Robots-Tag")).toBeNull();
     const preview = { ...env, APP_URL: "https://preview.example.test" };

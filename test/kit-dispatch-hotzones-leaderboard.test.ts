@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadHotzonesIndexData } from "../src/kit-hotzones";
 import { emptyGrid } from "../src/hotzones/aggregates";
-import { KIT_HOTZONE_SIGNAL_ROUTE } from "../src/hotzones/kit-signal-route";
 import {
   decideRoute,
   dispatchHookRequest,
@@ -35,17 +34,27 @@ describe("generic hot-zone signal family", () => {
     ["/hotzones/bogus", "GET", 404, "Unknown hot zone signal"],
     ["/hotzones/bogus?season=invalid", "GET", 400, "That season did not match"],
     ["/hotzones/bogus", "HEAD", 404, ""],
+    ["/hotzones/bogus?season=&season=all", "HEAD", 400, ""],
+    ["/hotzones/bogus?%73eason=2026-Q4&season=", "GET", 404, "Unknown hot zone signal"],
+    ["/hotzones/%", "GET", 404, "Unknown hot zone signal"],
+    ["/hotzones/%FF?season=invalid", "GET", 400, "That season did not match"],
+    ["/hotzones/%5F%5Fdata.json", "GET", 404, "Unknown hot zone signal"],
+    ["/hotzones/__data.json", "GET", 404, "Unknown hot zone signal"],
   ])("returns the shared refusal for %s %s before resolve", async (path, method, status, copy) => {
-    const event = { ...eventFor(path, method), route: { id: "/hotzones/[signal]" } };
+    const event = {
+      ...eventFor(path, method),
+      isDataRequest: path.endsWith("/__data.json"),
+      route: { id: "/hotzones/[signal]" },
+    };
     const deps = {
       ...depsFor(),
       hotzones: vi.fn(async () => new Response("throttle")),
-      apiFamilies: [{ flag: "true", routes: [KIT_HOTZONE_SIGNAL_ROUTE] }],
     };
     const response = await dispatchHookRequest(event, deps);
     expect(response.status).toBe(status);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
+    expect(response.headers.get("content-type")).toMatch(/^text\/html; charset=utf-8$/i);
     const body = await response.text();
     if (copy) expect(body).toContain(copy);
     else expect(body).toBe("");
@@ -94,8 +103,8 @@ describe("hot-zone Kit ownership (shipped manifest)", () => {
     );
   });
 
-  it("answers /hotzones/bogus on Hono (unknown signals never claim a grid)", () => {
-    expect(resolveRouteOwner({ method: "GET", path: "/hotzones/bogus" })).toBe("hono");
+  it("answers /hotzones/bogus on Kit (unknown signals never claim a grid)", () => {
+    expect(resolveRouteOwner({ method: "GET", path: "/hotzones/bogus" })).toBe("kit");
   });
 
   it("dispatches a Kit-owned hot-zone request to resolve with the Kit marker", async () => {

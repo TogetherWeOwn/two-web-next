@@ -1,9 +1,15 @@
 // route-inventory: GET /events
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
-import { document, tag, testId, text } from "./helpers/schedule-search-context-acceptance";
+import {
+  attribute,
+  document,
+  tag,
+  testId,
+  text,
+} from "./helpers/schedule-search-context-acceptance";
 import type { Db } from "../src/db/index";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
@@ -227,21 +233,11 @@ function selectFor(html: string): string | null {
 }
 
 function optionsOf(selectHtml: string): { value: string; label: string; selected: boolean }[] {
-  const entities: Record<string, string> = {
-    "&amp;": "&",
-    "&lt;": "<",
-    "&gt;": ">",
-    "&quot;": '"',
-    "&#x27;": "'",
-  };
-  return [...selectHtml.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/g)].map((m) => {
-    const attrs = m[1] ?? "";
-    const value = /value="([^"]*)"/.exec(attrs)?.[1] ?? "";
-    const label = (m[2] ?? "")
-      .replace(/&(?:amp|lt|gt|quot|#x27);/g, (entity) => entities[entity] ?? entity)
-      .trim();
-    return { value, label, selected: /\bselected\b/.test(attrs) };
-  });
+  return tag(document(selectHtml), "option").map((option) => ({
+    value: attribute(option, "value") ?? "",
+    label: text(option).trim(),
+    selected: attribute(option, "selected") !== undefined,
+  }));
 }
 
 function cardTitleTexts(html: string): string[] {
@@ -322,7 +318,7 @@ function chessGoFixture() {
   return { chessAlpha, chessBeta, goGamma, draft };
 }
 
-describe("Hono list: game select", () => {
+describe("Schedule list: game select", () => {
   it("renders All + published games over the unfiltered list, drafts excluded", async () => {
     const { chessAlpha, chessBeta, goGamma, draft } = chessGoFixture();
     const src = gameScheduleFixture({ upcoming: [chessAlpha, chessBeta, goGamma, draft] });
@@ -364,7 +360,7 @@ describe("Hono list: game select", () => {
   });
 });
 
-describe("Hono list: filtering", () => {
+describe("Schedule list: filtering", () => {
   it("filters to the chosen game with it selected and announced", async () => {
     const { chessAlpha, chessBeta, goGamma } = chessGoFixture();
     const src = gameScheduleFixture({ upcoming: [chessAlpha, chessBeta, goGamma] });
@@ -466,7 +462,7 @@ describe("Hono list: filtering", () => {
   });
 });
 
-describe("Hono list: unknown and blank degrade to unfiltered", () => {
+describe("Schedule list: unknown and blank degrade to unfiltered", () => {
   it("unknown game renders unfiltered with All selected and no 400", async () => {
     const { chessAlpha, goGamma } = chessGoFixture();
     const src = gameScheduleFixture({ upcoming: [chessAlpha, goGamma] });
@@ -519,7 +515,7 @@ describe("Hono list: unknown and blank degrade to unfiltered", () => {
   });
 });
 
-describe("Hono list: hostile game strings", () => {
+describe("Schedule list: hostile game strings", () => {
   it("escapes a hostile param, stays unfiltered, and keeps it URL-encoded in links", async () => {
     const { chessAlpha, goGamma } = chessGoFixture();
     const hostile = "<script>alert(1)</script>";
@@ -573,7 +569,7 @@ describe("Hono list: hostile game strings", () => {
   });
 });
 
-describe("Hono calendar: game filtering", () => {
+describe("Schedule calendar: game filtering", () => {
   it("filters the month grid and keeps the game in month steps", async () => {
     const julyChess = eventRow({
       title: "July Chess Grid",
@@ -662,7 +658,7 @@ describe("Kit parity: same select, filtering and escaping", () => {
     return rendered.body;
   }
 
-  it("renders the same select and filters the list like Hono", async () => {
+  it("renders the same select and filters the list like the served page", async () => {
     const { chessAlpha, chessBeta, goGamma, draft } = chessGoFixture();
     const src = gameScheduleFixture({ upcoming: [chessAlpha, chessBeta, goGamma, draft] });
     const html = await kitHtml("/events?game=Chess", src);
@@ -699,7 +695,7 @@ describe("Kit parity: same select, filtering and escaping", () => {
     expect(gameParamOf(hrefFor(html, EVENTS_VIEW_LIST_TESTID))).toBe("Chess");
   });
 
-  it("degrades unknown and blank games to unfiltered like Hono", async () => {
+  it("degrades unknown and blank games to unfiltered like the served page", async () => {
     const { chessAlpha, goGamma } = chessGoFixture();
     for (const raw of ["NoSuchGame", "", "   "]) {
       const src = gameScheduleFixture({ upcoming: [chessAlpha, goGamma] });
@@ -717,7 +713,7 @@ describe("Kit parity: same select, filtering and escaping", () => {
     }
   });
 
-  it("escapes hostile games like Hono", async () => {
+  it("escapes hostile games like the served page", async () => {
     const { chessAlpha, goGamma } = chessGoFixture();
     const hostile = "<script>alert(1)</script>";
     const src = gameScheduleFixture({ upcoming: [chessAlpha, goGamma] });
@@ -834,10 +830,10 @@ describe("CONTROL: existing search and calendar contracts", () => {
   });
 });
 
-for (const adapter of ["Hono", "Kit"] as const) {
+for (const adapter of ["served page", "component"] as const) {
   describe(`${adapter}: game-filter coverage regressions`, () => {
     async function htmlFor(path: string, src: ReturnType<typeof gameScheduleFixture>) {
-      if (adapter === "Hono") {
+      if (adapter === "served page") {
         const response = await src.request(path);
         expect(response.status).toBe(200);
         return response.text();

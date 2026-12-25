@@ -1,3 +1,6 @@
+import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
+import { ROUTE_MANIFEST, KIT_PUBLIC_TOOLS_FAMILY } from "../../src/route-ownership";
+
 export type RouteInventoryEntry = {
   method: string;
   path: string;
@@ -130,4 +133,23 @@ export function assertRouteInventory(
       ].join("\n"),
     );
   }
+}
+
+export function siteRoutes(router: Router) {
+  const pages = [
+    ...ROUTE_MANIFEST.filter(({ path }) => !path.startsWith("/hotzones/")),
+    KIT_HOTZONE_SIGNAL_ROUTE,
+    ...KIT_PUBLIC_TOOLS_FAMILY.routes.filter(({ path }) => path !== "/tools/game-picker"),
+  ].filter(({ enabled }) => enabled);
+  // Kit resolves static routes before wildcards like /events/:key. Suffix
+  // endpoints such as /e/:file.md must still precede /e/:key.
+  return [
+    ...pages.filter(({ path }) => !path.includes(":")),
+    ...router.routes,
+    ...pages.filter(({ path }) => path.includes(":")),
+  ].map(({ method, path }) => ({ method, path }));
+}
+
+export function siteRouteInventory(router: Router) {
+  return routeInventory({ routes: siteRoutes(router) });
 }

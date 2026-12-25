@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import { listGoingAttendees } from "../src/events/reads";
@@ -57,7 +57,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(res.status).toBe(200);
         const html = await res.text();
         expect(html).toContain("1 going");
-        for (const value of [SUBJECT.username, SUBJECT.userId, "event-attendees", "Who's going"])
+        for (const value of [SUBJECT.username, SUBJECT.userId, "event-attendees", "Who's going ("])
           expect(html).not.toContain(value);
         expect(res.headers.get("vary")).toBe("Cookie");
         expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -262,8 +262,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       "refuses an added sensitive query inside the existing event handler for %s",
       async (role) => {
         let sabotage: unknown;
-        const original = reads.getPublicEvent;
-        vi.spyOn(reads, "getPublicEvent").mockImplementationOnce(async (db, key) => {
+        const original = reads.getPublicEventRow;
+        vi.spyOn(reads, "getPublicEventRow").mockImplementationOnce(async (db, key) => {
           const event = await original(db, key);
           try {
             await db.select().from(users);
@@ -312,34 +312,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(body).not.toContain("invalid-key-private-name");
       expect(await logs()).toHaveLength(0);
     });
-
-    it.each(["guest", "member"])(
-      "refuses undeclared/declared event streams for %s before a producer pull",
-      async (role) => {
-        let pulls = 0;
-        vi.spyOn(memberReads, "bufferedMemberHtml").mockImplementationOnce(async (c) => {
-          c.res = new Response(
-            new ReadableStream(
-              {
-                pull(controller) {
-                  pulls++;
-                  controller.enqueue(new TextEncoder().encode(SUBJECT.username));
-                },
-              },
-              { highWaterMark: 0 },
-            ),
-          );
-          return c.res;
-        });
-        const res = await request(undefined, {
-          headers: role === "guest" ? {} : await headers(MEMBER),
-        });
-        expect(res.status).toBe(503);
-        expect(await res.text()).not.toContain(SUBJECT.username);
-        expect(pulls).toBe(0);
-        expect(await logs()).toHaveLength(0);
-      },
-    );
 
     it("failed log INSERT refuses the read without spilling subjects", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});

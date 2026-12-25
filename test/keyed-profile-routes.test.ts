@@ -7,7 +7,7 @@ import type { Db } from "../src/db/index";
 import { users } from "../src/db/schema";
 import { keyedMemberRead } from "../src/member-reads";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createDbProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MEMBER, PERSONAL_STRINGS, seed, SUBJECT } from "./helpers/member-data";
@@ -37,7 +37,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture?.reset();
     });
     afterAll(() => fixture?.dispose());
-    const request = async (app: ReturnType<typeof profilesApp>) =>
+    const request = async (app: ReturnType<typeof profilePages>) =>
       app.request(
         path,
         {
@@ -59,14 +59,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
       async (variant) => {
         let sabotage: unknown;
         const original = createDbProfileStore(fixture.db);
-        const app = profilesApp({
+        const app = profilePages({
           sessionStore: sessions,
           throttle: async () => ({ limited: false }),
           accessLog: (entry) => recordAccess(fixture.db, entry),
           store: {
             ...original,
-            async find(id) {
-              const member = await original.find(id);
+            async findWithViewerGames(id, viewerId) {
+              const member = await original.findWithViewerGames!(id, viewerId);
               const bindings = { ...env, ADMIN_DB: fixture.db };
               const db = (await dbFor({ env: bindings }))!;
               const query = () => db.select({ id: users.id, name: users.username }).from(users);
@@ -100,22 +100,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
       "refuses a %s returned key, not just a bad route parameter",
       async (variant) => {
         const original = createDbProfileStore(fixture.db);
-        const app = profilesApp({
+        const app = profilePages({
           sessionStore: sessions,
           accessLog: (entry) => recordAccess(fixture.db, entry),
           store: {
             ...original,
-            async find(id) {
-              const member = (await original.find(id))!;
+            async findWithViewerGames(id, viewerId) {
+              const result = (await original.findWithViewerGames!(id, viewerId))!;
               return {
-                ...member,
-                id:
-                  variant === "missing"
-                    ? undefined
-                    : variant === "invalid"
-                      ? "invalid-owner"
-                      : "123",
-              } as typeof member;
+                ...result,
+                member: {
+                  ...result.member,
+                  id:
+                    variant === "missing"
+                      ? undefined
+                      : variant === "invalid"
+                        ? "invalid-owner"
+                        : "123",
+                } as typeof result.member,
+              };
             },
           },
         });
@@ -130,13 +133,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .transaction(async (tx) => {
           await tx.execute(sql`alter table users drop column username`);
           const connection = tx as unknown as Db;
-          const app = profilesApp({
+          const app = profilePages({
             sessionStore: sessions,
             stats: async () => null,
             store: createDbProfileStore(connection),
             accessLog: (entry) => recordAccess(connection, entry),
           });
-          await denial(await request(app));
+          const res = await request(app);
+          await denial(res);
           const calls = vi.mocked(console.error).mock.calls;
           const alerts = calls
             .map(([line]) =>
@@ -149,10 +153,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             exception: "DrizzleQueryError",
             method: "GET",
             route: "/members/:user",
-          });
-          expect(console.error).toHaveBeenCalledWith("Profile request failed; refusing contents.", {
-            exception: "DrizzleQueryError",
-            request_id: undefined,
+            request_id: res.headers.get("x-request-id"),
           });
           const diagnostics = JSON.stringify(vi.mocked(console.error).mock.calls);
           for (const value of [
@@ -177,13 +178,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         .transaction(async (tx) => {
           await tx.execute(sql`alter table member_data_access_logs drop column subject_count`);
           const connection = tx as unknown as Db;
-          const app = profilesApp({
+          const app = profilePages({
             sessionStore: sessions,
             stats: async () => null,
             store: createDbProfileStore(connection),
             accessLog: (entry) => recordAccess(connection, entry),
           });
-          await denial(await request(app));
+          const res = await request(app);
+          await denial(res);
           const calls = vi.mocked(console.error).mock.calls;
           const alerts = calls
             .map(([line]) =>
@@ -196,10 +198,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
             exception: "DrizzleQueryError",
             method: "GET",
             route: "/members/:user",
+            request_id: res.headers.get("x-request-id"),
           });
           expect(console.error).toHaveBeenCalledWith(
             "Member read audit failed; refusing contents.",
-            { exception: "DrizzleQueryError", request_id: undefined },
+            { exception: "DrizzleQueryError", request_id: res.headers.get("x-request-id") },
           );
           expect(console.error).toHaveBeenCalledTimes(2);
           const diagnostics = JSON.stringify(vi.mocked(console.error).mock.calls);

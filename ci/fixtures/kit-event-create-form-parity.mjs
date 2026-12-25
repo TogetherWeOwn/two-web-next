@@ -202,5 +202,5 @@ export async function assertEventCreateFormParity({ hono, off, on, databaseUrl }
       await sql.end();
     }
   }
-  console.log("PASS Worker POST /events form admission, draft output and default-off fallback");
+  console.log("PASS Worker POST /events form admission, draft output and explicit rollback");
 }

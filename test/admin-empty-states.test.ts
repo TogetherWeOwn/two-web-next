@@ -1,7 +1,6 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderEvents, renderRoster, renderFeatured } from "./helpers/admin-pages";
 import { describe, expect, it } from "vitest";
 import { EVENT_PAGE_SIZE, eventEmptyText, parseEventListQuery } from "../src/admin/event-list";
-import { EventFormPage, EventsPage, FeaturedPage } from "../src/admin/pages";
 import type { EventRow, FeaturedRow } from "../src/admin/store";
 import type { RosterEntry } from "../src/admin/reads";
 import {
@@ -100,10 +99,8 @@ describe("admin zero-row empty-state copy", () => {
 });
 
 describe("admin zero-row tables degrade instead of crashing", () => {
-  it("renders the events empty state inside its scroll region with usable navigation", () => {
-    const html = String(
-      jsx(EventsPage, { rows: [], query: parseEventListQuery({}), hasNext: false }),
-    );
+  it("renders the events empty state inside its scroll region with usable navigation", async () => {
+    const html = await renderEvents([]);
     expect(html).toContain('data-testid="events-table"');
     expect(html).toContain('data-testid="events-table-scroll"');
     expect(html).toContain('colspan="5" data-testid="events-empty"');
@@ -116,14 +113,8 @@ describe("admin zero-row tables degrade instead of crashing", () => {
     expect(html).toContain("Sort by title");
   });
 
-  it("renders the filtered events empty state on later pages with a way back", () => {
-    const html = String(
-      jsx(EventsPage, {
-        rows: [],
-        query: parseEventListQuery({ q: "missing", page: "2" }),
-        hasNext: false,
-      }),
-    );
+  it("renders the filtered events empty state on later pages with a way back", async () => {
+    const html = await renderEvents([], parseEventListQuery({ q: "missing", page: "2" }));
     expect(html).toContain('data-testid="events-empty"');
     expect(html).toContain("No results on this page.");
     expect(html).not.toContain("No events match these filters.");
@@ -133,74 +124,35 @@ describe("admin zero-row tables degrade instead of crashing", () => {
     expect(html).not.toContain('rel="next"');
   });
 
-  it("renders the featured empty states inside their scroll region", () => {
-    const empty = String(
-      jsx(FeaturedPage, { rows: [], query: parseFeaturedListQuery({}), now: at }),
-    );
+  it("renders the featured empty states inside their scroll region", async () => {
+    const empty = await renderFeatured([]);
     expect(empty).toContain('data-testid="featured-table"');
     expect(empty).toContain('data-testid="featured-table-scroll"');
     expect(empty).toContain('colspan="5" data-testid="featured-empty"');
     expect(empty).toContain("No featured content yet.");
     expect(empty).toContain('data-testid="new-featured"');
-    const filtered = String(
-      jsx(FeaturedPage, { rows: [], query: parseFeaturedListQuery({ q: "absent" }), now: at }),
-    );
+    const filtered = await renderFeatured([], { q: "absent" });
     expect(filtered).toContain("No featured content matches these filters.");
   });
 
-  it("renders the roster empty states with their counts and search intact", () => {
-    const empty = String(
-      EventFormPage({
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster: [],
-        rosterQuery: parseRosterQuery({}),
-      }),
-    );
+  it("renders the roster empty states with their counts and search intact", async () => {
+    const empty = await renderRoster([]);
     expect(empty).toContain('data-testid="roster-table"');
     expect(empty).toContain('data-testid="roster-table-scroll"');
     expect(empty).toContain('colspan="4" data-testid="roster-empty"');
     expect(empty).toContain("No RSVPs yet.");
     expect(empty).toContain("RSVPs (0)");
     expect(empty).toContain('name="roster_q"');
-    const searched = String(
-      EventFormPage({
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster: [],
-        rosterQuery: parseRosterQuery({ roster_q: "absent" }),
-      }),
-    );
+    const searched = await renderRoster([], { roster_q: "absent" });
     expect(searched).toContain("No RSVPs match this member search.");
   });
 
-  it("still renders populated tables without any empty state", () => {
-    const events = String(
-      jsx(EventsPage, {
-        rows: [{ ...eventRow, goingCount: 1 }],
-        query: parseEventListQuery({}),
-        hasNext: false,
-      }),
-    );
+  it("still renders populated tables without any empty state", async () => {
+    const events = await renderEvents([{ ...eventRow, goingCount: 1 }]);
     expect(events).not.toContain("events-empty");
-    const featured = String(
-      jsx(FeaturedPage, { rows: [featuredRow], query: parseFeaturedListQuery({}), now: at }),
-    );
+    const featured = await renderFeatured([featuredRow]);
     expect(featured).not.toContain("featured-empty");
-    const roster = String(
-      EventFormPage({
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster: [rosterEntry],
-        rosterQuery: parseRosterQuery({}),
-      }),
-    );
+    const roster = await renderRoster([rosterEntry]);
     expect(roster).not.toContain("roster-empty");
     expect(roster).toContain("RSVPs (1)");
   });

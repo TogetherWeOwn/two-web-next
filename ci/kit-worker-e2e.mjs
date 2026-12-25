@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -373,12 +372,7 @@ export default {
 
   if (args.length) {
     const { assertHotzoneSignalParity } = await import("./fixtures/kit-hotzone-signal-parity.mjs");
-    const on = await startWorker("kit-hotzone-signal", worker, assets, undefined, {
-      KIT_ROUTE_HOTZONE_SIGNAL: "true",
-    });
-    await listen(on.child, on.origin, () => on.log);
-    await assertHotzoneSignalParity({ hono, off: kit, on, databaseUrl });
-    on.child.kill("SIGTERM");
+    await assertHotzoneSignalParity({ worker: kit, databaseUrl });
   }
 
   const opsEntry = join(scratch, "kit-ops.mjs");
@@ -555,22 +549,16 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
       (page.headers.get("content-security-policy") ?? "").includes(`'sha256-${leafHash}'`),
       `${leaf} CSP allowlists the leaf style hash`,
     );
-    assert.doesNotMatch(html, /rel="stylesheet"/, `${leaf} ships zero stylesheet links`);
-    assert.match(
-      html,
-      /<body[^>]*class="[^"]*base-theme content-theme/,
-      `${leaf} paints the Hono body class`,
-    );
-    const styleBlocks = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)];
-    assert.equal(styleBlocks.length, 1, `${leaf} inlines exactly one style block`);
-    const servedHash = createHash("sha256").update(styleBlocks[0][1], "utf8").digest("base64");
-    assert.equal(servedHash, leafHash, `${leaf} style block matches the CSP hash`);
+    assert.match(html, /rel="stylesheet" href="\/styles\.css"/, `${leaf} links shared styles`);
+    assert.match(html, /rel="stylesheet" href="\/theme\.css"/, `${leaf} links the theme`);
+    assert.match(html, /class="ember-shell base-theme[^"]*" data-theme="content"/);
+    assert.doesNotMatch(html, /<style[\s>]/i, `${leaf} keeps styles external`);
     return html;
   }
   for (const leaf of ["/about", "/faq"]) {
     await assertContentLeaf(await fetch(`${origin}${leaf}`), leaf);
   }
-  console.log("PASS generated Worker content-leaf zero-stylesheet contract");
+  console.log("PASS generated Worker content pages with linked styles");
 
   const stagingEntry = join(scratch, "kit-static.mjs");
   await writeFile(
@@ -686,9 +674,10 @@ export default {
     headers: { "content-type": "application/json" },
     body: "{}",
   });
-  assert.equal(api.status, 404, "disabled fixture ingress fails closed at the Hono API route");
+  assert.equal(api.status, 404, "disabled fixture ingress fails closed");
+  assert.equal(api.headers.get("x-two-renderer"), "kit");
   assert.equal((await api.json()).reason, "ingress_disabled");
-  console.log("PASS generated Worker Hono API dispatch");
+  console.log("PASS generated Worker disabled agent ingress on Kit");
 
   const form = await fetch(`${origin}/events/past`, {
     method: "POST",
@@ -902,6 +891,17 @@ export default {
     await prepareAdminDuplicateProbe(source, entry);
     return startWorker(name, entry, directory, secret, vars);
   }
+  // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
+  const rollback = {
+    KIT_ROUTE_PROFILE_WRITES: "false",
+    KIT_ROUTE_EVENT_WRITES: "false",
+    KIT_ROUTE_SEO: "false",
+    KIT_ROUTE_FEEDS: "false",
+    KIT_ROUTE_EVENT_JSON: "false",
+    KIT_ROUTE_PUBLIC_API: "false",
+    KIT_ROUTE_EVENT_MARKDOWN: "false",
+    KIT_ROUTE_SECURITY_TXT: "false",
+  };
   const honoEntry = join(repo, "src/worker.ts");
   const honoWithSession = await startAdminProbe(
     "hono-session",
@@ -909,6 +909,7 @@ export default {
       ? await prepareAdminLifecycleFixture(honoEntry, join(scratch, "hono-lifecycle.mjs"))
       : honoEntry,
     join(repo, "public"),
+    rollback,
   );
   const kitWithSession = await startAdminProbe(
     "kit-session",
@@ -916,6 +917,7 @@ export default {
       ? await prepareAdminLifecycleFixture(worker, join(scratch, "kit-off-lifecycle.mjs"))
       : worker,
     assets,
+    rollback,
   );
   await Promise.all(
     [honoWithSession, kitWithSession].map((instance) =>
@@ -934,9 +936,7 @@ export default {
         return instance.origin;
       },
     });
-    const profile = await startWorker("kit-profile-write", worker, assets, secret, {
-      KIT_ROUTE_PROFILE_WRITES: "true",
-    });
+    const profile = await startWorker("kit-profile-write", worker, assets, secret);
     await listen(profile.child, profile.origin, () => profile.log);
     const { assertKitProfileWriteParity } = await import("./fixtures/kit-profile-write-parity.mjs");
     const { prepareKitSteamFixture, fixtureSteamVars } = await import(
@@ -1182,7 +1182,7 @@ export default {
     });
     if (path === "/api/agent-events") {
       assert.equal(small.status, 404, "small body reaches the disabled ingress");
-      assert.equal(big.status, 413, "oversized body is forwarded and refused by Hono");
+      assert.equal(big.status, 413, "oversized body is refused before ingress");
     }
   }
   console.log("PASS generated Worker body forwarding");
@@ -1232,7 +1232,7 @@ export default {
   }
 
   const [eventWritesOn, eventJsonOn, publicApiOn, feedOn, combinedOn] = await Promise.all([
-    startKit("kit-event-writes-on", { KIT_ROUTE_EVENT_WRITES: "true" }),
+    startKit("kit-event-writes-default", {}),
     startKit("kit-event-json-on", {
       APP_URL: honoWithSession.origin,
       KIT_ROUTE_FEEDS: "false",
@@ -1250,7 +1250,6 @@ export default {
       KIT_ROUTE_FEEDS: "true",
       KIT_ROUTE_EVENT_JSON: "false",
       KIT_ROUTE_PUBLIC_API: "false",
-      KIT_ROUTE_SEO: "false",
     }),
     startKit("kit-event-json-and-feeds-on", {
       APP_URL: honoWithSession.origin,
@@ -1267,7 +1266,7 @@ export default {
   });
   await assertEventReadsParity({
     hono: honoWithSession,
-    unset: kitWithSession,
+    rollback: kitWithSession,
     feedOn,
     combinedOn,
     eventJsonOn,
@@ -1299,7 +1298,7 @@ export default {
       const appUrl = "https://policy.example.test";
       const [direct, enabled] = await Promise.all(
         [
-          ["hono-policy", join(repo, "src/worker.ts"), join(repo, "public"), undefined],
+          ["hono-policy", join(repo, "src/worker.ts"), join(repo, "public"), "false"],
           ["kit-policy", worker, assets, "true"],
         ].map(async ([name, main, assetsDirectory, flag]) => {
           const entry = join(scratch, `${name}.mjs`);
@@ -1398,6 +1397,7 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
       join(repo, "src/worker.ts"),
       join(repo, "public"),
       secret,
+      rollback,
     );
     await listen(markdownHono.child, markdownHono.origin, () => markdownHono.log);
     const { assertEventMarkdownParity } = await import("./fixtures/kit-event-markdown-parity.mjs");

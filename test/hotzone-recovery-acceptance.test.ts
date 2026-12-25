@@ -6,12 +6,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { Hono } from "hono";
+import app from "./helpers/site-app";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
-import type { Env } from "../src/env";
 import { emptyGrid } from "../src/hotzones/aggregates";
-import { registerHotzoneRoutes } from "../src/hotzones/routes";
+
 import { kitErrorCopy } from "../src/kit-errors";
 import {
   dispatchHotzonesRequest,
@@ -67,8 +66,7 @@ function fixture() {
   const poisonDb = { transaction } as unknown as Db;
   let currentDb: Db | null = null;
   const eventStore = vi.fn(() => currentDb);
-  const app = new Hono<{ Bindings: Env }>();
-  registerHotzoneRoutes(app);
+
   const env = {
     APP_URL,
     THROTTLE_STORE: throttleStore,
@@ -247,7 +245,7 @@ afterAll(() => {
   if (hotzoneBoundaryScratch) rmSync(hotzoneBoundaryScratch, { recursive: true, force: true });
 });
 
-describe("hotzone bad-season recovery (Hono 400)", () => {
+describe("hotzone bad-season recovery (site 400)", () => {
   it.each(PATHS)("answers %s with grammar plus index and signal links", async (path) => {
     const f = fixture();
     f.poison();
@@ -256,7 +254,7 @@ describe("hotzone bad-season recovery (Hono 400)", () => {
     });
     expect(response.status, path).toBe(400);
     expect(response.headers.get("content-type"), path).toContain("text/html");
-    expect(response.headers.get("cache-control"), path).toBe("no-store, private");
+    expect(response.headers.get("cache-control"), path).toBe("private, no-store");
     const body = await response.text();
     expectBrandedShell(body, "400", path);
     expectSeasonGrammar(body, path);
@@ -287,7 +285,7 @@ describe("hotzone bad-season recovery (Hono 400)", () => {
   );
 });
 
-describe("hotzone unknown-signal recovery (Hono 404)", () => {
+describe("hotzone unknown-signal recovery (site 404)", () => {
   it.each(UNKNOWN_SIGNALS)(
     "answers /hotzones/%s with the signal list plus index link",
     async (unknown) => {
@@ -557,7 +555,7 @@ describe("hotzone valid and outage stability", () => {
       const response = await f.request(`/hotzones/${signal}?season=2026`);
       expect(response.status, signal).toBe(200);
       const body = await response.text();
-      expect(body, signal).toContain(`<h1>${signal} hot zone</h1>`);
+      expect(body, signal).toContain(`<h1>Hot zones <span>· ${signal}</span></h1>`);
       expect(body, signal).not.toContain(INDEX_TESTID);
       for (const other of SIGNALS) expect(body, signal).not.toContain(SIGNAL_TESTID(other));
     },
@@ -618,9 +616,6 @@ describe("hotzone valid and outage stability", () => {
     const outageBranch = shell.slice(shell.lastIndexOf("{:else}"));
     expect(outageBranch).not.toContain(INDEX_TESTID);
     for (const signal of SIGNALS) expect(outageBranch).not.toContain(SIGNAL_TESTID(signal));
-    const maintenance = readSource("src/error-pages.tsx");
-    const maintenanceBranch = maintenance.slice(maintenance.indexOf("MaintenancePage"));
-    expect(maintenanceBranch).not.toContain(INDEX_TESTID);
   });
 
   it("still guards valid Kit paths and skips the guard for a bad season", async () => {
@@ -659,27 +654,8 @@ describe("hotzone shared signal vocabulary", () => {
     expect(source).not.toContain("['joins', 'voice', 'games']");
   });
 
-  it("keeps the helpers and Hono on the shared predicate", () => {
+  it("keeps the loaders on the shared predicate", () => {
     expect(readSource("src/kit-hotzones.ts")).toContain("isHotzoneSignal");
-    expect(readSource("src/hotzones/routes.tsx")).toContain("isHotzoneSignal");
     expect(readSource("src/hotzones/aggregates.ts")).toContain("HOTZONE_SIGNALS");
-  });
-});
-
-describe("hotzone recovery twin parity", () => {
-  it("pins the same recovery test ids on both twins", async () => {
-    const f = fixture();
-    const hono = await (
-      await f.request(`/hotzones?season=${BAD_SEASON}`, { headers: { accept: "text/html" } })
-    ).text();
-    const kit = kitHotzoneSources()
-      .map((s) => s.body)
-      .join("\n");
-    for (const testid of [INDEX_TESTID, ...SIGNALS.map(SIGNAL_TESTID), HOME_TESTID]) {
-      const inHono = hono.includes(`data-testid="${testid}"`);
-      const inKit = testid === HOME_TESTID ? true : kit.includes(`data-testid="${testid}"`);
-      expect(inHono, `Hono carries ${testid}`).toBe(true);
-      expect(inKit, `Kit carries ${testid}`).toBe(true);
-    }
   });
 });

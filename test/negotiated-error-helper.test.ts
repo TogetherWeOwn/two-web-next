@@ -1,6 +1,6 @@
 import { Hono } from "hono";
-import { jsx } from "hono/jsx/jsx-runtime";
-import { BadRequestPage } from "../src/error-pages";
+import { renderSitePage } from "../src/site-page";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
 import type { Env } from "../src/env";
@@ -21,7 +21,7 @@ vi.mock("postgres", () => ({
 describe("shared malformed-request negotiation", () => {
   it("retains the unsupported-media status in the reused browser shell", async () => {
     const app = new Hono();
-    app.get("/", (c) => c.html(jsx(BadRequestPage, { code: "415" }).toString(), 415));
+    app.get("/", async (c) => c.html(await renderSitePage({ kind: "error", code: 415 }), 415));
     const response = await app.request("/");
     expect(response.status).toBe(415);
     const html = await response.text();

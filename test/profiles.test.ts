@@ -20,7 +20,9 @@ import { sameOrigin } from "../src/same-origin";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
 import { writeKitProfile } from "../src/profiles/kit-write";
-import { profilesApp, PROFILE_WRITE_THROTTLE_PER_MINUTE } from "../src/profiles/routes";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+import { profilePages } from "./helpers/profiles-app";
+import { PROFILE_WRITE_THROTTLE_PER_MINUTE } from "../src/profiles/routes";
 import {
   createDbProfileStore,
   createMemoryProfileStore,
@@ -98,7 +100,7 @@ function harness(
   const sessions = createMemorySessionStore();
   const store = createMemoryProfileStore(seedMembers());
   const log: AccessEntry[] = [];
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async (e) => {
@@ -148,16 +150,15 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
     const fail = vi
       .spyOn(sessions, "get")
       .mockRejectedValue(new Error(`private-query ${BOB.userId} ${ALICE.userId}`));
-    const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+    const diagnostic = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const response = await app.request(`/members/${ALICE.userId}`, { headers: { cookie } }, env);
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       expect(await response.text()).not.toMatch(/alice|private-query|10000000000000000/);
-      expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
-        "profiles could not resolve the session; refusing.",
-        { exception: "Error" },
-      );
+      expect(diagnostic).toHaveBeenCalledExactlyOnceWith("kit session store unavailable", {
+        exception: "Error",
+      });
       expect(find).not.toHaveBeenCalled();
       expect(log).toHaveLength(0);
     } finally {
@@ -191,7 +192,7 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
     expect(html).toContain("alice");
     expect(html).toContain("Chess");
     expect(html).toContain("Europe/London");
-    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(html).toContain("&lt;b>x&lt;/b>");
     expect(html).not.toContain("<b>x</b>");
     expect(html).toContain('name="robots" content="noindex, nofollow"');
     expect(html).not.toContain("Edit your profile");
@@ -213,11 +214,15 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
         env,
       )
     ).text();
-    const adminLink =
-      '<a class="btn profile-secondary" href="/admin" data-testid="profile-admin-link">Moderator admin</a>';
+    const adminLink = '<a href="/admin">Admin</a>';
     expect(asMember).not.toContain("/admin");
     expect(asMod).toContain(adminLink);
-    expect(asMod.replace(adminLink, "")).toBe(asMember);
+    const memberLink = `href="/profile">${BOB.username}</a>`;
+    const moderatorLink = `href="/profile">${MOD.username}</a>`;
+    expect(asMember).toContain(memberLink);
+    expect(asMod).toContain(moderatorLink);
+    const normalized = asMod.replace(adminLink, "").replace(moderatorLink, memberLink);
+    expect(withoutSvelteMarkers(normalized)).toBe(withoutSvelteMarkers(asMember));
   });
 
   it("every signed-in member gets a sign-out form on both profile routes; only moderators get the admin link", async () => {
@@ -230,12 +235,8 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
       const headers = { cookie: await cookieFor(sessions, row) };
       for (const path of ["/profile", `/members/${ALICE.userId}`]) {
         const html = await (await app.request(path, { headers }, env)).text();
-        expect(html, `${row.username} ${path}`).toContain(
-          '<form method="post" action="/logout" data-testid="profile-signout">',
-        );
-        expect(html.includes('data-testid="profile-admin-link"'), `${row.username} ${path}`).toBe(
-          admin,
-        );
+        expect(html, `${row.username} ${path}`).toContain('<form method="post" action="/logout">');
+        expect(html.includes('href="/admin"'), `${row.username} ${path}`).toBe(admin);
       }
     }
   });
@@ -443,7 +444,7 @@ describe("member-access-log (memory doubles)", () => {
         if (result === "already_member") expect(html).toContain('data-testid="reinvite-link"');
         else
           expect(html).toContain(
-            "You are in. Finish Discord&#39;s rules screening before you can post.",
+            "You are in. Finish Discord's rules screening before you can post.",
           );
         expect(log).toHaveLength(1);
         expect(log[0]?.subjectUserIds).toEqual([ALICE.userId]);
@@ -591,7 +592,7 @@ describe("PATCH /members/:user (memory doubles)", () => {
 
   it("wrong origin is refused before anything else", async () => {
     const { app, sessions, store } = harness();
-    const mounted = new Hono<{ Bindings: Env }>().use("*", sameOrigin).route("/", app);
+    const mounted = new Hono<{ Bindings: Env }>().use("*", sameOrigin).route("/", app.writes);
     const res = await mounted.request(
       `/members/${ALICE.userId}`,
       form(
@@ -629,7 +630,7 @@ describe("PATCH /members/:user (memory doubles)", () => {
     async (partial) => {
       const { app, sessions, store } = harness();
       const escaped = vi.fn((_err: Error, c: Context) => c.text("Internal Server Error", 500));
-      app.onError(escaped);
+      app.writes.onError(escaped);
       const save = vi.spyOn(store, "save");
       let reads = 0;
       const body = new ReadableStream(
@@ -719,7 +720,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       .insert(profiles)
       .values({ userId: ALICE.userId, bio: "live bio", games: ["Chess"], timezone: "UTC" });
     const sessions = createMemorySessionStore();
-    const app = profilesApp({
+    const app = profilePages({
       sessionStore: sessions,
       store: createDbProfileStore(db),
       accessLog: (e) => recordAccess(db, e),
@@ -896,7 +897,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
   it("a throwing sink with real profile rows refuses the read (503)", async () => {
     await setup();
     const sessions = createMemorySessionStore();
-    const app = profilesApp({
+    const app = profilePages({
       sessionStore: sessions,
       store: createDbProfileStore(db),
       accessLog: async () => {

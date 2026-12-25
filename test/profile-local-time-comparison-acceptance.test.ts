@@ -8,10 +8,8 @@ import {
   OWNER,
   participationFixture,
   type Presentation,
-  type Renderer,
 } from "./helpers/profile-participation";
 
-const VIEWS = ["Hono", "Kit"] as const;
 const ARTIFACTS = ["source", "shipped"] as const;
 type Artifact = (typeof ARTIFACTS)[number];
 type Failure = "none" | "missing Intl" | "missing formatter" | "throwing formatter";
@@ -118,36 +116,35 @@ const CLOCKS = [
 ] as const;
 
 describe("profile local time comparison: route controls", () => {
-  for (const renderer of VIEWS) {
-    it(`${renderer} CONTROL member projection retains one keyed read and existing timezone`, async () => {
-      const fixture = await participationFixture("other member");
-      fixture.store.rows.get(OWNER)!.timezone = "Asia/Kathmandu";
-      const response = await fixture.request(renderer);
-      expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toMatch(/no-store/);
-      const html = await response.text();
-      expect(html).toContain("Timezone: Asia/Kathmandu");
-      expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
-      expect(fixture.audit).toHaveLength(1);
-    });
-    it(`${renderer} CONTROL guest cannot acquire member timezone`, async () => {
-      const fixture = await participationFixture("other member", { guest: true });
-      fixture.store.rows.get(OWNER)!.timezone = "Asia/Kathmandu";
-      const response = await fixture.request(renderer);
-      expect(response.status).toBe(302);
-      expect(await response.text()).not.toContain("Asia/Kathmandu");
-      expect(fixture.operations).toEqual([]);
-    });
-    it(`${renderer} CONTROL audit refusal does not expose the comparison or profile`, async () => {
-      const fixture = await participationFixture("other member", { auditOk: false });
-      const response = await fixture.request(renderer);
-      expect(response.status).toBe(503);
-      const html = await response.text();
-      expect(html).not.toContain("Compare local times");
-      expect(html).not.toContain("Fixture member");
-      expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
-    });
-  }
+  it("Kit CONTROL member projection retains one keyed read and existing timezone", async () => {
+    const fixture = await participationFixture("other member");
+    fixture.store.rows.get(OWNER)!.timezone = "Asia/Kathmandu";
+    const response = await fixture.request();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toMatch(/no-store/);
+    const html = await response.text();
+    expect(html).toContain("Timezone: Asia/Kathmandu");
+    expect(html.split("Private viewer marker")).toHaveLength(2);
+    expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
+    expect(fixture.audit).toHaveLength(1);
+  });
+  it("Kit CONTROL guest cannot acquire member timezone", async () => {
+    const fixture = await participationFixture("other member", { guest: true });
+    fixture.store.rows.get(OWNER)!.timezone = "Asia/Kathmandu";
+    const response = await fixture.request();
+    expect(response.status).toBe(302);
+    expect(await response.text()).not.toContain("Asia/Kathmandu");
+    expect(fixture.operations).toEqual([]);
+  });
+  it("Kit CONTROL audit refusal does not expose the comparison or profile", async () => {
+    const fixture = await participationFixture("other member", { auditOk: false });
+    const response = await fixture.request();
+    expect(response.status).toBe(503);
+    const html = await response.text();
+    expect(html).not.toContain("Compare local times");
+    expect(html).not.toContain("Fixture member");
+    expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
+  });
 });
 
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
@@ -216,7 +213,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
     }
 
     async function open(
-      renderer: Renderer,
       options: {
         artifact?: Artifact;
         presentation?: Presentation;
@@ -301,7 +297,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         if (url.pathname !== fixture.path && url.pathname !== `/members/${OWNER}`)
           return route.fulfill({ status: 204 });
         if (request.method() !== "GET") writes.push(request.method());
-        const response = await fixture.request(renderer, url.pathname, {
+        const response = await fixture.request(url.pathname, {
           method: request.method(),
           headers: request.headers(),
           body: request.postData() ?? undefined,
@@ -410,66 +406,65 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         await page.getByTestId("profile-edit").click();
     }
 
-    for (const renderer of VIEWS) {
-      for (const artifact of ARTIFACTS) {
-        for (const clock of CLOCKS) {
-          it(`${renderer}/${artifact} LCT-3 ${clock.id}: both dated local times describe one checked instant`, async () => {
-            const fixture = await open(renderer, {
-              artifact,
-              zone: clock.member,
-              device: clock.device,
-              instant: clock.instant,
-            });
-            expect(
-              await result(fixture.page).count(),
-              "LCT-2: no unsolicited comparison at mount",
-            ).toBe(0);
-            await activate(fixture.page);
-            const text = (await result(fixture.page).innerText()).replace(/\s+/g, " ");
-            const member = labelled(text, "member");
-            const device = labelled(text, "device");
-            expect(member).toContain(clock.member);
-            expect(member).toMatch(clock.memberDate);
-            expect(member).toMatch(clock.memberTime);
-            expect(device).toContain(clock.device);
-            expect(device).toMatch(clock.deviceDate);
-            expect(device).toMatch(clock.deviceTime);
-            const checked = text.slice(text.toLowerCase().indexOf("checked at"));
-            const utcTime = clock.instant.slice(11, 16);
-            expect(
-              checked.includes(clock.instant) ||
-                checked.includes(utcTime) ||
-                clock.memberTime.test(checked) ||
-                clock.deviceTime.test(checked),
-              "LCT-2: checked-at includes the requested instant, not an undated static caption",
-            ).toBe(true);
-            expect(text).not.toMatch(
-              /\b(?:is (?:available|online|offline)|last seen|available to play)\b/i,
-            );
-            await noEffects(fixture);
+    for (const artifact of ARTIFACTS) {
+      for (const clock of CLOCKS) {
+        it(`Kit/${artifact} LCT-3 ${clock.id}: both dated local times describe one checked instant`, async () => {
+          const fixture = await open({
+            artifact,
+            zone: clock.member,
+            device: clock.device,
+            instant: clock.instant,
           });
-        }
-        it(`${renderer}/${artifact} LCT-2 activation refreshes a frozen result, never a live clock`, async () => {
-          const fixture = await open(renderer, { artifact });
-          const { page } = fixture;
-          await activate(page);
-          const initial = await result(page).innerText();
-          await setBrowserTime(page, new Date("2026-07-16T20:45:00.000Z"));
-          await settle(page);
-          expect(await result(page).innerText()).toBe(initial);
-          await activate(page);
-          const refreshed = await result(page).innerText();
-          expect(refreshed).not.toBe(initial);
-          expect(labelled(refreshed, "member")).toMatch(civilDate("16", "July", "07"));
-          expect(labelled(refreshed, "member")).toMatch(/\b21:45\b|\b9:45\s*pm\b/i);
-          expect(labelled(refreshed, "device")).toMatch(/\b16:45\b|\b4:45\s*pm\b/i);
+          expect(
+            await result(fixture.page).count(),
+            "LCT-2: no unsolicited comparison at mount",
+          ).toBe(0);
+          await activate(fixture.page);
+          const text = (await result(fixture.page).innerText()).replace(/\s+/g, " ");
+          const member = labelled(text, "member");
+          const device = labelled(text, "device");
+          expect(member).toContain(clock.member);
+          expect(member).toMatch(clock.memberDate);
+          expect(member).toMatch(clock.memberTime);
+          expect(device).toContain(clock.device);
+          expect(device).toMatch(clock.deviceDate);
+          expect(device).toMatch(clock.deviceTime);
+          const checked = text.slice(text.toLowerCase().indexOf("checked at"));
+          const utcTime = clock.instant.slice(11, 16);
+          expect(
+            checked.includes(clock.instant) ||
+              checked.includes(utcTime) ||
+              clock.memberTime.test(checked) ||
+              clock.deviceTime.test(checked),
+            "LCT-2: checked-at includes the requested instant, not an undated static caption",
+          ).toBe(true);
+          expect(text).not.toMatch(
+            /\b(?:is (?:available|online|offline)|last seen|available to play)\b/i,
+          );
           await noEffects(fixture);
         });
-        it(`${renderer}/${artifact} LCT-2 one clock snapshot even when subsequent reads cross midnight`, async () => {
-          const fixture = await open(renderer, { artifact });
-          const { page } = fixture;
-          expect(await button(page).count(), "LCT-1: explicit activation exists").toBe(1);
-          await page.evaluate(`(() => {
+      }
+      it(`Kit/${artifact} LCT-2 activation refreshes a frozen result, never a live clock`, async () => {
+        const fixture = await open({ artifact });
+        const { page } = fixture;
+        await activate(page);
+        const initial = await result(page).innerText();
+        await setBrowserTime(page, new Date("2026-07-16T20:45:00.000Z"));
+        await settle(page);
+        expect(await result(page).innerText()).toBe(initial);
+        await activate(page);
+        const refreshed = await result(page).innerText();
+        expect(refreshed).not.toBe(initial);
+        expect(labelled(refreshed, "member")).toMatch(civilDate("16", "July", "07"));
+        expect(labelled(refreshed, "member")).toMatch(/\b21:45\b|\b9:45\s*pm\b/i);
+        expect(labelled(refreshed, "device")).toMatch(/\b16:45\b|\b4:45\s*pm\b/i);
+        await noEffects(fixture);
+      });
+      it(`Kit/${artifact} LCT-2 one clock snapshot even when subsequent reads cross midnight`, async () => {
+        const fixture = await open({ artifact });
+        const { page } = fixture;
+        expect(await button(page).count(), "LCT-1: explicit activation exists").toBe(1);
+        await page.evaluate(`(() => {
             const Native = Date;
             let instant = Native.parse('2026-07-15T23:59:00.000Z');
             const next = () => { const value = instant; instant += 120000; return value; };
@@ -479,185 +474,177 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
               get(target, key) { return key === 'now' ? next : Reflect.get(target, key); }
             });
           })()`);
-          await activate(page);
-          const text = await result(page).innerText();
-          expect(labelled(text, "member")).toMatch(civilDate("16", "July", "07"));
-          expect(labelled(text, "member")).toMatch(/\b00:59\b|\b12:59\s*am\b/i);
-          expect(labelled(text, "device")).toMatch(civilDate("15", "July", "07"));
-          expect(labelled(text, "device")).toMatch(/\b19:59\b|\b7:59\s*pm\b/i);
-          await noEffects(fixture);
-        });
-      }
-      for (const presentation of ["completed owner", "other member"] as const) {
-        it(`${renderer} LCT-1 ${presentation}: keyboard activates without submitting or moving focus`, async () => {
-          const fixture = await open(renderer, { presentation });
-          const { page } = fixture;
-          expect(await button(page).count()).toBe(1);
-          expect(
-            await page
-              .getByTestId("profile-timezone")
-              .locator("..")
-              .getByRole("button", { name: "Compare local times", exact: true })
-              .count(),
-          ).toBe(1);
-          for (let n = 0; n < 30; n++) {
-            await page.keyboard.press("Tab");
-            if (
-              await button(page).evaluate(
-                (element) => element === element.ownerDocument.activeElement,
-              )
+        await activate(page);
+        const text = await result(page).innerText();
+        expect(labelled(text, "member")).toMatch(civilDate("16", "July", "07"));
+        expect(labelled(text, "member")).toMatch(/\b00:59\b|\b12:59\s*am\b/i);
+        expect(labelled(text, "device")).toMatch(civilDate("15", "July", "07"));
+        expect(labelled(text, "device")).toMatch(/\b19:59\b|\b7:59\s*pm\b/i);
+        await noEffects(fixture);
+      });
+    }
+    for (const presentation of ["completed owner", "other member"] as const) {
+      it(`Kit LCT-1 ${presentation}: keyboard activates without submitting or moving focus`, async () => {
+        const fixture = await open({ presentation });
+        const { page } = fixture;
+        expect(await button(page).count()).toBe(1);
+        expect(
+          await page
+            .getByTestId("profile-timezone")
+            .locator("..")
+            .getByRole("button", { name: "Compare local times", exact: true })
+            .count(),
+        ).toBe(1);
+        for (let n = 0; n < 30; n++) {
+          await page.keyboard.press("Tab");
+          if (
+            await button(page).evaluate(
+              (element) => element === element.ownerDocument.activeElement,
             )
-              break;
-          }
-          expect(
-            await button(page).evaluate(
-              (element) => element === element.ownerDocument.activeElement,
-            ),
-          ).toBe(true);
-          await page.keyboard.press("Enter");
-          await settle(page);
-          expect(await result(page).count()).toBe(1);
-          expect(
-            await button(page).evaluate(
-              (element) => element === element.ownerDocument.activeElement,
-            ),
-          ).toBe(true);
-          const first = await result(page).innerText();
-          await setBrowserTime(page, new Date("2026-07-15T20:00:00.000Z"));
-          await page.keyboard.press("Space");
-          await settle(page);
-          expect(await result(page).innerText()).not.toBe(first);
-          await noEffects(fixture);
-        });
-      }
-      for (const zone of [null, "", "Mars/Olympus", "Europe/../London"]) {
-        it(`${renderer} LCT-4 CONTROL ${JSON.stringify(zone)} retains text with no active broken enhancement`, async () => {
-          const fixture = await open(renderer, { zone });
-          expect(await fixture.page.getByTestId("profile-timezone").isVisible()).toBe(true);
-          if (zone)
-            expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(zone);
-          expect(await button(fixture.page).count()).toBe(0);
-          expect(await result(fixture.page).count()).toBe(0);
-          await noEffects(fixture);
-        });
-      }
-      for (const failure of ["missing Intl", "missing formatter", "throwing formatter"] as const) {
-        it(`${renderer} LCT-4 CONTROL ${failure}: existing text survives without an unusable action`, async () => {
-          const fixture = await open(renderer, { failure });
-          expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(
-            "Europe/London",
-          );
-          expect(await button(fixture.page).count()).toBe(0);
-          expect(await result(fixture.page).count()).toBe(0);
-          await noEffects(fixture);
-        });
-      }
-      it(`${renderer} LCT-4 CONTROL no JS preserves member text and owner manual editor`, async () => {
-        const fixture = await open(renderer, {
-          javaScriptEnabled: false,
-          presentation: "completed owner",
-        });
+          )
+            break;
+        }
+        expect(
+          await button(page).evaluate((element) => element === element.ownerDocument.activeElement),
+        ).toBe(true);
+        await page.keyboard.press("Enter");
+        await settle(page);
+        expect(await result(page).count()).toBe(1);
+        expect(
+          await button(page).evaluate((element) => element === element.ownerDocument.activeElement),
+        ).toBe(true);
+        const first = await result(page).innerText();
+        await setBrowserTime(page, new Date("2026-07-15T20:00:00.000Z"));
+        await page.keyboard.press("Space");
+        await settle(page);
+        expect(await result(page).innerText()).not.toBe(first);
+        await noEffects(fixture);
+      });
+    }
+    for (const zone of [null, "", "Mars/Olympus", "Europe/../London"]) {
+      it(`Kit LCT-4 CONTROL ${JSON.stringify(zone)} retains text with no active broken enhancement`, async () => {
+        const fixture = await open({ zone });
+        expect(await fixture.page.getByTestId("profile-timezone").isVisible()).toBe(true);
+        if (zone)
+          expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(zone);
+        expect(await button(fixture.page).count()).toBe(0);
+        expect(await result(fixture.page).count()).toBe(0);
+        await noEffects(fixture);
+      });
+    }
+    for (const failure of ["missing Intl", "missing formatter", "throwing formatter"] as const) {
+      it(`Kit LCT-4 CONTROL ${failure}: existing text survives without an unusable action`, async () => {
+        const fixture = await open({ failure });
         expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(
           "Europe/London",
         );
         expect(await button(fixture.page).count()).toBe(0);
-        expect(await fixture.page.getByRole("textbox", { name: /timezone/i }).isEditable()).toBe(
-          true,
-        );
-        expect(await fixture.page.locator('[name="timezone"]').inputValue()).toBe("Europe/London");
-        expect(fixture.writes).toEqual([]);
-        expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
-      });
-      it(`${renderer} LCT-6 comparison uses saved timezone, never edits or clears a dirty owner draft`, async () => {
-        const fixture = await open(renderer, { presentation: "completed owner" });
-        const { page } = fixture;
-        await showEditor(page);
-        await page.locator('[name="timezone"]').fill("Asia/Tokyo");
-        await page.locator('[name="bio"]').fill("Unsaved game-night draft");
-        const before = await editorState(page);
-        expect(before.dirty).toBe(true);
-        await activate(page);
-        expect(labelled(await result(page).innerText(), "member")).toContain("Europe/London");
-        expect(await editorState(page)).toEqual(before);
+        expect(await result(fixture.page).count()).toBe(0);
         await noEffects(fixture);
-        await page.getByTestId("profile-cancel").click();
-        expect(await page.locator('[name="timezone"]').inputValue()).toBe("Europe/London");
-        expect((await editorState(page)).dirty).toBe(false);
-      });
-      it.each([
-        { compare: false, label: "CONTROL" },
-        { compare: true, label: "comparison" },
-      ])(
-        `${renderer} $label LCT-6 pending older save preserves a newer draft`,
-        async ({ compare }) => {
-          const fixture = await open(renderer, { presentation: "completed owner" });
-          const { page } = fixture;
-          if (compare) await activate(page);
-          await showEditor(page);
-          await page.locator('[name="timezone"]').fill("Asia/Tokyo");
-          let release!: () => void;
-          let arrived!: () => void;
-          const gate = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          const seen = new Promise<void>((resolve) => {
-            arrived = resolve;
-          });
-          await page.route("**/members/*", async (route) => {
-            if (route.request().method() !== "PATCH") return route.fallback();
-            arrived();
-            await gate;
-            return route.fallback();
-          });
-          try {
-            await trace("save-click", () => page.getByTestId("profile-save").click());
-            await trace("patch-arrival", () => seen);
-            await page.locator('[name="timezone"]').fill("Asia/Kathmandu");
-            const before = await editorState(page);
-            const beforeEffects = await page.evaluate("window.comparisonEffects");
-            const beforeRequests = fixture.dynamicRequests.slice();
-            const beforeOperations = fixture.operations.slice();
-            if (compare) await activate(page);
-            expect(await editorState(page)).toEqual(before);
-            expect(await page.evaluate("window.comparisonEffects")).toEqual(beforeEffects);
-            expect(fixture.dynamicRequests).toEqual(beforeRequests);
-            expect(fixture.operations).toEqual(beforeOperations);
-            const response = page.waitForResponse(
-              (response) => response.request().method() === "PATCH",
-            );
-            release();
-            expect((await response).status()).toBe(200);
-            await settle(page);
-            expect(await page.locator('[name="timezone"]').inputValue()).toBe("Asia/Kathmandu");
-            expect((await editorState(page)).dirty).toBe(true);
-            expect(fixture.writes).toEqual(["PATCH"]);
-            expect(
-              fixture.operations.filter((operation) => operation.method === "save"),
-            ).toHaveLength(1);
-            expect(fixture.store.rows.get(OWNER)?.timezone).toBe("Asia/Tokyo");
-            await page.getByTestId("profile-cancel").click();
-            expect(await page.locator('[name="timezone"]').inputValue()).toBe("Asia/Tokyo");
-            expect((await editorState(page)).dirty).toBe(false);
-          } finally {
-            release();
-          }
-        },
-      );
-      it(`${renderer} LCT-6 CONTROL device autofill remains a draft-only explicit action`, async () => {
-        const fixture = await open(renderer, { presentation: "completed owner" });
-        const { page } = fixture;
-        await showEditor(page);
-        const before = await editorState(page);
-        expect(before.timezone).toBe("Europe/London");
-        expect(before.dirty).toBe(false);
-        await page.getByRole("button", { name: /use this device.s timezone/i }).click();
-        expect(await page.locator('[name="timezone"]').inputValue()).toBe("America/New_York");
-        expect((await editorState(page)).dirty).toBe(true);
-        expect(fixture.store.rows.get(OWNER)?.timezone).toBe("Europe/London");
-        await noEffects(fixture);
-        await page.getByTestId("profile-cancel").click();
-        expect(await editorState(page)).toEqual(before);
       });
     }
+    it("Kit LCT-4 CONTROL no JS preserves member text and owner manual editor", async () => {
+      const fixture = await open({
+        javaScriptEnabled: false,
+        presentation: "completed owner",
+      });
+      expect(await fixture.page.getByTestId("profile-timezone").innerText()).toContain(
+        "Europe/London",
+      );
+      expect(await button(fixture.page).count()).toBe(0);
+      expect(await fixture.page.getByRole("textbox", { name: /timezone/i }).isEditable()).toBe(
+        true,
+      );
+      expect(await fixture.page.locator('[name="timezone"]').inputValue()).toBe("Europe/London");
+      expect(fixture.writes).toEqual([]);
+      expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
+    });
+    it("Kit LCT-6 comparison uses saved timezone, never edits or clears a dirty owner draft", async () => {
+      const fixture = await open({ presentation: "completed owner" });
+      const { page } = fixture;
+      await showEditor(page);
+      await page.locator('[name="timezone"]').fill("Asia/Tokyo");
+      await page.locator('[name="bio"]').fill("Unsaved game-night draft");
+      const before = await editorState(page);
+      expect(before.dirty).toBe(true);
+      await activate(page);
+      expect(labelled(await result(page).innerText(), "member")).toContain("Europe/London");
+      expect(await editorState(page)).toEqual(before);
+      await noEffects(fixture);
+      await page.getByTestId("profile-cancel").click();
+      expect(await page.locator('[name="timezone"]').inputValue()).toBe("Europe/London");
+      expect((await editorState(page)).dirty).toBe(false);
+    });
+    it.each([
+      { compare: false, label: "CONTROL" },
+      { compare: true, label: "comparison" },
+    ])(`Kit $label LCT-6 pending older save preserves a newer draft`, async ({ compare }) => {
+      const fixture = await open({ presentation: "completed owner" });
+      const { page } = fixture;
+      if (compare) await activate(page);
+      await showEditor(page);
+      await page.locator('[name="timezone"]').fill("Asia/Tokyo");
+      let release!: () => void;
+      let arrived!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const seen = new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
+      await page.route("**/members/*", async (route) => {
+        if (route.request().method() !== "PATCH") return route.fallback();
+        arrived();
+        await gate;
+        return route.fallback();
+      });
+      try {
+        await trace("save-click", () => page.getByTestId("profile-save").click());
+        await trace("patch-arrival", () => seen);
+        await page.locator('[name="timezone"]').fill("Asia/Kathmandu");
+        const before = await editorState(page);
+        const beforeEffects = await page.evaluate("window.comparisonEffects");
+        const beforeRequests = fixture.dynamicRequests.slice();
+        const beforeOperations = fixture.operations.slice();
+        if (compare) await activate(page);
+        expect(await editorState(page)).toEqual(before);
+        expect(await page.evaluate("window.comparisonEffects")).toEqual(beforeEffects);
+        expect(fixture.dynamicRequests).toEqual(beforeRequests);
+        expect(fixture.operations).toEqual(beforeOperations);
+        const response = page.waitForResponse(
+          (response) => response.request().method() === "PATCH",
+        );
+        release();
+        expect((await response).status()).toBe(200);
+        await settle(page);
+        expect(await page.locator('[name="timezone"]').inputValue()).toBe("Asia/Kathmandu");
+        expect((await editorState(page)).dirty).toBe(true);
+        expect(fixture.writes).toEqual(["PATCH"]);
+        expect(fixture.operations.filter((operation) => operation.method === "save")).toHaveLength(
+          1,
+        );
+        expect(fixture.store.rows.get(OWNER)?.timezone).toBe("Asia/Tokyo");
+        await page.getByTestId("profile-cancel").click();
+        expect(await page.locator('[name="timezone"]').inputValue()).toBe("Asia/Tokyo");
+        expect((await editorState(page)).dirty).toBe(false);
+      } finally {
+        release();
+      }
+    });
+    it("Kit LCT-6 CONTROL device autofill remains a draft-only explicit action", async () => {
+      const fixture = await open({ presentation: "completed owner" });
+      const { page } = fixture;
+      await showEditor(page);
+      const before = await editorState(page);
+      expect(before.timezone).toBe("Europe/London");
+      expect(before.dirty).toBe(false);
+      await page.getByRole("button", { name: /use this device.s timezone/i }).click();
+      expect(await page.locator('[name="timezone"]').inputValue()).toBe("America/New_York");
+      expect((await editorState(page)).dirty).toBe(true);
+      expect(fixture.store.rows.get(OWNER)?.timezone).toBe("Europe/London");
+      await noEffects(fixture);
+      await page.getByTestId("profile-cancel").click();
+      expect(await editorState(page)).toEqual(before);
+    });
   },
 );

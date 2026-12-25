@@ -1,10 +1,26 @@
+import { parse } from "parse5";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
 import { allowedRoom, homeVoiceFixture } from "./fixtures/kit-home-voice";
+import { htmlText } from "./helpers/html-text";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 let renderPage: RenderPage;
 let cleanup: (() => void) | undefined;
+
+const heroPills = (html: string) =>
+  Array.from(html.matchAll(/<p class="strap\b[^>]*>([\s\S]*?)<\/p>/g), ([, pill]) =>
+    htmlText(pill!),
+  );
+
+/** The pill is a flex box. Each of these wraps as a column of its own. */
+const pillColumns = (html: string) =>
+  elements(parse(html))
+    .filter((el) => attr(el, "class")?.split(/\s+/).includes("strap"))
+    .flatMap((pill) => pill.childNodes)
+    .map(textOf)
+    .filter((text) => text.trim());
 
 const INVITE_URL = "https://discord.gg/invite";
 const APP_URL = "https://example.test";
@@ -94,6 +110,8 @@ describe("Kit home SSR render: live voice", () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('href="/join" data-testid="join"');
     expect(html).not.toContain(allowedRoom);
+    expect(heroPills(html)).toEqual(["A close-knit gaming clan / mostly evenings / 18+"]);
+    expect(htmlText(html)).toContain("From our Discord · Updated 12 s ago");
   });
 
   it("shows a member the rooms beside their RSVP and keeps raw IDs out of the page", () => {
@@ -114,6 +132,8 @@ describe("Kit home SSR render: live voice", () => {
     expect(html).toContain("Your RSVP");
     expect(html).toContain(`href="${INVITE_URL}">Open Discord`);
     expect(html).not.toMatch(/100000000000001|channelId/);
+    expect(heroPills(html)).toEqual(["From our Discord · Updated 12 s ago"]);
+    expect(html.match(/From our Discord/g)).toHaveLength(1);
   });
 
   it("distinguishes observed quiet rooms from frozen activity without a move control", () => {
@@ -124,6 +144,15 @@ describe("Kit home SSR render: live voice", () => {
     expect(frozen).toContain('Last synced <span data-live-age-text="">3 min</span> ago');
     expect(frozen).toContain("Live numbers are catching up.");
     expect(frozen).not.toMatch(/In voice now|Pull me in/);
+    expect(heroPills(frozen)).toEqual(["From our Discord · Last synced 3 min ago"]);
+    expect(heroPills(renderPage(data))).toEqual([
+      "A close-knit gaming clan / mostly evenings / 18+",
+    ]);
+  });
+
+  it.each(["member", "frozen"] as const)("wraps the %s update as one sentence", (state) => {
+    const html = renderPage(baseData({ session: memberSession, voice: homeVoiceFixture(state) }));
+    expect(pillColumns(html)).toEqual(heroPills(html));
   });
 });
 
@@ -162,9 +191,9 @@ describe("Kit home SSR render: session-aware header and hero", () => {
       expect(html).not.toContain("In voice now");
       if (stale) {
         expect(html).toContain('data-stale="true"');
-        expect(html).toContain("Last seen");
-        expect(html).toContain('datetime="2026-09-30T12:00:00.001Z"');
-        expect(html).toContain("2026-09-30 12:00:00.001 UTC");
+        expect(html).toContain(
+          'Last seen <time datetime="2026-09-30T12:00:00.001Z">Wed 30 Sep, 12:00 UTC</time>',
+        );
       } else {
         expect(html).not.toContain("Last seen");
       }
@@ -426,13 +455,14 @@ describe("Kit home SSR render: independently degraded panels", () => {
     expect(html).toMatch(/<dt>Prospect<\/dt>\s*<dd>0<\/dd>/);
   });
 
-  it("names the empty schedule and keeps the join entry point", () => {
+  it("names the empty schedule and asks guests to join once", () => {
     const html = renderPage(baseData());
     expect(html).toContain('data-testid="home-events-empty"');
     expect(html).toContain("Nothing scheduled yet.");
     expect(html).toContain("No new starts in this preview.");
     expect(html).toContain('data-state="empty"');
-    expect(html).toContain('data-testid="home-events-join"');
+    expect(html).toContain('href="/join" data-testid="home-events-empty-link"');
+    expect(html).not.toContain('data-testid="home-events-join"');
     for (const session of [null, memberSession]) {
       const empty = renderPage(baseData({ session }));
       const discord = session ? "/discord" : "/join";

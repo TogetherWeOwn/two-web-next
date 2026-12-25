@@ -1,3 +1,4 @@
+import site from "./app";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import app from "../src/index";
@@ -213,7 +214,7 @@ describe("web queue behavior (fixture-only)", () => {
         ...baseEnv,
         INTERNAL_ACTION_QUEUE: { send },
       } as unknown as Env;
-      const res = await app.request(
+      const res = await site.request(
         new URL(path, env.APP_URL).toString(),
         { method: "GET", headers: { origin: new URL(env.APP_URL).origin } },
         env,

@@ -1,3 +1,4 @@
+import { renderRsvpButton } from "./helpers/event-pages";
 // route-inventory: GET /e/:key
 // route-inventory: POST /e/:key/rsvp
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +14,7 @@ import app from "./app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import type { PublicEvent, ViewerRsvp } from "../src/events/reads";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import type { KitEventDetailModel } from "../src/events/kit-detail";
@@ -223,7 +224,7 @@ function expectNoSyncLine(html: string): void {
   }
 }
 
-const hono = (props: Parameters<typeof RsvpButton>[0]): string => String(RsvpButton(props));
+const hono = (props: Parameters<typeof renderRsvpButton>[0]): string => renderRsvpButton(props);
 
 describe("Hono soft-answer SSR", () => {
   it.each(["maybe", "not_going"] as const)(

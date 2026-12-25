@@ -1,9 +1,9 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderEventPage, renderCalendarPage } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
 import { utcToWall, wallToUtc } from "../src/admin/validation";
 import { eventJson } from "../src/events/routes";
 import { eventIcs, eventsRss, googleCalendarUrl, icsInstant, rssDate } from "../src/events/feeds";
-import { EventPage, EventsCalendarPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import {
   calendarZone,
@@ -85,20 +85,18 @@ function surfaceInstants(
 }
 
 async function renderPage(e: PublicEvent): Promise<string> {
-  const html = await jsx(EventPage, {
+  const html = await renderEventPage({
+    now: new Date(e.startsAt.getTime() - 60000),
     e,
-    neighbors: { previous: null, next: null },
-    related: [],
     appUrl: APP_URL,
-    jsonLd: "{}",
-  }).toString();
+  });
   expect(html).toContain(e.title);
   return html;
 }
 
 async function renderCalendar(e: PublicEvent, month: string): Promise<string> {
   const state: CalendarState = { view: "calendar", month, q: "", game: "", past: false, page: 1 };
-  const html = await jsx(EventsCalendarPage, {
+  const html = await renderCalendarPage({
     state,
     upcoming: [e],
     past: [],
@@ -112,7 +110,7 @@ async function renderCalendar(e: PublicEvent, month: string): Promise<string> {
     member: false,
     inviteUrl: "https://discord.gg/fixture",
     appUrl: APP_URL,
-  }).toString();
+  });
   expect(html).toContain('data-testid="events-calendar-grid"');
   return html;
 }

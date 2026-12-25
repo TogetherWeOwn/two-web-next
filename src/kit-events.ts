@@ -210,6 +210,7 @@ export type KitEventsModelFor = (args: {
   linkCatalogGame: boolean;
   discord: DiscordEventsSource;
   now: Date;
+  requestId?: string;
 }) => Promise<CalendarPageModel>;
 
 export interface KitEventsLoadArgs {
@@ -309,6 +310,7 @@ export async function loadEventsPage(
       linkCatalogGame: catalogBuildEnabled() && env.IGDB_GAMES_ENABLED === "true",
       discord: discordForFn(env),
       now,
+      requestId,
     });
   } catch (err) {
     reportEventsLoadFailure(err, setHeaders, vary, requestId, method);

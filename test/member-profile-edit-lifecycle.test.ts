@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { jsx } from "hono/jsx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PROFILE_COPY,
@@ -9,7 +8,7 @@ import {
   PROFILE_NEW_MEMBER_TESTID,
   PROFILE_PENDING_TESTID,
 } from "../src/islands/contracts";
-import { ProfilePage } from "../src/profiles/pages";
+import { renderProfile } from "./helpers/profile-view";
 
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 
@@ -1160,7 +1159,7 @@ describe("shipped member-profile edit lifecycle", () => {
   });
 
   it("preserves the visible no-JS POST form and hides enhancement-only re-edit control", () => {
-    const html = jsx(ProfilePage, {
+    const html = renderProfile({
       member: {
         id: "100000000000000001",
         username: "Fixture",
@@ -1171,13 +1170,13 @@ describe("shipped member-profile edit lifecycle", () => {
       },
       isOwner: true,
       appUrl: "https://next.example.test",
-    }).toString();
+    });
     expect(html).toMatch(
       /<form method="post" action="\/members\/100000000000000001" data-testid="profile-form">/,
     );
     expect(html).toContain('name="_method" value="PATCH"');
     expect(html).toMatch(
-      /<div data-testid="profile-edit-control" hidden=""><button class="btn" type="button" data-testid="profile-edit-again">/,
+      /<div data-testid="profile-edit-control" hidden=""><button[^>]* type="button" data-testid="profile-edit-again">/,
     );
     expect(html).toContain('data-testid="profile-bio"');
     expect(html).toContain('data-testid="profile-games"');
@@ -1185,7 +1184,7 @@ describe("shipped member-profile edit lifecycle", () => {
     expect(html).toContain('name="website"');
     expect(html).toContain('name="formOpenedAt"');
     expect(html).toContain('type="reset" data-testid="profile-cancel"');
-    const viewer = jsx(ProfilePage, {
+    const viewer = renderProfile({
       member: {
         id: "100000000000000001",
         username: "Fixture",
@@ -1196,7 +1195,7 @@ describe("shipped member-profile edit lifecycle", () => {
       },
       isOwner: false,
       appUrl: "https://next.example.test",
-    }).toString();
+    });
     expect(viewer).not.toContain('data-testid="profile-edit-again"');
     expect(viewer).not.toContain('data-testid="profile-new-member"');
   });

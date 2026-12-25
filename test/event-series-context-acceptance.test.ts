@@ -3,7 +3,7 @@ import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { renderSeriesDetail as renderDetail } from "./helpers/event-series-context-render";
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -259,13 +259,13 @@ function seriesNavSection(html: string): string {
   return match[0];
 }
 
-describe("series context on Hono event detail (hermetic)", () => {
+describe("series context on the served event page (hermetic)", () => {
   it("RED: renders the series-hosts line with the current host first", async () => {
     const f = seriesFixture({ currentId: 11 });
     const response = await f.request();
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain('data-testid="event-organizer">Jo');
+    expect(html).toMatch(/data-testid="event-organizer"[^>]*>Jo/);
     expect(html).toContain("Series hosts");
     expect(seriesHostsText(html)).toBe("Jo, Riley, Sam");
   });
@@ -324,7 +324,7 @@ describe("series context on Hono event detail (hermetic)", () => {
     const response = await f.request();
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain('data-testid="event-organizer">Solo');
+    expect(html).toMatch(/data-testid="event-organizer"[^>]*>Solo/);
     expect(html).not.toContain("event-series-hosts");
     expect(html).not.toContain("event-series-nav");
     expect(html).not.toContain("event-series-previous");
@@ -355,7 +355,7 @@ describe("series context on Hono event detail (hermetic)", () => {
     expect(f.eventKeyQueries()).toHaveLength(1);
   });
 
-  it("a rejected series query degrades only that Hono slice, never the detail response", async () => {
+  it("a rejected series query degrades only the series section, never the detail response", async () => {
     const f = seriesFixture({
       currentId: 11,
       rejectSeries: true,
@@ -367,7 +367,7 @@ describe("series context on Hono event detail (hermetic)", () => {
     expect(response.headers.get("vary")).toBe("Cookie");
     const html = await response.text();
     expect(html).toContain("Game night 11");
-    expect(html).toContain('data-testid="event-organizer">Jo');
+    expect(html).toMatch(/data-testid="event-organizer"[^>]*>Jo/);
     expect(html).toContain(`href="/e/${key(30)}"`);
     expect(html).toContain(`href="/e/${key(31)}"`);
     expect(html).toContain('data-island="rsvp-button"');
@@ -376,12 +376,12 @@ describe("series context on Hono event detail (hermetic)", () => {
     expect(f.seriesQueries()).toHaveLength(1);
   });
 
-  it("a recurring singleton reads hidden siblings but emits no Hono series markup", async () => {
+  it("a recurring singleton reads hidden siblings but emits no series markup", async () => {
     const f = seriesFixture({ currentId: 10, singleton: true });
     const response = await f.request();
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain('data-testid="event-organizer">Riley');
+    expect(html).toMatch(/data-testid="event-organizer"[^>]*>Riley/);
     expect(html).not.toContain("event-series-hosts");
     expect(html).not.toContain("event-series-nav");
     expect(f.seriesQueries()).toHaveLength(1);
@@ -522,7 +522,7 @@ function kitLink(id: number): Record<string, unknown> {
 }
 
 describe("series context in Kit detail presentation (hermetic SSR)", () => {
-  it("RED: renders the same hosts line, copy and testids as Hono", async () => {
+  it("renders the same hosts line, copy and testids as the served page", async () => {
     const html = await renderDetail({
       ...(await baseKitModel()),
       series: { hosts: ["Jo", "Riley", "Sam"], previous: kitLink(10), next: kitLink(12) },

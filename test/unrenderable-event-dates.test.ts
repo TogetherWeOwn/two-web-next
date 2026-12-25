@@ -13,7 +13,7 @@ import {
   listPast,
   listUpcoming,
 } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { registerEventRoutes } from "./helpers/events-app";
 import { createMemberDataFixture, testDatabaseUrl } from "./helpers/member-data-db";
 
 const raw = process.env.DATABASE_URL;

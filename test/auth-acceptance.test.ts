@@ -241,7 +241,7 @@ describe("W15 session lifetime, rotation and logout", () => {
     expect(expired.headers.getSetCookie()).toHaveLength(0);
   });
 
-  it("a failed rotation returns a guest and never sets a replacement cookie", async () => {
+  it("a failed rotation keeps the authenticated page and issues no replacement session", async () => {
     const { store, env: e } = isolated();
     const login = await qaLogin(e);
     const failing: SessionStore = {
@@ -255,8 +255,10 @@ describe("W15 session lifetime, rotation and logout", () => {
       ROSTER_STORE: knownRoster,
       SESSION_STORE: failing,
     } as Env);
-    expect(await res.text()).toContain("Sign in with Discord");
-    expect(res.headers.getSetCookie()).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("QA Member");
+    expect(res.headers.getSetCookie()).toEqual([expect.stringMatching(`^${AUTH_STATUS_COOKIE}=`)]);
+    expect(await store.get(await hashToken(bearer(login)))).not.toBeNull();
   });
 
   it("two simultaneous reads have only one successful rotation of the same token", async () => {

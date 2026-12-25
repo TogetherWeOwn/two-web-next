@@ -73,11 +73,11 @@ function fixture(opts: { events?: (typeof events.$inferSelect)[]; featured?: boo
   const featured = opts.featured ?? true;
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof events.$inferSelect)[];
   let eventQueries = 0;
+  const memberReads: unknown[][] = [];
   let featuredQueries = 0;
   let upcomingEntered = false;
   let featuredEntered = false;
   const db = drizzle(async (sql: string, params: unknown[]) => {
-    void params;
     if (sql.includes('from "featured_contents"')) {
       featuredEntered = true;
       featuredQueries += 1;
@@ -94,6 +94,10 @@ function fixture(opts: { events?: (typeof events.$inferSelect)[]; featured?: boo
     if (sql.includes('"timezone"') && !sql.includes('"title"')) return { rows: [] };
     if (sql.includes("discord_event_id") && !sql.includes('"title"')) return { rows: [] };
     if (sql.includes('from "rsvps"')) {
+      if (sql.includes('inner join "events"')) {
+        memberReads.push(params);
+        return { rows: [] };
+      }
       eventQueries += 1;
       return { rows: [] };
     }
@@ -124,6 +128,7 @@ function fixture(opts: { events?: (typeof events.$inferSelect)[]; featured?: boo
     db,
     env,
     counts: () => ({ eventQueries, featuredQueries }),
+    memberReads,
     contentEntered: () => ({ upcoming: upcomingEntered, featured: featuredEntered }),
   };
 }
@@ -135,7 +140,7 @@ afterEach(() => {
 });
 
 describe("homepage concurrent reads", () => {
-  it("starts the upcoming + featured reads before the session resolves", async () => {
+  it("starts featured before session resolution and loads events for the resolved viewer", async () => {
     const f = fixture();
     const store = (f.env as unknown as Record<string, unknown>).SESSION_STORE as ReturnType<
       typeof createMemorySessionStore
@@ -143,7 +148,7 @@ describe("homepage concurrent reads", () => {
     const token = newSessionToken();
     await store.create({
       tokenHash: await hashToken(token),
-      userId: "user-1",
+      userId: "100000000000000042",
       username: "member-one",
       avatar: null,
       member: true,
@@ -173,15 +178,17 @@ describe("homepage concurrent reads", () => {
       (res) => ((response = res), res),
     );
     try {
-      await vi.waitUntil(() => f.contentEntered().upcoming && f.contentEntered().featured, {
+      await vi.waitUntil(() => f.contentEntered().featured, {
         timeout: 2000,
       });
       expect(sessionResolved).toBe(false);
+      expect(f.contentEntered().upcoming).toBe(false);
     } finally {
       releaseSession();
       await pending;
     }
     expect(response?.status).toBe(200);
+    expect(f.contentEntered().upcoming).toBe(true);
     const html = await response!.text();
     expect(html).toContain("member-one");
     expect(html).toContain("Game night 1");
@@ -214,7 +221,7 @@ describe("homepage guest-invariant cache", () => {
     const token = newSessionToken();
     await store.create({
       tokenHash: await hashToken(token),
-      userId: "user-1",
+      userId: "100000000000000042",
       username: "member-one",
       avatar: null,
       member: true,
@@ -233,6 +240,7 @@ describe("homepage guest-invariant cache", () => {
     expect(html).toContain("member-one");
     expect(html).toContain("Game night 1");
     expect(f.counts()).toEqual(afterGuest);
+    expect(f.memberReads).toEqual([["100000000000000042", "event-1"]]);
   });
 
   it("consumes a one-shot flash once and never leaks it to the next viewer", async () => {

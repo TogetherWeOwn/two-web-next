@@ -6,8 +6,7 @@ import {
   gameMarkdownSlugFromPath,
 } from "./games/routes";
 
-import { Context } from "hono";
-import { deleteCookie } from "hono/cookie";
+import { clearedCookieHeader } from "./http/signed-cookie";
 import {
   EVENT_MARKDOWN_ENDPOINT_ID,
   EVENT_MARKDOWN_PATH,
@@ -30,7 +29,7 @@ import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
-import { endpointFailure, negotiatedPageRefusal } from "./error-responses";
+import { endpointFailure, negotiatedPageRefusal, opsCrossOriginResponse } from "./error-responses";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
@@ -41,9 +40,9 @@ import type { RecoveryRender } from "./recovery-outcome";
 import { isKitNoticeDocument, readKitRestoredWrite } from "./kit-restored-write";
 import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 import { type MemberRead, memberReadResponse } from "./member-reads";
-import { JOIN_RESULT_COOKIE, deleteOpts } from "./return-journey";
-import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origin";
-import { isTrustedHost } from "./trust-hosts";
+import { JOIN_RESULT_COOKIE } from "./return-journey";
+import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS } from "./http/same-origin";
+import { isTrustedHost } from "./http/trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_DUPLICATE_FORM_PATH,
@@ -193,6 +192,7 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   { method: "GET", path: "/hotzones/joins", enabled: true, reads: "public" },
   { method: "GET", path: "/hotzones/voice", enabled: true, reads: "public" },
   { method: "GET", path: "/hotzones/games", enabled: true, reads: "public" },
+  KIT_HOTZONE_SIGNAL_ROUTE,
   {
     method: "GET",
     path: "/leaderboards/members",
@@ -340,7 +340,11 @@ function enabledRouteFor(
     reservedReleases?: readonly RouteDecision[];
   } = {},
 ): OwnedRoute | undefined {
-  const normalized = normalizePath(decision.path, stripData);
+  // A malformed single signal still has a specific season/unknown-signal
+  // refusal. Never let a decoding failure select a grid or a different page.
+  const normalized =
+    normalizePath(decision.path, stripData) ??
+    (/^\/hotzones\/[^/]+$/.test(decision.path) ? decision.path : null);
   if (normalized === null || isInNamespace(normalized, KIT_ASSET_ROOT)) return undefined;
   const reserved = isReservedPath(normalized);
   const upper = decision.method.toUpperCase();
@@ -705,8 +709,7 @@ async function dispatchOwnedRequest(
   const admin = deps.admin;
   if (admin && admitsKitAdmin(event.request, event.url, event.isDataRequest, deps.appUrl)) {
     const queuePreview =
-      admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW === "true" &&
-      event.request.method === "GET" &&
+      (admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW ?? "true") === "true" &&
       event.route?.id === KIT_QUEUE_PREVIEW_ID &&
       decideRoute(event.request, [KIT_QUEUE_PREVIEW_ROUTE], event.url);
     const featuredLegacy = familyRouteFor(event, ROUTE_MANIFEST, [
@@ -776,8 +779,6 @@ async function dispatchKitAdminRequest(
   const started = performance.now();
   const requestId = requestReference(request);
   setReleaseMetadata(deps.versionMetadata);
-  const context = new Context<{ Bindings: Env }>(request, { env, path: url.pathname });
-  context.set("requestId", requestId);
   const finish = async (response: Response) => {
     const referrerPolicy = response.headers.get("referrer-policy");
     const result = await finishKitResponse(
@@ -790,13 +791,18 @@ async function dispatchKitAdminRequest(
     writeHttpRequestLog(request, requestId, route, result.status, started);
     return result;
   };
-  const originRefused = await sameOrigin(context, async () => {});
-  if (originRefused) return finish(originRefused);
+  if (!isSameOriginAllowed(request, env.APP_URL, url))
+    return finish(await opsCrossOriginResponse(request, requestId));
   if (queuePreview || endpoint) {
     event.locals = { ...(event.locals as object), requestId };
     return finish(await deps.resolve(event));
   }
-  const admission = await kitAdminAdmission(context, () => deps.sessionFor?.(event));
+  const admission = await kitAdminAdmission(
+    request,
+    env,
+    () => deps.sessionFor?.(event),
+    requestId,
+  );
   if (admission.kind === "refused") return finish(admission.response);
   event.locals = { ...(event.locals as object), ...admission.locals, requestId };
   if (read) {
@@ -858,9 +864,15 @@ async function dispatchFromManifest(
   deps: HookDispatchDeps,
   manifest: OwnedRoute[],
 ): Promise<Response> {
-  // No page hydrates, so nothing on the site asks for a page's __data.json.
-  if (event.isDataRequest) return deps.honoFetch(event.request);
-  const route = decideRoute(event.request, manifest, event.url);
+  // No page hydrates. The literal /hotzones/__data.json was itself an
+  // unknown signal, unlike a data request beneath a signal.
+  const route = decideRoute(
+    event.request,
+    manifest,
+    event.isDataRequest ? new URL(event.request.url) : event.url,
+  );
+  if (event.isDataRequest && route?.path !== KIT_HOTZONE_SIGNAL_ROUTE.path)
+    return deps.honoFetch(event.request);
   if (
     event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||
     event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
@@ -894,6 +906,14 @@ async function finishKitResponse(
   const decorated = decorateKitResponse(response, event, deps.appUrl, deps.featuredImageHosts);
   await allowlistKitFallbackStyle(decorated);
   return decorated;
+}
+
+function withResponseCookies(response: Response, cookies: string | readonly string[]): Response {
+  const result = new Response(response.body, response);
+  for (const cookie of typeof cookies === "string" ? [cookies] : cookies) {
+    result.headers.append("set-cookie", cookie);
+  }
+  return result;
 }
 
 async function dispatchKitRequest(
@@ -936,10 +956,13 @@ async function dispatchKitRequest(
     writeHttpRequestLog(event.request, requestId, route.path, result.status, started);
     return result;
   }
-  if (route === KIT_HOTZONE_SIGNAL_ROUTE) {
-    const context = new Context<{ Bindings: Env }>(event.request);
-    const season = context.req.query("season") ?? null;
-    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400, requestId);
+  if (route.path === KIT_HOTZONE_SIGNAL_ROUTE.path) {
+    const season = new URL(event.request.url).searchParams.get("season");
+    const refused = await refuseHotzone(
+      event.request,
+      parseSeasonParam(season) ? 404 : 400,
+      requestId,
+    );
     return finishKitResponse(refused, event, deps, requestId);
   }
   if (api && route.reads === "public") {
@@ -1058,15 +1081,7 @@ async function dispatchKitRequest(
         accountDocument || adminDocument
           ? await deps.authStatusCookieFor(event, accountDocument)
           : null;
-      if (cookie) {
-        const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookie) response = withResponseCookies(response, cookie);
     } catch (err) {
       console.warn("kit auth-status probe unavailable; rendering without probe cookie.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1083,17 +1098,7 @@ async function dispatchKitRequest(
   if (documentRotationFor) {
     try {
       const cookies = await documentRotationFor(event);
-      if (cookies) {
-        const headers = new Headers(response.headers);
-        for (const cookie of typeof cookies === "string" ? [cookies] : cookies) {
-          headers.append("set-cookie", cookie);
-        }
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookies) response = withResponseCookies(response, cookies);
     } catch (err) {
       console.warn("kit document rotation unavailable; rendering without renewal.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1103,15 +1108,7 @@ async function dispatchKitRequest(
   if (deps.adminRenewalFor && releasedAdminRenewsSession(route, event, response)) {
     try {
       const cookie = await deps.adminRenewalFor(event);
-      if (cookie) {
-        const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookie) response = withResponseCookies(response, cookie);
     } catch (err) {
       console.warn("kit admin renewal unavailable; rendering without renewal.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1119,10 +1116,7 @@ async function dispatchKitRequest(
     }
   }
   if (releasedProfileConsumesJoinFlash(route, event, response)) {
-    const c = new Context(event.request);
-    c.res = response;
-    deleteCookie(c, JOIN_RESULT_COOKIE, deleteOpts);
-    response = c.res;
+    response = withResponseCookies(response, clearedCookieHeader(JOIN_RESULT_COOKIE));
   }
   if (
     response.status === 200 &&
@@ -1149,10 +1143,7 @@ async function dispatchKitRequest(
         html,
       )
     ) {
-      const c = new Context(event.request);
-      c.res = response;
-      deleteCookie(c, EXPIRED_WRITE_COOKIE, deleteOpts);
-      response = c.res;
+      response = withResponseCookies(response, clearedCookieHeader(EXPIRED_WRITE_COOKIE));
       response.headers.set("cache-control", "private, no-store");
       response.headers.delete("etag");
     }
@@ -1294,15 +1285,20 @@ function familyRouteFor(
           !route.dynamic.matches(pathname, decoded)
         )
           continue;
-      } else if (
-        id !== pathname ||
-        route.path !== pathname ||
-        decoded !== pathname ||
-        pathname.includes("[") ||
-        pathname.includes(":") ||
-        pathname.includes("%")
-      )
-        continue;
+      } else {
+        // Only these two tools previously accepted shared links with escaped characters.
+        const path: string =
+          route.path === CROSSPLAY_PATH || route.path === PLANNER_PATH ? decoded : pathname;
+        if (
+          id !== path ||
+          route.path !== path ||
+          decoded !== path ||
+          path.includes("[") ||
+          path.includes(":") ||
+          path.includes("%")
+        )
+          continue;
+      }
       if (selected) return undefined;
       selected = { route, family };
     }

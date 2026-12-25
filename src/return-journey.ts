@@ -1,9 +1,9 @@
 import type { Context } from "hono";
-import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
+import { deleteCookie, getSignedCookie } from "hono/cookie";
 import type { Env } from "./env";
 import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
 import { safeNext } from "./join/service";
-import { expiredWriteBounce } from "./write-recovery";
+import { expiredWriteResponse } from "./write-recovery";
 
 export const LOGIN_NEXT_COOKIE = "__Host-two_login_next";
 export const LOGIN_INTENDED_COOKIE = "__Host-two_login_intended";
@@ -47,23 +47,31 @@ export async function loginNextCookie(raw: string | undefined, secret: string): 
  * them into the ordinary Discord OAuth flow (legacy url.intended). GET/HEAD
  * only — a bounced write goes back to the page, never into a re-submit.
  */
-export async function bounceToLogin(c: Ctx): Promise<Response> {
-  if (!["GET", "HEAD"].includes(c.req.method)) return expiredWriteBounce(c);
-  if (c.req.method === "GET" || c.req.method === "HEAD") {
-    const url = new URL(c.req.url);
-    const dest = url.pathname + url.search;
-    if (safeNext(dest)) {
-      await setSignedCookie(c, LOGIN_INTENDED_COOKIE, dest, c.env.SESSION_SECRET, {
-        ...cookieOpts,
-        maxAge: JOURNEY_TTL_SECONDS,
-      });
-    } else {
-      deleteCookie(c, LOGIN_INTENDED_COOKIE, deleteOpts);
-    }
-  }
-  c.header("cache-control", "no-store, private");
-  c.header("vary", "Cookie");
-  return c.redirect("/auth/discord", 302);
+export function bounceToLogin(c: Ctx): Promise<Response> {
+  return loginBounceResponse(c.req.raw, c.req.path, c.env, c.get("requestId"));
+}
+
+export async function loginBounceResponse(
+  request: Request,
+  path: string,
+  env: Pick<Env, "APP_URL" | "SESSION_SECRET">,
+  requestId?: string,
+): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return expiredWriteResponse(request, path, env, requestId);
+  const url = new URL(request.url);
+  const next = safeNext(url.pathname + url.search);
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: "/auth/discord",
+      "cache-control": "no-store, private",
+      vary: "Cookie",
+      "set-cookie": next
+        ? await loginIntendedCookie(next, env.SESSION_SECRET)
+        : clearedCookieHeader(LOGIN_INTENDED_COOKIE),
+    },
+  });
 }
 
 /**

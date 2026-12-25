@@ -58,7 +58,7 @@ export type KitLocals = KitRequestSession & KitReturnJourney;
 
 export type RequestSessionDeps = {
   sessionSecret: string;
-  store: SessionStore;
+  store: SessionStore | (() => Promise<SessionStore>);
   roleRecheck: RoleRecheckConfig | null;
 };
 
@@ -127,9 +127,10 @@ async function readKitSession(request: Request, deps: RequestSessionDeps): Promi
   const raw = cookies[SESSION_COOKIE];
   if (!isValidSessionToken(raw)) return GUEST;
   const tokenHash = await hashToken(raw);
+  const store = typeof deps.store === "function" ? await deps.store() : deps.store;
   let row;
   try {
-    row = await deps.store.get(tokenHash);
+    row = await store.get(tokenHash);
   } catch (err) {
     console.warn("kit session store unavailable", { exception: exceptionClass(err) });
     return UNKNOWN;
@@ -137,7 +138,7 @@ async function readKitSession(request: Request, deps: RequestSessionDeps): Promi
   if (!row) return GUEST;
   const statusHash = sessionReadFacts(row, tokenHash)?.statusHash;
   if (deps.roleRecheck) {
-    const refreshed = await refreshSessionRoles(deps.store, tokenHash, row, deps.roleRecheck);
+    const refreshed = await refreshSessionRoles(store, tokenHash, row, deps.roleRecheck);
     if (!refreshed) return GUEST;
     row = refreshed;
   }
@@ -261,7 +262,7 @@ export function kitSessionBridge(env: Env): (event: HookEventLike) => Promise<Ki
         try {
           return await resolveRequestSession(event.request, {
             sessionSecret: env.SESSION_SECRET,
-            store: await storeForRequest(env, event.request),
+            store: () => storeForRequest(env, event.request),
             roleRecheck: roleRecheckConfigFor(env),
           });
         } catch (err) {

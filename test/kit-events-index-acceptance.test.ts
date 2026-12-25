@@ -251,7 +251,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     await fixture?.dispose();
   });
 
-  it("Hono GET /events renders seeded rows, calendar controls, navigation and guest chrome", async () => {
+  it("Kit GET /events renders seeded rows, calendar controls, navigation and guest chrome", async () => {
     __resetAnonEventCacheForTests();
     await fixture.reset();
     await seedListRows();
@@ -262,7 +262,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     expectCookieVaryToken(res.headers.get("vary") ?? "");
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+    expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
 
     const html = await res.text();
     expect(html).toContain("Acceptance list seed Alpha");
@@ -286,7 +286,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     expect(html).toContain('href="/events.md"');
     expect(html).toContain('class="skip-link"');
     expect(html).toContain('id="main"');
-    expect(html).toContain("Welcome, guest");
+    expect(html).toContain('aria-label="Sign in with Discord"');
     expect(html).toContain('data-testid="signin"');
     expect(html).toContain("/auth/discord?next=%2Fevents");
     expect(html).toContain("Join the Discord");
@@ -296,7 +296,7 @@ describe.skipIf(!process.env.DATABASE_URL)("events index journey (agent-testdb)"
     expect(html).not.toContain('data-testid="join-result"');
   });
 
-  it("Kit load+render preserves the seeded Hono listing contract", async () => {
+  it("Kit load and render preserve the seeded listing contract", async () => {
     __resetAnonEventCacheForTests();
     await fixture.reset();
     await seedListRows();

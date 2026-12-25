@@ -369,7 +369,7 @@ export function machineParityWorker(inner, probePath, kit) {
           fixture,
         );
       const read = (path, method, fixture) => {
-        const bindings = { APP_URL, KIT_ROUTE_EVENT_MARKDOWN: "true", ...fixture };
+        const bindings = { APP_URL, KIT_ROUTE_EVENT_MARKDOWN: String(kit), ...fixture };
         const input = new Request(new URL(path, APP_URL), {
           method,
           headers: { accept: "application/json", "if-none-match": "*" },
@@ -378,17 +378,17 @@ export function machineParityWorker(inner, probePath, kit) {
       };
       await checkAgentCreate(post);
       const mcpPost = (path, body, headers, fixture) =>
-        post(path, body, headers, { ...fixture, KIT_ROUTE_MCP: "true" });
+        post(path, body, headers, { ...fixture, KIT_ROUTE_MCP: String(kit) });
       const owner = kit ? "kit" : null;
       await checkMcpAdmission(
-        (path, init, fixture) => send(path, init, { ...fixture, KIT_ROUTE_MCP: "true" }),
+        (path, init, fixture) => send(path, init, { ...fixture, KIT_ROUTE_MCP: String(kit) }),
         owner,
         APP_URL,
       );
       await checkMcpStream(mcpPost, owner, false);
       await checkMcpStream(mcpPost, owner, true);
       if (kit) {
-        await checkMcpStream(post, null, false);
+        await checkMcpStream(post, "kit", false);
         for (const flag of ["false", "TRUE"]) {
           const off = await send("/mcp", { method: "OPTIONS" }, { KIT_ROUTE_MCP: flag });
           assert.equal(off.status, 200);
@@ -446,7 +446,7 @@ export function machineDisconnectWorker(inner, probePath) {
       const flag = env.KIT_ROUTE_MCP;
       const bindings = { APP_URL: url.origin, ADMIN_DB: adminDb, KIT_ROUTE_MCP: flag };
       const response = await withEnv(bindings, () => inner.fetch(request, bindings, ctx));
-      checkMcpHeaders(response, flag === "true" ? "kit" : null);
+      checkMcpHeaders(response, flag === "false" ? null : "kit");
       return response;
     },
   };

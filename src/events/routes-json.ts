@@ -107,3 +107,13 @@ export function registerJsonRoutes(app: App, readFragmentSession: SessionReader)
     eventCollectionJson(honoReadWire(c), () => readFragmentSession(c)),
   );
 }
+
+export function registerEventDetailJson(app: App, readFragmentSession: SessionReader): void {
+  app.get("/events/:key", (c) =>
+    eventDetailJson(
+      honoReadWire(c),
+      () => c.req.param("key"),
+      () => readFragmentSession(c),
+    ),
+  );
+}

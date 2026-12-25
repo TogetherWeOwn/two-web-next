@@ -490,7 +490,7 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
     }
   });
 
-  it("authenticated /events behind a held session lock answers 503 honest, then 200", async () => {
+  it("/events behind a held session lock serves the public calendar without private data, then recovers", async () => {
     const seeded = createPostgresSessionStore(seedPool as unknown as Sql);
     const cookie = await cookieFor(seeded, MEMBER);
     const holder = holderClient();
@@ -514,7 +514,14 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
       const outcome = await raceBounded(pending);
       expect(outcome.settled, "held session render must answer bounded").toBe(true);
       if (!outcome.settled || "error" in outcome) throw new Error("unbounded session render wait");
-      await expectBrandedOutage((outcome as { value: Response }).value);
+      const fallback = outcome.value;
+      expect(fallback.status).toBe(200);
+      expect(fallback.headers.get("cache-control")).toContain("no-store");
+      expect(fallback.headers.get("set-cookie")).toBeNull();
+      const body = await fallback.text();
+      expect(body).not.toContain(MEMBER.username);
+      expect(body).not.toContain(MEMBER.userId);
+      for (const pattern of LEAK_PATTERNS) expect(body).not.toMatch(pattern);
     } finally {
       runtime.enabled = false;
       await holder.unsafe("ROLLBACK").catch(() => {});

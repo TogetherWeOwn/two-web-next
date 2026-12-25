@@ -66,7 +66,9 @@ export async function assertStaticTextParity(fetchWorker) {
 
   const pair = async (path, status, options = {}, kit = true) => {
     const enabled = await send(path, { ...options, status, flag: "true", kit });
-    const off = await send(path, { ...options, status, kit: false });
+    const shipped = await send(path, { ...options, status, kit });
+    const off = await send(path, { ...options, status, flag: "false", kit: false });
+    assert.deepEqual(shipped, enabled, `${options.method ?? "GET"} ${path}: default route`);
     assert.deepEqual(enabled, off, `${options.method ?? "GET"} ${path}: wire parity`);
     return enabled;
   };
@@ -190,7 +192,9 @@ export async function assertStaticTextParity(fetchWorker) {
     false,
   );
   await pair("/discord", 404, { headers: { host: "foreign.example.test" } }, false);
-  await pair("/events.md", 503, {}, false);
-  const event = await pair("/e/01j0000000000000000000abcd.md?keep=1", 301, {}, false);
+  // Static text must never claim event Markdown, even when that family rolls back.
+  const rollback = { bindings: { KIT_ROUTE_EVENT_MARKDOWN: "false" } };
+  await pair("/events.md", 503, rollback, false);
+  const event = await pair("/e/01j0000000000000000000abcd.md?keep=1", 301, rollback, false);
   assert.equal(event.headers.location, "/e/01J0000000000000000000ABCD.md?keep=1");
 }

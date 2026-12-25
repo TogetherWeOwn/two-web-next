@@ -427,6 +427,20 @@ function forbiddenJsonBody(requestId: string | undefined) {
   };
 }
 
+export async function forbiddenPageResponse(
+  request: Request,
+  requestId?: string,
+): Promise<Response> {
+  const headers = { "cache-control": "no-store, private", vary: "Accept" };
+  const supportReference = safeRequestId(requestId);
+  if (negotiateErrorAccept(request.headers.get("accept")).type === "application/json")
+    return Response.json(forbiddenJsonBody(supportReference), { status: 403, headers });
+  return new Response(await errorDocument({ code: 403, supportReference }), {
+    status: 403,
+    headers: { ...headers, "content-type": "text/html; charset=UTF-8" },
+  });
+}
+
 export function forbidden(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);

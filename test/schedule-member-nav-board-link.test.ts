@@ -144,15 +144,15 @@ beforeEach(() => {
 });
 
 describe("schedule member nav board link", () => {
-  it("omits the board link from the Hono member render", async () => {
+  it("links the board on a signed-in member request", async () => {
     const { store, cookie } = await memberCookie();
     const res = await app.request("/events", { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(primaryNavOf(html)).toContain('<a href="/events"');
-    expect(primaryNavOf(html)).not.toContain(BOARD_LINK);
-    expect(html).not.toContain(BOARD_LINK);
-    expect(html).toContain('<a class="btn" href="/discord">Open Discord</a>');
+    expect(primaryNavOf(html)).toContain(BOARD_LINK);
+    expect(html.split(BOARD_LINK)).toHaveLength(2);
+    expect(html).toContain(`<a class="ember-who" href="/profile">${MEMBER}</a>`);
   });
 
   it("links the board from the Kit member render", async () => {
