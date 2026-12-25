@@ -35,9 +35,22 @@ case "$action" in
     echo "url=$url" >>"${GITHUB_OUTPUT:-/dev/null}"
     ;;
   destroy)
-    if ! out="$(npx wrangler delete --name "$name" --force 2>&1)"; then
-      echo "$out" >&2
-      grep -qiE 'does not exist|10007' <<<"$out" || exit 1
+    # `wrangler delete` also lists KV namespaces, which the staging token may not do, so it
+    # fails after the Worker is gone. This sends the same delete request and nothing else.
+    reply="$(mktemp)"
+    trap 'rm -f "$reply"' EXIT
+    status="$(curl --silent --show-error --max-time 60 --retry 3 --retry-all-errors \
+      --request DELETE --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+      --output "$reply" --write-out '%{http_code}' \
+      "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/services/$name?force=true")"
+    # Codes 10007 and 10090 mean that the Worker does not exist.
+    if [[ "$status" != 204 ]] && ! node -e '
+      const { success, errors } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const gone = errors?.some(({ code }) => code === 10007 || code === 10090);
+      process.exit(success === true || gone ? 0 : 1)' <"$reply"; then
+      echo "Could not delete $name (HTTP $status):" >&2
+      cat "$reply" >&2
+      exit 1
     fi
     ;;
   *)
