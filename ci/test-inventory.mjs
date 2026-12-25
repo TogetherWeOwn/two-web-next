@@ -1815,7 +1815,6 @@ function selftest() {
     const excluded = [...vitestExcludedTests(repoRoot)].sort();
     assert.deepEqual(excluded, [
       "test/json-smoke.test.mjs",
-      "test/promotion-smoke-identity-acceptance.test.mjs",
       "test/revision-check.test.mjs",
       "test/smoke-ordinary-traffic-identity-acceptance.test.mjs",
       "test/smoke-public-api-acceptance.test.mjs",

@@ -31,10 +31,10 @@ wrangler.jobs.jsonc`, never in a file, PR, log or argv value:
 - `BOT_ENDPOINT_URL`, `BOT_KEY_ID`, `BOT_SHARED_SECRET` — required for
   delivery. A missing value fails every bot job terminally (`BotTerminalError`,
   `queue.failing` alert, never acked as success). Confirm present before
-  resuming delivery or replaying real messages. The staging deploy workflow
-  enforces this fail-closed (`node ci/check-jobs-secrets.mjs` runs before the
-  jobs Worker deploy and refuses when any of the three names is absent), so an
-  automatic deploy after merge can never attach the jobs consumer without them.
+  resuming delivery or replaying real messages. No workflow checks this on
+  staging. Step 0 of the handoff runs `node ci/check-jobs-secrets.mjs`, which
+  refuses when any of the three names is absent. Do not attach the jobs
+  consumer until it passes.
 - `QA_AUTH_TOKEN` — staging only; gates the alert-probe path through
   `qaEnabled()` with the staging `APP_URL`.
 
@@ -210,70 +210,56 @@ already running keeps the token it read and may send DMs for up to its
 
 ## Coordinated hold (required before any handoff mutation)
 
-The handoff needs a bounded exclusive hold across three lanes that no single
-workflow serializes: the staging deploy lane (the nightly `release-nightly`
-concurrency group in `.github/workflows/release.yml`, which runs
-`scripts/deploy.sh staging` and its migrations), the production migration lane
-(`production-db-migrate` concurrency group in
-`.github/workflows/db-migrate.yml`), and
-the Operator queue/cron mutations below. One quiet Actions page or one
-concurrency group never proves the other two are idle.
+No workflow deploys staging, and none touches its queues or cron schedules, so
+there is no workflow to disable. Both staging Workers change only when
+someone runs Wrangler or uses the Cloudflare dashboard. No lock covers that, and
+a quiet Actions page does not prove that nobody is doing it. The hold is an
+agreement between the people who can change staging.
 
-Establish the hold before provisioning any missing BOT secret: the deploy
-workflow fires on every green main CI (`workflow_run` on `ci`), and once
-`node ci/check-jobs-secrets.mjs` sees the three BOT names it detaches the web
-consumers and attaches `two-web-jobs` itself with no pause-delivery step. Treat
-secret provisioning as a covered handoff mutation, not a pre-step outside the
-hold.
+These workflows can run during the hold:
 
-- Make the hold enforceable for the window, not just acknowledged: disable
-  both automatic lanes before the first mutation —
-  `gh workflow disable release.yml` and `gh workflow disable db-migrate.yml` — then
-  re-enable both when the handoff is done or aborted —
-  `gh workflow enable release.yml` and `gh workflow enable db-migrate.yml` — unless the
-  handoff rolled back, in which case leave both disabled per Rollback
-  until the cause is fixed. After re-enabling, verify
-  `gh workflow list --all` shows both `Release` and `db-migrate` as active:
-  a workflow left disabled silently drops later `workflow_run` events.
-  An acknowledgement on the card thread alone does not stop the lane. (There
-  is no approval gate to leave pending: the `staging` environment has no
-  required reviewers, so only the disable commands freeze anything.)
-  The staging migration hold (`vars.STAGING_MIGRATION_HOLD`, exactly `false`
-  to release) is independent of this lane disable: it holds staging
-  migrations and the whole staging deploy even while both workflows are
-  enabled, and the handoff does not change it.
-- Open the deploy, db-migrate and ci Actions pages (the `ci.yml` workflow for
-  the exact main SHA counts: a still-running ci run on main triggers a deploy
-  when it ends and shows on neither of the other two pages) and confirm no run
-  is in flight on any of them before the first mutation, and re-confirm with
-  the exact-SHA gate (`node ci/staging-deploy-gate.mjs`) before each Cloudflare
-  mutation.
-- The gate script is Actions-only by default: outside Actions
-  `process.env.GITHUB_EVENT_PATH` is undefined and it exits 1 with a TypeError.
-  Run it by hand from a main checkout at the gate SHA with:
-  `printf '{"repository":{"full_name":"TogetherWeOwn/two-web-next"}}' >
-  /tmp/staging-gate-event.json` then `GITHUB_EVENT_NAME=workflow_dispatch
-  GITHUB_EVENT_PATH=/tmp/staging-gate-event.json
-  GITHUB_REPOSITORY=TogetherWeOwn/two-web-next GITHUB_REF=refs/heads/main
-  GITHUB_SHA=$(git rev-parse HEAD) GITHUB_TOKEN=$(gh auth token) node
-  ci/staging-deploy-gate.mjs`. The checkout SHA must equal `GITHUB_SHA`.
-- Record the hold on the handoff card thread with named owner
-  acknowledgements, a start time and an expiry (at most 2h; release explicitly
-  when done). An expired hold is not a hold: re-acknowledge before continuing.
-- While the hold is active, any new deploy or migration run aborts the handoff:
-  stop, re-record the rollback pointers and the backlog, and re-enter under a
-  fresh hold.
+- `deploy-production.yml` runs on every merge to `main`. It changes only the
+  production Workers, queues and database.
+- `preview.yml` deploys a separate Worker for each labeled PR. A preview can add
+  messages to the staging queues, but it consumes none and has no cron schedule.
+- `release.yml` tags a release and deploys nothing.
+
+For the hold:
+
+- Record it on the handoff card thread with named owner acknowledgements, a
+  start time and an expiry (at most 2h; release explicitly when done). An
+  expired hold is not a hold: re-acknowledge before continuing.
+- Everyone who can change staging agrees to run no `wrangler` command against
+  `two-web-next`, `two-web-jobs` or the two staging queues, and no staging
+  migration, until the hold is released.
+- Provision a missing BOT secret inside the hold, not before it: `secret put`
+  creates a new `two-web-jobs` version at once.
+- Before each Cloudflare mutation, run
+  `npx --no-install wrangler deployments status --name <worker> --json` for both
+  Workers. If a version is neither the step-0 one nor one this handoff
+  deployed, someone else deployed: abort the handoff, re-record the rollback
+  pointers and the backlog, and re-enter under a fresh hold.
 - Source changes to this runbook or the pinned configs need ordinary
   exact-head CI and an independent review before they count as the packet.
 
 ## Handoff sequence (authorized Operator, serialized)
 
-Run under the coordinated hold above with no deploy in flight. Re-verify
-exact-SHA CI (`node ci/staging-deploy-gate.mjs`) before each Cloudflare
-mutation. Detach before attach so two consumers never exist.
+Run under the coordinated hold above, from a clean checkout of the `main` commit
+you deploy. Detach before attach so two consumers never exist.
+
+Before step 1, check CI for that exact commit. The command must print
+`completed success` once. Do not use `ci/staging-deploy-gate.mjs`: it requires
+CI jobs that no longer exist, so it always refuses.
 
 ```bash
-# 0. Record the rollback pointers and the backlog (read-only).
+gh run list --workflow ci.yml --branch main --event push --commit "$(git rev-parse HEAD)" \
+  --json status,conclusion --jq '.[] | "\(.status) \(.conclusion)"'
+```
+
+```bash
+# 0. Check the secret names, then record the rollback pointers and the backlog
+# (read-only). Stop here if the first command fails.
+node ci/check-jobs-secrets.mjs
 npx --no-install wrangler deployments status --name two-web-next --json
 npx --no-install wrangler deployments status --name two-web-jobs --json
 npx --no-install wrangler queues consumer list two-sync-event
@@ -336,47 +322,34 @@ consumers are queue-side attachments and cron schedules are trigger settings
 applied outside versions, so rolling back both Workers alone leaves
 `two-web-jobs` still owning both consumers and both crons. Move them back
 explicitly after the version rollbacks (same pre-handoff settings the web
-Worker ran with: `max_retries` 10, batch 10, timeout 5). First freeze the deploy lane
-and the migrate lane until the cause is fixed: run `gh workflow disable release.yml`
-and `gh workflow disable db-migrate.yml` before anything else, then list every
-non-terminal `Release` and `ci` run on main. Address both workflows by file name,
-scope to main, and filter out only `completed`
-(`gh run list --workflow release.yml --branch main --json databaseId,status,headBranch --jq '.[]
-| select(.status != "completed" and .headBranch == "main")'`, `gh run list --workflow ci.yml --branch main --json databaseId,status,headBranch --jq '.[]
-| select(.status != "completed" and .headBranch == "main")'`):
-the plain workflow-name lookup stops resolving once the lane is disabled, an unscoped list would cancel other open PRs' `ci` runs, and
-filtering on a single queued status misses the run the `release-nightly`
-concurrency group holds as pending behind an executing deploy
-(`cancel-in-progress: false`). Cancel every listed run except an in-progress deploy first — a pending run starts as soon as the executing deploy finishes and would pass the secrets gate and re-attach `two-web-jobs` — then let the in-progress deploy finish rather than cancelling it mid-mutation,
-cancel the remainder with `gh run cancel <run-id>`. Re-list both workflows and confirm only `completed` runs remain, and only then start the wrangler
-commands below. The step-0 record stays immutable:
-never overwrite the pre-handoff version pointers; if a deploy completed in the
-meantime, log its new live version IDs under separate incident names, re-read
-`wrangler queues consumer list` for both queues and the live schedules, and apply
-the moves below against the original pre-handoff pointers. Disabling stops
-future triggers; the hold treats existing runs as surviving the disable, so the rollback
-carries the same in-flight check.
-Re-enable both (`gh workflow enable release.yml` and `gh workflow enable db-migrate.yml`)
-explicitly after the cause is fixed and the revert or fix is on main, then
-verify `gh workflow list --all` shows both `Release` and `db-migrate` as active:
-a lane left disabled silently drops later `workflow_run` events. `db-migrate`
-is the production migration path, so a rolled-back handoff must not strand it
-disabled. `db-migrate` serves only the `production` target, and production is live (the apex serves `two-web-next-production`
-since 2026-10-10; cutover closed 2026-10-12 — see docs/runbook.md), so the
-freeze covers production: while `db-migrate` is disabled no
-hand-dispatch production migration can run. Coordinate the window explicitly:
-announce owner, start time and expiry on the handoff card, confirm no
-production `db-migrate` run is queued or in progress on the Actions page before
-disabling, and re-enable both lanes promptly per above once the cause is fixed.
-This coordination is an announcement plus a read-only check — not a new approval gate:
-the existing disable/enable exclusion stays the mechanism, and no runtime
-or config authority changes. A revert of
-the consumer/cron move on main is not a freeze — a revert is a push to main, so
-it fires the deploy workflow — and is merged only after the manual rollback
-below is complete: main still carries the moved consumers/crons and the three
-BOT secrets now exist, so the next push to main would pass the secrets gate,
-re-detach the web consumers and re-attach `two-web-jobs`, silently reversing
-the rollback.
+Worker ran with: `max_retries` 10, batch 10, timeout 5).
+
+First keep staging still until the cause is fixed. No workflow deploys staging,
+so there is none to disable or cancel. What can undo this rollback is a manual
+deploy: while `main` still carries the moved consumers and crons,
+`npx wrangler deploy --config wrangler.jobs.jsonc` attaches `two-web-jobs` again.
+Before anything else:
+
+1. Extend the [coordinated hold](#coordinated-hold-required-before-any-handoff-mutation),
+   or open a new one, and announce the rollback on the card with an owner, a
+   start time and an expiry.
+2. Ask everyone who can deploy staging to stop. If someone's deploy is running,
+   let it finish rather than interrupting it mid-mutation.
+3. Run `npx --no-install wrangler deployments status --name two-web-next --json`
+   and the same for `two-web-jobs`, and only then start the wrangler commands
+   below.
+
+The step-0 record stays immutable: never overwrite the pre-handoff version
+pointers. If a deploy completed in the meantime, log its new live version IDs
+under separate incident names, re-read `wrangler queues consumer list` for both
+queues and the live schedules, and apply the moves below against the original
+pre-handoff pointers.
+
+Release the hold only after the cause is fixed and the revert or fix is on
+`main`. Merging it does not change staging, so it cannot replace the steps below.
+It does deploy production, like every merge. In that revert, leave
+`env.production` of `wrangler.jobs.jsonc` alone: it owns the production consumers
+and crons.
 
 ```bash
 (
@@ -650,8 +623,9 @@ verified marker (`./.rollback-verified`) is single-use: the main block clears
 any earlier copy before pausing, writes it only after the consumer, schedule
 and health readbacks pass, and the resume block consumes it after resuming, so
 a stale copy can never authorize a later resume. Re-confirm the hold is active,
-no deploy or migrate run appeared (re-run the `gh run list` checks above and
-require only `completed`), and `/up` is healthy or degraded before resuming.
+nobody deployed staging since (re-run `deployments status` for both Workers and
+require the versions that the main block printed), and `/up` is healthy or
+degraded before resuming.
 Never purge, delete/recreate queues, age-delete ledger rows or clear unique
 locks.
 

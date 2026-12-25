@@ -369,8 +369,25 @@ older version keeps working against the newer schema.
 
 ### Events HTML edge cache
 
-Qualify with XFS `qualify_events_edge`, then dispatch `cutover_mode=events-edge-enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
-Detach with `cutover_mode=events-edge-disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
+No workflow attaches or detaches this route.
+[#3520](https://github.com/TogetherWeOwn/two-web-next/pull/3520) removed the operations
+that did, one day after they reached `main`, and no workflow run had used them. The
+gateway code and `edge/wrangler.events.jsonc` remain. Do not deploy that config: nothing
+detaches the route again before the next app deploy.
+
+The run history cannot rule out an attach by hand. To check, with approved Cloudflare
+credentials already injected:
+
+```bash
+npx --no-install wrangler deployments list --name two-web-events-cache-production --json
+```
+
+Code `10007` means that the Worker does not exist, so the route is not attached. Any
+other error proves nothing. If the command lists a deployment, look for the exact route
+`togetherweown.com/events` on that Worker in Cloudflare. If the route is there, pause
+merges, because every merge changes the app version, and get authorization to remove it.
+Afterwards a signed-out `GET /events` must answer 200 without an `x-two-events-cache`
+header.
 
 ### Privacy document edge route
 
@@ -444,53 +461,6 @@ migration holds the shared window for the migration step only.
 No workflow attaches or detaches this route. #3527 removed
 `deploy-timezone-planner-edge.yml`. The gateway code and
 `edge/wrangler.timezone-planner.jsonc` remain.
-
-### Diagnose a queued shared staging deploy
-
-Open the existing `deploy` run titled `deploy <candidate SHA>`. For an
-automatic `workflow_run`, Actions `head_sha` can identify the workflow's
-`main` revision. Use the SHA in `display_title` to locate the candidate's CI.
-Read the run, its current attempt's job, and its pending deployments in one
-pass. Replace the example run ID for a new incident.
-
-```bash
-(
-  set -euo pipefail
-  run=repos/TogetherWeOwn/two-web-next/actions/runs/45686583838
-  metadata=$(gh api "$run")
-  jq '{display_title, head_sha, run_attempt, status, conclusion, html_url}' <<< "$metadata"
-  attempt=$(jq -er '.run_attempt' <<< "$metadata")
-  gh api "$run/attempts/$attempt/jobs" --jq '.jobs[] | select(.name == "deploy-staging") | {status, conclusion, runner_id, runner_name, html_url, steps: [.steps[]? | {name, status, conclusion}]}'
-  gh api "$run/pending_deployments" --jq '[.[] | .environment.name]'
-)
-```
-
-- **Runner queue.** A `queued` job with no runner, no steps and an empty
-  pending-deployments list is waiting for execution. Use the job's Actions
-  timeline to confirm runner pickup is pending. A `pending` run can also be
-  waiting for the shared `deploy-staging` concurrency group.
-- **Early skip.** A `completed` job with conclusion `skipped` and no steps
-  was filtered by the workflow's job-level condition. Check the trigger
-  event, repository, branch and `PAUSE_NIGHTLY` conditions in `release.yml`.
-- **Environment approval.** A `staging` entry in `pending_deployments`
-  identifies a pending environment gate. An empty list means no pending
-  approval was reported. The normal `staging` Environment has no required
-  reviewers.
-- **Deploy failure.** A `completed` job with conclusion `failure` has a
-  failed execution. Open the job link and identify the first failed step to
-  distinguish admission or setup failure from a deploy or verification
-  failure. If a job record is missing or a read fails, leave the cause open.
-
-During [run 45686583838](https://github.com/TogetherWeOwn/two-web-next/actions/runs/45686583838),
-[exact main CI passed](https://github.com/TogetherWeOwn/two-web-next/actions/runs/45677691590)
-while `deploy-staging` was queued without a runner or pending approval.
-While queued, keep the existing run link for its completion callback. On
-success, the deploy's own smoke checks are the staging evidence (the staging E2E
-workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)).
-For the served SHA, use the deploy's `Verify deployed revision` step
-(`bin/revision-check.mjs` checks `/up` for the exact commit and Worker Version
-ID) and `Verify /version reports the deployed commit` step
-(`bin/version-check.mjs` checks the same SHA and the upload timestamp).
 
 ### Neon web schema migrations (separate operator action)
 
@@ -803,25 +773,6 @@ The scripts behind those checks are still in `ci/`, for example `resolve-promoti
 `rollback-target.mjs`, `staging-soak-receipt.mjs`, `post-deploy-watch.mjs`,
 `deploy-notify.mjs` and most modes of `production-deploy-gate.mjs`. The
 [old runbook](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/runbook.md) describes how they ran.
-
-#### Historical: smoke after the old promotion
-
-This describes the removed workflow, not a check that runs today. It stays only because
-`test/promotion-smoke-identity-acceptance.test.mjs` reads it, until
-[#3782](https://github.com/TogetherWeOwn/two-web-next/issues/3782) removes both.
-
-Post-promotion smoke proves ordinary traffic identity, not just healthy
-content: it passes the gradual action's `promoted-version-id` output as
-`PROMOTED_VERSION_ID` to `bin/smoke.mjs --expected-version-id` inside the
-existing bounded retry loop (6 attempts, 10s sleeps, fail closed), and `/up`
-`revision.version_id` must equal that UUID on unpinned ordinary traffic even
-when every health assertion is green. This sends no
-`Cloudflare-Workers-Version-Overrides` version-override header, so it proves
-normal routing, not pinned canary routing. An absent or malformed promoted id
-fails closed before any probe, never by silently omitting verification.
-
-A failed check blocked the release tag. The `auto-rollback` job then called
-`rollback-production` with the recorded pre-promote version ID as the restoration target.
 
 #### Emergency stop
 
