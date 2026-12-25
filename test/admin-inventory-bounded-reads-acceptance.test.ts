@@ -617,7 +617,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   beforeAll(async () => {
     fixture = await createMemberDataFixture(raw!, { max: 8 });
     db = fixture.db;
-    cookie = await cookieFor(sessionStore, MODERATOR);
   });
 
   afterAll(async () => {
@@ -627,6 +626,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   beforeEach(async () => {
     await fixture.reset();
     await db.delete(featuredContents);
+    cookie = await cookieFor(sessionStore, MODERATOR);
   });
 
   const holderClient = () => {

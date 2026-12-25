@@ -52,6 +52,9 @@ describe.each(["wrangler.jsonc", "wrangler.local.jsonc"])(
     };
 
     beforeAll(async () => {
+      expect(config.assets.directory).toBe(
+        configPath === "wrangler.local.jsonc" ? "./web/.svelte-kit/cloudflare" : "./public",
+      );
       mf = new Miniflare(
         convertV4MiniflareOptions({
           name: "trust-hosts-assets",
@@ -61,7 +64,7 @@ describe.each(["wrangler.jsonc", "wrangler.local.jsonc"])(
           compatibilityFlags: ["nodejs_compat"],
           assets: {
             ...config.assets,
-            directory: resolve(config.assets.directory),
+            directory: resolve("public"),
             routerConfig: { has_user_worker: true },
           },
           bindings: {
