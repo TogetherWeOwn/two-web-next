@@ -259,7 +259,7 @@ The [readiness rehearsal](../ci/web-readiness-cutover.mjs) builds the Kit
 server hook and the Worker entry point in `src/worker.ts` with
 `__TWO_WEB_1033_COMPAT__` defined at build time. The Worker wraps the built
 SvelteKit adapter. Verify the
-[live v16 notice and sign-off](operations/03_release.md#before-rolling-out-sign-in-dates)
+[live date disclosure and sign-off](operations/03_release.md#before-rolling-out-sign-in-dates)
 before any production rollout of the sign-in date or seeding. Migration `1060` is
 required even in the compatibility build because all PostgreSQL logins
 write the sign-in date. Both builds now reject projected ledgers ending

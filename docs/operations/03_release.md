@@ -45,9 +45,10 @@ None of these undoes a migration, a data change or a sent message. See
 ## Before rolling out sign-in dates
 
 Before merging or deploying the release that introduces migration 1060 to
-production, and again before seeding dates, verify live Privacy Policy v16
-in HTML and Markdown and Privacy & Legal sign-off on the separate date
-disclosure. Hold the release without this evidence. Even with cleanup off,
+production, and again before seeding dates, verify that the live Privacy
+Policy discloses the recorded sign-in date, in HTML and Markdown, and that
+Privacy & Legal has signed off on that disclosure. Versions 16 to 18 do not
+contain it. Hold the release without this evidence. Even with cleanup off,
 sign-in records a date for members without lists. Keep it only for inactivity
 cleanup until erasure. Before seeding, drain all older issuers, wait more
 than 24 hours for their sessions to expire and drain their in-flight writes.

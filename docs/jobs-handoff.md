@@ -114,11 +114,11 @@ the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 ### Establish the account retention start
 
 **Before merging, deploying to production or seeding any production dates,**
-Release Reviewer must verify that Privacy Policy v16 is already live in HTML
-and Markdown and that Privacy & Legal has signed off on its separate sign-in
-date disclosure. Record the served versions, verification time and sign-off
-privately. Hold the rollout if any evidence is missing. Merging to `main`
-deploys automatically.
+Release Reviewer must verify that the live Privacy Policy discloses the
+recorded sign-in date, in HTML and Markdown, and that Privacy & Legal has
+signed off on that disclosure. Versions 16 to 18 do not contain it. Record the
+served versions, verification time and sign-off privately. Hold the rollout if
+any evidence is missing. Merging to `main` deploys automatically.
 
 Each successful PostgreSQL sign-in records a date even with cleanup disabled,
 without a roster update and without any saved items. Keep that date solely

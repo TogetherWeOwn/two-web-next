@@ -1,5 +1,6 @@
--- Before any production rollout and again before seeding, verify live v16
--- (HTML and Markdown) and Privacy & Legal sign-off on the separate date disclosure.
+-- Before any production rollout and again before seeding, verify that the live Privacy
+-- Policy (HTML and Markdown) discloses the recorded sign-in date, and Privacy & Legal
+-- sign-off on that disclosure. Versions 16 to 18 do not contain it.
 -- Wait more than 24 hours after draining every old issuer, then drain in-flight
 -- saves. See the Jobs handoff. No new or existing start means coverage is unknown.
 with started as (
