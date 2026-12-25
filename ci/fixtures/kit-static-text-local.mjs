@@ -43,7 +43,7 @@ await assertStaticTextParity((request, env) => {
         },
         resolve: (event) => {
           kit++;
-          return fetchKitStaticText(event.request, env, event.locals.requestId);
+          return fetchKitStaticText(event.request, env, event.locals.requestId, route.id);
         },
       },
     );

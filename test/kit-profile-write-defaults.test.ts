@@ -13,14 +13,20 @@ it.skipIf(!process.env.DATABASE_URL)(
       const store = createMemorySessionStore();
       const cookie = await cookieFor(store, SUBJECT);
       const moderator = await cookieFor(store, MODERATOR);
-      const path = "/members/" + SUBJECT.userId;
+      const canonical = "/members/" + SUBJECT.userId;
       const saved = async () => {
         const [row] =
           await fixture.client`select bio from profiles where user_id = ${SUBJECT.userId}`;
         return row!.bio;
       };
       let last = await saved();
-      for (const flag of [undefined, "false", "true"]) {
+      for (const [path, flag] of [
+        [canonical, undefined],
+        [canonical, "false"],
+        [canonical, "true"],
+        [canonical.replace("members/1", "mem%62ers/%31"), undefined],
+        [canonical.replace("members/1", "mem%62ers/%31"), "false"],
+      ] as const) {
         const write = async (
           method: "PATCH" | "POST",
           bio: string,
@@ -61,7 +67,7 @@ it.skipIf(!process.env.DATABASE_URL)(
         expect(await saved()).toBe(last);
         const accepted = await write("POST", "Native save " + flag);
         expect(accepted.status).toBe(303);
-        expect(accepted.headers.get("location")).toBe(path);
+        expect(accepted.headers.get("location")).toBe(canonical);
         expect(await saved()).toBe("Native save " + flag);
         last = "JSON save " + flag;
         const patch = await write("PATCH", last);

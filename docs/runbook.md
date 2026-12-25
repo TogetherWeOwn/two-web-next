@@ -727,6 +727,14 @@ Use the explicit known-good version recorded before the release. Do not accept
 Wrangler's implicit previous-version default in a concurrent release incident.
 Keep required resources/bindings in place; never delete a queue to roll back.
 
+No route switch covers the admin and member "not found" checks that
+[#3729](https://github.com/TogetherWeOwn/two-web-next/pull/3729) moved to Kit.
+`KIT_ROUTE_AUTH` controls authentication endpoints and `KIT_ROUTE_PROFILE_WRITES`
+controls profile saves. To restore the previous checks, use the normal release
+process to revert the Hono removal PRs one at a time, newest to oldest, up
+to and including #3729, or restore a recorded known-good Worker version from
+before #3729.
+
 #### Production
 
 Run `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the recorded

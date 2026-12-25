@@ -50,6 +50,10 @@ const wireHeaders = [
   "x-two-origin",
 ];
 
+function encodedPath(path) {
+  return path.replace(/[a-z]/, (letter) => "%" + letter.charCodeAt(0).toString(16));
+}
+
 async function verifyOps(inner, env, ctx) {
   const counts = { violations: 0, malformed: 0, oversized: 0, failed: 0, alerts: 0, outbound: 0 };
   const original = {
@@ -102,7 +106,7 @@ async function verifyOps(inner, env, ctx) {
     THROTTLE_STORE: async () => sql,
   };
 
-  const send = async (path, method, flag, status, kit, options = {}) => {
+  const send = async (path, method, status, options = {}) => {
     const base = options.bindings?.APP_URL ?? STAGING_APP_URL;
     const url = new URL(path, base);
     const headers = new Headers({
@@ -120,31 +124,32 @@ async function verifyOps(inner, env, ctx) {
       body: options.body?.(),
       duplex: "half",
     });
-    const active = { ...bindings, KIT_ROUTE_OPS: flag, ...options.bindings };
+    const active = { ...bindings, ...options.bindings };
     const previousCompletions = cspCompletions;
     const previousHttpCompletions = completions;
     const previousProbeCompletions = probeCompletions;
     const response = await withEnv(active, () => inner.fetch(request, active, ctx));
-    const label = `${method} ${path} (${options.label ?? flag ?? "unset"})`;
+    const label = `${method} ${path} (${options.label ?? "Kit"})`;
     assert.equal(response.status, status, label);
-    if (url.pathname.endsWith("/__data.json") && !kit) {
-      assert.equal(lastStatus, status, "Hono data completion reports the restored response");
-      assert.equal(completions, previousHttpCompletions + 1, "one Hono data completion");
+    if (url.pathname.endsWith("/__data.json")) {
+      assert.equal(lastStatus, status, "Kit data completion reports the restored response");
+      assert.equal(completions, previousHttpCompletions + 1, "one Kit data completion");
     }
-    assert.equal(response.headers.get("x-two-renderer"), kit ? "kit" : null, label);
+    assert.equal(response.headers.get("x-two-renderer"), "kit", label);
     assert.equal(response.headers.get("x-request-id") === requestId, true, label);
     assert.equal(response.headers.has("set-cookie"), false, label);
-    const readiness = url.pathname === "/up" && (status === 200 || status === 503);
-    if (readiness || (status === 200 && url.pathname === "/version")) {
+    const decoded = decodeURI(url.pathname);
+    const readiness = decoded === "/up" && (status === 200 || status === 503);
+    if (readiness || (status === 200 && decoded === "/version")) {
       assert.equal(response.headers.get("cache-control"), "no-store", label);
       assert.equal(response.headers.get("content-type"), "application/json", label);
     }
     if (readiness) assert.equal(response.headers.get("x-two-origin"), "two-web-next", label);
-    if (url.pathname === csp && status === 204) {
+    if (decoded === csp && status === 204) {
       assert.equal(response.headers.get("cache-control"), "no-store", label);
       assert.equal(cspCompletions, previousCompletions + 1, label);
     }
-    if (url.pathname === alert && status === 500) {
+    if (decoded === alert && status === 500) {
       assert.equal(response.headers.get("cache-control"), "no-store, private", label);
       assert.equal(probeCompletions, previousProbeCompletions + 1, label);
     }
@@ -153,15 +158,11 @@ async function verifyOps(inner, env, ctx) {
     return { body, headers: wireHeaders.map((name) => [name, response.headers.get(name)]) };
   };
 
-  const pair = async (path, method, status, kit, options = {}, [onFlag, offFlag] = ["true"]) => {
-    // Kit runs first so a missing alert cannot be hidden by Hono's isolate mute.
-    const enabled = await send(path, method, onFlag, status, kit, options);
-    const off = await send(path, method, offFlag, status, false, options);
-    for (const [index, [header, value]] of enabled.headers.entries()) {
-      assert.ok(value === off.headers[index][1], `${method} ${path} ${header} parity`);
-    }
-    assert.ok(enabled.body === off.body, `${method} ${path} body parity`);
-    return enabled.body;
+  const pair = async (path, method, status, options = {}) => {
+    const literal = await send(path, method, status, options);
+    const encoded = await send(encodedPath(path), method, status, options);
+    assert.deepEqual(encoded, literal, `${method} ${path} encoded response`);
+    return literal.body;
   };
 
   Math.random = () => draw;
@@ -257,7 +258,6 @@ async function verifyOps(inner, env, ctx) {
     const id = "bafcfaba-e9a0-4230-a02a-a5273b07706b";
     const tagged = { bindings: { CF_VERSION_METADATA: { id, tag: `${sha}-123-1`, timestamp } } };
     const ledger = WEB_MIGRATIONS.map(({ when }) => when).sort((a, b) => a - b);
-    const stagingFlags = [undefined, "false"];
     let closeCalls = 0;
     for (const [status, pending, applied] of [
       [200, 0, ledger],
@@ -271,9 +271,7 @@ async function verifyOps(inner, env, ctx) {
         closeCalls++;
       };
       const options = { bindings: { ...tagged.bindings, QUEUE_DEPTH_STORE: store } };
-      const health = JSON.parse(
-        await pair("/up?fixture=1", "GET", status, true, options, stagingFlags),
-      );
+      const health = JSON.parse(await pair("/up?fixture=1", "GET", status, options));
       assert.equal(health.db, "ok");
       assert.equal(health.status, status === 200 ? "healthy" : "degraded");
       assert.equal(health.pending_migrations, pending);
@@ -282,17 +280,17 @@ async function verifyOps(inner, env, ctx) {
       assert.equal(health.queue.status, "healthy");
       for (const [field, value] of Object.entries(queueDepth))
         assert.equal(health.queue[field], value, field);
-      await pair("/up", "HEAD", status, true, options, stagingFlags);
+      await pair("/up", "HEAD", status, options);
     }
     assert.equal(closeCalls, 0, "both owners leave injected clients open");
-    const unavailable = JSON.parse(await pair("/up", "GET", 503, true, tagged, stagingFlags));
+    const unavailable = JSON.parse(await pair("/up", "GET", 503, tagged));
     assert.equal(unavailable.db, "error");
     assert.equal(unavailable.status, "degraded");
     assert.equal(unavailable.pending_migrations, null);
     assert.equal(unavailable.migration_ledger, null);
     assert.equal(unavailable.queue.status, "unknown");
     assert.deepEqual(unavailable.revision, { version_id: id, commit: sha });
-    await pair("/up", "HEAD", 503, true, tagged, stagingFlags);
+    await pair("/up", "HEAD", 503, tagged);
     const versionCases = [
       [tagged.bindings.CF_VERSION_METADATA, { sha, deployedAt: timestamp }],
       [undefined, { sha: null, deployedAt: null }],
@@ -303,43 +301,22 @@ async function verifyOps(inner, env, ctx) {
     ];
     for (const [metadata, expected] of versionCases) {
       const options = { bindings: { CF_VERSION_METADATA: metadata } };
-      const version = await pair("/version?fixture=1", "GET", 200, true, options, stagingFlags);
+      const version = await pair("/version?fixture=1", "GET", 200, options);
       assert.deepEqual(JSON.parse(version), expected);
-      await pair("/version", "HEAD", 200, true, options, stagingFlags);
+      await pair("/version", "HEAD", 200, options);
     }
-    await send("/version", "GET", "TRUE", 200, false, tagged);
-    await pair(`${csp}?fixture=1`, "POST", 204, true, { omitOrigin: true }, stagingFlags);
-    await send(csp, "POST", "TRUE", 204, false, { omitOrigin: true });
+    await pair(`${csp}?fixture=1`, "POST", 204, { omitOrigin: true });
     for (const APP_URL of [
       "https://togetherweown.com",
       "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
     ]) {
-      const off = await send(csp, "POST", "true", 204, false, {
-        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "false" },
-        omitOrigin: true,
-        label: "Ember off, ops on",
-      });
-      const on = await send(csp, "POST", undefined, 204, true, {
-        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "true" },
-        omitOrigin: true,
-        label: "Ember on, ops unset",
-      });
-      assert.deepEqual(on, off, "POST /csp-reports Ember cutover parity");
+      await pair(csp, "POST", 204, { bindings: { APP_URL }, omitOrigin: true });
       for (const method of ["GET", "HEAD"]) {
         for (const [path, status] of [
           ["/version", 200],
           ["/up", 503],
         ]) {
-          const bindings = { ...tagged.bindings, APP_URL };
-          const off = await send(path, method, "true", status, false, {
-            bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "false" },
-            label: "Ember off, ops on",
-          });
-          const on = await send(path, method, undefined, status, true, {
-            bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "true" },
-            label: "Ember on, ops unset",
-          });
-          assert.deepEqual(on, off, `${method} ${path} Ember cutover parity`);
+          await pair(path, method, status, { bindings: { ...tagged.bindings, APP_URL } });
         }
       }
     }
@@ -350,13 +327,13 @@ async function verifyOps(inner, env, ctx) {
       ["/up", "GET", "/up/", "/%75p", 503],
       ["/version", "GET", "/version/", "/%76ersion", 200],
     ]) {
-      await pair(alias, method, 404, false);
-      await pair(encoded, method, aliasStatus, false);
-      await pair(`${path}/__data.json`, "GET", 404, false);
-      await pair(path, method === "GET" ? "POST" : "HEAD", 404, false);
-      await pair(path, method, 404, false, { headers: { host: "foreign.example.test" } });
+      await pair(alias, method, 404);
+      await send(encoded, method, aliasStatus);
+      await pair(`${path}/__data.json`, "GET", 404);
+      await pair(path, method === "GET" ? "POST" : "HEAD", 404);
+      await pair(path, method, 404, { headers: { host: "foreign.example.test" } });
     }
-    await pair("/admin/ops-overrides", "POST", 405, false);
+    await pair("/admin/ops-overrides", "POST", 405);
 
     let pulls = 0;
     const unread = () =>
@@ -370,23 +347,16 @@ async function verifyOps(inner, env, ctx) {
         { highWaterMark: 0 },
       );
     const cspCase = (label, body, rate, headers = {}) =>
-      pair(
-        csp,
-        "POST",
-        204,
-        true,
-        {
-          label,
-          body,
-          bindings: { CSP_REPORT_SAMPLE_RATE: rate },
-          headers: {
-            origin: "https://foreign.example.test",
-            "content-type": "application/csp-report",
-            ...headers,
-          },
+      pair(csp, "POST", 204, {
+        label,
+        body,
+        bindings: { CSP_REPORT_SAMPLE_RATE: rate },
+        headers: {
+          origin: "https://foreign.example.test",
+          "content-type": "application/csp-report",
+          ...headers,
         },
-        stagingFlags,
-      );
+      });
     await cspCase("sample at boundary", () => report, "0.5");
     assert.equal(counts.violations, 2);
     draw = 0.51;
@@ -409,12 +379,11 @@ async function verifyOps(inner, env, ctx) {
       });
     await cspCase("streamed oversize", () => stream("x".repeat(8193), true), "1");
     await cspCase("body deadline", () => stream(report, false), "1");
-    assert.equal(cancelled, 2, "each owner cancels the stalled body");
+    assert.equal(cancelled, 2, "each path cancels the stalled body");
 
     const qa = { "x-two-qa-auth": token, "x-two-alert-probe": probeId };
     const over = () => stream("x".repeat(4097), true);
-    const probe = (status, options = {}) =>
-      pair(alert, "POST", status, true, options, stagingFlags);
+    const probe = (status, options = {}) => pair(alert, "POST", status, options);
     const absent = await probe(404, {
       label: "absent token",
       body: unread,
@@ -427,30 +396,16 @@ async function verifyOps(inner, env, ctx) {
     });
     assert.ok(absent === wrong, "QA refusal gives no token oracle");
     await probe(404, { headers: qa, bindings: { QA_AUTH_TOKEN: undefined }, body: unread });
-    await send(alert, "POST", "TRUE", 404, false, { body: unread });
     for (const APP_URL of [
       "https://togetherweown.com",
       "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
     ]) {
-      const options = { headers: qa, body: unread };
-      const off = await send(alert, "POST", "true", 404, false, {
-        ...options,
-        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "false" },
-      });
-      const on = await send(alert, "POST", undefined, 404, true, {
-        ...options,
-        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "true" },
-      });
-      assert.deepEqual(on, off, "non-staging rejection with a valid fixture token");
+      await probe(404, { headers: qa, body: unread, bindings: { APP_URL } });
     }
-    await pair(
-      alert,
-      "POST",
-      404,
-      false,
-      { headers: { ...qa, host: "foreign.example.test" }, body: unread },
-      stagingFlags,
-    );
+    await pair(alert, "POST", 404, {
+      headers: { ...qa, host: "foreign.example.test" },
+      body: unread,
+    });
     for (const accept of ["application/json", "text/html"])
       await probe(403, {
         headers: { ...qa, accept, origin: "https://foreign.example.test" },
@@ -473,7 +428,7 @@ async function verifyOps(inner, env, ctx) {
     assert.equal(hits, 4, "only cap-admitted probes spend throttle budget");
     assert.equal(queued, 0, "all refusals precede queue sends");
     await probe(500, { headers: qa, bindings: { INTERNAL_ACTION_QUEUE: rejectingQueue } });
-    assert.equal(rejected, 2, "each owner attempts exactly one queue send");
+    assert.equal(rejected, 2, "each path attempts exactly one queue send");
     assert.equal(queueErrors, 1, "the ordinary queue error uses the shared isolate mute");
     assert.equal(counts.alerts, 0, "a rejected send never emits a synthetic request alert");
     await probe(500, { headers: qa, body: () => stream("x".repeat(4096), true) });
@@ -539,7 +494,6 @@ async function verifyOps(inner, env, ctx) {
 }
 
 async function verifyVoice({ send, pair, stream, unread, ip }) {
-  const stagingFlags = [undefined, "false"];
   const memberId = "100000000000000121";
   const target = "100000000000000122";
   const source = "100000000000000123";
@@ -615,15 +569,14 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
     return Response.json(validReceipt ? receipt : { ...receipt, request_id: "invalid" });
   };
 
-  const post = (path, status, options = {}, kit = true) =>
-    pair(path, "POST", status, kit, options, stagingFlags);
+  const post = (path, status, options = {}) => pair(path, "POST", status, options);
   const notFound = { error: "not_found", request_id: requestId };
   for (const path of [move, session]) {
-    await post(`${path}/`, 404, {}, false);
-    await post(path.replace("voice", "%76oice"), 404, {}, false);
-    await pair(`${path}/__data.json`, "GET", 404, false, {}, stagingFlags);
-    await pair(path, "HEAD", 404, false, {}, stagingFlags);
-    await post(path, 404, { body: unread, headers: { host: "foreign.example.test" } }, false);
+    await post(`${path}/`, 404);
+    await send(path.replace("voice", "%76oice"), "POST", 404);
+    await pair(`${path}/__data.json`, "GET", 404);
+    await pair(path, "HEAD", 404);
+    await post(path, 404, { body: unread, headers: { host: "foreign.example.test" } });
     const dark = await post(path, 404, {
       body: unread,
       bindings: { ...bindings, STAGING_VOICE_MOVE_ENABLED: "false" },
@@ -633,17 +586,12 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
       "https://togetherweown.com",
       "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
     ]) {
-      const options = { body: unread, headers };
-      const on = await send(path, "POST", "false", 404, true, {
-        ...options,
-        bindings: { ...bindings, APP_URL, KIT_ROUTE_EMBER_PAGES: "true" },
+      const refused = await post(path, 404, {
+        body: unread,
+        headers,
+        bindings: { ...bindings, APP_URL },
       });
-      const off = await send(path, "POST", "true", 404, false, {
-        ...options,
-        bindings: { ...bindings, APP_URL, KIT_ROUTE_EMBER_PAGES: "false" },
-      });
-      assert.deepEqual(on, off);
-      assert.deepEqual(JSON.parse(on.body), notFound);
+      assert.deepEqual(JSON.parse(refused), notFound);
     }
     for (const accept of ["application/json", "text/html", "text/html;q=0, */*;q=1"]) {
       const requestHeaders = { accept, "x-request-id": "untrusted-client-id" };
@@ -707,8 +655,8 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
     { throttleReads: 6, sessionReads: 0, outbound: 0 },
   );
 
-  for (const flag of stagingFlags) {
-    const response = await send(session, "POST", flag, 200, flag !== "false", {
+  for (const path of [session, encodedPath(session)]) {
+    const response = await send(path, "POST", 200, {
       bindings,
       headers,
       body: () => JSON.stringify(sessionInput),

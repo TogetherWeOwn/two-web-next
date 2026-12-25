@@ -32,8 +32,8 @@ import { expiredWriteCookie, takeExpiredWrite } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
 import { startDiscordLogin } from "./discord-login";
 import { discordRedirectLocation, firstQueryValue } from "./discord-redirect";
-import { admitQaLogin, issueQaLogin } from "./qa-login";
-import { signOut, signOutEverywhere } from "./sign-out";
+import { admitQaLogin, qaSession } from "./qa-login";
+import { signOut } from "./sign-out";
 import { discordCallbackUri, STATE_COOKIE } from "./state";
 
 export { SESSION_COOKIE };
@@ -217,14 +217,15 @@ export function registerLogoutRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHo
     "/logout",
     requestBodyLimit("action"),
     throttle("logout", WRITE_THROTTLE_PER_MINUTE),
-    (c) => signOut(c, () => hooks.storeFor(c)),
+    (c) => signOut(c.req.raw, c.env, () => hooks.storeFor(c), "/logout", c.get("requestId")),
   );
 
   app.post(
     "/logout/everywhere",
     requestBodyLimit("action"),
     throttle("logout", WRITE_THROTTLE_PER_MINUTE),
-    (c) => signOutEverywhere(c, () => hooks.storeFor(c)),
+    (c) =>
+      signOut(c.req.raw, c.env, () => hooks.storeFor(c), "/logout/everywhere", c.get("requestId")),
   );
 }
 
@@ -264,13 +265,17 @@ function registerQaAuthRoute(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
   app.post(
     "/auth/qa/:identity",
     async (c, next) => {
-      const fixture = await admitQaLogin(c, c.req.param("identity"));
+      const fixture = await admitQaLogin(c.req.raw, c.env, c.req.param("identity"));
       if (!fixture) return c.notFound();
       c.set("qaFixture", fixture);
       await next();
     },
     requestBodyLimit("action"),
     throttle("qa-login", AUTH_THROTTLE_PER_MINUTE),
-    (c) => issueQaLogin(c, c.get("qaFixture"), hooks),
+    async (c) => {
+      const store = await hooks.storeFor(c);
+      await hooks.issueSession(c, store, qaSession(c.get("qaFixture")));
+      return c.body(null, 204);
+    },
   );
 }

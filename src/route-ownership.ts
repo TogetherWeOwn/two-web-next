@@ -16,6 +16,7 @@ import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
 import { isLiveRefresh } from "./discord-live/page";
 import { liveViewer } from "./discord-live/reader";
+import { fetchKitEventWrite, matchEventWrite } from "./events/kit-event-write-fetch";
 import {
   isKitFallbackDocument,
   robotsTagFor,
@@ -27,6 +28,7 @@ import { requestReference, setObservedRoute, writeHttpRequestLog } from "./reque
 import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
+import { withErrorReference } from "./http/error-reference";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
 import { endpointFailure, negotiatedPageRefusal, opsCrossOriginResponse } from "./error-responses";
@@ -64,6 +66,7 @@ import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
 import { KIT_GAME_REVIEW_ADMIN_ROUTES as REVIEWS } from "./admin/kit-game-reviews";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
+import { fetchPublicFallback, PUBLIC_READ_PATHS } from "./kit-public-fallback";
 import { PLANNER_PATH } from "./timezone-planner";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
@@ -263,8 +266,8 @@ export const KIT_RENDERER_VALUE = "kit";
 
 const RESERVED_API_ROOT = "/api";
 const RESERVED_EXACT = new Set(["/up", "/version", "/csp-reports"]);
-// Adapter assets normally bypass the hook. Keep any that reach it on Hono's
-// host-guarded ASSETS branch, even when a caller opts into reservation release.
+// Keep adapter assets out of the route manifest. A request that reaches
+// the hook must pass the host check before the ASSETS lookup.
 const KIT_ASSET_ROOT = "/_app";
 
 // Kit data requests carry the page path with this suffix; ownership follows
@@ -272,8 +275,8 @@ const KIT_ASSET_ROOT = "/_app";
 const DATA_SUFFIX = "/__data.json";
 
 // Kit 3.0.0 routes on decode_pathname (respond.js:299): split on %25 to
-// avoid double-decoding, decodeURI each piece. Malformed sequences fail
-// closed to Hono, never to Kit.
+// avoid double-decoding, decodeURI each piece. Malformed paths bypass
+// normal matching and are handled against the original request.
 function decodeKitPath(path: string): string | null {
   try {
     return path.split("%25").map(decodeURI).join("%25");
@@ -418,6 +421,7 @@ export interface HookDispatchDeps {
   appUrl: string;
   admin?: { env: Env; completeForm: () => never };
   sessionSecret?: string;
+  publicEnv?: Env;
   notFoundPage?: (path: string) => Promise<string>;
   featuredImageHosts?: string;
   honoFetch: (request: Request) => Promise<Response>;
@@ -655,7 +659,7 @@ async function dispatchOwnedRequest(
   deps: HookDispatchDeps,
 ): Promise<Response> {
   if (!isTrustedHost(deps.appUrl, [event.request.headers.get("host"), event.url.host])) {
-    return deps.honoFetch(event.request);
+    return dispatchPublicFallback(event, deps, false);
   }
   const path = new URL(event.request.url).pathname;
   if (catalogNamespace(path)) {
@@ -859,6 +863,63 @@ async function dispatchKitAdminRequest(
   return finish(await outcome);
 }
 
+async function dispatchPublicFallback(
+  event: HookEventLike,
+  deps: HookDispatchDeps,
+  trusted: boolean,
+): Promise<Response> {
+  const { request } = event;
+  const { publicEnv, notFoundPage } = deps;
+  if (!publicEnv || !notFoundPage) return deps.honoFetch(request);
+  const started = performance.now();
+  const id = requestReference(request);
+  const result = await fetchPublicFallback(request, publicEnv, id, trusted, notFoundPage);
+  if (!result) return deps.honoFetch(request);
+  setObservedRoute(request, result.path);
+  // An auth data miss is not the callback. Apply credential and referrer
+  // rules to the address the browser actually requested, including its query.
+  const source =
+    event.isDataRequest && isInNamespace(decodeRoutePath(event.url.pathname), "/auth")
+      ? { ...event, url: new URL(request.url) }
+      : event;
+  const response = await finishKitResponse(result.response, source, deps, id);
+  writeHttpRequestLog(request, id, result.path, response.status, started);
+  return event.isDataRequest ? withErrorReference(request, response, id) : response;
+}
+
+// Kit may have no route ID for a malformed key, or strip a data suffix.
+// Only the original request can distinguish a registered write from a miss.
+async function dispatchUnmatched(event: HookEventLike, deps: HookDispatchDeps): Promise<Response> {
+  const { request } = event;
+  const target = matchEventWrite(request);
+  if (!target) return dispatchPublicFallback(event, deps, true);
+  const family = deps.apiFamilies?.find((f) => f.eventWrites?.kind === target.kind);
+  const { notFoundPage } = deps;
+  if (!family?.eventWrites || family.flag !== "true" || !notFoundPage)
+    return deps.honoFetch(request);
+
+  const { env } = family.eventWrites;
+  const route: KitApiRoute = target.route ?? {
+    path: "unmatched",
+    method: request.method,
+    enabled: true,
+    reads: "public",
+  };
+  const serve = async () => {
+    if (target.route) return fetchKitEventWrite(request, env, kitRequestId(event.locals));
+    if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.status !== 404) return new Response(asset.body, asset);
+    }
+    return brandedNotFoundFallback(request, () => notFoundPage(target.path));
+  };
+  const response = await dispatchApiRequest(event, { ...deps, resolve: serve }, route, family);
+  // The hook skips Kit data envelopes. This is the original HTTP refusal.
+  return event.isDataRequest
+    ? withErrorReference(request, response, requestReference(request))
+    : response;
+}
+
 async function dispatchFromManifest(
   event: HookEventLike,
   deps: HookDispatchDeps,
@@ -872,21 +933,31 @@ async function dispatchFromManifest(
     event.isDataRequest ? new URL(event.request.url) : event.url,
   );
   if (event.isDataRequest && route?.path !== KIT_HOTZONE_SIGNAL_ROUTE.path)
-    return deps.honoFetch(event.request);
+    return dispatchUnmatched(event, deps);
   if (
     event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||
     event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
     route?.path === ADMIN_EVENT_CREATE_REDIRECT
   ) {
-    return deps.honoFetch(event.request);
+    return dispatchUnmatched(event, deps);
   }
   if (route && !eventMarkdownShadowsPage(event, route))
     return dispatchKitRequest(event, deps, route);
   const selection = familyRouteFor(event, manifest, deps.apiFamilies);
   if (!selection) {
-    return (await dispatchLegacySuffixRead(event, deps, manifest)) ?? deps.honoFetch(event.request);
+    return (
+      (await dispatchLegacySuffixRead(event, deps, manifest)) ?? dispatchUnmatched(event, deps)
+    );
   }
-  const { route: apiRoute, family } = selection;
+  return dispatchApiRequest(event, deps, selection.route, selection.family);
+}
+
+async function dispatchApiRequest(
+  event: HookEventLike,
+  deps: HookDispatchDeps,
+  apiRoute: KitApiRoute,
+  family: KitApiFamily,
+): Promise<Response> {
   const started = performance.now();
   setReleaseMetadata(deps.versionMetadata);
   const response = await dispatchKitRequest(event, deps, apiRoute, family);
@@ -938,7 +1009,7 @@ async function dispatchKitRequest(
   }
   if (route.path === "/auth/recover") {
     if (event.isDataRequest || event.route?.id !== route.path || !deps.recoveryPage)
-      return deps.honoFetch(event.request);
+      return dispatchPublicFallback(event, deps, true);
 
     const started = performance.now();
     setReleaseMetadata(deps.versionMetadata);
@@ -1157,6 +1228,7 @@ interface KitApiFamily {
   routes: readonly KitApiRoute[];
   origin?: string;
   crossOriginRefusal?: (request: Request, requestId: string) => Response | Promise<Response>;
+  eventWrites?: { kind: "rsvp" | "event"; env: Env };
   legacySuffix?: {
     path: string;
     keyFor: (request: Request, raw: string, decoded: string | null) => string | undefined;
@@ -1165,6 +1237,7 @@ interface KitApiFamily {
 }
 
 interface KitApiRoute extends OwnedRoute {
+  allowEncoded?: true;
   reads: RouteReads;
   dynamic?: {
     id: string;
@@ -1182,6 +1255,8 @@ export const KIT_PUBLIC_TOOLS_FAMILY: KitApiFamily = {
     reads: "public",
   })),
 };
+
+const ENCODED_PUBLIC_READS = new Set([CROSSPLAY_PATH, PLANNER_PATH, ...PUBLIC_READ_PATHS]);
 
 export function kitCoreOpsFamily(appUrl: string): KitApiFamily {
   return {
@@ -1286,16 +1361,15 @@ function familyRouteFor(
         )
           continue;
       } else {
-        // Only these two tools previously accepted shared links with escaped characters.
-        const path: string =
-          route.path === CROSSPLAY_PATH || route.path === PLANNER_PATH ? decoded : pathname;
         if (
-          id !== path ||
-          route.path !== path ||
-          decoded !== path ||
-          path.includes("[") ||
-          path.includes(":") ||
-          path.includes("%")
+          id !== decoded ||
+          route.path !== decoded ||
+          (pathname !== decoded &&
+            !route.allowEncoded &&
+            (method !== "GET" || route.reads !== "public" || !ENCODED_PUBLIC_READS.has(decoded))) ||
+          decoded.includes("[") ||
+          decoded.includes(":") ||
+          decoded.includes("%")
         )
           continue;
       }
@@ -1311,7 +1385,7 @@ function familyRouteFor(
     !(route.path === EVENT_MARKDOWN_PATH && eventMarkdownShadowsPage(event, entry));
   if (manifest.some(overlaps) || ROUTE_MANIFEST.some(overlaps)) return undefined;
   if (route.dynamic) return route.enabled ? selected : undefined;
-  return enabledRouteFor({ method: event.request.method, path: pathname }, [route], {
+  return enabledRouteFor({ method: event.request.method, path: decoded }, [route], {
     reservedReleases: [route],
   })
     ? selected

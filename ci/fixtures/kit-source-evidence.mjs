@@ -124,7 +124,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
         status,
         error,
         profile = "normal",
-        exact = true,
+        queueMiss = false,
       },
     ) {
       const label = `${target.name} ${mode} ${profile} ${method} ${url}`;
@@ -159,7 +159,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
       const transportRefusal = error === "cross_origin" || status === 413;
       assert.equal(
         response.headers.get("x-two-renderer"),
-        (mode === "on" || mode === "both" || mode === "default") && exact ? "kit" : null,
+        queueMiss || mode === "on" || mode === "both" || mode === "default" ? "kit" : null,
         label,
       );
       assert.equal(
@@ -243,6 +243,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
       headers: { authorization: "Bearer wrong", cookie },
     });
     await compare({ status: 200, method: "HEAD" });
+    await compare({ status: 200, url: path.replace("evidence", "%65vidence") });
     for (const profile of ["disabled", "outside"]) {
       await compare({ status: 404, error: "evidence_disabled", profile });
     }
@@ -265,14 +266,13 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
       status: 422,
       error: "invalid_failure_id",
       url: `/admin/queue/source-evidence/%30${id}`,
-      exact: false,
     });
     for (const suffix of ["/", "/__data.json"]) {
       await compare({
         status: 404,
         error: "preview_disabled",
         url: `${path}${suffix}`,
-        exact: false,
+        queueMiss: true,
       });
     }
     await compare({

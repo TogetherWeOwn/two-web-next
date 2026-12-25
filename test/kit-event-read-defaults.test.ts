@@ -94,6 +94,29 @@ describe.skipIf(!process.env.DATABASE_URL)("event read defaults on the installed
     await compare("/events.json?event_key=invalid%2Fkey", "KIT_ROUTE_FEEDS", 422, member);
   });
 
+  it("keeps the same access checks on encoded keys and collection aliases", async () => {
+    const key = "%30" + EVENT_KEY.slice(1);
+    const preview = "/events/%30" + draft.slice(1);
+    await compare("/events%2Ejson", "KIT_ROUTE_FEEDS", 401);
+    await compare("/%65vents/" + key, "KIT_ROUTE_EVENT_JSON", 200, member);
+    await compare(preview, "KIT_ROUTE_EVENT_JSON", 403, member);
+    const moderator = await cookieFor(store, MODERATOR);
+    const allowed = await compare(preview, "KIT_ROUTE_EVENT_JSON", 200, moderator);
+    expect(allowed.body).toContain(draftTitle);
+    await compare("/api/public/%65vents/" + key, "KIT_ROUTE_PUBLIC_API", 200);
+    await compare("/api/public" + preview, "KIT_ROUTE_PUBLIC_API", 404, moderator);
+    for (const bad of [
+      "%",
+      "__data.json",
+      "bad%2Fkey",
+      "%2530" + EVENT_KEY.slice(1),
+      "%%33%30" + EVENT_KEY.slice(1),
+    ]) {
+      await compare("/events/" + bad, "KIT_ROUTE_EVENT_JSON", 404, member);
+      await compare("/api/public/events/" + bad, "KIT_ROUTE_PUBLIC_API", 422);
+    }
+  });
+
   it("limits event JSON to signed-in viewers and drafts to moderators", async () => {
     const moderator = await cookieFor(store, MODERATOR);
     const path = "/events/" + EVENT_KEY;

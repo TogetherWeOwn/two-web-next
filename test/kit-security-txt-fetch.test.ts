@@ -76,7 +76,7 @@ async function compare(
     {
       request,
       url: data ? new URL(PATH, url) : url,
-      route: { id: mounted ? (data ? PATH : url.pathname) : null },
+      route: { id: mounted ? (data ? PATH : decodeURI(url.pathname)) : null },
       isDataRequest: data,
     },
     {
@@ -137,12 +137,22 @@ it.each([
   },
 );
 
-it("leaves disabled, unmounted and encoded requests with Hono", async () => {
+it.each(["GET", "HEAD"])("serves encoded %s through Kit unless rolled back", async (method) => {
+  for (const flag of ["true", "false"]) {
+    const { response } = await compare("/.well-known/%73ecurity.txt", {
+      flag,
+      init: { method },
+      candidate: flag === "true",
+    });
+    expect(response.status).toBe(200);
+  }
+});
+
+it("leaves disabled and unmounted requests with Hono", async () => {
   for (const { response, body } of [
     await compare(PATH, { candidate: false, flag: "false" }),
     await compare(PATH, { candidate: false, flag: "TRUE" }),
     await compare(PATH, { candidate: false, mounted: false }),
-    await compare("/.well-known/%73ecurity.txt", { candidate: false }),
   ]) {
     expect(response.status).toBe(200);
     expect(body).toContain(`Contact: ${CONTACT}\n`);
@@ -176,11 +186,11 @@ it("keeps unrelated paths, data requests, untrusted hosts and unsafe methods out
   }
 });
 
-it("declines other methods and nonliteral paths at the detached response boundary", () => {
+it("declines other methods and unrelated paths at the detached response boundary", () => {
   expect(
     fetchKitSecurityTxt(new Request(new URL(PATH, baseEnv.APP_URL), { method: "POST" }), baseEnv),
   ).toBeNull();
-  for (const path of ["/security.txt", "/.well-known/%73ecurity.txt", `${PATH}/`]) {
+  for (const path of ["/security.txt", "/.well-known/%2573ecurity.txt", `${PATH}/`]) {
     expect(fetchKitSecurityTxt(new Request(new URL(path, baseEnv.APP_URL)), baseEnv)).toBeNull();
   }
 });

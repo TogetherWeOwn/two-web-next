@@ -16,6 +16,7 @@ import {
   assertInstalledJoinAttemptDetail,
   assertKitAdminServing,
   assertKitAttendanceDisabled,
+  assertProtectedDataRedirect,
   assertKitQueuePreviewServing,
   assertMixedAdminAuthRollback,
   prepareAdminFixture,
@@ -403,7 +404,7 @@ export default opsFixtureWorker(inner, ${JSON.stringify(opsProbePath)});\n`,
     voice: { throttleReads: 10, sessionReads: 8, outbound: 4 },
   });
   console.log(
-    "PASS Kit /up readiness (200 and 503), /version identity and Hono rollback parity, CSP bounds and sampling, alert admission and staging voice probes",
+    "PASS Kit /up readiness (200 and 503), /version identity and encoded path parity, CSP bounds and sampling, alert admission and staging voice probes",
   );
 
   if (args.length) {
@@ -1069,9 +1070,9 @@ export default {
       databaseUrl,
     });
 
-    async function observeDataRedirect(worker, path) {
+    async function observeDocumentRedirect(worker, path) {
       const response = await fetch(`${worker.origin}${path}`, { redirect: "manual" });
-      assert.equal(response.status, 302, `${path}: Hono guest redirect`);
+      assert.equal(response.status, 302, `${path}: Kit guest redirect`);
       assert.equal(response.headers.get("location"), "/auth/discord", `${path}: login location`);
       const cookies = response.headers.getSetCookie();
       assert.equal(cookies.length, 1, `${path}: one intended-login cookie`);
@@ -1079,7 +1080,7 @@ export default {
         cookies[0].startsWith(`__Host-two_login_intended=${encodeURIComponent(path)}.`),
         `${path}: cookie carries the original path and query`,
       );
-      assert.equal(response.headers.get("x-two-renderer"), null, `${path}: not a Kit render`);
+      assert.equal(response.headers.get("x-two-renderer"), "kit", `${path}: Kit response`);
       const requestId = response.headers.get("x-request-id");
       assert.ok(requestId, `${path}: request correlation survives`);
       const headers = [...SECURITY_HEADERS, "vary"].map((name) =>
@@ -1088,24 +1089,21 @@ export default {
       return { headers, cookies, body: await response.text() };
     }
 
-    for (const path of ["/admin/__data.json?tab=events", "/members/__data.json"]) {
+    for (const path of ["/admin/nope?tab=events", "/members/123/"]) {
       const [direct, installed] = await Promise.all([
-        observeDataRedirect(honoWithSession, path),
-        observeDataRedirect(kitWithSession, path),
+        observeDocumentRedirect(honoWithSession, path),
+        observeDocumentRedirect(kitWithSession, path),
       ]);
-      assert.deepEqual(installed, direct, `${path}: installed facade preserves Hono response`);
+      assert.deepEqual(installed, direct, `${path}: installed document redirect parity`);
     }
-    console.log("PASS installed Worker preserves Hono data redirects");
-
-    const kitData = await fetch(`${kitWithSession.origin}/admin/join-attempts/__data.json`, {
-      redirect: "manual",
-    });
-    assert.equal(kitData.status, 200, "Kit-owned data redirect remains a JSON response");
-    assert.deepEqual(await kitData.json(), {
-      type: "redirect",
-      status: 302,
-      location: "/auth/discord?next=%2Fadmin%2Fjoin-attempts",
-    });
+    for (const path of [
+      "/admin/__data.json?tab=events",
+      "/members/__data.json",
+      "/admin/join-attempts/__data.json",
+    ]) {
+      for (const worker of [honoWithSession, kitWithSession])
+        await assertProtectedDataRedirect(worker, path);
+    }
     console.log("PASS installed Worker preserves Kit-owned data redirects");
   }
   await stopCompletedWorkers(workers, [kit, hono, kitWithSession, honoWithSession]);
@@ -1206,7 +1204,7 @@ export default {
     assert.ok(res.status < 300 || res.status >= 400, `${path} does not redirect`);
     const viaKit = await fetch(`${origin}${path}`, { redirect: "manual" });
     await viaKit.arrayBuffer();
-    assert.notEqual(viaKit.headers.get("x-two-renderer"), "kit", `${path} is never Kit-rendered`);
+    assert.equal(viaKit.headers.get("x-two-renderer"), "kit", `${path} is a Kit miss`);
   }
   console.log("PASS generated Worker canonical/API boundary parity");
 

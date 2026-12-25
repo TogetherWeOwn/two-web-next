@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { deleteCookie, generateSignedCookie, getSignedCookie } from "hono/cookie";
+import { generateSignedCookie, getSignedCookie } from "hono/cookie";
 import { AUTH_STATUS_COOKIE, AUTH_STATUS_HEADERS, readAuthStatus } from "./http/auth-status";
 import { SESSION_TTL_SECONDS, type SessionStore } from "./sessions";
 
@@ -40,17 +40,6 @@ export async function prepareAuthStatus(
     c.header("set-cookie", cookie, { append: true });
     c.set("authStatusEnabled", true);
   };
-}
-
-export function clearAuthStatus(c: Ctx): void {
-  // Mirror OPTIONS (minus maxAge): a clearing Set-Cookie without
-  // HttpOnly/SameSite is flagged by scanners (ZAP 10010/10054).
-  deleteCookie(c, AUTH_STATUS_COOKIE, {
-    path: "/",
-    secure: true,
-    httpOnly: true,
-    sameSite: "Lax",
-  });
 }
 
 export async function authStatus(c: Ctx, storeFor: () => Promise<SessionStore>): Promise<Response> {

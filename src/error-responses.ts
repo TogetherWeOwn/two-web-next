@@ -4,6 +4,7 @@ import { alertRequestError } from "./alerts";
 import { isDatabaseUnavailable } from "./db/errors";
 import type { SuggestedEvent } from "./events/suggestions";
 import { negotiateErrorAccept } from "./http/accepts";
+import { decodeRoutePath } from "./http/path";
 import { BRANDED_NOT_FOUND } from "./http/not-found";
 import {
   bufferedMemberHtml,
@@ -112,7 +113,9 @@ export async function opsCrossOriginResponse(
 ): Promise<Response> {
   const headers = { "cache-control": "no-store, private", vary: "Accept" };
   const { pathname } = new URL(request.url);
-  if (!prefersHtmlRefusal(request.method, pathname, request.headers.get("Accept"))) {
+  if (
+    !prefersHtmlRefusal(request.method, decodeRoutePath(pathname), request.headers.get("Accept"))
+  ) {
     return Response.json(refusalBody("cross_origin", requestId), { status: 403, headers });
   }
   const page = await errorDocument({ code: 403, supportReference: safeRequestId(requestId) });
@@ -415,7 +418,7 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
   );
 }
 
-function isFeedErrorPath(path: string): boolean {
+export function isFeedErrorPath(path: string): boolean {
   return /\.rss$|\.ics$|\.md$|^\/llms\.txt$/.test(path);
 }
 

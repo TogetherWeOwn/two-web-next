@@ -65,7 +65,12 @@ async function compare(
   const honoFetch = vi.fn((req: Request) => fetchApp(req, env));
   const sessionFor = vi.fn().mockRejectedValue(new Error("SEO dispatch read a session"));
   const response = await dispatchHookRequest(
-    { request, url, route: { id: dataRoute ?? url.pathname }, isDataRequest: !!dataRoute },
+    {
+      request,
+      url,
+      route: { id: dataRoute ?? decodeURI(url.pathname) },
+      isDataRequest: !!dataRoute,
+    },
     {
       appUrl: env.APP_URL,
       honoFetch,
@@ -266,7 +271,24 @@ it.each(["GET", "HEAD"])(
   },
 );
 
-it("preserves Hono ownership with the flag off and for aliases, foreign hosts and other methods", async () => {
+it.each([
+  ["/%72obots.txt", 200],
+  ["/sitemap%5Findex.xml", 200],
+  ["/site%6dap.xml", 301],
+] as const)("serves %s through Kit unless rolled back", async (path, status) => {
+  for (const method of ["GET", "HEAD"]) {
+    for (const flag of ["true", "false"]) {
+      const { response } = await compare(path, baseEnv, {
+        flag,
+        init: { method },
+        fallback: flag === "false",
+      });
+      expect(response.status).toBe(status);
+    }
+  }
+});
+
+it("keeps the flag, host, path and method guards on SEO routes", async () => {
   for (const path of [ROBOTS, SITEMAP]) {
     expect(resolveRouteOwner({ method: "GET", path })).toBe("hono");
     for (const flag of ["false", "TRUE"]) {
@@ -275,8 +297,7 @@ it("preserves Hono ownership with the flag off and for aliases, foreign hosts an
     }
   }
   for (const [path, status] of [
-    ["/%72obots.txt", 200],
-    ["/sitemap%5Findex.xml", 200],
+    ["/%2572obots.txt", 404],
     ["/robots.txt/", 404],
     ["/sitemap_index.xml/", 404],
     ["/robots.txt/__data.json", 404],
@@ -301,7 +322,7 @@ it("preserves Hono ownership with the flag off and for aliases, foreign hosts an
     fetchKitSeo(new Request(new URL(ROBOTS, baseEnv.APP_URL), { method: "POST" }), baseEnv),
   ).resolves.toBeNull();
   await expect(
-    fetchKitSeo(new Request(new URL("/%72obots.txt", baseEnv.APP_URL)), baseEnv),
+    fetchKitSeo(new Request(new URL("/%2572obots.txt", baseEnv.APP_URL)), baseEnv),
   ).resolves.toBeNull();
 });
 
