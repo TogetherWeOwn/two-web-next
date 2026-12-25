@@ -181,7 +181,11 @@ export async function assertStaticTextParity(fetchWorker) {
     ],
   ]) {
     const encoded = `/%${path.charCodeAt(1).toString(16)}${path.slice(2)}`;
-    await pair(encoded, status, {}, path.endsWith(".md"));
+    const kit = path.endsWith(".md");
+    const literal = await send(path, { status, kit: true });
+    assert.deepEqual(await pair(encoded, status, {}, kit), literal, encoded);
+    const head = await pair(encoded, status, { method: "HEAD" }, kit);
+    assert.deepEqual(head.headers, literal.headers, encoded);
     await pair(`${path}/`, 404, {}, false);
     await pair(`${path}/__data.json`, 404, {}, false);
     await pair(path, 404, { method: "POST" }, false);
