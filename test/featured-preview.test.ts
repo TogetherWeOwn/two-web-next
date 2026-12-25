@@ -200,7 +200,8 @@ describe("featured SSR preview", () => {
       body: `https://example.test/${"a".repeat(400)}`,
     };
     const html = edit(saved);
-    expect(html).toContain('class="base-theme featured-form featured-editor"');
+    expect(html).toContain('class="ember-shell base-theme kit-admin"');
+    expect(html).toContain('class="featured-form featured-editor"');
     expect(html).toContain('class="featured-preview"');
     expect(articles(html)).toEqual(articles(home(saved)));
     expect(articles(html)?.[0]).toContain(saved.title);
@@ -269,9 +270,11 @@ describe("featured SSR preview", () => {
     ["http://cdn.discordapp.com/photo.jpg", undefined, null],
   ])("shares homepage image rendering policy for %s (hosts: %s)", (imageUrl, imageHosts, src) => {
     const saved = { ...row, imageUrl };
-    expect(articles(edit(saved, {}, {}, imageHosts))).toEqual(articles(home(saved, imageHosts)));
-    if (src) expect(edit(saved, {}, {}, imageHosts)).toContain(`src="${src}"`);
-    else expect(edit(saved, {}, {}, imageHosts)).not.toContain("<img");
+    const preview = articles(edit(saved, {}, {}, imageHosts));
+    expect(preview).toHaveLength(1);
+    expect(preview).toEqual(articles(home(saved, imageHosts)));
+    if (src) expect(preview![0]).toContain(`src="${src}"`);
+    else expect(preview![0]).not.toContain("<img");
   });
 
   it("has no inline script, stylesheet, style attribute or event handlers", async () => {

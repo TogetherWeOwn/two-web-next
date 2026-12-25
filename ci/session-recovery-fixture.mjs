@@ -48,13 +48,7 @@ export async function sessionStyles() {
   const webRequire = createRequire(resolve("web/package.json"));
   const source = resolve("web/src");
   const { compile } = webRequire("@tailwindcss/node");
-  const imports = [
-    "app.css",
-    "lib/site-header.css",
-    "lib/site-ember.css",
-    "routes/home-presentation.css",
-    "routes/home-ember.css",
-  ];
+  const imports = ["app.css", "lib/facts.css", "lib/profile.css", "routes/home.css"];
   const theme = await compile(imports.map((path) => `@import "./${path}";`).join("\n"), {
     base: source,
     onDependency() {},
@@ -80,6 +74,14 @@ const assets = [
   [/^\/logo\.svg$/, "image/svg+xml"],
 ];
 export async function sessionAsset(path, styles) {
+  // The member SSR fixture emits root URLs. The Kit Worker emits /_app/ URLs.
+  const sheet = /^\/(?:_app\/)?(ember-(?:shell|controls|recovery)|admin|events)\.css$/.exec(path);
+  if (sheet || path === "/vendor/design-kit/tokens.css") {
+    const file = sheet
+      ? resolve("web/src/lib", sheet[1] + ".css")
+      : resolve("vendor/design-kit/tokens.css");
+    return { body: await readFile(file), contentType: "text/css" };
+  }
   const asset = assets.find(([pattern]) => pattern.test(path));
   if (!asset) return null;
   const body = path === "/styles.css" ? styles : await readFile(resolve("public", path.slice(1)));

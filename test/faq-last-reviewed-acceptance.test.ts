@@ -97,8 +97,7 @@ const SECTION_IDS = [
 ];
 const QUESTIONS = FAQS.flatMap((group) => group.items.map(([question]) => question));
 const QUESTION_COUNT = 22;
-const JOIN_CHROME =
-  '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>';
+const KIT_JOIN = '<a class="ember-join" href="/join">Join</a>';
 
 type FaqDataWithStamp = { appUrl: string; faqs: typeof FAQS; lastReviewed?: Stamp };
 
@@ -123,7 +122,7 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-type KitFaqData = FaqDataWithStamp & { lastReviewed: Stamp; leafCss: string };
+type KitFaqData = FaqDataWithStamp & { lastReviewed: Stamp };
 type KitFaqHarness = {
   loadPage: (raw: string | undefined) => Promise<{
     data: KitFaqData;
@@ -378,7 +377,7 @@ describe("Kit /faq contract per review-date fixture", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/rules" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    expect(html).toContain(JOIN_CHROME);
+    expect(html).toContain(KIT_JOIN);
     expect(html).not.toContain("Sign out");
     if (fixture.iso === null) {
       expectNoStamp(html);
@@ -423,7 +422,6 @@ describe("Kit /faq contract per review-date fixture", () => {
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     expect(code).toMatch(/faqPageData\(env\.APP_URL,\s*env\.FAQ_LAST_REVIEWED\)/);
   });
 });

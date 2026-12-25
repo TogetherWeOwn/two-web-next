@@ -247,7 +247,7 @@ try {
       return original.call(this, message);
     };
   });
-  const logoutForm = a.getByTestId("profile-signout");
+  const logoutForm = a.locator('form[action="/logout"]');
   const logoutButton = logoutForm.getByRole("button", { name: "Sign out", exact: true });
   let refusedLogoutPosts = 0;
   for (const width of [360, 1280]) {
@@ -274,6 +274,9 @@ try {
         await a.getByRole("textbox", { name: /^Games\b/ }).fill("Go\nChess");
         await a.getByLabel("Timezone", { exact: true }).fill("UTC");
         const before = refusedLogoutPosts;
+        if (!(await logoutButton.isVisible())) {
+          await a.getByRole("button", { name: "Menu", exact: true }).click();
+        }
         await logoutButton.click();
         await requested;
         assert.equal(await logoutButton.isDisabled(), true);
@@ -367,17 +370,15 @@ try {
     return page;
   }
   const submitLogout = (page) =>
-    page.evaluate(() =>
-      document.querySelector('[data-testid="profile-signout"] [type="submit"]').click(),
-    );
+    page.evaluate(() => document.querySelector('form[action="/logout"] [type="submit"]').click());
   const duplicateLogout = (page) =>
     page.evaluate(() => {
-      const form = document.querySelector('[data-testid="profile-signout"]');
+      const form = document.querySelector('form[action="/logout"]');
       for (let i = 0; i < 3; i++) form.requestSubmit();
     });
   const logoutState = (page) =>
     page.evaluate(() => {
-      const form = document.querySelector('[data-testid="profile-signout"]');
+      const form = document.querySelector('form[action="/logout"]');
       const count = (id) => document.querySelectorAll(`[data-testid="${id}"]`).length;
       return {
         busy: form.getAttribute("aria-busy"),

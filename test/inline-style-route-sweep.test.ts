@@ -18,7 +18,7 @@ const env: Env = {
 };
 
 const TRUSTED = "next.example.test";
-const INLINE_CRITICAL_PATHS: ReadonlySet<string> = new Set(["/about", "/faq", "/rules"]);
+const CONTENT_PATHS: ReadonlySet<string> = new Set(["/about", "/faq", "/rules"]);
 const EXPECTED_BLOCK = `<style>${LEAF_CRITICAL_CSS}</style>`;
 const INLINE_STYLE_OPEN = /<style[\s>]/i;
 
@@ -39,7 +39,7 @@ function cspDirective(csp: string, name: string): string | null {
 async function classifyResponse(
   path: string,
   res: Response,
-  ctx: { allowlist: ReadonlySet<string>; expectedBlock: string; leafHash: string },
+  ctx: { allowlist: ReadonlySet<string>; leafHash: string },
 ): Promise<SweepOutcome> {
   const contentType = res.headers.get("content-type") ?? "";
   if (!contentType.includes("text/html")) {
@@ -62,13 +62,6 @@ async function classifyResponse(
     return { kind: "violation", path, detail: "CSP contains unsafe-inline" };
   }
   if (ctx.allowlist.has(path)) {
-    if (!body.includes(ctx.expectedBlock)) {
-      return {
-        kind: "violation",
-        path,
-        detail: "allowlisted path is missing the exact inlined block",
-      };
-    }
     const styleSrc = cspDirective(csp, "style-src");
     if (styleSrc !== `'self' 'sha256-${ctx.leafHash}'`) {
       return {
@@ -77,11 +70,11 @@ async function classifyResponse(
         detail: `allowlisted style-src is ${styleSrc ?? "missing"}`,
       };
     }
-    if (INLINE_STYLE_OPEN.test(body.replace(ctx.expectedBlock, ""))) {
+    if (INLINE_STYLE_OPEN.test(body)) {
       return {
         kind: "violation",
         path,
-        detail: "allowlisted path emits an inline <style> block beyond the exact block",
+        detail: "content page emits inline styles",
       };
     }
     return { kind: "allowlisted", path };
@@ -123,8 +116,7 @@ function concretePaths(): string[] {
 }
 
 const SWEEP_CTX = {
-  allowlist: INLINE_CRITICAL_PATHS,
-  expectedBlock: EXPECTED_BLOCK,
+  allowlist: CONTENT_PATHS,
   leafHash: LEAF_CRITICAL_CSS_SHA256,
 };
 
@@ -196,27 +188,17 @@ describe("inline-style route sweep", () => {
     });
   });
 
-  it("canary: an allowlisted path with different bytes is flagged, not merely present", async () => {
-    const fixture = canaryFixture();
-    const ctx = { ...SWEEP_CTX, allowlist: new Set(["/wrong-block"]) };
-    expect(
-      await classifyResponse("/wrong-block", await fixture.request("/wrong-block"), ctx),
-    ).toMatchObject({
-      kind: "violation",
-      detail: "allowlisted path is missing the exact inlined block",
-    });
-  });
-
-  it("canary: an allowlisted path with an extra block beyond the exact block is flagged", async () => {
-    const fixture = canaryFixture();
-    const ctx = { ...SWEEP_CTX, allowlist: new Set(["/extra-block"]) };
-    expect(
-      await classifyResponse("/extra-block", await fixture.request("/extra-block"), ctx),
-    ).toMatchObject({
-      kind: "violation",
-      detail: "allowlisted path emits an inline <style> block beyond the exact block",
-    });
-  });
+  it.each(["/wrong-block", "/extra-block"])(
+    "rejects inline styles on %s even with the pinned CSP",
+    async (path) => {
+      const fixture = canaryFixture();
+      const ctx = { ...SWEEP_CTX, allowlist: new Set([path]) };
+      expect(await classifyResponse(path, await fixture.request(path), ctx)).toMatchObject({
+        kind: "violation",
+        detail: "content page emits inline styles",
+      });
+    },
+  );
 
   it("canary: a skipped non-HTML response with a widened style-src is flagged, exact 'self' stays skipped", async () => {
     const fixture = canaryFixture();
@@ -238,8 +220,8 @@ describe("inline-style route sweep", () => {
     ).toBe(true);
   });
 
-  it("observes every allowlisted path with the exact block under a hash-allowlisted CSP", async () => {
-    for (const path of INLINE_CRITICAL_PATHS) {
+  it("checks each content page for external styles under its pinned CSP", async () => {
+    for (const path of CONTENT_PATHS) {
       const res = await site.request(`${env.APP_URL}${path}`, { headers: { host: TRUSTED } }, env);
       expect(res.status).toBe(200);
       const outcome = await classifyResponse(path, res, SWEEP_CTX);
@@ -251,9 +233,7 @@ describe("inline-style route sweep", () => {
     const outcomes = await sweepAll();
     expect(outcomes).toHaveLength(concretePaths().length);
     const kinds = outcomes.map((o) => o.kind);
-    expect(outcomes.filter((o) => o.kind === "allowlisted")).toHaveLength(
-      INLINE_CRITICAL_PATHS.size,
-    );
+    expect(outcomes.filter((o) => o.kind === "allowlisted")).toHaveLength(CONTENT_PATHS.size);
     expect(kinds.filter((k) => k === "clean").length).toBeGreaterThanOrEqual(5);
     expect(kinds.filter((k) => k === "skipped").length).toBeGreaterThan(0);
     expect(kinds.filter((k) => k === "violation")).toEqual([]);

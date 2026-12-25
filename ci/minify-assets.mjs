@@ -33,7 +33,6 @@ const AUTHORED_CSS = new Set([
   "public/schedule-theme.css",
   "public/timezone-planner.css",
   "public/kit-events-controls.css",
-  "public/kit-events-schedule.css",
 ]);
 function budgetPathsFor(root) {
   const budgets = loadBundleBudgets(root);

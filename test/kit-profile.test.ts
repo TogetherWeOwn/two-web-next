@@ -235,6 +235,25 @@ describe("Kit profile model: audit precedes output inside the boundary", () => {
     ]);
   });
 
+  it("audits the retrieved profile even when the store does not record owner keys", async () => {
+    const sink = vi.fn(async () => true);
+    const store = createMemoryProfileStore(seedMembers());
+    const response = await memberReadResponse(meta, declared(BOB), sink, async () => {
+      // Return a different owner to catch logging the requested ID instead of the retrieved one.
+      const outcome = await resolveKitProfile(reqFor(memberSession(BOB), MOD), {
+        store: {
+          ...store,
+          findWithViewerGames: async () => ({ member: store.rows.get(ALICE)!, viewerGames: [] }),
+        },
+      });
+      return Response.json(outcome);
+    });
+    expect(response.status).toBe(200);
+    expect(sink).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ subjectUserIds: [ALICE] }),
+    );
+  });
+
   it("self-read writes no row: the viewer is never their own subject", async () => {
     const sink = vi.fn(async () => true);
     const res = await release(ALICE, ALICE, sink);
@@ -384,7 +403,7 @@ describe("Kit profile view: single-source Hono parity", () => {
   it("preserves the Hono chrome: canonical member URL, owner edit form, moderator link, sign-out and islands", () => {
     const page = view();
     expect(page).toContain("/members/${member.id}");
-    expect(page).toContain('data-testid="profile-signout"');
+    expect(page).toContain('data-testid="profile-signout-everywhere"');
     expect(page).toContain('data-testid="profile-admin-link"');
     expect(page).toContain('data-testid="profile-stats"');
     expect(page).toContain('data-testid="join-result"');
@@ -397,14 +416,10 @@ describe("Kit profile view: single-source Hono parity", () => {
 
   it("keeps the name out of the tab title while checking an owner's saved games", () => {
     const page = view();
-    expect(page).toContain("<svelte:head>");
-    expect(page).toContain("<title>{title}</title>");
-    expect(page).toContain('property="og:title" content={title}');
+    expect(page).toContain("exactTitle={title}");
+    expect(page).toContain("hideName={!!profileVersion}");
     expect(page).toContain(
       'profileVersion ? "Your profile" : `${member.username} — Member profile`',
     );
-    expect(page).not.toContain("<SiteMetadata");
-    expect(page).not.toContain("#lib/SiteMetadata.svelte");
-    expect(page).toContain('title="Together We Own Events"');
   });
 });

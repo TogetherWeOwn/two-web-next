@@ -115,11 +115,7 @@ function expectArchiveSeo(html: string, canonical: string) {
       /^<button\b(?=[^>]*\stype="button")(?=[^>]*\sdata-copy-feed="true")(?=[^>]*\sdata-copy-link="https:\/\/next\.example\.test\/events\.ics")[^>]*>$/,
     ),
   ]);
-  expect(scripts(html)).toEqual([
-    "/islands/site-header-menu.js",
-    "/islands/copy-link.js",
-    "/islands/past-events.js",
-  ]);
+  expect(scripts(html)).toEqual(["/islands/copy-link.js", "/islands/past-events.js"]);
 }
 
 describe("past-events canonical + no-RSVP-controls (TOG-11766)", () => {
