@@ -395,7 +395,7 @@ export const publicApiHandlers = {
     const raw = readKey();
     if (!parsePublicEventId(raw))
       return apiError(c, "invalid_request", "That event key is not valid.", 422);
-    const key = apiPublicCacheKey("GET", c.req.path, "");
+    const key = apiPublicCacheKey("GET", `${PUBLIC_API_PATHS.events}/${raw}`, "");
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
     const generation = apiPublicCacheGeneration();

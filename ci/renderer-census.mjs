@@ -74,6 +74,16 @@ const pages = [
   "/admin/census-missing",
   "/census-missing",
 ];
+const publicReads = [
+  "/llms.txt",
+  "/ll%6ds.txt",
+  "/%72ules.md",
+  "/%65vents.rss",
+  "/event%73.ics",
+  "/robots.txt",
+  "/robot%73.txt",
+  "/api/public/%6Aoin",
+];
 const readOnly = [
   "/%E0%A4%A",
   "/about/",
@@ -116,6 +126,9 @@ const writes = [
 const probes = [
   ...pages.flatMap((path) =>
     ["browser", "plain", "head", "data"].map((variant) => ({ method: "GET", path, variant })),
+  ),
+  ...publicReads.flatMap((path) =>
+    ["plain", "head"].map((variant) => ({ method: "GET", path, variant })),
   ),
   ...readOnly.map((path) => ({ method: "GET", path, variant: "browser" })),
   ...writes.flatMap((write) => {

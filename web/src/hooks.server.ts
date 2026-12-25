@@ -98,6 +98,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       index: env.GAMES_INDEX_ENABLED,
     },
     sessionSecret: env.SESSION_SECRET,
+    publicEnv: env,
     notFoundPage: async (path) =>
       renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
     admin: { env, completeForm: () => redirect(303, "/admin") },
