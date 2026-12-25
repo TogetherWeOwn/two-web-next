@@ -7,7 +7,7 @@ import {
 } from "./games/routes";
 
 import { Context } from "hono";
-import { deleteCookie } from "hono/cookie";
+import { clearedCookieHeader } from "./http/signed-cookie";
 import {
   EVENT_MARKDOWN_ENDPOINT_ID,
   EVENT_MARKDOWN_PATH,
@@ -41,7 +41,7 @@ import type { RecoveryRender } from "./recovery-outcome";
 import { isKitNoticeDocument, readKitRestoredWrite } from "./kit-restored-write";
 import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 import { type MemberRead, memberReadResponse } from "./member-reads";
-import { JOIN_RESULT_COOKIE, deleteOpts } from "./return-journey";
+import { JOIN_RESULT_COOKIE } from "./return-journey";
 import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origin";
 import { isTrustedHost } from "./trust-hosts";
 import {
@@ -906,6 +906,14 @@ async function finishKitResponse(
   return decorated;
 }
 
+function withResponseCookies(response: Response, cookies: string | readonly string[]): Response {
+  const result = new Response(response.body, response);
+  for (const cookie of typeof cookies === "string" ? [cookies] : cookies) {
+    result.headers.append("set-cookie", cookie);
+  }
+  return result;
+}
+
 async function dispatchKitRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
@@ -1068,15 +1076,7 @@ async function dispatchKitRequest(
         accountDocument || adminDocument
           ? await deps.authStatusCookieFor(event, accountDocument)
           : null;
-      if (cookie) {
-        const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookie) response = withResponseCookies(response, cookie);
     } catch (err) {
       console.warn("kit auth-status probe unavailable; rendering without probe cookie.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1093,17 +1093,7 @@ async function dispatchKitRequest(
   if (documentRotationFor) {
     try {
       const cookies = await documentRotationFor(event);
-      if (cookies) {
-        const headers = new Headers(response.headers);
-        for (const cookie of typeof cookies === "string" ? [cookies] : cookies) {
-          headers.append("set-cookie", cookie);
-        }
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookies) response = withResponseCookies(response, cookies);
     } catch (err) {
       console.warn("kit document rotation unavailable; rendering without renewal.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1113,15 +1103,7 @@ async function dispatchKitRequest(
   if (deps.adminRenewalFor && releasedAdminRenewsSession(route, event, response)) {
     try {
       const cookie = await deps.adminRenewalFor(event);
-      if (cookie) {
-        const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookie) response = withResponseCookies(response, cookie);
     } catch (err) {
       console.warn("kit admin renewal unavailable; rendering without renewal.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1129,10 +1111,7 @@ async function dispatchKitRequest(
     }
   }
   if (releasedProfileConsumesJoinFlash(route, event, response)) {
-    const c = new Context(event.request);
-    c.res = response;
-    deleteCookie(c, JOIN_RESULT_COOKIE, deleteOpts);
-    response = c.res;
+    response = withResponseCookies(response, clearedCookieHeader(JOIN_RESULT_COOKIE));
   }
   if (
     response.status === 200 &&
@@ -1159,10 +1138,7 @@ async function dispatchKitRequest(
         html,
       )
     ) {
-      const c = new Context(event.request);
-      c.res = response;
-      deleteCookie(c, EXPIRED_WRITE_COOKIE, deleteOpts);
-      response = c.res;
+      response = withResponseCookies(response, clearedCookieHeader(EXPIRED_WRITE_COOKIE));
       response.headers.set("cache-control", "private, no-store");
       response.headers.delete("etag");
     }
