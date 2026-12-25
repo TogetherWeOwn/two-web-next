@@ -5,7 +5,7 @@ import { decodeRouteParameter } from "../http/path";
 import { adminGuard } from "./guard";
 import { fetchKitQueuePreview } from "./kit-queue-preview";
 import { submitQueueRedispatch } from "./kit-queue-redispatch";
-import { KIT_ADMIN_OPS_ROUTES, KIT_QUEUE_PREVIEW_ROUTE } from "./kit-serving";
+import { KIT_ADMIN_OPS_ROUTES, KIT_QUEUE_PREVIEW_ROUTE, privateAdminResponse } from "./kit-serving";
 import { fetchOpsOverrides } from "./ops-overrides-fetch";
 import { queuePreviewAdmission, type QueuePreviewVars } from "./queue-preview";
 import { QUEUE_REDISPATCH_PATH } from "./queue-redispatch";
@@ -24,7 +24,7 @@ async function queueMiss(request: Request, env: Env, path: string, requestId: st
     });
     if (denied) c.res = denied;
   });
-  return refused ?? c.res;
+  return privateAdminResponse(request, refused ?? c.res);
 }
 
 export function operatorFallback(request: Request, env: Env, path: string, id: string) {
@@ -67,7 +67,8 @@ export function operatorFallback(request: Request, env: Env, path: string, id: s
       return {
         path: KIT_QUEUE_PREVIEW_ROUTE.path,
         flag: env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW,
-        respond: () => fetchKitQueuePreview(request, env, selector, id),
+        respond: async () =>
+          privateAdminResponse(request, await fetchKitQueuePreview(request, env, selector, id)),
       };
     }
   }

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { operatorFallback } from "../src/admin/kit-operator-fallback";
 import hono from "../src/index";
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore } from "../src/sessions";
@@ -138,4 +139,18 @@ it("keeps bearer routes independent from the moderator cookie", async () => {
   }
   expect(get).not.toHaveBeenCalled();
   expect(fallback).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["/admin/queue/source-evidence/42/__data.json", "GET"],
+  ["/admin/queue/failed/1/pr%65view", "GET"],
+  ["/admin/queue/failed/1/redispatch", "POST"],
+] as const)("returns a bodyless HEAD refusal before the adapter for %s", async (path, allow) => {
+  const request = new Request(new URL(path, origin), { method: "HEAD", headers: { origin } });
+  const route = operatorFallback(request, staging, decodeURI(path), "0123456789abcdef-IAD");
+  const response = await route?.respond();
+  expect(response?.status).toBe(405);
+  expect(response?.headers.get("allow")).toBe(allow);
+  expect(response?.headers.get("cache-control")).toBe("private, no-store");
+  expect(response?.body).toBeNull();
 });
