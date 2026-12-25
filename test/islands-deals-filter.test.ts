@@ -9,11 +9,19 @@ const island = readFileSync(
 );
 const ORIGIN = "https://next.example.test";
 
+class Style {
+  opacity = "";
+  minHeight = "";
+  set cssText(_text: "") {
+    this.opacity = this.minHeight = "";
+  }
+}
+
 /** Enough of an element for the island: children, attributes and one level of lookups. */
 class Node {
   childNodes: Node[] = [];
   attributes = new Map<string, string>();
-  style: Record<string, string> = {};
+  style = new Style();
   textContent = "";
   className = "";
   tabIndex = 0;
@@ -36,6 +44,11 @@ class Node {
     if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((n) => n !== this);
   }
   scrollIntoView() {}
+  /** Whether the page was measured since room was made in it. */
+  measured = false;
+  getBoundingClientRect() {
+    this.measured = this.style.minHeight !== "";
+  }
   replaceChildren(...nodes: Node[]) {
     this.childNodes = nodes;
   }
@@ -114,6 +127,19 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   let run = age * 1000;
   const timeOrigin = wall - run;
   const heard = new Map<string, () => void>();
+  const frames: (() => void)[] = [];
+  const title = () => main.querySelector("h1")!.textContent;
+  // How far down each page goes. The browser keeps the scroll within it.
+  const depth = () => (main.style.minHeight ? 1e6 : title() === "Long" ? 5000 : 900);
+  let scrolled = 0;
+  const scroll = {
+    get y() {
+      return (scrolled = Math.min(scrolled, depth()));
+    },
+    to: (_x: number, y: number) => {
+      scrolled = Math.min(y, depth());
+    },
+  };
   const location = Object.assign(new URL(path, ORIGIN), {
     assign: (to: string) => assigned.push(to),
     reload: () => assigned.push("reload"),
@@ -159,7 +185,11 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     performance: { now: () => run, timeOrigin },
     setTimeout,
     clearTimeout,
-    scrollTo: () => {},
+    scrollTo: scroll.to,
+    get scrollY() {
+      return scroll.y;
+    },
+    requestAnimationFrame: (frame: () => void) => frames.push(frame),
     stop: () => stopped.push(reads.length),
     addEventListener: (type: string, listener: () => void) => {
       heard.set(type, listener);
@@ -175,9 +205,17 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   const setClock = (seconds: number) => {
     wall += seconds * 1000;
   };
-  const back = (to: string) => {
+  const frame = () => {
+    for (const run of frames.splice(0)) run();
+  };
+  /** Back or Forward. The browser puts the scroll back after popstate, in the same frame. */
+  const back = (to: string, y = 0, painted = true) => {
     location.href = new URL(to, ORIGIN).href;
+    main.measured = false;
     heard.get("popstate")!();
+    // Firefox keeps to the height it last measured.
+    scroll.to(0, main.style.minHeight && !main.measured ? Math.min(y, 900) : y);
+    if (painted) frame();
   };
   /** Back to another page, Reload or a new address. */
   const leave = () => heard.get("beforeunload")?.();
@@ -199,7 +237,6 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     page.listeners.get("visibilitychange")?.({});
   };
   const has = (name: string) => main.childNodes.some((node) => node.name === name);
-  const title = () => main.querySelector("h1")!.textContent;
   const clocks = { wait, setClock };
   const exits = { leave, hearsLeaving: () => heard.has("beforeunload") };
   return {
@@ -212,6 +249,8 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     reads,
     title,
     back,
+    frame,
+    scroll,
     setHidden,
     retry,
     ...exits,
@@ -223,6 +262,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 const HUMBLE = "/deals?store=humble";
 const FREE = "/deals?price=free";
 const LOW = "/deals?price=low";
+const ALL = "/deals?price=";
 
 describe("deals filter island", () => {
   it("keeps the affiliate notice when both views have sponsored offers", async () => {
@@ -557,6 +597,89 @@ describe("deals filter island", () => {
     view.setHidden(true);
     view.setHidden(false);
     expect([view.reads.length, view.stopped]).toEqual([2, []]);
+  });
+
+  describe("when Back or Forward returns to a place further down than the page on screen", () => {
+    const LONG = dealsPage("Long", false);
+
+    it("leaves a saved view to the browser", async () => {
+      const view = start(LOW, [ALL]);
+      view.click(ALL);
+      view.reads[0]!.answer(LONG);
+      await settled();
+      view.back(LOW);
+      view.back(ALL, 2500);
+      expect([view.title(), view.scroll.y, view.reads.length]).toEqual(["Long", 2500, 1]);
+    });
+
+    it("holds the page still, then goes there with the view", async () => {
+      const view = start(LOW, []);
+      view.scroll.to(0, 100);
+      view.back(ALL, 2500);
+      expect([view.scroll.y, view.main.style.minHeight]).toEqual([100, ""]);
+      view.reads[0]!.answer(LONG);
+      await settled();
+      expect([view.title(), view.scroll.y]).toEqual(["Long", 2500]);
+    });
+
+    it("goes there when the view arrives before the next frame", async () => {
+      const view = start(LOW, []);
+      view.back(ALL, 2500, false);
+      view.reads[0]!.answer(LONG);
+      await settled();
+      view.frame();
+      expect([view.title(), view.scroll.y, view.main.style.minHeight]).toEqual(["Long", 2500, ""]);
+    });
+
+    it("goes there after the page was hidden during the read", async () => {
+      const view = start(LOW, []);
+      view.back(ALL, 2500);
+      view.setHidden(true);
+      view.setHidden(false);
+      view.reads[1]!.answer(LONG);
+      await settled();
+      expect([view.title(), view.scroll.y]).toEqual(["Long", 2500]);
+    });
+
+    it("goes to the last place when both come within one frame", async () => {
+      const view = start(LOW, []);
+      view.back(FREE, 700, false);
+      view.back(ALL, 2500, false);
+      view.frame();
+      expect(view.main.style.minHeight).toBe("");
+      view.reads[1]!.answer(LONG);
+      await settled();
+      expect([view.title(), view.scroll.y]).toEqual(["Long", 2500]);
+    });
+
+    it("starts at the top when the visitor picks a filter instead", async () => {
+      const view = start(LOW, [FREE]);
+      view.back(ALL, 2500);
+      view.click(FREE);
+      view.reads[1]!.answer(LONG);
+      await settled();
+      expect([view.pushed, view.scroll.y]).toEqual([[FREE], 0]);
+    });
+
+    it("does not reuse the place for a later view", async () => {
+      const view = start(LOW, []);
+      view.back(ALL, 2500);
+      view.reads[0]!.answer(LONG);
+      await settled();
+      view.back(FREE, 300);
+      view.reads[1]!.answer(dealsPage("Free", false));
+      await settled();
+      expect([view.title(), view.scroll.y]).toEqual(["Free", 300]);
+    });
+
+    it("leaves no empty room behind when the read is lost", async () => {
+      const view = start(LOW, []);
+      view.back(ALL, 2500, false);
+      view.reads[0]!.lose();
+      await settled();
+      view.frame();
+      expect([view.retry()?.href, view.main.style.minHeight]).toEqual([ALL, ""]);
+    });
   });
 
   it("leaves offers, other pages and the old directory to the browser", () => {
