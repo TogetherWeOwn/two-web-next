@@ -231,14 +231,14 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
         );
         await refuse(
           404,
-          { method: "GET", disabled: true, owned: false },
+          { method: "GET", disabled: true, owned: true },
           "error",
           "preview_disabled",
           path.replace("/redispatch", "/preview"),
         );
         await refuse(
           404,
-          { method: "GET", owned: false },
+          { method: "GET", owned: true },
           "error",
           "evidence_disabled",
           `/admin/queue/source-evidence/${dead.id}`,
