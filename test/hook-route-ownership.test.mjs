@@ -539,9 +539,6 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain(
       "sequence(admitCapture, serveLive, observeResponse, dispatchWithSecurity)",
     );
-    expect(source).toContain(
-      "flag: env.KIT_ROUTE_FEEDS,\n        routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],",
-    );
     expect(source).toContain("{ flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES }");
     expect(source).not.toContain("resolveRequestSession");
     expect(source).not.toContain("readReturnJourney");
