@@ -174,14 +174,27 @@ export async function completeDiscordLogin(
         moderatorRoleIds: parseModeratorRoleIds(env.DISCORD_MODERATOR_ROLE_IDS),
       });
 
-  await issueLoginSession({ request, env, requestId, appendCookie }, store, {
-    userId: user.id,
-    username: user.global_name ?? user.username,
-    avatar: user.avatar,
-    member: join === "joined" || join === "already_member",
-    moderator,
-  });
-  if (join !== "joined" && join !== "already_member") {
+  const member = join === "joined" || join === "already_member";
+  // Without an answer from Discord, this session gets no member access, but the saved
+  // membership stays: price alerts, Steam sync and the leaderboard depend on it.
+  const unanswered =
+    botBlank ||
+    join === "rate_limited" ||
+    join === "provider_outage" ||
+    join === "transport_failure";
+  await issueLoginSession(
+    { request, env, requestId, appendCookie },
+    store,
+    {
+      userId: user.id,
+      username: user.global_name ?? user.username,
+      avatar: user.avatar,
+      member,
+      moderator,
+    },
+    unanswered ? null : member,
+  );
+  if (!member) {
     await keepForRetry();
     if (joinRetryAfter !== undefined) headers.set("Retry-After", String(joinRetryAfter));
     return redirect("/?n=join_failed");

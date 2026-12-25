@@ -4,7 +4,8 @@ export type RosterUpsert = {
   id: string;
   username: string;
   avatar: string | null;
-  member: boolean;
+  /** Null when Discord gave no answer. A saved account then keeps its membership. */
+  member: boolean | null;
 };
 
 const ROSTER_MIGRATION = [
@@ -40,10 +41,15 @@ const ROSTER_CLEANUP_MARGIN_MS = 250;
  */
 export async function upsertRosterUser(sql: Sql | null, user: RosterUpsert): Promise<void> {
   if (!sql) return;
-  await withinRosterDeadline(
-    sql,
-    (tx) => tx`INSERT INTO users (id, username, avatar, member, updated_at)
-      VALUES (${user.id}, ${user.username}, ${user.avatar}, ${user.member}, now())
+  const { id, username, avatar, member } = user;
+  await withinRosterDeadline(sql, (tx) =>
+    member === null
+      ? tx`INSERT INTO users (id, username, avatar, updated_at)
+      VALUES (${id}, ${username}, ${avatar}, now())
+      ON CONFLICT (id) DO UPDATE SET
+        username = excluded.username, avatar = excluded.avatar, updated_at = now()`
+      : tx`INSERT INTO users (id, username, avatar, member, updated_at)
+      VALUES (${id}, ${username}, ${avatar}, ${member}, now())
       ON CONFLICT (id) DO UPDATE SET
         username = excluded.username, avatar = excluded.avatar,
         member = excluded.member, updated_at = now()`,
