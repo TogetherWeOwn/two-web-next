@@ -316,7 +316,7 @@ domains, promotes it 5% → 50% → 100% with a smoke check and a live error-rat
 at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
 after the first traffic change restores the version that was live before.
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
-config except the route-family and catalog flags (`KIT_ROUTE_*`, `DEALS_*` and a few
+config except the live product flags (`DEALS_*` and a few
 others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which
 stay as the live Worker has them. Change those in Cloudflare, except
 `GAMES_INDEX_ENABLED` and `GAMES_FILTERS_ENABLED`, which the source contract owns.
@@ -727,13 +727,23 @@ Use the explicit known-good version recorded before the release. Do not accept
 Wrangler's implicit previous-version default in a concurrent release incident.
 Keep required resources/bindings in place; never delete a queue to roll back.
 
-No route switch covers the admin and member "not found" checks that
-[#3729](https://github.com/TogetherWeOwn/two-web-next/pull/3729) moved to Kit.
-`KIT_ROUTE_AUTH` controls authentication endpoints and `KIT_ROUTE_PROFILE_WRITES`
-controls profile saves. To restore the previous checks, use the normal release
-process to revert the Hono removal PRs one at a time, newest to oldest, up
-to and including #3729, or restore a recorded known-good Worker version from
-before #3729.
+SvelteKit serves every endpoint. Retired route variables have no effect,
+including values retained by `keep_vars`. Before retiring the switches, verify
+that [#3730](https://github.com/TogetherWeOwn/two-web-next/pull/3730),
+[#3731](https://github.com/TogetherWeOwn/two-web-next/pull/3731) and
+[#3733](https://github.com/TogetherWeOwn/two-web-next/pull/3733) are live and
+checked. Record the serving **Worker Version ID** for
+`two-web-next-production`, its commit and the live checks in the release record.
+Confirm that version is still restorable before replacing it. The deployment
+ID and commit SHA cannot be used as the rollback target.
+
+To undo a routing change, restore the recorded good version from before
+that change using the command below. Verify the serving version and repeat
+the affected flows. For a source rollback, revert later Hono removal PRs one
+at a time, newest to oldest, down to and including the affected PR and use
+the normal release process. The admin and member misses changed in
+[#3729](https://github.com/TogetherWeOwn/two-web-next/pull/3729) already
+required a whole-version rollback or a source revert.
 
 #### Production
 

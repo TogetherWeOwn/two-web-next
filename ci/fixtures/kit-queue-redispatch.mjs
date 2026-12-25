@@ -23,23 +23,21 @@ export default {
   async fetch(incoming, env, context) {
     const local = new URL(incoming.url);
     if (local.pathname === "/favicon.ico") return worker.fetch(incoming, env, context);
-    const owner = incoming.headers.get("x-fixture-owner");
-    if (!["kit", "hono", "unset", "wrong-stage"].includes(owner))
+    const spelling = incoming.headers.get("x-fixture-spelling");
+    if (!["literal", "encoded", "wrong-stage"].includes(spelling))
       return new Response(null, { status: 400 });
     const outbox = [];
-    const origin = owner === "wrong-stage" ? local.origin : ${JSON.stringify(STAGING_ORIGIN)};
+    const origin = spelling === "wrong-stage" ? local.origin : ${JSON.stringify(STAGING_ORIGIN)};
     const bindings = {
       ...env,
       APP_URL: origin,
-      KIT_ROUTE_ADMIN: owner === "hono" || owner === "unset" ? "true" : "false",
-      KIT_ROUTE_ADMIN_QUEUE_REDISPATCH: owner === "unset" ? undefined : String(owner !== "hono"),
       QUEUE_RECONCILE_PREVIEW_ENABLED: String(!incoming.headers.has("x-fixture-disabled")),
       QUEUE_RECONCILE_OPERATOR_ID: ${JSON.stringify(operatorId)},
       SYNC_EVENT_QUEUE: { async send(message, options) { outbox.push({ message, options }); } },
     };
     const url = new URL(local.pathname + local.search, origin);
     const request = new Request(url, incoming);
-    request.headers.delete("x-fixture-owner");
+    request.headers.delete("x-fixture-spelling");
     request.headers.delete("x-fixture-disabled");
     request.headers.set("host", url.host);
     request.headers.set("cf-connecting-ip", ${JSON.stringify(`fixture-redispatch-${operatorId}`)});
@@ -85,13 +83,12 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
     await writeFixtureWorker(entry, worker, operatorId);
     const origin = await start(entry);
 
-    async function visit(owner, path, status, options = {}) {
+    async function visit(spelling, path, status, options = {}) {
       const {
         cookie = operator,
         method = "POST",
         originHeader = origin,
         disabled = false,
-        owned = owner !== "hono",
         body,
         dispatched = false,
       } = options;
@@ -105,14 +102,14 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
           "sec-fetch-site": "same-origin",
           ...(cookie ? { cookie } : {}),
           ...(disabled ? { "x-fixture-disabled": "1" } : {}),
-          "x-fixture-owner": owner,
+          "x-fixture-spelling": spelling,
         },
         body,
       });
       const data = (await response.text()) || null;
-      const label = `${owner} ${method} ${path} (${status})`;
+      const label = `${spelling} ${method} ${path} (${status})`;
       assert.equal(response.status, status, label);
-      assert.equal(response.headers.get("x-two-renderer"), owned ? "kit" : null, label);
+      assert.equal(response.headers.get("x-two-renderer"), "kit", label);
       assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/, label);
       assert.ok(response.headers.get("x-request-id"), label);
       assert.equal(response.headers.get("set-cookie"), null, label);
@@ -145,7 +142,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
     };
     const pathFor = (id) => `/admin/queue/failed/${id}/redispatch`;
 
-    for (const owner of ["hono", "unset", "kit"]) {
+    for (const spelling of ["literal", "encoded"]) {
       const eventKey = `01${randomBytes(12).toString("hex").toUpperCase()}`;
       eventKeys.push(eventKey);
       const [source] = await sql`insert into events
@@ -158,12 +155,12 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       const path = pathFor(dead.id);
       const before = { queue: await queue(), locks: await locks(), receipts: await receipts() };
 
-      async function refuse(status, options, field, value, target = path, mode = owner) {
+      async function refuse(status, options, field, value, target = path, mode = spelling) {
         const result = await visit(mode, target, status, options);
         assert.equal(result.body?.[field], value);
       }
       await refuse(404, { disabled: true }, "error", "redispatch_disabled");
-      const guest = await visit(owner, path, 401, { cookie: null });
+      const guest = await visit(spelling, path, 401, { cookie: null });
       assert.equal(guest.body.error, "unauthenticated");
       assert.equal(guest.body.recovery, "/auth/recover?next=%2Fadmin");
       await refuse(403, { cookie: member }, "error", "forbidden");
@@ -173,20 +170,24 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       await refuse(413, { body: "x".repeat(4097) }, "reason", "payload_too_large");
       await refuse(422, {}, "error", "invalid_failure_id", pathFor(`0${dead.id}`));
       await refuse(422, {}, "error", "invalid_failure_id", `${path}?eventKey=override`);
-      assert.equal(await throttleHits(), 0, `${owner} early refusals spend no throttle hits`);
+      assert.equal(await throttleHits(), 0, `${spelling} early refusals spend no throttle hits`);
       await refuse(404, {}, "error", "failure_not_found", pathFor("9007199254740991"));
 
-      assert.equal(await throttleHits(), 1, `${owner} admitted lookup spends one throttle hit`);
+      assert.equal(await throttleHits(), 1, `${spelling} admitted lookup spends one throttle hit`);
       await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 29)`;
       await refuse(429, {}, "reason", "rate_limited");
       await refuse(403, { cookie: moderator }, "error", "operator_required");
       await refuse(413, { body: "x".repeat(4097) }, "reason", "payload_too_large");
       await refuse(422, {}, "error", "invalid_failure_id", `${path}?eventKey=override`);
-      assert.equal(await throttleHits(), 30, `${owner} denied requests keep an exhausted bucket`);
+      assert.equal(
+        await throttleHits(),
+        30,
+        `${spelling} denied requests keep an exhausted bucket`,
+      );
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;
 
       // Force the append to fail on the disposable DB while the source is
-      // replayable. Each owner must refuse before reaching the stub outbox.
+      // replayable. Both spellings must refuse before reaching the stub outbox.
       await sql`alter table activity_log add constraint fixture_redispatch_audit_failure
         check (description is distinct from 'queue.failed.redispatch') not valid`;
       try {
@@ -197,14 +198,14 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.deepEqual(
         await receipts(),
         before.receipts,
-        `${owner} denied admission has no receipt`,
+        `${spelling} denied admission has no receipt`,
       );
-      assert.deepEqual(await queue(), before.queue, `${owner} refusals leave the ledger alone`);
-      assert.deepEqual(await locks(), before.locks, `${owner} refusals take no queue lease`);
+      assert.deepEqual(await queue(), before.queue, `${spelling} refusals leave the ledger alone`);
+      assert.deepEqual(await locks(), before.locks, `${spelling} refusals take no queue lease`);
 
-      if (owner === "kit") {
+      if (spelling === "literal") {
         await refuse(404, {}, "error", "redispatch_disabled", path, "wrong-stage");
-        const get = await visit(owner, path, 405, { method: "GET" });
+        const get = await visit(spelling, path, 405, { method: "GET" });
         assert.equal(get.response.headers.get("allow"), "POST");
         await refuse(
           404,
@@ -229,21 +230,21 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
         );
         await refuse(
           404,
-          { method: "GET", disabled: true, owned: true },
+          { method: "GET", disabled: true },
           "error",
           "preview_disabled",
           path.replace("/redispatch", "/preview"),
         );
         await refuse(
           404,
-          { method: "GET", owned: true },
+          { method: "GET" },
           "error",
           "evidence_disabled",
           `/admin/queue/source-evidence/${dead.id}`,
         );
       }
 
-      const kept = await visit(owner, pathFor(missingSource.id), 409);
+      const kept = await visit(spelling, pathFor(missingSource.id), 409);
       assert.deepEqual(kept.body, {
         error: "redispatch_refused",
         request_id: kept.response.headers.get("x-request-id"),
@@ -263,8 +264,8 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.deepEqual(await locks(), before.locks);
 
       const result = await visit(
-        owner,
-        owner === "unset" ? path.replace("/redispatch", "/%72edispatch") : path,
+        spelling,
+        spelling === "encoded" ? path.replace("/redispatch", "/%72edispatch") : path,
         200,
         {
           body: JSON.stringify({ eventKey: "body-cannot-select-the-source" }).padEnd(4096),
@@ -341,7 +342,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.deepEqual(storedRefusal, missingSource);
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;
       console.log(
-        `PASS installed Worker queue redispatch ${owner} ownership, zero denied sends, one audited stub intent`,
+        `PASS installed Worker queue redispatch ${spelling} spelling, zero denied sends, one audited stub intent`,
       );
     }
   } finally {

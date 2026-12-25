@@ -107,10 +107,8 @@ same document, styles and layout as any other. A visitor who requests
 
 ## Non-page contracts
 
-The [server hook](../../web/src/hooks.server.ts) owns dispatch. The table
-lists the contracts, including those already on Kit. Where a family still
-has a `KIT_ROUTE_*` setting, the deployed value can differ from the checked-in
-default. See [configuration](../config.md).
+The [server hook](../../web/src/hooks.server.ts) owns dispatch. The endpoint contracts below
+apply without route switches. Product flags and access checks still apply.
 
 | Family | Routes | Methods |
 | --- | --- | --- |
@@ -128,57 +126,25 @@ default. See [configuration](../config.md).
 | MCP and agents | `/mcp`, `/api/agent-events` | POST; OPTIONS for `/mcp` |
 | Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap.xml`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
 
-### Endpoint migration order
+### Endpoint rollback
 
-Kit handles admin form and affiliate writes, including encoded aliases.
-Profile aliases follow `KIT_ROUTE_PROFILE_WRITES`. Restoring the previous
-admin write dispatch requires a revert. Kit handles ops overrides, queue
-operations and their aliases and refusals. The queue switches also cover
-aliases. Ops overrides require a revert. Kit handles health, version, CSP reports
-and probes, including encoded aliases. Restoring their dispatch requires a
-revert. The MCP and agent event switches cover aliases as well as literal
-paths. Kit passes the original URL to the MCP transport, which still
-requires a literal `/mcp`. Keep the Hono router for explicit rollbacks and
-the dependency for shared middleware and handlers.
-On 2026-12-25 production
-also marked the Discord sign-in and join redirects, auth status, robots,
-sitemap index and `/llms.txt` as Kit. Check the shared auth selector on the
-callback and sign-out journeys before deleting their fallback.
+Sign-in, Join, session status, sign-out, feeds, writes and operator endpoints
+use Kit, including encoded aliases and refusals. MCP still checks the original
+URL and requires a literal `/mcp`. Staging controls such as queue redispatch
+and QA login retain their independent access and environment checks.
 
-1. Static Markdown, the three vanity redirects and `/.well-known/security.txt`
-   default to Kit. Verify the serving marker and cache headers in production.
-   The edge still redirects `/sitemap.xml` to the sitemap index.
-2. Kit is the default for feeds (including per-event calendars and
-   `/events.json`), single-event JSON, the public API, OpenAPI and event
-   Markdown. Each family keeps its own explicit `false` rollback setting.
-   Verify draft visibility, HEAD, conditional reads and cache validators in
-   production before removing those handlers.
-3. Kit handles robots, the sitemap index and its origin redirect, read-only MCP,
-   queue preview and source evidence by default. Each has a rollback setting
-   in [configuration](../config.md). Preview and verification stay restricted
-   to staging. Kit also handles agent ingestion and redispatch by default.
-   Their enablement gates are independent of routing. Check idempotent replay
-   and audit-before-send on staging before deleting the fallback handlers.
-4. Kit handles Discord login, Join OAuth, status and logout by default. QA
-   login stays disabled outside staging. Verify session renewal and revocation
-   across rollback. Profile POST and PATCH use Kit by default. Check rejected
-   drafts, persistence and owner-only access before removing the fallback.
-   RSVP uses Kit by default. Check waitlist position and duplicate submits
-   across rollback for both native and JSON requests.
-   Kit also handles moderator event creation, editing and transitions by
-   default. Validate audit records, queue effects and origin checks before
-   removing the legacy handlers.
-5. Remove the remaining middleware and catch-all after the path and method
-   inventory has no gaps. Replace remaining Hono context and cookie helpers,
-   then remove the dependency in its own change.
+Retire the route switches only after #3730, #3731 and #3733 are live and
+checked. Record the serving production Worker Version ID and verify that it
+can be restored. Keep that version available through the removal of the
+fallback and the dependency. Follow [Worker rollback](../runbook.md#worker-rollback)
+for both immediate recovery and a source revert.
 
 ## Consequences
 
 - New page work goes into `web/` only.
-- Hono stays a runtime dependency until the non-page contracts have moved. The
-  catch-all `web/src/routes/[...path]/+server.ts` is the fallback for them.
-- A flag can no longer send a page back to Hono. The rollback for a page is
-  the previous Worker version.
+- The old router remains in the bundle until the next removal step. Setting
+  an old route variable no longer selects it.
+- A page or endpoint rollback restores the recorded known-good Worker version.
 - Local accessibility and Lighthouse fixtures exercise Kit with isolated
   data. The renderer census distinguishes HTML bodies from HEAD metadata.
 

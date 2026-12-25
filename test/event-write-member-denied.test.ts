@@ -209,24 +209,24 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await fixture.db.select().from(activityLog)).toHaveLength(1);
     });
 
-    it("the same moderator can reopen a paused event after rollback", async () => {
+    it("the same moderator can pause and reopen an event", async () => {
       const row = await seed({ status: "published" });
       const headers = {
         cookie: await cookie(true),
         origin: APP_URL,
         "content-type": "application/json",
       };
-      for (const [action, flag, open, auditCount] of [
-        ["rsvp-pause", undefined, false, 1],
-        ["rsvp-reopen", "false", true, 2],
+      for (const [action, open, auditCount] of [
+        ["rsvp-pause", false, 1],
+        ["rsvp-reopen", true, 2],
       ] as const) {
         const res = await app.request(
           `/events/${row.eventKey}/${action}`,
           { method: "POST", headers },
-          { ...env, KIT_ROUTE_EVENT_WRITES: flag },
+          env,
         );
         expect(res.status).toBe(200);
-        expect(res.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
+        expect(res.headers.get("x-two-renderer")).toBe("kit");
         expect(await res.json()).toMatchObject({
           data: { event_key: row.eventKey, rsvp_open: open },
         });

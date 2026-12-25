@@ -40,7 +40,7 @@ contracts and goldens describe the original migration baseline.
 | `GET /hotzones/games` | `web/src/routes/hotzones/[signal]/+page.svelte` (same binding; says that nobody records which hours people play) | public |
 | `GET /e/:key` | `web/src/routes/e/[key]/+page.svelte` (`csr=false`, one shared `web/src/lib/EventDetail.svelte` over the `KitEventDetailModel` shape, existing `/islands/rsvp-button.js` + `/copy-link.js` + `/going-count.js`). Kit serves event JSON at `/events/:key` and calendars at `/events/:key.ics` by default. | member (`member`/`list`/`events.page`, bridged viewer; disclosed attendee + own-RSVP subjects audited, anonymous releases with none) |
 | `GET /leaderboards/members` | `web/src/routes/leaderboards/members/+page.svelte` (`csr=false`, thin binding over `src/kit-members.ts`: authorization, season/scope/activity parsing, ranking read and `private, no-store`; the anonymous board-view log is queued by the load and written after the member-read boundary releases a 200, never inside its capture) | leaderboard (`leaderboard`/`list`/`leaderboards.members`, bridged viewer) |
-| everything else | a Kit endpoint or the Kit fallback for aliases and misses. Explicit rollbacks still reach `honoFetch` | — |
+| everything else | a Kit endpoint or the Kit fallback for aliases and misses. | — |
 
 The member board and the profile pages reuse the existing auth-status
 controller for stale-tab recovery and bounded sign-out. The dispatch hook adds
@@ -553,11 +553,9 @@ to 256B — the repository rule in `ci/budgets/README.md`):
 
 ## Parameterized journeys (`playwright.kit-parity.config.ts`)
 
-Both fixtures use Kit by default for `/events.json`, `/events.rss`,
-`/events.ics` and `/events/:key.ics`. Rerun the same journeys with
-`KIT_ROUTE_FEEDS=false` to check the Hono fallback on both Workers.
-The separate `KIT_ROUTE_EVENT_JSON=false` switch restores Hono for
-`/events/:key` without changing the feeds.
+Both fixtures use Kit for `/events.json`, `/events.rss`, `/events.ics`,
+`/events/:key.ics` and `/events/:key`. To compare releases, use separate
+builds. See [Worker rollback](runbook.md#worker-rollback).
 
 `e2e/kit-parity/parity.spec.ts` runs the journeys — past-archive
 paging and refusals (including successful Older/Newer/Back turns over 24

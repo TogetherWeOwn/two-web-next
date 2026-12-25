@@ -123,14 +123,13 @@ async function assertNoJavaScript(origin) {
 }
 
 export async function assertAuthParity(origin, secret, browser) {
-  const request = (path, { flag = "true", cookies, headers, ...init } = {}) =>
+  const request = (path, { cookies, headers, ...init } = {}) =>
     fetch(origin + path, {
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
       ...init,
       headers: {
         "cf-ray": ray,
-        "x-fixture-auth-flag": flag,
         ...(cookies ? { cookie: cookies } : {}),
         ...headers,
       },
@@ -145,12 +144,12 @@ export async function assertAuthParity(origin, secret, browser) {
   const location = (response) => response.headers.get("location");
   const hits = (response, bucket) => Number(response.headers.get(`x-fixture-${bucket}-hits`));
   const exchanges = (response) => Number(response.headers.get("x-fixture-exchanges"));
-  const start = async (flag, { path = loginStart, method = "GET" } = {}) => {
+  const start = async ({ path = loginStart, method = "GET" } = {}) => {
     const response = await request(
       `${path}?n%65xt=%2Fevents&next=%2Fprofile&redirect_uri=https%3A%2F%2Foutside.test&state=ignored`,
-      { flag, method },
+      { method },
     );
-    owns(response, 302, flag === "true" || flag === "unset");
+    owns(response, 302, true);
     assert.equal(response.headers.get("cache-control"), "no-store, private");
     const authorize = new URL(location(response));
     assert.equal(authorize.origin + authorize.pathname, "https://discord.com/oauth2/authorize");
@@ -183,13 +182,11 @@ export async function assertAuthParity(origin, secret, browser) {
 
   await assertDiscordRedirectParity(request);
   const headLogout = { method: "HEAD", headers: { origin } };
-  const direct = await request("/logout", { ...headLogout, flag: "false" });
   const enabled = await request("/logout", headLogout);
-  owns(enabled, direct.status, true);
-  assert.equal(location(enabled), location(direct));
-  // The untrusted signer and oversized value preserve the journey. A handoff
-  // from Kit to Hono spends it once, including when both owners see the retry.
-  const issued = await start("true", { method: "HEAD" });
+  owns(enabled, 404, true);
+  assert.equal(location(enabled), null);
+  // Only a valid callback may spend the journey. Retries must fail.
+  const issued = await start({ method: "HEAD" });
   assert.equal(issued.exchanges, 0);
   const query = new URLSearchParams({ state: issued.state, code: "fixture-code" });
   const wrong = await signedCookieHeader(stateName, issued.state, "fixture wrong signer");
@@ -212,10 +209,9 @@ export async function assertAuthParity(origin, secret, browser) {
   }
   await assertDiscordCallbackFailures(request, query, issued, hits, exchanges);
   const success = await request(`${encodedCallback}?${query}`, {
-    flag: "false",
     cookies: issued.cookies,
   });
-  owns(success, 302, false);
+  owns(success, 302, true);
   assert.equal(location(success), "/events");
   assert.equal(exchanges(success), issued.exchanges + 1);
   assert.equal(hits(success, "login-callback"), hits(stray, "login-callback") + 1);
@@ -232,7 +228,7 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(exchanges(replay), exchanges(success));
   assert.equal(hits(replay, "login-callback"), hits(success, "login-callback") + 1);
 
-  const handoff = await start("unset");
+  const handoff = await start();
   const denial = `${callback}?${new URLSearchParams({ state: handoff.state, error: "access_denied" })}`;
   const pending = cookiePair(await signedCookieHeader(expiredName, "pending|/events", secret));
   const denied = await request(denial, { cookies: `${handoff.cookies}; ${pending}` });
@@ -242,14 +238,14 @@ export async function assertAuthParity(origin, secret, browser) {
   cookie(denied, nextName, 0);
   cookie(denied, expiredName, 0);
   assert.ok(!denied.headers.getSetCookie().some((line) => line.startsWith(`${SESSION_COOKIE}=`)));
-  const reused = await request(denial, { flag: "false", cookies: handoff.cookies });
+  const reused = await request(denial, { cookies: handoff.cookies });
   assert.equal(location(reused), "/?n=signin_denied");
   assert.equal(reused.headers.has("set-cookie"), false);
   assert.equal(reused.headers.get("x-fixture-exchanges"), "1");
 
-  const status = async (cookies, expected, flag = "true") => {
-    const response = await request("/auth/status", { cookies, flag });
-    owns(response, 200, flag === "true");
+  const status = async (cookies, expected) => {
+    const response = await request("/auth/status", { cookies });
+    owns(response, 200, true);
     await assertStatusResponse(response, expected);
   };
 
@@ -266,13 +262,14 @@ export async function assertAuthParity(origin, secret, browser) {
 
     for (const accept of ["text/html", "application/json"]) {
       const headers = { origin: "https://foreign.example.test", accept };
-      const direct = await post(path, { flag: "false", headers, cookies: first });
       const kit = await post(path, { headers, cookies: first });
       owns(kit, 403, true);
       assert.equal(kit.headers.get("vary"), "Accept");
       assert.equal(kit.headers.get("cache-control"), "no-store, private");
       assert.equal(kit.headers.has("set-cookie"), false);
-      assert.equal(await kit.text(), await direct.text());
+      const refusal = await kit.text();
+      if (accept === "application/json") assert.equal(JSON.parse(refusal).error, "cross_origin");
+      else assert.match(refusal, /You do not have access to this/);
       assert.equal(hits(kit, "logout"), 0);
     }
     const large = await post(path, { body: "x".repeat(4097), cookies: first });
@@ -287,19 +284,18 @@ export async function assertAuthParity(origin, secret, browser) {
     cookie(response, statusName, 0);
     cookie(response, expiredName, 0);
   };
-  const logoutAcrossOwners = async (bearer, statusKey, logoutFlag, callbackFlag) => {
+  const logoutAndVerify = async (bearer, statusKey) => {
     for (const pair of [bearer, statusKey]) {
-      await status(pair, true, callbackFlag);
-      await status(pair, true, logoutFlag);
+      await status(pair, true);
     }
-    const logout = await post("/logout", { flag: logoutFlag, cookies: bearer });
-    owns(logout, 303, logoutFlag === "true");
+    const logout = await post("/logout", { cookies: bearer });
+    owns(logout, 303, true);
     clear(logout);
     // Resend the original cookies to the issuer. Deletion headers alone
     // would not prove that the shared session was revoked.
-    for (const pair of [bearer, statusKey]) await status(pair, false, callbackFlag);
+    for (const pair of [bearer, statusKey]) await status(pair, false);
   };
-  await logoutAcrossOwners(bearer, statusKey, "true", "false");
+  await logoutAndVerify(bearer, statusKey);
   await status(first, true);
   await status(sibling, true);
   const outage = await post("/logout/everywhere", {
@@ -321,12 +317,11 @@ export async function assertAuthParity(origin, secret, browser) {
   owns(all, 303, true);
   clear(all);
   assert.equal(hits(all, "logout"), 3);
-  await status(first, false, "false");
-  await status(sibling, false, "false");
+  await status(first, false);
+  await status(sibling, false);
   await status(other, true);
 
-  // Roll back the encoded start, then let Kit consume that journey.
-  const reverse = await start("false", { path: encodedLoginStart });
+  const reverse = await start({ path: encodedLoginStart });
   assert.equal(reverse.exchanges, exchanges(replay));
   const reverseQuery = new URLSearchParams({ state: reverse.state, code: "fixture-code" });
   const kitSignIn = await request(`${callback}?${reverseQuery}`, {
@@ -352,36 +347,34 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(kitSignIn.headers.get("x-fixture-journey-calls"), "consume:auth");
   assert.match(kitSignIn.headers.get("x-fixture-issued") ?? "", /^\d+:true:true$/);
   assert.equal(exchanges(kitSignIn), reverse.exchanges + 1);
-  const honoReplay = await request(`${callback}?${reverseQuery}`, {
-    flag: "false",
+  const callbackReplay = await request(`${callback}?${reverseQuery}`, {
     cookies: reverse.cookies,
   });
-  owns(honoReplay, 302, false);
-  assert.equal(location(honoReplay), "/?n=signin_failed");
-  assert.equal(honoReplay.headers.has("set-cookie"), false);
-  assert.equal(honoReplay.headers.has("x-fixture-issued"), false);
-  assert.equal(honoReplay.headers.get("x-fixture-journey-calls"), "consume:auth");
-  assert.equal(exchanges(honoReplay), exchanges(kitSignIn));
-  await logoutAcrossOwners(
+  owns(callbackReplay, 302, true);
+  assert.equal(location(callbackReplay), "/?n=signin_failed");
+  assert.equal(callbackReplay.headers.has("set-cookie"), false);
+  assert.equal(callbackReplay.headers.has("x-fixture-issued"), false);
+  assert.equal(callbackReplay.headers.get("x-fixture-journey-calls"), "consume:auth");
+  assert.equal(exchanges(callbackReplay), exchanges(kitSignIn));
+  await logoutAndVerify(
     cookie(kitSignIn, SESSION_COOKIE, 7200),
     cookie(kitSignIn, statusName, 7200),
-    "false",
-    "true",
   );
-  console.log("PASS signed session and one-shot OAuth continuity across both auth owner flips");
+  console.log(
+    "PASS signed session and one-shot OAuth continuity on canonical and encoded addresses",
+  );
 
-  const getStart = await start("true", { path: encodedLoginStart });
+  const getStart = await start({ path: encodedLoginStart });
   const getDenial = new URLSearchParams({ state: getStart.state, error: "access_denied" });
   const cancelled = await request(`${callback}?${getDenial}`, {
-    flag: "false",
     cookies: getStart.cookies,
   });
-  owns(cancelled, 302, false);
+  owns(cancelled, 302, true);
   assert.equal(location(cancelled), "/?n=signin_denied");
   cookie(cancelled, stateName, 0);
   cookie(cancelled, nextName, 0);
   assert.equal(exchanges(cancelled), getStart.exchanges);
-  console.log("PASS installed Kit GET login initiation and Hono callback without a browser");
+  console.log("PASS installed Kit GET login initiation and callback without a browser");
 
   if (browser) {
     await assertNoJavaScript(origin);
@@ -393,11 +386,10 @@ export async function assertAuthParity(origin, secret, browser) {
   await assertDiscordLoginFailures(request, hits, secret);
 
   const spent = await post("/logout", {
-    flag: "false",
     headers: { "x-fixture-fill-logout-budget": "1", accept: "application/json" },
   });
   const limited = await post("/logout/everywhere", { headers: { accept: "application/json" } });
-  owns(spent, 429, false);
+  owns(spent, 429, true);
   owns(limited, 429, true);
   assert.equal(limited.headers.get("retry-after"), "30");
   assert.equal(limited.headers.has("set-cookie"), false);
@@ -435,20 +427,19 @@ export async function assertAuthParity(origin, secret, browser) {
 
 async function assertDiscordCallbackFailures(request, query, issued, hits, exchanges) {
   const cases = [
-    { flag: "false", method: "GET", fault: "outage", accept: "text/html" },
-    { flag: "true", method: "GET", fault: "outage", accept: "application/json" },
-    { flag: "true", method: "HEAD", fault: "outage", accept: "text/html" },
-    { flag: "true", method: "GET", fault: "unclassified", accept: "text/html" },
+    { method: "GET", fault: "outage", accept: "text/html" },
+    { method: "GET", fault: "outage", accept: "application/json" },
+    { method: "HEAD", fault: "outage", accept: "text/html" },
+    { method: "GET", fault: "unclassified", accept: "text/html" },
   ];
-  for (const [index, { flag, method, fault, accept }] of cases.entries()) {
+  for (const [index, { method, fault, accept }] of cases.entries()) {
     const response = await request(`${callback}?${query}`, {
-      flag,
       method,
       cookies: issued.cookies,
       headers: { accept, "x-fixture-callback-fault": fault },
     });
     const outage = fault === "outage";
-    owns(response, outage ? 503 : 302, flag === "true");
+    owns(response, outage ? 503 : 302, true);
     assert.equal(response.headers.get("cache-control"), "no-store, private");
     assert.equal(response.headers.has("set-cookie"), false);
     assert.equal(response.headers.has("x-fixture-issued"), false);
@@ -487,7 +478,7 @@ async function assertDiscordLoginFailures(request, hits, secret) {
   };
 
   let faultHits = 0;
-  for (const flag of ["false", "true"]) {
+  for (const method of ["GET", "HEAD"]) {
     for (const [fault, calls] of [
       ["store", ""],
       ["sweep", "sweep"],
@@ -495,11 +486,10 @@ async function assertDiscordLoginFailures(request, hits, secret) {
       ["refuse", "sweep,issue"],
     ]) {
       const failed = await request(`${loginStart}?next=%2Fevents`, {
-        flag,
-        method: flag === "true" ? "HEAD" : "GET",
+        method,
         headers: { "x-fixture-oauth-start-fault": fault },
       });
-      owns(failed, 302, flag === "true");
+      owns(failed, 302, true);
       assertNoSession(failed, calls);
       assert.equal(failed.headers.getSetCookie().length, 1);
       const intended = cookie(failed, intendedName, 600);
@@ -562,11 +552,6 @@ async function assertDiscordRedirectParity(request) {
     assert.equal(await response.text(), "");
   };
 
-  for (const flag of ["unset", "TRUE"]) {
-    const response = await request(`${path}?next=%2Fevents&code=ignored`, { flag, headers });
-    await assertRedirect(response, flag === "unset", "/events");
-  }
-
   const atBound = `/${"界".repeat(170)}a`;
   const cases = [
     ["state=ignored&code=ignored&redirect_uri=ignored", null],
@@ -588,44 +573,36 @@ async function assertDiscordRedirectParity(request) {
     [new URLSearchParams({ next: atBound }).toString(), atBound],
     [new URLSearchParams({ next: atBound + "a" }).toString(), null],
   ];
-  for (const flag of ["false", "true"]) {
-    for (const method of ["GET", "HEAD"]) {
-      for (const [query, next] of cases) {
-        const response = await request(`${path}?${query}`, { flag, method, headers });
-        await assertRedirect(response, flag === "true", next);
-      }
-      const alias = await request("/%61uth/discord/%72edirect?next=%2Fevents", {
-        flag,
-        method,
-        headers,
-      });
-      await assertRedirect(alias, flag === "true", "/events");
+  for (const method of ["GET", "HEAD"]) {
+    for (const [query, next] of cases) {
+      const response = await request(`${path}?${query}`, { method, headers });
+      await assertRedirect(response, true, next);
     }
-    for (const [method, suffix, extraHeaders] of [
-      ["GET", path + "/"],
-      ["POST", path],
-      ["GET", "/auth/discord/%2572edirect"],
-      ["GET", "/auth%2Fdiscord/redirect"],
-      ["GET", path + "/__data.json"],
-      ["HEAD", "/%61uth/discord/redirect/__data.json"],
-      ["GET", path + "/%5F%5Fdata.json"],
-      ["GET", path, { "x-fixture-foreign-host": "1" }],
-    ]) {
-      const response = await request(`${suffix}?next=%2Fevents`, {
-        flag,
-        method,
-        headers: { ...headers, ...extraHeaders },
-      });
-      owns(
-        response,
-        404,
-        flag === "true" || method === "POST" || !!extraHeaders || suffix.startsWith("/auth%2F"),
-      );
-      assert.equal(response.headers.has("location"), false);
-      assert.equal(response.headers.has("set-cookie"), false);
-      assertSessionReads(response, 0);
-      await response.arrayBuffer();
-    }
+    const alias = await request("/%61uth/discord/%72edirect?next=%2Fevents", {
+      method,
+      headers,
+    });
+    await assertRedirect(alias, true, "/events");
+  }
+  for (const [method, suffix, extraHeaders] of [
+    ["GET", path + "/"],
+    ["POST", path],
+    ["GET", "/auth/discord/%2572edirect"],
+    ["GET", "/auth%2Fdiscord/redirect"],
+    ["GET", path + "/__data.json"],
+    ["HEAD", "/%61uth/discord/redirect/__data.json"],
+    ["GET", path + "/%5F%5Fdata.json"],
+    ["GET", path, { "x-fixture-foreign-host": "1" }],
+  ]) {
+    const response = await request(`${suffix}?next=%2Fevents`, {
+      method,
+      headers: { ...headers, ...extraHeaders },
+    });
+    owns(response, 404, true);
+    assert.equal(response.headers.has("location"), false);
+    assert.equal(response.headers.has("set-cookie"), false);
+    assertSessionReads(response, 0);
+    await response.arrayBuffer();
   }
   console.log(
     "PASS installed Discord redirect parity for literal routes, query parsing and aliases",
@@ -636,69 +613,63 @@ async function assertStatusParity({ origin, request, hits, bearer, statusKey, ex
   const path = "/auth/status";
   const headers = { "if-none-match": "*", "if-modified-since": "Wed, 21 Oct 2015 07:28:00 GMT" };
   let readHits;
-  for (const flag of ["unset", "TRUE"]) {
-    const guest = await request(path, { flag, headers });
-    owns(guest, 200, flag === "unset");
-    await assertStatusResponse(guest, false);
-    assertSessionReads(guest, 0);
-    readHits = hits(guest, "events-read");
-  }
-  for (const flag of ["false", "true"]) {
-    for (const [cookies, expected, reads] of [
-      [pending, false, 0],
-      [expired, false, 1],
-      [bearer, true, 1],
-      [statusKey, true, 1],
-      [`${expired}; ${statusKey}`, true, 1],
-      [statusKey.replace(statusName, SESSION_COOKIE), false, 0],
-    ]) {
-      for (const method of ["GET", "HEAD"]) {
-        const response = await request(path, { method, flag, cookies, headers });
-        owns(response, 200, flag === "true");
-        await assertStatusResponse(response, expected, { head: method === "HEAD" });
-        assertSessionReads(response, reads);
-        assert.equal(hits(response, "events-read"), ++readHits);
-      }
-    }
-    // Status outages leave tabs in the unknown state and never clear a cookie.
-    for (const cookies of [bearer, statusKey]) {
-      const response = await request(path, {
-        flag,
-        cookies,
-        headers: { ...headers, "x-fixture-status-outage": "1" },
-      });
-      owns(response, 503, flag === "true");
-      await assertStatusResponse(response, false, { status: 503 });
-      assertSessionReads(response, 1);
+  const guest = await request(path, { headers });
+  owns(guest, 200, true);
+  await assertStatusResponse(guest, false);
+  assertSessionReads(guest, 0);
+  readHits = hits(guest, "events-read");
+  for (const [cookies, expected, reads] of [
+    [pending, false, 0],
+    [expired, false, 1],
+    [bearer, true, 1],
+    [statusKey, true, 1],
+    [`${expired}; ${statusKey}`, true, 1],
+    [statusKey.replace(statusName, SESSION_COOKIE), false, 0],
+  ]) {
+    for (const method of ["GET", "HEAD"]) {
+      const response = await request(path, { method, cookies, headers });
+      owns(response, 200, true);
+      await assertStatusResponse(response, expected, { head: method === "HEAD" });
+      assertSessionReads(response, reads);
       assert.equal(hits(response, "events-read"), ++readHits);
     }
-    for (const method of ["GET", "HEAD"]) {
-      const alias = await request("/auth/%73tatus", { method, flag, cookies: bearer, headers });
-      owns(alias, 200, flag === "true");
-      await assertStatusResponse(alias, true, { head: method === "HEAD" });
-      assertSessionReads(alias, 1);
-      assert.equal(hits(alias, "events-read"), ++readHits);
-    }
-    for (const [method, suffix, extraHeaders] of [
-      ["GET", path + "/"],
-      ["POST", path],
-      ["GET", "/auth/%2573tatus"],
-      ["GET", path + "/__data.json"],
-      ["HEAD", "/%61uth/status/__data.json"],
-      ["GET", path + "/%5F%5Fdata.json"],
-      ["GET", path, { "x-fixture-foreign-host": "1" }],
-    ]) {
-      const response = await request(suffix, {
-        method,
-        flag,
-        cookies: bearer,
-        headers: { origin, "sec-fetch-site": "same-origin", ...extraHeaders },
-      });
-      owns(response, 404, flag === "true" || method === "POST" || !!extraHeaders);
-      assert.equal(response.headers.has("set-cookie"), false);
-      assertSessionReads(response, 0);
-      assert.equal(hits(response, "events-read"), readHits);
-    }
+  }
+  // Status outages leave tabs in the unknown state and never clear a cookie.
+  for (const cookies of [bearer, statusKey]) {
+    const response = await request(path, {
+      cookies,
+      headers: { ...headers, "x-fixture-status-outage": "1" },
+    });
+    owns(response, 503, true);
+    await assertStatusResponse(response, false, { status: 503 });
+    assertSessionReads(response, 1);
+    assert.equal(hits(response, "events-read"), ++readHits);
+  }
+  for (const method of ["GET", "HEAD"]) {
+    const alias = await request("/auth/%73tatus", { method, cookies: bearer, headers });
+    owns(alias, 200, true);
+    await assertStatusResponse(alias, true, { head: method === "HEAD" });
+    assertSessionReads(alias, 1);
+    assert.equal(hits(alias, "events-read"), ++readHits);
+  }
+  for (const [method, suffix, extraHeaders] of [
+    ["GET", path + "/"],
+    ["POST", path],
+    ["GET", "/auth/%2573tatus"],
+    ["GET", path + "/__data.json"],
+    ["HEAD", "/%61uth/status/__data.json"],
+    ["GET", path + "/%5F%5Fdata.json"],
+    ["GET", path, { "x-fixture-foreign-host": "1" }],
+  ]) {
+    const response = await request(suffix, {
+      method,
+      cookies: bearer,
+      headers: { origin, "sec-fetch-site": "same-origin", ...extraHeaders },
+    });
+    owns(response, 404, true);
+    assert.equal(response.headers.has("set-cookie"), false);
+    assertSessionReads(response, 0);
+    assert.equal(hits(response, "events-read"), readHits);
   }
   console.log("PASS installed auth status parity for exact routes, aliases and refused variants");
 }
@@ -707,23 +678,22 @@ async function assertStatusBudget(request, hits, statusKey) {
   for (const accept of ["application/json", "text/html"]) {
     for (const method of ["GET", "HEAD"]) {
       const init = { method, cookies: statusKey, headers: { accept } };
-      const hono = await request("/auth/status", {
+      const initial = await request("/auth/status", {
         ...init,
-        flag: "false",
         headers: { ...init.headers, "x-fixture-fill-read-budget": "1" },
       });
       const kit = await request("/auth/status", init);
-      owns(hono, 429, false);
+      owns(initial, 429, true);
       owns(kit, 429, true);
-      for (const response of [hono, kit]) {
+      for (const response of [initial, kit]) {
         assert.equal(response.headers.get("retry-after"), "30");
         assert.equal(response.headers.get("cache-control"), "no-store, private");
         assert.equal(response.headers.get("vary"), "Accept");
         assert.equal(response.headers.has("set-cookie"), false);
         assertSessionReads(response, 0);
       }
-      assert.equal(hits(kit, "events-read"), hits(hono, "events-read"));
-      const body = await hono.text();
+      assert.equal(hits(kit, "events-read"), hits(initial, "events-read"));
+      const body = await initial.text();
       assert.equal(await kit.text(), body);
       if (method === "HEAD") assert.equal(body, "");
       else if (accept === "application/json") assert.equal(JSON.parse(body).request_id, ray);
@@ -825,37 +795,31 @@ async function assertRecoveryParity(secret, request, hits) {
     assert.ok(support, "the rate-limit support reference is visible");
     assert.equal(renderedText(support), ray);
   }
-  console.log(
-    "PASS installed recovery document, throttling and rollback with no data representation",
-  );
+  console.log("PASS installed recovery document, throttling with no data representation");
 }
 
 async function assertJoinParity(origin, secret, request, hits, location) {
   const overlong = "x".repeat(OAUTH_CODE_STATE_MAX_LENGTH + 1);
-  for (const [method, path] of [
-    ["POST", joinStart],
-    ["GET", `${joinCallback}/?code=${overlong}`],
-    ["GET", `/join/%63allback?code=${overlong}`],
-    ["GET", `${joinCallback}/__data.json`],
+  for (const [method, path, status] of [
+    ["POST", joinStart, 404],
+    ["GET", `${joinCallback}/?code=${overlong}`, 404],
+    ["GET", `/join/%63allback?code=${overlong}`, 200],
+    ["GET", `${joinCallback}/__data.json`, 404],
   ]) {
     const init = { method, headers: { origin } };
-    const hono = await request(path, { ...init, flag: "false" });
     const enabled = await request(path, init);
-    owns(enabled, hono.status, true);
-    assert.equal(location(enabled)?.split("?")[0], location(hono)?.split("?")[0]);
+    owns(enabled, status, true);
+    assert.equal(location(enabled), null);
     assert.equal(enabled.headers.has("set-cookie"), false);
   }
   const production = await request(`${joinCallback}?code=${overlong}`, {
-    flag: "unset",
     headers: { "x-fixture-auth-app": "production" },
   });
   owns(production, 200, true);
   assert.equal(production.headers.has("set-cookie"), false);
-  for (const flag of ["unset", "true"]) {
-    const document = await request(`/join?${joinQuery}`, { flag });
-    owns(document, 200, true);
-    assert.match(await document.text(), /data-testid="join-oneclick"/);
-  }
+  const document = await request(`/join?${joinQuery}`);
+  owns(document, 200, true);
+  assert.match(await document.text(), /data-testid="join-oneclick"/);
   const foreign = await request(joinStart, { headers: { "x-fixture-foreign-host": "1" } });
   owns(foreign, 404, true);
   assert.equal(foreign.headers.has("set-cookie"), false);
@@ -864,13 +828,12 @@ async function assertJoinParity(origin, secret, request, hits, location) {
   assert.equal(await head.text(), "");
   assert.equal(head.headers.has("set-cookie"), false);
 
-  for (const flag of ["false", "unset"]) {
-    const method = flag === "unset" ? "HEAD" : "GET";
+  for (const method of ["GET", "HEAD"]) {
     const start = await request(
       `${joinStart}?n%65xt=%2Fevents&source=fixture&next=%2Fprofile&source=different`,
-      { flag, method },
+      { method },
     );
-    owns(start, 302, flag === "unset");
+    owns(start, 302, true);
     assert.equal(start.headers.get("cache-control"), "no-store, private");
     assert.equal(start.headers.get("x-fixture-journey-calls"), "sweep,issue");
     assertSessionReads(start, 0);
@@ -904,7 +867,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     assert.equal(oversized.headers.has("set-cookie"), false);
     assert.equal(hits(oversized, "join"), hits(start, "join"));
     assert.match(renderedText(parseRenderedPage(await oversized.text())), /Join link expired/);
-    if (flag === "false") {
+    if (method === "GET") {
       const outage = await request(callbackUrl, {
         cookies,
         headers: { accept: "application/json", "x-fixture-callback-fault": "outage" },
@@ -920,11 +883,10 @@ async function assertJoinParity(origin, secret, request, hits, location) {
       assert.equal((await outage.json()).error, "db_unavailable");
     }
     const response = await request(callbackUrl, {
-      flag: flag === "unset" ? "false" : "unset",
-      method: flag === "false" ? "HEAD" : "GET",
+      method: method === "GET" ? "HEAD" : "GET",
       cookies,
     });
-    owns(response, 302, flag === "false");
+    owns(response, 302, true);
     assert.equal(location(response), "/events");
     assert.equal(hits(response, "join"), hits(start, "join") + 1);
     for (const [name] of values) cookie(response, name, 0);
@@ -940,8 +902,8 @@ async function assertJoinParity(origin, secret, request, hits, location) {
       Number(response.headers.get("x-fixture-join-attempts")),
       Number(start.headers.get("x-fixture-join-attempts")) + 1,
     );
-    const replay = await request(callbackUrl, { flag, cookies });
-    owns(replay, 200, flag === "unset");
+    const replay = await request(callbackUrl, { cookies });
+    owns(replay, 200, true);
     assert.equal(replay.headers.get("cache-control"), "no-store, private");
     assert.equal(replay.headers.has("set-cookie"), false);
     assert.equal(replay.headers.get("x-fixture-journey-calls"), "consume:join");
@@ -957,49 +919,46 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     assert.ok(retry);
     assert.equal(renderedAttribute(retry, "href"), `${joinStart}?${joinQuery}`);
   }
-  console.log("PASS Kit Join OAuth ownership, signed cookies, cross-owner handoff and replay");
+  console.log("PASS Kit Join OAuth ownership, signed cookies, callback and replay");
 }
 
 async function assertJoinCallbackPartialFailure(request) {
   const headers = { "x-fixture-callback-fault": "status-hash" };
-  for (const flag of ["false", "true"]) {
-    const start = await request(`${joinStart}?${joinQuery}`, { flag, headers });
-    const state = new URL(start.headers.get("location")).searchParams.get("state");
-    const names = [joinStateName, joinSourceName, joinNextName];
-    const cookies = names.map((name) => cookie(start, name, 600)).join("; ");
-    const query = new URLSearchParams({ state, code: "fixture-code" });
-    const failed = await request(`${joinCallback}?${query}`, { flag, headers, cookies });
-    owns(failed, 500, flag === "true");
-    assert.equal(failed.headers.get("cache-control"), "no-store, private");
-    assert.equal(failed.headers.get("x-fixture-journey-calls"), "consume:join");
-    assert.equal(failed.headers.has("location"), false);
-    for (const name of names) assert.equal(cookie(failed, name, 0), `${name}=`);
-    cookie(failed, SESSION_COOKIE, 7200);
-    assert.equal(failed.headers.getSetCookie().length, 4);
-    const support = recoveryElement(
-      parseRenderedPage(await failed.text()),
-      "code",
-      "error-support-reference",
-    );
-    assert.ok(support);
-    assert.equal(renderedText(support), ray);
-  }
+  const start = await request(`${joinStart}?${joinQuery}`, { headers });
+  const state = new URL(start.headers.get("location")).searchParams.get("state");
+  const names = [joinStateName, joinSourceName, joinNextName];
+  const cookies = names.map((name) => cookie(start, name, 600)).join("; ");
+  const query = new URLSearchParams({ state, code: "fixture-code" });
+  const failed = await request(`${joinCallback}?${query}`, { headers, cookies });
+  owns(failed, 500, true);
+  assert.equal(failed.headers.get("cache-control"), "no-store, private");
+  assert.equal(failed.headers.get("x-fixture-journey-calls"), "consume:join");
+  assert.equal(failed.headers.has("location"), false);
+  for (const name of names) assert.equal(cookie(failed, name, 0), `${name}=`);
+  cookie(failed, SESSION_COOKIE, 7200);
+  assert.equal(failed.headers.getSetCookie().length, 4);
+  const support = recoveryElement(
+    parseRenderedPage(await failed.text()),
+    "code",
+    "error-support-reference",
+  );
+  assert.ok(support);
+  assert.equal(renderedText(support), ray);
 }
 
 async function assertJoinAdmissionFailures(secret, request, hits) {
   let faultHits = 0;
-  for (const flag of ["false", "true"]) {
+  for (const method of ["GET", "HEAD"]) {
     for (const [fault, calls] of [
       ["sweep", "sweep"],
       ["issue", "sweep,issue"],
       ["refuse", "sweep,issue"],
     ]) {
       const failed = await request(`${joinStart}?${joinQuery}`, {
-        flag,
-        method: flag === "true" ? "HEAD" : "GET",
+        method,
         headers: { "x-fixture-oauth-start-fault": fault },
       });
-      owns(failed, 302, flag === "true");
+      owns(failed, 302, true);
       assert.equal(failed.headers.get("cache-control"), "no-store");
       assert.equal(failed.headers.get("location"), `/join?notice=start-failed&${joinQuery}`);
       assert.equal(failed.headers.has("set-cookie"), false);
@@ -1042,14 +1001,6 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
       assert.equal(body.request_id, ray);
     }
   }
-  const bytes = async (response) => [
-    response.status,
-    ...["content-type", "cache-control", "retry-after", "vary", "set-cookie", "location"].map(
-      (name) => response.headers.get(name),
-    ),
-    Buffer.from(await response.clone().arrayBuffer()),
-  ];
-  // Each owner must negotiate the right representation, not merely agree.
   const negotiated = async (response, accept, code) => {
     const type = response.headers.get("content-type");
     const body = await response.clone().text();
@@ -1066,65 +1017,56 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
     }
   };
   for (const accept of ["application/json", "text/html"]) {
-    const [kit, hono] = await Promise.all(
-      ["true", "false"].map((flag) => request(joinStart, { flag, headers: { accept } })),
-    );
-    owns(kit, 429, true);
-    owns(hono, 429, false);
-    for (const response of [kit, hono]) await negotiated(response, accept, 429);
-    assert.deepEqual(await bytes(kit), await bytes(hono), accept);
+    const response = await request(joinStart, { headers: { accept } });
+    owns(response, 429, true);
+    assert.equal(response.headers.get("retry-after"), "30");
+    assert.equal(response.headers.get("vary"), "Accept");
+    assert.equal(response.headers.get("cache-control"), "no-store, private");
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.equal(response.headers.has("location"), false);
+    await negotiated(response, accept, 429);
   }
   for (const accept of ["application/json", "text/html"]) {
-    const [kit, hono] = await Promise.all(
-      ["true", "false"].map((flag) =>
-        request(joinStart, {
-          flag,
-          headers: { accept, "x-fixture-oauth-start-fault": "throttle-outage" },
-        }),
-      ),
-    );
-    owns(kit, 503, true);
-    owns(hono, 503, false);
-    assert.equal(kit.headers.get("retry-after"), "60");
-    assert.equal(kit.headers.has("set-cookie"), false);
-    assert.equal(kit.headers.has("location"), false);
-    for (const response of [kit, hono]) {
-      assert.equal(response.headers.get("x-fixture-journey-calls"), "");
-      await negotiated(response, accept, 503);
-    }
-    assert.deepEqual(await bytes(kit), await bytes(hono), `outage ${accept}`);
+    const response = await request(joinStart, {
+      headers: { accept, "x-fixture-oauth-start-fault": "throttle-outage" },
+    });
+    owns(response, 503, true);
+    assert.equal(response.headers.get("retry-after"), "60");
+    assert.equal(response.headers.get("cache-control"), "no-store, private");
+    assert.equal(response.headers.get("vary"), "Accept");
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.equal(response.headers.has("location"), false);
+    assert.equal(response.headers.get("x-fixture-journey-calls"), "");
+    await negotiated(response, accept, 503);
   }
   console.log("PASS installed Join start caps the shared throttle before issuing cookies");
 
   const restored = cookiePair(await signedCookieHeader(expiredName, "restored|/events", secret));
-  for (const flag of ["false", "true"]) {
-    for (const method of ["GET", "HEAD"]) {
-      const param = method === "GET" ? "code" : "state";
-      const recovery = await request(`${joinCallback}?${param}=${overlong}`, {
-        flag,
-        method,
-        cookies: restored,
-        headers: { "x-fixture-freeze": "true" },
-      });
-      owns(recovery, 200, flag === "true");
-      assert.equal(hits(recovery, "join"), 10);
-      assert.equal(recovery.headers.get("x-fixture-journey-calls"), "");
-      assert.equal(recovery.headers.get("cache-control"), "no-store, private");
-      const body = await recovery.text();
-      if (method === "HEAD") {
-        assert.equal(body, "");
-        assert.equal(recovery.headers.has("set-cookie"), false);
-      } else {
-        cookie(recovery, expiredName, 0);
-        assert.equal(recovery.headers.getSetCookie().length, 1);
-        assert.match(recovery.headers.get("vary") ?? "", /\bCookie\b/i);
-        const page = parseRenderedPage(body);
-        const notices = [...renderedElements(page, { role: "status" })]
-          .map((element) => renderedAttribute(element, "data-testid"))
-          .filter((id) => id === "auth-error" || id === "freeze-banner");
-        assert.deepEqual(notices, ["auth-error", "freeze-banner"]);
-        assert.match(renderedText(page), /Join link expired/);
-      }
+  for (const method of ["GET", "HEAD"]) {
+    const param = method === "GET" ? "code" : "state";
+    const recovery = await request(`${joinCallback}?${param}=${overlong}`, {
+      method,
+      cookies: restored,
+      headers: { "x-fixture-freeze": "true" },
+    });
+    owns(recovery, 200, true);
+    assert.equal(hits(recovery, "join"), 10);
+    assert.equal(recovery.headers.get("x-fixture-journey-calls"), "");
+    assert.equal(recovery.headers.get("cache-control"), "no-store, private");
+    const body = await recovery.text();
+    if (method === "HEAD") {
+      assert.equal(body, "");
+      assert.equal(recovery.headers.has("set-cookie"), false);
+    } else {
+      cookie(recovery, expiredName, 0);
+      assert.equal(recovery.headers.getSetCookie().length, 1);
+      assert.match(recovery.headers.get("vary") ?? "", /\bCookie\b/i);
+      const page = parseRenderedPage(body);
+      const notices = [...renderedElements(page, { role: "status" })]
+        .map((element) => renderedAttribute(element, "data-testid"))
+        .filter((id) => id === "auth-error" || id === "freeze-banner");
+      assert.deepEqual(notices, ["auth-error", "freeze-banner"]);
+      assert.match(renderedText(page), /Join link expired/);
     }
   }
   console.log(
@@ -1146,29 +1088,20 @@ async function assertQaParity(request, post, hits) {
   const refusal = await unknown.text();
   assert.equal(unknown.headers.get("x-fixture-qa-calls"), "");
   const production = { "x-fixture-auth-app": "production", origin: `https://${PRODUCTION_APEX}` };
-  for (const [flag, headers, status, kit] of [
-    ["true", { [QA_HEADER]: "wrong" }, 404, true],
-    ["true", { [QA_HEADER]: "" }, 404, true],
-    ["true", { "x-fixture-qa-config": "" }, 404, true],
-    ["true", { "x-fixture-qa-config": "too-short" }, 404, true],
-    ["false", { [QA_HEADER]: "wrong" }, 404, false],
-    ["true", production, 404, true],
-    ["unset", production, 404, true],
-    ["false", production, 404, false],
-    ["true", { "x-fixture-foreign-host": "1" }, 404, true],
-    [
-      "true",
-      { origin: "https://foreign.example.test", "sec-fetch-site": "same-origin" },
-      403,
-      true,
-    ],
+  for (const [headers, status] of [
+    [{ [QA_HEADER]: "wrong" }, 404],
+    [{ [QA_HEADER]: "" }, 404],
+    [{ "x-fixture-qa-config": "" }, 404],
+    [{ "x-fixture-qa-config": "too-short" }, 404],
+    [production, 404],
+    [{ "x-fixture-foreign-host": "1" }, 404],
+    [{ origin: "https://foreign.example.test", "sec-fetch-site": "same-origin" }, 403],
   ]) {
     const response = await post(qa, {
-      flag,
       headers: { ...qaHeaders, ...headers },
       body: "x".repeat(4097),
     });
-    owns(response, status, kit);
+    owns(response, status, true);
     if (status === 404) assert.equal(await response.text(), refusal);
     assert.equal(response.headers.has("set-cookie"), false);
     assert.equal(response.headers.has("x-fixture-issued"), false);
@@ -1183,9 +1116,8 @@ async function assertQaParity(request, post, hits) {
     ["POST", "/auth/qa/%71a-member"],
   ]) {
     const headers = { ...qaHeaders, [QA_HEADER]: "wrong" };
-    const direct = await request(path, { method, headers, flag: "false" });
     const enabled = await request(path, { method, headers });
-    owns(enabled, direct.status, true);
+    owns(enabled, 404, true);
     assert.equal(enabled.headers.has("set-cookie"), false);
     assert.equal(hits(enabled, "qa-login"), 0);
   }
@@ -1194,12 +1126,12 @@ async function assertQaParity(request, post, hits) {
   assert.equal(hits(oversized, "qa-login"), 0);
   assert.equal(oversized.headers.has("set-cookie"), false);
   assert.equal(oversized.headers.get("x-fixture-qa-calls"), "");
-  for (const [path, flag, issued, count] of [
-    [qa, "unset", "900000000000001396:true:false", 1],
-    ["/auth/qa/qa-moderator", "true", "900000000000001397:true:true", 2],
+  for (const [path, issued, count] of [
+    [qa, "900000000000001396:true:false", 1],
+    ["/auth/qa/qa-moderator", "900000000000001397:true:true", 2],
   ]) {
-    const response = await post(path, { flag, headers: qaHeaders, body: "x".repeat(4096) });
-    owns(response, 204, flag !== "false");
+    const response = await post(path, { headers: qaHeaders, body: "x".repeat(4096) });
+    owns(response, 204, true);
     assert.equal(response.headers.get("x-fixture-issued"), issued);
     assert.equal(response.headers.get("x-fixture-qa-calls"), "throttle,roster,session");
     assert.equal(hits(response, "qa-login"), count);
@@ -1208,18 +1140,16 @@ async function assertQaParity(request, post, hits) {
     assert.equal(await response.text(), "");
     const status = await request("/auth/status", {
       cookies: bearer,
-      flag: "false",
       headers: qaHeaders,
     });
     assert.deepEqual(await status.json(), { authenticated: true });
   }
   const json = { ...qaHeaders, accept: "application/json" };
   const spent = await post(qa, {
-    flag: "false",
     headers: { ...json, "x-fixture-fill-qa-budget": "1" },
   });
   const limited = await post(qa, { headers: json });
-  owns(spent, 429, false);
+  owns(spent, 429, true);
   owns(limited, 429, true);
   assert.equal(limited.headers.get("retry-after"), "30");
   assert.equal(limited.headers.has("set-cookie"), false);
