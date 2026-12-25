@@ -894,6 +894,7 @@ export default {
   // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
   const rollback = {
     KIT_ROUTE_PROFILE_WRITES: "false",
+    KIT_ROUTE_EVENT_WRITES: "false",
     KIT_ROUTE_SEO: "false",
     KIT_ROUTE_FEEDS: "false",
     KIT_ROUTE_EVENT_JSON: "false",
@@ -1231,7 +1232,7 @@ export default {
   }
 
   const [eventWritesOn, eventJsonOn, publicApiOn, feedOn, combinedOn] = await Promise.all([
-    startKit("kit-event-writes-on", { KIT_ROUTE_EVENT_WRITES: "true" }),
+    startKit("kit-event-writes-default", {}),
     startKit("kit-event-json-on", {
       APP_URL: honoWithSession.origin,
       KIT_ROUTE_FEEDS: "false",

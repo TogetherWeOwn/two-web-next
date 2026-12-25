@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
-import { Context } from "hono";
 import { dbFor } from "../../../../../src/admin/db";
-import { rateLimitExceeded } from "../../../../../src/errors";
+import { publicRateLimitResponse } from "../../../../../src/error-responses";
 import { accountGameLists, alertTracked } from "../../../../../src/games/account-lists";
 import { handleAccountGameList } from "../../../../../src/games/account-list-route";
 import { alertEmailStore, alertEmailTablePresent } from "../../../../../src/games/alert-email";
@@ -19,7 +18,7 @@ import { SESSION_COOKIE } from "../../../../../src/session-cookie";
 import { roleRecheckConfigFor } from "../../../../../src/session-role-refresh";
 import { isValidSessionToken } from "../../../../../src/sessions";
 import {
-  throttleGuard,
+  checkRequestThrottle,
   throttleStore,
   WRITE_THROTTLE_PER_MINUTE,
 } from "../../../../../src/throttle";
@@ -35,14 +34,18 @@ async function database() {
 
 const store = async () => accountGameLists(await database());
 export const POST: RequestHandler = ({ request }) => {
-  const c = new Context(request, { env });
   return handleAccountGameList(request, env, {
     principal: async () => {
       const cookies = signedCookiePairs(request.headers.get("cookie"), sessionCookie);
       const wire = cookies.get(SESSION_COOKIE);
       if (!isValidSessionToken(await verifySignedCookie(wire, env.SESSION_SECRET))) return 401;
-      const limited = await throttleGuard(c, "account-games", WRITE_THROTTLE_PER_MINUTE);
-      if (limited) return limited;
+      const ip = await checkRequestThrottle(
+        request,
+        env,
+        "account-games",
+        WRITE_THROTTLE_PER_MINUTE,
+      );
+      if (ip.limited) return publicRateLimitResponse(request, undefined, ip.retryAfter);
       const auth = await resolveRequestSession(request, {
         sessionSecret: env.SESSION_SECRET,
         store: await storeForEnv(env),
@@ -52,11 +55,11 @@ export const POST: RequestHandler = ({ request }) => {
       if (auth.status !== "authenticated" || !auth.session) return 401;
       if (!auth.session.member) return 403;
       const id = auth.session.userId;
-      const sql = await throttleStore(c);
+      const sql = await throttleStore({ env });
       if (!sql) throw new Error("Account game list throttle unavailable");
       const key = `account-games-member:${id}`;
       const verdict = await checkWebThrottle(sql, key, WRITE_THROTTLE_PER_MINUTE);
-      return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : id;
+      return verdict.limited ? publicRateLimitResponse(request, undefined, verdict.retryAfter) : id;
     },
     find: async (slug) => (await store()).find(slug),
     set: async (memberId, igdbId, list) => (await store()).set(memberId, igdbId, list),
