@@ -235,7 +235,11 @@ async function expectEmpty(response: Response, state: "empty" | "unavailable") {
   expect(html).toContain('data-testid="home-events-empty"');
   expect(html).toContain(`data-state="${state}"`);
   expect(html).not.toContain('data-testid="home-events-list"');
-  expect(html).toMatch(/href="\/join"[^>]*data-testid="home-events-join"/);
+  expect(html).toMatch(/href="\/join"[^>]*data-testid="home-events-empty-link"/);
+  // The empty card already asks guests to join, so only an outage repeats the link below it.
+  expect(/href="\/join"[^>]*data-testid="home-events-join"/.test(html)).toBe(
+    state === "unavailable",
+  );
   return html;
 }
 
