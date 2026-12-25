@@ -61,6 +61,7 @@ const steps = (block) =>
     }))
     .filter((step) => step.run || step.ref);
 
+// The staging token cannot list KV namespaces, so `wrangler delete` fails after deleting.
 const STUBS = {
   gh: `f="$WORLD/prs/$3.json"
 [ ! -e "$WORLD/github-down" ] || exit 1
@@ -81,9 +82,32 @@ esac`,
   delete)
     touch "$WORLD/deleting-$4"
     while [ -e "$WORLD/hold" ] || [ -e "$WORLD/hold-$4" ]; do sleep 0.02; done
-    rm "$WORLD/workers/$4" 2>/dev/null || { echo "$4 does not exist" >&2; exit 1; } ;;
+    rm "$WORLD/workers/$4" 2>/dev/null || { echo "$4 does not exist" >&2; exit 1; }
+    echo "/storage/kv/namespaces failed. Authentication error [code: 10000]" >&2
+    exit 1 ;;
 esac`,
-  curl: `echo '{"result":{"subdomain":"fake"}}'`,
+  curl: `case "$*" in
+  *"--request DELETE"*)
+    while [ "$#" -gt 1 ]; do
+      if [ "$1" = --output ]; then reply=$2; fi
+      shift
+    done
+    name=\${1##*/}
+    name=\${name%%\\?*}
+    touch "$WORLD/deleting-$name"
+    while [ -e "$WORLD/hold" ] || [ -e "$WORLD/hold-$name" ]; do sleep 0.02; done
+    if [ -e "$WORLD/delete-reply" ]; then
+      { read -r status; cat >"$reply"; } <"$WORLD/delete-reply"
+    elif rm "$WORLD/workers/$name" 2>/dev/null; then
+      status=200
+      echo '{"success":true,"errors":[],"messages":[],"result":null}' >"$reply"
+    else
+      status=404
+      echo '{"success":false,"errors":[{"code":10090,"message":"This Worker does not exist on this account."}]}' >"$reply"
+    fi
+    printf %s "$status" ;;
+  *) echo '{"result":{"subdomain":"fake"}}' ;;
+esac`,
   npm: "",
   make: "",
 };
@@ -283,6 +307,29 @@ for (const [title, name, action, state, ...labels] of [
     assert.equal(w.worker(7), null);
     assert.deepEqual(w.labels(7), []);
   });
+
+  test(`${title} succeeds when the preview is already gone`, async (t) => {
+    const w = world(t, [7]);
+    fs.rmSync(join(w.dir, "workers/ts-two-web-next-pr7"));
+    w.pr(7, state, ...labels);
+    assert.equal(await w.run(name, 7, action), "success");
+    assert.deepEqual(w.labels(7), []);
+  });
+
+  for (const [reason, reply] of [
+    ["refuses the token", '403\n{"success":false,"errors":[{"code":10000}]}'],
+    ["has an outage", "502\n<html>Bad gateway</html>"],
+    ["reports a failure as HTTP 200", '200\n{"success":false,"errors":[]}'],
+  ]) {
+    test(`${title} fails and keeps the marker when Cloudflare ${reason}`, async (t) => {
+      const w = world(t, [7]);
+      w.pr(7, state, ...labels);
+      fs.writeFileSync(join(w.dir, "delete-reply"), reply);
+      assert.equal(await w.run(name, 7, action), "failure");
+      assert.equal(w.worker(7), "old");
+      assert.deepEqual(w.labels(7), ["preview"]);
+    });
+  }
 
   test(`${title} deletes nothing when the PR cannot be read`, async (t) => {
     const w = world(t, [7]);
