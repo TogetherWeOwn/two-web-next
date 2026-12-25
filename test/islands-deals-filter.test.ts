@@ -132,6 +132,7 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   // How far down each page goes. The browser keeps the scroll within it.
   const depth = () => (main.style.minHeight ? 1e6 : title() === "Long" ? 5000 : 900);
   let scrolled = 0;
+  const jumped: number[] = [];
   const scroll = {
     get y() {
       return (scrolled = Math.min(scrolled, depth()));
@@ -180,12 +181,20 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     },
     URL,
     URLSearchParams,
+    FormData: class extends URLSearchParams {
+      constructor(form: { fields: string }) {
+        super(form.fields);
+      }
+    },
     AbortController,
     Date: { now: () => wall },
     performance: { now: () => run, timeOrigin },
     setTimeout,
     clearTimeout,
-    scrollTo: scroll.to,
+    scrollTo: (_x: number, y: number) => {
+      jumped.push(y);
+      scroll.to(_x, y);
+    },
     get scrollY() {
       return scroll.y;
     },
@@ -231,6 +240,13 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     });
     return prevented;
   };
+  /** Sends the price form. */
+  const submit = (fields: string) =>
+    main.listeners.get("submit")!({
+      target: { fields },
+      submitter: new Node("button"),
+      preventDefault() {},
+    });
   /** Hides or shows the tab. A frozen or restored page reports the same change when it returns. */
   const setHidden = (hidden: boolean) => {
     page.hidden = hidden;
@@ -242,6 +258,7 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   return {
     main,
     click,
+    submit,
     has,
     pushed,
     assigned,
@@ -251,6 +268,7 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     back,
     frame,
     scroll,
+    jumped,
     setHidden,
     retry,
     ...exits,
@@ -590,13 +608,69 @@ describe("deals filter island", () => {
     expect([view.title(), view.stopped]).toEqual(["Humble", [1]]);
   });
 
-  it("does not stop a link that is still opening when a hidden page returns", () => {
-    const view = start(LOW, ["/about"]);
-    view.back(FREE);
-    view.click("/about");
-    view.setHidden(true);
-    view.setHidden(false);
-    expect([view.reads.length, view.stopped]).toEqual([2, []]);
+  describe("when a hidden page returns while a link is still opening", () => {
+    const before = {
+      "nothing else": () => {},
+      "a view for Back": (view: ReturnType<typeof start>) => view.back(FREE),
+      "a view for Back and then a filter": (view: ReturnType<typeof start>) => {
+        view.back(FREE);
+        view.click(HUMBLE);
+      },
+    };
+    const returning = (name: string, exit: "link" | "leave" = "link") => {
+      const view = start(LOW, [HUMBLE, "/about"]);
+      before[name as keyof typeof before](view);
+      const first = view.reads.length;
+      if (exit === "link") view.click("/about");
+      else view.leave();
+      view.setHidden(true);
+      view.setHidden(false);
+      return { view, first };
+    };
+
+    it.each(Object.keys(before))("does not stop the link after %s", (name) => {
+      const { view, first } = returning(name);
+      expect([view.reads.length, view.stopped]).toEqual([first && first + 1, []]);
+    });
+
+    it.each(Object.keys(before))("lets the next filter replace the link after %s", (name) => {
+      const { view } = returning(name);
+      const started = view.reads.length;
+      view.click(HUMBLE);
+      expect([view.stopped, view.reads.at(-1)?.path]).toEqual([[started], `${HUMBLE}&price=`]);
+      // Only once: nothing is opening any more.
+      view.click(HUMBLE);
+      expect(view.stopped).toEqual([started]);
+    });
+
+    it.each([
+      ["Back", FREE, "back"],
+      ["the price form", "/deals?price_max=10", "submit"],
+    ] as const)("lets %s replace the link", (_name, path, visit) => {
+      const { view } = returning("nothing else");
+      view[visit](visit === "submit" ? path.split("?")[1]! : path);
+      expect([view.stopped, view.reads.map((read) => read.path)]).toEqual([[0], [path]]);
+    });
+
+    it.each(Object.keys(before).slice(1))(
+      "does not reload over the link when the server refuses the read after %s",
+      async (name) => {
+        const { view } = returning(name);
+        view.reads.at(-1)!.answer(null);
+        await settled();
+        expect([view.assigned, view.retry()?.href]).toEqual([[], FREE]);
+      },
+    );
+
+    it.each(Object.keys(before).slice(1))(
+      "does not reload over a leaving navigation when the server refuses the read after %s",
+      async (name) => {
+        const { view } = returning(name, "leave");
+        view.reads.at(-1)!.answer(null);
+        await settled();
+        expect([view.assigned, view.retry()?.href]).toEqual([[], FREE]);
+      },
+    );
   });
 
   describe("when Back or Forward returns to a place further down than the page on screen", () => {
@@ -671,6 +745,16 @@ describe("deals filter island", () => {
       view.reads[1]!.answer(dealsPage("Free", false));
       await settled();
       expect([view.title(), view.scroll.y]).toEqual(["Free", 300]);
+    });
+
+    it("does not reuse the place for a saved view", async () => {
+      const view = start(LOW, []);
+      view.back(ALL, 2500);
+      view.reads[0]!.answer(LONG);
+      await settled();
+      const before = view.jumped.length;
+      view.back(LOW, 0);
+      expect([view.title(), view.jumped.slice(before)]).toEqual(["Start", []]);
     });
 
     it("leaves the scroll alone in a browser that puts it back later", async () => {
