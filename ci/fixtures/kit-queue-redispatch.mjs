@@ -204,25 +204,25 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
 
       if (owner === "kit") {
         await refuse(404, {}, "error", "redispatch_disabled", path, "wrong-stage");
-        const get = await visit(owner, path, 405, { method: "GET", owned: false });
+        const get = await visit(owner, path, 405, { method: "GET" });
         assert.equal(get.response.headers.get("allow"), "POST");
         await refuse(
           404,
-          { disabled: true, owned: false },
+          { disabled: true },
           "error",
           "redispatch_disabled",
           path.replace("/failed/", "/%66ailed/"),
         );
         await refuse(
           404,
-          { disabled: true, owned: false },
+          { disabled: true },
           "error",
           "redispatch_disabled",
           pathFor(String(dead.id).replace(/^\d/, (digit) => `%3${digit}`)),
         );
         await refuse(
           404,
-          { disabled: true, owned: false },
+          { disabled: true },
           "error",
           "redispatch_disabled",
           pathFor(`${dead.id}/extra`),
@@ -262,10 +262,15 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.deepEqual(await queue(), before.queue);
       assert.deepEqual(await locks(), before.locks);
 
-      const result = await visit(owner, path, 200, {
-        body: JSON.stringify({ eventKey: "body-cannot-select-the-source" }).padEnd(4096),
-        dispatched: true,
-      });
+      const result = await visit(
+        owner,
+        owner === "unset" ? path.replace("/redispatch", "/%72edispatch") : path,
+        200,
+        {
+          body: JSON.stringify({ eventKey: "body-cannot-select-the-source" }).padEnd(4096),
+          dispatched: true,
+        },
+      );
       assert.equal(new Date(result.body.observedAt).toISOString(), result.body.observedAt);
       const { message, options } = result.outbox[0];
       const { jobId, leaseToken, idempotencyKey } = message;
