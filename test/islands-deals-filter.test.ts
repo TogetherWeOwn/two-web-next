@@ -514,6 +514,28 @@ describe("deals filter island", () => {
     });
   });
 
+  it.each(["leaves by Back, Reload or a new address", "clicks a link to another page"])(
+    "drops a filter picked while Back was loading when the visitor %s",
+    async (how) => {
+      const view = start(LOW, [HUMBLE, "/about"]);
+      view.back(FREE);
+      view.click(HUMBLE);
+      if (how.startsWith("leaves")) view.leave();
+      else view.click("/about");
+      view.reads[1]!.answer(dealsPage("Humble", true));
+      await settled();
+      expect([view.assigned, view.pushed, view.title()]).toEqual([[], [], "Start"]);
+
+      // The address still names the view that Back asked for, so a return shows it.
+      view.setHidden(true);
+      view.setHidden(false);
+      expect(view.reads[2]?.path).toBe(FREE);
+      view.reads[2]!.answer(dealsPage("Free", false));
+      await settled();
+      expect([view.pushed, view.title()]).toEqual([[], "Free"]);
+    },
+  );
+
   it("lets a filter replace a page that is still opening", async () => {
     const view = start(LOW, [FREE, HUMBLE, "/about"]);
     view.click(FREE);

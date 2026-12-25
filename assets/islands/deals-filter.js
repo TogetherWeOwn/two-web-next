@@ -107,13 +107,14 @@
     if (document.hidden) return;
     pages.clear();
     if (pending) pending.again();
+    else if (address() !== shown) void go(address());
   }
 
-  // The visitor is going elsewhere, so a late answer must not add a history entry. Back
-  // has already moved the address: its answer may still be shown, but must not load a page.
+  // The visitor is going elsewhere, so a filter's late answer must not add a history entry.
+  // Back has already moved the address: its answer may be shown, but must not load a page.
   function leave() {
-    if (address() === shown) settle();
-    else if (pending) pending.leaving = true;
+    if (!pending || pending.control) settle();
+    else pending.leaving = true;
   }
 
   function offerRetry(path) {
@@ -135,6 +136,7 @@
     var page = kept(path);
     if (!page) {
       var request = new AbortController();
+      request.control = control;
       request.again = () => void go(path, control);
       pending = request;
       // Not every phone browser sends this. It is heard only while loading, because a page

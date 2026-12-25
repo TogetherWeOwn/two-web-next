@@ -12,7 +12,7 @@ the landing page.
 
 | Asset | Measured raw / gzip | Ceiling raw / gzip |
 | --- | --- | --- |
-| `public/islands/deals-filter.js` | 3,614 / 1,695 | 4,096 / 2,048 |
+| `public/islands/deals-filter.js` | 3,642 / 1,715 | 4,096 / 2,048 |
 
 Ceilings are the first measured size (3,241 / 1,557) times 1.25, rounded up. They
 stayed the same when the script grew to offer a retry after a lost read.
