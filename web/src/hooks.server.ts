@@ -115,7 +115,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       },
       { flag: gameReviewsEnabled(env) ? "true" : undefined, routes: KIT_GAME_REVIEW_ROUTES },
       {
-        flag: env.KIT_ROUTE_FEEDS,
+        flag: env.KIT_ROUTE_FEEDS ?? "true",
         routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],
         legacySuffix: {
           path: EVENT_CALENDAR_ROUTE,

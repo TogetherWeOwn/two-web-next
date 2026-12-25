@@ -480,10 +480,16 @@ export async function assertStaticFeedParity({
       ["GET", "/events/line%0Abreak.ics", 401],
       ["GET", `/events/${eventKeys[0]}`, 401],
       ["GET", `/api/public/events/${eventKeys[0]}.ics`, 422],
-      ["GET", "/version", 200],
     ]) {
       await compareFallback(feedOn, method, path, status, origin);
     }
+    // Only the reference Worker serves /version at its configured APP_URL.
+    compare(
+      await request(feedOn, "/version", { status: 200 }),
+      await request(hono, "/version", { status: 200, renderer: "kit" }),
+      feedOn,
+      "/version",
+    );
     for (const [method, path, status, origin] of [
       ["GET", "/%72obots.txt", 200],
       ["GET", "/sitemap%5Findex.xml", 200],
@@ -758,10 +764,10 @@ export async function assertStaticFeedParity({
       sessionRenewal(memberHead.headers);
     }
     console.log(
-      "PASS built Worker per-event ICS absent/off/on: path and method ownership, one budget charge, public, draft renewal and refusal parity",
+      "PASS built Worker per-event ICS rollback/on: path and method ownership, one budget charge, public, draft renewal and refusal parity",
     );
     console.log(
-      "PASS built Worker legacy ICS suffix absent/off/on: raw and encoded refusals, alias validators and canonical query redirects",
+      "PASS built Worker legacy ICS suffix rollback/on: raw and encoded refusals, alias validators and canonical query redirects",
     );
 
     let directLimit;
@@ -795,7 +801,7 @@ export async function assertStaticFeedParity({
       );
     }
     console.log(
-      "PASS built Worker static feeds absent/off/on: exact routes, wire parity and one shared budget charge",
+      "PASS built Worker static feeds rollback/on: exact routes, wire parity and one shared budget charge",
     );
   } finally {
     try {

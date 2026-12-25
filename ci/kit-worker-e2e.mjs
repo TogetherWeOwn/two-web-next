@@ -897,6 +897,10 @@ export default {
     await prepareAdminDuplicateProbe(source, entry);
     return startWorker(name, entry, directory, secret, vars);
   }
+  // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
+  const readRollback = {
+    KIT_ROUTE_FEEDS: "false",
+  };
   const honoEntry = join(repo, "src/worker.ts");
   const honoWithSession = await startAdminProbe(
     "hono-session",
@@ -904,6 +908,7 @@ export default {
       ? await prepareAdminLifecycleFixture(honoEntry, join(scratch, "hono-lifecycle.mjs"))
       : honoEntry,
     join(repo, "public"),
+    readRollback,
   );
   const kitWithSession = await startAdminProbe(
     "kit-session",
@@ -911,6 +916,7 @@ export default {
       ? await prepareAdminLifecycleFixture(worker, join(scratch, "kit-off-lifecycle.mjs"))
       : worker,
     assets,
+    readRollback,
   );
   await Promise.all(
     [honoWithSession, kitWithSession].map((instance) =>
@@ -1262,7 +1268,7 @@ export default {
   });
   await assertEventReadsParity({
     hono: honoWithSession,
-    unset: kitWithSession,
+    rollback: kitWithSession,
     feedOn,
     combinedOn,
     eventJsonOn,
