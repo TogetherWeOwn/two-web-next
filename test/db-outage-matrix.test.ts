@@ -341,7 +341,6 @@ const MIDDLEWARE = [
   "ALL /*",
   "ALL /*",
   "ALL /*",
-  "ALL /*",
   "ALL /admin/*",
   "ALL /admin/queue/*",
   "ALL /profile",

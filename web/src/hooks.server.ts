@@ -84,7 +84,7 @@ const admitCapture: Handle = ({ event, resolve }) => {
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
   if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
-  let response = await dispatchHookRequest(event, {
+  const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: {
       games: env.IGDB_GAMES_ENABLED,
@@ -194,14 +194,16 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     fixtureAdminAttendance: env.KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE === "true",
     afterMemberRead: (event, response) =>
       recordQueuedBoardView(event.locals, response.status, recordBoardView),
-  }).then((result) =>
-    event.isDataRequest && !honoOwned
-      ? result
-      : withErrorReference(event.request, result, observation.requestReference(event.request)),
-  );
-  if (!honoOwned && !event.isDataRequest && webmcpPilotEnabled(env)) {
-    response = await withWebmcpPilot(event.request, response);
-  }
+  }).then(async (result) => {
+    if (event.isDataRequest && !honoOwned) return result;
+    const referenced = withErrorReference(
+      event.request,
+      result,
+      observation.requestReference(event.request),
+    );
+    if (honoOwned || !webmcpPilotEnabled(env)) return referenced;
+    return withWebmcpPilot(event.request, await referenced);
+  });
   const result =
     typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
       ? captureResponse(event.request, env, response)
