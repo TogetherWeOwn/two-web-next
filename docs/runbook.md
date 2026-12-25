@@ -8,8 +8,9 @@
 > replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
 > `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
 > The other removed workflows (`e2e-staging`, the staging rollback drill, the watch,
-> backup and repair workflows, and the old `deploy-production` modes such as `catalog`,
-> `auth-refresh` and `provision_secrets`) have no replacement yet: until they do, those
+> backup and repair workflows, and the old `deploy-production` modes such as `catalog` and
+> `auth-refresh`) have no replacement yet, except that `rotate-web-secrets` replaces
+> [`provision_secrets`](#secret-rotation-pointer-procedure-only): until they do, those
 > steps are separately authorized operator actions, and gates that read their runs
 > no longer run.
 
@@ -2239,28 +2240,100 @@ protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
 
-For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
-Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
-For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
-A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
-Clear the Environment secret after use. Direct secret writes strip the commit tag.
-
-**A production web Worker secret cannot be rotated today.** No workflow or script does it, so
-do not start from the paragraph above.
-[#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a replacement. Do
-not run `wrangler secret put` on that Worker instead: it puts a new version live at once and
-strips the commit tag. Jobs Worker secrets have
-[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+> **Not tried on a real Worker yet.** Do the [trial](#try-the-rotation-on-a-preview-first)
+> before the first production use, and record it in
+> [#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781).
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
 The authorized custodian records affected consumers and rollback/recovery plan,
 updates the approved target only, coordinates paired web/bot HMAC credentials,
 and verifies via approved local fixtures/metadata rather than live DB tests.
-Changing `SESSION_SECRET` invalidates signed sessions/state; changing Discord
-credentials affects OAuth and guild operations. Never revive a compromised old
-secret merely to make a code rollback succeed, and never set QA credentials on
-production. Credential refusal is a blocker, not a reason to hunt for another.
+Never revive a compromised old secret merely to make a code rollback succeed, and never
+set QA credentials on production. Credential refusal is a blocker, not a reason to hunt
+for another.
+
+This changes secrets on the production web Worker. `Deploy production` with
+`operation=rotate-web-secrets` deploys `main` as usual, with the new values in the uploaded
+version: same commit tag, same 5% → 50% → 100% promotion, smoke and error-rate checks. Do not
+run `wrangler secret put` on this Worker: it puts a new version live at once and strips the
+commit tag. Jobs Worker secrets have
+[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+
+It accepts only `ALERT_STOP_SECRET`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`,
+`GDA_API_KEY`, `GDA_API_URL`, `GDA_ENABLED`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`,
+`TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`. To set the GDA key or turn GDA on, also set
+`GDA_API_URL` to the production Game Data API origin. Setting a name for the first time can
+turn its feature on, so meet that setting's requirements in [config.md](config.md) first.
+
+**Know the effect first**
+
+- `SESSION_SECRET`: everyone is signed out. Until the promotion reaches 100%, a member who
+  signs in again can be signed out again, because requests alternate between two versions.
+- Discord, Steam, Twitch or GDA: if the provider ends the old value when it issues the new
+  one, the feature fails until the promotion reaches 100%. If both can be valid for a while,
+  revoke the old one afterwards.
+- `DISCORD_BOT_TOKEN`, `STEAM_WEB_API_KEY`, `TWITCH_*`, `GDA_*` and `ALERT_STOP_SECRET` can
+  also be on the Jobs Worker. Put the new value there as well. Another service that uses the
+  same credential needs it too.
+
+**Rotate**
+
+1. Check that `main` is healthy and record the live version ID
+   ([rollback pointer](#deploy-and-record-the-rollback-pointer)).
+2. Write the new values to a file with mode `0600` outside the checkout, for example
+   `{"SESSION_SECRET": "<new value>"}`. Then store it in the `production` Environment:
+   `gh secret set PRODUCTION_WORKER_SECRET_UPDATES --env production < <file>`.
+3. Start the run. Give the same names, never a value. Several names go in one run,
+   separated by commas:
+   `gh workflow run deploy-production.yml --ref main -f operation=rotate-web-secrets -f secret_names=SESSION_SECRET`.
+   It waits behind queued deploys, and stops before the build if the names do not match.
+4. The run is green and its log says `changed web Worker secrets: <names>`. Check `/up` and
+   the version ID as after any deploy. Then try what uses the secret, for example a Discord
+   sign-in: `/up` finds a missing or weak secret, not a wrong one.
+5. Record the new version ID. After a leak it is the oldest version anyone may restore.
+6. Remove the stored update: `gh secret delete PRODUCTION_WORKER_SECRET_UPDATES --env production`.
+   Delete the file too.
+
+**Go back**
+
+A Worker version keeps the secrets it was uploaded with, so `wrangler rollback` to an older
+version also brings back that version's secrets.
+
+- **The old value leaked:** never restore a version from before the rotation. Rotate again
+  with another new value, or fix the code on `main` and let it deploy.
+- **The old value is safe:** rotate again with the old value. For a faster stop, roll back to
+  the version from step 1 first. Rotate back anyway: an upload keeps the secrets of the
+  upload before it, live or not, so the next deploy can ship the new value again.
+- **The promotion failed:** the script tries to restore the previous version, with the old
+  value. [Check which version is live](#production). After a leak the old value is then live
+  again, so fix the cause and start a new rotation at once. Otherwise rotate back before the
+  next merge, for the reason above.
+
+### Try the rotation on a preview first
+
+Label a pull request `preview`. In its checkout, with the staging Cloudflare credentials, run
+this with a file that holds made-up values for `SESSION_SECRET` (32 characters or more),
+`DISCORD_CLIENT_SECRET` and `DISCORD_BOT_TOKEN`. A preview starts without them, so its `/up`
+says `"config":"missing"`.
+
+```bash
+name=ts-two-web-next-pr<n>; url=<preview-url>; tag="$(git rev-parse HEAD)-0-1"
+npm run generate:first-party && npm run build --prefix web
+node ci/preview-config.mjs web/wrangler.staging.jsonc web/wrangler.preview.jsonc "$name" "$url"
+npx wrangler deployments status --name "$name" --json   # note the current version ID
+npx wrangler versions upload --config web/wrangler.preview.jsonc --tag "$tag" --secrets-file <file>
+npx wrangler versions deploy <new-version-id>@100 --name "$name" --yes
+curl -s "$url/up"
+```
+
+1. `/up` no longer has `config`, and `revision.commit` is the commit.
+2. Run `npx wrangler rollback <first-version-id> --name "$name" --yes`. `/up` says
+   `"config":"missing"` again: the older version brought its own secrets back.
+3. Upload without `--secrets-file` and deploy that version. If `/up` has no `config`, the
+   next deploy did ship the new values again after a rollback.
+
+Remove the label to delete the Worker, and delete `web/wrangler.preview.jsonc`.
 
 ## About edge cache
 
