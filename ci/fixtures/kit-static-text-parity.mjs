@@ -192,7 +192,9 @@ export async function assertStaticTextParity(fetchWorker) {
     false,
   );
   await pair("/discord", 404, { headers: { host: "foreign.example.test" } }, false);
-  await pair("/events.md", 503, {}, false);
-  const event = await pair("/e/01j0000000000000000000abcd.md?keep=1", 301, {}, false);
+  // Static text must never claim event Markdown, even when that family rolls back.
+  const rollback = { bindings: { KIT_ROUTE_EVENT_MARKDOWN: "false" } };
+  await pair("/events.md", 503, rollback, false);
+  const event = await pair("/e/01j0000000000000000000abcd.md?keep=1", 301, rollback, false);
   assert.equal(event.headers.location, "/e/01J0000000000000000000ABCD.md?keep=1");
 }
