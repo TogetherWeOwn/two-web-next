@@ -1,0 +1,61 @@
+serial / guest 1440 BASE 3065,3065 HEAD 3067,3067 sections same: true | signed out / signed out
+serial / guest 390 BASE 4189,4189 HEAD 4191,4191 sections same: true | signed out / signed out
+serial / guest 320 BASE 4592,4592 HEAD 4615,4615 sections same: true | signed out / signed out
+serial / member 1440 BASE 3065,3065 HEAD 3067,3067 sections same: true | signed out / signed out
+serial / member 390 BASE 3162,4189 HEAD 3164,4191 sections same: true | signed out / signed out
+serial / member 320 BASE 4592,3418 HEAD 3441,3441 sections same: true | Robin With A Fairly Long Name / Robin With A Fairly Long Name
+serial /profile member 1440 BASE 900,900 HEAD 2245,2245 sections same: false | signed out / Robin With A Fairly Long Name
+  B  
+  H profile-player=440 card=152 card=152 SCRIPT=0 SCRIPT=0 card profile-panel=0 card profile-panel=360 card profile-panel profile-edi=957 profile-privacy=161 profile-settings=158 card profile-panel=158
+serial /profile member 390 BASE 844,844 HEAD 2881,2881 sections same: false | signed out / Robin With A Fairly Long Name
+  B  
+  H profile-player=717 card=128 card=152 SCRIPT=0 SCRIPT=0 card profile-panel=0 card profile-panel=530 card profile-panel profile-edi=1043 profile-privacy=183 profile-settings=180 card profile-panel=180
+serial /profile member 320 BASE 844,3485 HEAD 3508,3508 sections same: true | Robin With A Fairly Long Name / Robin With A Fairly Long Name
+member header 1440 b3704 Robin With A Fairly Long Name:400 | Sign out:500 header 67
+member header 1024 b3704 Robin With A Fairly Long Name:400 | Sign out:500 header 67
+member header 981 b3704 Robin With A Fairly Long Name:400 | Sign out:500 header 67
+join 1440 b3704 rgb(255, 92, 126) label rgb(210, 199, 189)
+member header 1440 p3704 Robin With A Fairly Long Name:400 | Sign out:400 header 69
+member header 1024 p3704 Robin With A Fairly Long Name:400 | Sign out:400 header 69
+member header 981 p3704 Robin With A Fairly Long Name:400 | Sign out:400 header 69
+join 1440 p3704 rgb(95, 211, 154) label rgb(168, 154, 142)
+empty port 9101 about 200
+empty port 9102 about 200
+empty guest 1440 BASE 200 {"state":"empty","who":"signed out","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":["Join the Discord → /join [gap 1.0, box gap 0.0, left 0.0]"],"tail":"92.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+empty guest 1440 HEAD 200 {"state":"empty","who":"signed out","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty guest 390 BASE 200 {"state":"empty","who":"signed out","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":["Join the Discord → /join [gap 1.0, box gap 0.0, left 0.0]"],"tail":"92.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+empty guest 390 HEAD 200 {"state":"empty","who":"signed out","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty guest 320 BASE 200 {"state":"empty","who":"signed out","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":["Join the Discord → /join [gap 1.0, box gap 0.0, left 0.0]"],"tail":"92.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+empty guest 320 HEAD 200 {"state":"empty","who":"signed out","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty member 1440 BASE 200 {"state":"empty","who":"Robin With A Fairly Long Name","inCard":["Join the Discord /join","Suggest an event in Discord /discord"],"under":[],"tail":"68.0","joinLinks":1,"hero":"Open Discord","side":0} 
+empty member 1440 HEAD 200 {"state":"empty","who":"Robin With A Fairly Long Name","inCard":["Join the Discord /join","Suggest an event in Discord /discord"],"under":[],"tail":"68.0","joinLinks":1,"hero":"Open Discord","side":0} 
+empty member 390 BASE 200 {"state":"empty","who":"Robin With A Fairly Long Name","inCard":["Join the Discord /join","Suggest an event in Discord /discord"],"under":[],"tail":"68.0","joinLinks":1,"hero":"Open Discord","side":0} 
+empty member 390 HEAD 200 {"state":"empty","who":"Robin With A Fairly Long Name","inCard":["Join the Discord /join","Suggest an event in Discord /discord"],"under":[],"tail":"68.0","joinLinks":1,"hero":"Open Discord","side":0} 
+empty member 320 BASE 200 {"state":"empty","who":"Robin With A Fairly Long Name","inCard":["Join the Discord /join","Suggest an event in Discord /discord"],"under":[],"tail":"68.0","joinLinks":1,"hero":"Open Discord","side":0} 
+empty member 320 HEAD 200 {"state":"empty","who":"Robin With A Fairly Long Name","inCard":["Join the Discord /join","Suggest an event in Discord /discord"],"under":[],"tail":"68.0","joinLinks":1,"hero":"Open Discord","side":0} 
+empty nonmember 1440 BASE 200 {"state":"empty","who":"Visitor Kit","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty nonmember 1440 HEAD 200 {"state":"empty","who":"Visitor Kit","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty nonmember 390 BASE 200 {"state":"empty","who":"Visitor Kit","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty nonmember 390 HEAD 200 {"state":"empty","who":"Visitor Kit","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty nonmember 320 BASE 200 {"state":"empty","who":"Visitor Kit","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+empty nonmember 320 HEAD 200 {"state":"empty","who":"Visitor Kit","inCard":["Join the Discord /join","Suggest an event in Discord /join"],"under":[],"tail":"68.0","joinLinks":5,"hero":"Join with Discord","side":0} 
+unav port 9101 about 200
+unav port 9102 about 200
+unav guest 1440 BASE 200 {"state":"unavailable","who":"signed out","inCard":["The Discord /join"],"under":["Join the Discord → /join [gap 1.0, box gap 0.0, left 0.0]"],"tail":"92.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+unav guest 1440 HEAD 200 {"state":"unavailable","who":"signed out","inCard":["The Discord /join"],"under":["Join the Discord → /join [gap 19.0, box gap 18.0, left 0.0]"],"tail":"110.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+unav guest 390 BASE 200 {"state":"unavailable","who":"signed out","inCard":["The Discord /join"],"under":["Join the Discord → /join [gap 1.0, box gap 0.0, left 0.0]"],"tail":"92.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+unav guest 390 HEAD 200 {"state":"unavailable","who":"signed out","inCard":["The Discord /join"],"under":["Join the Discord → /join [gap 19.0, box gap 18.0, left 0.0]"],"tail":"110.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+unav guest 320 BASE 200 {"state":"unavailable","who":"signed out","inCard":["The Discord /join"],"under":["Join the Discord → /join [gap 1.0, box gap 0.0, left 0.0]"],"tail":"92.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+unav guest 320 HEAD 200 {"state":"unavailable","who":"signed out","inCard":["The Discord /join"],"under":["Join the Discord → /join [gap 19.0, box gap 18.0, left 0.0]"],"tail":"110.8","joinLinks":6,"hero":"Join with Discord","side":0} 
+unav member 1440 BASE 200 {"state":"unavailable","who":"Robin With A Fairly Long Name","inCard":["The Discord /discord"],"under":[],"tail":"68.0","joinLinks":0,"hero":"Open Discord","side":0} 
+unav member 1440 HEAD 200 {"state":"unavailable","who":"Robin With A Fairly Long Name","inCard":["The Discord /discord"],"under":[],"tail":"68.0","joinLinks":0,"hero":"Open Discord","side":0} 
+unav member 390 BASE 200 {"state":"unavailable","who":"Robin With A Fairly Long Name","inCard":["The Discord /discord"],"under":[],"tail":"68.0","joinLinks":0,"hero":"Open Discord","side":0} 
+unav member 390 HEAD 200 {"state":"unavailable","who":"Robin With A Fairly Long Name","inCard":["The Discord /discord"],"under":[],"tail":"68.0","joinLinks":0,"hero":"Open Discord","side":0} 
+unav member 320 BASE 200 {"state":"unavailable","who":"Robin With A Fairly Long Name","inCard":["The Discord /discord"],"under":[],"tail":"68.0","joinLinks":0,"hero":"Open Discord","side":0} 
+unav member 320 HEAD 200 {"state":"unavailable","who":"Robin With A Fairly Long Name","inCard":["The Discord /discord"],"under":[],"tail":"68.0","joinLinks":0,"hero":"Open Discord","side":0} 
+unav nonmember 1440 BASE 200 {"state":"unavailable","who":"Visitor Kit","inCard":["The Discord /join"],"under":[],"tail":"68.0","joinLinks":4,"hero":"Join with Discord","side":0} 
+unav nonmember 1440 HEAD 200 {"state":"unavailable","who":"Visitor Kit","inCard":["The Discord /join"],"under":[],"tail":"68.0","joinLinks":4,"hero":"Join with Discord","side":0} 
+unav nonmember 390 BASE 200 {"state":"unavailable","who":"Visitor Kit","inCard":["The Discord /join"],"under":[],"tail":"68.0","joinLinks":4,"hero":"Join with Discord","side":0} 
+unav nonmember 390 HEAD 200 {"state":"unavailable","who":"Visitor Kit","inCard":["The Discord /join"],"under":[],"tail":"68.0","joinLinks":4,"hero":"Join with Discord","side":0} 
+unav nonmember 320 BASE 200 {"state":"unavailable","who":"Visitor Kit","inCard":["The Discord /join"],"under":[],"tail":"68.0","joinLinks":4,"hero":"Join with Discord","side":0} 
+unav nonmember 320 HEAD 200 {"state":"unavailable","who":"Visitor Kit","inCard":["The Discord /join"],"under":[],"tail":"68.0","joinLinks":4,"hero":"Join with Discord","side":0} 
