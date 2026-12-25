@@ -167,6 +167,18 @@ describe("ownerGamesFor", () => {
     expect(await version({ a: { ...alert, email: false } })).not.toBe(shown);
   });
 
+  it("changes the profile version when the alert email address is confirmed or removed elsewhere", async () => {
+    const version = async (status: string) => {
+      emailStatus.mockResolvedValueOnce(status);
+      return (await ownerGamesFor(flags as unknown as Env, "1", url))?.version;
+    };
+    const pending = await version("pending");
+    expect(await version("pending")).toBe(pending);
+    const confirmed = await version("confirmed");
+    expect(confirmed).not.toBe(pending);
+    expect(await version("off")).not.toBe(confirmed);
+  });
+
   it("only offers enrollment with email configured and keeps withdrawal available without it", async () => {
     const disabled = { ...flags, ACCOUNT_PRICE_ALERTS_ENABLED: "true" } as Env;
     const enabled = {
