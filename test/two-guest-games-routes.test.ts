@@ -21,6 +21,7 @@ import { safeNext } from "../src/join/service";
 import { resolveRequestSession } from "../src/kit-session";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { createMemorySessionStore, type SessionStore, type Sql } from "../src/sessions";
+import { renderSitePage } from "../src/site-page";
 import { WRITE_THROTTLE_PER_MINUTE } from "../src/throttle";
 import examples from "./fixtures/two/examples.json";
 import { htmlText as text } from "./helpers/html-text";
@@ -154,7 +155,8 @@ const seams: {
   sessions?: SessionStore;
   /** Times a request asked who the member is. */
   lookups: number;
-} = { env: {}, lookups: 0 };
+  renderSitePage: typeof renderSitePage;
+} = { env: {}, lookups: 0, renderSitePage };
 let loadGame: Load;
 let loadProfile: Load;
 let post: Post;
@@ -179,6 +181,10 @@ beforeAll(async () => {
       /^@sveltejs\/kit$/,
       `export const error = (status, message) => { throw Object.assign(new Error(message), { status }); };
        export const redirect = (status, location) => { throw Object.assign(new Error(location), { status, location }); };`,
+    ],
+    [
+      /\.\/site-page$/,
+      `export const renderSitePage = (page) => globalThis.${KEY}.renderSitePage(page);`,
     ],
     [
       /\/src\/steam\/routes$/,
