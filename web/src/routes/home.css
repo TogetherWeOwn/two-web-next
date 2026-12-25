@@ -254,6 +254,9 @@
   padding: 0;
   list-style: none;
 }
+.ember-home-main .event-band > .card + p {
+  margin-top: 18px;
+}
 .ember-home-main .event-band .home-events-group {
   padding: 0;
 }

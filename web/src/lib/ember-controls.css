@@ -297,7 +297,7 @@
   border-radius: 5px;
   color: var(--two-color-text-secondary);
   font-size: var(--two-font-size-small);
-  font-weight: var(--two-font-weight-medium);
+  font-weight: var(--two-font-weight-semibold);
   text-align: center;
   text-decoration: none;
 }
@@ -308,7 +308,6 @@
 .ember-shell .segments > a[aria-current] {
   background: var(--ember-primary);
   color: var(--two-color-on-accent);
-  font-weight: var(--two-font-weight-semibold);
 }
 .ember-shell .segments .count {
   font-family: var(--two-font-data);
