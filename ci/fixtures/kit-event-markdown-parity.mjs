@@ -192,10 +192,9 @@ export async function assertEventMarkdownParity({
 
     const path = detail(keys.published);
     const query = "?crawler=%2F&crawler=2";
-    await parity(`/%65vents.md${query}`, { status: 200, native: false });
+    await parity(`/%65vents.md${query}`, { status: 200 });
     await parity(`/events%2Emd${query}`, {
       status: 304,
-      native: false,
       method: "HEAD",
       headers: { "if-none-match": "*" },
     });

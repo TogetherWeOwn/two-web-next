@@ -10,12 +10,14 @@ import { clearedCookieHeader } from "./http/signed-cookie";
 import {
   EVENT_MARKDOWN_ENDPOINT_ID,
   EVENT_MARKDOWN_PATH,
+  EVENTS_MARKDOWN_PATH,
 } from "./ai-friendly/kit-event-markdown-routes";
 import type { AccessSink } from "./access-log";
 import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
 import { isLiveRefresh } from "./discord-live/page";
 import { liveViewer } from "./discord-live/reader";
+import { KIT_STATIC_FEED_PATHS } from "./events/kit-static-feed-routes";
 import {
   isKitFallbackDocument,
   robotsTagFor,
@@ -64,6 +66,7 @@ import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
 import { KIT_GAME_REVIEW_ADMIN_ROUTES as REVIEWS } from "./admin/kit-game-reviews";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
+import { staticMarkdown } from "./static-public";
 import { PLANNER_PATH } from "./timezone-planner";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
@@ -1183,6 +1186,14 @@ export const KIT_PUBLIC_TOOLS_FAMILY: KitApiFamily = {
   })),
 };
 
+const ENCODED_PUBLIC_READS = new Set([
+  CROSSPLAY_PATH,
+  PLANNER_PATH,
+  ...Object.keys(staticMarkdown).filter((path) => path.endsWith(".md")),
+  EVENTS_MARKDOWN_PATH,
+  ...Object.values(KIT_STATIC_FEED_PATHS),
+]);
+
 export function kitCoreOpsFamily(appUrl: string): KitApiFamily {
   return {
     flag: "true",
@@ -1286,16 +1297,14 @@ function familyRouteFor(
         )
           continue;
       } else {
-        // Only these two tools previously accepted shared links with escaped characters.
-        const path: string =
-          route.path === CROSSPLAY_PATH || route.path === PLANNER_PATH ? decoded : pathname;
         if (
-          id !== path ||
-          route.path !== path ||
-          decoded !== path ||
-          path.includes("[") ||
-          path.includes(":") ||
-          path.includes("%")
+          id !== decoded ||
+          route.path !== decoded ||
+          (pathname !== decoded &&
+            (method !== "GET" || route.reads !== "public" || !ENCODED_PUBLIC_READS.has(decoded))) ||
+          decoded.includes("[") ||
+          decoded.includes(":") ||
+          decoded.includes("%")
         )
           continue;
       }

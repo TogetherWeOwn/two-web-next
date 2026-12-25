@@ -601,7 +601,13 @@ export async function assertStaticFeedParity({
       compare(actual, invalid, target, invalidPath);
     }
 
-    await compareFallback(feedOn, "GET", "/events%2Erss", 200);
+    const rssAlias = "/events%2Erss";
+    compare(
+      await request(feedOn, rssAlias, { status: 200, renderer: "kit" }),
+      await request(hono, rssAlias, { status: 200 }),
+      feedOn,
+      rssAlias,
+    );
 
     const detailBaseline = new Map();
     for (const [index, target] of modes.entries()) {
