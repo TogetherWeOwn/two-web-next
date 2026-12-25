@@ -11,6 +11,7 @@ import { pgEventStore } from "../src/jobs/events";
 import type { QueueMessage } from "../src/jobs/types";
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
+import site from "./helpers/site-app";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 
 export const REDISPATCH_DB_PREFIX = "two_web_next_tog";
@@ -242,6 +243,43 @@ describe.skipIf(!process.env.DATABASE_URL)("guarded one-row failed-job re-dispat
     );
     return { status: res.status, body: await res.json() };
   }
+
+  it("audits encoded preview and redispatch, then deduplicates a rollback retry", async () => {
+    await sql`update events set title = 'Changed' where event_key = ${sourceIdentity}`;
+    const id = await seedDeadRow();
+    const encoded = String(id).replace(/^\d/, (digit) => "%3" + digit);
+    const bindings = { ...baseEnv((body) => void sent.push(body)), SESSION_STORE: store };
+    const headers = { origin: STAGING_APP_URL, cookie: bearer, accept: "application/json" };
+    const prefix = "/admin/queue/failed/" + encoded;
+    const preview = await site.request(prefix + "/pr%65view", { headers }, bindings);
+    expect(preview.headers.get("x-two-renderer")).toBe("kit");
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ previewOnly: true, failure: { id } });
+    expect(sent).toHaveLength(0);
+    const cookie = preview.headers.get("set-cookie")?.split(";", 1)[0] ?? bearer;
+    for (const flag of [undefined, "false"]) {
+      const response = await site.request(
+        prefix + "/redi%73patch",
+        { method: "POST", headers: { ...headers, cookie } },
+        { ...bindings, KIT_ROUTE_ADMIN_QUEUE_REDISPATCH: flag },
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
+      expect(response.headers.has("set-cookie")).toBe(false);
+      const body = (await response.json()) as { deduped?: boolean };
+      expect(body).toMatchObject({ redispatched: true, failure: { id } });
+      expect(Boolean(body.deduped)).toBe(flag === "false");
+    }
+    expect(sent).toHaveLength(1);
+    expect((await state(id)).live).toHaveLength(1);
+    const audits =
+      await sql`select description,causer_id from activity_log where subject_type='queue_failed_jobs' and subject_id=${String(id)} order by id`;
+    expect(audits).toEqual(
+      ["queue.failed.preview", "queue.failed.redispatch", "queue.failed.redispatch"].map(
+        (description) => ({ description, causer_id: operator }),
+      ),
+    );
+  });
 
   it("re-dispatches replay advice exactly once and audits the bounded receipt", async () => {
     await sql`update events set title = 'Changed' where event_key = ${sourceIdentity}`;

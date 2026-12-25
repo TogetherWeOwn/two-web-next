@@ -47,7 +47,16 @@ export async function fetchKitQueueRedispatch(request: Request, env: Env, reques
   const selector = literalPath.exec(pathname)?.[1];
   if (request.method !== "POST" || !selector) return new Response("404 Not Found", { status: 404 });
 
-  const c = new Context<QueuePreviewVars>(request, { env, path: pathname });
+  return submitQueueRedispatch(request, env, selector, requestId);
+}
+
+export async function submitQueueRedispatch(
+  request: Request,
+  env: Env,
+  selector: string,
+  requestId: string,
+) {
+  const c = new Context<QueuePreviewVars>(request, { env, path });
   c.set("requestId", requestId);
   const refused = await queueRedispatchAdmission(c, async () => {
     try {

@@ -2515,7 +2515,7 @@ export async function assertKitQueuePreviewServing({
       const baseline = await read(targets.hono, "disabled", 404, options);
       const fallback = await read(targets.kit, "disabled", 404, {
         ...options,
-        owned: method === "HEAD",
+        owned: true,
       });
       assert.deepEqual(contract(fallback), contract(baseline));
       assert.equal(fallback.text, baseline.text);
@@ -2569,7 +2569,7 @@ export async function assertKitQueuePreviewServing({
       ["kit", "off", false],
       ["kit", "on", true],
       ["hono", "on", false, encodedPath],
-      ["kit", "on", false, encodedPath],
+      ["kit", "on", true, encodedPath],
     ]) {
       assert.deepEqual(await readSuccess(name, profile, { owned, url }), baselineHeaders);
     }
@@ -2598,7 +2598,7 @@ export async function assertKitQueuePreviewServing({
       reason: "synthetic private diagnostics",
     });
     console.log(
-      "PASS installed Kit queue preview handles exact GET and HEAD, preserves rollback and refuses on audit failure",
+      "PASS installed Kit queue preview handles literal and encoded GET and HEAD, preserves rollback and refuses on audit failure",
     );
   } finally {
     try {

@@ -5,7 +5,11 @@ import { opsOverridesHandler, opsOverridesMethodRefused } from "./ops-overrides"
 
 const limitRefusedMethodBody = requestBodyLimit("action");
 
-export async function fetchOpsOverrides(request: Request, env: Env): Promise<Response | null> {
+export async function fetchOpsOverrides(
+  request: Request,
+  env: Env,
+  requestId?: string,
+): Promise<Response | null> {
   switch (request.method) {
     case "GET":
     case "HEAD": {
@@ -21,6 +25,7 @@ export async function fetchOpsOverrides(request: Request, env: Env): Promise<Res
         env,
         path: new URL(request.url).pathname,
       });
+      if (requestId) context.set("requestId", requestId);
       const refused = await limitRefusedMethodBody(context, () => Promise.resolve());
       return refused ?? opsOverridesMethodRefused(context);
     }

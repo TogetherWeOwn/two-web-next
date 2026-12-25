@@ -1,3 +1,4 @@
+import { operatorFallback } from "./admin/kit-operator-fallback";
 import {
   AFFILIATE_PATCH_PATH,
   affiliateIndex,
@@ -52,7 +53,6 @@ export const PUBLIC_READ_PATHS: ReadonlySet<string> = new Set([
 // These mounts can still authenticate, redirect, audit or perform a write
 // even when Kit found no endpoint. Never replace their decision with a 404.
 function needsLegacyHandler(method: string, path: string, env: Env): boolean {
-  if (/^\/admin\/queue(?:\/|$)/.test(path) || path === "/admin/ops-overrides") return true;
   const authRollback = (env.KIT_ROUTE_AUTH ?? "true") !== "true";
   if (method === "GET" || method === "HEAD") {
     return (
@@ -89,6 +89,7 @@ async function publicMiss(
   path: string,
   id: string,
   write: string | undefined,
+  operator: ReturnType<typeof operatorFallback>,
   notFoundPage: (path: string) => Promise<string>,
 ): Promise<Response> {
   if (
@@ -102,6 +103,7 @@ async function publicMiss(
     })
   )
     return opsCrossOriginResponse(request, id);
+  if (operator) return operator.respond();
   if (write === KIT_PROFILE_WRITE_PATH)
     return writeKitProfileEndpoint(request, env, id, "fallback");
   if (write === AFFILIATE_PATCH_PATH) return fetchKitAffiliatePrograms(request, env, id);
@@ -189,6 +191,8 @@ export async function fetchPublicFallback(
   const raw = new URL(request.url).pathname;
   const path = decodeRoutePath(raw);
   if (needsLegacyHandler(request.method, path, env)) return;
+  const operator = operatorFallback(request, env, path, id);
+  if ((operator?.flag ?? "true") !== "true") return;
   const write = formWritePath(request.method, path);
   if (write === KIT_PROFILE_WRITE_PATH && (env.KIT_ROUTE_PROFILE_WRITES ?? "true") !== "true")
     return;
@@ -198,12 +202,12 @@ export async function fetchPublicFallback(
     ? detail[1]
       ? PUBLIC_API_PATHS.event
       : KIT_EVENT_JSON_ROUTE.path
-    : (write ?? "unmatched");
+    : (operator?.path ?? write ?? "unmatched");
   try {
     if (!detail)
       return {
         path: route,
-        response: await publicMiss(request, env, path, id, write, notFoundPage),
+        response: await publicMiss(request, env, path, id, write, operator, notFoundPage),
       };
     // Decode the original segment once. A stray percent followed by
     // escaped digits must never combine into a second, valid escape.

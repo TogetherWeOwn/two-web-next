@@ -132,9 +132,11 @@ default. See [configuration](../config.md).
 
 Kit handles admin form and affiliate writes, including encoded aliases.
 Profile aliases follow `KIT_ROUTE_PROFILE_WRITES`. Restoring the previous
-admin write dispatch requires a revert. Kit handles the literal ops, health,
-version, CSP and probe routes. Some operator and machine requests still reach
-Hono. On 2026-12-25 production
+admin write dispatch requires a revert. Kit handles ops overrides, queue
+operations and their aliases and refusals. The queue switches also cover
+aliases. Ops overrides require a revert. Kit handles health, version and
+the literal CSP and probe routes. Some machine requests still reach Hono.
+On 2026-12-25 production
 also marked the Discord sign-in and join redirects, auth status, robots,
 sitemap index and `/llms.txt` as Kit. Check the shared auth selector on the
 callback and sign-out journeys before deleting their fallback.
