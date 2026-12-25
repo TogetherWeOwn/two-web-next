@@ -107,8 +107,6 @@
   function returned() {
     if (document.hidden) return;
     pages.clear();
-    // Returning is not a click, so it must not stop a link that is still opening.
-    opening = false;
     if (pending) pending.again();
     else if (address() !== shown) void go(address());
   }
@@ -116,8 +114,8 @@
   // The visitor is going elsewhere, so a filter's late answer must not add a history entry.
   // Back has already moved the address: its answer may be shown, but must not load a page.
   function leave() {
+    opening = true;
     if (!pending || pending.control) settle();
-    else pending.leaving = true;
   }
 
   function offerRetry(path) {
@@ -130,11 +128,17 @@
     notice.scrollIntoView({ block: "nearest" });
   }
 
-  // control is the link or button that was used; Back and Forward pass none.
-  async function go(path, control) {
-    // As with ordinary links, the last click wins over a page that is still opening.
+  // The visitor asked for a view. As with ordinary links, that wins over a page that is
+  // still opening. A return to the tab asks for nothing, so it leaves that page alone.
+  function choose(path, control) {
     if (opening) stop();
     opening = false;
+    place = null;
+    void go(path, control);
+  }
+
+  // control is the link or button that was used; Back and Forward pass none.
+  async function go(path, control) {
     settle();
     var page = kept(path);
     if (!page) {
@@ -161,7 +165,7 @@
       if (!page) {
         // Firefox and Safari cancel a read when the visitor leaves, which looks the same as
         // a lost connection. Loading a page then would bring them back here.
-        if (lost || request.leaving) offerRetry(path);
+        if (lost || opening) offerRetry(path);
         // Any other answer, or none in time, becomes the page load it would have been.
         else if (control) location.assign(path);
         else location.reload();
@@ -174,14 +178,13 @@
     }
     shown = path;
     show(page, control);
-    if (!control && place !== null) scrollTo(0, place);
+    if (place !== null) scrollTo(0, place);
   }
 
   // The browser puts the scroll back right after popstate, too soon for a view that is still
   // being read. Room is made for one frame, before it is painted, to learn the place.
   function findPlace() {
     var request = pending;
-    place = null;
     if (!request) return;
     var from = scrollY;
     main.style.minHeight = "9999999px";
@@ -204,26 +207,22 @@
     var path = main.contains(link) && filterPath(link.href);
     if (!path) {
       leave();
-      opening = true;
       return;
     }
     event.preventDefault();
-    void go(path, link);
+    choose(path, link);
   });
   main.addEventListener("submit", (event) => {
     event.preventDefault();
     var fields = new URLSearchParams(new FormData(event.target));
-    void go(
-      filterPath("/deals?" + fields),
-      event.submitter || event.target.querySelector("button"),
-    );
+    choose(filterPath("/deals?" + fields), event.submitter || event.target.querySelector("button"));
   });
   document.addEventListener("visibilitychange", returned);
   addEventListener("popstate", () => {
     // The skip link also fires popstate, with nothing to restore.
     if (address() === shown) settle();
     else {
-      void go(address());
+      choose(address());
       findPlace();
     }
   });
