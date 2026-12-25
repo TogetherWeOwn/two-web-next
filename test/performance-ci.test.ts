@@ -379,6 +379,7 @@ describe("performance CI", () => {
       (html: string) =>
         html.replace("</main>", '<iframe src="https://discord.com"></iframe></main>'),
     ],
+    ["hidden page heading", "/about", (html: string) => html.replace("<h1", "<h1 hidden")],
     [
       "static error content",
       "/about",

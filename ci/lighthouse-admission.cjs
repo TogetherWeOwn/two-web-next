@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const { parseRenderedPage, renderedElements, renderedText } = require("./rendered-page.mjs");
 
 const origin = "http://127.0.0.1:8787";
 const key = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -84,13 +85,10 @@ function assertFixtureContent(path, response, html, before, after) {
     assert.match(populated, /data-testid="event-join-pitch"/, "Anonymous detail fixture required");
   } else {
     assert.ok(paths.includes(path), "Unknown fixture path");
-    const heading = /<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1];
-    assert.equal(
-      heading?.replace(/<[^>]+>/g, "").trim(),
-      staticHeadings[path],
-      `${path}: real page heading`,
-    );
-    if (path === "/join") assert.doesNotMatch(html, /<iframe\b/, "Fixture must not embed Discord");
+    const [heading] = renderedElements(parseRenderedPage(html), { tag: "h1" });
+    assert.ok(heading, `${path}: real page heading required`);
+    assert.equal(renderedText(heading).trim(), staticHeadings[path], `${path}: real page heading`);
+    if (path === "/join") assert.doesNotMatch(html, /<iframe\b/i, "Fixture must not embed Discord");
   }
   if (populated) {
     assert.ok(

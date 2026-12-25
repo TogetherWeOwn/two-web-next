@@ -1,3 +1,5 @@
+import { parse } from "parse5";
+import { elements } from "./helpers/kit-edit-controls";
 import { renderHome } from "./helpers/home-page";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
@@ -55,8 +57,11 @@ describe("homepage theme", () => {
     const html = render();
     expect(html).toMatch(/class="base-theme homepage-theme [^"]+"[^>]*>\s*<a class="skip-link"/);
     expect(html).toContain('src="/logo.svg" width="140" height="39" alt="Together We Own"');
-    expect(html.match(/<script\b[^>]*>/g)).toEqual([
-      '<script type="application/ld+json" data-testid="site-jsonld">',
+    const scripts = elements(parse(html)).filter((element) => element.tagName === "script");
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]!.attrs).toEqual([
+      { name: "type", value: "application/ld+json" },
+      { name: "data-testid", value: "site-jsonld" },
     ]);
   });
 
