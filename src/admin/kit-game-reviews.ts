@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { payloadTooLarge } from "../error-responses";
@@ -90,7 +90,7 @@ export async function fetchKitGameReviewQueue(request: Request, env: Env, reques
         return Response.json({ reviews: await gameReviewStore(db).moderationQueue() });
       },
     });
-  const c = new Context<QueuePreviewVars>(request, { env, path });
+  const c = requestContext<QueuePreviewVars>(request, { env, path });
   c.set("requestId", requestId);
   try {
     const denied = await admitModerator(c, async () => {

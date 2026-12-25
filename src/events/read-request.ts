@@ -9,7 +9,7 @@ import {
 } from "../error-responses";
 import { BRANDED_NOT_FOUND } from "../http/not-found";
 import { safeRequestId } from "../http/request-log";
-import { fetchPublicReadGuard, publicReadGuard, type Ctx } from "./routes-shared";
+import { fetchPublicReadGuard, publicReadGuard } from "./routes-shared";
 
 export interface EventReadWire {
   env: Env;
@@ -94,7 +94,7 @@ export async function fetchEventRead(
   return request.method === "HEAD" ? new Response(null, response) : response;
 }
 
-export function honoReadWire(c: Ctx): EventReadWire {
+export function honoReadWire(c: import("hono").Context<{ Bindings: Env }>): EventReadWire {
   return {
     env: c.env,
     req: c.req,

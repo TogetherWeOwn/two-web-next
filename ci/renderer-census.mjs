@@ -123,7 +123,16 @@ const writes = [
   "POST /games",
 ];
 
+// Do not redirect local or staging checks to a different service.
+const healthOrigins =
+  origin === "https://togetherweown.com" ? [origin, `${origin}:8443`] : [origin];
+const healthReads = healthOrigins.flatMap((base) =>
+  ["/up", "/version"].flatMap((path) =>
+    ["plain", "head"].map((variant) => ({ method: "GET", base, path, variant })),
+  ),
+);
 const probes = [
+  ...healthReads,
   ...pages.flatMap((path) =>
     ["browser", "plain", "head", "data"].map((variant) => ({ method: "GET", path, variant })),
   ),
@@ -144,12 +153,12 @@ const agent = new (origin.startsWith("https:") ? https : http).Agent({
   maxSockets: 8,
 });
 
-function send({ method, path, variant }) {
+function send({ method, path, variant, base = origin }) {
   const { headers, body, data, method: override } = variants[variant];
   const target = data ? `${path === "/" ? "" : path}/__data.json` : path;
   return new Promise((resolve, reject) => {
     const request = (origin.startsWith("https:") ? https : http).request(
-      origin + target,
+      base + target,
       {
         agent,
         method: override ?? method,
@@ -177,6 +186,7 @@ function send({ method, path, variant }) {
 
 // Svelte's server renderer always leaves block markers. A HEAD has no body, so only the header can answer.
 function engineOf(probe, response, text) {
+  if (probe.base && response.headers["x-two-renderer"] !== "kit") return "legacy-probe";
   if (!(response.headers["content-type"] ?? "").includes("text/html")) return "not-html";
   if (!text) return response.headers["x-two-renderer"] === "kit" ? "kit-no-body" : "legacy-no-body";
   return /<!--\[|<!--\]/.test(text) ? "svelte" : "legacy";
@@ -188,7 +198,7 @@ export async function census() {
       const { response, text } = await send(probe);
       return {
         method: variants[probe.variant].method ?? probe.method,
-        path: probe.path,
+        path: probe.base && probe.base !== origin ? probe.base + probe.path : probe.path,
         variant: probe.variant,
         status: response.statusCode,
         marker: response.headers["x-two-renderer"] ?? null,

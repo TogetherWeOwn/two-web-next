@@ -271,7 +271,8 @@ Read from: [web/package.json](../web/package.json),
   against [src/route-ownership.ts](../src/route-ownership.ts).
   [Kit’s fallback](../src/kit-public-fallback.ts) handles encoded reads,
   moderator and profile write aliases, and public misses. The form handlers
-  still use Hono contexts to call shared controllers. On paths such as `/admin/nope`, the
+  use [request state](../src/http/context.ts) built from Fetch requests and
+  responses. [Signed cookies](../src/http/signed-cookie.ts) use Web Crypto. On paths such as `/admin/nope`, the
   [protected request handler](../src/http/protected-request.ts) checks
   roles before returning a private response. Queue aliases and
   misses use the same staging admission checks as the literal paths.

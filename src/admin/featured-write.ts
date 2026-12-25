@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
 import { badRequest } from "../errors";
 import { renderSitePage } from "../site-page";
 import { dbFor } from "./db";

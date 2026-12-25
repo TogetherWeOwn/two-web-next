@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from "hono";
+import { type Context, type Next } from "./http/context";
 import type { Env } from "./env";
 import { badRequest, payloadTooLarge } from "./errors";
 import { BODY_LIMIT_BYTES, type BodyClass, limitRequestBody } from "./http/body-limit";
@@ -7,10 +7,8 @@ export { BODY_LIMIT_BYTES, type BodyClass };
 
 const LIMITED = Symbol("body-limited");
 
-export function requestBodyLimit<E extends { Bindings: Env } = { Bindings: Env }>(
-  kind: BodyClass,
-): MiddlewareHandler<E> {
-  const middleware: MiddlewareHandler<E> = async (c, next) => {
+export function requestBodyLimit<E extends { Bindings: Env } = { Bindings: Env }>(kind: BodyClass) {
+  const middleware = async (c: Context<E>, next: Next) => {
     const result = await limitRequestBody(c.req.raw, kind);
     if (!result.ok) return result.status === 413 ? payloadTooLarge(c) : badRequest(c);
     c.req.raw = result.request;

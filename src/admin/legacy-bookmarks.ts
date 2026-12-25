@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
 import type { Env } from "../env";
 import { isDatabaseUnavailable } from "../db/errors";
 import { bufferedMemberText } from "../member-reads";

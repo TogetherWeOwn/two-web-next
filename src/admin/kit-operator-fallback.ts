@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import type { Env } from "../env";
 import { notFoundHandler } from "../errors";
 import { decodeRouteParameter } from "../http/path";
@@ -15,7 +15,7 @@ const queueMount = "/admin/queue/*";
 const admitMiss = adminGuard(undefined, queueMount);
 
 async function queueMiss(request: Request, env: Env, path: string, requestId: string) {
-  const c = new Context<QueuePreviewVars>(request, { env, path });
+  const c = requestContext<QueuePreviewVars>(request, { env, path });
   c.set("requestId", requestId);
   const refused = await queuePreviewAdmission(c, async () => {
     const denied = await admitMiss(c, async () => {

@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "./http/context";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bufferedMemberHtml } from "./member-reads";
 

@@ -174,6 +174,36 @@ describe.each([
     for (const method of methods) await serve({ appUrl, kit: true, method });
   });
 
+  it.each([443, 8443, 2053])("checks public health reads on port %s", async (port) => {
+    const origin = `${APEX}:${port}`;
+    const host = new URL(origin).host;
+    for (const method of methods) {
+      for (const requestPath of method === "POST" ? [path] : [path, encodedPath]) {
+        await serve({
+          appUrl: APEX,
+          host,
+          origin,
+          eventOrigin: origin,
+          requestPath,
+          eventPath: requestPath,
+          method,
+          kit: port === 443 || method === "GET" || method === "HEAD",
+        });
+      }
+    }
+  });
+
+  it("keeps checking both authorities, scheme and event URL on alternate ports", async () => {
+    const origin = `${STAGING_APP_URL}:8443`;
+    for (const method of methods) {
+      await serve({ method, origin, eventOrigin: origin, host: "other.example:8443" });
+      await serve({ method, origin, eventOrigin: origin, host: "next.togetherweown.com:65536" });
+      await serve({ method, origin, eventOrigin: STAGING_APP_URL });
+      const insecure = "http://next.togetherweown.com:8443";
+      await serve({ method, origin: insecure, eventOrigin: insecure });
+    }
+  });
+
   it.each([`${APEX}/`, `${STAGING_APP_URL}/`, `${LOOPBACK}/`])(
     "stays on Hono for the noncanonical APP_URL %s",
     async (appUrl) => {

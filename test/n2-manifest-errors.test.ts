@@ -84,7 +84,7 @@ describe("branded error handlers on a scratch app", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   function scratch() {
-    const scratchApp = new Hono();
+    const scratchApp = new Hono<{ Bindings: Env }>();
     scratchApp.notFound((c) => notFoundHandler(c));
     scratchApp.onError((err, c) => internalErrorHandler(err, c));
     scratchApp.get("/throttled", (c) =>

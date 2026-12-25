@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 async function clampedResponse(retryAfter: number): Promise<Response> {
-  const fixture = new Hono();
+  const fixture = new Hono<{ Bindings: Env }>();
   fixture.get("/limited", (c) => rateLimitExceeded(c, retryAfter));
   return fixture.request("/limited", { headers: { accept: "application/json" } }, env);
 }

@@ -1,4 +1,4 @@
-import { getSignedCookie } from "hono/cookie";
+import { readSignedCookie } from "../http/signed-cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { dbFor } from "../admin/db";
 import { requestBodyLimit } from "../body-limit";
@@ -35,7 +35,7 @@ const closed = (c: Ctx, why: string) =>
 async function member(c: Ctx, readFragmentSession: SessionReader): Promise<Session | Response> {
   const session = await readFragmentSession(c);
   if (!session) {
-    const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
+    const token = await readSignedCookie(c.req.raw, SESSION_COOKIE, c.env.SESSION_SECRET);
     if (isValidSessionToken(token)) return expiredWriteBounce(c, true);
     return jsonRefusal(c, "unauthenticated", 401);
   }

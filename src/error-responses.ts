@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "./http/context";
 import { adminWayBack } from "./admin-wayback";
 import { alertRequestError } from "./alerts";
 import { isDatabaseUnavailable } from "./db/errors";

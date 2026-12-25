@@ -1,5 +1,5 @@
-import type { Context } from "hono";
-import { getSignedCookie, setSignedCookie } from "hono/cookie";
+import { readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
+import { type Context } from "./http/context";
 import { enableAuthStatus } from "./auth-status";
 import type { Env, Session } from "./env";
 import { SESSION_COOKIE } from "./session-cookie";
@@ -10,7 +10,7 @@ export async function readContextSession(
   c: Context<{ Bindings: Env }>,
   mode: SessionReadMode = true,
 ): Promise<Session | null> {
-  const signed = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
+  const signed = await readSignedCookie(c.req.raw, SESSION_COOKIE, c.env.SESSION_SECRET);
   const stored = await readSession(signed, c.env, () => storeForEnv(c.env), mode);
   if (!stored) return null;
   const { store, row, renewal } = stored;
@@ -24,12 +24,15 @@ export async function readContextSession(
   if (!renewal) return session;
   const { replacement, statusKey } = renewal;
   await enableAuthStatus(c, store, await hashToken(replacement), statusKey);
-  await setSignedCookie(c, SESSION_COOKIE, replacement, c.env.SESSION_SECRET, {
-    path: "/",
-    secure: true,
-    httpOnly: true,
-    sameSite: "Lax",
-    maxAge: SESSION_TTL_SECONDS,
-  });
+  c.header(
+    "set-cookie",
+    await signedCookieHeader(
+      SESSION_COOKIE,
+      replacement,
+      c.env.SESSION_SECRET,
+      SESSION_TTL_SECONDS,
+    ),
+    { append: true },
+  );
   return session;
 }

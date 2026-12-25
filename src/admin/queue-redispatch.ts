@@ -1,4 +1,4 @@
-import type { Context, Next } from "hono";
+import { type Context, type Next } from "../http/context";
 import postgres from "postgres";
 import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
@@ -153,13 +153,13 @@ export function queueRedispatchInput(c: Context<QueuePreviewVars>, selector: str
 }
 
 export async function queueRedispatchPreThrottleRefusal(c: Context<QueuePreviewVars>, next: Next) {
-  const id = queueRedispatchInput(c, c.req.param("id") ?? "");
+  const id = queueRedispatchInput(c, c.req.param?.("id") ?? "");
   if (typeof id !== "number") return id;
   await next();
 }
 
 export async function queueRedispatchHandler(c: Context<QueuePreviewVars>) {
-  const id = queueRedispatchInput(c, c.req.param("id") ?? "");
+  const id = queueRedispatchInput(c, c.req.param?.("id") ?? "");
   return typeof id === "number" ? respondQueueRedispatch(c, id) : id;
 }
 

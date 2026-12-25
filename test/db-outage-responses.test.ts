@@ -67,7 +67,7 @@ describe("narrow database outage classification", () => {
   it.each(["text/html", "application/json"])(
     "negotiates sanitized, non-cacheable 503s for %s",
     async (accept) => {
-      const scratch = new Hono();
+      const scratch = new Hono<{ Bindings: import("../src/env").Env }>();
       scratch.onError(internalErrorHandler);
       scratch.get("/", () => {
         throw new Error("query", { cause: refused() });
@@ -97,7 +97,7 @@ describe("narrow database outage classification", () => {
     { accept: "application/json, text/html", format: "application/json" },
     { accept: "Application/JSON;Q=0.9, text/html;q=0.1", format: "application/json" },
   ])("honors media quality, specificity and preference for $accept", async ({ accept, format }) => {
-    const scratch = new Hono();
+    const scratch = new Hono<{ Bindings: import("../src/env").Env }>();
     scratch.onError(internalErrorHandler);
     scratch.get("/profile", () => {
       throw refused();
@@ -115,7 +115,7 @@ describe("narrow database outage classification", () => {
   it.each(["/events", "/events.json"])(
     "preserves the %s endpoint format for query outages without Accept",
     async (path) => {
-      const scratch = new Hono();
+      const scratch = new Hono<{ Bindings: import("../src/env").Env }>();
       scratch.onError(internalErrorHandler);
       scratch.get(path, () => {
         throw new Error("query", { cause: refused() });
@@ -148,7 +148,7 @@ describe("narrow database outage classification", () => {
   ])(
     "does not force JSON for browser routes or unmatched method/path contracts: $method $path",
     async ({ method, path }) => {
-      const scratch = new Hono();
+      const scratch = new Hono<{ Bindings: import("../src/env").Env }>();
       scratch.onError(internalErrorHandler);
       scratch.on(method, path, () => {
         throw refused();
@@ -163,7 +163,7 @@ describe("narrow database outage classification", () => {
     "does not reclassify unrelated event-write errors: $method $path",
     async ({ method, path }) => {
       for (const error of [new TypeError("private bug"), pgError("42601")]) {
-        const scratch = new Hono();
+        const scratch = new Hono<{ Bindings: import("../src/env").Env }>();
         scratch.onError(internalErrorHandler);
         scratch.on(method, path, () => {
           throw error;
@@ -176,7 +176,7 @@ describe("narrow database outage classification", () => {
   );
   it("keeps programming and SQL syntax failures at 500", async () => {
     for (const error of [new TypeError("private bug"), pgError("42601")]) {
-      const scratch = new Hono();
+      const scratch = new Hono<{ Bindings: import("../src/env").Env }>();
       scratch.onError(internalErrorHandler);
       scratch.get("/", () => {
         throw error;
@@ -266,7 +266,7 @@ describe("profile failures after a successful session and data read", () => {
   ])("alerts once for a %s profile save failure", async (exception, failure) => {
     const { cookie, store, profile } = await fixture();
     vi.spyOn(store, "save").mockRejectedValue(failure);
-    const router = new Hono();
+    const router = new Hono<{ Bindings: import("../src/env").Env }>();
     router.use("*", requestLog);
     router.route("/", profile.writes);
     const ray = "0123456789abcdef-LHR";

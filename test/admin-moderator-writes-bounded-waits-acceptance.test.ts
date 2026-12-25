@@ -249,7 +249,7 @@ describe("moderator write outage mapping (offline, fake Db)", () => {
   it.each([pgError("23505"), pgError("42601"), new TypeError("private bug")])(
     "keeps ordinary store failures off the outage envelope: %s",
     async (error) => {
-      const scratch = new Hono();
+      const scratch = new Hono<{ Bindings: Env }>();
       scratch.onError(internalErrorHandler);
       scratch.post("/admin/events", () => {
         throw error;

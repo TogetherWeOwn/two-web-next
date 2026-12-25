@@ -199,7 +199,7 @@ function observedFixture() {
 }
 
 function boundary(viewer: string | null) {
-  const app = new Hono();
+  const app = new Hono<{ Bindings: import("../src/env").Env }>();
   const audit: AccessEntry[] = [];
   app.use("*", (c, next) =>
     memberReadBoundary(

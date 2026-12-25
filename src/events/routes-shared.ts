@@ -1,4 +1,5 @@
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
+import { type Context, formFields } from "../http/context";
 import type { Env, Session } from "../env";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import { warnInvalidConfigOnce } from "../config-warn";
@@ -64,7 +65,7 @@ export async function fetchPublicReadGuard(
  * quality grammar as jsonSession below): absent, wildcard, feed-native and
  * q=0-excluded callers stay on the plaintext feed contract.
  */
-function feedJsonRequested(c: Pick<EventReadWire, "req">): boolean {
+function feedJsonRequested(c: { req: Pick<EventReadWire["req"], "header"> }): boolean {
   const accept = c.req.header("accept");
   if (!accept) return false;
   return accept
@@ -84,7 +85,10 @@ function feedJsonRequested(c: Pick<EventReadWire, "req">): boolean {
 }
 
 export function unavailableFeed(
-  c: Pick<EventReadWire, "req" | "res" | "header" | "requestId" | "json" | "text">,
+  c: { req: Pick<EventReadWire["req"], "header"> } & Pick<
+    EventReadWire,
+    "res" | "header" | "requestId" | "json" | "text"
+  >,
   message: string,
   retryAfter?: number,
 ): Response {
@@ -207,7 +211,7 @@ export async function body(
   // (first-wins would let a filled duplicate hide behind an empty sibling).
   const ct = (c.req.header("content-type") ?? "").toLowerCase();
   if (ct.includes("application/json")) {
-    const j = await c.req.json().catch(() => null);
+    const j = await c.req.raw.json().catch(() => null);
     return j && typeof j === "object" ? (j as Record<string, unknown>) : {};
   }
   // A malformed multipart body rejects the parse (Node: TypeError from
@@ -217,7 +221,7 @@ export async function body(
   // before and independent of the session check. Callers that must never turn
   // a parse failure into an empty write (eventBody) opt into the throw and
   // map it to a 422 themselves.
-  const parsed = c.req.parseBody({ all: true });
+  const parsed = formFields(c.req.raw, true);
   if (opts?.onMalformedForm === "throw") return (await parsed) as Record<string, unknown>;
   return (await parsed.catch(() => ({}))) as Record<string, unknown>;
 }

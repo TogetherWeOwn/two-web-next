@@ -78,7 +78,7 @@ afterEach(() => {
 
 it("classifies every mounted GET route, so new HTML pages cannot escape coverage", () => {
   assertInventory(rawApp);
-  const changed = new Hono().route("/", rawApp);
+  const changed = new Hono<{ Bindings: import("../src/env").Env }>().route("/", rawApp);
   changed.get("/new-page", (c) => c.html("uncovered"));
   expect(() => assertInventory(changed)).toThrow();
 });
@@ -283,7 +283,7 @@ it.each([429, 500, 503])(
   "branded %i pages preserve the same bypass and landmarks",
   async (status) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const errors = new Hono();
+    const errors = new Hono<{ Bindings: import("../src/env").Env }>();
     errors.get("/", (c) =>
       status === 429
         ? rateLimitExceeded(c)

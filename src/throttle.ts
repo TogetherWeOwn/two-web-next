@@ -1,4 +1,5 @@
-import type { Context, MiddlewareHandler } from "hono";
+import type { MiddlewareHandler } from "hono";
+import { type Context } from "./http/context";
 import postgres from "postgres";
 import { rateLimitExceeded } from "./errors";
 import type { Env } from "./env";

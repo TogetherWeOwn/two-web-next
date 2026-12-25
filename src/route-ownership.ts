@@ -1323,6 +1323,19 @@ async function dispatchLegacySuffixRead(
   return decorated;
 }
 
+// Host admission already checked both authorities. Read-only health probes
+// also run on the site's other HTTPS ports. Keep writes bound to the exact origin.
+function matchesOpsOrigin(url: URL, expected: string, method: string, path: string) {
+  if (url.origin === expected) return true;
+  return (
+    method === "GET" &&
+    (path === KIT_UP_ROUTE.path || path === KIT_VERSION_ROUTE.path) &&
+    url.protocol === "https:" &&
+    url.port !== "" &&
+    `https://${url.hostname}` === expected
+  );
+}
+
 function familyRouteFor(
   event: HookEventLike,
   manifest: OwnedRoute[],
@@ -1332,7 +1345,8 @@ function familyRouteFor(
   if (!id || event.isDataRequest || !families?.some(({ flag }) => flag === "true"))
     return undefined;
   // Kit may strip the data suffix from event.url. Match the original request.
-  const { origin, pathname } = new URL(event.request.url);
+  const requested = new URL(event.request.url);
+  const { origin, pathname } = requested;
   const decoded = normalizePath(pathname, false);
   if (!decoded || decoded.endsWith(DATA_SUFFIX) || isInNamespace(decoded, KIT_ASSET_ROOT))
     return undefined;
@@ -1343,7 +1357,9 @@ function familyRouteFor(
     if (family.flag !== "true") continue;
     if (
       family.origin !== undefined &&
-      (origin !== family.origin || event.url.origin !== origin || event.url.pathname !== pathname)
+      (!matchesOpsOrigin(requested, family.origin, method, decoded) ||
+        event.url.origin !== origin ||
+        event.url.pathname !== pathname)
     ) {
       continue;
     }
