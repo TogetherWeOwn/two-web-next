@@ -307,6 +307,10 @@ section.events-page {
 .events-page .schedule-badge + p {
   margin-left: 8px;
 }
+.events-page .schedule-info :is(h3, h4) .schedule-badge {
+  margin-left: 8px;
+  letter-spacing: normal;
+}
 .events-page [data-testid="event-cancelled"] {
   border-color: color-mix(in srgb, var(--two-color-warn) 45%, transparent);
   color: var(--two-color-warn);

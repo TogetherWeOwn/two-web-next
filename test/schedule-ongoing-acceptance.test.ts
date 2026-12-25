@@ -13,12 +13,14 @@ import {
   render,
 } from "./fixtures/schedule-availability";
 import {
+  type Element,
   END,
   MID,
   ONGOING,
   START,
   attribute,
   clientSurface,
+  elements,
   ongoingEvent,
   scheduleEntries,
   visibleText,
@@ -308,3 +310,26 @@ for (const target of ["Hono", "Kit"] as const) {
     });
   }
 }
+
+it.each([
+  { name: "event", row: ongoingEvent(), key: KEY },
+  {
+    name: "active Discord event",
+    row: { ...discordEvent(), status: "active" as const, startsAt: START, endsAt: END },
+    key: `discord-${discordEvent().discordId}`,
+  },
+])(
+  "Kit list puts the badge of an ongoing $name beside its title, outside the link",
+  async ({ row, key }) => {
+    const [entry] = scheduleEntries(
+      await render(model([row], { view: "list" }), "Kit"),
+      key,
+      "list",
+    );
+    const badges = elements(entry!, (el) => ONGOING.test(visibleText(el)) && el.tagName === "span");
+    expect(badges).toHaveLength(1);
+    const heading = badges[0]!.parentNode as Element;
+    expect(heading.tagName).toMatch(/^h[34]$/);
+    expect(visibleText(heading)).toBe(`${row.title} Happening now`);
+  },
+);

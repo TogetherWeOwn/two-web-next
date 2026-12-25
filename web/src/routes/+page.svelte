@@ -106,14 +106,14 @@ const nextVoiceEvent = $derived.by(() => {
 {/snippet}
 
 {#snippet rsvpTag(status: "going" | "waitlisted")}
-  <span class="home-tag" data-status={status}>{rsvpLabel[status]}</span>
+  <span class="ember-tag" data-status={status}>{rsvpLabel[status]}</span>
 {/snippet}
 
 {#snippet schedulePanel()}
   <aside class="ember-home-panel" aria-labelledby="home-panel-heading">
     <div class="panel-top">
       <h2 id="home-panel-heading">{heroRsvp ? "Your RSVP" : "On the schedule"}</h2>
-      {#if heroRsvp}{@render rsvpTag(heroRsvp.status)}{:else if heroEvent}<span class="home-tag">Next up</span>{/if}
+      {#if heroRsvp}{@render rsvpTag(heroRsvp.status)}{:else if heroEvent}<span class="ember-tag">Next up</span>{/if}
     </div>
     {#if heroEvent}
       <p><strong>{heroEvent.title}</strong></p>

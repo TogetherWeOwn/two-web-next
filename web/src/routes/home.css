@@ -126,21 +126,9 @@
   color: var(--two-color-text-secondary);
   font-size: var(--two-font-size-small);
 }
-.home-tag {
-  --tag: var(--two-color-state-ok);
-  display: inline-block;
-  padding: 3px 9px;
-  border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
-  border-radius: var(--two-radius-pill);
-  background: color-mix(in srgb, var(--tag) 14%, transparent);
-  color: color-mix(in srgb, var(--tag) 40%, white);
-  font: 11px / 1.55 var(--two-font-data);
-  letter-spacing: var(--two-tracking-label);
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.home-tag[data-status="waitlisted"] {
+.ember-tag[data-status="waitlisted"] {
   --tag: var(--two-color-state-warn);
+  --tag-ground: var(--two-color-state-warn-bg);
 }
 
 /* Bands */
@@ -310,7 +298,7 @@
 .event-meta p + p::before {
   content: "· ";
 }
-.event-meta .home-tag {
+.event-meta .ember-tag {
   margin-top: 8px;
 }
 .schedule-action {
