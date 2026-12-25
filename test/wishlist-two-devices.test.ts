@@ -27,6 +27,7 @@ const offer = (productId: string, edition: string) => ({
   price: null,
 });
 
+const SAVED = "/profile#account-games";
 type Edit = [game: string, list: "wishlist" | "ignored" | "none"];
 
 /**
@@ -63,6 +64,8 @@ describe.skipIf(!process.env.DATABASE_URL)("one member's wishlist on two devices
       fetchedAt: new Date("2026-12-01T00:00:00Z"),
       staleAt: new Date("2026-12-08T00:00:00Z"),
     });
+    // The first request loads the app, which can outlast the wait in together() on a busy machine.
+    expect(await (await signIn()).edit("alpha", "none")).toBe(SAVED);
   });
   beforeEach(async () => {
     await fixture.reset();
@@ -129,7 +132,6 @@ describe.skipIf(!process.env.DATABASE_URL)("one member's wishlist on two devices
     };
   }
   type Device = Awaited<ReturnType<typeof signIn>>;
-  const SAVED = "/profile#account-games";
 
   /** Holds the list tables until both edits are waiting in the database, then lets both go. */
   async function together(phone: Device, laptop: Device, edit: () => Promise<unknown>[]) {
