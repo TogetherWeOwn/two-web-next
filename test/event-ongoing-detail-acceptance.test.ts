@@ -148,7 +148,6 @@ describe(`Kit event-detail ongoing snapshot`, () => {
       "/islands/going-count.js",
       "/islands/kit-live-event-time.js",
       "/islands/rsvp-button.js",
-      "/islands/site-header-menu.js",
     ]);
     expect(surface.scripts.every((script) => script.body === "")).toBe(true);
     expect(surface.handlers).toEqual([]);

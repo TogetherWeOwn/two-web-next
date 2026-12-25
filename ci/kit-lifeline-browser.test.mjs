@@ -16,7 +16,6 @@ const eventPath = `${path}?attendees=2`;
 const publicAssets = new Set([
   "/styles.css",
   "/theme.css",
-  "/event-theme.css",
   "/logo.svg",
   "/fonts/mona-sans-latin-wght.woff2",
   "/fonts/fragment-mono-latin-400.woff2",
@@ -156,7 +155,7 @@ async function assertNowLine(page, auditPage, open, capture, compact) {
       open(page, { ...fixture, state, nowLineCase, nowLineMember: member });
     await show("before");
     assert.equal(await line.count(), 0);
-    const fallbackTimes = page.locator(".event-layout-head .event-meta time:visible");
+    const fallbackTimes = page.locator(".event-layout-rail .event-meta time:visible");
     assert.deepEqual(await fallbackTimes.allTextContents(), [
       "Sat, 21 Nov, 20:00 (Europe/London)",
       "Sat, 21 Nov, 21:00 (Europe/London)",
@@ -239,8 +238,10 @@ test("EventDetail places the read-only Lifeline after the seat rail and preserve
   const fixture = file("test/fixtures/kit-lifeline.svelte");
   const { renderFixture, css: scoped } = await compileKitFixture({ fixture, ssrOnly: true });
   const attendance = await attendanceExamples();
-  const sharedHeader = readFileSync(file("web/src/lib/site-header.css"), "utf8");
-  const styles = `${css.build(new Scanner({ sources: css.sources }).scan())}\n${sharedHeader}\n${scoped}`;
+  const shared = ["ember-shell.css", "ember-controls.css", "event-detail.css"]
+    .map((name) => readFileSync(file(`web/src/lib/${name}`), "utf8").replace(/^@import .*$/gm, ""))
+    .join("\n");
+  const styles = `${css.build(new Scanner({ sources: css.sources }).scan())}\n${shared}\n${scoped}`;
   const browser = await chromium.launch();
   t.after(() => browser.close());
   let props;
@@ -279,7 +280,7 @@ test("EventDetail places the read-only Lifeline after the seat rail and preserve
         await page.locator("html").evaluate((el) => el.scrollWidth <= el.clientWidth),
         context,
       );
-      const panel = page.locator("#kit-menu-panel");
+      const panel = page.locator("#site-menu");
       if (compact)
         assert.equal(await panel.evaluate((el) => getComputedStyle(el).display), "none", context);
       await page.screenshot({

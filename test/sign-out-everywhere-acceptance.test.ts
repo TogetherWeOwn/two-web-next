@@ -24,7 +24,7 @@ const STATUS_COOKIE = "__Host-two_session_status";
 const EVERYWHERE_PATH = "/logout/everywhere";
 const EVERYWHERE_TESTID = "profile-signout-everywhere";
 const EVERYWHERE_COPY = "Sign out everywhere";
-const SINGLETON_FORM = '<form method="post" action="/logout" data-testid="profile-signout">';
+const SINGLETON_FORM = '<form method="post" action="/logout">';
 
 const ACTOR = {
   userId: "100000000000000211",
@@ -508,7 +508,7 @@ describe("sign out everywhere admission matches POST /logout", () => {
 });
 
 describe("sign out everywhere on profiles", () => {
-  it("profile header renders the everywhere form next to sign-out on /profile and /members/:id", async () => {
+  it("keeps sign-out in the header and sign-out everywhere in the owner settings", async () => {
     const sessions = createMemorySessionStore();
     const cookie = (
       await mint(sessions, {
@@ -546,14 +546,16 @@ describe("sign out everywhere on profiles", () => {
       const res = await profiles.request(path, { headers: { cookie } }, profileEnv);
       expect(res.status, `${path} must render for a signed-in member`).toBe(200);
       const html = await res.text();
-      expect(html, `${path} keeps the single-session sign-out`).toContain(SINGLETON_FORM);
+      const header = html.slice(0, html.indexOf("</header>"));
+      expect(header, `${path} keeps the single-session sign-out`).toContain(SINGLETON_FORM);
+      if (path === `/members/${OTHER.userId}`) {
+        expect(html).not.toContain(EVERYWHERE_TESTID);
+        continue;
+      }
       expect(html).toContain(
         `<form method="post" action="${EVERYWHERE_PATH}" data-testid="${EVERYWHERE_TESTID}">`,
       );
       expect(html, `${path} everywhere button copy`).toContain(EVERYWHERE_COPY);
-      const header = html.slice(0, html.indexOf("</header>"));
-      expect(header, `${path} header must hold both forms`).toContain(SINGLETON_FORM);
-      expect(header, `${path} header must hold the everywhere form`).toContain(EVERYWHERE_TESTID);
     }
   });
 });

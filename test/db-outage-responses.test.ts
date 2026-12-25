@@ -109,7 +109,7 @@ describe("narrow database outage classification", () => {
     expect(res.headers.get("vary")).toContain("Accept");
     const body = await res.text();
     expect(body).not.toMatch(/private|ECONNREFUSED/);
-    if (format === "text/html") expect(body).toContain('<a class="brand" href="/"');
+    if (format === "text/html") expect(body).toContain('<a class="ember-logo" href="/"');
     else expect(JSON.parse(body)).toMatchObject({ error: "db_unavailable" });
   });
   it.each(["/events", "/events.json"])(
@@ -254,7 +254,7 @@ describe("profile failures after a successful session and data read", () => {
       expect(res.headers.get("vary")).toContain("Accept");
       const body = await res.text();
       expect(body).not.toContain("private profile fixture");
-      expect(body).toContain('<a class="brand" href="/"');
+      expect(body).toContain('<a class="ember-logo" href="/"');
     },
   );
   it.each([

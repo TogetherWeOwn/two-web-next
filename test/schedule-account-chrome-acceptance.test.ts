@@ -25,25 +25,13 @@ const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const NON_MEMBER = "schedule-alice";
 const MEMBER = "schedule-bob";
 
-const GUEST_HEADER =
-  '<nav class="header-account" aria-label="Account">' +
-  '<a class="ember-header-action" href="/auth/discord?next=%2Fevents" aria-label="Sign in with Discord" data-testid="signin">Sign in</a>' +
-  '<a class="ember-header-action ember-header-join" href="/join">Join</a></nav>';
-const memberHeader = (username: string) =>
-  '<nav class="header-account" aria-label="Account">' +
-  '<form method="post" action="/logout">' +
-  '<span class="account-caption">Signed in</span>' +
-  `<span class="who">${username}</span>` +
-  '<button type="submit" class="link">Sign out</button>' +
-  "</form></nav>";
-const MEMBER_HEADER =
-  '<nav class="header-account" aria-label="Account">' +
-  '<a class="btn" href="/discord">Open Discord</a></nav>';
-const PAST_GUEST_HEADER =
-  '<nav class="header-account" aria-label="Account"><div>' +
-  '<span class="account-caption">Welcome, guest</span>' +
-  '<a class="btn" href="/auth/discord?next=%2Fevents%2Fpast" data-testid="signin">Sign in with Discord</a>' +
-  "</div></nav>";
+const guestHeader = (next: string) =>
+  '<nav class="ember-account" aria-label="Account">' +
+  `<a href="/auth/discord?next=${next}" data-testid="signin" aria-label="Sign in with Discord">Sign in</a></nav>`;
+const kitHeader = (viewer: string) =>
+  `<nav class="ember-account" aria-label="Account">${viewer}<form method="post" action="/logout">` +
+  '<button type="submit" data-testid="signout">Sign out</button></form></nav>';
+const PAST_GUEST_HEADER = guestHeader("%2Fevents%2Fpast");
 
 type EventRow = typeof events.$inferSelect;
 
@@ -166,13 +154,11 @@ function envFor(store?: unknown): Env {
   } as unknown as Env;
 }
 
-function headerAccount(html: string): string {
-  const match = html.match(/<nav class="header-account"[\s\S]*?<\/nav>/);
-  if (!match) throw new Error("Schedule header account block missing from render");
-  return compact(match[0]);
+function kitHeaderAccount(html: string): string {
+  const match = html.match(/<nav class="ember-account"[\s\S]*?<\/nav>/);
+  if (!match) throw new Error("Kit header account block missing from render");
+  return withoutSvelteMarkers(match[0]).replace(/>\s+(?=<)/g, ">");
 }
-
-const compact = (html: string): string => withoutSvelteMarkers(html).replace(/>\s+(?=<)/g, ">");
 
 async function kitRender(
   path: string,
@@ -213,46 +199,36 @@ describe("schedule header account chrome", () => {
   it("renders the guest account links", async () => {
     const res = await app.request("/events", {}, envFor());
     expect(res.status).toBe(200);
-    expect(headerAccount(await res.text())).toBe(GUEST_HEADER);
+    const html = await res.text();
+    expect(kitHeaderAccount(html)).toBe(guestHeader("%2Fevents"));
+    expect(html).toContain('href="/join"');
   });
 
-  it("keeps Open Discord for members", async () => {
+  it("links members to their profile and offers sign-out", async () => {
     const { store, cookie } = await viewerCookie(MEMBER, true);
     const res = await app.request("/events", { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(headerAccount(html)).toBe(MEMBER_HEADER);
-    expect(html).not.toContain(MEMBER);
-    expect(html).not.toContain("Sign out");
-    expect(html).not.toContain("Welcome, guest");
+    expect(kitHeaderAccount(await res.text())).toBe(
+      kitHeader(`<a class="ember-who" href="/profile">${MEMBER}</a>`),
+    );
   });
 
   it("names the signed-in non-member with a sign-out control", async () => {
     const { store, cookie } = await viewerCookie(NON_MEMBER, false);
     const res = await app.request("/events", { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(headerAccount(html)).toContain("Signed in");
-    expect(headerAccount(html)).toContain(NON_MEMBER);
-    expect(headerAccount(html)).toContain("Sign out");
-    expect(headerAccount(html)).toContain('action="/logout"');
-  });
-
-  it("renders the signed-in non-member controls", async () => {
-    const { store, cookie } = await viewerCookie(NON_MEMBER, false);
-    const res = await app.request("/events", { headers: { cookie } }, envFor(store));
-    expect(res.status).toBe(200);
-    expect(headerAccount(await res.text())).toBe(memberHeader(NON_MEMBER));
+    expect(kitHeaderAccount(await res.text())).toBe(
+      kitHeader(`<span class="ember-who">${NON_MEMBER}</span>`),
+    );
   });
 
   it("offers the non-member no guest or member action", async () => {
     const { store, cookie } = await viewerCookie(NON_MEMBER, false);
     const res = await app.request("/events", { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(200);
-    const header = headerAccount(await res.text());
-    expect(header).not.toContain("Welcome, guest");
-    expect(header).not.toContain("Sign in with Discord");
-    expect(header).not.toContain("Open Discord");
+    const header = kitHeaderAccount(await res.text());
+    expect(header).not.toContain('data-testid="signin"');
+    expect(header).not.toContain('href="/profile"');
   });
 
   it("leaks no session or secret into any header branch", async () => {
@@ -358,7 +334,7 @@ describe("past archive chrome pin", () => {
   it("renders the guest account links", async () => {
     const res = await app.request("/events/past", {}, envFor());
     expect(res.status).toBe(200);
-    expect(headerAccount(await res.text())).toBe(PAST_GUEST_HEADER);
+    expect(kitHeaderAccount(await res.text())).toBe(PAST_GUEST_HEADER);
   });
 
   it("keeps the guest branch for signed-in viewers", async () => {
@@ -370,13 +346,13 @@ describe("past archive chrome pin", () => {
     );
     expect(nm.status).toBe(200);
     const nmHtml = await nm.text();
-    expect(headerAccount(nmHtml)).toBe(PAST_GUEST_HEADER);
+    expect(kitHeaderAccount(nmHtml)).toBe(PAST_GUEST_HEADER);
     expect(nmHtml).not.toContain(NON_MEMBER);
     const { store: mStore, cookie: mCookie } = await viewerCookie(MEMBER, true);
     const mem = await app.request("/events/past", { headers: { cookie: mCookie } }, envFor(mStore));
     expect(mem.status).toBe(200);
     const memHtml = await mem.text();
-    expect(headerAccount(memHtml)).toBe(PAST_GUEST_HEADER);
+    expect(kitHeaderAccount(memHtml)).toBe(PAST_GUEST_HEADER);
     expect(memHtml).not.toContain("Open Discord");
   });
 
@@ -390,29 +366,25 @@ describe("past archive chrome pin", () => {
 
 describe("Kit schedule header", () => {
   it("offers a guest a sign-in that returns to the page", async () => {
-    const header = headerAccount((await kitRender("/events")).body);
+    const header = kitHeaderAccount((await kitRender("/events")).body);
     const signIn = header.match(/<a\b[^>]*data-testid="signin"[^>]*>/)?.[0];
     expect(signIn).toContain('href="/auth/discord?next=%2Fevents"');
     expect(signIn).toContain('aria-label="Sign in with Discord"');
     expect(header).not.toContain('action="/logout"');
   });
 
-  it("matches the member bytes", async () => {
+  it("links a member to their profile next to a sign-out control", async () => {
     const rendered = await kitRender("/events", "member");
-    expect(headerAccount(rendered.body)).toBe(MEMBER_HEADER);
+    expect(kitHeaderAccount(rendered.body)).toBe(
+      kitHeader(`<a class="ember-who" href="/profile">${MEMBER}</a>`),
+    );
   });
 
   it("names the signed-in non-member with a sign-out control", async () => {
     const rendered = await kitRender("/events", "nonmember");
-    const header = headerAccount(rendered.body);
-    expect(header).toContain("Signed in");
-    expect(header).toContain(NON_MEMBER);
-    expect(header).toContain("Sign out");
-  });
-
-  it("renders the signed-in non-member controls", async () => {
-    const rendered = await kitRender("/events", "nonmember");
-    expect(headerAccount(rendered.body)).toBe(memberHeader(NON_MEMBER));
+    expect(kitHeaderAccount(rendered.body)).toBe(
+      kitHeader(`<span class="ember-who">${NON_MEMBER}</span>`),
+    );
   });
 
   it("mirrors the cache matrix per viewer", async () => {

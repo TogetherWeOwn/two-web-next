@@ -591,16 +591,13 @@ describe("Kit GET /auth/recover markup contract (Recovery shell parity)", () => 
       "recovery-hero",
       "Let's get you back to the lobby",
       "Join with an invite link instead",
-      "Welcome, guest",
-      'class="account-caption"',
       'theme="home"',
     ]) {
       expect(lib, `missing ${needle}`).toContain(needle);
     }
     expect(lib).toContain("title={title}");
     expect(lib).toContain('import EmberShell from "#lib/EmberShell.svelte"');
-    expect(lib).toContain("<EmberShell accountChrome={guestChrome} menuFallbackOnly>");
-    expect(lib).toContain('<SiteMetadata title={title} theme="home" />');
+    expect(lib).toContain('<EmberShell title={title} theme="home">');
     expect(lib).not.toContain("{@html");
     expect(lib).not.toContain("<script src");
     expect(lib).not.toContain("<iframe");

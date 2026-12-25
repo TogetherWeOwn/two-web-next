@@ -1,5 +1,5 @@
 import { parse } from "parse5";
-import { elements } from "./helpers/kit-edit-controls";
+import { attr, elements } from "./helpers/kit-edit-controls";
 import { renderHome } from "./helpers/home-page";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
@@ -55,8 +55,11 @@ afterEach(() => {
 describe("homepage theme", () => {
   it("keeps the home theme, skip link and JSON-LD without additional scripts", () => {
     const html = render();
-    expect(html).toMatch(/class="base-theme homepage-theme [^"]+"[^>]*>\s*<a class="skip-link"/);
-    expect(html).toContain('src="/logo.svg" width="140" height="39" alt="Together We Own"');
+    expect(html).toMatch(
+      /class="ember-shell base-theme homepage-theme"[^>]*>\s*<a class="skip-link"/,
+    );
+    expect(html).toContain('href="/" aria-label="Together We Own homepage" aria-current="page"');
+    expect(html).toContain('src="/logo.svg" width="130" height="36" alt=""');
     const scripts = elements(parse(html)).filter((element) => element.tagName === "script");
     expect(scripts).toHaveLength(1);
     expect(scripts[0]!.attrs).toEqual([
@@ -179,7 +182,9 @@ describe("homepage theme", () => {
       SESSION_SECRET: "fixture-secret-longer-than-32-bytes",
     };
     const response = await app.request("/", {}, env);
-    expect(await response.text()).toContain('href="/join" data-testid="home-discord-invite"');
+    const html = await response.text();
+    expect(html).toContain('href="/join" data-testid="join-band-join"');
+    if (inviteUrl) expect(html).not.toContain(inviteUrl);
     const redirect = await app.request("/discord", {}, env);
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get("location")).toBe(FALLBACK_INVITE);
@@ -284,13 +289,20 @@ describe("homepage theme", () => {
     }
   });
 
-  it("crops the lockup to its mark on narrow screens without shrinking account chrome", () => {
-    const css = readFileSync(new URL("../public/theme.css", import.meta.url), "utf8");
-    expect(css).toMatch(
-      /@media\s*\(max-width:\s*30rem\)\s*\{\s*\.base-theme \.brand img\s*\{\s*width:\s*50px;\s*height:\s*50px;\s*object-fit:\s*cover;\s*object-position:\s*left center;?\s*\}\s*\}/,
-    );
-    expect(css).toMatch(/\.base-theme \.who\s*\{\s*max-width:\s*9rem;?\s*\}/);
-    expect(render()).toContain('src="/logo.svg" width="140" height="39"');
+  it("keeps the logo and account controls accessible in the narrow-screen menu", () => {
+    const css = readFileSync(new URL("../web/src/lib/ember-shell.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.ember-logo img\s*\{[^}]*height:\s*36px/);
+    expect(css).toMatch(/\.ember-who\s*\{[^}]*max-width:\s*14rem/);
+    const mobile = css.slice(css.indexOf("@media (width <= 980px)"));
+    expect(mobile).toMatch(/\.ember-menu-button\s*\{[^}]*width: 40px;\s*height: 40px/);
+    expect(mobile).toMatch(/\.ember-account > a[^}]*button\)\s*\{[^}]*min-height: 48px/);
+    const html = render({ session: { ...session, member: true } });
+    expect(html).toContain('src="/logo.svg" width="130" height="36"');
+    expect(html).toContain('popovertarget="site-menu" aria-label="Menu"');
+    const menu = elements(parse(html)).find((node) => attr(node, "id") === "site-menu")!;
+    expect(attr(menu, "popover")).toBeDefined();
+    const account = elements(menu).find((node) => attr(node, "aria-label") === "Account")!;
+    expect(elements(account).map((node) => attr(node, "href"))).toContain("/profile");
   });
 
   it("uses the kit hover and on-accent roles for the primary button", () => {

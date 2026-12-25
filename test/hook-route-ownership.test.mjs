@@ -334,44 +334,6 @@ describe("hooks.server route ownership wiring", () => {
     expect(await response.text()).toBe("kit");
   });
 
-  it("passes the zero-stylesheet transform on Kit-owned content leaves only", async () => {
-    const manifest = [
-      { method: "GET", path: "/about", enabled: true, reads: "public" },
-      { method: "GET", path: "/", enabled: true, reads: "public" },
-    ];
-    const layoutHtml =
-      '<html><head><link href="/_app/immutable/assets/0.x.css" rel="stylesheet">' +
-      "<style>a{}</style></head><body><p>hi</p></body></html>";
-    const leafEvent = (path) => {
-      const request = new Request(new URL(path, APP_URL).href, {
-        headers: { host: "example.com" },
-      });
-      return { request, url: new URL(request.url), route: { id: path } };
-    };
-    const d = deps({
-      manifest,
-      resolve: vi.fn(
-        async () =>
-          new Response(layoutHtml, { status: 200, headers: { "content-type": "text/html" } }),
-      ),
-    });
-
-    const leafResponse = await dispatchHookRequest(leafEvent("/about"), d);
-    expect(d.resolve).toHaveBeenCalledOnce();
-    const leafOpts = d.resolve.mock.calls[0][1];
-    expect(typeof leafOpts?.transformPageChunk).toBe("function");
-    const shaped = leafOpts.transformPageChunk({ html: layoutHtml });
-    expect(shaped).not.toContain('rel="stylesheet"');
-    expect(shaped).toContain('<body class="base-theme content-theme">');
-    expect(shaped).toContain("<style>a{}</style>");
-    expect(leafResponse.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
-
-    d.resolve.mockClear();
-    await dispatchHookRequest(leafEvent("/"), d);
-    expect(d.resolve).toHaveBeenCalledOnce();
-    expect(d.resolve.mock.calls[0][1]).toBeUndefined();
-  });
-
   it("answers an untrusted URL host via Hono with the body unread, even with a trusted Host header", async () => {
     const KIT_POST_MANIFEST = [
       { method: "GET", path: "/events/past", enabled: true, reads: "public" },

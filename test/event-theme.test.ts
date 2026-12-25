@@ -76,7 +76,8 @@ describe("event detail theme", () => {
     const html = await render();
     expect(html).toContain('data-theme="event"');
     expect(html).toContain('href="/theme.css"');
-    expect(html).toContain('href="/event-theme.css"');
+    expect(html).toMatch(/class="event-layout(?:\s|")/);
+    expect(html).not.toContain('href="/event-theme.css"');
     expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
     expect(html).toContain('aria-label="Event overview"');
     expect(html).toContain('<dl class="event-meta" aria-label="Event details">');
@@ -84,7 +85,7 @@ describe("event detail theme", () => {
     expect(html).toContain('id="main" tabindex="-1"');
     expect(
       renderPastEvents({ rows: [], page: 1, hasMore: false, totalPages: 1, appUrl: props.appUrl }),
-    ).not.toContain("/event-theme.css");
+    ).not.toMatch(/class="event-layout(?:\s|")/);
   });
 
   it("keeps guest entry points, sharing and island mounts", async () => {
@@ -169,8 +170,9 @@ describe("event detail theme", () => {
 
   it("gives the cancelled state the same chrome without session, sharing or RSVP actions", () => {
     const model = eventGoneModel({ ...e, status: "cancelled" }, [], props.appUrl);
-    const html = renderEventGone(model);
-    expect(html).toContain('href="/event-theme.css"');
+    const html = withoutSvelteMarkers(renderEventGone(model));
+    expect(html).toMatch(/class="event-layout(?:\s|")/);
+    expect(html).not.toContain('href="/event-theme.css"');
     expect(html).toContain('class="event-hero event-gone"');
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
     expect(html).toContain("<h1>Chess night</h1>");

@@ -18,19 +18,7 @@ function assertFixtureContent(path, response, html, before, after) {
   assert.equal(response.status, 200, `${path}: fixture status`);
   assert.equal(response.redirected, false, `${path}: fixture redirect`);
   assert.match(response.headers.get("content-type") || "", /text\/html/, `${path}: HTML required`);
-  if (["/about", "/faq", "/rules"].includes(path)) {
-    assert.match(
-      html,
-      /<style>[\s\S]*\.content-page[\s\S]*<\/style>/,
-      `${path}: real app stylesheet`,
-    );
-  } else {
-    assert.match(
-      html,
-      /<link rel="stylesheet" href="\/styles\.css"/,
-      `${path}: real app stylesheet`,
-    );
-  }
+  assert.match(html, /<link rel="stylesheet" href="\/styles\.css"/, `${path}: real app stylesheet`);
   let populated;
   if (path === "/") {
     assert.doesNotMatch(
@@ -67,9 +55,11 @@ function assertFixtureContent(path, response, html, before, after) {
   } else if (path === `/e/${key}`) {
     populated = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
     assert.ok(populated, "Event detail main content required");
-    assert.match(
-      populated,
-      /<h1\b[^>]*>Lighthouse fixture game night<\/h1>/,
+    const [heading] = renderedElements(parseRenderedPage(populated), { tag: "h1" });
+    assert.ok(heading, "Event detail fixture heading");
+    assert.equal(
+      renderedText(heading).trim(),
+      "Lighthouse fixture game night",
       "Event detail fixture heading",
     );
     assert.match(

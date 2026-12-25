@@ -25,19 +25,13 @@ const record = $derived(panel?.record);
       <p class="strap">Read-only · PUT API-only and security-gated</p>
       <h1>Operator overrides</h1>
       {#if record}
-        <dl class="facts">
-          <div>
-            <dt>Record epoch</dt>
-            <dd>{record.epoch}</dd>
-          </div>
-          <div>
-            <dt>Reported enforcement</dt>
-            <dd>{record.enforcement}</dd>
-          </div>
-          <div>
-            <dt>Snapshot (UTC)</dt>
-            <dd><time datetime={panel.observedAt}>{panel.observedAt}</time></dd>
-          </div>
+        <dl class="record">
+          <dt>Record epoch</dt>
+          <dd>{record.epoch}</dd>
+          <dt>Reported enforcement</dt>
+          <dd>{record.enforcement}</dd>
+          <dt>Snapshot (UTC)</dt>
+          <dd><time datetime={panel.observedAt}>{panel.observedAt}</time></dd>
         </dl>
         <p>This snapshot does not confirm runtime application.</p>
         {#if record.settings.every(({ override }) => override === null)}

@@ -1,4 +1,5 @@
 // route-inventory: GET /e/:key
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
@@ -168,7 +169,7 @@ describe("Event detail share matrix (fixture-only)", () => {
       `href="${CANONICAL}" data-copy-link="${CANONICAL}" data-testid="event-copy-link" hidden="">Copy link</a>`,
     );
     expect(html).toContain("<title>Chess night — Together We Own</title>");
-    expect(html).toContain('<h1 data-waitlist-position="">Chess night</h1>');
+    expect(withoutSvelteMarkers(html)).toContain('<h1 data-waitlist-position="">Chess night</h1>');
     expect(html).toContain('property="og:title" content="Chess night — Together We Own"');
     expect(html).toContain('<time datetime="2030-01-10T20:00:00.000Z">');
     expect(html).toContain("10 January 2030");

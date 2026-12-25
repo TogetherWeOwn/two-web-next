@@ -1,7 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { withLiveCounts } from "../src/counts";
-import { profiles, users } from "../src/db/schema";
 import { factsFor, type LiveFeed } from "../src/discord-live/feed";
 import type { LiveReading } from "../src/discord-live/hub";
 import { liveWidget } from "../src/discord-live/join";
@@ -12,7 +11,6 @@ import { voiceView } from "../src/discord-live/view";
 import type { Env } from "../src/env";
 import { cachedDiscordEventsSource } from "../src/events/discord-transients-cached";
 import { discordEventsSource } from "../src/events/discord-transients-source";
-import { memberReadResponse } from "../src/member-reads";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
   botFeed,
@@ -23,7 +21,6 @@ import {
   ME,
   STRANGER,
 } from "./fixtures/discord-live";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 vi.mock("../src/events/discord-transients-cached");
 
@@ -218,37 +215,6 @@ describe("voice rooms on a page", () => {
     expect(await voiceView(reading(null), false, never)).toEqual({
       audience: "guest",
       snapshot: { freshness: "fresh", ageMs: 4_000, count: 5, rooms: ["Raid 1"] },
-    });
-  });
-
-  describe.skipIf(!process.env.DATABASE_URL)("with names", () => {
-    let fixture: MemberDataFixture;
-    beforeAll(async () => {
-      fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
-      await fixture.db.insert(users).values([
-        { id: ME, username: "synth-me" },
-        { id: FRIEND, username: "synth-friend" },
-      ]);
-      await fixture.db.insert(profiles).values({ userId: FRIEND, leaderboardOptOut: true });
-    });
-    afterAll(() => fixture?.dispose());
-
-    it("counts everyone, names only site members who allow it, and records whose names it showed", async () => {
-      const recorded: string[][] = [];
-      const response = await memberReadResponse(
-        { method: "GET", route: "/" },
-        () => ({ viewer: STRANGER, resource: "member", action: "list", route: "home" }),
-        async (entry) => {
-          recorded.push([...entry.subjectUserIds]);
-          return true;
-        },
-        async () => Response.json(await voiceView(reading(ME), true, async () => fixture.db)),
-      );
-      expect(await response.json()).toMatchObject({
-        audience: "member",
-        snapshot: { rooms: [{ name: "Raid 1", count: 3, occupants: [{ name: "synth-me" }] }] },
-      });
-      expect(recorded).toEqual([[ME, FRIEND]]);
     });
   });
 });

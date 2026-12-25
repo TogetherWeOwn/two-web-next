@@ -2000,14 +2000,9 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     const featuredPath = saved.headers.get("location");
     assert.match(featuredPath ?? "", /^\/admin\/featured\/\d+$/);
     const edit = await visit(kit, featuredPath, 200, { headers: { cookie: moderator } });
-    assert.ok(
-      edit.text.includes('href="/featured-editor.css"'),
-      "Kit serves the Featured editor sheet",
-    );
     const create = await visit(kit, "/admin/featured/new", 200, {
       headers: { cookie: renewedModerator(edit.headers) },
     });
-    assert.ok(create.text.includes('href="/featured-editor.css"'), "the create page links it");
     const sheet = await fetch(`${kit.origin}/featured-editor.css`, {
       headers: kit.headers,
       signal: AbortSignal.timeout(10_000),

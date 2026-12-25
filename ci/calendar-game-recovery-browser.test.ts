@@ -234,16 +234,20 @@ async function open(
             border: getComputedStyle(view).borderTop,
             filter: getComputedStyle(filters[0]!).display,
             alignment: getComputedStyle(filters[0]!).alignItems,
+            label: getComputedStyle(filters[0]!.querySelector("label")!).position,
           },
         };
       });
       expect(styles, "calendar control styles").toEqual({
-        // The native view control and game filter declare inline-flex, but
-        // Chromium blockifies both as direct children of flex containers.
+        // Both view controls and the legacy filter declare inline-flex, but
+        // Chromium blockifies them as direct children of flex containers.
+        // The native filter shows only its select, with the label kept for
+        // screen readers, so it has nothing to align.
         views: "flex",
-        border: native ? "1px solid rgb(168, 154, 142)" : "1px solid rgb(133, 118, 107)",
-        filter: "flex",
-        alignment: "center",
+        border: "1px solid rgb(133, 118, 107)",
+        filter: native ? "block" : "flex",
+        alignment: native ? "normal" : "center",
+        label: native ? "absolute" : "static",
       });
       expect(publicFulfilled).toContain("/islands/copy-link.js");
       expect(publicAborted.filter((p) => p.endsWith(".css") || p.startsWith("/islands/"))).toEqual(
