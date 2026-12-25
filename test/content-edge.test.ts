@@ -186,4 +186,48 @@ describe("FAQ and Rules edge delivery", () => {
     expect(response.headers.get(CONTENT_EDGE_STATUS)).toBe("miss");
     expect(origin).toHaveBeenCalledOnce();
   });
+
+  it("catches rejecting body.cancel calls for stale cache hits and unshareable fills", async () => {
+    let canceled = 0;
+    const rejectingStream = () =>
+      new ReadableStream({
+        cancel() {
+          canceled += 1;
+          return Promise.reject(new Error("synthetic cancel failure"));
+        },
+      });
+    const staleHit = new Response(rejectingStream(), {
+      headers: { "cache-control": "public, max-age=3600", vary: "*" },
+    });
+    const unshareableFill = new Response(rejectingStream(), {
+      status: 200,
+      headers: {
+        "cache-control": "private, no-store",
+        "content-type": "text/html; charset=UTF-8",
+      },
+    });
+    const fallback = document({ "cache-control": "private, no-store" });
+    vi.stubGlobal("caches", {
+      open: async () => ({
+        match: async () => staleHit,
+        put: vi.fn(),
+      }),
+    });
+    let calls = 0;
+    const origin = vi.fn(async () => (++calls === 1 ? unshareableFill : fallback));
+    const work: Promise<unknown>[] = [];
+    const response = await worker.fetch(
+      navigation("/faq"),
+      {
+        APP_URL,
+        ORIGIN: { fetch: origin } as unknown as Fetcher,
+        CF_VERSION_METADATA: { id: version },
+      },
+      { waitUntil: (p) => work.push(p) },
+    );
+    await Promise.all(work);
+    expect(canceled).toBe(2);
+    expect(work).toHaveLength(2);
+    expect(response).toBe(fallback);
+  });
 });

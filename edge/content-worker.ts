@@ -40,7 +40,7 @@ export default {
       cache = await caches.open("two-content-html");
       const hit = await cache.match(key);
       if (hit && isContentDocument(hit, CONTENT_STORE_CONTROL)) return present(hit, request, "hit");
-      if (hit?.body) ctx.waitUntil(hit.body.cancel());
+      if (hit?.body) ctx.waitUntil(hit.body.cancel().catch(() => undefined));
     } catch {
       console.warn("FAQ and Rules edge cache read unavailable");
     }
@@ -51,7 +51,7 @@ export default {
     const response = await env.ORIGIN.fetch(fill);
     if (!isContentDocument(response)) {
       if (!response.ok) return response;
-      if (response.body) ctx.waitUntil(response.body.cancel());
+      if (response.body) ctx.waitUntil(response.body.cancel().catch(() => undefined));
       return env.ORIGIN.fetch(request);
     }
     if (cache) {
