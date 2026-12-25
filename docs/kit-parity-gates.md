@@ -572,7 +572,7 @@ the archive page is driven at desktop and mobile widths with a horizontal
 overflow assertion and a page-error watch. Seeded rows pin non-empty
 collections so an empty fixture cannot pass silently.
 
-The generated loopback Kit Worker enables `KIT_ROUTE_EVENT_WRITES` for the
+The generated loopback Kit Worker uses the default Kit handlers for the
 synthetic RSVP and moderator event-write journey. The journey verifies renderer
 selection, body and role refusal, persisted waitlist rank and scoped withdrawal,
 the native form response, and the moderator lifecycle on disposable Postgres.

@@ -1232,7 +1232,7 @@ export default {
   }
 
   const [eventWritesOn, eventJsonOn, publicApiOn, feedOn, combinedOn] = await Promise.all([
-    startKit("kit-event-writes-on", { KIT_ROUTE_EVENT_WRITES: "true" }),
+    startKit("kit-event-writes-default", {}),
     startKit("kit-event-json-on", {
       APP_URL: honoWithSession.origin,
       KIT_ROUTE_FEEDS: "false",

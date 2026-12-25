@@ -160,7 +160,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         crossOriginRefusal: eventOriginRefusal,
       },
       {
-        flag: env.KIT_ROUTE_EVENT_WRITES,
+        flag: env.KIT_ROUTE_EVENT_WRITES ?? "true",
         routes: KIT_MODERATOR_EVENT_ROUTES,
         crossOriginRefusal: eventOriginRefusal,
       },

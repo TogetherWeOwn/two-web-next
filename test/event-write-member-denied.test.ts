@@ -1,7 +1,7 @@
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { getEvent } from "../src/admin/store";
 import { newEventKey } from "../src/admin/validation";
 import { activityLog, events } from "../src/db/admin-schema";
@@ -207,6 +207,32 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ kind: "sync-event", eventKey: row.eventKey });
       expect(await fixture.db.select().from(activityLog)).toHaveLength(1);
+    });
+
+    it("the same moderator can reopen a paused event after rollback", async () => {
+      const row = await seed({ status: "published" });
+      const headers = {
+        cookie: await cookie(true),
+        origin: APP_URL,
+        "content-type": "application/json",
+      };
+      for (const [action, flag, open, auditCount] of [
+        ["rsvp-pause", undefined, false, 1],
+        ["rsvp-reopen", "false", true, 2],
+      ] as const) {
+        const res = await app.request(
+          `/events/${row.eventKey}/${action}`,
+          { method: "POST", headers },
+          { ...env, KIT_ROUTE_EVENT_WRITES: flag },
+        );
+        expect(res.status).toBe(200);
+        expect(res.headers.get("x-two-renderer")).toBe(flag ? null : "kit");
+        expect(await res.json()).toMatchObject({
+          data: { event_key: row.eventKey, rsvp_open: open },
+        });
+        expect((await getEvent(fixture.db, row.eventKey))?.rsvpOpen).toBe(open);
+        expect(await fixture.db.select().from(activityLog)).toHaveLength(auditCount);
+      }
     });
 
     it("moderator control: pause flips rsvp_open with a write-back", async () => {

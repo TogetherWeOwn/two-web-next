@@ -3,7 +3,8 @@ import site from "./helpers/site-app";
 import { env, EVENT_KEY } from "./helpers/member-data";
 
 it.each([
-  [undefined, undefined, "kit", null],
+  [undefined, undefined, "kit", "kit"],
+  [undefined, "false", null, "kit"],
   ["false", undefined, null, null],
   ["true", undefined, "kit", "kit"],
   ["false", "true", "kit", null],

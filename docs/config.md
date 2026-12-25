@@ -162,7 +162,7 @@ an actual code fallback or a checked-in Wrangler value, not a recommended value.
 | `KIT_ROUTE_PROFILE_WRITES` | Optional rollback variable | Kit Worker | Kit by default | Kit handles PATCH and native POST on `/members/:user`. Set `false` to restore Hono for both saves. Profile pages stay on Kit. |
 | `KIT_ROUTE_AGENT_EVENTS` | Optional rollback variable | Kit Worker | Kit by default | Kit handles the exact `POST /api/agent-events`. Set `false` to restore Hono. `AGENT_EVENTS_ENABLED` still controls ingress independently. |
 | `KIT_ROUTE_RSVP_WRITES` | Optional rollback variable | Kit Worker | Kit by default | Applies to PUT and DELETE on `/events/:key/rsvp`, its method refusals and native POST on `/e/:key/rsvp`. Set `false` for Hono. When omitted, an explicit `KIT_ROUTE_EVENT_WRITES` still applies for compatibility. |
-| `KIT_ROUTE_EVENT_WRITES` | Optional route variable | Kit Worker | Unset | Exact `true` selects Kit for moderator event JSON writes. Explicit values also apply to RSVP unless `KIT_ROUTE_RSVP_WRITES` is set. |
+| `KIT_ROUTE_EVENT_WRITES` | Optional rollback variable | Kit Worker | Kit by default | Applies to moderator event creation, edit, publish, cancel, pause, reopen and duplicate. Set `false` to restore Hono. To roll back only moderator writes, also pin `KIT_ROUTE_RSVP_WRITES=true`. |
 | `KIT_ROUTE_ADMIN_QUEUE_REDISPATCH` | Optional rollback variable | Kit Worker | Kit by default | Kit handles the exact `POST /admin/queue/failed/:id/redispatch`. Set `false` to restore Hono. Redispatch still requires the staging URL and origin, the operational enable flag and the dedicated moderator. A production request stays disabled. |
 <!-- config-docs:end -->
 
