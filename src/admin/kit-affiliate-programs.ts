@@ -9,19 +9,23 @@ import {
   readAffiliatePrograms,
   saveAffiliateProgram,
 } from "./affiliate-programs";
-import { serveProtectedRequest, type ProtectedRead } from "../http/protected-request";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
+import {
+  serveModeratorWrite,
+  serveProtectedRequest,
+  type ProtectedRead,
+} from "../http/protected-request";
 import { dbFor } from "./db";
-import { adminGuard } from "./guard";
 
 const index = "/admin/affiliate-programs";
-const update = "/admin/affiliate-programs/:store";
+export const AFFILIATE_PATCH_PATH = "/admin/affiliate-programs/:store";
 const literalStorePath = /^\/admin\/affiliate-programs\/([A-Za-z0-9_-]+)$/;
 
 export const KIT_AFFILIATE_PROGRAM_ROUTES = [
   { method: "GET", path: index, enabled: true, reads: "public" },
   {
     method: "PATCH",
-    path: update,
+    path: AFFILIATE_PATCH_PATH,
     enabled: true,
     reads: "public",
     dynamic: {
@@ -30,8 +34,6 @@ export const KIT_AFFILIATE_PROGRAM_ROUTES = [
     },
   },
 ] as const;
-
-const admitModerator = adminGuard(undefined, index);
 
 export function affiliateIndex(env: Env): ProtectedRead {
   const access: ProtectedRead["access"] = {
@@ -51,26 +53,33 @@ export function affiliateIndex(env: Env): ProtectedRead {
 }
 
 export async function fetchKitAffiliatePrograms(request: Request, env: Env, requestId: string) {
-  const path = new URL(request.url).pathname;
+  const raw = new URL(request.url).pathname;
+  const path = decodeRoutePath(raw);
   const read = path === index && (request.method === "GET" || request.method === "HEAD");
-  const store = request.method === "PATCH" ? literalStorePath.exec(path)?.[1] : undefined;
+
   if (read)
     return serveProtectedRequest(request, env, requestId, path, "moderator", affiliateIndex(env));
-  if (!store) return new Response(null, { status: 404 });
-
-  const c = new Context<AffiliateVars>(request, { env, path });
-  c.set("requestId", requestId);
-  try {
-    const denied = await admitModerator(c, async () => {
+  if (request.method !== "PATCH" || !affiliatePatchPath(path))
+    return new Response(null, { status: 404 });
+  const store = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));
+  return serveModeratorWrite(request, env, requestId, path, async (actor) => {
+    const c = new Context<AffiliateVars>(request, { env, path });
+    c.set("requestId", requestId);
+    c.set("adminActor", actor);
+    try {
       const next = async () => {};
-      c.res =
+      return (
         (await capAffiliatePatch(c, next)) ??
         (await admitPatch(c, next, store)) ??
         (await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE)) ??
-        (await saveAffiliateProgram(c));
-    });
-    return denied ?? c.res;
-  } catch (error) {
-    return internalErrorHandler(error, c, update);
-  }
+        (await saveAffiliateProgram(c))
+      );
+    } catch (error) {
+      return internalErrorHandler(error, c, AFFILIATE_PATCH_PATH);
+    }
+  });
+}
+
+export function affiliatePatchPath(path: string) {
+  return /^\/admin\/affiliate-programs\/[^/]+$/.test(path);
 }

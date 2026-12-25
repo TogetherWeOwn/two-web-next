@@ -119,6 +119,7 @@ default. See [configuration](../config.md).
 | RSVP | `/events/:key/rsvp`, `/e/:key/rsvp` | PUT, DELETE; POST for `/e/:key/rsvp` |
 | Profile writes | `/members/:user` | PATCH, POST |
 | Admin forms | `/admin/events*`, `/admin/featured*` | POST |
+| Affiliate programs | `/admin/affiliate-programs`, `/admin/affiliate-programs/:store` | GET on the collection, PATCH on a store |
 | Admin operations | `/admin/ops-overrides`, `/admin/queue/source-evidence/:id`, `/admin/queue/failed/:id/{preview,redispatch}` | GET; POST for redispatch |
 | Redirects | `/login`, `/discord`, `/community`, `/admin/events/create`, `/admin/events/:key/edit`, `/admin/featured-contents*` | GET |
 | Event JSON and feeds | `/events.json`, `/events/:key`, `/events.rss`, `/events.ics`, `/events/:file.ics` | GET |
@@ -129,8 +130,11 @@ default. See [configuration](../config.md).
 
 ### Endpoint migration order
 
-Kit already owns admin forms and redirects, ops overrides, the health and
-version endpoints, CSP reports and the gated probes. On 2026-12-25 production
+Kit handles admin form and affiliate writes, including encoded aliases.
+Profile aliases follow `KIT_ROUTE_PROFILE_WRITES`. Restoring the previous
+admin write dispatch requires a revert. Kit handles the literal ops, health,
+version, CSP and probe routes. Some operator and machine requests still reach
+Hono. On 2026-12-25 production
 also marked the Discord sign-in and join redirects, auth status, robots,
 sitemap index and `/llms.txt` as Kit. Check the shared auth selector on the
 callback and sign-out journeys before deleting their fallback.

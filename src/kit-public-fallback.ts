@@ -1,8 +1,17 @@
-import { affiliateIndex } from "./admin/kit-affiliate-programs";
+import {
+  AFFILIATE_PATCH_PATH,
+  affiliateIndex,
+  affiliatePatchPath,
+  fetchKitAffiliatePrograms,
+} from "./admin/kit-affiliate-programs";
+import { fetchKitEventForm } from "./admin/event-form";
+import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { adminBookmark } from "./admin/kit-featured-legacy";
-import { isAdminFormWrite } from "./admin/kit-serving";
+import { adminWritePath, kitFeaturedAction } from "./admin/kit-serving";
 import { fetchKitQaLogin } from "./auth/qa-login";
-import { serveProtectedRequest } from "./http/protected-request";
+import { writeKitProfileEndpoint } from "./profiles/kit-write";
+import { KIT_PROFILE_WRITE_PATH, profileWritePath } from "./profiles/kit-write-route";
+import { serveModeratorWrite, serveProtectedRequest } from "./http/protected-request";
 import { memberReadActive, refuseMemberRead } from "./member-reads";
 import { EVENTS_MARKDOWN_PATH } from "./ai-friendly/kit-event-markdown-routes";
 import {
@@ -43,14 +52,7 @@ export const PUBLIC_READ_PATHS: ReadonlySet<string> = new Set([
 // These mounts can still authenticate, redirect, audit or perform a write
 // even when Kit found no endpoint. Never replace their decision with a 404.
 function needsLegacyHandler(method: string, path: string, env: Env): boolean {
-  if (
-    /^\/admin\/queue(?:\/|$)/.test(path) ||
-    path === "/admin/ops-overrides" ||
-    (method === "POST" && isAdminFormWrite(path)) ||
-    (method === "PATCH" && /^\/admin\/affiliate-programs\/[^/]+$/.test(path)) ||
-    ((method === "POST" || method === "PATCH") && /^\/members\/[^/]+$/.test(path))
-  )
-    return true;
+  if (/^\/admin\/queue(?:\/|$)/.test(path) || path === "/admin/ops-overrides") return true;
   const authRollback = (env.KIT_ROUTE_AUTH ?? "true") !== "true";
   if (method === "GET" || method === "HEAD") {
     return (
@@ -74,11 +76,19 @@ function needsLegacyHandler(method: string, path: string, env: Env): boolean {
   );
 }
 
+function formWritePath(method: string, path: string) {
+  if (method !== "POST" && method !== "PATCH") return;
+  if (profileWritePath.test(path)) return KIT_PROFILE_WRITE_PATH;
+  if (method === "POST") return adminWritePath(path);
+  if (affiliatePatchPath(path)) return AFFILIATE_PATCH_PATH;
+}
+
 async function publicMiss(
   request: Request,
   env: Env,
   path: string,
   id: string,
+  write: string | undefined,
   notFoundPage: (path: string) => Promise<string>,
 ): Promise<Response> {
   if (
@@ -92,6 +102,13 @@ async function publicMiss(
     })
   )
     return opsCrossOriginResponse(request, id);
+  if (write === KIT_PROFILE_WRITE_PATH)
+    return writeKitProfileEndpoint(request, env, id, "fallback");
+  if (write === AFFILIATE_PATCH_PATH) return fetchKitAffiliatePrograms(request, env, id);
+  if (write) {
+    const submit = kitFeaturedAction(write) ? fetchKitFeaturedAction : fetchKitEventForm;
+    return serveModeratorWrite(request, env, id, path, (actor) => submit(request, env, actor, id));
+  }
   if (isPublicApiPath(path)) {
     const response = publicApiNotFound(id);
     return request.method === "HEAD" ? new Response(null, response) : response;
@@ -172,16 +189,22 @@ export async function fetchPublicFallback(
   const raw = new URL(request.url).pathname;
   const path = decodeRoutePath(raw);
   if (needsLegacyHandler(request.method, path, env)) return;
+  const write = formWritePath(request.method, path);
+  if (write === KIT_PROFILE_WRITE_PATH && (env.KIT_ROUTE_PROFILE_WRITES ?? "true") !== "true")
+    return;
   const read = request.method === "GET" || request.method === "HEAD";
   const detail = read && /^\/(api\/public\/)?events\/[^/]+$/.exec(path);
   const route = detail
     ? detail[1]
       ? PUBLIC_API_PATHS.event
       : KIT_EVENT_JSON_ROUTE.path
-    : "unmatched";
+    : (write ?? "unmatched");
   try {
     if (!detail)
-      return { path: route, response: await publicMiss(request, env, path, id, notFoundPage) };
+      return {
+        path: route,
+        response: await publicMiss(request, env, path, id, write, notFoundPage),
+      };
     // Decode the original segment once. A stray percent followed by
     // escaped digits must never combine into a second, valid escape.
     const key = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));

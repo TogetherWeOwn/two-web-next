@@ -1,4 +1,5 @@
 import { Context } from "hono";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { badRequest, internalErrorHandler } from "../errors";
@@ -19,7 +20,7 @@ import {
   ADMIN_EVENT_PUBLISH_FORM_PATH,
   ADMIN_EVENT_RSVP_REOPEN_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
-  adminFormPath,
+  adminWritePath,
   isKitAdminRsvpForm,
 } from "./kit-serving";
 import type { QueuePreviewVars } from "./queue-preview";
@@ -68,8 +69,9 @@ export async function fetchKitEventForm(
   actor: Actor,
   requestId: string,
 ): Promise<Response> {
-  const pathname = new URL(request.url).pathname;
-  const route = adminFormPath(pathname);
+  const raw = new URL(request.url).pathname;
+  const pathname = decodeRoutePath(raw);
+  const route = adminWritePath(pathname);
   if (
     request.method !== "POST" ||
     (route !== ADMIN_EVENT_CREATE_FORM_PATH &&
@@ -95,7 +97,7 @@ export async function fetchKitEventForm(
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
     if (route === ADMIN_EVENT_CREATE_FORM_PATH) return await submitEventCreate(c);
-    const key = pathname.split("/")[3] ?? "";
+    const key = decodeRouteParameter(raw.split("/")[3] ?? "");
     if (route === ADMIN_EVENT_PUBLISH_FORM_PATH) return await submitEventPublish(c, key);
     if (route === ADMIN_EVENT_CANCEL_FORM_PATH) return await submitEventCancel(c, key);
     if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH) return await submitEventDuplicate(c, key);

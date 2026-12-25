@@ -1,3 +1,4 @@
+import type { KitAdminActor } from "../admin/kit-guard";
 import { exceptionClass } from "../alerts";
 import type { Env } from "../env";
 import { endpointFailure, forbiddenPageResponse, isFeedErrorPath } from "../error-responses";
@@ -7,7 +8,7 @@ import { loginBounceResponse } from "../return-journey";
 import { SESSION_COOKIE } from "../session-cookie";
 import { hashToken, SESSION_TTL_SECONDS } from "../sessions";
 import { AUTH_STATUS_COOKIE } from "./auth-status";
-import { persistentSessionStore, readSession, readSignedSessionToken } from "./session";
+import { readProtectedSession } from "./session";
 import { signedCookieHeader } from "./signed-cookie";
 
 export interface ProtectedRead {
@@ -27,29 +28,33 @@ export async function serveProtectedRequest(
   return request.method === "HEAD" ? new Response(null, result) : result;
 }
 
+type ModeratorWrite = (actor: KitAdminActor) => Promise<Response>;
+
+export async function serveModeratorWrite(
+  request: Request,
+  env: Env,
+  requestId: string,
+  path: string,
+  submit: ModeratorWrite,
+): Promise<Response> {
+  if (request.method !== "POST" && request.method !== "PATCH")
+    return new Response(null, { status: 404 });
+  return authorize(request, env, requestId, path, "moderator", submit);
+}
+
 async function authorize(
   request: Request,
   env: Env,
   requestId: string,
   path: string,
   role: "moderator" | "member",
-  target: ProtectedRead,
+  target: ProtectedRead | ModeratorWrite,
 ): Promise<Response> {
   const { method } = request;
   const unavailable = () => endpointFailure(request, requestId, new Headers(), true);
   let session;
   try {
-    const token = await readSignedSessionToken(request, env.SESSION_SECRET);
-    session = await readSession(
-      token,
-      env,
-      async () => {
-        const store = await persistentSessionStore(env);
-        if (!store) throw new Error("Missing session store");
-        return store;
-      },
-      method === "GET" ? role : false,
-    );
+    session = await readProtectedSession(request, env, method === "GET" ? role : false);
   } catch (error) {
     console.error("Could not verify protected session", {
       exception: exceptionClass(error),
@@ -76,21 +81,25 @@ async function authorize(
   }
 
   const read = method === "GET" || method === "HEAD";
-  const response =
-    read && path !== "/leaderboards/members"
-      ? await memberReadResponse(
-          { method, requestId, route: target.access.route },
-          () => ({ ...target.access, viewer: row.userId }),
-          async (entry) => {
-            const sink = await kitAccessSink(env)();
-            if (!sink) throw new Error("Missing audit database");
-            return sink(entry);
-          },
-          target.render,
-          undefined,
-          unavailable,
-        )
-      : await target.render();
+  let response: Response;
+  if (typeof target === "function") {
+    response = await target({ id: row.userId, username: row.username });
+  } else if (read && path !== "/leaderboards/members") {
+    response = await memberReadResponse(
+      { method, requestId, route: target.access.route },
+      () => ({ ...target.access, viewer: row.userId }),
+      async (entry) => {
+        const sink = await kitAccessSink(env)();
+        if (!sink) throw new Error("Missing audit database");
+        return sink(entry);
+      },
+      target.render,
+      undefined,
+      unavailable,
+    );
+  } else {
+    response = await target.render();
+  }
   if (role === "member" || !response.headers.get("cache-control")?.includes("no-store"))
     response.headers.set("cache-control", "private, no-store");
   if (renewal) {

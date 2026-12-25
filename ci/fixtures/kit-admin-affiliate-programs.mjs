@@ -9,6 +9,7 @@ import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
 const index = "/admin/affiliate-programs";
 const store = "2game";
 const update = `${index}/${store}`;
+const encodedUpdate = `${index}/%32game`;
 const originalTag = "synthetic-old-tag";
 const nextTag = "synthetic-new-tag";
 const template = { utm_source: "two", utm_medium: "deals" };
@@ -48,15 +49,15 @@ export default {
 async function assertAffiliateOriginRules(kit) {
   const apex = "https://togetherweown.com";
   const isolated = "https://two-web-kit-cutover-proof-1-1.affiliates.workers.dev";
-  for (const [origin, ember, method, path, owned] of [
-    ["https://next.togetherweown.com", "false", "HEAD", index, true],
-    [apex, "false", "GET", index, false],
-    [apex, "true", "GET", index, true],
-    [isolated, "false", "PATCH", update, false],
-    [isolated, "true", "PATCH", update, true],
-    ["https://other.invalid", "true", "GET", index, false],
-    [isolated, "true", "PATCH", `${update}/`, false],
-    [isolated, "true", "POST", update, false],
+  for (const [origin, ember, method, path] of [
+    ["https://next.togetherweown.com", "false", "HEAD", index],
+    [apex, "false", "GET", index],
+    [apex, "true", "GET", index],
+    [isolated, "false", "PATCH", update],
+    [isolated, "true", "PATCH", update],
+    ["https://other.invalid", "true", "GET", index],
+    [isolated, "true", "PATCH", `${update}/`],
+    [isolated, "true", "POST", update],
   ]) {
     const response = await fetch(kit.origin + path, {
       method,
@@ -70,7 +71,7 @@ async function assertAffiliateOriginRules(kit) {
       signal: AbortSignal.timeout(10_000),
     });
     const label = `${origin} Ember=${ember} ${method} ${path}`;
-    assert.equal(response.headers.get("x-two-renderer"), owned ? "kit" : null, label);
+    assert.equal(response.headers.get("x-two-renderer"), "kit", label);
     if (path === index || (method === "PATCH" && path === update))
       assert.equal(response.status, method === "PATCH" ? 401 : 302, label);
     await response.body?.cancel();
@@ -157,7 +158,6 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
     const signedMember = await session(member, false);
     const expired = await session(moderator, true, true);
     for (const [i, worker] of workers.entries()) {
-      const owned = worker === kit;
       const bucket = buckets[i];
       let signedModerator = await session(moderator, true);
       const hits = async () => {
@@ -165,7 +165,7 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
           await sql`select count(*)::int from web_throttle_hits where bucket = ${bucket}`;
         return count;
       };
-      async function send(path, status, options = {}, expectedOwner = owned) {
+      async function send(path, status, options = {}) {
         const response = await fetch(worker.origin + path, {
           ...options,
           headers: {
@@ -179,7 +179,7 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
         });
         const label = `${worker.name} ${options.method ?? "GET"} ${path}`;
         assert.equal(response.status, status, label);
-        assert.equal(response.headers.get("x-two-renderer"), expectedOwner ? "kit" : null, label);
+        assert.equal(response.headers.get("x-two-renderer"), "kit", label);
         assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/, label);
         assert.equal(response.headers.get("etag"), null, label);
         assert.ok(response.headers.get("x-request-id"), label);
@@ -193,24 +193,13 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
       }
       async function save(
         status,
-        {
-          path = update,
-          body = patch,
-          origin = worker.origin,
-          headers = {},
-          expectedOwner = owned,
-        } = {},
+        { path = update, body = patch, origin = worker.origin, headers = {} } = {},
       ) {
-        return send(
-          path,
-          status,
-          {
-            method: "PATCH",
-            body,
-            headers: { ...(origin && { origin }), "content-type": "application/json", ...headers },
-          },
-          expectedOwner,
-        );
+        return send(path, status, {
+          method: "PATCH",
+          body,
+          headers: { ...(origin && { origin }), "content-type": "application/json", ...headers },
+        });
       }
       async function refuse(status, code, options) {
         const { headers, text } = await save(status, options);
@@ -289,6 +278,7 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
       assert.equal(await hits(), 1);
 
       const saved = await save(200, {
+        path: encodedUpdate,
         body: padded,
         origin: "",
         headers: { "sec-fetch-site": "same-origin" },
@@ -326,9 +316,8 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
       assert.equal(await hits(), 3);
 
       await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 27)`;
-      // The encoded selector stays in Hono and sees the same exhausted bucket.
       await save(429);
-      await save(429, { path: `${index}/%32game`, expectedOwner: false });
+      await save(429, { path: encodedUpdate });
       await refuse(400, "invalid", { body: "{" });
       assert.equal(await hits(), 30);
       assert.deepEqual(await listFromDb(), after);
