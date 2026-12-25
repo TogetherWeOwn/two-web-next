@@ -1,6 +1,4 @@
-import type { Context } from "hono";
-import { deleteCookie } from "hono/cookie";
-import { serializeSigned } from "hono/utils/cookie";
+import { clearedCookieHeader, signedCookieHeader } from "./http/signed-cookie";
 import type { Db } from "./db/index";
 import type { Env } from "./env";
 import { alertRequestError } from "./alerts";
@@ -92,13 +90,6 @@ export function membersGuestBounce(
   return err;
 }
 
-const intendedCookieOpts = {
-  path: "/",
-  secure: true,
-  httpOnly: true,
-  sameSite: "Lax",
-} as const;
-
 async function guestIntendedCookie(
   url: string | undefined,
   secret: unknown,
@@ -114,28 +105,10 @@ async function guestIntendedCookie(
   }
   if (dest) {
     try {
-      return await serializeSigned(LOGIN_INTENDED_COOKIE, dest, secret, {
-        ...intendedCookieOpts,
-        maxAge: JOURNEY_TTL_SECONDS,
-      });
+      return await signedCookieHeader(LOGIN_INTENDED_COOKIE, dest, secret, JOURNEY_TTL_SECONDS);
     } catch {}
   }
-  return clearIntendedCookie();
-}
-
-function clearIntendedCookie(): string {
-  let cleared = "";
-  deleteCookie(
-    {
-      req: { raw: { headers: new Headers() } },
-      header: (name: string, value: string) => {
-        if (name.toLowerCase() === "set-cookie") cleared = value;
-      },
-    } as unknown as Context,
-    LOGIN_INTENDED_COOKIE,
-    { ...intendedCookieOpts },
-  );
-  return cleared;
+  return clearedCookieHeader(LOGIN_INTENDED_COOKIE);
 }
 
 export function membersForbidden(): Error & { status: number } {

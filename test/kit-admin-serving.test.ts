@@ -1,5 +1,4 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
@@ -270,8 +269,7 @@ it.each(["guest", "unknown", "member", "moderator"] as const)(
   "admits %s via shared session state",
   async (role) => {
     const request = new Request(loopback + events);
-    const context = new Context(request, { env, path: events });
-    const result = await kitAdminAdmission(context, async () => ({
+    const result = await kitAdminAdmission(request, env, async () => ({
       status: role === "member" || role === "moderator" ? "authenticated" : role,
       session: { ...MODERATOR, avatar: null, moderator: role === "moderator" },
       returnTo: null,
@@ -288,11 +286,50 @@ it.each(["guest", "unknown", "member", "moderator"] as const)(
   },
 );
 
+it.each([
+  ["guest", 401, "unauthenticated"],
+  ["member", 403, "forbidden"],
+  ["unknown", 503, "db_unavailable"],
+] as const)(
+  "preserves the JSON refusal and request ID on a %s admin write",
+  async (role, status, error) => {
+    const requestId = "0123456789abcdef";
+    const request = new Request(loopback + events, {
+      method: "POST",
+      headers: { accept: "application/json", referer: "https://other.example/admin" },
+    });
+    const result = await kitAdminAdmission(
+      request,
+      env,
+      async () => ({
+        status: role === "member" ? "authenticated" : role,
+        session: role === "member" ? { ...MEMBER, avatar: null } : null,
+        returnTo: null,
+        joinResult: null,
+        expiredWrite: null,
+      }),
+      requestId,
+    );
+    if (result.kind !== "refused") throw new Error("Unexpected admin admission");
+    const { response } = result;
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.headers.get("vary")).toBe(role === "guest" ? "Cookie" : "Accept");
+    expect(response.headers.get("retry-after")).toBe(role === "unknown" ? "60" : null);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await response.json()).toMatchObject({
+      error,
+      request_id: requestId,
+      ...(role === "guest" ? { recovery: "/auth/recover?next=%2Fadmin%2Fevents%2Fnew" } : {}),
+    });
+  },
+);
+
 it("refuses a throwing session bridge and logs only the error class", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
-    const context = new Context(new Request(loopback + events), { env, path: events });
-    const result = await kitAdminAdmission(context, async () => {
+    const request = new Request(loopback + events);
+    const result = await kitAdminAdmission(request, env, async () => {
       throw new TypeError("test detail");
     });
     expect(result).toMatchObject({ kind: "refused", response: { status: 503 } });

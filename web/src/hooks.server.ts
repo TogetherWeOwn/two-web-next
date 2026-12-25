@@ -46,7 +46,10 @@ import {
 import { fetchKitFeed } from "../../src/events/kit-feed-fetch";
 import { KIT_EVENT_COLLECTION_ROUTE, KIT_EVENT_JSON_ROUTE } from "../../src/events/kit-json-routes";
 import { KIT_STATIC_FEED_ROUTES } from "../../src/events/kit-static-feed-routes";
-import { KIT_EVENT_WRITE_ROUTES } from "../../src/events/kit-event-write-routes";
+import {
+  KIT_MODERATOR_EVENT_ROUTES,
+  KIT_RSVP_ROUTES,
+} from "../../src/events/kit-event-write-routes";
 import { refuseKitEventWriteOrigin } from "../../src/events/kit-event-write-fetch";
 import { KIT_PUBLIC_API_ROUTES } from "../../src/public-data/kit-routes";
 import { dispatchEventsRequest } from "../../src/kit-events";
@@ -85,6 +88,8 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
   if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
   const profileWrites = env.KIT_ROUTE_PROFILE_WRITES ?? "true";
+  const eventOriginRefusal = (request: Request, requestId: string) =>
+    refuseKitEventWriteOrigin(request, env, requestId);
   const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: {
@@ -150,10 +155,14 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitAgentEventsFamily(),
       kitQueueRedispatchFamily(env),
       {
-        flag: env.KIT_ROUTE_EVENT_WRITES,
-        routes: KIT_EVENT_WRITE_ROUTES,
-        crossOriginRefusal: (request, requestId) =>
-          refuseKitEventWriteOrigin(request, env, requestId),
+        flag: env.KIT_ROUTE_RSVP_WRITES ?? env.KIT_ROUTE_EVENT_WRITES ?? "true",
+        routes: KIT_RSVP_ROUTES,
+        crossOriginRefusal: eventOriginRefusal,
+      },
+      {
+        flag: env.KIT_ROUTE_EVENT_WRITES ?? "true",
+        routes: KIT_MODERATOR_EVENT_ROUTES,
+        crossOriginRefusal: eventOriginRefusal,
       },
     ],
     versionMetadata: env.CF_VERSION_METADATA,
