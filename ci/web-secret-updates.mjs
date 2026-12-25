@@ -5,7 +5,7 @@
 // Errors never quote WEB_SECRET_UPDATES: it can hold a value where a name belongs.
 import { pathToFileURL } from "node:url";
 
-const WEB_SECRETS = new Set([
+export const WEB_SECRETS = new Set([
   "ALERT_STOP_SECRET",
   "DISCORD_BOT_TOKEN",
   "DISCORD_CLIENT_SECRET",

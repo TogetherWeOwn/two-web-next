@@ -2264,7 +2264,8 @@ It accepts only `ALERT_STOP_SECRET`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET
 `GDA_API_KEY`, `GDA_API_URL`, `GDA_ENABLED`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`,
 `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`. To set the GDA key or turn GDA on, also set
 `GDA_API_URL` to the production Game Data API origin. Setting a name for the first time can
-turn its feature on, so meet that setting's requirements in [config.md](config.md) first.
+turn its feature on, so meet that setting's requirements in [config.md](config.md) first. It
+cannot remove a secret.
 
 **Know the effect first**
 

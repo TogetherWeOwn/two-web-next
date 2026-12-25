@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { webSecretUpdates } from "../ci/web-secret-updates.mjs";
+import { WEB_SECRETS, webSecretUpdates } from "../ci/web-secret-updates.mjs";
 
 const COMMIT = "a".repeat(40);
 const TAG = `${COMMIT}-42-1`;
@@ -162,6 +162,19 @@ describe("operation=rotate-web-secrets", () => {
 describe("web secret updates", () => {
   const GDA_API_URL = "https://game-data-api-production.5150.workers.dev";
 
+  it.each([
+    ["docs/config.md", "**Accepted names:**"],
+    ["docs/runbook.md", "It accepts only "],
+  ])("accepts exactly the names that %s lists", (file, start) => {
+    const text = readFileSync(file, "utf8");
+    const at = text.indexOf(start);
+    expect(at).toBeGreaterThan(-1);
+    const sentence = text.slice(at, text.indexOf(".", at + start.length));
+    expect([...sentence.matchAll(/`([A-Z_]+)`/g)].map(([, name]) => name)).toEqual([
+      ...WEB_SECRETS,
+    ]);
+  });
+
   it("accepts pairs in any order", () => {
     const twitch = { TWITCH_CLIENT_ID: "id", TWITCH_CLIENT_SECRET: "secret" };
     expect(
@@ -169,6 +182,8 @@ describe("web secret updates", () => {
     ).toEqual(twitch);
     const gda = { GDA_API_URL, GDA_API_KEY: "key" };
     expect(webSecretUpdates(JSON.stringify(gda), "GDA_API_KEY GDA_API_URL")).toEqual(gda);
+    const off = { GDA_ENABLED: "false" };
+    expect(webSecretUpdates(JSON.stringify(off), "GDA_ENABLED")).toEqual(off);
   });
 
   it.each([
@@ -176,6 +191,8 @@ describe("web secret updates", () => {
     ["a short session secret", { SESSION_SECRET: "x".repeat(31) }],
     ["a value with a line break", { DISCORD_CLIENT_SECRET: "x\n" }],
     ["a null, which Wrangler would skip", { DISCORD_CLIENT_SECRET: null }],
+    ["an empty value", { ALERT_STOP_SECRET: "" }],
+    ["GDA_ENABLED true without the address", { GDA_ENABLED: "true" }],
     ["a Game Data API key without its address", { GDA_API_KEY: "x" }],
     ["another Game Data API address", { GDA_API_KEY: "x", GDA_API_URL: `${GDA_API_URL}.example` }],
   ])("refuses %s", (_case, updates) => {
