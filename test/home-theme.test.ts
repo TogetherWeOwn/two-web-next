@@ -73,7 +73,8 @@ describe("homepage theme", () => {
     expect(html).toMatch(/href="\/auth\/discord"[^>]*data-testid="signin"/);
     expect(html).toMatch(/href="\/join"[^>]*data-testid="join"/);
     expect(html).toContain('href="/events"');
-    expect(html).toContain('data-testid="home-events-join"');
+    expect(html).toMatch(/href="\/join"[^>]*data-testid="home-events-empty-link"/);
+    expect(html).not.toContain('data-testid="home-events-join"');
   });
 
   it.each([false, true])("retains logout and the signed-in join state (member=%s)", (member) => {

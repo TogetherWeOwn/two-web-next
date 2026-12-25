@@ -15,6 +15,8 @@ for (const scope of ["overall", "relative"] as const) {
       const marked = rows.filter((row) => /^<tr\b[^>]*aria-current="true"/.test(row));
       expect(marked).toHaveLength(1);
       expect(marked[0]).toContain(VIEWER);
+      const badged = rows.filter((row) => /class="ember-tag[^"]*">You</.test(row));
+      expect(badged).toEqual(marked);
       expect(marked[0]).toMatch(scope === "overall" ? />9<\// : />41<\//);
       expect(rows.filter((row) => row.includes("Fixture member"))).toHaveLength(
         scope === "overall" ? 59 : 10,

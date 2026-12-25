@@ -469,7 +469,8 @@ describe("teaser grouping acceptance: unchanged behavior controls", () => {
     for (const key of Object.keys(GROUP_TESTIDS) as TeaserGroupKey[]) {
       expect(html).not.toContain(`data-testid="${GROUP_TESTIDS[key]}"`);
     }
-    expect(html).toMatch(/href="\/join"[^>]*data-testid="home-events-join"/);
+    expect(html).toMatch(/href="\/join"[^>]*data-testid="home-events-empty-link"/);
+    expect(html).not.toContain('data-testid="home-events-join"');
   });
 
   it("degrades to unavailable with no groups when the events read rejects", async () => {
