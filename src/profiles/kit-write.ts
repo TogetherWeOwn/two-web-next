@@ -17,7 +17,7 @@ import {
 } from "../errors";
 import { limitRequestBody } from "../http/body-limit";
 import { decodeRouteParameter, decodeRoutePath } from "../http/path";
-import { readSignedSession } from "../http/session";
+import { readProtectedSession, readSignedSession } from "../http/session";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { jsonRefusal } from "../json-refusal";
 import { createRateLimitedWarn } from "../log-budget";
@@ -46,7 +46,8 @@ import type { MemberView } from "./store";
 
 type WriteContext = Context<{ Bindings: Env }>;
 type Input = Record<string, unknown>;
-type WriteDeps = Pick<ProfileDeps, "store" | "stats" | "throttle">;
+type WriteSource = "route" | "fallback";
+type WriteDeps = Pick<ProfileDeps, "store" | "stats" | "throttle"> & { source?: WriteSource };
 
 export type KitProfileWriteDraft = {
   status: 422 | 503;
@@ -128,13 +129,41 @@ async function readFormOverride(request: Request): Promise<Input | null> {
   return input;
 }
 
+async function renderProfileWriteDraft(
+  env: Env,
+  { status, ...draft }: KitProfileWriteDraft,
+  source: WriteSource,
+) {
+  const body = await renderSitePage({ kind: "profile-draft", appUrl: env.APP_URL, ...draft });
+  return new Response(body, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=UTF-8",
+      "cache-control":
+        status === 503 && source === "route" ? "no-store, private" : "private, no-store",
+      ...(status === 503 && { vary: "Accept" }),
+    },
+  });
+}
+
+export async function writeKitProfileEndpoint(
+  request: Request,
+  env: Env,
+  requestId?: string,
+  source: WriteSource = "route",
+): Promise<Response> {
+  const result = await writeKitProfile(request, env, requestId, { source });
+  return result instanceof Response ? result : renderProfileWriteDraft(env, result, source);
+}
+
 export async function writeKitProfile(
   request: Request,
   env: Env,
   requestId?: string,
   deps: WriteDeps = {},
 ): Promise<Response | KitProfileWriteDraft> {
-  const path = decodeRoutePath(new URL(request.url).pathname);
+  const raw = new URL(request.url).pathname;
+  const path = decodeRoutePath(raw);
   const c = newContext(request, env, path, requestId);
   const limited = await limitRequestBody(request, "form");
   if (!limited.ok) return limited.status === 413 ? payloadTooLarge(c) : badRequest(c);
@@ -144,7 +173,8 @@ export async function writeKitProfile(
   let isModerator = false;
   const admitMember = async (): Promise<ProfileMemberAdmission> => {
     try {
-      const viewer = (await readSignedSession(bounded, env, false))?.row;
+      const readSession = deps.source === "fallback" ? readProtectedSession : readSignedSession;
+      const viewer = (await readSession(bounded, env, false))?.row;
       if (!viewer) return { kind: "guest" };
       if (!viewer.member) return { kind: "forbidden" };
       isModerator = viewer.moderator;
@@ -162,10 +192,14 @@ export async function writeKitProfile(
       return { limited: false } as const;
     }
   };
-  const admission = await admitProfilePatch(decodeRouteParameter(path.slice("/members/".length)), {
-    admitMember,
-    throttle,
-  });
+  const admission = await admitProfilePatch(
+    decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1)),
+    {
+      admitMember,
+      throttle,
+    },
+  );
+  let result: Response | KitProfileWriteDraft;
   switch (admission.kind) {
     case "guest":
       return expiredWriteBounce(c);
@@ -176,13 +210,30 @@ export async function writeKitProfile(
       c.header("cache-control", "private, no-store");
       return c.res;
     case "limited":
-      return rateLimitExceeded(c, admission.retryAfter);
+      result = await rateLimitExceeded(c, admission.retryAfter);
+      break;
     case "nonOwner":
-      return nonOwnerProfileWrite(c);
+      result = await nonOwnerProfileWrite(c);
+      break;
+    case "owner":
+      result = await writeOwnProfile(c, bounded, admission.id, isModerator, deps);
+      break;
   }
+  if (deps.source === "fallback" && result instanceof Response)
+    result.headers.set("cache-control", "private, no-store");
+  return result;
+}
 
+async function writeOwnProfile(
+  c: WriteContext,
+  request: Request,
+  ownerId: string,
+  isModerator: boolean,
+  deps: WriteDeps,
+): Promise<Response | KitProfileWriteDraft> {
+  const { env } = c;
   const json = acceptsJson(c.req.header("accept"));
-  const form = request.method === "POST" ? await readFormOverride(bounded) : null;
+  const form = request.method === "POST" ? await readFormOverride(request) : null;
   if (request.method === "POST" && !form) {
     c.header("allow", "GET, PATCH, POST");
     varyAccept(c);
@@ -197,14 +248,14 @@ export async function writeKitProfile(
       ? db && createMirroredProfileStore(db, mirror, safeRequestId(c.get("requestId")))
       : await storeFor(c);
     if (!store) return databaseUnavailable(c);
-    const member = await store.find(admission.id);
-    if (!member || member.id !== admission.id) return await notFoundHandler(c);
+    const member = await store.find(ownerId);
+    if (!member || member.id !== ownerId) return await notFoundHandler(c);
 
     const isJson = !form && isJsonMediaType(c.req.header("content-type"));
-    if (!isJson && !form && !isProfileForm(bounded)) return unsupportedMediaType(c, json);
+    if (!isJson && !form && !isProfileForm(request)) return unsupportedMediaType(c, json);
     let input: unknown;
     try {
-      input = form ?? (isJson ? await bounded.json() : await readProfileForm(bounded));
+      input = form ?? (isJson ? await request.json() : await readProfileForm(request));
     } catch (err) {
       return malformedBody(c, admissionExceptionClass(err));
     }
@@ -226,7 +277,7 @@ export async function writeKitProfile(
       values: profileDraftValues(input as Input, member),
     });
 
-    const outcome = await saveProfilePatch(admission.id, input, store);
+    const outcome = await saveProfilePatch(ownerId, input, store);
     if (outcome.kind === "saveFailed") {
       const { error } = outcome;
       const pending = error instanceof LeaderboardSyncPending;
@@ -243,7 +294,7 @@ export async function writeKitProfile(
           return await draft(
             503,
             { save: message },
-            pending ? ((await store.find(admission.id)) ?? member) : member,
+            pending ? ((await store.find(ownerId)) ?? member) : member,
           );
         if (!pending && !uncertain) return databaseUnavailable(c);
         c.header("cache-control", "no-store, private");
@@ -279,7 +330,7 @@ export async function writeKitProfile(
           ? jsonRefusal(c, "invalid", 422, { fields: outcome.fields })
           : await draft(422, outcome.fields);
       case "saved":
-        return json ? c.json(outcome.body) : c.redirect(`/members/${admission.id}`, 303);
+        return json ? c.json(outcome.body) : c.redirect(`/members/${ownerId}`, 303);
     }
   } catch (err) {
     alertWriteError(c);

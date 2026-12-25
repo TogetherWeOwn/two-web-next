@@ -52,10 +52,10 @@ export function adminFormPath(path: string, routeId?: string | null): string | u
   return matchForm(path, (part) => /^[A-Za-z0-9_-]+$/.test(part), routeId);
 }
 
-// The old router accepts any non-empty parameter, including encoded keys.
-// Never turn one of these writes into an authenticated miss.
-export function isAdminFormWrite(path: string) {
-  return matchForm(path, Boolean) !== undefined;
+// Match the path before decoding a parameter. An escaped slash belongs to
+// the key and must reach the controller's validation, never a second route.
+export function adminWritePath(path: string) {
+  return matchForm(path, Boolean);
 }
 
 function matchForm(path: string, matches: (part: string) => boolean, routeId?: string | null) {

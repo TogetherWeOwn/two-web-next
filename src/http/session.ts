@@ -128,6 +128,24 @@ export async function readSignedSession(request: Request, env: Env, mode: Sessio
   return readSession(signed, env, () => storeForEnv(env), mode);
 }
 
+export async function readProtectedSession(
+  request: Request,
+  env: Env,
+  mode: "member" | "moderator" | false,
+) {
+  const token = await readSignedSessionToken(request, env.SESSION_SECRET);
+  return readSession(
+    token,
+    env,
+    async () => {
+      const store = await persistentSessionStore(env);
+      if (!store) throw new Error("Missing session store");
+      return store;
+    },
+    mode,
+  );
+}
+
 export async function readSession(
   token: unknown,
   env: Env,

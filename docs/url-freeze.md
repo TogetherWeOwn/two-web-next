@@ -57,17 +57,16 @@ applies to the HTML adapter as to all cookie-authenticated mutations.
 
 `POST /admin/featured/:id/unpublish` is the moderator-only native form action
 for withdrawing one featured slot without resubmitting its other saved fields.
-SvelteKit serves native forms and direct POSTs at the dedicated endpoint. Hono
-answers only a path that SvelteKit does not admit, such as an ID with an
-encoded character. The shared same-origin guard still applies. The action body
-cap precedes the shared admin-write throttle; non-canonical or unknown IDs return 404. Success
+SvelteKit serves native forms and direct POSTs, including paths with encoded
+IDs. The shared same-origin guard still applies. The action body cap precedes
+the shared admin-write throttle. Invalid or unknown IDs return 404. Success
 returns 303 to `/admin/featured`, including an already-unpublished no-op. Only a
 changed withdrawal writes the dirty publication audit and retires the guest
 homepage cache after commit.
 Endpoint and cache/row-state proofs live in
 `test/admin-featured-unpublish-acceptance.test.ts` and
-`test/admin-featured-unpublish-invariants.test.ts`. Installed Kit and Hono
-parity lives in `ci/fixtures/kit-admin-serving.mjs`.
+`test/admin-featured-unpublish-invariants.test.ts`. The installed Worker
+fixture lives in `ci/fixtures/kit-admin-serving.mjs`.
 
 The featured editor submits `POST /admin/featured/:id/delete`. SvelteKit serves
 native forms and direct POSTs at the dedicated endpoint under the same
@@ -78,8 +77,9 @@ The commit retires the guest homepage cache. A repeat returns the branded 404.
 Installed parity lives in `ci/fixtures/kit-featured-delete-parity.mjs`.
 
 The event and featured collection and editor pages retain their default Kit
-actions for create and update. The global Kit hook forwards unowned Admin URLs
-and methods to Hono.
+actions for create and update. Kit checks the moderator role on write
+aliases and decodes each original parameter once. An escaped slash stays
+inside the parameter. See `test/kit-form-write-aliases.test.ts`.
 
 ## Redirect map
 

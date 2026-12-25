@@ -382,16 +382,14 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
     new Request(`${loopback}${path}${suffix}`, { method, headers: { origin }, body });
   const requestId = "0123456789abcdef";
   expect((await fetchKitEventForm(request("GET"), env, actor, requestId)).status).toBe(404);
-  expect(
-    (
-      await fetchKitEventForm(
-        new Request(`${loopback}${path.replace("seed", "%73eed")}`, { method: "POST" }),
-        env,
-        actor,
-        requestId,
-      )
-    ).status,
-  ).toBe(404);
+  const encoded = path.replace("seed", "%73eed");
+  const oversized = new Request(loopback + encoded, {
+    method: "POST",
+    body: new URLSearchParams({ pad: "x".repeat(4093) }),
+  });
+  expect((await fetchKitEventForm(oversized, env, actor, requestId)).status).toBe(413);
+  const other = new Request(loopback + path.replace(action, "%252F" + action), { method: "POST" });
+  expect((await fetchKitEventForm(other, env, actor, requestId)).status).toBe(404);
 
   const honoFetch = vi.fn(async () => new Response("fallback"));
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
