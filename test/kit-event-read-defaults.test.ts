@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
@@ -25,8 +25,13 @@ describe.skipIf(!process.env.DATABASE_URL)("event read defaults on the installed
       endsAt: new Date("2099-12-01T19:00:00Z"),
     });
     member = await cookieFor(store, MEMBER);
+    // Public API max-age counts down on every cache hit. Compare both handlers at the same instant.
+    vi.useFakeTimers({ toFake: ["Date"] });
   });
-  afterAll(async () => fixture?.dispose());
+  afterAll(async () => {
+    vi.useRealTimers();
+    await fixture?.dispose();
+  });
 
   async function compare(path: string, flag: keyof Env, status: number, cookie?: string) {
     const read = async (method: string, rollback: boolean, validator?: string) => {
@@ -100,5 +105,33 @@ describe.skipIf(!process.env.DATABASE_URL)("event read defaults on the installed
     await compare(preview, "KIT_ROUTE_EVENT_JSON", 403, member);
     const allowed = await compare(preview, "KIT_ROUTE_EVENT_JSON", 200, moderator);
     expect(allowed.body).toContain(draftTitle);
+  });
+
+  it.each([
+    "/api/public/events",
+    "/api/public/events/" + EVENT_KEY,
+    "/api/public/community",
+    "/api/public/join",
+    "/openapi.json",
+  ])("keeps %s public and independent of the session", async (path) => {
+    const guest = await compare(path, "KIT_ROUTE_PUBLIC_API", 200);
+    const signedIn = await compare(path, "KIT_ROUTE_PUBLIC_API", 200, member);
+    expect(guest).toEqual(signedIn);
+    expect(guest.cache).toContain("public");
+    expect(guest.body).not.toContain(draftTitle);
+    expect(guest.body).not.toContain(MEMBER.username);
+    if (path.startsWith("/api/public/events")) expect(guest.body).toContain(EVENT_KEY);
+  });
+
+  it("keeps drafts private even with a moderator cookie on the public API", async () => {
+    const moderator = await cookieFor(store, MODERATOR);
+    const hidden = await compare(
+      "/api/public/events/" + draft,
+      "KIT_ROUTE_PUBLIC_API",
+      404,
+      moderator,
+    );
+    expect(hidden.body).not.toContain(draftTitle);
+    await compare("/api/public/events/invalid", "KIT_ROUTE_PUBLIC_API", 422);
   });
 });
