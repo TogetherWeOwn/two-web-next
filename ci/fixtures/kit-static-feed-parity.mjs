@@ -467,7 +467,7 @@ export async function assertStaticFeedParity({
       );
       if (method === "OPTIONS") assert.equal(result.headers.get("allow"), "PUT, DELETE");
     }
-    console.log("PASS installed Kit event write mounts with the flag absent and enabled");
+    console.log("PASS installed Kit event write mounts with explicit rollback and enablement");
 
     await assertSecurityTxtParity();
     const publicPath = eventCalendar(eventKeys[0]);

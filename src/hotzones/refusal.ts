@@ -1,23 +1,24 @@
-import type { Context } from "hono";
-import type { Ctx } from "../events/routes-shared";
-import { safeRequestId } from "../request-log";
+import { safeRequestId } from "../http/request-log";
 import { renderSitePage } from "../site-page";
 
-export function refuseHotzone(
-  c: Ctx,
+export async function refuseHotzone(
+  request: Request,
   status: 400 | 404,
-  requestId: unknown = (c as Context).get("requestId"),
-): Response | Promise<Response> {
-  c.header("cache-control", "no-store, private");
-  if (c.req.method === "HEAD") {
-    return c.body(null, status, { "content-type": "text/html; charset=UTF-8" });
-  }
-  return c.html(
-    renderSitePage({
-      kind: "hotzone-refusal",
-      code: status,
-      supportReference: safeRequestId(requestId),
-    }),
+  requestId: string,
+): Promise<Response> {
+  const body =
+    request.method === "HEAD"
+      ? null
+      : await renderSitePage({
+          kind: "hotzone-refusal",
+          code: status,
+          supportReference: safeRequestId(requestId),
+        });
+  return new Response(body, {
     status,
-  );
+    headers: {
+      "cache-control": "no-store, private",
+      "content-type": "text/html; charset=UTF-8",
+    },
+  });
 }

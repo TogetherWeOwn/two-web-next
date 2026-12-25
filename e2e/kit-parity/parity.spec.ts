@@ -470,7 +470,7 @@ for (const target of targets) {
         data: { title: "Seed swap" },
       });
       expect(post.status()).toBe(401);
-      expect(post.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(post.headers()["x-two-renderer"]).toBe("kit");
       const json = await api(target).get("/events.json");
       expect(json.status()).toBe(401);
       expect(json.headers()["x-two-renderer"] ?? null).toBeNull();
@@ -1021,7 +1021,7 @@ for (const target of targets) {
 
       const put = await api(target).put(`/events/${EVENT_KEY}/rsvp`, { data: {} });
       expect([401, 403, 404, 422], `${target.name} RSVP PUT refused`).toContain(put.status());
-      expect(put.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(put.headers()["x-two-renderer"]).toBe("kit");
 
       const post = await api(target).post(EVENT_PATH + "/rsvp", {
         data: "status=going",
@@ -1030,7 +1030,7 @@ for (const target of targets) {
       expect([303, 401, 403], `${target.name} RSVP POST refused/redirected`).toContain(
         post.status(),
       );
-      expect(post.headers()["x-two-renderer"] ?? null).toBe(target.name === "kit" ? "kit" : null);
+      expect(post.headers()["x-two-renderer"]).toBe("kit");
     });
   });
 
