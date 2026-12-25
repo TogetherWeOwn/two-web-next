@@ -161,7 +161,7 @@ async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasL
 
     const get = await page.goto(kit + profilePath);
     assert.equal(get.status(), 200);
-    assert.equal(get.headers()["x-two-renderer"], undefined);
+    assert.equal(get.headers()["x-two-renderer"], "kit");
     assert.equal(await form.getAttribute("action"), profilePath);
     assert.equal(await form.locator('[name="_method"]').inputValue(), "PATCH");
     assert.equal(await bio.inputValue(), base);
@@ -213,7 +213,7 @@ async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasL
     await assertLiveBearer();
     const fallbackPage = await page.goto(off + profilePath);
     assert.equal(fallbackPage.status(), 200);
-    assert.equal(fallbackPage.headers()["x-two-renderer"], undefined);
+    assert.equal(fallbackPage.headers()["x-two-renderer"], "kit");
     assert.equal(await bio.inputValue(), updated);
     assert.equal(await timezone.inputValue(), "Europe/London");
     assert.equal(await hide.isChecked(), true);
@@ -471,7 +471,7 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
         );
         for (const response of results) {
           assert.equal(response.status, 404);
-          assert.equal(response.headers.get("x-two-renderer"), null);
+          assert.equal(response.headers.get("x-two-renderer"), "kit");
           assert.equal(response.headers.getSetCookie().length, 0);
         }
         assert.deepEqual(await envelope(results[0]), await envelope(results[1]));

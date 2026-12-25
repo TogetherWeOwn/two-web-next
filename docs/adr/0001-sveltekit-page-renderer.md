@@ -151,9 +151,9 @@ callback and sign-out journeys before deleting their fallback.
    and audit-before-send on staging before deleting the fallback handlers.
 4. Kit handles Discord login, Join OAuth, status and logout by default. QA
    login stays disabled outside staging. Verify session renewal and revocation
-   across rollback. Migrate profile writes, RSVP and moderator event mutations
-   separately. Verify CSRF, audit and native form responses before removing
-   each fallback.
+   across rollback. Profile POST and PATCH use Kit by default. Check rejected
+   drafts, persistence and owner-only access before removing the fallback.
+   Migrate RSVP and moderator event writes separately.
 5. Remove the remaining middleware and catch-all after the path and method
    inventory has no gaps. Replace remaining Hono context and cookie helpers,
    then remove the dependency in its own change.
