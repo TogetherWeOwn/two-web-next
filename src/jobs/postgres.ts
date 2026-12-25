@@ -41,15 +41,35 @@ export function pgSingleFlight(sql: Sql): SingleFlight {
   };
 }
 
+/**
+ * The recorded written decisions on deleting unconfirmed alert addresses.
+ * `stopped` overrides both grants. The first grant ends once that run is
+ * verified, and only the separate recurring grant allows later passes. A
+ * recurring grant recorded before then contradicts the first and allows nothing.
+ */
+export interface AddressExpiryDecisions {
+  stopped: boolean;
+  firstRun: "not-granted" | "granted" | "verified";
+  recurringGranted: boolean;
+}
+
+const mayExpireAddresses = (decisions: AddressExpiryDecisions | undefined): boolean =>
+  decisions?.stopped === false &&
+  ((decisions.firstRun === "granted" && decisions.recurringGranted === false) ||
+    (decisions.firstRun === "verified" && decisions.recurringGranted === true));
+
 export function pgPruneStores(
   sql: TxClient | Sql,
   {
     reviewRetention = false,
     accountRetention = false,
+    addressExpiry,
     reportCommittedWork,
   }: {
     reviewRetention?: boolean;
     accountRetention?: boolean;
+    /** Runs in every batch's transaction. `accountRetention` never stands in for it. */
+    addressExpiry?: (client: TxClient | Sql) => Promise<AddressExpiryDecisions | undefined>;
     reportCommittedWork?: () => void;
   } = {},
 ): PruneStores {
@@ -281,16 +301,18 @@ export function pgPruneStores(
           + (select count(*) from removed_editions) as count`;
         return Number(result.count);
       }),
-      memberAlertEmails: accountTable(
-        async (client, cutoff) =>
-          (
-            await client`delete from member_alert_emails where member_id in (
+    }),
+    ...((accountRetention || addressExpiry) && {
+      memberAlertEmails: accountTable(async (client, cutoff) => {
+        const expireUnconfirmed = mayExpireAddresses(await addressExpiry?.(client));
+        return (
+          await client`delete from member_alert_emails where member_id in (
           select e.member_id from member_alert_emails e join users u on u.id = e.member_id
           cross join lateral (select least(${cutoff}::timestamptz,
             ((statement_timestamp() at time zone 'UTC') - interval '12 months') at time zone 'UTC'
           ) as at) cutoff
-          where (e.confirmed_at is null and e.expires_at <= statement_timestamp())
-            or (e.confirmed_at < cutoff.at
+          where (${expireUnconfirmed}::boolean and e.confirmed_at is null and e.expires_at <= statement_timestamp())
+            or (${accountRetention}::boolean and e.confirmed_at < cutoff.at
               and exists (
                 select 1 from account_retention r cross join account_retention_start t
                 where r.user_id = u.id and r.protected_at < cutoff.at
@@ -303,8 +325,8 @@ export function pgPruneStores(
           order by e.member_id limit ${PRUNE_DELETE_BATCH_SIZE}
           for no key update of e skip locked for share of u skip locked
         ) returning 1`
-          ).length,
-      ),
+        ).length;
+      }),
     }),
     ...(reviewRetention && {
       reviewRetention: {

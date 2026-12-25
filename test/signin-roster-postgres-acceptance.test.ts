@@ -551,9 +551,10 @@ it.skipIf(!url)(
       expect(await sql`select member_id = ${owner} as own from member_game_editions`).toEqual([
         { own: true },
       ]);
-      expect(await sql`select member_id = ${owner} as own from member_alert_emails`).toEqual([
-        { own: true },
-      ]);
+      expect(
+        await sql`select member_id = ${owner} as own from member_alert_emails order by own desc`,
+        "the inactive member's address goes. The unconfirmed one stays, because it needs its own grant",
+      ).toEqual([{ own: true }, { own: false }]);
     } finally {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
