@@ -556,6 +556,13 @@ A refusal requires custodian investigation before another approved attempt.
 
 ### Repair production migrator permissions at the 1033 prefix
 
+**The repair cannot run today.** [`ci/db-permissions-repair.mjs`](../ci/db-permissions-repair.mjs)
+accepts only a ledger with exactly the 34 migrations through `1033`. Production deploys apply
+the full journal, which runs past it, so `forward`, `undo` and `readback` all refuse. The
+executor tool does not check the ledger, so do not run `provision` for this repair: it would
+grant a role that the repair then cannot use. The steps below record how the repair was
+designed to run.
+
 The executor membership workflow (`db-repair-executor.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520);
 until it is replaced, apply its steps as a separately authorized operator action
 with a separate provisioner that holds direct `ADMIN` on the migrator role.
@@ -799,8 +806,9 @@ The scripts behind those checks are still in `ci/`, for example `resolve-promoti
 
 #### Historical: smoke after the old promotion
 
-This describes the removed workflow, not a check that runs today. It stays because
-`test/promotion-smoke-identity-acceptance.test.mjs` reads it.
+This describes the removed workflow, not a check that runs today. It stays only because
+`test/promotion-smoke-identity-acceptance.test.mjs` reads it, until
+[#3782](https://github.com/TogetherWeOwn/two-web-next/issues/3782) removes both.
 
 Post-promotion smoke proves ordinary traffic identity, not just healthy
 content: it passes the gradual action's `promoted-version-id` output as
@@ -2230,6 +2238,14 @@ later catalog releases. To undo the first enablement, roll back through the
 protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
+
+**Rotation on the production web Worker cannot run today.** It needs `provision_secrets` and
+the packet modes of the old `deploy-production` workflow, and `scripts/deploy.sh` reads none
+of the settings below. [#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a
+replacement. Do not run `wrangler secret put` on that Worker instead: it puts a new version
+live at once and strips the commit tag. For a suspected compromise, start with the escalation
+below. Jobs Worker secrets have [their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+The next paragraph records how web rotation was designed to run.
 
 For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
