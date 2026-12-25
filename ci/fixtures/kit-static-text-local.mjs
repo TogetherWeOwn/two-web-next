@@ -3,7 +3,7 @@ import { EVENT_MARKDOWN_ENDPOINT_ID } from "../../src/ai-friendly/kit-event-mark
 import app from "../../src/index.tsx";
 import { observeHttpRequest } from "../../src/http/request-observation.ts";
 import { dispatchHookRequest } from "../../src/route-ownership.ts";
-import { fetchKitStaticText, KIT_STATIC_TEXT_ROUTES } from "../../src/static-public.ts";
+import { fetchKitStaticText, kitStaticTextFamily } from "../../src/static-public.ts";
 import { installSitePageRenderer } from "../../src/site-page.ts";
 import { buildSitePages } from "../../test/helpers/site-pages.ts";
 import { assertStaticTextParity } from "./kit-static-text-parity.mjs";
@@ -31,7 +31,7 @@ await assertStaticTextParity((request, env) => {
       { request, url, locals: {}, route, isDataRequest },
       {
         appUrl: env.APP_URL,
-        apiFamilies: [{ flag: env.KIT_ROUTE_STATIC_TEXT, routes: KIT_STATIC_TEXT_ROUTES }],
+        apiFamilies: [kitStaticTextFamily(env)],
         sessionFor: () => {
           sessionReads++;
           throw new Error("Static endpoints must not call the session bridge");
