@@ -894,6 +894,7 @@ export default {
   // Both entry points load the Kit adapter. Pin each reference Worker to the rollback handlers.
   const rollback = {
     KIT_ROUTE_PROFILE_WRITES: "false",
+    KIT_ROUTE_EVENT_WRITES: "false",
     KIT_ROUTE_SEO: "false",
     KIT_ROUTE_FEEDS: "false",
     KIT_ROUTE_EVENT_JSON: "false",

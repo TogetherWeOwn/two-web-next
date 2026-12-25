@@ -287,13 +287,13 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     await assertTracked([ev.eventKey], "0123456789abcdef-LHR");
   });
 
-  it("preserves the same waitlisted RSVP when event writes roll back from Kit to Hono", async () => {
+  it("preserves the same waitlisted RSVP across the RSVP rollback", async () => {
     const ev = await fullWithLine(1);
     const userId = PAGE_MEMBER_KEYS[0]!;
     const cookie = await cookieFor(userId);
     const detailPath = `/events/${ev.eventKey}`;
     const rsvpPath = `${detailPath}/rsvp`;
-    const send = (status: string, flag: "true" | "false") =>
+    const send = (status: string, flag?: "false") =>
       app.request(
         rsvpPath,
         {
@@ -301,10 +301,10 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
           headers: { cookie, origin: APP_URL, "content-type": "application/json" },
           body: JSON.stringify({ status }),
         },
-        { ...env, KIT_ROUTE_EVENT_WRITES: flag },
+        { ...env, KIT_ROUTE_RSVP_WRITES: flag },
       );
 
-    const joined = await send("going", "true");
+    const joined = await send("going");
     expect(joined.headers.get("x-two-renderer")).toBe("kit");
     expect(joined.status).toBe(201);
     expect(await answer(joined)).toMatchObject({ status: "waitlisted", waitlist_position: 2 });

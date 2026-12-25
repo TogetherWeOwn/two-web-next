@@ -153,7 +153,9 @@ callback and sign-out journeys before deleting their fallback.
    login stays disabled outside staging. Verify session renewal and revocation
    across rollback. Profile POST and PATCH use Kit by default. Check rejected
    drafts, persistence and owner-only access before removing the fallback.
-   Migrate RSVP and moderator event writes separately.
+   RSVP uses Kit by default. Check waitlist position and duplicate submits
+   across rollback for both native and JSON requests.
+   Migrate moderator event writes separately.
 5. Remove the remaining middleware and catch-all after the path and method
    inventory has no gaps. Replace remaining Hono context and cookie helpers,
    then remove the dependency in its own change.
