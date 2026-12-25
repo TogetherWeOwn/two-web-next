@@ -52,7 +52,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   // The save arrived, so the address to reload or share carries no result.
   if (saved && url.searchParams.has("saved"))
     redirect(303, `${gameOfferHref(slug, asked)}#saved-games`);
-  const failed = asked && saveResult(url);
+  const failed = asked && saveResult(request, url);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
   const isGet = request.method === "GET";
   const membersVisible = steamLinkingOrigin(env) === url.origin;

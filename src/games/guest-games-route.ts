@@ -42,9 +42,11 @@ const SAVE_RESULT_SECONDS = 60;
 
 /**
  * The result the save that just landed here wrote in its address: `sent` when its cookie
- * was sent, `full` when there was no room. An old or shared address reports nothing.
+ * was sent, `full` when there was no room. Only the save's own redirect is a same-origin
+ * request, so an address that was shared, typed or bookmarked reports nothing.
  */
-export function saveResult(url: URL) {
+export function saveResult(request: Request, url: URL) {
+  if (request.headers.get("sec-fetch-site") !== "same-origin") return null;
   const [, result, at] = url.searchParams.get("saved")?.match(/^(sent|full)-(\d+)$/) ?? [];
   if (!result || Math.abs(Date.now() / 1000 - Number(at)) > SAVE_RESULT_SECONDS) return null;
   return result as "sent" | "full";

@@ -350,10 +350,11 @@ class Browser {
   }
 }
 
-/** The page a browser ends on, following the page's own redirect. */
+/** The page a browser ends on, following the page's own redirect. `site` is Sec-Fetch-Site. */
 async function gamePage(
   browser: Browser,
   path: string,
+  site = "none",
 ): Promise<{ data: Record<string, unknown>; html: string; path: string }> {
   const url = new URL(path, WEB);
   const slug = url.pathname.replace(/^\/games\//, "");
@@ -361,7 +362,7 @@ async function gamePage(
     params: { slug },
     url,
     locals: { requestId: "r1" },
-    request: new Request(url, { headers: browser.headers() }),
+    request: new Request(url, { headers: browser.headers({ "sec-fetch-site": site }) }),
     setHeaders: () => undefined,
     isDataRequest: false,
   });
@@ -369,9 +370,13 @@ async function gamePage(
     if (thrown.status === 303 && thrown.location) return thrown.location;
     throw thrown;
   });
-  if (typeof data === "string") return gamePage(browser, data);
+  if (typeof data === "string") return gamePage(browser, data, site);
   return { data, html: renderGame(data), path };
 }
+
+/** The page a save's own redirect opens, which a browser requests as same-origin. */
+const landOn = (browser: Browser, response: Response) =>
+  gamePage(browser, response.headers.get("location") ?? "", "same-origin");
 
 async function profilePage(browser: Browser, path = "/profile") {
   const url = new URL(path, WEB);
@@ -527,7 +532,7 @@ async function saveFrom(browser: Browser, edition: typeof A) {
   const { html } = await gamePage(browser, edition.path);
   const response = await submit(browser, html, SAVE);
   expect(response.status).toBe(303);
-  const landed = await gamePage(browser, response.headers.get("location") ?? "");
+  const landed = await landOn(browser, response);
   return { response, landed };
 }
 
@@ -692,7 +697,7 @@ describe("a visitor's games saved in this browser", () => {
       else full = response;
     }
     expect(full, "the cookie never filled").toBeDefined();
-    const landed = await gamePage(browser, full!.headers.get("location") ?? "");
+    const landed = await landOn(browser, full!);
     save("guest/7-cookie-full.html", landed.html);
     const section = savedSection(landed.html);
     expect(section).toContain(
@@ -1305,7 +1310,7 @@ describe("what a save's landing address says later", () => {
   async function landedAt(browser: Browser, edition: typeof A) {
     const { html } = await gamePage(browser, edition.path);
     const response = await submit(browser, html, SAVE);
-    return (await gamePage(browser, response.headers.get("location") ?? "")).path;
+    return (await landOn(browser, response)).path;
   }
   const later = async (ms: number, work: () => Promise<void>) => {
     const now = Date.now();
@@ -1336,21 +1341,34 @@ describe("what a save's landing address says later", () => {
   it("says a blocked save failed right after it, and says nothing a minute later", async () => {
     const blocked = new Browser(true);
     const address = await landedAt(blocked, A);
-    expect(text((await gamePage(blocked, address)).html)).toContain(
+    expect(text((await gamePage(blocked, address, "same-origin")).html)).toContain(
       "Your save did not persist, so nothing is saved in this browser. It may be blocking cookies for this site.",
     );
     await later(61_000, async () => {
       for (const visitor of [blocked, new Browser()])
-        expect(text((await gamePage(visitor, address)).html)).not.toContain(FAILED);
+        expect(text((await gamePage(visitor, address, "same-origin")).html)).not.toContain(FAILED);
     });
   });
 
+  it("claims no failure to someone who opens a result's own address at once", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    for (const result of ["sent", "full"]) {
+      const address = `${A.path}&saved=${result}-${now}`;
+      expect(text((await gamePage(new Browser(), address, "same-origin")).html)).toContain(FAILED);
+      for (const site of ["none", "cross-site", "same-site"]) {
+        const page = await gamePage(new Browser(), address, site);
+        expect(text(page.html), `${result} ${site}`).not.toContain(FAILED);
+        expect(text(page.html), `${result} ${site}`).toContain(SAVE);
+      }
+    }
+  });
+
   it("ignores a result it did not write", async () => {
-    for (const saved of ["xbox:9NDRIFTVALEA", "sent-9999999999", "full-0", "lost-1", "sent-", ""])
-      expect(
-        text((await gamePage(new Browser(), `${A.path}&saved=${encodeURIComponent(saved)}`)).html),
-        saved,
-      ).not.toContain(FAILED);
+    for (const saved of ["xbox:9NDRIFTVALEA", "sent-9999999999", "full-0", "lost-1", "sent-", ""]) {
+      const address = `${A.path}&saved=${encodeURIComponent(saved)}`;
+      const page = await gamePage(new Browser(), address, "same-origin");
+      expect(text(page.html), saved).not.toContain(FAILED);
+    }
   });
 });
 
@@ -1424,7 +1442,7 @@ describe("saved editions signed before the session secret changed", () => {
     const refused = await send(browser, "LAST", "Kestrel Run ".repeat(20));
     expect(refused.headers.getSetCookie()).toEqual([]);
     expect(browser.jar).toEqual(jar);
-    const landed = await gamePage(browser, refused.headers.get("location") ?? "");
+    const landed = await landOn(browser, refused);
     expect(savedSection(landed.html)).toContain("There is no room for that edition");
     expect(savedSection(landed.html)).toContain("The games below are still saved.");
   });
@@ -1455,7 +1473,7 @@ describe("saved editions signed before the session secret changed", () => {
     const refused = await send(browser, "HUGE", "\u6f22".repeat(500));
     expect(refused.status).toBe(303);
     expect(refused.headers.getSetCookie()).toEqual([]);
-    const landed = await gamePage(browser, refused.headers.get("location") ?? "");
+    const landed = await landOn(browser, refused);
     expect(savedSection(landed.html)).toContain("There is no room for that edition");
     expect(savedSection(landed.html)).not.toContain("blocking cookies");
   });
