@@ -174,7 +174,7 @@ Worker logs as well as the pages.
    and the sitemap lists `/deals` and each fetched game. With more than 1,000
    fetched games, check the catalog sitemap index and its child sitemaps, not
    only the flat sitemap. Only the Kit sitemap
-   lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
+   lists catalog URLs. Kit serves it with `KIT_ROUTE_SEO` unset or set to `true`. The Hono fallback
    omits them.
 
 On the all-store hub, `/deals?price_max=9.99` shows locally verified USD
