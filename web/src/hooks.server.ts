@@ -26,6 +26,7 @@ import {
   kitAuthStatusCookieFor,
   kitDocumentRotationFor,
   kitEventsJourneyFor,
+  kitEventsRenewalFor,
   kitEventsSessionFor,
   kitSessionBridge,
 } from "../../src/kit-session";
@@ -186,6 +187,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     authStatusCookieFor: kitAuthStatusCookieFor(env),
     homePanelsFor: (request, viewer) => prepareKitHomePanels(env, request, viewer),
     homeRenewalFor: kitDocumentRotationFor(env),
+    eventsRenewalFor: kitEventsRenewalFor(env),
     eventDetailRotationFor: kitDocumentRotationFor(env),
     adminRenewalFor: kitAdminRenewalFor(env),
     accessSink: kitAccessSink(env),
