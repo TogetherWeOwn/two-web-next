@@ -59,7 +59,7 @@ import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAccountGameListFamily } from "../../src/games/account-list-route";
 import { kitAlertStopFamily } from "../../src/games/alert-stop";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
-import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
+import { authOriginRefusal, KIT_AUTH_ROUTES } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
 import { opsOriginRefusal } from "#lib/server/ops.ts";
 import { kitMcpFamily } from "#lib/server/mcp.ts";
@@ -105,8 +105,8 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitAccountGameListFamily(env),
       kitAlertStopFamily(env),
       {
-        flag: env.KIT_ROUTE_AUTH,
-        routes: kitAuthRoutes(env.APP_URL),
+        flag: env.KIT_ROUTE_AUTH ?? "true",
+        routes: KIT_AUTH_ROUTES,
         crossOriginRefusal: authOriginRefusal,
       },
       {

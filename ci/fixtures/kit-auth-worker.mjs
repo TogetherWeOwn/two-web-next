@@ -82,7 +82,7 @@ export function authFixtureWorker(inner) {
         }
         return Response.json(cookies);
       }
-      const flag = incoming.headers.get("x-fixture-auth-flag") ?? "true";
+      const flag = incoming.headers.get("x-fixture-auth-flag") ?? "unset";
       const target = incoming.headers.get("x-fixture-auth-app");
       const appUrl =
         target === "staging"
