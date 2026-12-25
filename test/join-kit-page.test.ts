@@ -15,7 +15,7 @@ const snapshot = {
   fetchedAt: 0,
 } satisfies DiscordWidgetSnapshot;
 
-describe("Kit GET /join cache contract (Hono joinPage parity)", () => {
+describe("Kit GET /join cache contract", () => {
   it("a consumed flash answers private, no-store even with a snapshot", () => {
     expect(joinPageCacheControl("added", snapshot)).toBe("private, no-store");
     expect(joinPageCacheControl("already_member", snapshot)).toBe("private, no-store");
@@ -38,7 +38,7 @@ describe("Kit GET /join cache contract (Hono joinPage parity)", () => {
   });
 });
 
-describe("Kit GET /join notice allowlist (Hono route-page parity)", () => {
+describe("Kit GET /join notice allowlist", () => {
   it("accepts exactly start-failed", () => {
     expect(parseJoinNotice("start-failed")).toBe("start-failed");
   });
@@ -59,7 +59,7 @@ describe("Kit GET /join notice allowlist (Hono route-page parity)", () => {
   });
 });
 
-describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
+describe("Kit GET /join markup contract", () => {
   const page = readFileSync(
     new NodeURL("../web/src/routes/join/+page.svelte", import.meta.url),
     "utf8",
@@ -112,7 +112,7 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
     expect(page).not.toContain("<iframe");
   });
 
-  it("renders the one-shot flash banner from the shared Hono copy", () => {
+  it("renders the one-shot flash banner from the shared home copy", () => {
     expect(page).toContain("HOME_JOIN_RESULT_COPY.added");
     expect(page).toContain("HOME_JOIN_RESULT_COPY.alreadyInServer");
     expect(page).toContain("HOME_JOIN_RESULT_COPY.reinvite");

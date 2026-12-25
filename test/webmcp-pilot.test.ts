@@ -166,7 +166,26 @@ describe("webmcp pilot flag", () => {
       await fixture?.dispose();
     });
 
-    it.each(["/", "/events", `/e/${EVENT_KEY}`])(
+    it("never adds a document script to a fragment, HEAD response or refused search", async () => {
+      const enabled = envFor(true);
+      const fragment = await app.request(
+        "/events",
+        { headers: { "x-two-island": "events-calendar" } },
+        enabled,
+      );
+      expect(fragment.status).toBe(200);
+      const body = await fragment.text();
+      expect(body).toContain('data-island="events-calendar"');
+      expect(body).not.toContain("/islands/model-context.js");
+      const head = await app.request("/events", { method: "HEAD" }, enabled);
+      expect(head.status).toBe(200);
+      expect(await head.text()).toBe("");
+      const refused = await app.request("/events?q=" + "a".repeat(500), {}, enabled);
+      expect(refused.status).toBe(422);
+      expect(await refused.text()).not.toContain("/islands/model-context.js");
+    });
+
+    it.each(["/", "/events", "/events/past", `/e/${EVENT_KEY}`])(
       "flag on injects the island on %s, flag off leaves it untouched",
       async (path) => {
         __resetAnonEventCacheForTests();

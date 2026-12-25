@@ -8,7 +8,6 @@ import { collectImportedCss } from "./kit-imported-css";
 
 export const historyRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const historyOrigin = "https://privacy.example.test";
-export type HistoryTwin = "Hono" | "Kit";
 export type PrivacyHistoryFixture = {
   csr: boolean;
   css: string;
@@ -16,7 +15,6 @@ export type PrivacyHistoryFixture = {
   setEnv: (value: Env) => void;
   load: (event: unknown) => Promise<Record<string, unknown>>;
   renderKit: (data: unknown) => { head: string; body: string };
-  request: (path: string, cookie?: string) => Promise<Response>;
 };
 
 export async function compilePrivacyHistory(): Promise<PrivacyHistoryFixture> {
@@ -29,17 +27,9 @@ export async function compilePrivacyHistory(): Promise<PrivacyHistoryFixture> {
 import { render } from "svelte/server";
 import "./web/src/lib/site-header.css";
 import "./web/src/lib/site-ember.css";
-import { Hono } from "hono";
 import Page from "./web/src/routes/privacy/+page.svelte";
-import { registerSeoLeaves } from "./src/seo-leaves.tsx";
-import { registerAiFriendlyRoutes } from "./src/ai-friendly/routes.ts";
-import { env } from "cloudflare:workers";
 export { setEnv } from "cloudflare:workers";
 export { load, csr } from "./web/src/routes/privacy/+page.server.ts";
-const app = new Hono();
-registerSeoLeaves(app);
-registerAiFriendlyRoutes(app);
-export const request = (path, cookie) => app.request(new URL(path, env.APP_URL), { headers: cookie ? {cookie} : {} }, env);
 export const renderKit = (data) => render(Page, { props: { data } });
 `,
       resolveDir: historyRoot,
@@ -115,42 +105,29 @@ export function guardedPrivacyEnv() {
   return { env, touches };
 }
 
-export async function renderPrivacyHistory(
-  fixture: PrivacyHistoryFixture,
-  twin: HistoryTwin,
-  cookie?: string,
-) {
+export async function renderPrivacyHistory(fixture: PrivacyHistoryFixture) {
   const { env, touches } = guardedPrivacyEnv();
   fixture.setEnv(env);
   const headers: Record<string, string> = {};
   let html: string;
   let status = 200;
-  if (twin === "Hono") {
-    const response = await fixture.request("/privacy", cookie);
-    status = response.status;
-    response.headers.forEach((value, key) => {
-      headers[key] = value;
-    });
-    html = await response.text();
-  } else {
-    const event = new Proxy(
-      {
-        url: new URL("/privacy", historyOrigin),
-        setHeaders: (values: Record<string, string>) => Object.assign(headers, values),
+  const event = new Proxy(
+    {
+      url: new URL("/privacy", historyOrigin),
+      setHeaders: (values: Record<string, string>) => Object.assign(headers, values),
+    },
+    {
+      get(value, key) {
+        if (["cookies", "locals", "platform", "fetch", "parent"].includes(String(key))) {
+          touches.push(String(key));
+          throw new Error("Privacy load must not read viewer or external state");
+        }
+        return Reflect.get(value, key);
       },
-      {
-        get(value, key) {
-          if (["cookies", "locals", "platform", "fetch", "parent"].includes(String(key))) {
-            touches.push(String(key));
-            throw new Error("Privacy load must not read viewer or external state");
-          }
-          return Reflect.get(value, key);
-        },
-      },
-    );
-    const data = await fixture.load(event);
-    const page = fixture.renderKit(data);
-    html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${page.head}</head><body>${page.body}</body></html>`;
-  }
+    },
+  );
+  const data = await fixture.load(event);
+  const page = fixture.renderKit(data);
+  html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${page.head}</head><body>${page.body}</body></html>`;
   return { html, status, headers, touches };
 }

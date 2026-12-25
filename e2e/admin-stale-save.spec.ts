@@ -5,10 +5,19 @@ import { Hono } from "hono";
 import { authStatus } from "../src/auth-status";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MODERATOR } from "../test/helpers/member-data";
-import { EventFormPage, FeaturedFormPage } from "../src/admin/pages";
+import type { SitePage } from "../src/site-page";
+import { buildSitePages } from "../test/helpers/site-pages";
 import { eventSaveBaseline, featuredSaveBaseline } from "../src/admin/save-baseline";
 import { parseEventForm, parseFeaturedForm, ValidationError } from "../src/admin/validation";
 import { eventRow, featuredRow, root } from "../test/helpers/admin-validation-correction";
+
+let pages: Awaited<ReturnType<typeof buildSitePages>>;
+let renderSitePage: (page: SitePage) => string;
+test.beforeAll(async () => {
+  pages = await buildSitePages();
+  ({ renderSitePage } = await import(pages.url));
+});
+test.afterAll(() => pages?.cleanup());
 
 type Kind = "event" | "featured";
 const origin = "http://127.0.0.1:18785";
@@ -62,29 +71,28 @@ function fixture(kind: Kind) {
   });
   const token = () =>
     kind === "event" ? eventSaveBaseline(eventSaved()) : featuredSaveBaseline(featuredSaved());
-  async function render(
+  function render(
     values: Record<string, string>,
     errors: Record<string, string> = {},
     stale = false,
   ) {
     return kind === "event"
-      ? await EventFormPage({
-          mode: "edit",
+      ? renderSitePage({
+          kind: "admin-event-edit",
           row: eventSaved(),
           values,
           errors,
           rosterHiddenNotice: true,
           saveRefused: stale ? "stale" : undefined,
-        })!.toString()
-      : await FeaturedFormPage({
-          mode: "edit",
+        })
+      : renderSitePage({
+          kind: "featured-form",
           row: featuredSaved(),
           values,
           errors,
-          now: new Date("2026-11-10T08:00:00Z"),
           appUrl: origin,
           saveRefused: stale ? "stale" : undefined,
-        })!.toString();
+        });
   }
   async function mount(context: BrowserContext) {
     const sessions = createMemorySessionStore();
@@ -119,7 +127,7 @@ function fixture(kind: Kind) {
       if (request.method() === "GET")
         return route.fulfill({
           contentType: "text/html",
-          body: await render({ ...savedValues(kind, title), saved_baseline: await token() }),
+          body: render({ ...savedValues(kind, title), saved_baseline: await token() }),
         });
       const values = Object.fromEntries(new URLSearchParams(request.postData() ?? ""));
       const stale = values.saved_baseline !== (await token());
@@ -135,7 +143,7 @@ function fixture(kind: Kind) {
         return route.fulfill({
           status: stale ? 409 : 422,
           contentType: "text/html",
-          body: await render(values, errors, stale),
+          body: render(values, errors, stale),
         });
       title = values.title!;
       version++;

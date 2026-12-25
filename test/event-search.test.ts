@@ -2,7 +2,7 @@ import { serializeSigned } from "hono/utils/cookie";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { eventSearchLogs, events } from "../src/db/admin-schema";
 import { createDb, type Db } from "../src/db/index";
 import {

@@ -6,7 +6,7 @@ import {
   FUNNEL_READ_DEADLINE_MS,
   dashboardJoinFunnel,
 } from "../src/admin/join-funnel";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -240,12 +240,9 @@ describe("dashboard route optional analytics (stub ADMIN_DB)", () => {
       await vi.advanceTimersByTimeAsync(FUNNEL_READ_DEADLINE_MS - 1);
       expect(response).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);
-      const statusAtDeadline = response?.status;
-      if (!response) {
-        await vi.advanceTimersByTimeAsync(FUNNEL_READ_DEADLINE_MS);
-      }
-      const html = await (await request).text();
-      expect(statusAtDeadline).toBe(200);
+      const atDeadline = await request;
+      expect(atDeadline.status).toBe(200);
+      const html = await atDeadline.text();
       expect(transaction).toHaveBeenCalledTimes(2);
       expect(html.includes('data-testid="join-funnel"')).toBe(pending === "search");
       expect(html.includes('data-testid="top-zero-searches"')).toBe(pending === "funnel");
@@ -285,7 +282,7 @@ describe("dashboard route optional analytics (stub ADMIN_DB)", () => {
     };
     const res = await app.request("/", { headers: { cookie } }, bindings);
     expect(res.status).toBe(503);
-    expect(await res.text()).toContain("We will be right back");
+    expect(await res.text()).toContain("Admin temporarily unavailable");
     expect(aggregate).toHaveBeenCalledTimes(1);
   });
 

@@ -13,7 +13,6 @@ import { announceSiteChange } from "../../src/discord-live/reader";
 import { handleLiveRequest } from "../../src/discord-live/route";
 import { onCommittedChange } from "../../src/home-cache";
 import { recordBoardView, recordQueuedBoardView } from "../../src/hotzones/board-log";
-import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
 import { prepareKitHomePanels } from "../../src/kit-home-panels";
 import { KIT_SECURITY_TXT_ROUTE } from "../../src/kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "../../src/kit-seo-routes";
@@ -67,6 +66,7 @@ import { kitMcpFamily } from "#lib/server/mcp.ts";
 import { honoFetch } from "#lib/server/hono.ts";
 import { resolveProfileWrite } from "#lib/server/profile-write.ts";
 import { pendingSitePage, renderKitSitePage } from "#lib/server/site-page.ts";
+import { webmcpPilotEnabled, withWebmcpPilot } from "../../src/webmcp-pilot";
 import { installSitePageRenderer } from "../../src/site-page";
 
 installSitePageRenderer(renderKitSitePage);
@@ -84,7 +84,7 @@ const admitCapture: Handle = ({ event, resolve }) => {
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
   if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
-  const response = await dispatchHookRequest(event, {
+  let response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: {
       games: env.IGDB_GAMES_ENABLED,
@@ -127,7 +127,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitStaticTextFamily(env),
       { flag: env.KIT_ROUTE_EVENT_JSON, routes: [KIT_EVENT_JSON_ROUTE] },
       { flag: env.KIT_ROUTE_PUBLIC_API, routes: KIT_PUBLIC_API_ROUTES },
-      { flag: env.KIT_ROUTE_HOTZONE_SIGNAL, routes: [KIT_HOTZONE_SIGNAL_ROUTE] },
       kitMcpFamily(),
       kitEventMarkdownFamily(),
       { flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES },
@@ -200,6 +199,9 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       ? result
       : withErrorReference(event.request, result, observation.requestReference(event.request)),
   );
+  if (!honoOwned && !event.isDataRequest && webmcpPilotEnabled(env)) {
+    response = await withWebmcpPilot(event.request, response);
+  }
   const result =
     typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
       ? captureResponse(event.request, env, response)

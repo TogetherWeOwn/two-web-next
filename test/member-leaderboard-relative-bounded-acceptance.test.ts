@@ -100,7 +100,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ...tbody.matchAll(
           /<tr[^>]*>\s*<td>(\d+)<\/td>\s*<th[^>]*>([^<]+)<\/th>\s*<td>(\d+)<\/td>/g,
         ),
-      ].map((m) => ({ rank: Number(m[1]), username: m[2]!, count: Number(m[3]) }));
+      ].map((m) => ({
+        rank: Number(m[1]),
+        username: m[2]!.replace(/ \(you\)$/, ""),
+        count: Number(m[3]),
+      }));
     };
 
     async function board(query: string, actor: Actor) {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import app from "./app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import type { Env } from "../src/env";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { renderPolicyPage } from "../src/privacy";
@@ -19,13 +20,13 @@ const env: Env = {
 beforeEach(() =>
   vi.stubGlobal(
     "fetch",
-    vi.fn(() => {
-      throw new Error("static theme tests must stay offline");
-    }),
+    vi.fn(async () => Response.json({})),
   ),
 );
 afterEach(() => {
-  expect(fetch).not.toHaveBeenCalled();
+  for (const [url] of vi.mocked(fetch).mock.calls) {
+    expect(url).toBe(`https://discord.com/api/v10/guilds/${env.DISCORD_GUILD_ID}/widget.json`);
+  }
   vi.unstubAllGlobals();
 });
 
@@ -56,10 +57,12 @@ it.each(paths)(
     expect(response.status).toBe(200);
     expect(readStore).not.toHaveBeenCalled();
     expect(response.headers.getSetCookie()).toHaveLength(0);
-    const html = await response.text();
-    expect(html).toContain(
-      `<body class="base-theme ${path === "/join" ? "join" : policy ? "policy" : "content"}-theme"><a class="skip-link"`,
-    );
+    const html = withoutSvelteMarkers(await response.text());
+    expect(html).toMatch(/<div class="base-theme\b[^"]*"[^>]*>\s*<a class="skip-link"/);
+    if (!linked) expect(html).toContain('class="base-theme content-theme"');
+    if (policy) expect(html).toContain('rel="stylesheet" href="/policy.css"');
+    if (path === "/join") expect(html).toMatch(/class="ember-join\b/);
+    else expect(fetch).not.toHaveBeenCalled();
     if (linked) {
       expect(html).toContain('rel="stylesheet" href="/theme.css"');
     } else {
@@ -75,11 +78,11 @@ it.each(paths)(
     expect(html).toContain('class="bar site-header');
     expect(html).toContain('src="/logo.svg" width="180" height="50"');
     expect(html).toContain('aria-label="Primary"');
-    expect(html).toContain(`aria-label="${policy ? "Footer" : "Site"}"`);
+    expect(html).toContain(`aria-label="${linked ? "Footer" : "Site"}"`);
     expect(html).toContain(`<link rel="canonical" href="${env.APP_URL}${path}"`);
     expect(html).not.toContain('<meta name="robots"');
     expect(html.match(/<script\b[^>]*>/gi) ?? []).toEqual(
-      path === "/join" ? ['<script src="/islands/join-widget.js" defer="">'] : [],
+      path === "/join" ? ['<script src="/islands/join-widget.js" defer>'] : [],
     );
     expect(html).not.toContain('action="/logout"');
     if (path !== "/join") {
@@ -91,7 +94,7 @@ it.each(paths)(
 );
 
 it("keeps versioned privacy HTML and the rules date unchanged inside the content shell", async () => {
-  const privacy = await (await app.request("/privacy", {}, env)).text();
+  const privacy = withoutSvelteMarkers(await (await app.request("/privacy", {}, env)).text());
   expect(privacy).toContain(
     `data-testid="privacy-policy">${renderPolicyPage(POLICY_MARKDOWN, "privacy-heading")}</article>`,
   );
@@ -117,12 +120,12 @@ it("keeps the join targets, guarded return path, widget and fallback in the auth
   const next = "/events?month=2026-10";
   const html = await (await app.request(`/join?next=${encodeURIComponent(next)}`, {}, env)).text();
   expect(html).toContain(
-    `href="/auth/discord?next=${encodeURIComponent(next)}" data-testid="signin"`,
+    `href="/auth/discord?next=${encodeURIComponent(next)}" aria-label="Sign in with Discord" data-testid="signin"`,
   );
   expect(html).toContain(`href="/join/discord?next=${encodeURIComponent(next)}"`);
   expect(html).toContain('href="https://discord.gg/fixture" data-testid="join-invite"');
   expect(html).toContain('data-testid="join-widget-load"');
-  expect(html).toContain('<script src="/islands/join-widget.js" defer=""></script>');
+  expect(html).toContain('<script src="/islands/join-widget.js" defer></script>');
   expect(html).not.toContain("<iframe");
   const fallback = await (
     await app.request("/join?next=https://evil.test", {}, { ...env, DISCORD_GUILD_ID: "unset" })

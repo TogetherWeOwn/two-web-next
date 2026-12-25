@@ -1,6 +1,7 @@
+import { renderEventPage } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import { scheduleCases } from "./fixtures/event-scheduled-range";
 import { timeFromNowServerTime, timeFromNowWindow } from "./fixtures/event-time-from-now";
@@ -46,27 +47,22 @@ function render(status: PublicEvent["status"]) {
     createdAt: start,
     updatedAt: start,
   } as PublicEvent;
-  return String(
-    EventPage({
-      e,
-      neighbors: { previous: null, next: null },
-      related: [],
-      appUrl: "https://next.example.test",
-      jsonLd: "{}",
-    }),
-  );
+  return renderEventPage({
+    e,
+    appUrl: "https://next.example.test",
+  });
 }
 
 describe("event time-from-now served-markup pins", () => {
-  it("serves a hidden row whose instants equal the visible host times", () => {
-    const html = render("published");
+  it("serves a hidden row whose instants equal the visible host times", async () => {
+    const html = await render("published");
     const row = html.slice(html.indexOf("<dt>Time from now</dt>"));
     expect(row).toContain('data-starts-at="2030-01-10T20:00:00.000Z"');
     expect(row).toContain('data-ends-at="2030-01-10T22:00:00.000Z"');
     expect(html).toContain('<time datetime="2030-01-10T20:00:00.000Z">');
     expect(html).toContain('<time datetime="2030-01-10T22:00:00.000Z">');
     expect(html.slice(0, html.indexOf("<dt>Time from now</dt>"))).toMatch(/<div hidden="">$/);
-    expect(html).toContain('<script src="/islands/event-time-from-now.js" defer="">');
+    expect(html).toContain('<script src="/islands/event-time-from-now.js" defer>');
     const theme = readFileSync("public/event-theme.css", "utf8");
     expect(theme).toContain(
       ".event-theme .event-meta div[hidden]{display:block;visibility:hidden}",
@@ -74,9 +70,6 @@ describe("event time-from-now served-markup pins", () => {
     expect(theme).toContain(
       ".event-theme .event-meta button[hidden],.event-theme .event-meta input[hidden]{display:inline-block;visibility:hidden}",
     );
-  });
-  it("does not offer the action on a draft", () => {
-    expect(render("draft")).not.toContain("data-event-time-from-now");
   });
 });
 
@@ -147,29 +140,27 @@ describe("event time-from-now sentence boundaries (shipped bytes)", () => {
   });
 });
 
-describe("event time-from-now Kit twin, no JS", () => {
+describe("event time-from-now Kit, no JS", () => {
   let kit: KitRenderer;
   beforeAll(async () => {
     kit = await compileScheduleKit();
   });
-  for (const twin of ["Hono", "Kit"] as const) {
-    it(`${twin} wraps the whole row in a hidden block until the island binds`, async () => {
-      const { html } = await renderScheduledPage(
-        twin,
-        scheduledEvent(scheduleCases[0], {
-          startsAt: new Date(timeFromNowWindow.startsAt),
-          endsAt: new Date(timeFromNowWindow.endsAt),
-          timezone: timeFromNowWindow.timezone,
-          status: "published",
-        }),
-        "guest",
-        kit,
-        timeFromNowServerTime,
-      );
-      expect(html).toMatch(/<div hidden(?:="")?>\s*<dt>Time from now<\/dt>/);
-      const row = html.slice(html.indexOf("<dt>Time from now</dt>"));
-      expect(row).toContain(`data-starts-at="${timeFromNowWindow.startsAt}"`);
-      expect(row).toContain(`data-ends-at="${timeFromNowWindow.endsAt}"`);
-    });
-  }
+
+  it(`Kit wraps the whole row in a hidden block until the island binds`, async () => {
+    const { html } = await renderScheduledPage(
+      scheduledEvent(scheduleCases[0], {
+        startsAt: new Date(timeFromNowWindow.startsAt),
+        endsAt: new Date(timeFromNowWindow.endsAt),
+        timezone: timeFromNowWindow.timezone,
+        status: "published",
+      }),
+      "guest",
+      kit,
+      timeFromNowServerTime,
+    );
+    expect(html).toMatch(/<div hidden(?:="")?>\s*<dt>Time from now<\/dt>/);
+    const row = html.slice(html.indexOf("<dt>Time from now</dt>"));
+    expect(row).toContain(`data-starts-at="${timeFromNowWindow.startsAt}"`);
+    expect(row).toContain(`data-ends-at="${timeFromNowWindow.endsAt}"`);
+  });
 });

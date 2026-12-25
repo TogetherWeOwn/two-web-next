@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath, URL as NodeURL } from "node:url";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
@@ -13,7 +11,7 @@ import {
   type Sql,
 } from "../src/sessions";
 import { WRITE_THROTTLE_PER_MINUTE, type EnvWithThrottle } from "../src/throttle";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import app from "./app";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -509,8 +507,8 @@ describe("sign out everywhere admission matches POST /logout", () => {
   });
 });
 
-describe("sign out everywhere renders on both twins", () => {
-  it("RED: Hono profile header renders the everywhere form next to sign-out on /profile and /members/:id", async () => {
+describe("sign out everywhere on profiles", () => {
+  it("profile header renders the everywhere form next to sign-out on /profile and /members/:id", async () => {
     const sessions = createMemorySessionStore();
     const cookie = (
       await mint(sessions, {
@@ -538,7 +536,7 @@ describe("sign out everywhere renders on both twins", () => {
         timezone: null,
       },
     ];
-    const profiles = profilesApp({
+    const profiles = profilePages({
       sessionStore: sessions,
       store: createMemoryProfileStore(members),
       accessLog: async () => true,
@@ -549,10 +547,7 @@ describe("sign out everywhere renders on both twins", () => {
       expect(res.status, `${path} must render for a signed-in member`).toBe(200);
       const html = await res.text();
       expect(html, `${path} keeps the single-session sign-out`).toContain(SINGLETON_FORM);
-      expect(
-        html,
-        `RED fails here on the pre-change head: ${path} lacks the everywhere form; passing condition is a POST ${EVERYWHERE_PATH} form with ${EVERYWHERE_TESTID} beside sign-out`,
-      ).toContain(
+      expect(html).toContain(
         `<form method="post" action="${EVERYWHERE_PATH}" data-testid="${EVERYWHERE_TESTID}">`,
       );
       expect(html, `${path} everywhere button copy`).toContain(EVERYWHERE_COPY);
@@ -560,29 +555,6 @@ describe("sign out everywhere renders on both twins", () => {
       expect(header, `${path} header must hold both forms`).toContain(SINGLETON_FORM);
       expect(header, `${path} header must hold the everywhere form`).toContain(EVERYWHERE_TESTID);
     }
-  });
-
-  it("RED: Kit ProfileView renders the same everywhere form beside sign-out", () => {
-    const source = readFileSync(
-      fileURLToPath(new NodeURL("../web/src/lib/ProfileView.svelte", import.meta.url)),
-      "utf8",
-    );
-    expect(source, "Kit keeps the single-session sign-out").toContain(
-      'data-testid="profile-signout"',
-    );
-    expect(
-      source,
-      `RED fails here on the pre-change head: ProfileView.svelte lacks action="${EVERYWHERE_PATH}"`,
-    ).toContain(`action="${EVERYWHERE_PATH}"`);
-    expect(
-      source,
-      `RED fails here on the pre-change head: ProfileView.svelte lacks ${EVERYWHERE_TESTID}`,
-    ).toContain(`data-testid="${EVERYWHERE_TESTID}"`);
-    expect(
-      source,
-      "RED fails here on the pre-change head: ProfileView.svelte lacks the everywhere copy",
-    ).toContain(EVERYWHERE_COPY);
-    expect(source, "Kit form must POST like the Hono twin").toContain('method="post"');
   });
 });
 

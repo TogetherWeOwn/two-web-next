@@ -13,7 +13,7 @@ import {
   PROFILE_OPENED_AT_FIELD,
   profileClientErrors,
 } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -65,7 +65,7 @@ async function setup(leaderboardOptOut = false) {
   };
   const store = createMemoryProfileStore([member]);
   const save = vi.spyOn(store, "save");
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async () => true,

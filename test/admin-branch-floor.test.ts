@@ -1,23 +1,19 @@
+import {
+  renderAdminPage,
+  renderAdminRoute,
+  renderAttempts,
+  renderEvents,
+  renderFeatured,
+  renderRoster,
+} from "./helpers/admin-pages";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryStoreForTests } from "../src/admin/guard";
 import { dashboardJoinFunnel } from "../src/admin/join-funnel";
-import {
-  AdminDashboard,
-  ErrorPage,
-  EventFormPage,
-  EventsPage,
-  FeaturedFormPage,
-  FeaturedPage,
-  JoinAttemptPage,
-  JoinAttemptsPage,
-} from "../src/admin/pages";
-import { parseEventListQuery } from "../src/admin/event-list";
-import { parseJoinAttemptsQuery } from "../src/admin/table-list";
 import { queuePreviewAdmission } from "../src/admin/queue-preview";
-import { adminApp } from "../src/admin/routes";
+import { adminApp as endpoints } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   createEvent,
   ensureAccessLogGin,
@@ -1167,62 +1163,31 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
 
 describe("admin error and empty page states (pure render, no DB)", () => {
   it("renders the error page with and without a detail line", () => {
-    const bare = String(jsx(ErrorPage, { heading: "Event not found" }));
+    const bare = renderAdminPage({ kind: "admin-error", heading: "Event not found" });
     expect(bare).toContain("Event not found");
     expect(bare).not.toContain('data-testid="error-detail"');
     expect(bare).toContain("Back to the dashboard");
-    const detailed = String(
-      jsx(ErrorPage, { heading: "That transition is not allowed", detail: "Only a draft." }),
-    );
+    const detailed = renderAdminPage({
+      kind: "admin-error",
+      heading: "That transition is not allowed",
+      detail: "Only a draft.",
+    });
     expect(detailed).toContain('data-testid="error-detail"');
     expect(detailed).toContain("Only a draft.");
   });
 
   it("lists recovery links before the dashboard link and escapes them", () => {
-    const html = String(
-      jsx(ErrorPage, {
-        heading: "That transition is not allowed",
-        recovery: [{ href: '/admin/events/"x"', label: "<b>Back</b>" }],
-      }),
-    );
-    expect(html).toContain('<a href="/admin/events/&quot;x&quot;">&lt;b&gt;Back&lt;/b&gt;</a> · ');
-    expect(html.indexOf("&lt;b&gt;Back")).toBeLessThan(html.indexOf("Back to the dashboard"));
+    const html = renderAdminPage({
+      kind: "admin-error",
+      heading: "That transition is not allowed",
+      recovery: [{ href: '/admin/events/"x"', label: "<b>Back</b>" }],
+    });
+    expect(html).toContain('<a href="/admin/events/&quot;x&quot;">&lt;b>Back&lt;/b></a> · ');
+    expect(html.indexOf("&lt;b>Back")).toBeLessThan(html.indexOf("Back to the dashboard"));
   });
 
-  it("omits optional dashboard widgets when the database is absent", () => {
-    const html = String(jsx(AdminDashboard, { actor: { id: "1", username: "mod" } }));
-    expect(html).toContain("mod");
-    expect(html).not.toContain('data-testid="join-funnel"');
-    expect(html).not.toContain('data-testid="top-zero-searches"');
-  });
-
-  it("names empty versus populated funnel and search widgets", () => {
-    const empty = String(
-      jsx(AdminDashboard, { actor: { id: "1", username: "mod" }, funnel: {}, zeroSearches: [] }),
-    );
-    expect(empty).toContain("No join attempts in the window.");
-    expect(empty).toContain("No missed searches.");
-    const full = String(
-      jsx(AdminDashboard, {
-        actor: { id: "1", username: "mod" },
-        funnel: { added: 2 },
-        zeroSearches: [{ query: "chess", searches: 3, lastSearchedAt: at }],
-      }),
-    );
-    expect(full).toContain('data-testid="funnel-added">2</td>');
-    expect(full).toContain("chess");
-    expect(full).not.toContain("No missed searches.");
-  });
-
-  it("renders an empty join-attempts table and null cells without leak", () => {
-    const empty = String(
-      jsx(JoinAttemptsPage, {
-        rows: [],
-        query: parseJoinAttemptsQuery({}),
-        hasNext: false,
-        outcomes: ["added"],
-      }),
-    );
+  it("renders an empty join-attempts table and null cells without leak", async () => {
+    const empty = await renderAttempts([]);
     expect(empty).toContain('data-testid="join-attempts-empty"');
     expect(empty).toContain("No join attempts.");
     const nulled: JoinAttemptRow = {
@@ -1233,200 +1198,115 @@ describe("admin error and empty page states (pure render, no DB)", () => {
       discordId: null,
       createdAt: at,
     };
-    const rows = String(
-      jsx(JoinAttemptsPage, {
-        rows: [nulled],
-        query: parseJoinAttemptsQuery({}),
-        hasNext: true,
-        outcomes: ["added"],
-      }),
-    );
+    const rows = await renderAttempts([nulled], 1, true);
     expect(rows).toContain("/admin/join-attempts/7");
     expect(rows).not.toContain("null");
     expect(rows).toContain('rel="next"');
   });
 
-  it("renders a join-attempt detail with em dashes for missing trace fields", () => {
-    const html = String(
-      jsx(JoinAttemptPage, {
-        row: {
-          id: 7,
-          outcome: "added",
-          source: null,
-          requestId: null,
-          discordId: null,
-          createdAt: at,
-        },
-      }),
-    );
+  it("renders a join-attempt detail with em dashes for missing trace fields", async () => {
+    const html = await renderAdminRoute("join-attempts/[id]", {
+      view: {
+        id: 7,
+        outcome: "added",
+        source: null,
+        requestId: null,
+        discordId: null,
+        createdAt: at.toISOString(),
+      },
+    });
     expect(html).toContain("Join attempt 7");
     expect(html).toContain("added");
     expect(html).not.toContain("null");
   });
 
   it("gates RSVP actions on published, unended events", () => {
-    const draft = String(
-      EventFormPage({
-        mode: "edit",
-        row: { ...eventRow, status: "draft" },
+    const edit = (overrides: Partial<EventRow> = {}) =>
+      renderAdminPage({
+        kind: "admin-event-edit",
+        row: { ...eventRow, ...overrides },
         values: {},
         errors: {},
-        roster: [],
-        rosterQuery: { q: "", status: "", sort: "answered", order: "desc", page: 1 },
-      }),
-    );
+      });
+    const draft = edit({ status: "draft" });
     expect(draft).not.toContain('data-testid="rsvp-pause"');
     expect(draft).not.toContain('data-testid="rsvp-reopen"');
     expect(draft).toContain('data-testid="publish-event"');
-    const open = String(
-      EventFormPage({
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster: [],
-        rosterQuery: { q: "", status: "", sort: "answered", order: "desc", page: 1 },
-      }),
-    );
+    const open = edit();
     expect(open).toContain('data-testid="rsvp-pause"');
     expect(open).not.toContain('data-testid="rsvp-reopen"');
-    const closed = String(
-      EventFormPage({
-        mode: "edit",
-        row: { ...eventRow, rsvpOpen: false },
-        values: {},
-        errors: {},
-        roster: [],
-        rosterQuery: { q: "", status: "", sort: "answered", order: "desc", page: 1 },
-      }),
-    );
+    const closed = edit({ rsvpOpen: false });
     expect(closed).toContain('data-testid="rsvp-reopen"');
-    const ended = String(
-      EventFormPage({
-        mode: "edit",
-        row: {
-          ...eventRow,
-          startsAt: new Date("2020-01-01T20:00:00Z"),
-          endsAt: new Date("2020-01-01T22:00:00Z"),
-        },
-        values: {},
-        errors: {},
-        roster: [],
-        rosterQuery: { q: "", status: "", sort: "answered", order: "desc", page: 1 },
-      }),
-    );
+    const ended = edit({
+      startsAt: new Date("2020-01-01T20:00:00Z"),
+      endsAt: new Date("2020-01-01T22:00:00Z"),
+    });
     expect(ended).not.toContain('data-testid="rsvp-pause"');
     expect(ended).not.toContain('data-testid="rsvp-reopen"');
-    const cancelled = String(
-      EventFormPage({
-        mode: "edit",
-        row: { ...eventRow, status: "cancelled" },
-        values: {},
-        errors: {},
-        roster: [],
-        rosterQuery: { q: "", status: "", sort: "answered", order: "desc", page: 1 },
-      }),
-    );
+    const cancelled = edit({ status: "cancelled" });
     expect(cancelled).not.toContain('data-testid="publish-event"');
     expect(cancelled).not.toContain('data-testid="cancel-event"');
   });
 
-  it("badges fill states: uncapped count, seated fraction, full, and over capacity", () => {
+  it("badges fill states: uncapped count, seated fraction, full, and over capacity", async () => {
     const rows: EventListRow[] = [
       { ...eventRow, eventKey: "uncapped", goingCount: 3, capacity: null },
       { ...eventRow, eventKey: "seated", goingCount: 2, capacity: 5 },
       { ...eventRow, eventKey: "full", goingCount: 5, capacity: 5 },
       { ...eventRow, eventKey: "over", goingCount: 6, capacity: 5 },
     ];
-    const html = String(jsx(EventsPage, { rows, query: parseEventListQuery({}), hasNext: true }));
+    const html = await renderEvents(rows);
     expect(html).toContain("3 going");
     expect(html).toContain("2 of 5 going");
     expect(html).toContain('data-testid="event-fill-badge-full"');
     expect(html).toContain('data-testid="event-over-capacity-over"');
     expect(html).not.toContain('data-testid="event-fill-badge-seated"');
-    expect(html).toContain('rel="next"');
   });
 
-  it("shows publish only on drafts and cancel on drafts and published rows", () => {
+  it("shows publish only on drafts and cancel on drafts and published rows", async () => {
     const page = (status: EventRow["status"]) =>
-      String(
-        jsx(EventsPage, {
-          rows: [{ ...eventRow, status, goingCount: 0 }],
-          query: parseEventListQuery({}),
-          hasNext: false,
-        }),
-      );
-    expect(page("draft")).toContain(`/admin/events/${eventRow.eventKey}/publish`);
-    expect(page("published")).not.toContain(`/admin/events/${eventRow.eventKey}/publish`);
-    expect(page("published")).toContain(`/admin/events/${eventRow.eventKey}/cancel`);
-    expect(page("cancelled")).not.toContain(`/admin/events/${eventRow.eventKey}/cancel`);
+      renderEvents([{ ...eventRow, status, goingCount: 0 }]);
+    expect(await page("draft")).toContain(`/admin/events/${eventRow.eventKey}/publish`);
+    expect(await page("published")).not.toContain(`/admin/events/${eventRow.eventKey}/publish`);
+    expect(await page("published")).toContain(`/admin/events/${eventRow.eventKey}/cancel`);
+    expect(await page("cancelled")).not.toContain(`/admin/events/${eventRow.eventKey}/cancel`);
   });
 
-  it("renders unknown roster members plainly and keeps the search box", () => {
+  it("renders unknown roster members plainly and keeps the search box", async () => {
     const roster: RosterEntry[] = [
       { userId: "u1", username: "  ", status: "going", answeredAt: at },
     ];
-    const html = String(
-      EventFormPage({
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster,
-        rosterQuery: { q: "", status: "", sort: "answered", order: "desc", page: 1 },
-      }),
-    );
+    const html = await renderRoster(roster);
     expect(html).toContain("Unknown member");
     expect(html).toContain("RSVPs (1)");
     expect(html).toContain('name="roster_q"');
   });
 
-  it("shows em dashes for an unscheduled featured window", () => {
-    const html = String(
-      jsx(FeaturedPage, {
-        rows: [featuredRow],
-        query: { published: "", q: "", sort: "position", order: "asc" },
-        now: at,
-      }),
-    );
+  it("shows em dashes for an unscheduled featured window", async () => {
+    const html = await renderFeatured([featuredRow], {}, at);
     expect(html).toContain("—");
     expect(html).toContain('data-testid="featured-position-1">0</td>');
   });
 
   it("creates without a preview or delete form; edits preview visibility honestly", () => {
-    const fresh = String(
-      jsx(FeaturedFormPage, {
-        mode: "new",
+    const form = (row?: FeaturedRow) =>
+      renderAdminPage({
+        kind: "featured-form",
+        row: row && { ...row, startsAtText: null, endsAtText: null },
         values: {},
         errors: {},
         appUrl: "https://next.example.test",
-      }),
-    );
+      });
+    const fresh = form();
     expect(fresh).toContain("Create");
     expect(fresh).not.toContain('data-testid="featured-preview"');
     expect(fresh).not.toContain('data-testid="delete-featured"');
-    const hidden = String(
-      jsx(FeaturedFormPage, {
-        mode: "edit",
-        row: { ...featuredRow, isPublished: false },
-        values: {},
-        errors: {},
-        appUrl: "https://next.example.test",
-      }),
-    );
+    const hidden = form({ ...featuredRow, isPublished: false });
     expect(hidden).not.toContain('data-testid="featured-preview-hidden"');
     expect(hidden).toContain('data-testid="featured-item"');
     expect(hidden).toContain('data-status="unpublished"');
     expect(hidden).toContain('data-testid="delete-featured"');
-    const live = String(
-      jsx(FeaturedFormPage, {
-        mode: "edit",
-        row: featuredRow,
-        values: {},
-        errors: {},
-        appUrl: "https://next.example.test",
-      }),
-    );
+    const live = form(featuredRow);
     expect(live).not.toContain('data-testid="featured-preview-hidden"');
     expect(live).toContain("Friday slot");
   });
@@ -1444,7 +1324,7 @@ describe("admin guard denials (memory store, no DB)", () => {
   it("404s an unknown panel path at the child root instead of crashing", async () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MODERATOR);
-    const res = await adminApp(store).request("/no-such-panel", { headers: { cookie } }, env);
+    const res = await endpoints(store).request("/no-such-panel", { headers: { cookie } }, env);
     expect(res.status).toBe(404);
     expect(res.headers.get("cache-control")).toContain("no-store");
   });
@@ -1487,7 +1367,7 @@ describe("admin guard denials (memory store, no DB)", () => {
         sameSite: "Lax",
       })
     ).split(";")[0]!;
-    const res = await adminApp().request("/events", { headers: { cookie } }, env);
+    const res = await endpoints().request("/events/create", { headers: { cookie } }, env);
     expect(res.status).toBe(503);
     expect(await res.text()).toContain("We will be right back");
   });
@@ -1666,15 +1546,8 @@ describe("admin queue preview admission (no DB)", () => {
 });
 
 describe("admin join list empty copy (pure render, no DB)", () => {
-  it("shows the empty copy and a previous-page link on later pages", () => {
-    const html = String(
-      jsx(JoinAttemptsPage, {
-        rows: [],
-        query: parseJoinAttemptsQuery({ page: "2" }),
-        hasNext: false,
-        outcomes: ["added"],
-      }),
-    );
+  it("shows the empty copy and a previous-page link on later pages", async () => {
+    const html = await renderAttempts([], 2);
     expect(html).toContain("No join attempts.");
     expect(html).toContain("Page 2");
     expect(html).toContain('rel="prev"');

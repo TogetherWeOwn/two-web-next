@@ -264,11 +264,12 @@ export function kitEventDetailStore(env: Env): KitEventDetailStore {
 export { formatEventWhen } from "./date-format";
 
 function toLink(link: EventLink, now: Date, zone: string): KitEventDetailLink {
+  const datetime = instantIso(link.startsAt);
   return {
     key: link.eventKey,
     title: link.title,
-    whenText: `${cardTimeLabel(link.startsAt, zone)} ${zone}`,
-    datetime: link.startsAt.toISOString(),
+    whenText: datetime ? `${cardTimeLabel(link.startsAt, zone)} ${zone}` : "",
+    datetime,
     location: link.location,
     game: link.game || null,
     availability: eventLinkAvailability(link, now),

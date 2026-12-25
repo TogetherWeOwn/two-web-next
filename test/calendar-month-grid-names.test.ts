@@ -1,6 +1,7 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+import { renderCalendarPage } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
-import { EventsCalendarPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import {
   calendarJumpUrl,
@@ -79,7 +80,7 @@ async function renderGrid(upcoming: (PublicEvent | DiscordTransient)[]): Promise
     past: false,
     page: 1,
   };
-  return jsx(EventsCalendarPage, {
+  return renderCalendarPage({
     state,
     upcoming,
     past: [],
@@ -93,7 +94,7 @@ async function renderGrid(upcoming: (PublicEvent | DiscordTransient)[]): Promise
     member: false,
     inviteUrl: "https://discord.gg/fixture",
     appUrl: APP_URL,
-  }).toString();
+  });
 }
 
 interface GridLink {
@@ -104,12 +105,12 @@ interface GridLink {
 
 function gridLinks(html: string): GridLink[] {
   const links: GridLink[] = [];
-  const re = /<a([^>]*?)data-cal-jump([^>]*?)>([\s\S]*?)<\/a>/g;
+  const re = /<a((?:[^">]|"[^"]*")*?)data-cal-jump((?:[^">]|"[^"]*")*?)>([\s\S]*?)<\/a>/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
     const attrs = `${m[1] ?? ""}data-cal-jump${m[2] ?? ""}`;
     const href = /href="([^"]*)"/.exec(attrs)?.[1] ?? "";
-    links.push({ href, attrs, visible: (m[3] ?? "").trim() });
+    links.push({ href, attrs, visible: withoutSvelteMarkers(m[3] ?? "").trim() });
   }
   return links;
 }
@@ -169,7 +170,7 @@ describe("month grid accessible names", () => {
     ] as const) {
       const name = ariaOf(link.attrs)!;
       expect(name).toContain(e.title);
-      expect(name.length).toBeGreaterThan(link.visible.length);
+      expect(name.length).toBeGreaterThan(link.visible.replace(/<[^>]+>/g, "").length);
       expectNameLeadsWithVisible(name, link);
       expect(name).toContain(wallTimeHm(e.startsAt, ZONE));
       expect(name).toContain(cardDayLabel(e.startsAt, ZONE));
@@ -202,7 +203,7 @@ describe("month grid accessible names", () => {
     });
     const html = await renderGrid([uni, evil, d]);
     expect(html).not.toContain("<script>alert");
-    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&lt;script>");
     const links = gridLinks(html);
     expect(links).toHaveLength(3);
     const byHref = new Map(links.map((l) => [l.href, l]));
@@ -249,7 +250,7 @@ describe("month grid accessible names", () => {
       past: false,
       page: 1,
     };
-    const febHtml = await jsx(EventsCalendarPage, {
+    const febHtml = await renderCalendarPage({
       state: febState,
       upcoming: [feb],
       past: [],
@@ -263,7 +264,7 @@ describe("month grid accessible names", () => {
       member: false,
       inviteUrl: "https://discord.gg/fixture",
       appUrl: APP_URL,
-    }).toString();
+    });
     for (const [e, html] of [
       [jan, janHtml],
       [feb, febHtml],
@@ -305,7 +306,7 @@ describe("month grid accessible names", () => {
     const cell = new RegExp(`<td[^>]*data-date="2030-01-14"[^>]*>([\\s\\S]*?)</td>`).exec(
       html,
     )![1]!;
-    expect(cell).toContain(
+    expect(withoutSvelteMarkers(cell!)).toContain(
       '>20:00 America/New_York NY raid night <span data-testid="event-schedule-availability">No seat limit</span></a>',
     );
   });

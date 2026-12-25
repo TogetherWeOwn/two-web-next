@@ -29,7 +29,12 @@ const jobs = readWranglerConfig(readFileSync("wrangler.jobs.jsonc", "utf8"));
 
 const LEGACY_ADMIN_REDIRECTS = ["/admin/events/create", "/admin/events/:key/edit"];
 const pagePaths = ROUTE_MANIFEST.filter(({ path }) => !LEGACY_ADMIN_REDIRECTS.includes(path)).map(
-  ({ path }) => path.replace(":id", "1").replace(":key", "event").replace(":user", "1"),
+  ({ path }) =>
+    path
+      .replace(":id", "1")
+      .replace(":key", "event")
+      .replace(":user", "1")
+      .replace(":signal", "unknown"),
 );
 
 function pageDeps(appUrl: string) {
@@ -74,8 +79,10 @@ async function dispatchPage(
     deps?: ReturnType<typeof pageDeps> & Partial<HookDispatchDeps>;
   } = {},
 ) {
-  const request = new Request(new URL(path, origin), init);
-  const url = new URL(request.url);
+  const url = new URL(path, origin);
+  const target = new URL(url);
+  if (isDataRequest) target.pathname = target.pathname.replace(/\/$/, "") + "/__data.json";
+  const request = new Request(target, init);
   const event = { request, url, route: { id: routeId ?? url.pathname }, isDataRequest };
   const response = await dispatchHookRequest(event, deps);
   const owner = response.headers.get(KIT_RENDERER_HEADER) === KIT_RENDERER_VALUE ? "kit" : "hono";
@@ -308,10 +315,10 @@ describe("page ownership", () => {
     expect((await dispatchPage(path)).owner).toBe("hono");
   });
 
-  it("answers data requests from Hono because no page hydrates", async () => {
+  it("refuses the literal hotzone data path as an unknown signal and passes other data requests to the fallback", async () => {
     for (const path of pagePaths) {
       const { owner } = await dispatchPage(path, { isDataRequest: true });
-      expect(owner, path).toBe("hono");
+      expect(owner, path).toBe(path === "/hotzones" ? "kit" : "hono");
     }
   });
 

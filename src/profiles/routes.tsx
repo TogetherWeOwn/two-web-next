@@ -1,8 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../env";
-import { registerMemberLeaderboardRoutes } from "../leaderboards/routes";
-import { profileError, registerGate } from "./routes-gate";
-import { registerReadRoutes } from "./routes-reads";
+import { memberGate, profileError, registerGate } from "./routes-gate";
 import type { ProfileDeps, Vars } from "./routes-shared";
 import { profileStores } from "./routes-stores";
 import { registerWriteRoutes } from "./routes-writes";
@@ -15,8 +13,7 @@ export function profilesApp(deps: ProfileDeps = {}) {
   app.onError(profileError);
   const stores = profileStores(deps);
   registerGate(app, deps, stores);
-  registerReadRoutes(app, stores);
-  registerMemberLeaderboardRoutes(app, deps, stores);
+  app.use("/leaderboards/members", memberGate(deps));
   registerWriteRoutes(app, deps, stores);
   return app;
 }

@@ -7,7 +7,9 @@ import {
   REGIONS,
 } from "../src/timezone-planner";
 
-import { TimezonePlanner } from "../src/timezone-planner-view";
+import { afterAll } from "vitest";
+const planner = await createKitSsrRenderer("web/src/lib/TimezonePlanner.svelte");
+afterAll(planner.cleanup);
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
@@ -74,7 +76,7 @@ describe("squad timezone calculations", () => {
     ] as const) {
       const plan = planSquad(params(`date=2027-01-09&at=1799524800&${query}`));
       expect(plan.regions).toEqual(regions);
-      const html = await TimezonePlanner({ plan }).toString();
+      const html = withoutSvelteMarkers(planner.renderPage({}, { plan }));
       expect(html).toContain("&lt;t:");
       expect(html).not.toMatch(/value="(?:uk|eu-central)"/);
     }
@@ -114,9 +116,9 @@ it("renders the Kit planner with the hooks its script reads", async () => {
 
 it("renders the starter selections and Discord codes in the SSR component", async () => {
   const plan = planSquad(new URL(plannerPath(OPEN_LOBBY_EXAMPLE), origin).searchParams);
-  const html = await TimezonePlanner({ plan }).toString();
+  const html = withoutSvelteMarkers(planner.renderPage({}, { plan }));
   expect(html).toContain('name="region"');
   expect(html).toContain('value="1799524800" selected=""');
   expect(html).toContain("Sat, 3:00 PM EST");
-  expect(html).toContain("&lt;t:1799524800:t&gt;");
+  expect(html).toContain("&lt;t:1799524800:t>");
 });

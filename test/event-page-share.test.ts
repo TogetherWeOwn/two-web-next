@@ -3,7 +3,7 @@ import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -186,8 +186,8 @@ describe("Event detail share matrix (fixture-only)", () => {
     expect(html).toContain("Log in with Discord");
     expect(html).not.toContain('data-testid="event-attendees"');
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
-    expect(html).toContain("Who&#39;s going");
-    expect(html).toContain("sign in to see who&#39;s in");
+    expect(html).toContain("Who's going");
+    expect(html).toContain("sign in to see who's in");
     expect(html).toContain(`href="/auth/discord?next=${encodeURIComponent(PATH)}"`);
     expect(html).not.toContain("/members/");
     expect(html).not.toContain(">member</a>");
@@ -218,7 +218,7 @@ describe("Event detail share matrix (fixture-only)", () => {
     const html = await (await source.request(await source.cookie())).text();
     expect(html).not.toContain('data-testid="event-join-pitch"');
     expect(html).toContain('data-testid="rsvp-confirmed"');
-    expect(html).toContain("You&#39;re in");
+    expect(html).toContain("You're in");
     expect(html).toContain('data-testid="rsvp-withdraw"');
     expect(html).toContain('data-testid="event-attendees"');
     expect(html).toContain(`<a href="/members/${MEMBER_ID}">member</a>`);
@@ -240,7 +240,7 @@ describe("Event detail share matrix (fixture-only)", () => {
     expect(html).toContain("<span data-count>4 of 4 going</span>");
     expect(html).toContain('data-testid="event-spots-left"');
     expect(html).toContain(">Full</span>");
-    expect(html).toContain("This one&#39;s full. Cap is 4.");
+    expect(html).toContain("This one's full. Cap is 4.");
     expect(html).toContain('data-testid="waitlist-join"');
     expect(html).not.toContain('data-testid="rsvp-going"');
   });
@@ -250,7 +250,7 @@ describe("Event detail share matrix (fixture-only)", () => {
     const html = await (await source.request(await source.cookie())).text();
     expect(html).toContain("<span data-count>6 of 4 going</span>");
     expect(html).toContain(">Full</span>");
-    expect(html).toContain("This one&#39;s full. Cap is 4.");
+    expect(html).toContain("This one's full. Cap is 4.");
     expect(html).toContain('data-testid="waitlist-join"');
     expect(html).not.toContain('data-testid="rsvp-going"');
   });
@@ -267,7 +267,7 @@ describe("Event detail share matrix (fixture-only)", () => {
       const response = await source.request();
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain('data-testid="event-ics"');
+      expect(html.includes('data-testid="event-ics"')).toBe(_label !== "negative");
       expect(html).toContain('data-testid="event-copy-link"');
       expect(html).not.toContain('data-testid="event-google-calendar"');
       expect(html).not.toContain("calendar.google.com");
@@ -288,12 +288,7 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
 
   it.each([
     ["past status", { status: "past" }, "This one has been and gone", false],
-    [
-      "ended event",
-      { startsAt: PAST_START, endsAt: PAST_END },
-      "This one has been and gone",
-      false,
-    ],
+    ["ended event", { startsAt: PAST_START, endsAt: PAST_END }, "Sign-up record", false],
     ["paused RSVPs", { rsvpOpen: false }, "RSVPs are paused for this event", false],
     ["draft", { status: "draft" }, "Not published yet", true],
   ])(
@@ -305,8 +300,11 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
       expect(response.status).toBe(200);
       const html = await response.text();
       expect(html).toContain(verdict);
-      expect(html).toContain('data-testid="event-roster-empty"');
-      expect(html).toContain("No one is listed as going yet.");
+      if (_label === "ended event") expect(html).toContain("No sign-ups are listed.");
+      else {
+        expect(html).toContain('data-testid="event-roster-empty"');
+        expect(html).toContain("No one is listed as going yet.");
+      }
       expect(html).not.toMatch(/No RSVPs(\.| yet)/);
       expect(html).not.toContain("RSVP to start the list");
     },
@@ -314,7 +312,7 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
 
   it.each([
     ["past status", { status: "past" }, "This one has been and gone"],
-    ["ended event", { startsAt: PAST_START, endsAt: PAST_END }, "This one has been and gone"],
+    ["ended event", { startsAt: PAST_START, endsAt: PAST_END }, "Sign-up record"],
     ["paused RSVPs", { rsvpOpen: false }, "Log in with Discord"],
   ])(
     "guest on a zero-named-going event sees a plain line on %s, never a be-the-first nudge",
@@ -325,8 +323,11 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
       expect(response.status).toBe(200);
       const html = await response.text();
       expect(html).toContain(rsvpCopy);
-      expect(html).toContain('data-testid="event-roster-guest-nudge"');
-      expect(html).toContain("No one is listed as going yet.");
+      if (_label === "ended event") expect(html).toContain("No sign-ups are listed.");
+      else {
+        expect(html).toContain('data-testid="event-roster-guest-nudge"');
+        expect(html).toContain("No one is listed as going yet.");
+      }
       expect(html).not.toMatch(/No RSVPs(\.| yet)/);
       expect(html).not.toContain("sign in to be the first");
     },
@@ -351,8 +352,11 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
       expect(response.status).toBe(200);
       const html = await response.text();
       expect(html).toMatch(answerCopy);
-      expect(html).toContain('data-testid="event-roster-empty"');
-      expect(html).toContain("No one is listed as going yet.");
+      if (_label === "ended event") expect(html).toContain("No sign-ups are listed.");
+      else {
+        expect(html).toContain('data-testid="event-roster-empty"');
+        expect(html).toContain("No one is listed as going yet.");
+      }
       expect(html).not.toMatch(/No RSVPs(\.| yet)/);
       expect(html).not.toContain("RSVP to start the list");
     },
@@ -383,6 +387,6 @@ describe("Event detail closed/paused roster copy (fixture-only)", () => {
     expect(html).toContain("This one has been and gone");
     expect(html).toContain('data-testid="event-roster-guest-nudge"');
     expect(html).toContain("2 going");
-    expect(html).toContain("sign in to see who&#39;s in");
+    expect(html).toContain("sign in to see who's in");
   });
 });

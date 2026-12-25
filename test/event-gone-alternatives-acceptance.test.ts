@@ -10,7 +10,7 @@ import type { Env } from "../src/env";
 import type { EventLink, PublicEvent } from "../src/events/reads";
 import { resolveEventState, type EventStateStore } from "../src/kit-event-states";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
 
 const APP_URL = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -79,7 +79,7 @@ const RELATED: EventLink[] = [
   },
 ];
 
-function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {}) {
+function servedFixture(opts: { related?: EventLink[]; relatedError?: Error } = {}) {
   const row = cancelledRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof CancelledRow)[];
   const db = drizzle(async (sql, params) => {
@@ -117,7 +117,7 @@ function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {})
     return { rows: [] };
   });
   const sessionStore = createMemorySessionStore();
-  const honoEnv = {
+  const servedEnv = {
     APP_URL: `${APP_URL}/`,
     SESSION_SECRET: SECRET,
     SESSION_STORE: sessionStore,
@@ -145,7 +145,7 @@ function honoFixture(opts: { related?: EventLink[]; relatedError?: Error } = {})
       ).split(";")[0]!;
     },
     request(cookie?: string, path = `/e/${CANCELLED_KEY}`) {
-      return app.request(path, cookie ? { headers: { cookie } } : {}, honoEnv);
+      return app.request(path, cookie ? { headers: { cookie } } : {}, servedEnv);
     },
   };
 }
@@ -183,14 +183,14 @@ function alternativesSection(html: string): string | null {
   return match ? match[0] : null;
 }
 
-describe("Hono cancelled alternatives + ICS (RED: missing until the build lands)", () => {
+describe("Cancelled event alternatives and ICS on the served page", () => {
   it("lists upcoming same-game alternatives with title links, time and location", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const res = await source.request();
     expect(res.status).toBe(410);
     const html = await res.text();
     const section = alternativesSection(html);
-    expect(section, "Hono 410 carries the alternatives list").not.toBeNull();
+    expect(section, "Served 410 carries the alternatives list").not.toBeNull();
     for (const link of RELATED) {
       expect(section).toContain(link.title);
       expect(section).toContain(`href="/e/${link.eventKey}"`);
@@ -201,7 +201,7 @@ describe("Hono cancelled alternatives + ICS (RED: missing until the build lands)
   });
 
   it("offers a per-event calendar download link", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const html = await (await source.request()).text();
     expect(html).toContain('data-testid="event-cancelled-ics"');
     expect(html).toContain(`href="/events/${CANCELLED_KEY}.ics"`);
@@ -210,7 +210,7 @@ describe("Hono cancelled alternatives + ICS (RED: missing until the build lands)
 
 describe("fail-open alternatives lookup (RED: ICS without alternatives, never 500)", () => {
   it("renders 410 with ICS and no alternatives when the lookup fails", async () => {
-    const source = honoFixture({ relatedError: new Error("related lookup down") });
+    const source = servedFixture({ relatedError: new Error("related lookup down") });
     const res = await source.request();
     expect(res.status).toBe(410);
     expect(res.status).not.toBe(500);
@@ -225,7 +225,7 @@ describe("fail-open alternatives lookup (RED: ICS without alternatives, never 50
 
 describe("empty alternatives (RED: dead-end-free page keeps ICS, no empty list)", () => {
   it("renders no empty list markup when no alternatives exist", async () => {
-    const source = honoFixture({ related: [] });
+    const source = servedFixture({ related: [] });
     const res = await source.request();
     expect(res.status).toBe(410);
     const html = await res.text();
@@ -237,7 +237,7 @@ describe("empty alternatives (RED: dead-end-free page keeps ICS, no empty list)"
 
 describe("preserved gone contract (CONTROL: green before and after)", () => {
   it("keeps 410, private no-store and noindex for every viewer", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const viewers: [string, string | undefined][] = [
       ["guest", undefined],
       ["member", await source.memberCookie()],
@@ -254,14 +254,14 @@ describe("preserved gone contract (CONTROL: green before and after)", () => {
   });
 
   it("renders byte-identical HTML for guest and member (session-free)", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const guestHtml = await (await source.request()).text();
     const memberHtml = await (await source.request(await source.memberCookie())).text();
     expect(memberHtml).toBe(guestHtml);
   });
 
   it("keeps JSON-LD cancelled status and the way back to upcoming", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const html = await (await source.request()).text();
     expect(html).toContain("<h1>Chess night</h1>");
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
@@ -271,7 +271,7 @@ describe("preserved gone contract (CONTROL: green before and after)", () => {
   });
 
   it("keeps the gone page free of RSVP, join, canonical and share leaks", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const html = await (await source.request(await source.memberCookie())).text();
     expect(html).not.toMatch(
       /rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link|event-pagination|event-attendees|event-google-calendar/,
@@ -281,7 +281,7 @@ describe("preserved gone contract (CONTROL: green before and after)", () => {
   });
 
   it("keeps unknown keys 404 and the cancelled ICS downloadable", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     expect((await source.request(undefined, `/e/${UNKNOWN_KEY}`)).status).toBe(404);
     const ics = await source.request(undefined, `/events/${CANCELLED_KEY}.ics`);
     expect(ics.status).toBe(200);
@@ -290,16 +290,16 @@ describe("preserved gone contract (CONTROL: green before and after)", () => {
   });
 });
 
-describe("Hono/Kit parity on shared fixtures (RED: same alternatives and ICS)", () => {
+describe("Served page and model agree on alternatives and ICS", () => {
   it("shows the same alternatives and ICS href as Kit", async () => {
     const model = await kitGoneModel();
     expect(model.related).toHaveLength(RELATED.length);
-    const source = honoFixture();
+    const source = servedFixture();
     const html = await (await source.request()).text();
     expect(html).toContain(`href="${model.icsUrl}"`);
     expect(html).toContain('data-testid="event-cancelled-ics"');
     const section = alternativesSection(html);
-    expect(section, "Hono 410 carries the alternatives list").not.toBeNull();
+    expect(section, "Served 410 carries the alternatives list").not.toBeNull();
     for (const alternative of model.related) {
       expect(section).toContain(alternative.title);
       expect(section).toContain(`href="/e/${alternative.key}"`);
@@ -310,7 +310,7 @@ describe("Hono/Kit parity on shared fixtures (RED: same alternatives and ICS)", 
   it("degrades like Kit when the lookup fails", async () => {
     const model = await kitGoneModel({ relatedError: new Error("related lookup down") });
     expect(model.related).toEqual([]);
-    const source = honoFixture({ relatedError: new Error("related lookup down") });
+    const source = servedFixture({ relatedError: new Error("related lookup down") });
     const res = await source.request();
     expect(res.status).toBe(410);
     const html = await res.text();

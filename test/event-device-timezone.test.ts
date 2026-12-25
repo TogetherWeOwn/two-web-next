@@ -3,8 +3,6 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { getTableColumns } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,7 +11,6 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
 import { collectImportedCss } from "./helpers/kit-imported-css";
 
 interface BrowserElement {
@@ -41,8 +38,6 @@ type TestEnv = Env & { ADMIN_DB?: Db };
 const ORIGIN = "https://events.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const WORKTREE = fileURLToPath(new URL("../", import.meta.url));
-const VIEWS = ["Hono", "Kit"] as const;
-type View = (typeof VIEWS)[number];
 
 const CASES = [
   {
@@ -252,31 +247,14 @@ function kitBundle() {
   return kitPromise;
 }
 
-async function renderFixture(view: View, clock: ClockCase) {
+async function renderFixture(clock: ClockCase) {
   const row = eventRow(clock);
   const env = {
     APP_URL: ORIGIN,
     SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
     SESSION_STORE: createMemorySessionStore(),
   } as unknown as TestEnv;
-  if (view === "Hono") {
-    const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
-    env.ADMIN_DB = drizzle(async (sql) => {
-      if (sql.includes('from "rsvps"')) return { rows: [] };
-      if (sql.includes('"event_key" ='))
-        return {
-          rows: [
-            columns.map((key) =>
-              row[key] instanceof Date ? (row[key] as Date).toISOString() : row[key],
-            ),
-          ],
-        };
-      return { rows: [] };
-    }) as unknown as Db;
-    const response = await app.request(`/e/${KEY}`, {}, env);
-    expect(response.status, "fixture must reach the real detail, not an error page").toBe(200);
-    return { html: await response.text(), client: "" };
-  }
+
   const store: KitEventDetailStore = {
     dbForFn: async () => ({}) as Db,
     getEventFn: async () => ({ ...row, goingCount: 0, goingOccupancy: 0 }),
@@ -310,19 +288,17 @@ async function renderFixture(view: View, clock: ClockCase) {
   return { html, client: bundle.client };
 }
 
-for (const view of VIEWS) {
-  describe(`${view} device timezone server contract`, () => {
-    it("positive control: no-JS HTML retains the complete authoritative host instant", async () => {
-      for (const clock of CASES) {
-        const { html } = await renderFixture(view, clock);
-        expect(html).toContain(`<time datetime="${clock.instant}">${clock.hostText}</time>`);
-        expect(html).toContain(KEY);
-        expect(html).toContain("event-ics");
-        expect(html).toContain("event-google-calendar");
-      }
-    });
+describe(`Kit device timezone server contract`, () => {
+  it("positive control: no-JS HTML retains the complete authoritative host instant", async () => {
+    for (const clock of CASES) {
+      const { html } = await renderFixture(clock);
+      expect(html).toContain(`<time datetime="${clock.instant}">${clock.hostText}</time>`);
+      expect(html).toContain(KEY);
+      expect(html).toContain("event-ics");
+      expect(html).toContain("event-google-calendar");
+    }
   });
-}
+});
 
 describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
   "event device timezone browser acceptance",
@@ -338,8 +314,8 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       await browser?.close();
     });
 
-    async function open(view: View, clock: ClockCase, failure?: Failure, javaScriptEnabled = true) {
-      const fixture = await renderFixture(view, clock);
+    async function open(clock: ClockCase, failure?: Failure, javaScriptEnabled = true) {
+      const fixture = await renderFixture(clock);
       const context = await browser.newContext({
         locale: "en-GB",
         timezoneId: clock.device,
@@ -426,8 +402,7 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         await route.fulfill({ status: 204 });
       });
       await page.goto(`${ORIGIN}/e/${KEY}`);
-      if (view === "Kit" && javaScriptEnabled)
-        await page.addScriptTag({ url: `${ORIGIN}/detail-client.js` });
+      if (javaScriptEnabled) await page.addScriptTag({ url: `${ORIGIN}/detail-client.js` });
       return { page, context, errors };
     }
 
@@ -531,73 +506,71 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       await page.keyboard.press("Enter");
     }
 
-    for (const view of VIEWS) {
-      it(`${view}: positive control, real no-JS browser keeps host schedule and links usable`, async () => {
-        const { page, errors } = await open(view, CASES[0], undefined, false);
-        expect(
-          await page.locator(`.event-meta time[datetime="${CASES[0].instant}"]`).innerText(),
-        ).toBe(CASES[0].hostText);
-        expect(await page.locator('[data-testid="event-ics"]').count()).toBe(1);
-        expect(await page.locator('[data-testid="event-google-calendar"]').count()).toBe(1);
+    it(`Kit: positive control, real no-JS browser keeps host schedule and links usable`, async () => {
+      const { page, errors } = await open(CASES[0], undefined, false);
+      expect(
+        await page.locator(`.event-meta time[datetime="${CASES[0].instant}"]`).innerText(),
+      ).toBe(CASES[0].hostText);
+      expect(await page.locator('[data-testid="event-ics"]').count()).toBe(1);
+      expect(await page.locator('[data-testid="event-google-calendar"]').count()).toBe(1);
+      expect(errors).toEqual([]);
+    });
+    it(`Kit: page load does not convert, steal focus, or change the machine instant`, async () => {
+      const { page, errors } = await open(CASES[0]);
+      expect(
+        await page.locator(`.event-meta time[datetime="${CASES[0].instant}"]`).innerText(),
+      ).toBe(CASES[0].hostText);
+      expect(await page.locator("body").innerText()).not.toContain(CASES[0].device);
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
+      expect(errors).toEqual([]);
+    });
+    for (const clock of CASES) {
+      it(`Kit: ${clock.name}`, async () => {
+        const { page, context, errors } = await open(clock);
+        const initial = await invariant(page, clock);
+        const cookies = await context.cookies();
+        const before = await visibleText(page);
+        const assertNoEffects = await guardSideEffects(page);
+        await activate(page);
+        await expect
+          .poll(async () => addedText(before, await visibleText(page)))
+          .toMatch(clock.date);
+        const result = addedText(before, await visibleText(page));
+        expect(result).toMatch(/device|your (?:local |time)|my time/i);
+        expect(result).toContain(clock.device);
+        expect(result).toMatch(clock.time);
+        expect(result).toMatch(clock.offset);
+        expect(await invariant(page, clock)).toEqual(initial);
+        expect(await context.cookies()).toEqual(cookies);
+        await assertNoEffects();
         expect(errors).toEqual([]);
       });
-      it(`${view}: page load does not convert, steal focus, or change the machine instant`, async () => {
-        const { page, errors } = await open(view, CASES[0]);
-        expect(
-          await page.locator(`.event-meta time[datetime="${CASES[0].instant}"]`).innerText(),
-        ).toBe(CASES[0].hostText);
-        expect(await page.locator("body").innerText()).not.toContain(CASES[0].device);
-        expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
-        expect(errors).toEqual([]);
+    }
+    for (const failure of FAILURES) {
+      it(`Kit: ${failure} gives honest fallback, never a fabricated local time`, async () => {
+        const clock = CASES[0];
+        const { page, errors } = await open(clock, failure);
+        const initial = await invariant(page, clock);
+        const before = await visibleText(page);
+        const assertNoEffects = await guardSideEffects(page);
+        const button = page.getByTestId("event-device-timezone-starts-button");
+        const canActivate = (await button.count()) === 1 && (await button.isEnabled());
+        if (canActivate) await activate(page);
+        const guidance = async () =>
+          canActivate
+            ? addedText(before, await visibleText(page))
+            : (await visibleText(page)).join(" ");
+        await expect
+          .poll(guidance)
+          .toMatch(/unavailable|unable|could not|couldn't|cannot|can't|not supported/i);
+        const result = await guidance();
+        expect(result).toMatch(/host|shown above|calendar/i);
+        expect(result).not.toContain("America/New_York");
+        expect(result).not.toMatch(/15:00|3:00\s*pm|Invalid\/Device/i);
+        expect(await invariant(page, clock)).toEqual(initial);
+        await assertNoEffects();
+        expect(errors, "Intl failures must not escape browser handlers").toEqual([]);
       });
-      for (const clock of CASES) {
-        it(`${view}: ${clock.name}`, async () => {
-          const { page, context, errors } = await open(view, clock);
-          const initial = await invariant(page, clock);
-          const cookies = await context.cookies();
-          const before = await visibleText(page);
-          const assertNoEffects = await guardSideEffects(page);
-          await activate(page);
-          await expect
-            .poll(async () => addedText(before, await visibleText(page)))
-            .toMatch(clock.date);
-          const result = addedText(before, await visibleText(page));
-          expect(result).toMatch(/device|your (?:local |time)|my time/i);
-          expect(result).toContain(clock.device);
-          expect(result).toMatch(clock.time);
-          expect(result).toMatch(clock.offset);
-          expect(await invariant(page, clock)).toEqual(initial);
-          expect(await context.cookies()).toEqual(cookies);
-          await assertNoEffects();
-          expect(errors).toEqual([]);
-        });
-      }
-      for (const failure of FAILURES) {
-        it(`${view}: ${failure} gives honest fallback, never a fabricated local time`, async () => {
-          const clock = CASES[0];
-          const { page, errors } = await open(view, clock, failure);
-          const initial = await invariant(page, clock);
-          const before = await visibleText(page);
-          const assertNoEffects = await guardSideEffects(page);
-          const button = page.getByTestId("event-device-timezone-starts-button");
-          const canActivate = (await button.count()) === 1 && (await button.isEnabled());
-          if (canActivate) await activate(page);
-          const guidance = async () =>
-            canActivate
-              ? addedText(before, await visibleText(page))
-              : (await visibleText(page)).join(" ");
-          await expect
-            .poll(guidance)
-            .toMatch(/unavailable|unable|could not|couldn't|cannot|can't|not supported/i);
-          const result = await guidance();
-          expect(result).toMatch(/host|shown above|calendar/i);
-          expect(result).not.toContain("America/New_York");
-          expect(result).not.toMatch(/15:00|3:00\s*pm|Invalid\/Device/i);
-          expect(await invariant(page, clock)).toEqual(initial);
-          await assertNoEffects();
-          expect(errors, "Intl failures must not escape browser handlers").toEqual([]);
-        });
-      }
     }
   },
 );

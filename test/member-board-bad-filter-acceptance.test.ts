@@ -119,18 +119,17 @@ async function expectBranded400(res: Response, label: string, problem: RegExp): 
   expect(body.trimStart().toLowerCase().startsWith("<!doctype html"), label).toBe(true);
   expect(body, label).toContain('class="skip-link" href="#main"');
   expect(body, label).toContain('id="main"');
-  expect(body, label).toContain('<span class="account-caption">Signed in</span>');
-  expect(body, label).toContain(`<span class="who">${VIEWER_NAME}</span>`);
-  expect(body, label).toContain('<form method="post" action="/logout">');
-  expect(body, label).toContain("Sign out");
+  expect(body, label).toContain("Members only");
+  expect(body, label).not.toContain(VIEWER_NAME);
   expect(body, label).not.toContain("Welcome, guest");
+  expect(body, label).toContain('data-testid="error-board"');
   expect(body, label).toContain('data-testid="error-home"');
   expect(body, label).toMatch(problem);
   for (const copy of OUTAGE_COPY) expect(body, label).not.toContain(copy);
   return body;
 }
 
-describe("branded 400 acceptance: bad member-board filters (Hono)", () => {
+describe("branded 400 acceptance: bad member-board filters", () => {
   it.each([
     ["season", "/leaderboards/members?season=bogus", /season/i],
     ["season", "/leaderboards/members?season=2026-13", /season/i],

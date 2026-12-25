@@ -6,7 +6,7 @@ import { adminApp } from "../../src/admin/routes";
 import { activityLog, events } from "../../src/db/admin-schema";
 import type { Env } from "../../src/env";
 import { getPublicEvent } from "../../src/events/reads";
-import { registerDetailRoutes } from "../../src/events/routes";
+import { registerDetailRoutes } from "./events-app";
 import { sameOrigin } from "../../src/same-origin";
 import { createMemorySessionStore } from "../../src/sessions";
 import { decode, fields, nativeForm, values } from "./admin-create-content-form";

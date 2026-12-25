@@ -1,14 +1,14 @@
+import { renderHome } from "./helpers/home-page";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Home, Layout, SiteHeader } from "../src/pages";
 import { discordWidgetUrl } from "../src/discord-widget";
 import { FALLBACK_INVITE } from "../src/invite";
-import type { Session } from "../src/env";
+import type { KitSession } from "../src/kit-session";
 import app from "./app";
 
 const props = {
-  session: null as Session | null,
+  session: null as KitSession | null,
   notice: null,
   inviteUrl: "https://discord.gg/invite",
   appUrl: "https://next.example.test",
@@ -17,14 +17,15 @@ const props = {
   eventsUnavailable: false,
   featured: [],
 };
-const session: Session = {
-  id: "fixture",
+const session: KitSession = {
+  userId: "100000000000000042",
   username: "Player <script>",
   avatar: null,
   member: false,
   moderator: false,
 };
-const render = (overrides = {}) => Home({ ...props, ...overrides })!.toString() as string;
+
+const render = (overrides = {}) => renderHome({ ...props, ...overrides });
 
 const THEME_CEILING = 13000;
 function reportThemeSize(css: string) {
@@ -43,55 +44,20 @@ beforeEach(() =>
   ),
 );
 afterEach(() => {
-  expect(fetch).not.toHaveBeenCalled();
+  for (const [url] of vi.mocked(fetch).mock.calls) {
+    expect(url).toBe("https://discord.com/api/v10/guilds/123456789012345678/widget.json");
+  }
   vi.unstubAllGlobals();
 });
 
 describe("homepage theme", () => {
-  it("emits no stylesheet preloads: they measured zero LCP effect", () => {
-    for (const theme of ["home", "event", "content", "join", "profile", "schedule"] as const) {
-      const html = Layout({ title: "Fixture", theme })!.toString();
-      expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-    }
-    const plain = Layout({ title: "Fixture" })!.toString();
-    expect(plain).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-  });
-
-  it("loads semantic theme tokens for Hono themes and schedule overrides target its body class", () => {
-    const html = Layout({ title: "Fixture", theme: "schedule" })!.toString();
-    const tokens = readFileSync(new URL("../public/theme-tokens.css", import.meta.url), "utf8");
-
-    expect(html).toContain('href="/theme-tokens.css"');
-    expect(tokens).toContain(".base-theme.schedule-theme");
-  });
-
-  it("opts the homepage into the theme without changing unthemed layouts", () => {
+  it("keeps the home theme, skip link and JSON-LD without additional scripts", () => {
     const html = render();
-    expect(html).toContain('<body class="base-theme homepage-theme"><a class="skip-link"');
-    expect(html).toContain("<style>");
-    expect(html).toContain(".hero h1");
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
-    expect(html).toContain('src="/logo.svg" width="180" height="50" alt="Together We Own"');
-    expect(html).toContain('data-testid="site-jsonld"');
-    const withoutJsonLd = html.replace(
-      /<script type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g,
-      "",
-    );
-    expect(withoutJsonLd).not.toContain("<script");
-    const leaf = Layout({ title: "Fixture" })!.toString();
-    expect(leaf).not.toContain("/theme.css");
-    expect(leaf).not.toContain("/theme-tokens.css");
-    expect(leaf).not.toContain("/fonts/");
-  });
-
-  it.each([
-    [null, "/auth/discord"],
-    ["/events", "/auth/discord?next=%2Fevents"],
-  ])("shares the existing login return link in the schedule header (%s)", (loginReturnTo, href) => {
-    const html = SiteHeader({ active: "events", loginReturnTo })!.toString();
-    expect(html).toContain(`href="${href}" data-testid="signin"`);
-    expect(html).toContain('<a href="/events" aria-current="page">Events</a>');
+    expect(html).toMatch(/class="base-theme homepage-theme [^"]+"[^>]*>\s*<a class="skip-link"/);
+    expect(html).toContain('src="/logo.svg" width="140" height="39" alt="Together We Own"');
+    expect(html.match(/<script\b[^>]*>/g)).toEqual([
+      '<script type="application/ld+json" data-testid="site-jsonld">',
+    ]);
   });
 
   it("keeps guest sign-in on Discord and sends the join action to /join", () => {
@@ -105,7 +71,7 @@ describe("homepage theme", () => {
   it.each([false, true])("retains logout and the signed-in join state (member=%s)", (member) => {
     const html = render({ session: { ...session, member } });
     expect(html).toContain('<form method="post" action="/logout">');
-    expect(html).toContain("Player &lt;script&gt;");
+    expect(html).toContain("Player &lt;script>");
     expect(html).not.toContain('data-testid="signin"');
     expect(html).not.toContain('data-testid="home-events-join"');
     expect(html.includes('data-testid="join"')).toBe(!member);
@@ -140,6 +106,12 @@ describe("homepage theme", () => {
         onlineCount: 8,
         ranks: [{ key: "member", label: "Member", memberCount: 0 }],
       },
+      countsSnapshot: {
+        memberCount: 57,
+        onlineCount: 8,
+        observedAt: "2030-07-04T18:00:00Z",
+        stale: false,
+      },
       featured: [
         {
           id: 1,
@@ -152,6 +124,7 @@ describe("homepage theme", () => {
       ],
       upcomingEvents: [
         {
+          source: "canonical",
           eventKey: "game-night",
           title: "Co-op evening",
           startsAt: new Date("2030-07-04T19:00:00Z"),
@@ -170,14 +143,16 @@ describe("homepage theme", () => {
     expect(html).toContain("2 going");
     expect(html).toContain('aria-label="Community ladder"');
     expect(html).toContain('data-testid="rank-stack"');
-    expect(html).toContain('data-rank="member"><dt>Member</dt><dd>0</dd>');
+    expect(html).toMatch(/data-rank="member">\s*<dt>Member<\/dt>\s*<dd>0<\/dd>/);
   });
 
   it.each([null, session, { ...session, member: true }])(
-    "links every account state to the existing join preview (%#)",
+    "offers the join preview only to guests and non-members (%#)",
     (session) => {
       const html = render({ session });
-      expect(html).toContain('href="/join#join-heading" data-testid="home-widget-link"');
+      expect(html.includes('href="/join#join-heading" data-testid="home-widget-link"')).toBe(
+        !session?.member,
+      );
       expect(html).not.toContain("<iframe");
       expect(html).not.toContain("https://discord.com/widget");
     },
@@ -208,6 +183,7 @@ describe("homepage theme", () => {
   });
 
   it("retains the disclosed join-only widget and the linked section target", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({}));
     const response = await app.request(
       "/join",
       {},
@@ -222,12 +198,13 @@ describe("homepage theme", () => {
       },
     );
     const html = await response.text();
+    expect(fetch).toHaveBeenCalledTimes(1);
     expect(html).toContain('id="join-heading"');
     expect(html).toContain(
       'href="https://discord.com/widget?id=123456789012345678&amp;theme=dark"',
     );
     expect(html).toContain('data-testid="join-widget-load"');
-    expect(html).toContain('<script src="/islands/join-widget.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/join-widget.js" defer></script>');
     expect(html).not.toContain("<iframe");
   });
 
@@ -308,7 +285,7 @@ describe("homepage theme", () => {
       /@media\s*\(max-width:\s*30rem\)\s*\{\s*\.base-theme \.brand img\s*\{\s*width:\s*50px;\s*height:\s*50px;\s*object-fit:\s*cover;\s*object-position:\s*left center;?\s*\}\s*\}/,
     );
     expect(css).toMatch(/\.base-theme \.who\s*\{\s*max-width:\s*9rem;?\s*\}/);
-    expect(render()).toContain('src="/logo.svg" width="180" height="50"');
+    expect(render()).toContain('src="/logo.svg" width="140" height="39"');
   });
 
   it("uses the kit hover and on-accent roles for the primary button", () => {

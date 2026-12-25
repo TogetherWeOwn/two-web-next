@@ -189,6 +189,7 @@ describe("hooks.server route ownership wiring", () => {
       { method: "GET", path: "/hotzones/joins", enabled: true, reads: "public" },
       { method: "GET", path: "/hotzones/voice", enabled: true, reads: "public" },
       { method: "GET", path: "/hotzones/games", enabled: true, reads: "public" },
+      { method: "GET", path: "/hotzones/:signal", enabled: true, reads: "public" },
       {
         method: "GET",
         path: "/leaderboards/members",

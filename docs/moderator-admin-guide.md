@@ -860,8 +860,8 @@ widespread repeated join/sign-in failures promptly.
 
 For maintainers checking this guide:
 
-- [Admin routes](../src/admin/routes.tsx): complete route inventory and form actions.
-- [Admin pages](../src/admin/pages.tsx), [validation](../src/admin/validation.ts),
+- [Admin dispatch](../src/route-ownership.ts) and [form actions](../src/admin/kit-serving.ts).
+- [Admin pages](../web/src/routes/admin/), [validation](../src/admin/validation.ts),
   [store](../src/admin/store.ts) ([event writes](../src/admin/store-event-writes.ts),
   [event reads](../src/admin/store-event-reads.ts),
   [access log](../src/admin/store-access.ts)), [recurrence](../src/admin/recurrence.ts),
@@ -881,9 +881,9 @@ For maintainers checking this guide:
   set comparison, exit codes and bounded counts-only report.
 - [Event sync](../src/events/sync.ts), [public event reads](../src/events/reads.ts)
   and [RSVP rules](../src/events/rsvp.ts): asynchronous write-back and public behavior.
-- [App routes](../src/index.tsx), [public pages](../src/pages.tsx),
+- [App routes](../web/src/routes/), [homepage](../web/src/routes/+page.svelte),
   [missed-search widget](../src/events/search-log.ts) and
-  [error pages](../src/error-pages.tsx): current homepage wiring and diagnostic copy.
+  [error pages](../web/src/lib/ErrorShell.svelte): current homepage wiring and diagnostic copy.
 - [Admin tests](../test/admin.test.ts), [admin read tests](../test/admin-reads.test.ts)
   and [event search tests](../test/event-search.test.ts): executable behavior checks.
 - [Route ownership](../src/route-ownership.ts) and the

@@ -8,7 +8,6 @@ import {
   compileBoardPeriodKit,
   ORIGIN,
   type BoardPeriodKit,
-  type Twin,
 } from "../test/helpers/member-board-period-shortcuts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -31,7 +30,7 @@ test.beforeAll(async () => {
   });
 });
 
-async function fixture(page: Page, twin: Twin) {
+async function fixture(page: Page) {
   const h = boardPeriodHarness(kit);
   const requests: { method: string; path: string; status: number }[] = [];
   await page.route("**/*", async (route) => {
@@ -50,7 +49,7 @@ async function fixture(page: Page, twin: Twin) {
         },
       });
       try {
-        const result = await h.request(twin, url.pathname + url.search);
+        const result = await h.request(url.pathname + url.search);
         requests.push({
           method: request.method(),
           path: url.pathname + url.search,
@@ -59,7 +58,7 @@ async function fixture(page: Page, twin: Twin) {
         const candidates = [...result.html.matchAll(/class="([^"]+)"/g)].flatMap((match) =>
           match[1]!.split(/\s+/),
         );
-        const css = sharedCss + (twin === "Kit" ? `\n${kitCss.build(candidates)}\n${kit.css}` : "");
+        const css = sharedCss + `\n${kitCss.build(candidates)}\n${kit.css}`;
         expect(css).not.toContain("</style");
         await route.fulfill({
           status: result.status,
@@ -86,101 +85,99 @@ async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeFocused();
 }
 
-async function capture(page: Page, twin: Twin, width: number, state: string) {
+async function capture(page: Page, width: number, state: string) {
   const directory = process.env.MEMBER_PERIOD_SCREENSHOT_DIR;
   if (!directory) return;
   mkdirSync(directory, { recursive: true });
   await page.screenshot({
-    path: join(directory, `${twin}-${width}-${state}.png`),
+    path: join(directory, `Kit-${width}-${state}.png`),
     fullPage: true,
     animations: "disabled",
   });
 }
 
-for (const twin of ["Hono", "Kit"] as const) {
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 844 },
-  ]) {
-    test(`${twin} ${viewport.width}: Tab/Enter chooses each period without JavaScript and keeps game/scope`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      const requests = await fixture(page, twin);
-      await page.goto(`${ORIGIN}${PATH}?season=2024-Q3&scope=relative&activity=d%26d`);
-      await expect(page.locator('input[name="season"]')).toHaveValue("2024-Q3");
-      await capture(page, twin, viewport.width, "historical");
-      for (const [name, season] of [
-        ["This month", "2032-04"],
-        ["This quarter", "2032-Q2"],
-        ["All time", "all"],
-      ] as const) {
-        const anchor = page.getByRole("link", { name, exact: true });
-        await expect(anchor).toHaveCount(1, { timeout: 1000 });
-        await expect(anchor).toBeVisible();
-        expect(
-          await anchor.evaluate((node) => {
-            for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-              if (parent.getAttribute("aria-current") === "page") return true;
-            }
-            return false;
-          }),
-        ).toBe(false);
-        await tabTo(page, anchor);
-        const box = await anchor.boundingBox();
-        expect(box).not.toBeNull();
-        expect(box!.x).toBeGreaterThanOrEqual(0);
-        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
-        await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
-        const destination = new URL(page.url());
-        expect(destination.pathname).toBe(PATH);
-        expect(destination.searchParams.get("season") ?? "all").toBe(season);
-        expect(destination.searchParams.get("scope")).toBe("relative");
-        expect(destination.searchParams.get("activity")).toBe("d&d");
-        await expect(page.locator('input[name="season"]')).toHaveValue(season);
-        await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute(
-          "aria-current",
-          /^(?:page|date|true)$/,
-        );
-        await expect(page.locator('tbody tr[aria-current="true"]')).toHaveCount(1);
-        expect(requests.at(-1)?.status).toBe(200);
-        await capture(page, twin, viewport.width, season);
-      }
-      expect(requests).toHaveLength(4);
-      expect(requests.every((request) => request.method === "GET")).toBe(true);
-    });
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test(`Kit ${viewport.width}: Tab/Enter chooses each period without JavaScript and keeps game/scope`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const requests = await fixture(page);
+    await page.goto(`${ORIGIN}${PATH}?season=2024-Q3&scope=relative&activity=d%26d`);
+    await expect(page.locator('input[name="season"]')).toHaveValue("2024-Q3");
+    await capture(page, viewport.width, "historical");
+    for (const [name, season] of [
+      ["This month", "2032-04"],
+      ["This quarter", "2032-Q2"],
+      ["All time", "all"],
+    ] as const) {
+      const anchor = page.getByRole("link", { name, exact: true });
+      await expect(anchor).toHaveCount(1, { timeout: 1000 });
+      await expect(anchor).toBeVisible();
+      expect(
+        await anchor.evaluate((node) => {
+          for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+            if (parent.getAttribute("aria-current") === "page") return true;
+          }
+          return false;
+        }),
+      ).toBe(false);
+      await tabTo(page, anchor);
+      const box = await anchor.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+      await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
+      const destination = new URL(page.url());
+      expect(destination.pathname).toBe(PATH);
+      expect(destination.searchParams.get("season") ?? "all").toBe(season);
+      expect(destination.searchParams.get("scope")).toBe("relative");
+      expect(destination.searchParams.get("activity")).toBe("d&d");
+      await expect(page.locator('input[name="season"]')).toHaveValue(season);
+      await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute(
+        "aria-current",
+        /^(?:page|date|true)$/,
+      );
+      await expect(page.locator('tbody tr[aria-current="true"]')).toHaveCount(1);
+      expect(requests.at(-1)?.status).toBe(200);
+      await capture(page, viewport.width, season);
+    }
+    expect(requests).toHaveLength(4);
+    expect(requests.every((request) => request.method === "GET")).toBe(true);
+  });
 
-    test(`${twin} ${viewport.width}: historical keyboard form still works and invalid bookmarks remain 400`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      const requests = await fixture(page, twin);
-      await page.goto(`${ORIGIN}${PATH}?scope=relative&activity=d%26d`);
-      const input = page.getByLabel(/season/i).and(page.locator('input[name="season"]'));
-      for (const season of ["2024", "2024-02", "2024-Q3", "all"]) {
-        await tabTo(page, input);
-        await page.keyboard.press("ControlOrMeta+A");
-        await page.keyboard.insertText(season);
-        await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
-        await expect(input).toHaveValue(season);
-        const destination = new URL(page.url());
-        expect(destination.searchParams.get("season")).toBe(season);
-        expect(destination.searchParams.get("scope")).toBe("relative");
-        expect(destination.searchParams.get("activity")).toBe("d&d");
-        expect(requests.at(-1)?.status).toBe(200);
-      }
+  test(`Kit ${viewport.width}: historical keyboard form still works and invalid bookmarks remain 400`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const requests = await fixture(page);
+    await page.goto(`${ORIGIN}${PATH}?scope=relative&activity=d%26d`);
+    const input = page.getByLabel(/season/i).and(page.locator('input[name="season"]'));
+    for (const season of ["2024", "2024-02", "2024-Q3", "all"]) {
       await tabTo(page, input);
       await page.keyboard.press("ControlOrMeta+A");
-      await page.keyboard.insertText("not-a-season");
-      const [refused] = await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
-      expect(refused?.status()).toBe(400);
-      await expect(page.locator("tbody")).toHaveCount(0);
-      const bookmark = await page.goto(
-        `${ORIGIN}${PATH}?season=2032-Q5&scope=relative&activity=d%26d`,
-      );
-      expect(bookmark?.status()).toBe(400);
-      await expect(page.locator('input[name="season"][value="all"]')).toHaveCount(0);
-      expect(requests.every((request) => request.method === "GET")).toBe(true);
-    });
-  }
+      await page.keyboard.insertText(season);
+      await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
+      await expect(input).toHaveValue(season);
+      const destination = new URL(page.url());
+      expect(destination.searchParams.get("season")).toBe(season);
+      expect(destination.searchParams.get("scope")).toBe("relative");
+      expect(destination.searchParams.get("activity")).toBe("d&d");
+      expect(requests.at(-1)?.status).toBe(200);
+    }
+    await tabTo(page, input);
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText("not-a-season");
+    const [refused] = await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
+    expect(refused?.status()).toBe(400);
+    await expect(page.locator("tbody")).toHaveCount(0);
+    const bookmark = await page.goto(
+      `${ORIGIN}${PATH}?season=2032-Q5&scope=relative&activity=d%26d`,
+    );
+    expect(bookmark?.status()).toBe(400);
+    await expect(page.locator('input[name="season"][value="all"]')).toHaveCount(0);
+    expect(requests.every((request) => request.method === "GET")).toBe(true);
+  });
 }

@@ -71,7 +71,7 @@ export default defineConfig({
                 },
                 {
                   name: "content",
-                  test: /\/(?:src\/(?:screens\/(?:about|faq|rules|privacy|join)\.tsx|(?:about|faq|rules|privacy)-content\.ts)|web\/src\/(?:lib\/ContentLeaf\.svelte|routes\/(?:about|faq|rules|privacy|join)\/\+page\.svelte))$/,
+                  test: /\/(?:src\/(?:about|faq|rules|privacy)-content\.ts|web\/src\/(?:lib\/ContentLeaf\.svelte|routes\/(?:about|faq|rules|privacy|join)\/\+page\.svelte))$/,
                 },
                 {
                   name: "admin",

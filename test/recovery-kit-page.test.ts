@@ -8,11 +8,11 @@ import app from "./app";
 import { dispatchKitRecovery } from "../src/auth/kit-recovery";
 import type { Env } from "../src/env";
 import { renderHtmlOutcome } from "../src/html-outcome";
-import { honoRecoveryRenderer } from "../src/recovery-hono";
+import { renderSitePage } from "../src/site-page";
+const renderRecovery = (recovery: RecoveryModel) => renderSitePage({ kind: "recovery", recovery });
 import { recoveryOutcome, type RecoveryModel } from "../src/recovery-outcome";
 import { dispatchHookRequest, type HookEventLike } from "../src/route-ownership";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
-import { recoveryLanding } from "../src/write-recovery";
 
 const SECRET = "local-fixture-secret-at-least-32-bytes-long";
 const TOKEN = "user-token-secret-xyz-never-rendered";
@@ -201,7 +201,7 @@ function expectRecoveryShell(html: string) {
 }
 
 describe("recovery outcomes through the injected renderer", () => {
-  it("the Hono adapter keeps the default 200 + private no-store contract", async () => {
+  it("the Svelte page keeps the default 200 + private no-store contract", async () => {
     const model: RecoveryModel = {
       title: "Your session expired",
       message: "Sign in again, then review and submit them when you are ready.",
@@ -209,7 +209,7 @@ describe("recovery outcomes through the injected renderer", () => {
       retryLabel: "Log in with Discord",
     };
     const f = new Hono<{ Bindings: Env }>();
-    f.get("/recover", (c) => renderHtmlOutcome(c, recoveryOutcome(model, honoRecoveryRenderer)));
+    f.get("/recover", (c) => renderHtmlOutcome(c, recoveryOutcome(model, renderRecovery)));
     const res = await f.request("/recover", {}, env);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
@@ -232,7 +232,7 @@ describe("recovery outcomes through the injected renderer", () => {
             retryUrl: "/join/discord",
             retryLabel: "Try again",
           },
-          honoRecoveryRenderer,
+          renderRecovery,
           { status: 503 },
         ),
       ),
@@ -263,7 +263,7 @@ describe("recovery outcomes through the injected renderer", () => {
             retryUrl: "/join/discord",
             retryLabel: "Try again",
           },
-          honoRecoveryRenderer,
+          renderRecovery,
         ),
       );
     });
@@ -277,9 +277,7 @@ describe("recovery outcomes through the injected renderer", () => {
   });
 
   it("GET /auth/recover keeps status, the intended cookie, copy and shell through the refactor", async () => {
-    const probe = new Hono();
-    probe.get("/auth/recover", (c) => recoveryLanding(c));
-    const res = await probe.request("/auth/recover?next=%2Fprofile%3Fedit%3D1", {}, env);
+    const res = await app.request("/auth/recover?next=%2Fprofile%3Fedit%3D1", {}, env);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
     const html = await res.text();

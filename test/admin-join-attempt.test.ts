@@ -1,7 +1,7 @@
 // route-inventory: GET /admin/join-attempts/:id
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { JOIN_RETENTION_DAYS } from "../src/admin/reads";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import { joinAttempts, users, type NewJoinAttempt } from "../src/db/schema";
@@ -255,7 +255,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         requestId: '<img src=x onerror="alert(1)">',
       });
       const html = await (await read(row.id)).text();
-      expect(html).toContain("&lt;script&gt;");
+      expect(html).toContain("&lt;script>");
       expect(html).toContain("&lt;img");
       expect(html).not.toContain("<script>");
       expect(html).not.toContain("<img");

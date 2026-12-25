@@ -1,3 +1,5 @@
+import { serializeSigned } from "hono/utils/cookie";
+import { AUTH_STATUS_COOKIE } from "../src/auth-status";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,9 +81,18 @@ function calendarDb() {
 
 async function eventsFixture(actor: typeof MEMBER) {
   const store = createMemorySessionStore();
-  const cookie = await cookieFor(store, actor);
+  const bearer = await cookieFor(store, actor);
+  const probe = await serializeSigned(
+    AUTH_STATUS_COOKIE,
+    await hashToken(cookieToken(bearer)),
+    env.SESSION_SECRET,
+    {
+      path: "/",
+      secure: true,
+    },
+  );
   const bindings = { ...env, SESSION_STORE: store, ADMIN_DB: calendarDb() } as Env;
-  return { store, cookie, bindings };
+  return { store, cookie: `${bearer}; ${probe.split(";")[0]}`, bindings };
 }
 
 const pgError = (code: string) =>
@@ -102,21 +113,30 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe("rotation errors map to the outage treatment", () => {
+async function expectMemberHomeWithoutRenewal(res: Response) {
+  expect(res.status).toBe(200);
+  const body = await res.text();
+  expect(body).toContain(MEMBER.username);
+  expect(body).toContain('action="/logout"');
+  expect(body).not.toContain('data-testid="signin"');
+  expect(body).not.toContain(PRIVATE_DETAIL);
+  expect(res.headers.getSetCookie()).toEqual([expect.stringMatching(`^${AUTH_STATUS_COOKIE}=`)]);
+}
+
+describe("rotation failures on page renewal and gated downloads", () => {
   it.each(GENERIC_ROTATE_ERRORS)(
-    "home renders session-unavailable (not silent guest) when rotate throws %s",
+    "home keeps the authenticated view without renewal when rotate throws %s",
     async (_label, makeError) => {
       const { store, cookie, bindings } = await fixture(MEMBER);
-      const rotate = vi.spyOn(store, "rotate").mockRejectedValue(makeError());
+      const failure = makeError();
+      const rotate = vi.spyOn(store, "rotate").mockRejectedValue(failure);
       const res = await app.request("/", { headers: { cookie } }, bindings);
       expect(rotate).toHaveBeenCalledOnce();
-      expect(res.status).toBe(200);
-      const body = await res.text();
-      expect(body).toContain('class="btn" href="/join" data-testid="discord-join"');
-      expect(body).not.toContain('data-testid="join"');
-      expect(body).not.toContain(MEMBER.username);
-      expect(body).not.toContain(PRIVATE_DETAIL);
-      expect(res.headers.getSetCookie()).toEqual([]);
+      await expectMemberHomeWithoutRenewal(res);
+      expect(console.warn).toHaveBeenCalledWith(
+        "kit document rotation unavailable; rendering without renewal.",
+        { exception: failure.constructor.name },
+      );
     },
   );
 
@@ -136,28 +156,31 @@ describe("rotation errors map to the outage treatment", () => {
   );
 
   it.each(GENERIC_ROTATE_ERRORS)(
-    "/events answers 503 (not a 500 or guest render) when rotate throws %s",
+    "/events keeps the authenticated view without renewal when rotate throws %s",
     async (_label, makeError) => {
-      const { store, cookie, bindings } = await fixture(MEMBER);
-      const rotate = vi.spyOn(store, "rotate").mockRejectedValue(makeError());
+      const { store, cookie, bindings } = await eventsFixture(MEMBER);
+      const failure = makeError();
+      const rotate = vi.spyOn(store, "rotate").mockRejectedValue(failure);
       const res = await app.request(EVENTS_PATH, { headers: { cookie } }, bindings);
       expect(rotate).toHaveBeenCalledOnce();
-      expect(res.status).toBe(503);
+      expect(console.warn).toHaveBeenCalledWith(
+        "kit document rotation unavailable; rendering without renewal.",
+        { exception: failure.constructor.name },
+      );
+      expect(res.status).toBe(200);
       const body = await res.text();
+      expect(body).toContain('href="/discord">Open Discord</a>');
       expect(body).not.toContain(PRIVATE_DETAIL);
       expect(body).not.toContain(MEMBER.username);
       expect(res.headers.getSetCookie()).toEqual([]);
     },
   );
 
-  it("keeps the existing outage treatment for a classified database failure during rotation", async () => {
+  it("serves home but refuses the draft download on a database failure during rotation", async () => {
     const home = await fixture(MEMBER);
     vi.spyOn(home.store, "rotate").mockRejectedValue(refused());
     const homeRes = await app.request("/", { headers: { cookie: home.cookie } }, home.bindings);
-    expect(homeRes.status).toBe(200);
-    const homeBody = await homeRes.text();
-    expect(homeBody).toContain('class="btn" href="/join" data-testid="discord-join"');
-    expect(homeBody).not.toContain('data-testid="join"');
+    await expectMemberHomeWithoutRenewal(homeRes);
 
     const gated = await fixture(MODERATOR);
     vi.spyOn(gated.store, "rotate").mockRejectedValue(refused());
@@ -214,18 +237,17 @@ describe("legitimately absent sessions keep the guest treatment", () => {
     },
   );
 
-  it("a rotation that cleanly finds no live row stays guest, not an outage", async () => {
+  it("a concurrent revocation keeps the rendered page, clears access on the next read and refuses gated downloads", async () => {
     const home = await fixture(MEMBER);
     vi.spyOn(home.store, "rotate").mockImplementation(async (hash) => {
       await home.store.revoke(hash);
       return false;
     });
     const homeRes = await app.request("/", { headers: { cookie: home.cookie } }, home.bindings);
-    expect(homeRes.status).toBe(200);
-    const homeBody = await homeRes.text();
-    expect(homeBody).toContain('data-testid="join"');
-    expect(homeBody).not.toContain(MEMBER.username);
-    expect(homeRes.headers.getSetCookie()).toEqual([]);
+    await expectMemberHomeWithoutRenewal(homeRes);
+    const next = await app.request("/", { headers: { cookie: home.cookie } }, home.bindings);
+    expect(await next.text()).not.toContain(MEMBER.username);
+    expect(next.headers.getSetCookie()).toEqual([]);
 
     const gated = await fixture(MODERATOR);
     vi.spyOn(gated.store, "rotate").mockImplementation(async (hash) => {
@@ -241,7 +263,7 @@ describe("legitimately absent sessions keep the guest treatment", () => {
     expect(await gatedRes.text()).not.toContain(DRAFT_TITLE);
   });
 
-  it("/events stays a 200 guest (not an outage) when rotation finds no live row", async () => {
+  it("/events issues no cookies when rotation finds no live row", async () => {
     const { store, cookie, bindings } = await eventsFixture(MEMBER);
     const rotate = vi.spyOn(store, "rotate").mockImplementation(async (hash) => {
       await store.revoke(hash);
@@ -251,6 +273,7 @@ describe("legitimately absent sessions keep the guest treatment", () => {
     expect(rotate).toHaveBeenCalledOnce();
     expect(res.status).toBe(200);
     const body = await res.text();
+    expect(body).toContain('href="/discord">Open Discord</a>');
     expect(body).not.toContain(PRIVATE_DETAIL);
     expect(body).not.toContain(MEMBER.username);
     expect(res.headers.getSetCookie()).toEqual([]);

@@ -1,6 +1,6 @@
 import { serializeSigned } from "hono/utils/cookie";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import app from "./app";
 import { createFeatured, getFeatured, updateFeatured } from "../src/admin/store";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -8,10 +8,14 @@ import type { Db } from "../src/db/index";
 import { featuredSaveBaseline } from "../src/admin/save-baseline";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
+vi.mock("../src/admin/store-featured", async (original) => ({
+  ...(await original<typeof import("../src/admin/store-featured")>()),
+  getFeatured: vi.fn(),
+}));
+
 vi.mock("../src/admin/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/store")>()),
   createFeatured: vi.fn(),
-  getFeatured: vi.fn(),
   updateFeatured: vi.fn(),
   recordAccess: vi.fn().mockResolvedValue(true),
 }));

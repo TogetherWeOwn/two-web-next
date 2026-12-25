@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
-import worker from "../ci/lighthouse-worker";
+import { lighthouseFixture } from "../ci/lighthouse-fixture";
 
+import siteApp from "./helpers/site-app";
+const worker = lighthouseFixture(siteApp.fetch);
 const require = createRequire(import.meta.url);
 const lighthouserc = require("../ci/lighthouserc.cjs").ci;
 
@@ -27,11 +30,8 @@ async function homepageHtml(): Promise<{ status: number; html: string }> {
   return { status: response.status, html: await response.text() };
 }
 
-function inlineCss(html: string): string {
-  const match = html.match(/<style>([\s\S]*?)<\/style>/);
-  expect(match, "homepage carries the inlined critical-CSS bundle").not.toBeNull();
-  return match![1]!;
-}
+const homepage = readFileSync("web/src/routes/+page.svelte", "utf8");
+const fontFace = homepage.match(/@font-face\s*\{[^}]+\}/)?.[0];
 
 describe("homepage mobile LCP acceptance", () => {
   it("pins the 2000 ms mobile LCP budget: the budget stays, the page gets faster", () => {
@@ -59,30 +59,23 @@ describe("homepage mobile LCP acceptance", () => {
     }
   });
 
-  it("keeps zero render-blocking stylesheets on /", async () => {
+  it("loads each shared stylesheet once and carries no inline font face", async () => {
     const { html } = await homepageHtml();
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(inlineCss(html)).toContain(".hero h1");
+    for (const path of ["/styles.css", "/theme.css"]) {
+      expect(html.split(`rel="stylesheet" href="${path}"`)).toHaveLength(2);
+    }
+    expect(html).not.toContain("@font-face");
   });
 
-  it("retains exactly one font preload (Mona Sans variable): never add a second preload as a fix", async () => {
+  it("preloads just the variable home face and swaps it in when ready", async () => {
     const { html } = await homepageHtml();
     const preloads = [...html.matchAll(/<link[^>]*as="font"[^>]*>/g)].map((m) => m[0]);
     expect(preloads).toHaveLength(1);
-    expect(preloads[0]).toContain("/fonts/mona-sans-latin-wght.woff2");
-  });
-
-  it("retains the Mona Sans Fallback swap chain for delayed font swaps", async () => {
-    const { html } = await homepageHtml();
-    const css = inlineCss(html);
-    expect(css).toMatch(/@font-face\s*\{\s*font-family:\s*["']?Mona Sans Fallback["']?\s*;/);
-    expect(css).toMatch(/size-adjust:\s*103\.33%/);
-    expect(css).toMatch(/ascent-override:\s*105\.49%/);
-    expect(css).toMatch(/descent-override:\s*30\.97%/);
-    expect(css).toMatch(/font-weight:\s*200 900/);
-    expect(css).toMatch(
-      /--font-display:\s*Mona Sans,\s*["']Mona Sans Fallback["'],\s*system-ui,\s*sans-serif/,
-    );
+    expect(preloads[0]).toContain("/fonts/ember-home-sans-v1.woff2");
+    expect(fontFace).toContain("/fonts/ember-home-sans-v1.woff2");
+    expect(fontFace).toContain("font-weight: 400 900");
+    expect(fontFace).toContain("font-display: swap");
+    expect(homepage.match(/@font-face/g)).toHaveLength(1);
   });
 
   it("keeps homepage images non-blocking and sized", async () => {
@@ -99,17 +92,6 @@ describe("homepage mobile LCP acceptance", () => {
     expect(html).toContain("<img");
   });
 
-  it("serves a single variable display face: no static second-weight fetch on the funnel top", async () => {
-    const { html } = await homepageHtml();
-    expect(inlineCss(html)).not.toContain("display-latin-500");
-    expect(inlineCss(html)).toContain("mona-sans-latin-wght.woff2");
-  });
-
-  it("sets no exact 500 weight on the homepage", async () => {
-    const { html } = await homepageHtml();
-    expect(inlineCss(html)).not.toContain("font-weight: 500;");
-  });
-
   it("reports homepage HTML raw weight", async () => {
     const { html } = await homepageHtml();
     const raw = Buffer.byteLength(html, "utf8");
@@ -120,7 +102,9 @@ describe("homepage mobile LCP acceptance", () => {
 
   it("reports inlined critical-CSS raw weight", async () => {
     const { html } = await homepageHtml();
-    const css = inlineCss(html);
+    const css = [...html.matchAll(/<style[^>]*>([^<]*)<\/style>/g)]
+      .map((match) => match[1])
+      .join("");
     const raw = Buffer.byteLength(css, "utf8");
     console.warn(
       `inlined CSS raw bytes: ${raw}; budget ${MAX_HOMEPAGE_INLINE_CSS_RAW_BYTES}; overage ${Math.max(0, raw - MAX_HOMEPAGE_INLINE_CSS_RAW_BYTES)} B (gzip ${gzipSync(css).length} B)`,

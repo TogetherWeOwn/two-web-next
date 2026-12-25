@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import {
   createDbProfileStore,
   createMemoryProfileStore,
@@ -202,13 +202,13 @@ describe.each(backends)("owner-only leaderboard opt-out ($name)", (backend) => {
     await close?.();
   });
 
-  let app: ReturnType<typeof profilesApp>;
+  let app: ReturnType<typeof profilePages>;
   let sessions: SessionStore;
   let seeded: Seeded;
   beforeEach(async () => {
     seeded = await backend.seed();
     sessions = createMemorySessionStore();
-    app = profilesApp({
+    app = profilePages({
       sessionStore: sessions,
       store: seeded.store,
       throttle: async () => ({ limited: false }),

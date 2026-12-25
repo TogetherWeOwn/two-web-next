@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Route } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { EVENTS_CALENDAR_READ_DEADLINE_MS } from "../src/islands/contracts";
@@ -10,9 +10,7 @@ import {
   GAME_BUNDLES,
   GAME_ENTRY,
   GAME_ORIGIN,
-  GAME_TWINS,
   gameRecoveryFixture,
-  type GameTwin,
   kitCalendarCss,
   kitCalendarStyles,
   retainKitCalendarStyles,
@@ -42,7 +40,6 @@ afterAll(async () => {
 });
 
 async function open(
-  twin: GameTwin,
   bundle: (typeof GAME_BUNDLES)[number],
   entry = GAME_ENTRY,
   javaScriptEnabled = true,
@@ -76,7 +73,7 @@ async function open(
         return;
       }
       documents.push(path);
-      const response = await fixture.render(twin, path);
+      const response = await fixture.render(path);
       return route.fulfill({
         status: response.status,
         body: await response.text(),
@@ -111,7 +108,7 @@ async function open(
           } as Record<string, string>
         )[extname(path)] ?? "application/octet-stream";
       publicFulfilled.push(url.pathname);
-      const style = twin === "Kit" ? kitCalendarStyles.get(url.pathname) : undefined;
+      const style = kitCalendarStyles.get(url.pathname);
       return route.fulfill({ body: style ?? readFileSync(path), contentType });
     } catch {
       publicAborted.push(url.pathname);
@@ -165,7 +162,7 @@ async function open(
     read.answered = true;
     let body = "Fixture read refused";
     if (code === 200) {
-      body = await (await fixture.render(twin, read.path, true)).text();
+      body = await (await fixture.render(read.path, true)).text();
       if (options.malformed)
         body = body.replace(/data-cal-zone="content"/g, 'data-wrong-zone="content"');
       if (options.crossOrigin)
@@ -293,7 +290,7 @@ it("serves the CSS emitted by the Calendar fixture bundler", async () => {
   const path = `/${basename(css.path)}`;
   retainKitCalendarStyles(outputFiles);
   try {
-    const { page } = await open("Kit", "shipped");
+    const { page } = await open("shipped");
     const asset = await page.evaluate(async (path) => {
       const response = await fetch(path);
       return {
@@ -309,266 +306,262 @@ it("serves the CSS emitted by the Calendar fixture bundler", async () => {
   }
 });
 
-for (const twin of GAME_TWINS) {
-  describe(`${twin} asset proof negative controls`, () => {
-    it("rejects a calendar with stylesheets disabled", async () => {
-      const h = await open(twin, "shipped");
+describe(`Kit asset proof negative controls`, () => {
+  it("rejects a calendar with stylesheets disabled", async () => {
+    const h = await open("shipped");
+    await h.clean();
+    await h.page.evaluate(() => {
+      for (const sheet of Array.from(document.styleSheets)) sheet.disabled = true;
+    });
+    await expect(h.clean()).rejects.toThrow(/calendar control styles/);
+  });
+
+  it("rejects an aborted required non-calendar island", async () => {
+    const h = await open("shipped", GAME_ENTRY, true, true);
+    await expect(h.clean()).rejects.toThrow(/copy-link/);
+  });
+});
+
+for (const bundle of GAME_BUNDLES) {
+  describe(`Kit ${bundle} real game recovery`, () => {
+    it("A1.1 game-only failure distinguishes attempted Go from retained Chess", async () => {
+      const h = await open(bundle);
+      await h.submit("Go");
+      await h.reply(0);
+      await h.failed();
+      await h.retained();
+      const text = await h.status.innerText();
+      expect(text).toMatch(/couldn.t load|not loaded|failed|could not load/i);
+      expect.soft(text, "attempted game must be named").toContain("Go");
+      expect.soft(text, "last-good game must be named separately").toContain("Chess");
+      expect(text).toMatch(/still|kept|showing|retain/i);
       await h.clean();
-      await h.page.evaluate(() => {
-        for (const sheet of Array.from(document.styleSheets)) sheet.disabled = true;
-      });
-      await expect(h.clean()).rejects.toThrow(/calendar control styles/);
     });
 
-    it("rejects an aborted required non-calendar island", async () => {
-      const h = await open(twin, "shipped", GAME_ENTRY, true, true);
-      await expect(h.clean()).rejects.toThrow(/copy-link/);
+    it("A1.1 combined q+game failure names both attempted and retained scopes", async () => {
+      const h = await open(bundle, GAME_ENTRY + "&q=fixture");
+      await h.submit("Go", "absent words");
+      await h.reply(0);
+      await h.failed();
+      await h.retained();
+      const text = await h.status.innerText();
+      for (const scope of ["Go", "Chess", "absent words", "fixture"]) expect(text).toContain(scope);
+      await h.clean();
+    });
+
+    it("A1.2 Dismiss restores committed q AND game, without GET, history or DOM work", async () => {
+      const h = await open(bundle, GAME_ENTRY + "&q=fixture");
+      await h.submit("Go", "absent words");
+      await h.reply(0);
+      await h.failed();
+      await h.dismiss.focus();
+      await h.page.keyboard.press("Enter");
+      await expect.poll(() => h.dismiss.isVisible()).toBe(false);
+      expect(await h.input.inputValue()).toBe("fixture");
+      expect.soft(await h.game.inputValue()).toBe("Chess");
+      await h.page.clock.runFor(1000);
+      expect(h.reads).toHaveLength(1);
+      await h.retained();
+      await h.clean();
+    });
+
+    it("A1.3 CONTROL newer unsent q/select edits revoke an older pending failure", async () => {
+      const h = await open(bundle, GAME_ENTRY + "&q=fixture");
+      await h.submit("Go", "absent words");
+      await h.count(1);
+      await h.game.selectOption("");
+      await h.input.fill("newer draft");
+      await h.reply(0);
+      await h.page.clock.runFor(1);
+      expect(await h.input.inputValue()).toBe("newer draft");
+      expect(await h.game.inputValue()).toBe("");
+      expect(await h.input.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect(await h.retry.isVisible()).toBe(false);
+      expect(await h.dismiss.isVisible()).toBe(false);
+      expect(h.reads).toHaveLength(1);
+      await h.retained();
+      await h.clean();
+    });
+
+    it("A1.3 newer edits after failure survive any still-available Dismiss", async () => {
+      const h = await open(bundle, GAME_ENTRY + "&q=fixture");
+      await h.submit("Go", "absent words");
+      await h.reply(0);
+      await h.failed();
+      await h.game.selectOption("");
+      await h.input.fill("newer draft");
+      if (await h.dismiss.isVisible()) await h.dismiss.click();
+      expect(await h.input.inputValue()).toBe("newer draft");
+      expect(await h.game.inputValue()).toBe("");
+      expect(h.reads).toHaveLength(1);
+      await h.retained();
+      await h.clean();
+    });
+
+    it("A1.3 CONTROL an older successful retry cannot overwrite newer unsent game/query edits", async () => {
+      const h = await open(bundle);
+      await h.submit("Go");
+      await h.reply(0);
+      await h.failed();
+      await h.retry.click();
+      await h.count(2);
+      await h.game.selectOption("");
+      await h.input.fill("newest draft");
+      await h.reply(1, 200);
+      await expect.poll(() => h.page.getByTestId("events-loading").isVisible()).toBe(false);
+      expect(await h.input.inputValue()).toBe("newest draft");
+      expect(await h.game.inputValue()).toBe("");
+      expect(await h.input.evaluate((node) => node === document.activeElement)).toBe(true);
+      const committed = new URL(h.page.url()).searchParams.get("game");
+      expect(["Chess", "Go"]).toContain(committed);
+      expect(await h.content.innerText()).toMatch(new RegExp(`${committed} fixture night`, "i"));
+      expect(h.reads).toHaveLength(2);
+      await h.clean();
+    });
+
+    it("A1.4 CONTROL superseded late failure cannot replace a newer successful game intent", async () => {
+      const h = await open(bundle);
+      await h.submit("Go");
+      await h.count(1);
+      await h.submit("");
+      await h.count(2);
+      await h.reply(1, 200);
+      await expect.poll(() => new URL(h.page.url()).searchParams.get("game")).toBe(null);
+      expect(await h.content.innerText()).toMatch(/Go fixture night/i);
+      await h.reply(0);
+      await h.page.clock.runFor(1);
+      expect(await h.retry.isVisible()).toBe(false);
+      expect(await h.game.inputValue()).toBe("");
+      await h.clean();
+    });
+
+    it("A1.5 CONTROL 429 cooldown is manual, bounded, GET-only and retries exact q+game", async () => {
+      const h = await open(bundle, GAME_ENTRY + "&q=fixture");
+      await h.submit("Go", "fixture");
+      await h.reply(0, 429, { retryAfter: "2" });
+      await h.failed();
+      expect(await h.retry.isDisabled()).toBe(true);
+      await h.page.clock.runFor(1999);
+      expect(h.reads).toHaveLength(1);
+      expect(await h.retry.isDisabled()).toBe(true);
+      await h.page.clock.runFor(1);
+      expect(await h.retry.isDisabled()).toBe(false);
+      expect(h.reads).toHaveLength(1);
+      await h.retry.focus();
+      await h.page.keyboard.press("Enter");
+      await h.count(2);
+      expect(h.reads[1]!.path).toBe(h.reads[0]!.path);
+      const target = new URL(h.reads[1]!.path, GAME_ORIGIN);
+      expect(target.searchParams.get("game")).toBe("Go");
+      expect(target.searchParams.get("q")).toBe("fixture");
+      await h.reply(1, 200);
+      await expect.poll(() => new URL(h.page.url()).searchParams.get("game")).toBe("Go");
+      expect(await h.content.innerText()).toMatch(/Go fixture night/i);
+      expect(await h.content.innerText()).not.toMatch(/Chess fixture night/i);
+      expect(await h.game.inputValue()).toBe("Go");
+      expect(await h.retry.isVisible()).toBe(false);
+      await h.page.clock.runFor(60_000);
+      expect(h.reads).toHaveLength(2);
+      await h.clean();
+    });
+
+    it("A1.6 CONTROL header deadline retains last-good Chess without automatic retry", async () => {
+      const h = await open(bundle);
+      await h.submit("Go");
+      await h.count(1);
+      await h.page.clock.runFor(EVENTS_CALENDAR_READ_DEADLINE_MS - 1);
+      expect(await h.retry.isVisible()).toBe(false);
+      await h.page.clock.runFor(1);
+      await h.failed();
+      await h.retained();
+      await h.page.clock.runFor(60_000);
+      expect(h.reads).toHaveLength(1);
+      await h.clean();
+    });
+
+    it.each(["malformed", "crossOrigin"] as const)(
+      "A1.6 CONTROL %s fragment cannot partially commit game/content/auth/history",
+      async (invalid) => {
+        const h = await open(bundle);
+        await h.submit("Go");
+        await h.reply(0, 200, { [invalid]: true });
+        await h.failed();
+        await h.retained();
+        await h.clean();
+      },
+    );
+
+    it("A1.6 CONTROL successful game turn then Back/Forward reconcile selected scope", async () => {
+      const h = await open(bundle);
+      await h.submit("Go");
+      await h.reply(0, 200);
+      await expect.poll(() => new URL(h.page.url()).searchParams.get("game")).toBe("Go");
+      await h.page.evaluate(() => history.back());
+      await h.count(2);
+      await h.reply(1, 200);
+      await expect.poll(() => h.game.inputValue()).toBe("Chess");
+      expect(await h.content.innerText()).toMatch(/Chess fixture night/i);
+      await h.page.evaluate(() => history.forward());
+      await h.count(3);
+      await h.reply(2, 200);
+      await expect.poll(() => h.game.inputValue()).toBe("Go");
+      expect(await h.content.innerText()).toMatch(/Go fixture night/i);
+      await h.clean();
+    });
+
+    it("A1.1 unknown game recovery names effective All games, never an invented scope", async () => {
+      const h = await open(bundle, "/events?game=Unrecognized");
+      expect(await h.game.inputValue()).toBe("");
+      expect(await h.content.innerText()).toMatch(/Chess fixture night/i);
+      expect(await h.content.innerText()).toMatch(/Go fixture night/i);
+      await h.submit("Go");
+      await h.reply(0);
+      await h.failed();
+      expect(await h.status.innerText()).toMatch(/all games/i);
+      expect(await h.status.innerText()).not.toMatch(/for [“"']?Unrecognized/);
+      await h.clean();
+    });
+
+    it("A1.3 pending navigation with newer game-only draft suppresses recovery and keeps the draft", async () => {
+      const h = await open(bundle);
+      await h.page.getByTestId("events-view-calendar").click();
+      await h.count(1);
+      await h.game.selectOption("Go");
+      await h.reply(0);
+      await expect.poll(() => h.page.getByTestId("events-loading").isVisible()).toBe(false);
+      expect(await h.retry.isVisible()).toBe(false);
+      expect(await h.dismiss.isVisible()).toBe(false);
+      expect(await h.game.inputValue()).toBe("Go");
+      expect(h.reads).toHaveLength(1);
+      await h.retained();
+      await h.clean();
+    });
+
+    it("A1.1 navigation from unknown game names effective All games, never the raw URL scope", async () => {
+      const h = await open(bundle, "/events?game=Unrecognized");
+      expect(await h.game.inputValue()).toBe("");
+      await h.page.getByTestId("events-view-calendar").click();
+      await h.reply(0);
+      await h.failed();
+      await h.retained();
+      const text = await h.status.innerText();
+      expect(text).toMatch(/all games/i);
+      expect(text).not.toMatch(/Unrecognized/);
+      await h.clean();
+    });
+
+    it("A1.10 CONTROL no-JS native GET select is labeled and submits the real game", async () => {
+      const h = await open(bundle, GAME_ENTRY, false);
+      expect(await h.page.getByLabel("Filter by game").count()).toBe(1);
+      expect(await h.game.inputValue()).toBe("Chess");
+      await h.game.selectOption("Go");
+      await h.page.getByRole("button", { name: /^Search$/ }).focus();
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForURL(/game=Go/);
+      expect(await h.game.inputValue()).toBe("Go");
+      expect(await h.content.innerText()).toMatch(/Go fixture night/i);
+      expect(h.reads).toHaveLength(0);
+      expect(h.documents).toHaveLength(2);
     });
   });
 }
-
-for (const twin of GAME_TWINS)
-  for (const bundle of GAME_BUNDLES) {
-    describe(`${twin} ${bundle} real game recovery`, () => {
-      it("A1.1 game-only failure distinguishes attempted Go from retained Chess", async () => {
-        const h = await open(twin, bundle);
-        await h.submit("Go");
-        await h.reply(0);
-        await h.failed();
-        await h.retained();
-        const text = await h.status.innerText();
-        expect(text).toMatch(/couldn.t load|not loaded|failed|could not load/i);
-        expect.soft(text, "attempted game must be named").toContain("Go");
-        expect.soft(text, "last-good game must be named separately").toContain("Chess");
-        expect(text).toMatch(/still|kept|showing|retain/i);
-        await h.clean();
-      });
-
-      it("A1.1 combined q+game failure names both attempted and retained scopes", async () => {
-        const h = await open(twin, bundle, GAME_ENTRY + "&q=fixture");
-        await h.submit("Go", "absent words");
-        await h.reply(0);
-        await h.failed();
-        await h.retained();
-        const text = await h.status.innerText();
-        for (const scope of ["Go", "Chess", "absent words", "fixture"])
-          expect(text).toContain(scope);
-        await h.clean();
-      });
-
-      it("A1.2 Dismiss restores committed q AND game, without GET, history or DOM work", async () => {
-        const h = await open(twin, bundle, GAME_ENTRY + "&q=fixture");
-        await h.submit("Go", "absent words");
-        await h.reply(0);
-        await h.failed();
-        await h.dismiss.focus();
-        await h.page.keyboard.press("Enter");
-        await expect.poll(() => h.dismiss.isVisible()).toBe(false);
-        expect(await h.input.inputValue()).toBe("fixture");
-        expect.soft(await h.game.inputValue()).toBe("Chess");
-        await h.page.clock.runFor(1000);
-        expect(h.reads).toHaveLength(1);
-        await h.retained();
-        await h.clean();
-      });
-
-      it("A1.3 CONTROL newer unsent q/select edits revoke an older pending failure", async () => {
-        const h = await open(twin, bundle, GAME_ENTRY + "&q=fixture");
-        await h.submit("Go", "absent words");
-        await h.count(1);
-        await h.game.selectOption("");
-        await h.input.fill("newer draft");
-        await h.reply(0);
-        await h.page.clock.runFor(1);
-        expect(await h.input.inputValue()).toBe("newer draft");
-        expect(await h.game.inputValue()).toBe("");
-        expect(await h.input.evaluate((node) => node === document.activeElement)).toBe(true);
-        expect(await h.retry.isVisible()).toBe(false);
-        expect(await h.dismiss.isVisible()).toBe(false);
-        expect(h.reads).toHaveLength(1);
-        await h.retained();
-        await h.clean();
-      });
-
-      it("A1.3 newer edits after failure survive any still-available Dismiss", async () => {
-        const h = await open(twin, bundle, GAME_ENTRY + "&q=fixture");
-        await h.submit("Go", "absent words");
-        await h.reply(0);
-        await h.failed();
-        await h.game.selectOption("");
-        await h.input.fill("newer draft");
-        if (await h.dismiss.isVisible()) await h.dismiss.click();
-        expect(await h.input.inputValue()).toBe("newer draft");
-        expect(await h.game.inputValue()).toBe("");
-        expect(h.reads).toHaveLength(1);
-        await h.retained();
-        await h.clean();
-      });
-
-      it("A1.3 CONTROL an older successful retry cannot overwrite newer unsent game/query edits", async () => {
-        const h = await open(twin, bundle);
-        await h.submit("Go");
-        await h.reply(0);
-        await h.failed();
-        await h.retry.click();
-        await h.count(2);
-        await h.game.selectOption("");
-        await h.input.fill("newest draft");
-        await h.reply(1, 200);
-        await expect.poll(() => h.page.getByTestId("events-loading").isVisible()).toBe(false);
-        expect(await h.input.inputValue()).toBe("newest draft");
-        expect(await h.game.inputValue()).toBe("");
-        expect(await h.input.evaluate((node) => node === document.activeElement)).toBe(true);
-        const committed = new URL(h.page.url()).searchParams.get("game");
-        expect(["Chess", "Go"]).toContain(committed);
-        expect(await h.content.innerText()).toMatch(new RegExp(`${committed} fixture night`, "i"));
-        expect(h.reads).toHaveLength(2);
-        await h.clean();
-      });
-
-      it("A1.4 CONTROL superseded late failure cannot replace a newer successful game intent", async () => {
-        const h = await open(twin, bundle);
-        await h.submit("Go");
-        await h.count(1);
-        await h.submit("");
-        await h.count(2);
-        await h.reply(1, 200);
-        await expect.poll(() => new URL(h.page.url()).searchParams.get("game")).toBe(null);
-        expect(await h.content.innerText()).toMatch(/Go fixture night/i);
-        await h.reply(0);
-        await h.page.clock.runFor(1);
-        expect(await h.retry.isVisible()).toBe(false);
-        expect(await h.game.inputValue()).toBe("");
-        await h.clean();
-      });
-
-      it("A1.5 CONTROL 429 cooldown is manual, bounded, GET-only and retries exact q+game", async () => {
-        const h = await open(twin, bundle, GAME_ENTRY + "&q=fixture");
-        await h.submit("Go", "fixture");
-        await h.reply(0, 429, { retryAfter: "2" });
-        await h.failed();
-        expect(await h.retry.isDisabled()).toBe(true);
-        await h.page.clock.runFor(1999);
-        expect(h.reads).toHaveLength(1);
-        expect(await h.retry.isDisabled()).toBe(true);
-        await h.page.clock.runFor(1);
-        expect(await h.retry.isDisabled()).toBe(false);
-        expect(h.reads).toHaveLength(1);
-        await h.retry.focus();
-        await h.page.keyboard.press("Enter");
-        await h.count(2);
-        expect(h.reads[1]!.path).toBe(h.reads[0]!.path);
-        const target = new URL(h.reads[1]!.path, GAME_ORIGIN);
-        expect(target.searchParams.get("game")).toBe("Go");
-        expect(target.searchParams.get("q")).toBe("fixture");
-        await h.reply(1, 200);
-        await expect.poll(() => new URL(h.page.url()).searchParams.get("game")).toBe("Go");
-        expect(await h.content.innerText()).toMatch(/Go fixture night/i);
-        expect(await h.content.innerText()).not.toMatch(/Chess fixture night/i);
-        expect(await h.game.inputValue()).toBe("Go");
-        expect(await h.retry.isVisible()).toBe(false);
-        await h.page.clock.runFor(60_000);
-        expect(h.reads).toHaveLength(2);
-        await h.clean();
-      });
-
-      it("A1.6 CONTROL header deadline retains last-good Chess without automatic retry", async () => {
-        const h = await open(twin, bundle);
-        await h.submit("Go");
-        await h.count(1);
-        await h.page.clock.runFor(EVENTS_CALENDAR_READ_DEADLINE_MS - 1);
-        expect(await h.retry.isVisible()).toBe(false);
-        await h.page.clock.runFor(1);
-        await h.failed();
-        await h.retained();
-        await h.page.clock.runFor(60_000);
-        expect(h.reads).toHaveLength(1);
-        await h.clean();
-      });
-
-      it.each(["malformed", "crossOrigin"] as const)(
-        "A1.6 CONTROL %s fragment cannot partially commit game/content/auth/history",
-        async (invalid) => {
-          const h = await open(twin, bundle);
-          await h.submit("Go");
-          await h.reply(0, 200, { [invalid]: true });
-          await h.failed();
-          await h.retained();
-          await h.clean();
-        },
-      );
-
-      it("A1.6 CONTROL successful game turn then Back/Forward reconcile selected scope", async () => {
-        const h = await open(twin, bundle);
-        await h.submit("Go");
-        await h.reply(0, 200);
-        await expect.poll(() => new URL(h.page.url()).searchParams.get("game")).toBe("Go");
-        await h.page.evaluate(() => history.back());
-        await h.count(2);
-        await h.reply(1, 200);
-        await expect.poll(() => h.game.inputValue()).toBe("Chess");
-        expect(await h.content.innerText()).toMatch(/Chess fixture night/i);
-        await h.page.evaluate(() => history.forward());
-        await h.count(3);
-        await h.reply(2, 200);
-        await expect.poll(() => h.game.inputValue()).toBe("Go");
-        expect(await h.content.innerText()).toMatch(/Go fixture night/i);
-        await h.clean();
-      });
-
-      it("A1.1 unknown game recovery names effective All games, never an invented scope", async () => {
-        const h = await open(twin, bundle, "/events?game=Unrecognized");
-        expect(await h.game.inputValue()).toBe("");
-        expect(await h.content.innerText()).toMatch(/Chess fixture night/i);
-        expect(await h.content.innerText()).toMatch(/Go fixture night/i);
-        await h.submit("Go");
-        await h.reply(0);
-        await h.failed();
-        expect(await h.status.innerText()).toMatch(/all games/i);
-        expect(await h.status.innerText()).not.toMatch(/for [“"']?Unrecognized/);
-        await h.clean();
-      });
-
-      it("A1.3 pending navigation with newer game-only draft suppresses recovery and keeps the draft", async () => {
-        const h = await open(twin, bundle);
-        await h.page.getByTestId("events-view-calendar").click();
-        await h.count(1);
-        await h.game.selectOption("Go");
-        await h.reply(0);
-        await expect.poll(() => h.page.getByTestId("events-loading").isVisible()).toBe(false);
-        expect(await h.retry.isVisible()).toBe(false);
-        expect(await h.dismiss.isVisible()).toBe(false);
-        expect(await h.game.inputValue()).toBe("Go");
-        expect(h.reads).toHaveLength(1);
-        await h.retained();
-        await h.clean();
-      });
-
-      it("A1.1 navigation from unknown game names effective All games, never the raw URL scope", async () => {
-        const h = await open(twin, bundle, "/events?game=Unrecognized");
-        expect(await h.game.inputValue()).toBe("");
-        await h.page.getByTestId("events-view-calendar").click();
-        await h.reply(0);
-        await h.failed();
-        await h.retained();
-        const text = await h.status.innerText();
-        expect(text).toMatch(/all games/i);
-        expect(text).not.toMatch(/Unrecognized/);
-        await h.clean();
-      });
-
-      it("A1.10 CONTROL no-JS native GET select is labeled and submits the real game", async () => {
-        const h = await open(twin, bundle, GAME_ENTRY, false);
-        expect(await h.page.getByLabel("Filter by game").count()).toBe(1);
-        expect(await h.game.inputValue()).toBe("Chess");
-        await h.game.selectOption("Go");
-        await h.page.getByRole("button", { name: /^Search$/ }).focus();
-        await h.page.keyboard.press("Enter");
-        await h.page.waitForURL(/game=Go/);
-        expect(await h.game.inputValue()).toBe("Go");
-        expect(await h.content.innerText()).toMatch(/Go fixture night/i);
-        expect(h.reads).toHaveLength(0);
-        expect(h.documents).toHaveLength(2);
-      });
-    });
-  }

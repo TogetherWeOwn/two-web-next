@@ -1,3 +1,4 @@
+import { withEnv } from "cloudflare:workers";
 import worker from "../src/worker";
 import { discordFixtureResponse } from "./discord-stub";
 import type { JobsEnv } from "../src/env";
@@ -91,17 +92,16 @@ export default {
       body: request.body,
       redirect: "manual",
     });
-    const response = await worker.fetch(
-      mapped,
-      {
-        ...env,
-        DISCORD_EVENTS: {
-          upcoming: async () => [],
-          lastReadFailed: () => request.headers.get("x-e2e-discord-read") === "failed",
-        },
-      } as JobsEnv,
-      ctx,
-    );
+    const bindings = {
+      ...env,
+      DISCORD_EVENTS: {
+        upcoming: async () => [],
+        lastReadFailed: () => request.headers.get("x-e2e-discord-read") === "failed",
+      },
+    } as JobsEnv;
+    const response = (await withEnv(bindings, () =>
+      worker.fetch(mapped, bindings, ctx),
+    )) as Response;
     if (request.method !== "GET") return response;
     if (url.pathname !== "/events/past" && url.pathname !== "/events") return response;
     const contentType = response.headers.get("content-type") ?? "";

@@ -1,7 +1,7 @@
 // route-inventory: GET /admin/activity-log
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   ACTIVITY_LOG_PAGE_SIZE,
   activityLogEmptyText,

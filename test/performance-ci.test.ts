@@ -9,7 +9,7 @@ import { URL } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ciOkNeeds, expectedCiOkNeeds } from "./helpers/ci-ok-needs";
 import { sql } from "drizzle-orm";
-import worker, { fixtureEnvForRequest } from "../ci/lighthouse-worker";
+import { lighthouseFixture, fixtureEnvForRequest } from "../ci/lighthouse-fixture";
 import type { Db } from "../src/db/index";
 import { events, rsvps } from "../src/db/admin-schema";
 import { getPublicEvent, listHomeUpcoming } from "../src/events/reads";
@@ -17,6 +17,8 @@ import { listPublishedFeatured, listVisibleFeatured } from "../src/featured";
 import { cachedFeatured } from "../src/home-cache";
 import { auditPaths, fixtureKey } from "../ci/lighthouse-paths";
 
+import siteApp from "./helpers/site-app";
+const worker = lighthouseFixture(siteApp.fetch);
 const require = createRequire(import.meta.url);
 const config = require("../ci/lighthouserc.cjs").ci;
 const qualityBudget = require("../ci/quality-budget.json");
@@ -55,9 +57,9 @@ describe("performance CI", () => {
         expect(response.headers.get("location"), path).toBeNull();
         expect(response.headers.get("content-type"), path).toContain("text/html");
         const html = await response.text();
-        if (["/", "/about", "/faq", "/rules"].includes(path)) {
+        if (["/about", "/faq", "/rules"].includes(path)) {
           expect(html, path).toContain("<style>");
-          expect(html, path).toContain(path === "/" ? ".hero h1" : ".content-page");
+          expect(html, path).toContain(".content-page");
           expect(html, path).not.toContain('rel="stylesheet"');
         } else {
           expect(html, path).toContain("/styles.css");
@@ -365,7 +367,7 @@ describe("performance CI", () => {
       "/",
       (html: string) => html.replace(/datetime="[^"]+"/g, 'datetime="1970-01-08T00:00:00.000Z"'),
     ],
-    ["missing real app CSS", "/", (html: string) => html.replace(/<style>[\s\S]*?<\/style>/, "")],
+    ["missing real app CSS", "/", (html: string) => html.replace("/styles.css", "/missing.css")],
     [
       "missing inlined leaf CSS",
       "/rules",
@@ -500,7 +502,7 @@ describe("performance CI", () => {
     const html = await response.text();
     const before = Date.parse("2030-01-01T20:00:00.000Z");
     const after = before + 10;
-    expect([...html.matchAll(/<time\b[^>]*datetime="([^"]+)"/g)]).toHaveLength(1);
+    expect([...html.matchAll(/<time\b[^>]*datetime="([^"]+)"/g)]).toHaveLength(3);
     const withStart = html.replace(/datetime="[^"]+"/g, 'datetime="2030-01-08T20:00:00.005Z"');
     const withEnd = html.replace(/datetime="[^"]+"/g, 'datetime="2030-01-08T22:00:00.005Z"');
     expect(() => assertFixtureContent("/", response, withStart, before, after)).not.toThrow();
@@ -866,7 +868,7 @@ describe("performance CI", () => {
     const raw = readFileSync(new URL("../ci/wrangler.lighthouse.jsonc", import.meta.url), "utf8");
     const wrangler = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
     expect(wrangler.main).toBe("./lighthouse-worker.ts");
-    expect(wrangler.assets.directory).toBe("../public");
+    expect(wrangler.assets.directory).toBe("../web/.svelte-kit/cloudflare");
     for (const remote of ["hyperdrive", "queues", "routes", "triggers", "vars", "services"]) {
       expect(wrangler).not.toHaveProperty(remote);
     }

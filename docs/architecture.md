@@ -1,6 +1,6 @@
 # Architecture overview
 
-The Together We Own website: Hono on Cloudflare Workers, TypeScript,
+The Together We Own website: SvelteKit on Cloudflare Workers, TypeScript,
 Drizzle + Postgres, server-rendered HTML with plain JavaScript islands.
 This page says how a request flows through the Worker, where background work
 runs, who owns which tables, and what each directory is. For setup and daily
@@ -13,13 +13,14 @@ see the [runbook](./runbook.md).
 Read from: [src/worker.ts](../src/worker.ts),
 [src/index.tsx](../src/index.tsx), [src/db/](../src/db/).
 
-The Worker entry ([src/worker.ts](../src/worker.ts)) is three lines of
-wiring: `fetch` goes to the Hono app, `queue` and `scheduled` go to the jobs
-handlers in [src/jobs/worker.ts](../src/jobs/worker.ts). All HTTP behavior
-lives in the Hono app composed in [src/index.tsx](../src/index.tsx).
+The Worker serves SvelteKit through its Cloudflare adapter. The local
+entry also wires queue and scheduled events to [the jobs handlers](../src/jobs/worker.ts).
+The [server hook](../web/src/hooks.server.ts) consults the
+[route manifest](../src/route-ownership.ts). Svelte renders the pages and
+HTML error and refusal responses. Remaining endpoints reach
+[the Hono app](../src/index.tsx) through the Kit fallback.
 
-Global middleware runs in this order for every request
-([src/index.tsx](../src/index.tsx)):
+The endpoint app applies these global middleware in order.
 
 1. Request logging plus static security headers and the staging robots tag,
    with handler errors settled to the branded 500 (`app.use`).
@@ -31,12 +32,8 @@ Route-scoped middleware applies per route instead: body-size budgets on the
 agent-events and logout/QA posts, admission and throttles on the agent
 ingress, and the QA gate on the staging-only QA sign-in.
 
-Routes are a mix of direct handlers and mounted sub-apps
-([src/index.tsx](../src/index.tsx)): the static leaves (`registerStaticLeaves`),
-the policy/SEO leaves (`registerSeoLeaves`: `/privacy`, `/sitemap_index.xml`,
-`/robots.txt`, `POST /csp-reports`), the join journey (`registerJoinRoutes`),
-`POST /api/agent-events`, the error handlers, `/admin`,
-`/` for profiles, event routes, and the alert probe.
+The endpoint app mounts sign-in and join callbacks, agent ingress, feeds,
+profile and event writes, moderator actions, probes and machine endpoints.
 
 There is no global database pool. Each request builds a short-lived client
 from `databaseUrl(c.env)` with `databaseOptions`
@@ -342,7 +339,6 @@ exactly once.
 | `src/discord.ts` | auth |
 | `src/ember-fallback-style.ts` | http-guard |
 | `src/env.ts` | entry |
-| `src/error-pages.tsx` | entry |
 | `src/error-registration.ts` | entry |
 | `src/error-responses.ts` | entry |
 | `src/errors.ts` | entry |
@@ -352,7 +348,7 @@ exactly once.
 | `src/featured-eligibility.ts` | content |
 | `src/featured-image.ts` | content |
 | `src/featured-policy.ts` | content |
-| `src/featured-status.tsx` | content |
+| `src/featured-status.ts` | content |
 | `src/featured.ts` | content |
 | `src/fixture-origin.ts` | http-guard |
 | `src/freeze-banner.ts` | http-guard |
@@ -378,7 +374,6 @@ exactly once.
 | `src/jobs-worker.ts` | jobs |
 | `src/join/` | join |
 | `src/join-notice.ts` | join |
-| `src/join-notice-view.tsx` | join |
 | `src/kit-access-sink.ts` | profiles |
 | `src/kit-auth-status.ts` | auth |
 | `src/kit-content-chunk.ts` | entry |
@@ -398,6 +393,7 @@ exactly once.
 | `src/kit-session.ts` | auth |
 | `src/kit-sign-out.ts` | auth |
 | `src/kit-staging-static.ts` | entry |
+| `src/kit-adapter.d.ts` | entry |
 | `src/kit-worker-facade.ts` | http-guard |
 | `src/kit-worker-response.ts` | http-guard |
 | `src/leaderboards/` | profiles |
@@ -411,10 +407,7 @@ exactly once.
 | `src/not-found-suggestions.ts` | content |
 | `src/oauth-code-state-length.ts` | auth |
 | `src/oauth-journeys.ts` | auth |
-| `src/page-shell.tsx` | content |
-| `src/pages.tsx` | content |
 | `src/pinned-assets.ts` | content |
-| `src/policy-shell.tsx` | content |
 | `src/privacy-content.ts` | content |
 | `src/privacy-edge-cache.ts` | http-guard |
 | `src/privacy-edge-entrypoint.ts` | entry |
@@ -426,7 +419,6 @@ exactly once.
 | `src/public-data/` | content |
 | `src/qa.ts` | auth |
 | `src/recovery-outcome.ts` | entry |
-| `src/recovery-hono.tsx` | entry |
 | `src/release-tag.ts` | observability |
 | `src/request-log.ts` | observability |
 | `src/return-journey.ts` | auth |
@@ -437,7 +429,6 @@ exactly once.
 | `src/rules-content.ts` | content |
 | `src/rules-last-updated.ts` | content |
 | `src/same-origin.ts` | http-guard |
-| `src/screens/` | content |
 | `src/security-txt.ts` | content |
 | `src/seo.ts` | content |
 | `src/seo-json-ld.ts` | content |
@@ -449,7 +440,6 @@ exactly once.
 | `src/session-revocation.ts` | auth |
 | `src/session-role-refresh.ts` | auth |
 | `src/sessions.ts` | auth |
-| `src/site-page-hono.tsx` | entry |
 | `src/site-page.ts` | entry |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
@@ -458,7 +448,6 @@ exactly once.
 | `src/throttle.ts` | http-guard |
 | `src/timezone-planner-edge.ts` | content |
 | `src/timezone-planner-entrypoint.ts` | content |
-| `src/timezone-planner-view.tsx` | content |
 | `src/timezone-planner.ts` | content |
 | `src/trust-hosts.ts` | http-guard |
 | `src/up-body.ts` | observability |

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { jsx } from "hono/jsx/jsx-runtime";
-import { RsvpButton } from "../src/events/rsvp-button";
-import { EventGonePage, EventPage } from "../src/events/pages";
+import { renderEventPage, renderRsvpButton } from "./helpers/event-pages";
+import { renderAdminPage, renderEvents } from "./helpers/admin-pages";
+import { eventGoneModel } from "../src/kit-event-states";
+import { inject } from "vitest";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+const { renderEventGone } = await import(/* @vite-ignore */ inject("sitePages"));
+
 import type { PublicEvent } from "../src/events/reads";
-import { EventFormPage } from "../src/admin/pages";
+
 import type { EventRow } from "../src/admin/store";
 import {
   EVENT_CANCELLED_TESTID,
@@ -94,7 +98,7 @@ function editRow(status: EventRow["status"], rsvpOpen: boolean): EventRow {
 describe("paused RSVP member states announce politely and keep focus put", () => {
   it("paused SSR (no answer) announces the hold as status, never alert, with no join control", () => {
     const html = String(
-      RsvpButton({
+      renderRsvpButton({
         e: publicEvent({ rsvpOpen: false }),
         member: true,
         answer: null,
@@ -112,7 +116,7 @@ describe("paused RSVP member states announce politely and keep focus put", () =>
 
   it("full-holder SSR with paused RSVP keeps the leave control, the paused status and no alert", () => {
     const html = String(
-      RsvpButton({
+      renderRsvpButton({
         e: publicEvent({ rsvpOpen: false, goingCount: 4 }),
         member: true,
         answer: { status: "going", syncedToDiscordAt: null },
@@ -130,7 +134,7 @@ describe("paused RSVP member states announce politely and keep focus put", () =>
 
   it("paused waitlisted holder SSR keeps leave, the paused status and no alert", () => {
     const html = String(
-      RsvpButton({
+      renderRsvpButton({
         e: publicEvent({ rsvpOpen: false }),
         member: true,
         answer: { status: "waitlisted", syncedToDiscordAt: null },
@@ -145,24 +149,11 @@ describe("paused RSVP member states announce politely and keep focus put", () =>
 });
 
 describe("cancelled event member notices announce politely and never as alerts", () => {
-  it("cancelled detail announces Cancelled as status on a static notice that steals no focus", () => {
-    const html = String(
-      jsx(EventPage, {
-        e: publicEvent({ status: "cancelled" }),
-        neighbors: { previous: null, next: null },
-        related: [],
-        appUrl: APP_URL,
-        jsonLd: "{}",
-      }),
-    );
-    expect(html).toContain(`role="status" data-testid="${EVENT_CANCELLED_TESTID}"`);
-    expect(html).not.toContain('role="alert"');
-    expect(html).not.toContain("autofocus");
-  });
-
   it("gone page announces Cancelled as status with a way back and no alert", () => {
     const html = String(
-      jsx(EventGonePage, { e: publicEvent({ status: "cancelled" }), jsonLd: "{}" }),
+      withoutSvelteMarkers(
+        renderEventGone(eventGoneModel(publicEvent({ status: "cancelled" }), [], APP_URL)),
+      ),
     );
     expect(html).toContain(`role="status" data-testid="${EVENT_CANCELLED_TESTID}"`);
     expect(html).not.toContain('role="alert"');
@@ -173,8 +164,8 @@ describe("cancelled event member notices announce politely and never as alerts",
 describe("admin pause/cancel controls expose their names on native buttons", () => {
   it("names Pause RSVPs and Cancel event on a published event", () => {
     const html = String(
-      jsx(EventFormPage, {
-        mode: "edit",
+      renderAdminPage({
+        kind: "admin-event-edit",
         row: editRow("published", true),
         values: {},
         errors: {},
@@ -185,7 +176,7 @@ describe("admin pause/cancel controls expose their names on native buttons", () 
     );
     expect(html).toContain(">Pause RSVPs</button>");
     expect(html).toContain(
-      '<button type="submit" class="link" data-testid="cancel-event" aria-label="Cancel event Squad night">',
+      '<button type="submit" class="link editor-action danger" data-testid="cancel-event" aria-label="Cancel event Squad night">',
     );
     expect(html).toContain(">Cancel event</button>");
     for (const [testid, label] of [
@@ -200,15 +191,15 @@ describe("admin pause/cancel controls expose their names on native buttons", () 
 
   it("names Reopen RSVPs once paused, keeping Cancel event beside it", () => {
     const html = String(
-      jsx(EventFormPage, {
-        mode: "edit",
+      renderAdminPage({
+        kind: "admin-event-edit",
         row: editRow("published", false),
         values: {},
         errors: {},
       }),
     );
     expect(html).toContain(
-      '<button type="submit" class="link" data-testid="rsvp-reopen" aria-label="Reopen RSVPs for Squad night">',
+      '<button type="submit" class="link editor-action" data-testid="rsvp-reopen" aria-label="Reopen RSVPs for Squad night">',
     );
     expect(html).toContain(">Reopen RSVPs</button>");
     expect(html).toContain(

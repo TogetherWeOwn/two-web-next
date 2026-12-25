@@ -81,7 +81,7 @@ const detailIslands = $derived([
 </svelte:head>
 
 {#snippet destinationPreview(event: NonNullable<KitEventDetailModel["neighbors"]["previous"]>)}
-  <time datetime={event.datetime}>{event.whenText}</time>
+  {#if event.datetime}<time datetime={event.datetime}>{event.whenText}</time>{/if}
   {#if event.location}
     {" "}<span class="event-related-location">{event.location}</span>
   {/if}

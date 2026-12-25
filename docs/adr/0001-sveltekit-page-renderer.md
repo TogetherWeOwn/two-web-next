@@ -4,6 +4,7 @@
 - Recorded: 2026-11-06
 - Amended: 2026-12-24. The owner replaced every calendar wait with evidence
   from production, and asked for the Hono pages to be removed.
+- Updated 2026-12-25 after the page cutover and the production census.
 - Deciders: the project owner (direction); the Engineering Lead (record and
   technical boundaries)
 
@@ -75,8 +76,25 @@ Every answer in the table is Svelte markup: the 400, 409 and 422 answers of a
 form, the operator page at `/admin/ops-overrides`, and the page fragments that
 carry `x-two-island`.
 
-`src/worker.ts`, its JSX pages and `src/site-page-hono.tsx` serve local
-development and tests only. No deployment uses them.
+Local Wrangler uses the built SvelteKit adapter in [src/worker.ts](../../src/worker.ts).
+It retains the local queue and scheduled handlers. There is no JSX page
+renderer or local page switch. The remaining endpoint handlers can request
+a Svelte response from the same internal route as the deployed Worker.
+
+### Cutover evidence
+
+[Deployment 51690289600](https://github.com/TogetherWeOwn/two-web-next/actions/runs/51690289600)
+finished at 00:04 UTC on 2026-12-25. The production version endpoint reported
+`7d3ba9a5c573aa0f15043f67b7db3afe8be0f571`. Of 213 responses, 106 contained
+Svelte markup, 22 were bodyless with a Kit marker, and 81 were non-HTML.
+Three HEAD 404s lacked a marker. Their GETs returned Svelte. The malformed
+path `/%E0%A4%A` returned Cloudflare's own 400 before reaching the site.
+
+On disposable databases, the built Worker before and after deletion agreed
+on all 213 statuses and redirects. Unknown hot-zone responses gained a Kit
+marker. A further 185 requests covered member, moderator, nonmember and guest
+access, form refusals, HEAD and fragments. The two builds agreed on status,
+response type, cookie names, audit routes and redirect destinations.
 
 ## Pages that handlers return
 
@@ -89,9 +107,10 @@ same document, styles and layout as any other. A visitor who requests
 
 ## Non-page contracts
 
-Each family has a SvelteKit endpoint and a `KIT_ROUTE_*` flag. The live value
-belongs to the production Worker, not to this repository. With the flag off,
-Hono answers. [Configuration](../config.md) describes each flag.
+The [server hook](../../web/src/hooks.server.ts) owns dispatch. The table
+lists the contracts, including those already on Kit. Where a family still
+has a `KIT_ROUTE_*` setting, the deployed value can differ from the checked-in
+default. See [configuration](../config.md).
 
 | Family | Routes | Methods |
 | --- | --- | --- |
@@ -108,8 +127,26 @@ Hono answers. [Configuration](../config.md) describes each flag.
 | MCP and agents | `/mcp`, `/api/agent-events` | POST; OPTIONS for `/mcp` |
 | Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
 
-Admin forms, admin redirects, `/up`, `/version` and `/csp-reports` no longer
-have a flag. SvelteKit always owns them.
+### Endpoint migration order
+
+Kit already owns admin forms and redirects, ops overrides, the health and
+version endpoints, CSP reports and the gated probes. On 2026-12-25 production
+also marked the Discord sign-in and join redirects, auth status, robots,
+sitemap index and `/llms.txt` as Kit. Check the shared auth selector on the
+callback and sign-out journeys before deleting their fallback.
+
+1. Move static Markdown, security.txt, vanity redirects and any remaining
+   sitemap routing. Retire the redundant SEO branch after checking the edge redirect.
+2. Move event feeds including per-event calendars, event Markdown, event JSON,
+   the public API and OpenAPI. Preserve draft visibility, HEAD and cache validators.
+3. Move MCP, agent event ingestion, queue and source-evidence operations. Keep
+   method refusals and staging restrictions intact.
+4. Verify the sign-in family, then migrate profile writes, RSVP and event
+   mutations separately. Verify session renewal and revocation, CSRF, audit
+   and native form responses before removing each fallback.
+5. Remove the remaining middleware and catch-all after the path and method
+   inventory has no gaps. Replace remaining Hono context and cookie helpers,
+   then remove the dependency in its own change.
 
 ## Consequences
 
@@ -118,8 +155,8 @@ have a flag. SvelteKit always owns them.
   catch-all `web/src/routes/[...path]/+server.ts` is the fallback for them.
 - A flag can no longer send a page back to Hono. The rollback for a page is
   the previous Worker version.
-- The Hono-only gates (`npm run a11y`, `npm run lighthouse`, the visual specs)
-  say nothing about a SvelteKit page.
+- Local accessibility and Lighthouse fixtures exercise Kit with isolated
+  data. The renderer census distinguishes HTML bodies from HEAD metadata.
 
 ## Checks for each slice
 

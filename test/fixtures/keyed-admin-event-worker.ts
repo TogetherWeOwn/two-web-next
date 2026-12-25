@@ -1,18 +1,13 @@
+import { withEnv } from "cloudflare:workers";
+import worker from "../../src/worker";
+import type { JobsEnv } from "../../src/env";
 import { Column, getTableName, is } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { Hono } from "hono";
-import { getSignedCookie } from "hono/cookie";
 import { serializeSigned } from "hono/utils/cookie";
-import { adminApp } from "../../src/admin/routes";
-import { registerErrorHandlers } from "../../src/errors";
 import { adminSchema, schema, type Db } from "../../src/db/index";
 import type { SelectedField } from "../../src/db/read-classification";
-import type { Env } from "../../src/env";
-import { registerEventRoutes, type SessionReader } from "../../src/events/routes";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
-import { installSitePageRenderer } from "../../src/site-page";
-
-installSitePageRenderer(async (page) => `<!doctype html>${JSON.stringify(page)}`);
 
 const subject = "100000000000000101";
 const viewer = "100000000000000102";
@@ -191,23 +186,6 @@ app.get("/fixture/:surface/:mode", async (c) => {
     DISCORD_BOT_TOKEN: "fixture",
     DISCORD_INVITE_URL: "https://discord.gg/fixture",
   };
-  const router = new Hono<{ Bindings: Env }>();
-  registerErrorHandlers(router);
-  router.route("/admin", adminApp());
-  const reader: SessionReader = async (ctx) => {
-    const token = await getSignedCookie(ctx, secret, "__Host-two_session");
-    const row = token ? await sessions.get(await hashToken(token)) : null;
-    return row
-      ? {
-          id: row.userId,
-          username: row.username,
-          avatar: row.avatar,
-          member: row.member,
-          moderator: row.moderator,
-        }
-      : null;
-  };
-  registerEventRoutes(router, reader, reader);
   const path =
     surface === "event"
       ? `/e/${eventKey}`
@@ -218,11 +196,13 @@ app.get("/fixture/:surface/:mode", async (c) => {
           : surface === "missing"
             ? "/admin/does-not-exist"
             : "/admin/events/new";
-  const response = await router.request(
-    path,
-    { method: c.req.method, headers: { cookie } },
-    bindings,
-  );
+  const request = new Request(new URL(path, bindings.APP_URL), {
+    method: c.req.method,
+    headers: { cookie },
+  });
+  const response = (await withEnv(bindings, () =>
+    worker.fetch(request, bindings as unknown as JobsEnv, c.executionCtx as ExecutionContext),
+  )) as Response;
   const copy = new Response(response.body, response);
   copy.headers.set("x-fixture-audit", JSON.stringify(entries));
   return copy;

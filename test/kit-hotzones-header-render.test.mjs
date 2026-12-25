@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-import { HotzoneSignalPage, HotzonesIndexPage } from "../src/hotzones/pages";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRequire = createRequire(join(root, "web/package.json"));
@@ -91,23 +90,18 @@ function fixture(signal, season) {
   };
 }
 
-for (const renderer of ["Hono", "Kit"]) {
-  describe(`${renderer} hotzone header action`, () => {
-    it.each(cases)("leads to the join page on $path", async ({ signal, season }) => {
-      const data = fixture(signal, season);
-      const html =
-        renderer === "Kit"
-          ? renderKit(signal, data)
-          : await (signal ? HotzoneSignalPage(data) : HotzonesIndexPage(data)).toString();
-      if (renderer === "Kit") expect(html).toContain(kitCss);
-      const header = html.replace(/<!---->/g, "").match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
-      expect(header).toBeDefined();
-      expect(header).toContain('aria-label="Account"');
-      expect(
-        header?.match(/<a\b[^>]*href="\/join"[^>]*>\s*Open Discord\s*<\/a>/g) ?? [],
-      ).toHaveLength(1);
-      expect(header).not.toContain("Sign in with Discord");
-      expect(header).not.toContain("/join/discord");
-    });
+describe("Kit hotzone header action", () => {
+  it.each(cases)("leads to the join page on $path", ({ signal, season }) => {
+    const data = fixture(signal, season);
+    const html = renderKit(signal, data);
+    expect(html).toContain(kitCss);
+    const header = html.replace(/<!---->/g, "").match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0];
+    expect(header).toBeDefined();
+    expect(header).toContain('aria-label="Account"');
+    expect(
+      header?.match(/<a\b[^>]*href="\/join"[^>]*>\s*Open Discord\s*<\/a>/g) ?? [],
+    ).toHaveLength(1);
+    expect(header).not.toContain("Sign in with Discord");
+    expect(header).not.toContain("/join/discord");
   });
-}
+});

@@ -5,7 +5,7 @@ const origin = "http://127.0.0.1:8787";
 const key = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const paths = ["/", "/events", `/e/${key}`, "/join", "/about", "/faq", "/rules", "/privacy"];
 const staticHeadings = {
-  "/join": "Join Together We Own",
+  "/join": "Play with people who show up.",
   "/about": "About Together We Own",
   "/faq": "Frequently asked questions",
   "/rules": "House rules",
@@ -17,12 +17,10 @@ function assertFixtureContent(path, response, html, before, after) {
   assert.equal(response.status, 200, `${path}: fixture status`);
   assert.equal(response.redirected, false, `${path}: fixture redirect`);
   assert.match(response.headers.get("content-type") || "", /text\/html/, `${path}: HTML required`);
-  if (["/", "/about", "/faq", "/rules"].includes(path)) {
+  if (["/about", "/faq", "/rules"].includes(path)) {
     assert.match(
       html,
-      path === "/"
-        ? /<style>[\s\S]*\.hero h1[\s\S]*<\/style>/
-        : /<style>[\s\S]*\.content-page[\s\S]*<\/style>/,
+      /<style>[\s\S]*\.content-page[\s\S]*<\/style>/,
       `${path}: real app stylesheet`,
     );
   } else {
@@ -86,9 +84,10 @@ function assertFixtureContent(path, response, html, before, after) {
     assert.match(populated, /data-testid="event-join-pitch"/, "Anonymous detail fixture required");
   } else {
     assert.ok(paths.includes(path), "Unknown fixture path");
-    assert.match(
-      html,
-      new RegExp(`<h1\\b[^>]*>${staticHeadings[path]}</h1>`),
+    const heading = /<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1];
+    assert.equal(
+      heading?.replace(/<[^>]+>/g, "").trim(),
+      staticHeadings[path],
       `${path}: real page heading`,
     );
     if (path === "/join") assert.doesNotMatch(html, /<iframe\b/, "Fixture must not embed Discord");

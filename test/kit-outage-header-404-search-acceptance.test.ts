@@ -198,12 +198,12 @@ describe("acceptance: Kit 404 restores the event search form", () => {
     expect(searchForm(code)).toBe(searchForm(404));
   });
 
-  it("markup-matches the Hono NotFoundPage and EventMissing twins", () => {
-    const hono = readFileSync(join(root, "src/error-pages.tsx"), "utf8");
+  it("markup-matches the Kit error shell and EventMissing twins", () => {
+    const shell = readFileSync(join(root, "web/src/lib/ErrorShell.svelte"), "utf8");
     const twin = readFileSync(join(root, "web/src/lib/EventMissing.svelte"), "utf8");
-    const honoForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(hono)?.[0];
+    const shellForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(shell)?.[0];
     const twinForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(twin)?.[0];
-    expect(honoForm, "Hono NotFoundPage still carries the search form").toBeDefined();
+    expect(shellForm, "Kit error shell still carries the search form").toBeDefined();
     expect(twinForm, "EventMissing still carries the search form").toBeDefined();
     for (const token of [
       '<form action="/events" method="get" role="search" class="error-events-search">',
@@ -217,7 +217,7 @@ describe("acceptance: Kit 404 restores the event search form", () => {
       'data-testid="error-events-search-submit"',
       'type="submit"',
     ]) {
-      expect(honoForm, `Hono twin keeps ${token}`).toContain(token);
+      expect(shellForm, `ErrorShell keeps ${token}`).toContain(token);
       expect(twinForm, `EventMissing twin keeps ${token}`).toContain(token);
     }
   });

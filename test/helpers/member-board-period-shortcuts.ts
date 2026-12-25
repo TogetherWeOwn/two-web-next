@@ -5,15 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
-import app from "../app";
 import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
-import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
 import { collectImportedCss } from "./kit-imported-css";
 
 export const ORIGIN = "https://period.example.test";
-export type Twin = "Hono" | "Kit";
 type Actor = "member" | "guest" | "outsider";
 type State = "ranked" | "empty" | "unavailable";
 type Statement = { sql: string; params: unknown[] };
@@ -136,8 +132,6 @@ export function boardPeriodHarness(
   const audits: unknown[] = [];
   const db = drizzle(async (sql, params) => {
     statements.push({ sql, params: [...params] });
-    if (options.failAudit && sql.includes('insert into "member_data_access_logs"'))
-      throw new Error("Fixture audit refusal");
     if (!/from rsvps/i.test(sql) || options.state === "empty") return { rows: [] };
     if (/select ranked\.user_id as user_id, ranked\.rank as rank/.test(sql)) {
       return { rows: [{ user_id: VIEWER, rank: 7 }] as unknown as unknown[][] };
@@ -152,7 +146,6 @@ export function boardPeriodHarness(
   Object.assign(db, {
     transaction: async (fn: (tx: Db) => Promise<unknown>) => fn(db as unknown as Db),
   });
-  const sessions = createMemorySessionStore();
   const env = {
     APP_URL: ORIGIN,
     DISCORD_CLIENT_ID: "client-id",
@@ -161,34 +154,13 @@ export function boardPeriodHarness(
     DISCORD_CLIENT_SECRET: "client-secret",
     DISCORD_BOT_TOKEN: "bot-token",
     SESSION_SECRET: SECRET,
-    SESSION_STORE: sessions,
     ...(options.state === "unavailable" ? {} : { ADMIN_DB: db }),
     DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
   } as unknown as Env;
-  async function cookie(actor: Actor) {
-    const token = newSessionToken();
-    await sessions.create({
-      tokenHash: await hashToken(token),
-      userId: VIEWER,
-      username: "Fixture viewer",
-      avatar: null,
-      member: actor === "member",
-      moderator: false,
-      expiresAt: new Date(Date.now() + 3600_000),
-    });
-    return (
-      await serializeSigned("__Host-two_session", token, SECRET, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-      })
-    ).split(";")[0]!;
-  }
   return {
     statements,
     audits,
-    async request(twin: Twin, path: string, actor: Actor = "member"): Promise<Reply> {
+    async request(path: string, actor: Actor = "member"): Promise<Reply> {
       const nativeFetch = globalThis.fetch;
       let fetches = 0;
       globalThis.fetch = async () => {
@@ -196,34 +168,15 @@ export function boardPeriodHarness(
         throw new Error("Member period fixtures forbid remote fetches");
       };
       try {
-        let result: Reply;
-        if (twin === "Kit")
-          result = await kit.request({
-            env,
-            path,
-            actor,
-            audit: async (entry) => {
-              audits.push(entry);
-              return !options.failAudit;
-            },
-          });
-        else {
-          const response = await app.request(
-            path,
-            {
-              headers: {
-                accept: "text/html,application/xhtml+xml",
-                ...(actor === "guest" ? {} : { cookie: await cookie(actor) }),
-              },
-            },
-            env,
-          );
-          result = {
-            status: response.status,
-            html: await response.text(),
-            headers: response.headers,
-          };
-        }
+        const result = await kit.request({
+          env,
+          path,
+          actor,
+          audit: async (entry) => {
+            audits.push(entry);
+            return !options.failAudit;
+          },
+        });
         assert.equal(fetches, 0, "No remote fetch may escape fixture injection");
         return result;
       } finally {

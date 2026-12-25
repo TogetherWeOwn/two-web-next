@@ -15,7 +15,10 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
+import { siteRouteInventory } from "./helpers/route-inventory";
 import rawApp from "../src/index";
+import { discordWidgetHealth } from "../src/discord-widget";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import app from "./app";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -117,8 +120,10 @@ const OTHER_READS = [
   "/openapi.json",
 ];
 const readInventory = (router: { routes: { method: string; path: string }[] }) =>
-  router.routes
-    .filter((r) => r.method === "GET" || r.method === "ALL")
+  [
+    ...siteRouteInventory(router).filter(({ method }) => method === "GET"),
+    ...router.routes.filter(({ method }) => method === "ALL"),
+  ]
     .map((r) => `${r.method} ${r.path}`)
     .sort();
 
@@ -153,7 +158,6 @@ function assertReadInventory(router: Parameters<typeof readInventory>[0]) {
       "ALL /events/:key/rsvp",
       "ALL /profile",
       "ALL /profile",
-      "ALL /leaderboards/members",
       "ALL /leaderboards/members",
       "ALL /members/*",
       "ALL /members/*",
@@ -203,6 +207,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       db = fixture.db;
     });
     beforeEach(async () => {
+      vi.spyOn(discordWidgetHealth, "url").mockReturnValue(null);
       remoteFetch = vi
         .spyOn(globalThis, "fetch")
         .mockRejectedValue(new Error("Unexpected external fetch"));
@@ -216,6 +221,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(remoteFetch).not.toHaveBeenCalled();
       } finally {
         remoteFetch?.mockRestore();
+        vi.mocked(discordWidgetHealth.url).mockRestore();
       }
     });
     afterAll(() => fixture?.dispose());
@@ -370,7 +376,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const moderatorHtml = await moderator.text();
       expect(html).not.toContain("/admin");
       expect(moderatorHtml).toContain(adminLink);
-      expect(moderatorHtml.replace(adminLink, "")).toBe(html);
+      expect(withoutSvelteMarkers(moderatorHtml.replace(adminLink, ""))).toBe(
+        withoutSvelteMarkers(html),
+      );
       for (const personal of PERSONAL_STRINGS) expect(html).toContain(personal);
       expect(html).not.toContain("Edit your profile");
       expect(html).toContain('name="robots" content="noindex, nofollow"');

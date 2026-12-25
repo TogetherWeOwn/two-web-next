@@ -134,7 +134,7 @@ describe("DB-free rules route calendar stamp", () => {
       { ...env, SESSION_STORE, RULES_LAST_UPDATED: raw },
     );
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).not.toContain("rules-last-updated");

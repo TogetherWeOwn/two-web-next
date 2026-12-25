@@ -1,8 +1,8 @@
-// route-inventory: GET /about
+// route-inventory: GET /join/callback
 import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
 import { FREEZE_BANNER_TESTID, freezeBanner } from "../src/freeze-banner";
 import { EXPIRED_WRITE_COOKIE, expiredWriteBanner } from "../src/write-recovery";
@@ -20,6 +20,7 @@ const freezeEnv = { ...offlineEnv, FREEZE_BANNER_ENABLED: "true", FREEZE_BANNER_
 
 const mountedEnv: Env = {
   APP_URL,
+  KIT_ROUTE_AUTH: "true",
   DISCORD_CLIENT_ID: "client-id",
   DISCORD_GUILD_ID: "326474832151838730",
   DISCORD_INVITE_URL: "https://discord.gg/invite",
@@ -149,9 +150,9 @@ describe("freeze + expired-write co-render", () => {
     }
   });
 
-  it("mounted /about co-renders both banners inside <main> when freeze is on", async () => {
+  it("Kit /join/callback co-renders both banners inside <main> when freeze is on", async () => {
     const res = await app.request(
-      "/about",
+      "/join/callback?error=access_denied",
       { headers: { cookie: await signed("restored|/profile") } },
       mountedEnv,
     );

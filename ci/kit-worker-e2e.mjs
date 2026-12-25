@@ -373,12 +373,7 @@ export default {
 
   if (args.length) {
     const { assertHotzoneSignalParity } = await import("./fixtures/kit-hotzone-signal-parity.mjs");
-    const on = await startWorker("kit-hotzone-signal", worker, assets, undefined, {
-      KIT_ROUTE_HOTZONE_SIGNAL: "true",
-    });
-    await listen(on.child, on.origin, () => on.log);
-    await assertHotzoneSignalParity({ hono, off: kit, on, databaseUrl });
-    on.child.kill("SIGTERM");
+    await assertHotzoneSignalParity({ worker: kit, databaseUrl });
   }
 
   const opsEntry = join(scratch, "kit-ops.mjs");

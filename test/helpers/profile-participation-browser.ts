@@ -7,7 +7,6 @@ import {
   OWNER,
   participationFixture,
   type Presentation,
-  type Renderer,
 } from "./profile-participation";
 
 export function registerProfileParticipationBrowserCases() {
@@ -26,12 +25,7 @@ export function registerProfileParticipationBrowserCases() {
       vi.useRealTimers();
     });
 
-    async function open(
-      renderer: Renderer,
-      presentation: Presentation,
-      javaScriptEnabled: boolean,
-      width = 390,
-    ) {
+    async function open(presentation: Presentation, javaScriptEnabled: boolean, width = 390) {
       const fixture = await participationFixture(presentation);
       const context = await browser.newContext({
         javaScriptEnabled,
@@ -81,7 +75,7 @@ export function registerProfileParticipationBrowserCases() {
           !(request.method() === "PATCH" && url.pathname === `/members/${OWNER}`)
         )
           external.push(url.pathname);
-        const response = await fixture.request(renderer, url.pathname + url.search, {
+        const response = await fixture.request(url.pathname + url.search, {
           method: request.method(),
           headers: request.headers(),
           body: request.postData() ?? undefined,
@@ -133,163 +127,159 @@ export function registerProfileParticipationBrowserCases() {
       await page.getByTestId("profile-saved").waitFor({ state: "visible" });
     }
 
-    for (const renderer of ["Hono", "Kit"] as const) {
-      for (const width of [1280, 390]) {
-        it.each<Presentation>(["new owner", "completed owner", "other member", "moderator"])(
-          `${renderer} ${width}px no-JS: %s can reach Events by keyboard without new reads`,
-          async (presentation) => {
-            const fixture = await open(renderer, presentation, false, width);
-            const { page } = fixture;
-            expect(await page.getByTestId("profile-form").count()).toBe(
-              presentation.endsWith("owner") ? 1 : 0,
-            );
-            expect(await page.getByTestId("profile-new-member").isVisible()).toBe(
-              presentation === "new owner",
-            );
-            expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
-            if (presentation === "new owner") {
-              const panel = page.getByTestId("profile-new-member");
-              expect(await panel.locator('a[href="#edit-heading"]').count()).toBe(1);
-              expect(
-                await panel.locator('a[href="/events"]').count(),
-                "Distinct event next step in the owner panel",
-              ).toBe(1);
-            }
-            const link = await keyboardToEvents(page);
-            expect(await link.getAttribute("href")).toBe("/events");
-            await page.keyboard.press("Enter");
-            await page.waitForURL(ORIGIN + "/events");
-            expect(await page.getByRole("heading").textContent()).toBe(
-              "Events destination fixture",
-            );
-            expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
-            expect(fixture.writes).toEqual([]);
-            expect(fixture.external).toEqual([]);
-          },
-        );
-      }
-
-      it.each<Presentation>(["new owner", "completed owner"])(
-        `${renderer}: %s can save, reopen, reset and then choose Events without automatic navigation`,
+    for (const width of [1280, 390]) {
+      it.each<Presentation>(["new owner", "completed owner", "other member", "moderator"])(
+        `Kit ${width}px no-JS: %s can reach Events by keyboard without new reads`,
         async (presentation) => {
-          const fixture = await open(renderer, presentation, true);
+          const fixture = await open(presentation, false, width);
           const { page } = fixture;
-          const initialUrl = page.url();
-          const dialogs: string[] = [];
-          page.on("dialog", async (dialog) => {
-            dialogs.push(dialog.type());
-            await dialog.dismiss();
-          });
-          await fillAndSave(page);
-          expect(page.url()).toBe(initialUrl);
-          expect(await page.getByTestId("profile-new-member").isVisible()).toBe(false);
-          expect(await page.getByTestId("profile-form").isVisible()).toBe(false);
-          expect
-            .soft(await events(page).count(), "Events survives successful save with hidden panels")
-            .toBe(1);
-          await page.getByTestId("profile-edit-again").click();
-          await page.locator('[name="bio"]').fill("Discard this second draft");
-          await page.getByRole("button", { name: "Cancel", exact: true }).click();
-          await expect
-            .poll(() => page.locator('[name="bio"]').inputValue())
-            .toBe("Ready to meet people for Chess.");
-          expect(page.url()).toBe(initialUrl);
-          expect(await page.getByTestId("profile-bio").textContent()).toContain(
-            "Ready to meet people for Chess.",
+          expect(await page.getByTestId("profile-form").count()).toBe(
+            presentation.endsWith("owner") ? 1 : 0,
           );
-          expect(await page.locator('[name="bio"]').inputValue()).toBe(
-            "Ready to meet people for Chess.",
+          expect(await page.getByTestId("profile-new-member").isVisible()).toBe(
+            presentation === "new owner",
           );
-          expect(fixture.writes).toEqual([{ method: "PATCH", status: 200 }]);
-          expect(
-            fixture.operations.filter((operation) => operation.method === "save"),
-          ).toHaveLength(1);
-          expect(fixture.external).toEqual([]);
-          const link = events(page);
-          expect(
-            await link.count(),
-            "Participation must survive hidden onboarding/editor panels",
-          ).toBe(1);
-          await link.click();
+          expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
+          if (presentation === "new owner") {
+            const panel = page.getByTestId("profile-new-member");
+            expect(await panel.locator('a[href="#edit-heading"]').count()).toBe(1);
+            expect(
+              await panel.locator('a[href="/events"]').count(),
+              "Distinct event next step in the owner panel",
+            ).toBe(1);
+          }
+          const link = await keyboardToEvents(page);
+          expect(await link.getAttribute("href")).toBe("/events");
+          await page.keyboard.press("Enter");
           await page.waitForURL(ORIGIN + "/events");
-          expect(dialogs).toEqual([]);
+          expect(await page.getByRole("heading").textContent()).toBe("Events destination fixture");
+          expect(fixture.operations).toEqual([{ method: "find", args: [OWNER] }]);
+          expect(fixture.writes).toEqual([]);
+          expect(fixture.external).toEqual([]);
         },
       );
+    }
 
-      it(`${renderer} positive control: existing navigation warns for a dirty draft and Cancel clears it`, async () => {
-        const fixture = await open(renderer, "completed owner", true);
+    it.each<Presentation>(["new owner", "completed owner"])(
+      `Kit: %s can save, reopen, reset and then choose Events without automatic navigation`,
+      async (presentation) => {
+        const fixture = await open(presentation, true);
         const { page } = fixture;
         const initialUrl = page.url();
-        await page.locator('[name="bio"]').fill("Keep this unsaved draft");
-        const departure = page.waitForEvent("dialog");
-        const click = page
-          .getByRole("navigation", { name: "Primary", exact: true })
-          .getByRole("link", { name: "Your profile", exact: true })
-          .click();
-        const dialog = await departure;
-        expect(dialog.type()).toBe("beforeunload");
-        await dialog.dismiss();
-        await click;
+        const dialogs: string[] = [];
+        page.on("dialog", async (dialog) => {
+          dialogs.push(dialog.type());
+          await dialog.dismiss();
+        });
+        await fillAndSave(page);
         expect(page.url()).toBe(initialUrl);
-        expect(await page.locator('[name="bio"]').inputValue()).toBe("Keep this unsaved draft");
+        expect(await page.getByTestId("profile-new-member").isVisible()).toBe(false);
+        expect(await page.getByTestId("profile-form").isVisible()).toBe(false);
+        expect
+          .soft(await events(page).count(), "Events survives successful save with hidden panels")
+          .toBe(1);
+        await page.getByTestId("profile-edit-again").click();
+        await page.locator('[name="bio"]').fill("Discard this second draft");
         await page.getByRole("button", { name: "Cancel", exact: true }).click();
         await expect
           .poll(() => page.locator('[name="bio"]').inputValue())
-          .toBe("A member who likes board games.");
-        expect(
-          await page.evaluate<boolean>(
-            "(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()",
-          ),
-        ).toBe(false);
-        expect(fixture.writes).toEqual([]);
-      });
-
-      it(`${renderer}: dirty Events departure can be refused, then explicit Cancel permits navigation`, async () => {
-        const fixture = await open(renderer, "completed owner", true);
-        const { page } = fixture;
-        const initialUrl = page.url();
-        await page.locator('[name="bio"]').fill("Unsaved draft must survive refused departure");
-        const link = events(page);
-        expect(await link.count()).toBe(1);
-        const refused = page.waitForEvent("dialog");
-        const click = link.click();
-        const dialog = await refused;
-        expect(dialog.type()).toBe("beforeunload");
-        await dialog.dismiss();
-        await click;
+          .toBe("Ready to meet people for Chess.");
         expect(page.url()).toBe(initialUrl);
-        expect(await page.locator('[name="bio"]').inputValue()).toBe(
-          "Unsaved draft must survive refused departure",
+        expect(await page.getByTestId("profile-bio").textContent()).toContain(
+          "Ready to meet people for Chess.",
         );
-        expect(fixture.writes).toEqual([]);
-        await page.getByRole("button", { name: "Cancel", exact: true }).click();
-        await expect
-          .poll(() => page.locator('[name="bio"]').inputValue())
-          .toBe("A member who likes board games.");
+        expect(await page.locator('[name="bio"]').inputValue()).toBe(
+          "Ready to meet people for Chess.",
+        );
+        expect(fixture.writes).toEqual([{ method: "PATCH", status: 200 }]);
+        expect(fixture.operations.filter((operation) => operation.method === "save")).toHaveLength(
+          1,
+        );
+        expect(fixture.external).toEqual([]);
+        const link = events(page);
+        expect(
+          await link.count(),
+          "Participation must survive hidden onboarding/editor panels",
+        ).toBe(1);
         await link.click();
         await page.waitForURL(ORIGIN + "/events");
-        expect(fixture.writes).toEqual([]);
-      });
+        expect(dialogs).toEqual([]);
+      },
+    );
 
-      it(`${renderer} positive control: native invalid save retains draft, then corrected save uses shared Hono`, async () => {
-        const fixture = await open(renderer, "new owner", false);
-        const { page } = fixture;
-        await page.locator('[name="bio"]').fill("Native draft");
-        await page.locator('[name="timezone"]').fill("Mars/Olympus");
-        await page.getByRole("button", { name: "Save", exact: true }).click();
-        await page.getByTestId("profile-error").waitFor();
-        expect(await page.locator('[name="bio"]').inputValue()).toBe("Native draft");
-        expect(await page.locator('[name="timezone"]').inputValue()).toBe("Mars/Olympus");
-        expect(fixture.writes).toEqual([{ method: "POST", status: 422 }]);
-        await page.locator('[name="timezone"]').fill("Europe/London");
-        await page.getByRole("button", { name: "Save", exact: true }).click();
-        await page.waitForURL(ORIGIN + `/members/${OWNER}`);
-        expect((await fixture.store.find(OWNER))!.bio).toBe("Native draft");
-        expect(fixture.writes).toEqual([
-          { method: "POST", status: 422 },
-          { method: "POST", status: 303 },
-        ]);
-      });
-    }
+    it("Kit positive control: existing navigation warns for a dirty draft and Cancel clears it", async () => {
+      const fixture = await open("completed owner", true);
+      const { page } = fixture;
+      const initialUrl = page.url();
+      await page.locator('[name="bio"]').fill("Keep this unsaved draft");
+      const departure = page.waitForEvent("dialog");
+      const click = page
+        .getByRole("navigation", { name: "Primary", exact: true })
+        .getByRole("link", { name: "Your profile", exact: true })
+        .click();
+      const dialog = await departure;
+      expect(dialog.type()).toBe("beforeunload");
+      await dialog.dismiss();
+      await click;
+      expect(page.url()).toBe(initialUrl);
+      expect(await page.locator('[name="bio"]').inputValue()).toBe("Keep this unsaved draft");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect
+        .poll(() => page.locator('[name="bio"]').inputValue())
+        .toBe("A member who likes board games.");
+      expect(
+        await page.evaluate<boolean>(
+          "(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()",
+        ),
+      ).toBe(false);
+      expect(fixture.writes).toEqual([]);
+    });
+
+    it("Kit: dirty Events departure can be refused, then explicit Cancel permits navigation", async () => {
+      const fixture = await open("completed owner", true);
+      const { page } = fixture;
+      const initialUrl = page.url();
+      await page.locator('[name="bio"]').fill("Unsaved draft must survive refused departure");
+      const link = events(page);
+      expect(await link.count()).toBe(1);
+      const refused = page.waitForEvent("dialog");
+      const click = link.click();
+      const dialog = await refused;
+      expect(dialog.type()).toBe("beforeunload");
+      await dialog.dismiss();
+      await click;
+      expect(page.url()).toBe(initialUrl);
+      expect(await page.locator('[name="bio"]').inputValue()).toBe(
+        "Unsaved draft must survive refused departure",
+      );
+      expect(fixture.writes).toEqual([]);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect
+        .poll(() => page.locator('[name="bio"]').inputValue())
+        .toBe("A member who likes board games.");
+      await link.click();
+      await page.waitForURL(ORIGIN + "/events");
+      expect(fixture.writes).toEqual([]);
+    });
+
+    it("Kit positive control: native invalid save retains draft, then corrected save uses shared Hono", async () => {
+      const fixture = await open("new owner", false);
+      const { page } = fixture;
+      await page.locator('[name="bio"]').fill("Native draft");
+      await page.locator('[name="timezone"]').fill("Mars/Olympus");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByTestId("profile-error").waitFor();
+      expect(await page.locator('[name="bio"]').inputValue()).toBe("Native draft");
+      expect(await page.locator('[name="timezone"]').inputValue()).toBe("Mars/Olympus");
+      expect(fixture.writes).toEqual([{ method: "POST", status: 422 }]);
+      await page.locator('[name="timezone"]').fill("Europe/London");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.waitForURL(ORIGIN + `/members/${OWNER}`);
+      expect((await fixture.store.find(OWNER))!.bio).toBe("Native draft");
+      expect(fixture.writes).toEqual([
+        { method: "POST", status: 422 },
+        { method: "POST", status: 303 },
+      ]);
+    });
   });
 }

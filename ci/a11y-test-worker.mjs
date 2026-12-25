@@ -2,7 +2,7 @@ import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildAuditWorker } from "./a11y-build.mjs";
+import { buildAuditRoutes } from "./a11y-build.mjs";
 
 export async function loadAuditWorkerRoutes() {
   const scratch = await mkdtemp(
@@ -11,7 +11,7 @@ export async function loadAuditWorkerRoutes() {
   try {
     await symlink(resolve("node_modules"), join(scratch, "node_modules"), "dir");
     const bundle = join(scratch, "worker.mjs");
-    await buildAuditWorker(bundle);
+    await buildAuditRoutes(bundle);
     const { routes, coverage } = await import(pathToFileURL(bundle).href);
     return { routes, coverage };
   } finally {

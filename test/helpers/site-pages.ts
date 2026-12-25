@@ -15,6 +15,13 @@ import AdminEventEdit from ${JSON.stringify(join(lib, "AdminEventEdit.svelte"))}
 import AdminEventNew from ${JSON.stringify(join(lib, "AdminEventNew.svelte"))};
 import { featuredFormView } from ${JSON.stringify(join(admin, "kit-featured-edit.ts"))};
 import ErrorShell from ${JSON.stringify(join(lib, "ErrorShell.svelte"))};
+import CalendarCard from ${JSON.stringify(join(lib, "CalendarCard.svelte"))};
+import CalendarGrid from ${JSON.stringify(join(lib, "CalendarGrid.svelte"))};
+import EventGone from ${JSON.stringify(join(lib, "EventGone.svelte"))};
+import Home from ${JSON.stringify(join(web, "routes/+page.svelte"))};
+import SiteMetadata from ${JSON.stringify(join(lib, "SiteMetadata.svelte"))};
+import EventDetail from ${JSON.stringify(join(lib, "EventDetail.svelte"))};
+import PastEvents from ${JSON.stringify(join(web, "routes/events/past/+page.svelte"))};
 import EventMetadata from ${JSON.stringify(join(lib, "EventMetadata.svelte"))};
 import EventReview from ${JSON.stringify(join(lib, "EventReview.svelte"))};
 import EventRoster from ${JSON.stringify(join(lib, "EventRoster.svelte"))};
@@ -62,6 +69,15 @@ export function renderSitePage({ kind, ...page }) {
   }
   return document(pages[kind], page);
 }
+
+export const renderHome = (data) => document(Home, { data });
+export const renderEventGone = (model) => document(EventGone, { model });
+export const renderSiteMetadata = (props) => document(SiteMetadata, props);
+export const renderEventDetail = (model) => document(EventDetail, { model });
+export const renderPastEvents = (data) => document(PastEvents, { data });
+export const renderCalendarGrid = (props) => render(CalendarGrid, { props }).body;
+export const renderCalendarCard = (props) => render(CalendarCard, { props }).body;
+export const renderEventRsvp = (model) => render(EventRsvp, { props: { model } }).body;
 
 export function renderEventReview(review, part) {
   return render(EventReview, { props: { review, part } }).body;

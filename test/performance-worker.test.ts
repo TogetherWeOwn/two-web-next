@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { build } from "esbuild";
-import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
+import { kitWorkerBundle } from "./helpers/kit-worker-bundle";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { convertV4MiniflareOptions, Miniflare, type Request as WorkerRequest } from "miniflare";
-import { fixtureEnvForRequest } from "../ci/lighthouse-worker";
+import { fixtureEnvForRequest } from "../ci/lighthouse-fixture";
 import { auditPaths, fixtureKey } from "../ci/lighthouse-paths";
 import type { Db } from "../src/db/index";
 import { getEventNeighbors } from "../src/events/reads";
@@ -121,21 +120,10 @@ describe("Lighthouse fixture in Miniflare", () => {
   const outbound: string[] = [];
 
   beforeAll(async () => {
-    const bundle = await build({
-      entryPoints: ["ci/lighthouse-worker.ts"],
-      bundle: true,
-      write: false,
-      format: "esm",
-      platform: "browser",
-      target: "es2022",
-      conditions: ["workerd", "worker", "browser"],
-      external: ["node:*", "cloudflare:*"],
-      plugins: [workerNodeBuiltins],
-    });
     mf = new Miniflare(
       convertV4MiniflareOptions({
         modules: true,
-        script: bundle.outputFiles![0]!.text,
+        script: await kitWorkerBundle(false, "ci/lighthouse-worker.ts"),
         compatibilityDate: "2026-09-29",
         compatibilityFlags: ["nodejs_compat"],
         outboundService: async (request: WorkerRequest) => {

@@ -6,7 +6,7 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env, Session } from "../src/env";
 // route-inventory: POST /e/:key/rsvp
-import { registerEventRoutes } from "../src/events/routes";
+import { registerEventRoutes } from "./helpers/events-app";
 import { sameOrigin } from "../src/same-origin";
 import type { ViewerRsvp } from "../src/events/reads";
 import * as rsvpService from "../src/events/rsvp";
@@ -392,19 +392,26 @@ describe("rsvp-button SSR/server drift", () => {
   it.each([
     ["draft", {}, "Not published yet"],
     ["past", {}, "This one has been and gone"],
-    ["published", { endsAt: new Date("2020-01-01T22:00:00Z") }, "This one has been and gone"],
-  ] as const)(
-    "closes %s, including clock-ended Published, without action controls",
-    async (status, over, copy) => {
-      const p = page({ status, ...over });
-      p.as({ ...viewer, moderator: true });
-      const res = await p.request();
-      const html = mount(await res.text());
-      expect(res.status).toBe(200);
-      expect(html).toContain(`role="status" data-testid="${RSVP_CLOSED_TESTID}">${copy}`);
-      expect(html).not.toContain("data-action");
-    },
-  );
+  ] as const)("closes %s without action controls", async (status, over, copy) => {
+    const p = page({ status, ...over });
+    p.as({ ...viewer, moderator: true });
+    const res = await p.request();
+    const html = mount(await res.text());
+    expect(res.status).toBe(200);
+    expect(html).toContain(`role="status" data-testid="${RSVP_CLOSED_TESTID}">${copy}`);
+    expect(html).not.toContain("data-action");
+  });
+
+  it("replaces the RSVP controls with a sign-up record once the published event ends", async () => {
+    const p = page({ status: "published", endsAt: new Date("2020-01-01T22:00:00Z") });
+    p.as({ ...viewer, moderator: true });
+    const response = await p.request();
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('aria-labelledby="signup-record-heading"');
+    expect(mount(html)).toBe("");
+    expect(html).not.toContain("data-action");
+  });
 
   it("answers cancelled with 410 and the notice alone, never a closed RSVP control", async () => {
     const p = page({ status: "cancelled" });
@@ -430,7 +437,7 @@ describe("rsvp-button SSR/server drift", () => {
     p.as(viewer);
     const html = mount(await (await p.request()).text());
     expect(html).toContain(`data-testid="${EVENT_FULL_TESTID}"`);
-    expect(html).toContain("This one&#39;s full. Cap is 4.");
+    expect(html).toContain("This one's full. Cap is 4.");
     expect(html).toContain(`data-testid="${WAITLIST_JOIN_TESTID}"`);
     expect(html).not.toContain(`data-testid="${RSVP_GOING_TESTID}"`);
   });
@@ -459,12 +466,10 @@ describe("rsvp-button SSR/server drift", () => {
       p.as(viewer);
       const html = mount(await (await p.request()).text());
       expect(html).toContain('data-full="true"');
-      expect(html).toContain(
-        `data-testid="${WAITLIST_POSITION_TESTID}">You&#39;re on the waitlist`,
-      );
+      expect(html).toContain(`data-testid="${WAITLIST_POSITION_TESTID}">You're on the waitlist`);
       expect(html).toContain(`data-testid="${WAITLIST_LEAVE_TESTID}"`);
       expect(html).not.toContain(`data-testid="${EVENT_FULL_TESTID}"`);
-      expect(html).not.toContain("This one&#39;s full.");
+      expect(html).not.toContain("This one's full.");
       expect(html).not.toContain(`data-testid="${WAITLIST_CLAIM_TESTID}"`);
       expect(html).not.toContain(`data-testid="${WAITLIST_JOIN_TESTID}"`);
       expect(html).not.toContain(`data-testid="${RSVP_CONFIRMED_TESTID}"`);
@@ -478,7 +483,7 @@ describe("rsvp-button SSR/server drift", () => {
     );
     p.as(viewer);
     const html = mount(await (await p.request()).text());
-    expect(html).toContain(`data-testid="${WAITLIST_POSITION_TESTID}">You&#39;re on the waitlist`);
+    expect(html).toContain(`data-testid="${WAITLIST_POSITION_TESTID}">You're on the waitlist`);
     expect(html).toContain(`role="status" tabindex="-1" data-testid="${WAITLIST_POSITION_TESTID}"`);
     expect(html).not.toContain('role="alert"');
     expect(html).toContain(`data-testid="${WAITLIST_CLAIM_TESTID}"`);
@@ -521,8 +526,8 @@ describe("rsvp-button SSR/server drift", () => {
       (q) => q.sql.includes('inner join "users"') && !q.sql.includes("group by"),
     );
     expect(attendeeReads.map((q) => q.params)).toEqual([
-      [42, "going", "", 100],
-      [42, "going", "", 100],
+      [42, "going", "", 101],
+      [42, "going", "", 101],
     ]);
   });
 

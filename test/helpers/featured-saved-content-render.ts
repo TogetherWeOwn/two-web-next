@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { build } from "esbuild";
-import { FeaturedFormPage } from "../../src/admin/pages/featured-form";
 import { resolveKitFeaturedEdit } from "../../src/admin/kit-featured-edit";
 import type { FeaturedEditRow } from "../../src/admin/store-featured";
 import type { Db } from "../../src/db";
@@ -71,27 +70,6 @@ export function savedValues(row: FeaturedEditRow): Record<string, unknown> {
     starts_at: row.startsAtText ?? "",
     ends_at: row.endsAtText ?? "",
   };
-}
-
-export async function renderSavedHono(
-  row: FeaturedEditRow,
-  options: {
-    values?: Record<string, unknown>;
-    errors?: Record<string, string>;
-    imageHosts?: string;
-  } = {},
-): Promise<string> {
-  return String(
-    await FeaturedFormPage({
-      mode: "edit",
-      row,
-      values: options.values ?? savedValues(row),
-      errors: options.errors ?? {},
-      now: CHECKED_AT,
-      appUrl: APP_URL,
-      imageHosts: options.imageHosts,
-    }),
-  );
 }
 
 export async function renderSavedKit(row: FeaturedEditRow, imageHosts?: string): Promise<string> {

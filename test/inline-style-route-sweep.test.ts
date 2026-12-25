@@ -1,3 +1,5 @@
+import site from "./app";
+import { siteRouteInventory } from "./helpers/route-inventory";
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
@@ -16,7 +18,7 @@ const env: Env = {
 };
 
 const TRUSTED = "next.example.test";
-const INLINE_CRITICAL_PATHS: ReadonlySet<string> = new Set(["/", "/about", "/faq", "/rules"]);
+const INLINE_CRITICAL_PATHS: ReadonlySet<string> = new Set(["/about", "/faq", "/rules"]);
 const EXPECTED_BLOCK = `<style>${LEAF_CRITICAL_CSS}</style>`;
 const INLINE_STYLE_OPEN = /<style[\s>]/i;
 
@@ -92,11 +94,13 @@ async function classifyResponse(
     };
   }
   const styleSrc = cspDirective(csp, "style-src");
-  if (styleSrc !== "'self'") {
+  // The home page shares the leaf policy but links its styles externally.
+  const expected = path === "/" ? `'self' 'sha256-${ctx.leafHash}'` : "'self'";
+  if (styleSrc !== expected) {
     return {
       kind: "violation",
       path,
-      detail: `non-allowlisted style-src is ${styleSrc ?? "missing"}, expected exactly 'self'`,
+      detail: `non-allowlisted style-src is ${styleSrc ?? "missing"}, expected exactly ${expected}`,
     };
   }
   return { kind: "clean", path };
@@ -104,7 +108,7 @@ async function classifyResponse(
 
 const PARAM_RE = /:([a-zA-Z0-9_]+)(\{[^}]*\})?/g;
 function concretePaths(): string[] {
-  const paths = rawApp.routes
+  const paths = siteRouteInventory(rawApp)
     .filter((r) => r.method === "GET" || r.method === "ALL")
     .map((r) =>
       r.path
@@ -127,7 +131,7 @@ const SWEEP_CTX = {
 async function sweepAll(): Promise<SweepOutcome[]> {
   const outcomes: SweepOutcome[] = [];
   for (const path of concretePaths()) {
-    const res = await rawApp.request(`${env.APP_URL}${path}`, { headers: { host: TRUSTED } }, env);
+    const res = await site.request(`${env.APP_URL}${path}`, { headers: { host: TRUSTED } }, env);
     outcomes.push(await classifyResponse(path, res, SWEEP_CTX));
   }
   return outcomes;
@@ -226,7 +230,7 @@ describe("inline-style route sweep", () => {
   });
 
   it.each(concretePaths())("route %s carries no unallowlisted inline style", async (path) => {
-    const res = await rawApp.request(`${env.APP_URL}${path}`, { headers: { host: TRUSTED } }, env);
+    const res = await site.request(`${env.APP_URL}${path}`, { headers: { host: TRUSTED } }, env);
     const outcome = await classifyResponse(path, res, SWEEP_CTX);
     expect(
       outcome.kind !== "violation",
@@ -236,11 +240,7 @@ describe("inline-style route sweep", () => {
 
   it("observes every allowlisted path with the exact block under a hash-allowlisted CSP", async () => {
     for (const path of INLINE_CRITICAL_PATHS) {
-      const res = await rawApp.request(
-        `${env.APP_URL}${path}`,
-        { headers: { host: TRUSTED } },
-        env,
-      );
+      const res = await site.request(`${env.APP_URL}${path}`, { headers: { host: TRUSTED } }, env);
       expect(res.status).toBe(200);
       const outcome = await classifyResponse(path, res, SWEEP_CTX);
       expect(outcome, `${path} must sweep as allowlisted`).toMatchObject({ kind: "allowlisted" });

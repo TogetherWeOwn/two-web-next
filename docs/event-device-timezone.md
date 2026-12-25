@@ -58,8 +58,7 @@ wording without gaining a clock or timezone.
 
 Audience: guests and members comparing the start or end instant without
 losing the host schedule. Primary action: **Show in my device timezone**.
-Existing references are [Hono detail](../src/events/pages-detail.tsx),
-[Kit detail](../web/src/lib/EventDetail.svelte) and the
+Existing references are [Kit detail](../web/src/lib/EventDetail.svelte) and the
 [event theme](../public/event-theme.css). This is an existing-stack
 extension, not a new visual direction.
 
@@ -74,8 +73,8 @@ instants with per-instant offsets. Retain the current typography and
 color tokens; wrap long zones/dates inside the metadata cell and retain the
 existing mobile single-column grid. Do not move focus or convert on page load.
 Hide the actions until JavaScript binds them; no-JS keeps the host presentation.
-The Kit detail route is server-rendered with `csr=false`, so it uses the same
-deferred native island as Hono, not a hydration handler. Navigating to another
+The Kit detail route is server-rendered with `csr=false`, so it uses a
+deferred native island. Navigating to another
 event loads a fresh comparison.
 
 Required evidence: desktop 1280×800 and mobile 390×844 before/default,

@@ -1,27 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { build } from "esbuild";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { resolveKitProfile } from "../src/profiles/kit";
-import { ProfilePage } from "../src/profiles/pages";
+import { renderProfile } from "./helpers/profile-view";
 import type { MemberStats } from "../src/profiles/stats";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 
 const APP_URL = "https://next.example.test";
 const PRIVATE_SESSION_MARKER = "viewer-session-secret-must-not-render";
-
-const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
-const { compile } = webRequire("svelte/compiler") as {
-  compile: (
-    source: string,
-    options: { generate: string; dev: boolean; filename: string },
-  ) => { js: { code: string } };
-};
-
-type RenderView = (props: Record<string, unknown>) => { html: string; head: string };
 
 function expectBrandImage(head: string) {
   const contents = (property: string) =>
@@ -33,8 +17,6 @@ function expectBrandImage(head: string) {
   expect(contents("og:image:alt")).toEqual(["Together We Own community logo"]);
 }
 
-let renderView: RenderView;
-
 const member: MemberView = {
   id: "100000000000000101",
   username: "Public Member",
@@ -45,7 +27,7 @@ const member: MemberView = {
   joinedAt: new Date("2024-06-15T00:00:00Z"),
   leaderboardOptOut: true,
 };
-function visibleContract(html: string): string[] {
+function expectVisibleProfile(html: string) {
   const text = (value: string | undefined) => value?.replace(/\s+/g, " ").trim() ?? "";
   const capture = (pattern: RegExp) => {
     const match = html.match(pattern);
@@ -62,7 +44,7 @@ function visibleContract(html: string): string[] {
   expect(avatar).not.toBeNull();
   const image = avatar?.[1]?.match(/<img src="([^"]+)"/);
   expect(image).not.toBeNull();
-  return [
+  expect([
     text(image?.[1]),
     capture(/data-testid="profile-name"[^>]*>([\s\S]*?)<\/h1>/),
     capture(/data-testid="profile-handle"[^>]*>([\s\S]*?)<\/p>/),
@@ -70,50 +52,16 @@ function visibleContract(html: string): string[] {
     gameNames.join(" "),
     capture(/data-testid="profile-timezone"[^>]*>([\s\S]*?)<\/p>/),
     capture(/data-testid="profile-joined"[^>]*>([\s\S]*?)<\/p>/),
-  ];
+  ]).toEqual([
+    "https://cdn.discordapp.com/avatars/100000000000000101/avataroutputcanary.png?size=128",
+    "Public Member",
+    "@Public Member",
+    "Member bio",
+    "Chess Go",
+    "Timezone: Europe/London",
+    "Joined June 2024",
+  ]);
 }
-
-beforeAll(async () => {
-  const worktree = fileURLToPath(new URL("../", import.meta.url));
-  const scratch = mkdtempSync(join(tmpdir(), "kit-profile-output-"));
-  const entry = join(scratch, "kit-profile-output-entry.mjs");
-  writeFileSync(
-    entry,
-    `
-import { render } from "svelte/server";
-import View from ${JSON.stringify(join(worktree, "web/src/lib/ProfileView.svelte"))};
-export function renderView(props) {
-  const { body, head } = render(View, { props });
-  return { html: head + body, head };
-}
-`,
-  );
-  const outfile = join(scratch, "kit-profile-output.mjs");
-  await build({
-    entryPoints: [entry],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    outfile,
-    logLevel: "warning",
-    absWorkingDir: worktree,
-    nodePaths: [join(worktree, "web/node_modules"), join(worktree, "node_modules")],
-    plugins: [
-      {
-        name: "kit-profile-output-svelte-ssr",
-        setup(plugin) {
-          plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
-            const source = readFileSync(args.path, "utf8");
-            const { js } = compile(source, { generate: "server", dev: false, filename: args.path });
-            return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
-          });
-        },
-      },
-    ],
-  });
-  ({ renderView } = (await import(pathToFileURL(outfile).href)) as { renderView: RenderView });
-  rmSync(scratch, { recursive: true, force: true });
-}, 120000);
 
 function leaksViewerIdentity(html: string): boolean {
   return html.includes(PRIVATE_SESSION_MARKER);
@@ -159,17 +107,17 @@ describe("Kit authenticated public-member profile output", () => {
       expect(outcome.kind).toBe("ok");
       if (outcome.kind !== "ok") return;
       expect(Boolean(outcome.stats?.voiceSeeding)).toBe(visible);
-      const { html, head } = renderView({ ...outcome, appUrl: APP_URL });
+      const html = renderProfile({ ...outcome, appUrl: APP_URL });
       const grid = html.match(/<dl class="profile-stats-grid[^"]*">([\s\S]*?)<\/dl>/)?.[1];
       expect(grid).toBeDefined();
-      expect(head).toContain('name="robots" content="noindex, nofollow"');
+      expect(html).toContain('name="robots" content="noindex, nofollow"');
       expect(/<dt>Rooms Sparked<\/dt>\s*<dd>0<\/dd>/.test(grid ?? "")).toBe(visible);
       expect(/<dt>Lobby Starter streak<\/dt>\s*<dd>1 day<\/dd>/.test(grid ?? "")).toBe(visible);
       expect(grid?.includes("Founding Regular")).toBe(visible && founding);
     },
   );
 
-  it("matches Hono's visible fields without exposing opt-out or viewer identity", async () => {
+  it("shows public fields without exposing opt-out or viewer identity", async () => {
     const viewerId = "100000000000000202";
     const session = {
       status: "authenticated" as const,
@@ -200,38 +148,20 @@ describe("Kit authenticated public-member profile output", () => {
     expect(JSON.stringify(outcome)).not.toContain(PRIVATE_SESSION_MARKER);
     expect(JSON.stringify(outcome)).not.toContain("credential-canary");
 
-    const pageProps = {
-      member: outcome.member,
-      stats: outcome.stats,
-      isOwner: outcome.isOwner,
-      isModerator: outcome.isModerator,
-      appUrl: APP_URL,
-      joinResult: outcome.joinResult,
-    };
-    const { html: kitHtml, head: kitHead } = renderView(pageProps);
-    expectBrandImage(kitHead);
-    const honoHtml = ProfilePage(pageProps)!.toString() as string;
-
-    expect(visibleContract(kitHtml)).toEqual(visibleContract(honoHtml));
-    for (const html of [kitHtml, honoHtml]) {
-      expect(html).toContain("Public Member");
-      expect(html).toContain("Member bio");
-      expect(html).toContain("Chess");
-      expect(html).toContain("Go");
-      expect(html).toContain("Europe/London");
-      expect(html).toContain("Joined June 2024");
-      expect(html).toContain('name="robots" content="noindex, nofollow"');
-      expect(html).toContain('action="/logout"');
-      expect(html).toContain('data-testid="profile-admin-link"');
-      expect(html).not.toContain("Edit your profile");
-      expect(html).not.toContain("leaderboard_opt_out");
-      expect(html).not.toContain("Hide me from the member leaderboard");
-      expect(html).not.toContain(viewerId);
-      expect(leaksViewerIdentity(html)).toBe(false);
-    }
+    const html = renderProfile({ ...outcome, appUrl: APP_URL });
+    expectBrandImage(html);
+    expectVisibleProfile(html);
+    expect(html).toContain('name="robots" content="noindex, nofollow"');
+    expect(html).toContain('action="/logout"');
+    expect(html).toContain('data-testid="profile-admin-link"');
+    expect(html).not.toContain("Edit your profile");
+    expect(html).not.toContain("leaderboard_opt_out");
+    expect(html).not.toContain("Hide me from the member leaderboard");
+    expect(html).not.toContain(viewerId);
+    expect(leaksViewerIdentity(html)).toBe(false);
   });
 
-  it("keeps the authenticated owner's private edit controls aligned with Hono", async () => {
+  it("keeps the authenticated owner's private edit controls", async () => {
     const session = {
       status: "authenticated" as const,
       session: {
@@ -251,24 +181,12 @@ describe("Kit authenticated public-member profile output", () => {
     expect(outcome.isOwner).toBe(true);
     expect(outcome.isModerator).toBe(false);
 
-    const pageProps = {
-      member: outcome.member,
-      stats: outcome.stats,
-      isOwner: outcome.isOwner,
-      isModerator: outcome.isModerator,
-      appUrl: APP_URL,
-      joinResult: outcome.joinResult,
-    };
-    const { html: kitHtml, head: kitHead } = renderView(pageProps);
-    expectBrandImage(kitHead);
-    const honoHtml = ProfilePage(pageProps)!.toString() as string;
-
-    expect(visibleContract(kitHtml)).toEqual(visibleContract(honoHtml));
-    for (const html of [kitHtml, honoHtml]) {
-      expect(html).toContain('data-testid="profile-form"');
-      expect(html).toContain("Edit your profile");
-      expect(html).toMatch(/<input[^>]*name="leaderboard_opt_out"[^>]*checked/);
-      expect(leaksViewerIdentity(html)).toBe(false);
-    }
+    const html = renderProfile({ ...outcome, appUrl: APP_URL });
+    expectBrandImage(html);
+    expectVisibleProfile(html);
+    expect(html).toContain('data-testid="profile-form"');
+    expect(html).toContain("Edit your profile");
+    expect(html).toMatch(/<input[^>]*name="leaderboard_opt_out"[^>]*checked/);
+    expect(leaksViewerIdentity(html)).toBe(false);
   });
 });

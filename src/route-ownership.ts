@@ -195,6 +195,7 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   { method: "GET", path: "/hotzones/joins", enabled: true, reads: "public" },
   { method: "GET", path: "/hotzones/voice", enabled: true, reads: "public" },
   { method: "GET", path: "/hotzones/games", enabled: true, reads: "public" },
+  KIT_HOTZONE_SIGNAL_ROUTE,
   {
     method: "GET",
     path: "/leaderboards/members",
@@ -342,7 +343,11 @@ function enabledRouteFor(
     reservedReleases?: readonly RouteDecision[];
   } = {},
 ): OwnedRoute | undefined {
-  const normalized = normalizePath(decision.path, stripData);
+  // A malformed single signal still has a specific season/unknown-signal
+  // refusal. Never let a decoding failure select a grid or a different page.
+  const normalized =
+    normalizePath(decision.path, stripData) ??
+    (/^\/hotzones\/[^/]+$/.test(decision.path) ? decision.path : null);
   if (normalized === null || isInNamespace(normalized, KIT_ASSET_ROOT)) return undefined;
   const reserved = isReservedPath(normalized);
   const upper = decision.method.toUpperCase();
@@ -856,9 +861,15 @@ async function dispatchFromManifest(
   deps: HookDispatchDeps,
   manifest: OwnedRoute[],
 ): Promise<Response> {
-  // No page hydrates, so nothing on the site asks for a page's __data.json.
-  if (event.isDataRequest) return deps.honoFetch(event.request);
-  const route = decideRoute(event.request, manifest, event.url);
+  // No page hydrates. The literal /hotzones/__data.json was itself an
+  // unknown signal, unlike a data request beneath a signal.
+  const route = decideRoute(
+    event.request,
+    manifest,
+    event.isDataRequest ? new URL(event.request.url) : event.url,
+  );
+  if (event.isDataRequest && route?.path !== KIT_HOTZONE_SIGNAL_ROUTE.path)
+    return deps.honoFetch(event.request);
   if (
     event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||
     event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
@@ -934,7 +945,7 @@ async function dispatchKitRequest(
     writeHttpRequestLog(event.request, requestId, route.path, result.status, started);
     return result;
   }
-  if (route === KIT_HOTZONE_SIGNAL_ROUTE) {
+  if (route.path === KIT_HOTZONE_SIGNAL_ROUTE.path) {
     const context = new Context<{ Bindings: Env }>(event.request);
     const season = context.req.query("season") ?? null;
     const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400, requestId);

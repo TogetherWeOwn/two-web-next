@@ -26,10 +26,9 @@ const NON_MEMBER = "schedule-alice";
 const MEMBER = "schedule-bob";
 
 const GUEST_HEADER =
-  '<nav class="header-account" aria-label="Account"><div>' +
-  '<span class="account-caption">Welcome, guest</span>' +
-  '<a class="btn" href="/auth/discord?next=%2Fevents" data-testid="signin">Sign in with Discord</a>' +
-  "</div></nav>";
+  '<nav class="header-account" aria-label="Account">' +
+  '<a class="ember-header-action" href="/auth/discord?next=%2Fevents" aria-label="Sign in with Discord" data-testid="signin">Sign in</a>' +
+  '<a class="ember-header-action ember-header-join" href="/join">Join</a></nav>';
 const memberHeader = (username: string) =>
   '<nav class="header-account" aria-label="Account">' +
   '<form method="post" action="/logout">' +
@@ -170,7 +169,7 @@ function envFor(store?: unknown): Env {
 function headerAccount(html: string): string {
   const match = html.match(/<nav class="header-account"[\s\S]*?<\/nav>/);
   if (!match) throw new Error("Schedule header account block missing from render");
-  return match[0];
+  return compact(match[0]);
 }
 
 const compact = (html: string): string => withoutSvelteMarkers(html).replace(/>\s+(?=<)/g, ">");
@@ -211,7 +210,7 @@ beforeEach(() => {
 });
 
 describe("schedule header account chrome", () => {
-  it("renders the guest branch byte-identical", async () => {
+  it("renders the guest account links", async () => {
     const res = await app.request("/events", {}, envFor());
     expect(res.status).toBe(200);
     expect(headerAccount(await res.text())).toBe(GUEST_HEADER);
@@ -239,7 +238,7 @@ describe("schedule header account chrome", () => {
     expect(headerAccount(html)).toContain('action="/logout"');
   });
 
-  it("renders the non-member branch byte-identical to the session shape", async () => {
+  it("renders the signed-in non-member controls", async () => {
     const { store, cookie } = await viewerCookie(NON_MEMBER, false);
     const res = await app.request("/events", { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(200);
@@ -298,11 +297,11 @@ describe("schedule cache matrix", () => {
     expect(res.headers.get("vary")).toBe("Cookie");
   });
 
-  it("keeps past-archive searches private with no variance", async () => {
+  it("keeps past-archive searches private with Cookie variance", async () => {
     const res = await app.request("/events/past?q=chess", {}, envFor());
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("vary")).toBeNull();
+    expect(res.headers.get("vary")).toBe("Cookie");
   });
 });
 
@@ -356,7 +355,7 @@ describe("schedule no-script render", () => {
 });
 
 describe("past archive chrome pin", () => {
-  it("renders the guest branch byte-identical", async () => {
+  it("renders the guest account links", async () => {
     const res = await app.request("/events/past", {}, envFor());
     expect(res.status).toBe(200);
     expect(headerAccount(await res.text())).toBe(PAST_GUEST_HEADER);
@@ -400,7 +399,7 @@ describe("Kit schedule header", () => {
 
   it("matches the member bytes", async () => {
     const rendered = await kitRender("/events", "member");
-    expect(compact(headerAccount(rendered.body))).toBe(MEMBER_HEADER);
+    expect(headerAccount(rendered.body)).toBe(MEMBER_HEADER);
   });
 
   it("names the signed-in non-member with a sign-out control", async () => {
@@ -411,9 +410,9 @@ describe("Kit schedule header", () => {
     expect(header).toContain("Sign out");
   });
 
-  it("renders the non-member branch byte-identical to the session shape", async () => {
+  it("renders the signed-in non-member controls", async () => {
     const rendered = await kitRender("/events", "nonmember");
-    expect(compact(headerAccount(rendered.body))).toBe(memberHeader(NON_MEMBER));
+    expect(headerAccount(rendered.body)).toBe(memberHeader(NON_MEMBER));
   });
 
   it("mirrors the cache matrix per viewer", async () => {

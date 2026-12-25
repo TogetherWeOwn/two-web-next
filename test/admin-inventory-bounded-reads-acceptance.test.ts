@@ -1020,7 +1020,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq Parked Night");
       expect(body).not.toMatch(/55P03|57014/);
       await settleHasNoWaiters(holderPid!.pid);
@@ -1056,7 +1056,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq Parked Slot");
       expect(body).not.toMatch(/55P03|57014/);
       await settleHasNoWaiters(holderPid!.pid);
@@ -1092,7 +1092,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq parked audit row");
       expect(body).not.toContain(SUBJECT.userId);
       expect(await db.select().from(memberDataAccessLogs)).toHaveLength(0);

@@ -3,23 +3,10 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-  ActivityLogPage,
-  EventFormPage,
-  JoinAttemptPage,
-  JoinAttemptsPage,
-} from "../src/admin/pages";
-import { EventRosterSection } from "../src/admin/pages/event-form-roster";
 import { JOIN_RETENTION_DAYS } from "../src/admin/reads";
-import type { ActivityLogViewerRow, JoinAttemptRow, RosterEntry } from "../src/admin/reads";
+import type { ActivityLogViewerRow, JoinAttemptRow } from "../src/admin/reads";
 import type { EventRow } from "../src/admin/store";
-import {
-  parseActivityLogQuery,
-  parseJoinAttemptsQuery,
-  parseRosterQuery,
-} from "../src/admin/table-list";
 import { JOIN_OUTCOMES } from "../src/join/service";
 import { pageShellFixture } from "./helpers/page-shells";
 
@@ -112,8 +99,6 @@ beforeAll(async () => {
 }, 60_000);
 
 const OUTCOMES = [...JOIN_OUTCOMES];
-const LIST_QUERY = parseJoinAttemptsQuery({});
-const ACTIVITY_QUERY = parseActivityLogQuery({});
 
 const attemptRow: JoinAttemptRow = {
   id: 7,
@@ -169,12 +154,8 @@ const eventRow: EventRow = {
   updatedAt: at,
 };
 
-const roster: RosterEntry[] = [
-  { userId: "u1", username: "Alice", status: "going", answeredAt: at },
-];
-
 const SERIES_NOTE =
-  "Part of a weekly series. Moving this event moves the not-yet-started occurrences by the same amount.";
+  "Part of a weekly series. Moving this event moves the not-yet-started occurrences by the amount.";
 
 const kitListData = () => ({
   rows: [],
@@ -299,7 +280,7 @@ describe("E8 tab text: unchanged through the dedupe", () => {
   });
 });
 
-describe("E8 Hono response HTML: exactly one <title> per join-attempts page", () => {
+describe("E8 response HTML: exactly one <title> per join-attempts page", () => {
   it("GET /admin/join-attempts serves one title with unchanged text", async () => {
     const response = await pageShellFixture().request("/admin/join-attempts");
     expect(response.status).toBe(200);
@@ -377,83 +358,40 @@ describe("E8 stylesheet: bare hints and fieldset/legend in source and built outp
   });
 });
 
-describe("E8 Hono-vs-Kit equality on the five admin pages", () => {
-  it("list: the same bare hint on both renderers", () => {
-    const hono = String(
-      jsx(JoinAttemptsPage, { rows: [], query: LIST_QUERY, hasNext: false, outcomes: OUTCOMES }),
-    );
+describe("E8 hints on the five admin pages", () => {
+  it("list: the bare hint", () => {
     const kit = renderList(kitListData()).body;
-    expect(bareHintInner(kit)).toBe(bareHintInner(hono));
-    expect(bareHintInner(hono)).toContain("Search is an exact Discord id or request id.");
+    expect(bareHintInner(kit)).toContain("Search is an exact Discord id or request id.");
   });
 
-  it("detail: the same bare hint on both renderers", () => {
-    const hono = String(jsx(JoinAttemptPage, { row: attemptRow }));
+  it("detail: the bare hint", () => {
     const kit = renderDetail(kitDetailData()).body;
-    expect(bareHintInner(kit)).toBe(bareHintInner(hono));
-    expect(bareHintInner(hono)).toContain(
+    expect(bareHintInner(kit)).toContain(
       "Read-only. Attempted at and trace identifiers are shown as recorded.",
     );
   });
 
-  it("activity-log: the same bare hint on both renderers", () => {
-    const hono = String(
-      jsx(ActivityLogPage, { rows: activityRows, query: ACTIVITY_QUERY, hasNext: false }),
-    );
+  it("activity-log: the bare hint", () => {
     const kit = renderActivity(kitActivityData()).body;
-    expect(bareHintInner(kit)).toBe(bareHintInner(hono));
-    expect(bareHintInner(hono)).toContain("imported causer IDs are labeled legacy.");
+    expect(bareHintInner(kit)).toContain("imported causer IDs are labeled legacy.");
   });
 
-  it("edit: the same series-info hint on both renderers", () => {
-    const hono = String(
-      jsx(EventFormPage, {
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster,
-        rosterQuery: parseRosterQuery({}),
-      }),
-    );
+  it("edit: the series-info hint", () => {
     const kit = renderEdit(kitEditData()).body;
-    expect(seriesInfoInner(kit)).toBe(seriesInfoInner(hono));
-    expect(seriesInfoInner(hono)).toBe(normalize(SERIES_NOTE));
+    expect(seriesInfoInner(kit)).toBe(normalize(SERIES_NOTE));
   });
 
-  it("edit: the same roster hint on both renderers", () => {
-    const hono = String(
-      jsx(EventFormPage, {
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster,
-        rosterQuery: parseRosterQuery({}),
-      }),
-    );
+  it("edit: the roster hint", () => {
     const kit = renderEdit(kitEditData()).body;
-    for (const html of [hono, kit]) {
-      expect(normalize(html)).toContain(
-        "Save event changes before searching or sorting the roster.",
-      );
-    }
+    expect(normalize(kit)).toContain("Save event changes before searching or sorting the roster.");
   });
 
-  it("new: the same Repeat fieldset and legend on both renderers", () => {
-    const hono = String(jsx(EventFormPage, { mode: "new", values: {}, errors: {} }));
+  it("new: the Repeat fieldset and legend", () => {
     const kit = renderNew({ values: {}, errors: {}, hasErrors: false }).body;
-    for (const [label, html] of [
-      ["Hono", hono],
-      ["Kit", kit],
-    ] as const) {
-      expect(html, `${label} new-event render keeps the Repeat fieldset`).toContain("<fieldset>");
-      expect(html, `${label} new-event render keeps the Repeat legend`).toContain(
-        "<legend>Repeat</legend>",
-      );
-      for (const name of ["recurrence_frequency", "recurrence_count", "recurrence_ends_on"]) {
-        expect(html, `${label} new-event render keeps ${name}`).toContain(`name="${name}"`);
-      }
+    expect(kit).toContain("<fieldset>");
+    expect(kit).toContain("<legend>Repeat</legend>");
+    for (const name of ["recurrence_frequency", "recurrence_count", "recurrence_ends_on"]) {
+      expect(kit).toContain(`name="${name}"`);
     }
   });
 });

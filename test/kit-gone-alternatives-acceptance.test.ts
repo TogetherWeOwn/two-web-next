@@ -178,7 +178,7 @@ export const missing = model => render(Missing, { props: { model } }).body;
   }
 }
 
-async function honoGone() {
+async function servedGone() {
   const row = cancelledRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
   const db = drizzle(async (sql, params) => {
@@ -322,31 +322,31 @@ describe("Kit gone alternatives acceptance", () => {
     expect(missing).toContain('aria-labelledby="error-events-heading"');
   });
 
-  it("pins the served Hono 410 bytes and headers", async () => {
-    const response = await honoGone();
+  it("pins the served Kit 410 bytes and headers", async () => {
+    const response = await servedGone();
     expect(response.status).toBe(410);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-      "dddd8e2dcb57c9cca1e77b792109f39898d2f158cf2fe9bad5755230914ecc73",
+      "0ed453b8b5f4ef27babecf7fc15e2c0096cdb04597669496a4b9b729717cb701",
     );
   });
 
-  it("keeps the shared gone core while only Kit extends the alternatives surface", async () => {
-    const response = await honoGone();
+  it("keeps the cancelled page usable with and without alternatives", async () => {
+    const response = await servedGone();
     expect(response.status).toBe(410);
-    const honoHtml = await response.text();
+    const servedHtml = await response.text();
     for (const core of [
       'data-testid="event-cancelled">Cancelled',
       "<h1>Chess night</h1>",
       ">See upcoming events</a>",
     ]) {
-      expect(honoHtml).toContain(core);
+      expect(servedHtml).toContain(core);
       expect(html).toContain(core);
     }
-    expect(honoHtml).not.toContain("Chess finals");
-    expect(honoHtml).not.toContain('data-testid="event-cancelled-alternative"');
+    expect(servedHtml).not.toContain("Chess finals");
+    expect(servedHtml).not.toContain('data-testid="event-cancelled-alternative"');
     expect(html).toContain("Chess finals");
     expect(links(html, "event-cancelled-alternative")).toHaveLength(2);
   });

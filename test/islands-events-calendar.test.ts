@@ -1,3 +1,4 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
@@ -6,7 +7,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import rawApp from "../src/index";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -253,8 +254,7 @@ async function moderatorCookie(env: Record<string, unknown>): Promise<string> {
 }
 
 const cardKeys = (html: string) => [...html.matchAll(/data-event-key="([^"]+)"/g)].map((m) => m[1]);
-// hono JSX escapes ' as &#39; in rendered HTML — compare copy through it.
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/"/g, "&quot;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 const fragmentHeaders = { "x-two-island": EVENTS_CALENDAR_ISLAND };
 
@@ -279,7 +279,15 @@ async function memberAuth(moderator = false, expiresAt = new Date(Date.now() + 3
       sameSite: "Lax",
     })
   ).split(";")[0]!;
-  return { store, hash, cookie };
+  const status = (
+    await serializeSigned("__Host-two_session_status", hash, SESSION_SECRET, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    })
+  ).split(";")[0]!;
+  return { store, hash, cookie: `${cookie}; ${status}` };
 }
 
 describe("EventsCalendar review regressions", () => {
@@ -353,7 +361,7 @@ describe("EventsCalendar review regressions", () => {
     const expired = await memberAuth(false, new Date(0));
     const wrong = await memberAuth();
     for (const auth of [revoked, expired, wrong]) {
-      const cookie = auth === wrong ? auth.cookie + "tampered" : auth.cookie;
+      const cookie = auth === wrong ? auth.cookie.replace(";", "tampered;") : auth.cookie;
       const html = await (
         await calendar([eventRow()], [], okSource(), { SESSION_STORE: auth.store }).request(
           "/events",
@@ -432,7 +440,7 @@ describe("EventsCalendar review regressions", () => {
       expect(html).not.toContain("aria-pressed");
       expect(html).toContain(`aria-current="page" data-testid="events-view-${view}"`);
       const views = html.match(
-        /<div[^>]*aria-label="How to show the events"[^>]*>(.*?)<\/div>/,
+        /<nav[^>]*aria-label="How to show the events"[^>]*>(.*?)<\/nav>/,
       )![1]!;
       expect(views.match(/aria-current="page"/g)).toHaveLength(1);
     },
@@ -443,7 +451,7 @@ describe("EventsCalendar review regressions", () => {
     expect(html).toContain(EVENTS_EMPTY_ERROR_TESTID);
     expect(html).not.toContain(EVENTS_EMPTY_SEARCH_TESTID);
     expect(html).toContain(
-      `data-testid="${EVENTS_SEARCH_STATUS_TESTID}">We couldn&#39;t load the calendar.</p>`,
+      `data-testid="${EVENTS_SEARCH_STATUS_TESTID}">We couldn't load the calendar.</p>`,
     );
     expect(html).not.toContain(eventsSearchMissCopy("x"));
   });
@@ -673,7 +681,7 @@ describe("EventsCalendar SSR drift", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
     expect(html).toContain(`data-island="${EVENTS_CALENDAR_ISLAND}"`);
     expect(html).toContain('data-view="list"');
-    expect(html).toContain(`role="group" aria-label="${EVENTS_VIEW_GROUP_LABEL}"`);
+    expect(html).toContain(`<nav aria-label="${EVENTS_VIEW_GROUP_LABEL}"`);
     expect(html).toContain(`data-testid="${EVENTS_VIEW_LIST_TESTID}"`);
     expect(html).toContain(`data-testid="${EVENTS_VIEW_CALENDAR_TESTID}"`);
     expect(html).toContain(`data-testid="${EVENTS_SEARCH_TESTID}"`);
@@ -1267,12 +1275,15 @@ function browser(entry = "/events") {
 }
 
 describe("EventsCalendar shipped binder request/state drift", () => {
+  const actions = (html: string) =>
+    withoutSvelteMarkers(
+      html.match(/<span data-cal-zone="actions">([\s\S]*?)<\/span>/)![1]!,
+    ).trim();
   it("swaps the native past control with drawer navigation without replacing the search input", async () => {
     const src = calendar([eventRow({ title: "Jam" })], [], okSource());
     const opened = await (await src.request("/events?past=1")).text();
     const closed = await (await src.request("/events")).text();
-    const actions = (html: string) =>
-      html.match(/<span data-cal-zone="actions">([\s\S]*?)<\/span>/)![1]!;
+
     expect(actions(opened)).toBe('<input type="hidden" name="past" value="1"/>');
     expect(actions(closed)).toBe("");
     const b = browser();
@@ -1315,8 +1326,7 @@ describe("EventsCalendar shipped binder request/state drift", () => {
     const src = calendar([eventRow({ title: "Jam" })], [], okSource());
     const initial = await (await src.request("/events")).text();
     const searched = await (await src.request("/events?q=jam")).text();
-    const actions = (html: string) =>
-      html.match(/<span data-cal-zone="actions">([\s\S]*?)<\/span>/)?.[1];
+
     expect(actions(initial)).toBe("");
     expect(actions(searched)).toContain(`data-testid="${EVENTS_SEARCH_CLEAR_TESTID}"`);
     const b = browser();
