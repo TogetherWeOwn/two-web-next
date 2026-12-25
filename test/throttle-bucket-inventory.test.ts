@@ -301,6 +301,7 @@ describe("throttle bucket inventory", () => {
     const found = guardBuckets();
     expect([...found.keys()].sort()).toEqual([
       "admin-write",
+      "alert-probe",
       "event-write",
       "login-callback",
       "login-recover",
@@ -317,6 +318,7 @@ describe("throttle bucket inventory", () => {
       "src/admin/kit-queue-redispatch.ts",
       "src/admin/kit-reconciliation-write.ts",
     ]);
+    expect(found.get("alert-probe")).toEqual(["src/alert-probe.ts"]);
     expect(found.get("login-redirect")).toEqual(["src/auth/discord-login.ts"]);
     expect(found.get("login-callback")).toEqual(["src/auth/routes.ts"]);
     expect(found.get("login-recover")).toEqual(["src/write-recovery.tsx"]);
