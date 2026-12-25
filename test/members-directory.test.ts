@@ -132,6 +132,16 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
     expect((await read("q=a")).newcomers).toEqual([]);
   });
 
+  it("finds a stylized name from an exact paste and from plain letters", async () => {
+    await add(7, "𝓕𝓪𝓷𝓬𝔂", { hidden: false });
+    await add(8, "Kael™");
+    await add(9, "𝓕𝓪𝓷𝓬𝔂 hides", { hidden: true });
+    const search = async (q: string) =>
+      names((await read(String(new URLSearchParams({ q })))).members);
+    for (const q of ["𝓕𝓪𝓷𝓬𝔂", "fancy", "Ｆａｎｃｙ"]) expect(await search(q), q).toEqual(["𝓕𝓪𝓷𝓬𝔂"]);
+    for (const q of ["Kael™", "kael", "KaelTM"]) expect(await search(q), q).toEqual(["Kael™"]);
+  });
+
   it("pages without repeating anybody", async () => {
     for (let n = 10; n < 10 + DIRECTORY_PAGE_SIZE; n++) await add(n, "Same name");
     const [first, second] = [await read(), await read("page=2")];
@@ -142,16 +152,29 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("records everybody it read except the viewer", async () => {
+  const audit = async (query = "") => {
     const audited: string[][] = [];
+    let shown!: Awaited<ReturnType<typeof read>>;
     const response = await memberReadResponse(
       { method: "GET", route: "/members" },
       { viewer: id(1), resource: "member-directory", action: "list", route: "members.directory" },
       async ({ subjectUserIds }) => audited.push(subjectUserIds) > 0,
-      async () => Response.json(await read()),
+      async () => Response.json((shown = await read(query))),
     );
     expect(response.status).toBe(200);
-    expect(audited).toEqual([[id(2), id(3)]]);
+    return { audited, shown };
+  };
+
+  it("records everybody it read except the viewer", async () => {
+    expect((await audit()).audited).toEqual([[id(2), id(3)]]);
+  });
+
+  it.each(["q=same", "q=same&page=2"])("records only the people shown on %s", async (query) => {
+    for (let n = 10; n < 11 + 2 * DIRECTORY_PAGE_SIZE; n++) await add(n, "Same name");
+    const { audited, shown } = await audit(query);
+    expect(shown.hasNext).toBe(true);
+    expect(shown.members).toHaveLength(DIRECTORY_PAGE_SIZE);
+    expect(audited).toEqual([shown.members.map((row) => row.id)]);
   });
 
   it("names nobody whom the bot hides, and logs nobody it left out", async ({ onTestFinished }) => {
