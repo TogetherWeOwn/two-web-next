@@ -92,8 +92,7 @@
         "!src/games/store-extras-job.ts",
         "!src/http/login-session.ts",
         "!src/jobs/preview.ts",
-        "!src/leaderboards/sparks.ts",
-        "!src/live/socket-route.ts"
+        "!src/leaderboards/sparks.ts"
       ],
       "linter": {
         "rules": {
@@ -155,6 +154,7 @@
         "public/admin-theme.css",
         "public/theme.css",
         "public/kit-site-header.css",
+        "public/policy.css",
         "public/crossplay-checker.css",
         "public/profile-theme.css",
         "public/schedule-theme.css",

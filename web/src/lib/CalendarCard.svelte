@@ -21,7 +21,6 @@ import {
 import { effectiveZone } from "../../../src/events/date-format";
 import { ONGOING_COPY } from "../../../src/events/ongoing";
 import type { CalendarListCard, CalendarViewer } from "./calendar-list";
-import JoinNotice from "./JoinNotice.svelte";
 
 const DESCRIPTION_LIMIT = 240;
 
@@ -72,13 +71,12 @@ const full = $derived(
     </div>
     <div class="schedule-info">
       <svelte:element this={titleLevel === 4 ? "h4" : "h3"}>
-        {#if e.kind === "event" && e.status !== "cancelled"}<a href={`/e/${e.eventKey}`}>{#if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}</a>{:else if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}
+        {#if e.kind === "event" && e.status !== "cancelled"}<a href={`/e/${e.eventKey}`}>{#if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}</a>{:else if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}{#if availability?.ongoing}{" "}<span class="schedule-badge" data-testid={EVENT_ONGOING_TESTID}>{ONGOING_COPY}</span>{/if}
       </svelte:element>
       {#if e.kind === "event" && e.game}<p>{e.game}</p>{/if}
       {#if host !== ""}<p data-testid={EVENT_CARD_HOST_TESTID}>Hosted by {host}</p>{/if}
       {#if draft}{" "}<span class="schedule-badge" data-testid={EVENT_DRAFT_TESTID}>Draft</span>{" "}{/if}
       {#if cancelled}{" "}<span class="schedule-badge" data-testid={EVENT_CANCELLED_TESTID}>Cancelled</span>{" "}{/if}
-      {#if availability?.ongoing}{" "}<span class="schedule-badge" data-testid={EVENT_ONGOING_TESTID}>{ONGOING_COPY}</span>{" "}{/if}
       {#if e.location}<p class="schedule-location">{e.location}</p>{/if}
       {#if descriptionPoints.length > DESCRIPTION_LIMIT}
         <details class="schedule-text">
@@ -101,9 +99,8 @@ const full = $derived(
         <span class="schedule-attendance" data-testid={SCHEDULE_AVAILABILITY_TESTID}>{availability.text}</span>
       {/if}{" "}
       {#if !isPast}
-        {#if !member && !cancelled}<JoinNotice />{/if}
         {#if transient}
-          <a href={inviteUrl} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
+          <a href={member ? inviteUrl : "/join"} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
         {:else if !member && !cancelled}
           <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
         {/if}

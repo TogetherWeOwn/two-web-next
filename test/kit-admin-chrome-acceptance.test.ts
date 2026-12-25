@@ -1,12 +1,3 @@
-// - Unchanged controls: the layout guard still bounces guests to OAuth and
-//   forbids signed non-moderators from the layout load, so refusals still
-//   serve from the root boundary (SvelteKit renders a layout failure above
-//   the layout: nearest_error_pages walks strictly above the failing node);
-//   the root +error.svelte still serves the public shell; each load still
-//   throws its paired 404/503; Hono still 404s missing rows in its ErrorPage,
-//   503s without a database (dashboard excepted: it degrades to a 200 with
-//   widgets omitted), and the hook boundary still releases error
-//   renders with their status, private no-store and no audit row.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -14,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { decideKitAdminGuard } from "../src/admin/kit-guard";
 import { getEvent, recordAccess } from "../src/admin/store";
 import type { AccessEntry } from "../src/access-log";
@@ -32,9 +23,13 @@ import {
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MODERATOR } from "./helpers/member-data";
 
+vi.mock("../src/admin/store-event-reads", async (original) => ({
+  ...(await original<typeof import("../src/admin/store-event-reads")>()),
+  getEvent: vi.fn(),
+}));
+
 vi.mock("../src/admin/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/store")>()),
-  getEvent: vi.fn(),
   recordAccess: vi.fn(),
 }));
 
@@ -86,7 +81,7 @@ const ROUTES: AdminRoute[] = [
   },
   {
     id: "event edit",
-    path: "/admin/events/no-such-key",
+    path: "/admin/events/01J0000000000000000000000A",
     routeId: "/admin/events/[key]",
     manifestPath: "/admin/events/:key",
     candidates: [
@@ -223,10 +218,10 @@ describe("acceptance: the boundaries render admin chrome, never public recovery"
     const { path, source } = requireBoundary(route);
     expect(source, `${path} reads the thrown status`).toContain("page.status");
     expect(source, `${path} handles the outage 503`).toContain("503");
-    expect(source, `${path} names the outage like Hono`).toContain(OUTAGE_HEADING);
+    expect(source, `${path} names the outage`).toContain(OUTAGE_HEADING);
     if (route.missingHeading) {
       expect(source, `${path} handles the missing-row 404`).toContain("404");
-      expect(source, `${path} names the missing row like Hono`).toContain(route.missingHeading);
+      expect(source, `${path} names the missing row`).toContain(route.missingHeading);
     }
     expect(source, `${path} keeps the generic fallback`).toContain(GENERIC_HEADING);
   });
@@ -392,10 +387,9 @@ export function renderBoundary(status, message, url, routeId) {
       }
     }
     expect(rendered.head, `${label} titles the admin panel`).toContain("TWO admin");
-    expect(
-      rendered.head.match(/<title>[^<]*<\/title>/g),
-      `${label} titles the status like Hono`,
-    ).toEqual([`<title>${heading} — TWO admin</title>`]);
+    expect(rendered.head.match(/<title>[^<]*<\/title>/g), `${label} titles the status`).toEqual([
+      `<title>${heading} — TWO admin</title>`,
+    ]);
     expect(rendered.head, `${label} stays out of search indexes`).toContain("noindex");
   }
 
@@ -415,22 +409,19 @@ export function renderBoundary(status, message, url, routeId) {
     const rendered = renderFor(route)(503, CANARY, renderUrl(route), route.routeId);
     expectAdminChrome(rendered, "503", route, OUTAGE_HEADING);
     expectNoLeak(rendered, "503");
-    expect(rendered.body, "503 names the outage like Hono").toMatch(
+    expect(rendered.body, "503 names the outage").toMatch(
       new RegExp(`<h1[^>]*>${OUTAGE_HEADING}</h1>`),
     );
   });
 
-  it.each(EDIT_ROUTES)(
-    "$id missing row: Hono-matching 404 with list + dashboard links",
-    (route) => {
-      const rendered = renderFor(route)(404, CANARY, renderUrl(route), route.routeId);
-      expectAdminChrome(rendered, "404", route, route.missingHeading);
-      expectNoLeak(rendered, "404");
-      expect(rendered.body, "404 names the missing row like Hono").toMatch(
-        new RegExp(`<h1[^>]*>${route.missingHeading}</h1>`),
-      );
-    },
-  );
+  it.each(EDIT_ROUTES)("$id missing row: 404 with list + dashboard links", (route) => {
+    const rendered = renderFor(route)(404, CANARY, renderUrl(route), route.routeId);
+    expectAdminChrome(rendered, "404", route, route.missingHeading);
+    expectNoLeak(rendered, "404");
+    expect(rendered.body, "404 names the missing row").toMatch(
+      new RegExp(`<h1[^>]*>${route.missingHeading}</h1>`),
+    );
+  });
 
   it.each(ROUTES)(
     "$id unexpected failure: generic admin-chrome fallback, never the public shell",
@@ -489,7 +480,7 @@ describe("acceptance: the hook boundary releases error renders with their status
     return {
       appUrl: APP_URL,
       featuredImageHosts: "",
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       // SvelteKit converts the load's thrown error() into exactly this: the
       // boundary's HTML with the thrown status. The audit captures no subjects
       // on an error render, so the release writes no audit row.
@@ -527,7 +518,7 @@ describe("acceptance: the hook boundary releases error renders with their status
   );
 });
 
-describe("controls: guard, root boundary, load pairing and Hono output stay unchanged", () => {
+describe("controls: guard, root boundary, load pairing and page output stay unchanged", () => {
   const read = (p: string): string => readFileSync(join(root, p), "utf8");
 
   it.each(ROUTES)("guest still bounces to OAuth with $path as a safe next", (route) => {
@@ -577,11 +568,11 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
     expect(page).toContain(
-      "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
+      "<ErrorShell code={status} supportReference={page.data.requestId} adminBack={adminBack} />",
     );
     expect(page).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(page).not.toContain("AdminShell");
-    expect(page).not.toMatch(/page\.error/);
+    expect(page).not.toContain("page.error?.message");
   });
 
   it("dashboard load still throws the paired 503 the boundary handles", () => {
@@ -633,18 +624,21 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(load).toContain('error(503, "Admin temporarily unavailable")');
   });
 
-  it.each(["/events", "/events/no-such-key", "/featured", "/featured/1", "/activity-log"])(
-    "Hono /admin%s still 503s without a database, never a render",
-    async (suffix) => {
-      const sessions = createMemorySessionStore();
-      const cookie = await cookieFor(sessions, MODERATOR);
-      const res = await adminApp(sessions).request(suffix, { headers: { cookie } }, env);
-      expect(res.status).toBe(503);
-      expect(await res.text()).toContain("Admin temporarily unavailable");
-    },
-  );
+  it.each([
+    "/events",
+    "/events/01J0000000000000000000000A",
+    "/featured",
+    "/featured/1",
+    "/activity-log",
+  ])("/admin%s answers 503 without a database", async (suffix) => {
+    const sessions = createMemorySessionStore();
+    const cookie = await cookieFor(sessions, MODERATOR);
+    const res = await adminApp(sessions).request(suffix, { headers: { cookie } }, env);
+    expect(res.status).toBe(503);
+    expect(await res.text()).toContain("Admin temporarily unavailable");
+  });
 
-  it("Hono dashboard still degrades without a database: 200, never the outage copy", async () => {
+  it("dashboard still degrades without a database: 200, never the outage copy", async () => {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MODERATOR);
     const res = await adminApp(sessions).request("/", { headers: { cookie } }, env);
@@ -654,7 +648,7 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(body).not.toContain("Admin temporarily unavailable");
   });
 
-  it("Hono featured edit still 404s a non-canonical id in its own ErrorPage", async () => {
+  it("featured edit serves an admin 404 for a non-canonical id", async () => {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MODERATOR);
     const res = await adminApp(sessions).request(
@@ -669,7 +663,7 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(body).toContain("Back to the dashboard");
   });
 
-  it("Hono event edit still 404s a missing row in its own ErrorPage", async () => {
+  it("event edit serves an admin 404 for a missing row", async () => {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MODERATOR);
     vi.mocked(getEvent).mockResolvedValue(null);

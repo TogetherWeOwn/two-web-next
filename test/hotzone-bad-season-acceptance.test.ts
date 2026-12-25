@@ -3,12 +3,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
+import app from "./helpers/site-app";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
-import type { Env } from "../src/env";
 import { emptyGrid } from "../src/hotzones/aggregates";
-import { registerHotzoneRoutes } from "../src/hotzones/routes";
+
 import { isKitErrorStatus, kitErrorCopy, type KitErrorStatus } from "../src/kit-errors";
 import { loadHotzonesIndexData } from "../src/kit-hotzones";
 import type { Sql } from "../src/sessions";
@@ -54,8 +53,7 @@ function fixture() {
   const poisonDb = { transaction } as unknown as Db;
   let currentDb: Db | null = null;
   const eventStore = vi.fn(() => currentDb);
-  const app = new Hono<{ Bindings: Env }>();
-  registerHotzoneRoutes(app);
+
   const env = {
     APP_URL,
     THROTTLE_STORE: throttleStore,
@@ -93,7 +91,7 @@ function expectBranded400(body: string, label: string) {
 
 const copy400 = () => kitErrorCopy(400 as KitErrorStatus);
 
-describe("hot-zone bad season (Hono branded 400)", () => {
+describe("hot-zone bad season (site branded 400)", () => {
   it.each(PATHS)(
     "answers %s?season=not-a-season with the branded 400 and spends nothing",
     async (path) => {
@@ -180,27 +178,6 @@ describe("hot-zone bad season (Kit honest 400)", () => {
     expect(dbForFn).not.toHaveBeenCalled();
     expect(loadJoinsGridFn).not.toHaveBeenCalled();
     expect(recordBoardViewFn).not.toHaveBeenCalled();
-  });
-});
-
-describe("hot-zone bad season (twin parity of bodies)", () => {
-  it("renders the same 400 title and code on the Hono body as the Kit copy carries", async () => {
-    const f = fixture();
-    const copy = copy400();
-    expect(copy?.title).toBeTruthy();
-    for (const path of PATHS) {
-      const response = await f.request(`${path}?season=bogus`, {
-        headers: { accept: "text/html" },
-      });
-      expect(response.status, path).toBe(400);
-      const body = await response.text();
-      const heading = /<h1 id="error-heading">([^<]+)<\/h1>/.exec(body)?.[1];
-      expect(heading, path).toBe(copy.title);
-      expect(body, path).toContain(`<title>${copy.title} — Together We Own</title>`);
-      expect(body, path).toMatch(
-        new RegExp(`class="recovery-code(?:\\s[^"]*)?"[^>]*>\\s*${copy.code}\\s*<`),
-      );
-    }
   });
 });
 

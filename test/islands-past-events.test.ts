@@ -4,7 +4,7 @@ import { URL as NodeURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -123,6 +123,7 @@ describe("PastEvents contract and SSR drift", () => {
       /data-island="rsvp-button"|data-testid="(?:rsvp-|waitlist-|event-going-count)|\/rsvp\b|<form\b/,
     );
     expect(withoutSearch.match(/<button\b[^>]*>/g)).toEqual([
+      expect.stringMatching(/<button\b[^>]*type="button"[^>]*popovertarget="site-menu"/),
       expect.stringMatching(
         /^<button\b(?=[^>]*\stype="button")(?=[^>]*\sdata-copy-feed="true")(?=[^>]*\sdata-copy-link="https:\/\/next\.example\.test\/events\.ics")[^>]*>$/,
       ),
@@ -134,7 +135,7 @@ describe("PastEvents contract and SSR drift", () => {
     expect(keys(html)).toEqual(["archive-5", "archive-4", "archive-3", "archive-2", "archive-1"]);
     expect(html).toContain(`rel="canonical" href="${APP_URL}/events/past?page=2"`);
     expect(html).toContain(`property="og:url" content="${APP_URL}/events/past?page=2"`);
-    expect(html).toContain('data-archive-page="true" href="/events/past">Newer');
+    expect(html).toContain('data-archive-page="" href="/events/past">Newer');
     expect(html).not.toContain(">Older</a>");
   });
 
@@ -214,7 +215,7 @@ describe("PastEvents contract and SSR drift", () => {
     const html = await (await archive(25).request("/events/past?page=9")).text();
     expect(html).toContain(`role="status" data-testid="${PAST_EVENTS_OUT_OF_RANGE_TESTID}"`);
     expect(html).toContain(pastEventsOutOfRangeCopy(9, 2));
-    expect(html).toContain('data-archive-page="true" href="/events/past?page=2">Newer');
+    expect(html).toContain('data-archive-page="" href="/events/past?page=2">Newer');
     expect(html).not.toContain(`data-testid="${PAST_EVENTS_EMPTY_TESTID}"`);
     expect(keys(html)).toEqual([]);
     expect(pastEventsOutOfRangeCopy(2, 1)).toContain("There is 1 page.");

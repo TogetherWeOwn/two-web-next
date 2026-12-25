@@ -13,7 +13,7 @@ export const GET: RequestHandler = async ({ request, locals }) => {
   try {
     return await completeDiscordLogin(request, env, () => storeForEnv(env), requestId, headers);
   } catch (err) {
-    return unhandledEndpointError(err, request, path, env.DISCORD_INVITE_URL, requestId, headers);
+    return unhandledEndpointError(err, request, path, requestId, headers);
   }
 };
 

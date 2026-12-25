@@ -1,14 +1,12 @@
 import { build } from "esbuild";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { JoinAttemptsPage } from "../src/admin/pages/join-attempts";
 import { JOIN_RETENTION_DAYS } from "../src/admin/reads";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   JOIN_ATTEMPT_PAGE_SIZE,
   joinAttemptsUrl,
@@ -103,48 +101,6 @@ function pagingOutcome(html: string, rel: "next" | "prev"): string | null {
   expect(href, `a rel="${rel}" paging link is rendered`).toBeDefined();
   return new URL(href!, env.APP_URL).searchParams.get("outcome");
 }
-
-function honoHtml(outcome: string | undefined): string {
-  return String(
-    jsx(JoinAttemptsPage, {
-      rows: [],
-      query: parseJoinAttemptsQuery({ outcome }),
-      hasNext: true,
-      outcomes: JOIN_OUTCOMES,
-    }),
-  );
-}
-
-describe("Hono join-attempts outcome control", () => {
-  it("selects All only for the genuinely empty filter", () => {
-    expectOutcomeControl(honoHtml(undefined), "");
-    expectOutcomeControl(honoHtml(""), "");
-  });
-
-  it.each(JOIN_OUTCOMES)("selects the known outcome %s with no extra option", (outcome) => {
-    expectOutcomeControl(honoHtml(outcome), outcome);
-  });
-
-  it.each(UNRECOGNIZED)(
-    "selects an explicit option for the exact unrecognized outcome %j",
-    (outcome) => {
-      expectOutcomeControl(honoHtml(outcome), outcome);
-    },
-  );
-
-  it("escapes an HTML-sensitive unrecognized outcome instead of emitting it as markup", () => {
-    const html = honoHtml(HTML_SENSITIVE);
-    expect(html).not.toContain("<script>alert(1)");
-    expectOutcomeControl(html, HTML_SENSITIVE);
-  });
-
-  it.each([UNKNOWN, LEADING_SPACE, HTML_SENSITIVE])(
-    "keeps the exact unrecognized outcome %j in the next-page link",
-    (outcome) => {
-      expect(pagingOutcome(honoHtml(outcome), "next")).toBe(outcome);
-    },
-  );
-});
 
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {

@@ -38,14 +38,7 @@ function href(filter = "active", query = "", page = 1) {
 }
 </script>
 
-{#snippet memberAccount()}
-  <a href="/profile">Your profile</a>
-{/snippet}
-
-<EmberShell
-  member={directory.audience === "member"}
-  accountChrome={directory.audience === "member" ? memberAccount : undefined}
->
+<EmberShell title="Members" theme="home" robots="noindex, nofollow">
   <MembersDirectoryHeader counts={directory.counts} guest={directory.audience === "guest"} />
   {#if directory.audience === "member"}
     {@const { filter, query, page } = directory.selection}
@@ -119,7 +112,6 @@ function href(filter = "active", query = "", page = 1) {
   @media (max-width: 820px) and (height > 360px) {
     :global(html:root:has(.directory-toolbar)) { scroll-padding-block-start: 240px; }
     .directory-toolbar { top: var(--two-size-header-compact); }
-    :global(.base-theme:has(> [data-kit-site-header]:target:not([data-menu-ready]))) .directory-toolbar { top: 0; }
   }
   @media (max-width: 820px) {
     .directory-toolbar { flex-direction: column; align-items: stretch; }

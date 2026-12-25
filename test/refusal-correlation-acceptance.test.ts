@@ -3,14 +3,13 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
-import { Hono } from "hono";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { forbidden, gone, payloadTooLarge, rateLimitExceeded } from "../src/error-responses";
 import type { Env } from "../src/env";
 import { env as baseEnv } from "./helpers/member-data";
-import { requestLog } from "../src/request-log";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,18 +33,25 @@ function loggedRequestIds(log: { mock: { calls: unknown[][] } }): string[] {
 }
 
 function harness(logged: boolean) {
-  const inner = new Hono<{ Bindings: Env }>();
-  inner.get("/deny", (c) => forbidden(c));
-  inner.get("/deny.rss", (c) => forbidden(c));
-  inner.get("/retired", (c) => gone(c));
-  inner.get("/retired.rss", (c) => gone(c));
-  inner.post("/upload", (c) => payloadTooLarge(c));
-  inner.get("/throttled", (c) => rateLimitExceeded(c));
-  if (!logged) return inner;
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", inner);
-  return router;
+  return errorFixture(
+    (c) => {
+      switch (c.req.path) {
+        case "/deny":
+        case "/deny.rss":
+          return forbidden(c);
+        case "/retired":
+        case "/retired.rss":
+          return gone(c);
+        case "/upload":
+          return payloadTooLarge(c);
+        case "/throttled":
+          return rateLimitExceeded(c);
+        default:
+          throw new Error("Missing synthetic refusal");
+      }
+    },
+    { logged },
+  );
 }
 
 const harnessEnv = { APP_URL } as Env;
@@ -116,7 +122,7 @@ describe("refusal envelopes carry request_id", () => {
     expect(loggedRequestIds(vi.mocked(console.log))).toContain(generated);
   });
 
-  it("403 envelope omits request_id without requestLog context (control)", async () => {
+  it("403 envelope omits request_id without request logging (control)", async () => {
     const res = await harness(false).request(
       "/deny",
       { headers: { accept: "application/json", "cf-ray": RAY } },

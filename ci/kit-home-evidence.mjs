@@ -92,6 +92,7 @@ export function homeEvidencePage(state, variants = []) {
   const fixtures = Object.fromEntries([state, ...variants].map((key) => [key, fixtureData(key)]));
   return `<script>
 import { page } from '$app/state';
+import { provideSite } from '#lib/site-context.ts';
 import Home from '../+page.svelte';
 import { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO } from '../../../../src/home-copy';
 const fixtures = ${JSON.stringify(fixtures)};
@@ -100,6 +101,7 @@ if (!Object.hasOwn(fixtures, key)) throw new Error('Unknown home evidence state'
 const data = fixtures[key];
 data.upcomingEvents = data.upcomingEvents.map(event => ({ ...event, startsAt: new Date(event.startsAt) }));
 data.homeCopy = { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO };
+provideSite(() => ({ dealsLinked: false, viewer: data.session }));
 </script>
 <Home {data} />`;
 }
@@ -113,15 +115,7 @@ export async function assertHomeEvidence(page, state) {
     const fallback = state === "sessionOutage" || state === "joinFailed";
     const cta = page.getByTestId(fallback ? "join-band-invite" : "join-band-join");
     assert.equal(await count(fallback ? "join-band-join" : "join-band-invite"), 0);
-    assert.equal(
-      await cta.getAttribute("href"),
-      state === "sessionOutage"
-        ? "/discord"
-        : state === "joinFailed"
-          ? "https://discord.gg/invite"
-          : "/auth/discord",
-      `${state}: join band destination`,
-    );
+    assert.equal(await cta.getAttribute("href"), "/join", `${state}: join band destination`);
     assert.match(await page.getByTestId("join-band").innerText(), /Pull up a chair\./);
   }
   assert.equal(await count("signin"), session ? 0 : 1, `${state}: guest header`);
@@ -156,9 +150,9 @@ export async function assertHomeEvidence(page, state) {
     assert.match(
       await standing.innerText(),
       state === "memberAgenda"
-        ? /on the waitlist/
+        ? /waitlisted/i
         : memberWithRsvp
-          ? /going/
+          ? /going/i
           : outage
             ? /couldn’t load your next RSVP/
             : /No upcoming RSVP in this preview/,
@@ -170,11 +164,7 @@ export async function assertHomeEvidence(page, state) {
       band && card && events && band.y >= events.y + events.height,
       `${state}: standing order`,
     );
-    if (page.viewportSize().width <= 820) {
-      assert.equal(card.width, band.width, `${state}: standing fills mobile column`);
-    } else {
-      assert.ok(card.x >= band.x + band.width / 2, `${state}: standing is in desktop right column`);
-    }
+    assert.equal(card.width, band.width, `${state}: standing fills its column`);
     await page.locator(".event-band a").last().focus();
     await page.keyboard.press("Tab");
     assert.ok(
@@ -210,13 +200,9 @@ export async function assertHomeEvidence(page, state) {
       `${state}: four highlights in reading order`,
     );
     const lobby = intro.getByRole("link", { name: "View the Discord lobby" });
-    const invite = intro.getByRole("link", { name: "Open Discord" });
     assert.equal(await lobby.getAttribute("href"), "/join#join-heading");
-    assert.equal(await invite.getAttribute("href"), "/discord");
-    await lobby.focus();
+    await page.locator(".ember-home-panel a").last().focus();
     await page.keyboard.press("Tab");
-    assert.ok(await invite.evaluate((el) => el.matches(":focus-visible")));
-    await page.keyboard.press("Shift+Tab");
     assert.ok(await lobby.evaluate((el) => el.matches(":focus-visible")));
     await lobby.evaluate((el) => el.blur());
   }
@@ -247,16 +233,16 @@ export async function assertHomeEvidence(page, state) {
     );
   }
   if (state === "guest" && page.viewportSize()?.width === 390) {
-    const menu = page.locator(".ember-home-menu");
-    const events = menu.getByRole("link", { name: "Events" });
-    const summary = menu.locator("summary");
+    const events = page.locator("#site-menu").getByRole("link", { name: "Events" });
+    const menuButton = page.getByRole("button", { name: "Menu" });
     assert.equal(await events.isVisible(), false);
-    await summary.press("Enter");
+    await menuButton.press("Enter");
     const box = await events.boundingBox();
     assert.ok(box && box.y >= 0 && box.y + box.height <= 844, "open Events link is on-screen");
     await page.keyboard.press("Tab");
     assert.equal(await events.evaluate((el) => el === document.activeElement), true);
-    await summary.press("Enter");
+    await page.keyboard.press("Escape");
+    assert.equal(await events.isVisible(), false);
   }
   if (session?.member)
     assert.equal(
@@ -271,7 +257,7 @@ export async function assertHomeEvidence(page, state) {
       await page
         .getByRole("link", { name: "Join with an invite link instead" })
         .getAttribute("href"),
-      "https://discord.gg/invite",
+      "/join",
     );
 }
 

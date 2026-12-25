@@ -8,7 +8,6 @@ import { build } from "esbuild";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { FAQS, faqPageData } from "../src/faq-content";
-import { FAQS as screenFaqs } from "../src/screens/faq";
 import { canonicalUrl } from "../src/seo";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -97,9 +96,8 @@ const SECTION_IDS = [
   "faq-privacy",
 ];
 const QUESTIONS = FAQS.flatMap((group) => group.items.map(([question]) => question));
-const QUESTION_COUNT = 21;
-const JOIN_CHROME =
-  '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>';
+const QUESTION_COUNT = 22;
+const KIT_JOIN = '<a class="ember-join" href="/join">Join</a>';
 
 type FaqDataWithStamp = { appUrl: string; faqs: typeof FAQS; lastReviewed?: Stamp };
 
@@ -116,11 +114,6 @@ function bindingsFor(raw: string | undefined): Env {
   return { ...env, [FAQ_ENV_KEY]: raw } as unknown as Env;
 }
 
-async function honoFaq(raw: string | undefined) {
-  const res = await app.request("/faq", {}, bindingsFor(raw));
-  return { res, html: await res.text() };
-}
-
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -129,7 +122,7 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-type KitFaqData = FaqDataWithStamp & { lastReviewed: Stamp; leafCss: string };
+type KitFaqData = FaqDataWithStamp & { lastReviewed: Stamp };
 type KitFaqHarness = {
   loadPage: (raw: string | undefined) => Promise<{
     data: KitFaqData;
@@ -223,31 +216,6 @@ export function renderPage(data) {
   }
 }
 
-function faqListOf(html: string): string {
-  const start = html.indexOf('<div data-testid="faq-list">');
-  if (start === -1) throw new Error("faq list is missing");
-  const tag = /<\/?div\b[^>]*>/g;
-  tag.lastIndex = start;
-  let depth = 0;
-  let end = -1;
-  let match: RegExpExecArray | null;
-  while ((match = tag.exec(html)) !== null) {
-    depth += match[0].startsWith("</") ? -1 : 1;
-    if (depth === 0) {
-      end = match.index + match[0].length;
-      break;
-    }
-  }
-  if (end === -1) throw new Error("faq list never closes");
-  return normalizeSection(
-    html
-      .slice(start, end)
-      .replace(/<!---->/g, "")
-      .replace(/&#x27;|&#39;/g, "'")
-      .replace(/&quot;/g, '"'),
-  );
-}
-
 function expectStamp(html: string, iso: string, label: string): void {
   expect(html).toContain('data-testid="faq-last-reviewed"');
   expect(html).toContain(`Last reviewed <time datetime="${iso}">${label}</time>`);
@@ -274,8 +242,7 @@ afterEach(() => {
 });
 
 describe("faq shared content source stays unchanged", () => {
-  it("serves the same question groups to Hono, Markdown and Kit", () => {
-    expect(screenFaqs).toBe(FAQS);
+  it("serves the same question groups to Markdown and Kit", () => {
     expect(FAQS.map((group) => group.sectionId)).toEqual(SECTION_IDS);
     expect(QUESTIONS).toHaveLength(QUESTION_COUNT);
     expect(QUESTIONS).toContain("How do I join?");
@@ -304,40 +271,6 @@ describe("faqPageData maps the review date to its stamp", () => {
   });
 });
 
-describe("Hono /faq contract per review-date fixture", () => {
-  it.each(FIXTURES)(
-    "answers 200 with the public cache contract and no session surface ($name)",
-    async (fixture) => {
-      const { res, html } = await honoFaq(fixture.raw);
-      expect(res.status).toBe(200);
-      expect(res.headers.get("content-type")).toContain("text/html");
-      expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
-      expect(res.headers.getSetCookie()).toHaveLength(0);
-      expect(html).toContain('data-testid="faq-list"');
-      expect(html).toContain('data-testid="faq-join"');
-      expect(html).toContain(JOIN_CHROME);
-      expect(html).toContain("How do I join?");
-      // Unchanged copy, order, anchors and join CTA on every fixture.
-      // Hono escapes quotes in text while the source holds them bare, so
-      // decode before comparing — the contract is the text, not the escaping.
-      const decoded = html.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"');
-      for (const id of SECTION_IDS) expect(html).toContain(`id="${id}"`);
-      for (const question of QUESTIONS) expect(decoded).toContain(question);
-      expect(html).toContain('<p class="strap">New here? Start here</p>');
-      if (fixture.iso === null) {
-        expectNoStamp(html);
-      } else {
-        expectStamp(html, fixture.iso, fixture.label as string);
-      }
-      if (fixture.shouldWarn) {
-        expect(console.warn).toHaveBeenCalledExactlyOnceWith(WARNING);
-      } else {
-        expect(console.warn).not.toHaveBeenCalled();
-      }
-    },
-  );
-});
-
 describe("DB-free faq route review stamp", () => {
   it.each([
     FIXTURES[0] as Fixture,
@@ -363,7 +296,7 @@ describe("DB-free faq route review stamp", () => {
       SESSION_STORE,
     } as unknown as Env);
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).toContain('data-testid="faq-list"');
@@ -383,7 +316,7 @@ describe("DB-free faq route review stamp", () => {
   });
 });
 
-describe("Kit /faq parity with Hono per review-date fixture", () => {
+describe("Kit /faq contract per review-date fixture", () => {
   let loadPage: KitFaqHarness["loadPage"];
   let renderPage: KitFaqHarness["renderPage"];
   let applicationModules: string[];
@@ -423,13 +356,6 @@ describe("Kit /faq parity with Hono per review-date fixture", () => {
     }
   });
 
-  it.each(FIXTURES)("renders the identical question list ($name)", async (fixture) => {
-    const { data } = await loadPage(fixture.raw);
-    const kitHtml = renderPage(data);
-    const { html: honoHtml } = await honoFaq(fixture.raw);
-    expect(faqListOf(kitHtml)).toBe(faqListOf(honoHtml));
-  });
-
   it.each(FIXTURES)("keeps the semantic and stamp contract ($name)", async (fixture) => {
     const { data } = await loadPage(fixture.raw);
     const html = renderPage(data);
@@ -451,7 +377,7 @@ describe("Kit /faq parity with Hono per review-date fixture", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/rules" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    expect(html).toContain(JOIN_CHROME);
+    expect(html).toContain(KIT_JOIN);
     expect(html).not.toContain("Sign out");
     if (fixture.iso === null) {
       expectNoStamp(html);
@@ -465,16 +391,16 @@ describe("Kit /faq parity with Hono per review-date fixture", () => {
     }
   });
 
-  it("keeps the markdown-alternate discovery both renderers share", async () => {
+  it("keeps Markdown discovery on the served FAQ", async () => {
     const { data } = await loadPage("2026-09-01");
     const kit = renderPage(data);
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/faq.md"']) {
       expect(kit).toContain(token);
     }
-    const { html: honoHtml } = await honoFaq("2026-09-01");
-    for (const token of ['rel="alternate"', 'href="/faq.md"']) {
-      expect(honoHtml).toContain(token);
-    }
+    const served = await app.request("/faq", {}, bindingsFor("2026-09-01"));
+    const html = await served.text();
+    expect(html).toContain('rel="alternate"');
+    expect(html).toContain('href="/faq.md"');
   });
 
   it("renders no scripts and no secret-shaped content (no-JS page)", async () => {
@@ -496,7 +422,6 @@ describe("Kit /faq parity with Hono per review-date fixture", () => {
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     expect(code).toMatch(/faqPageData\(env\.APP_URL,\s*env\.FAQ_LAST_REVIEWED\)/);
   });
 });

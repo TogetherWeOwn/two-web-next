@@ -3,9 +3,8 @@
 .segments {
   display: inline-flex;
   box-sizing: border-box;
-  padding: --theme(--space-1);
   border: 1px solid var(--t3, --theme(--color-t3));
-  border-radius: --theme(--radius-pill);
+  border-radius: --theme(--radius-s);
   background: var(--g1, --theme(--color-g1));
 }
 
@@ -16,7 +15,7 @@
   gap: --theme(--space-2);
   min-height: 36px;
   padding: 0 --theme(--space-4);
-  border-radius: --theme(--radius-pill);
+  border-radius: 5px;
   color: var(--t2);
   font-family: --theme(--font-ui);
   font-size: --theme(--text-small);
@@ -25,7 +24,8 @@
 }
 
 .segments > a[aria-current="page"] {
-  background: var(--ember, --theme(--color-ember));
+  background: linear-gradient(135deg, var(--accent-hi), var(--ember, --theme(--color-ember)))
+    var(--ember, --theme(--color-ember));
   color: var(--on-accent, --theme(--color-on-accent));
   font-weight: --theme(--font-weight-semibold);
 }

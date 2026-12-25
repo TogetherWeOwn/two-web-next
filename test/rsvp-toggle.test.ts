@@ -2,15 +2,19 @@
 // route-inventory: POST /events/:key/rsvp-reopen
 // route-inventory: POST /admin/events/:key/rsvp-pause
 // route-inventory: POST /admin/events/:key/rsvp-reopen
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { setRsvpOpen } from "../src/admin/store";
 import { newEventKey, ValidationError } from "../src/admin/validation";
 import { activityLog, events, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import type { Env } from "../src/env";
+import { reconcileEvents } from "../src/jobs/cron";
+import { pgEventStore } from "../src/jobs/events";
+import { trackingQueue } from "../src/jobs/ledger";
+import { pgQueueLedger, pgUniqueLock } from "../src/jobs/postgres";
 import { uniqueKey } from "../src/jobs/sync-event";
 import type { QueueMessage } from "../src/jobs/types";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
@@ -157,7 +161,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await fixture.client`delete from job_unique_locks`;
     }
 
-    async function assertTracked(eventKey: string) {
+    async function assertTracked(eventKey: string, source: "request" | "cron" = "request") {
       const delivery = sent.at(-1)!;
       expect(delivery).toEqual({
         kind: "sync-event",
@@ -167,7 +171,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         leaseToken: expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
         ),
-        requestId: expect.any(String),
+        requestId: source === "cron" ? undefined : expect.any(String),
       });
       const [job] =
         await fixture.client`select job_id, kind, key, available_at > created_at as delayed from queue_jobs`;
@@ -469,9 +473,53 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const responses = await Promise.all(
         Array.from({ length: 6 }, () => request(`/events/${row.eventKey}/rsvp-pause`)),
       );
+      expect(responses.map((r) => r.headers.get("x-two-renderer"))).toEqual(Array(6).fill("kit"));
       expect(responses.map((r) => r.status)).toEqual(Array(6).fill(200));
       expect(sent).toHaveLength(1);
       expect(await audits()).toHaveLength(1);
+    });
+
+    it("a failed reopen dispatch leaves the change committed and recoverable", async ({
+      onTestFinished,
+    }) => {
+      const row = await seed();
+      const path = `/admin/events/${row.eventKey}`;
+      expect((await request(`${path}/rsvp-pause`)).status).toBe(303);
+      expect(sent).toHaveLength(1);
+      await completeQueuedDeliveries();
+      // Jobs use postgres.js's native Date serializer, separate from the Drizzle client.
+      const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
+      onTestFinished(() => sql.end({ timeout: 1 }));
+      await sql`update events set discord_event_id = 'discord-1', synced_revision = sync_revision
+        where id = ${row.id}`;
+      const store = pgEventStore(sql);
+      expect(await store.staleEventKeys()).toEqual([]);
+
+      const send = vi
+        .spyOn(env.SYNC_EVENT_QUEUE!, "send")
+        .mockRejectedValueOnce(new Error("offline"));
+      try {
+        const response = await request(`${path}/rsvp-reopen`);
+        expect(response.status).toBe(303);
+        expect(response.headers.get("location")).toBe(path);
+        expect(send).toHaveBeenCalledTimes(1);
+      } finally {
+        send.mockRestore();
+      }
+      expect(sent).toHaveLength(1);
+      expect((await fixture.db.select().from(events))[0]!.rsvpOpen).toBe(true);
+      expect(await audits()).toHaveLength(2);
+      expect(await store.staleEventKeys()).toEqual([row.eventKey]);
+
+      const result = await reconcileEvents({
+        events: store,
+        queue: trackingQueue(env.SYNC_EVENT_QUEUE!, pgQueueLedger(sql)),
+        lock: pgUniqueLock(sql),
+      });
+      expect(result.resynced).toBe(1);
+      expect(sent).toHaveLength(2);
+      await assertTracked(row.eventKey, "cron");
+      expect(await audits()).toHaveLength(2);
     });
 
     it("admin actions redirect and both pages show the current action only for eligible events", async () => {
@@ -495,8 +543,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((await request(`/admin/events/${row.eventKey}/rsvp-pause`)).status).toBe(303);
       expect(sent).toHaveLength(1);
       await completeQueuedDeliveries();
-      expect((await request(`/admin/events/${row.eventKey}/rsvp-reopen`)).status).toBe(303);
+      const reopen = await request(`/admin/events/${row.eventKey}/rsvp-reopen`);
+      expect(reopen.status).toBe(303);
+      expect(reopen.headers.get("location")).toBe(`/admin/events/${row.eventKey}`);
+      expect((await fixture.db.select().from(events))[0]!.rsvpOpen).toBe(true);
+      expect(await audits()).toHaveLength(2);
       expect(sent).toHaveLength(2);
+      await assertTracked(row.eventKey);
       for (const over of [
         { status: "draft" },
         { status: "cancelled" },

@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requestBodyLimit } from "../src/body-limit";
 import {
@@ -39,33 +39,35 @@ afterEach(() => {
 });
 
 function errors() {
-  const fixture = new Hono();
-  fixture.notFound(notFoundHandler);
-  fixture.get("/suggestions", (c) =>
-    notFoundResponse(c, [
-      {
-        key: "game night",
-        title: "Co-op evening",
-        startsAt: new Date("2030-07-04T19:00:00Z"),
-        location: "Voice lobby",
-      },
-    ]),
-  );
-  fixture.get("/429", (c) => rateLimitExceeded(c));
-  fixture.get("/500", (c) => internalErrorHandler(new Error("private fixture details"), c));
-  fixture.get("/503", maintenanceHandler(env.DISCORD_INVITE_URL!));
-  return fixture;
+  return errorFixture((c) => {
+    switch (c.req.path) {
+      case "/suggestions":
+        return notFoundResponse(c, [
+          {
+            key: "game night",
+            title: "Co-op evening",
+            startsAt: new Date("2030-07-04T19:00:00Z"),
+            location: "Voice lobby",
+          },
+        ]);
+      case "/429":
+        return rateLimitExceeded(c);
+      case "/500":
+        return internalErrorHandler(new Error("private fixture details"), c);
+      case "/503":
+        return maintenanceHandler()(c);
+      default:
+        return notFoundHandler(c);
+    }
+  });
 }
 
 function assertTheme(html: string) {
-  expect(html).toContain('<body class="base-theme recovery-theme"><a class="skip-link"');
-  expect(html).toContain('href="/theme.css"');
-  expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2"');
-  expect(html).toContain('<header class="bar site-header">');
+  expect(html).toContain('<a class="skip-link" href="#main">');
   expect(html).toContain('src="/logo.svg"');
   expect(html).toContain('class="hero recovery-hero"');
-  expect(html).toContain('<main id="main" tabindex="-1">');
-  expect(html).toContain('<nav aria-label="Site">');
+  expect(html).toMatch(/<main [^>]*id="main" tabindex="-1"/);
+  expect(html).toMatch(/<nav [^>]*aria-label="(?:Site|Primary)">/);
   expect(html).not.toContain('aria-current="page"');
   expect(html).not.toContain("<script");
   expect(html).not.toContain("<iframe");
@@ -85,19 +87,19 @@ describe("base-theme error and recovery shells without a DB binding", () => {
       expect(html).not.toContain("private fixture details");
       if (status === 503) {
         expect(html).not.toMatch(/href="\/auth\//);
-        expect(html.match(/href="https:\/\/discord.gg\/invite"/g)).toHaveLength(2);
+        // The menu, the header button and the page's own link.
+        expect(html.match(/href="\/join"/g)).toHaveLength(3);
       }
     },
   );
 
-  it("keeps suggested events and labelled search outside the error hero", async () => {
+  it("offers suggested events and a labelled search", async () => {
     const response = await errors().request("/suggestions", {}, env);
     expect(response.status).toBe(404);
     const html = await response.text();
     assertTheme(html);
     expect(html).toContain('href="/e/game%20night"');
     expect(html).toContain("Co-op evening");
-    expect(html).toMatch(/<\/section><section class="recovery-events"/);
     expect(html).toContain('<label for="error-events-search">Search events</label>');
     expect(html).toContain('action="/events" method="get" role="search"');
   });
@@ -117,26 +119,13 @@ describe("base-theme error and recovery shells without a DB binding", () => {
     assertTheme(html);
     expect(html).toContain('id="recovery-heading"');
     expect(html).toContain('href="/join/discord" data-testid="recovery-retry"');
-    expect(html).toContain('href="https://discord.gg/invite" data-testid="recovery-invite"');
+    expect(html).toContain('href="/join" data-testid="recovery-invite"');
   });
 });
 
 describe("refusal response Accept negotiation and cache headers", () => {
-  function rateFixture() {
-    const f = new Hono();
-    f.get("/rate", (c) => rateLimitExceeded(c, 45));
-    f.post("/events/evt-123/publish", (c) => rateLimitExceeded(c, 30));
-    return f;
-  }
-  function bodyFixture() {
-    const f = new Hono();
-    f.post("/api/upload", (c) => payloadTooLarge(c));
-    f.post("/form", (c) => payloadTooLarge(c));
-    f.post("/events", (c) => payloadTooLarge(c));
-    f.patch("/events/:key", (c) => payloadTooLarge(c));
-    f.post("/events/:key/publish", (c) => payloadTooLarge(c));
-    return f;
-  }
+  const rateFixture = errorFixture((c) => rateLimitExceeded(c, c.req.path === "/rate" ? 45 : 30));
+  const bodyFixture = errorFixture(payloadTooLarge);
 
   it.each([
     ["/rate", "application/json", 429, true, true, "no-store, private", "Accept"],
@@ -153,7 +142,7 @@ describe("refusal response Accept negotiation and cache headers", () => {
     async (path, accept, status, isJson, hasRetry, cache, vary) => {
       const init: RequestInit = accept ? { headers: { accept } } : {};
       if (path.includes("publish")) init.method = "POST";
-      const res = await rateFixture().request(path, init, env);
+      const res = await rateFixture.request(path, init, env);
       expect(res.status).toBe(status);
       expect(res.headers.get("cache-control")).toBe(cache);
       expect(res.headers.get("vary")).toBe(vary);
@@ -183,7 +172,7 @@ describe("refusal response Accept negotiation and cache headers", () => {
     async (path, accept, status, isJson, cache, vary) => {
       const method = path === "/events/abc" ? "PATCH" : "POST";
       const init: RequestInit = accept ? { method, headers: { accept } } : { method };
-      const res = await bodyFixture().request(path, init, env);
+      const res = await bodyFixture.request(path, init, env);
       expect(res.status).toBe(status);
       expect(res.headers.get("cache-control")).toBe(cache);
       expect(res.headers.get("vary")).toBe(vary);
@@ -209,10 +198,13 @@ describe("refusal response Accept negotiation and cache headers", () => {
         "content-length": String(big.length),
       };
       if (accept) headers.accept = accept;
-      const f = new Hono();
-      f.post("/events", requestBodyLimit("json"), (c) => c.json({ ok: true }));
-      f.patch("/events/:key", requestBodyLimit("json"), (c) => c.json({ ok: true }));
-      f.post("/events/:key/publish", requestBodyLimit("action"), (c) => c.json({ ok: true }));
+      const limit = requestBodyLimit(path.endsWith("/publish") ? "action" : "json");
+      const f = errorFixture(
+        async (c) =>
+          (await limit(c, async () => {
+            throw new Error("Oversized upload reached the handler");
+          })) ?? c.res,
+      );
       const res = await f.request(path, { method, headers, body: big }, env);
       expect(res.status).toBe(413);
       expect(res.headers.get("content-type")).toMatch(/application\/json/);
@@ -226,17 +218,10 @@ describe("refusal response Accept negotiation and cache headers", () => {
     ["/body-cookie", "POST", 413],
     ["/outage-cookie", "GET", 503],
   ])("refusal %s keeps the earlier Vary dimension", async (path, method, status) => {
-    const f = new Hono();
-    f.get("/rate-cookie", (c) => {
+    const f = errorFixture((c) => {
       c.header("Vary", "Cookie");
-      return rateLimitExceeded(c, 45);
-    });
-    f.post("/body-cookie", (c) => {
-      c.header("Vary", "Cookie");
-      return payloadTooLarge(c);
-    });
-    f.get("/outage-cookie", (c) => {
-      c.header("Vary", "Cookie");
+      if (path === "/rate-cookie") return rateLimitExceeded(c, 45);
+      if (path === "/body-cookie") return payloadTooLarge(c);
       return databaseUnavailable(c);
     });
     const res = await f.request(path, { method }, env);
@@ -249,13 +234,8 @@ describe("refusal response Accept negotiation and cache headers", () => {
     ["/rate-accept", "Accept"],
     ["/rate-accept-lower", "accept"],
   ])("refusal %s does not duplicate a prior Accept dimension", async (path, prior) => {
-    const f = new Hono();
-    f.get("/rate-accept", (c) => {
-      c.header("Vary", "Accept");
-      return rateLimitExceeded(c, 45);
-    });
-    f.get("/rate-accept-lower", (c) => {
-      c.header("Vary", "accept");
+    const f = errorFixture((c) => {
+      c.header("Vary", prior);
       return rateLimitExceeded(c, 45);
     });
     const res = await f.request(path, {}, env);

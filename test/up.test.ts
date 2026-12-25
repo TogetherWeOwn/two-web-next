@@ -389,6 +389,7 @@ describe("GET /up", () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("x-two-origin")).toBe("two-web-next");
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       status: "degraded",
       db: "error",
       pending_migrations: null,
@@ -407,6 +408,7 @@ describe("GET /up", () => {
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       status: "degraded",
       db: "ok",
       pending_migrations: 1,
@@ -425,6 +427,7 @@ describe("GET /up", () => {
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       status: "degraded",
       db: "ok",
       pending_migrations: null,
@@ -447,6 +450,7 @@ describe("GET /up", () => {
       );
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
         status: "degraded",
         db: "error",
         pending_migrations: null,
@@ -530,6 +534,7 @@ describe("/up required Worker secrets", () => {
         expect(res.headers.get("x-two-origin")).toBe("two-web-next");
         const text = await res.text();
         expect(JSON.parse(text)).toEqual({
+          request_id: res.headers.get("x-request-id"),
           status: "degraded",
           db: "ok",
           pending_migrations: 0,
@@ -560,6 +565,7 @@ describe("/up required Worker secrets", () => {
       );
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
         status: "degraded",
         db: "error",
         pending_migrations: null,
@@ -578,6 +584,7 @@ describe("/up required Worker secrets", () => {
       expect(res.status).toBe(503);
       const text = await res.text();
       expect(JSON.parse(text)).toEqual({
+        request_id: res.headers.get("x-request-id"),
         status: "degraded",
         db: "error",
         pending_migrations: null,
@@ -852,6 +859,7 @@ describe("/up bounded reads", () => {
         const response = await res;
         expect(response.status).toBe(503);
         expect(await response.json()).toEqual({
+          request_id: response.headers.get("x-request-id"),
           status: "degraded",
           db: stage === "ping" ? "error" : "ok",
           pending_migrations: null,

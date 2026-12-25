@@ -197,7 +197,10 @@ function calendarCard(html: string, key: string): string {
 }
 
 function teaserRow(html: string, key: string): string {
-  const hit = html.split('<li class="card"').find((chunk) => chunk.includes(`/e/${key}"`));
+  const hit = html
+    .split('<li class="card"')
+    .slice(1)
+    .find((chunk) => chunk.includes(`/e/${key}"`));
   if (!hit) throw new Error(`no teaser row for ${key}`);
   return hit.split("</li>")[0]!;
 }
@@ -323,7 +326,7 @@ describe("F3 fullness acceptance: archive cards stay untouched", () => {
   });
 });
 
-describe("F3 fullness acceptance: Hono teaser", () => {
+describe("F3 fullness acceptance: home teaser", () => {
   it("renders capped teaser rows as N of M going", async () => {
     const capped = eventRow({ capacity: 10 });
     const f = teaserFixture([capped], new Map([[capped.id, { named: 2, occupied: 2 }]]));
@@ -359,6 +362,6 @@ describe("F3 fullness acceptance: Hono teaser", () => {
   });
 
   it("renders the teaser count via the shared goingCountText helper", () => {
-    expect(read("src/screens/home.tsx")).toContain("goingCountText");
+    expect(read("web/src/routes/+page.svelte")).toContain("goingCountText");
   });
 });

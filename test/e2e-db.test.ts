@@ -3,6 +3,7 @@ import postgres from "postgres";
 import app from "./app";
 import { createPostgresSessionStore, hashToken, migrate, type Sql } from "../src/sessions";
 import type { Env } from "../src/env";
+import { knownRoster } from "./helpers/known-roster";
 
 const url = process.env.DATABASE_URL;
 const cookiesFrom = (res: Response) =>
@@ -24,6 +25,7 @@ describe.skipIf(!url)("login/logout/rotation against Postgres", () => {
     SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
     DISCORD_MODERATOR_ROLE_IDS: "1546777856984481792",
     SESSION_STORE: createPostgresSessionStore(sql),
+    ROSTER_STORE: knownRoster,
   } as Env;
 
   beforeAll(async () => migrate(sql));
@@ -41,10 +43,15 @@ describe.skipIf(!url)("login/logout/rotation against Postgres", () => {
       vi.fn(async (u: string, init?: RequestInit) => {
         if (u.endsWith("/oauth2/token")) return Response.json({ access_token: "user-token" });
         if (u.endsWith("/users/@me"))
-          return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-        if (u.includes("/members/42") && (init as RequestInit)?.method === "PUT")
+          return Response.json({
+            id: "100000000000000042",
+            username: "rick",
+            global_name: "Rick",
+            avatar: null,
+          });
+        if (u.includes("/members/100000000000000042") && (init as RequestInit)?.method === "PUT")
           return new Response(null, { status: 201 });
-        if (u.includes("/members/42"))
+        if (u.includes("/members/100000000000000042"))
           return Response.json({
             roles: ["1546777856984481792"],
             joined_at: "2024-01-01T00:00:00Z",
@@ -129,7 +136,7 @@ describe.skipIf(!url)("login/logout/rotation against Postgres", () => {
     const store = createPostgresSessionStore(sql);
     const original = {
       tokenHash: await hashToken("two_test_concurrent_original"),
-      userId: "42",
+      userId: "100000000000000042",
       username: "Concurrent Member",
       avatar: null,
       member: true,
@@ -147,7 +154,7 @@ describe.skipIf(!url)("login/logout/rotation against Postgres", () => {
       }),
     );
     expect(results.filter(Boolean)).toHaveLength(1);
-    expect(await store.get(original.tokenHash)).toMatchObject({ userId: "42" });
+    expect(await store.get(original.tokenHash)).toMatchObject({ userId: "100000000000000042" });
     expect(await store.statusHash(original.tokenHash)).toBeNull();
     const losingHash = await hashToken(`two_test_replacement_${results[0] ? "b" : "a"}`);
     expect(await store.get(losingHash)).toBeNull();

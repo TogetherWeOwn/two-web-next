@@ -175,7 +175,7 @@ Bounded waits: the command sets its own session `statement_timeout` (10s) and `l
 
 **Symptom.** A member signs in again — a new browser, device or browser profile — but an older browser still shows them signed in, including a shared terminal they used earlier. The same incident can appear in the logs as the warning line `prior session sweep failed`.
 
-**What it means.** A fresh sign-in first creates the new session, then revokes every other live session for that member, so normally only the newest session survives (`revokeUserSessions` in [src/sessions.ts](../src/sessions.ts), called from [src/index.tsx](../src/index.tsx)). That revocation sweep is deliberately fail-open: if it fails, the sign-in still succeeds and the new session works — a sweep failure must never turn into a failed sign-in — but the older sessions were not revoked by that sign-in. The warning line carries only `request_id` and the exception class, never a Discord ID (see [the log contract](runbook-logs.md#privacy-and-boundaries)); correlate it by `request_id`, and treat repeated lines as session-store or database trouble to escalate to the DevOps & Reliability Engineer.
+**What it means.** A fresh sign-in first creates the new session, then revokes every other live session for that member, so normally only the newest session survives (`revokeUserSessions` in [src/sessions.ts](../src/sessions.ts), called from [src/http/session.ts](../src/http/session.ts)). That revocation sweep is deliberately fail-open: if it fails, the sign-in still succeeds and the new session works — a sweep failure must never turn into a failed sign-in — but the older sessions were not revoked by that sign-in. The warning line carries only `request_id` and the exception class, never a Discord ID (see [the log contract](runbook-logs.md#privacy-and-boundaries)); correlate it by `request_id`, and treat repeated lines as session-store or database trouble to escalate to the DevOps & Reliability Engineer.
 
 **What to tell the member.** Their new sign-in worked, and nothing about it is broken. Normally a fresh sign-in signs out their older sessions; this time that cleanup did not run, so an older browser can stay signed in until it has been idle for 120 minutes after its last session-refreshing page view (normal browsing there can extend that window). Signing in again from a device they control reruns the sweep and usually ends the older sessions.
 
@@ -302,7 +302,11 @@ Every merge to `main` deploys production: the
 admits only `main` and has no reviewers or wait timer. Nothing runs between the
 merge and the deploy, so what gates production is the required `Check` job and review
 before the merge. The run posts a `deploy / production` commit status, and has 15
-minutes. Runs queue in the `two-web-next-production` group and are never cancelled.
+minutes. The `two-web-next-production` group runs one at a time and keeps up to 100
+waiting runs. They start in the order they began to wait for the lock, which can
+differ from merge or dispatch order. GitHub cancels a run that arrives when 100 are
+already waiting. If an older commit deployed last, dispatch `operation=deploy` from
+`main`.
 
 What a run does, in order: builds the Kit Worker and the minified assets, checks
 Worker secret names and the moderator config, applies migrations
@@ -316,7 +320,7 @@ The [Scheduled production recovery](../.github/workflows/recover-production.yml)
 workflow looks every 15 minutes for what is left after that. If it fails, read
 [When a release fails](jobs-handoff.md#when-a-release-fails).
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
-config except the route-family and catalog flags (`KIT_ROUTE_*`, `DEALS_*` and a few
+config except the live product flags (`DEALS_*` and a few
 others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which
 stay as the live Worker has them. Change those in Cloudflare, except
 `GAMES_INDEX_ENABLED` and `GAMES_FILTERS_ENABLED`, which the source contract owns.
@@ -378,10 +382,9 @@ Detach with `cutover_mode=events-edge-disable` on protected main before any app 
 
 The exact HTTPS `/privacy` route uses `two-web-privacy-edge-production` and
 the serving Worker's `PrivacyEdge` entrypoint. Clean anonymous visitors get
-the Kit document while the route is attached, even while the route manifest
-assigns ordinary privacy requests to Hono. Both render the same published
-policy source. The entrypoint caches anonymous HTML by active Worker version
-for five minutes and returns
+the cached document while the route is attached. Without it, SvelteKit
+answers the request from the same published policy source. The entrypoint
+caches anonymous HTML by active Worker version for five minutes and returns
 `x-two-privacy-cache: hit` or `miss` with `Cache-Control: private, no-store`.
 Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.
@@ -400,8 +403,20 @@ Its ID and the dispatch commit must match the apex `/up` revision.
 
 The smoke compares the release policy version with Markdown, a warm Kit hit
 and the bypass documents. It also checks the canonical and security headers.
-A failed or cancelled attach triggers detach. If cleanup is interrupted,
-dispatch `operation=privacy-edge-detach` from protected `main`.
+A failed, timed-out or cancelled attach triggers detach. Nothing cleans up after
+the runner is lost, or after a run is force-cancelled or cancelled during its
+detach. In those cases dispatch `operation=privacy-edge-detach` from protected
+`main`. A release hold does not block detach.
+
+Detach waits for the running production run and every run already waiting. A later
+run does not cancel it. Each deploy ahead can take up to 15 minutes. If 100 runs are
+already waiting, GitHub cancels the new detach before its job starts. Dispatch it
+again when a place is free.
+
+To confirm a detach, open its run. The **Detach the privacy route for rollback** step
+must succeed and log `Privacy edge detached`. If the run was cancelled or that step
+failed, the route can still be attached. Fix any logged error and dispatch detach
+again. A repeat is safe.
 
 Detach restores normal route ownership for all requests, including clean
 anonymous visits. Dispatch it before rolling the app back to a release that
@@ -432,8 +447,9 @@ migration holds the shared window for the migration step only.
 
 ### Timezone planner edge cache
 
-Build the isolated test packet with `xfs-qualification.yml` and `planner_edge_build=true`. Deploy with IAD placement, version metadata and the gateway's workers.dev origin for both Workers. Prove miss, hit, bypass, invalidation and rollback, then delete the test site.
-With the approved app SHA serving, dispatch `deploy-timezone-planner-edge.yml` with that SHA and `planner_edge=attach`. The workflow attempts cleanup on attach or smoke failure. Run `planner_edge=detach` after runner loss or to restore direct routing. Watch health for 30 minutes.
+No workflow attaches or detaches this route. #3527 removed
+`deploy-timezone-planner-edge.yml`. The gateway code and
+`edge/wrangler.timezone-planner.jsonc` remain.
 
 ### Diagnose a queued shared staging deploy
 
@@ -717,6 +733,27 @@ Use the explicit known-good version recorded before the release. Do not accept
 Wrangler's implicit previous-version default in a concurrent release incident.
 Keep required resources/bindings in place; never delete a queue to roll back.
 
+SvelteKit serves every endpoint. Retired route variables have no effect,
+including values retained by `keep_vars`. Before retiring the switches, verify
+that [#3730](https://github.com/TogetherWeOwn/two-web-next/pull/3730),
+[#3731](https://github.com/TogetherWeOwn/two-web-next/pull/3731) and
+[#3733](https://github.com/TogetherWeOwn/two-web-next/pull/3733) are live and
+checked. Record the serving **Worker Version ID** for
+`two-web-next-production`, its commit and the live checks in the release record.
+Confirm that version is still restorable before replacing it. The deployment
+ID and commit SHA cannot be used as the rollback target.
+
+- [Cloudflare limits rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#limits) to the 100 most recently published Worker versions. Once the recorded version falls outside that window, only the source revert below can restore that code.
+- Set `GOOD_VERSION` to the recorded Worker Version ID. With the production account ID and a token scoped to Workers Scripts Read, run this [deployable versions check](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/versions/methods/list/) in Bash. Rely on that ID only if the command prints `true` and exits 0. `(set -o pipefail; curl -fsS -H @- "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID:?}/workers/scripts/two-web-next-production/versions?deployable=true" <<<"Authorization: Bearer ${CLOUDFLARE_API_TOKEN:?}" | jq -e --arg id "${GOOD_VERSION:?}" '.success == true and any(.result.items[:100][]; .id == $id)')`
+
+To undo a routing change, restore the recorded good version from before
+that change using the command below. Verify the serving version and repeat
+the affected flows. For a source rollback, revert later Hono removal PRs one
+at a time, newest to oldest, down to and including the affected PR and use
+the normal release process. The admin and member misses changed in
+[#3729](https://github.com/TogetherWeOwn/two-web-next/pull/3729) already
+required a whole-version rollback or a source revert.
+
 #### Production
 
 Run `scripts/rollback.sh production web <version-id>` with the recorded
@@ -889,10 +926,9 @@ candidate selects the separate explicit redeploy/recovery route. Apply the
 [production release gate](operations/03_release.md#production-release-gate).
 `migrations_applied=true` does not bypass
 default ancestry admission, and neither does an empty-SHA manual dispatch.
-Ordinary mode also checks the production homepage in preflight and again under
-the production mutation lock. A Kit response or an inconclusive renderer check
-blocks the Hono upload even with an explicit SHA. Kit releases use the explicit
-staged cutover path.
+Before the SvelteKit cutover finished, ordinary mode also refused to upload Hono
+while production served Kit. Every production deploy now uploads the SvelteKit
+Worker, and no workflow runs that renderer check.
 If the ordinary recovery route still cannot read the live commit after the
 migration gate's retries, including when `/up` keeps returning 503 with a
 revision, restore the successful `/up` response or use the audited
@@ -1899,12 +1935,12 @@ below, not its older `/up` row, define these outcomes.
 | Implemented `/admin` routes | Session resolution, admin reads and classified DB outages return sanitized **503**; missing resource DB and default required access-log failure also give **503**. Other uncaught admin-write failures use the global **500 HTML** handler; guest **302**, non-moderator **403**. |
 | `/api/agent-events` (POST) | Shared web database (`AGENT_DB` when bound, else `DATABASE_URL`, otherwise `DB`): disabled **404**, enabled without any source **503**, service DB failure **500 JSON** `internal_error` (or **503** `ingress_unavailable` when the database is unreachable). No connection failover. Bot observation failure stays a typed unavailable result; post-commit write-back uses the same optional admin carrier. |
 
-Sources: [src/index.tsx](../src/index.tsx), [auth routes](../src/auth/routes.ts),
-[join routes](../src/join/route.ts),
-[event routes](../src/events/routes.tsx), [profile routes](../src/profiles/routes.tsx) (gate in [`routes-gate.ts`](../src/profiles/routes-gate.ts), saves in [`routes-writes.tsx`](../src/profiles/routes-writes.tsx)),
-[admin guard](../src/admin/guard.ts), [admin routes](../src/admin/routes.tsx),
+Sources: [src/http/session.ts](../src/http/session.ts), [auth routes](../src/auth/routes.ts),
+[join routes](../src/join/route-start.ts),
+[event routes](../src/events/kit-event-write-fetch.ts), [profile routes](../src/profiles/kit-write-route.ts) (gate in [the protected request handler](../src/http/protected-request.ts), saves in [`kit-write.ts`](../src/profiles/kit-write.ts)),
+[admin guard](../src/admin/guard.ts), [admin routes](../src/admin/kit-serving.ts),
 [access logging](../src/access-log.ts), [agent ingress](../src/agent-events/route.ts),
-[error handler](../src/error-responses.tsx). The homepage fallback is already present at
+[error handler](../src/error-responses.ts). The homepage fallback is already present at
 [`eed3c8b`, `src/index.tsx:271–277`](https://github.com/TogetherWeOwn/two-web-next/blob/eed3c8b8976986d6aeb7f97e1b656d7bbbaf85c7/src/index.tsx#L271-L277),
 not conditional on an unmerged outage fix. Offline evidence:
 [session/event failure fixtures](../test/home-events.test.ts),
@@ -2446,8 +2482,9 @@ that coordinate the Kit version with the edge cache namespace.
 hub and `/deals?store=<slug>` pages. Cache API entries are local to each
 location, keyed by URL and edge version, and live at most 60 seconds. The origin
 grants the TTL in `x-two-deals-edge-document` only to the fixed-header fill. The
-grant shrinks to one second before the soonest offer `valid_until` and is withheld
-near expiry, so a cached page does not show an expired offer. A page rendered
+grant shrinks to one second before the soonest offer `valid_until`, or before an
+older quote that supplies a discount expires, and is withheld near expiry. So a
+cached page does not show an expired offer or discount. A page rendered
 while the price service was unavailable can stay cached for up to 60 seconds, and
 a Kit-only deploy or flag change does not clear entries before they expire. Responses carry
 `Cache-Control: private, no-store` and `x-two-deals-cache: HIT|MISS`.

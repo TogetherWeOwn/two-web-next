@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import app from "./app";
@@ -15,6 +15,7 @@ import {
 } from "../src/sessions";
 import { migrateJoin } from "../src/join/service";
 import { authTestDatabaseUrl } from "./helpers/auth-test-db";
+import { knownRoster } from "./helpers/known-roster";
 
 const url = authTestDatabaseUrl();
 const baseEnv: Env = {
@@ -100,6 +101,7 @@ function fixture(store: SessionStore, sql?: Sql) {
   const instrumented = { ...store, create, replace };
   const env = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: instrumented,
     JOIN_DEPS: { store: async () => sql ?? withThrottleTx(fake) },
   } as Env;
@@ -522,7 +524,7 @@ function contract(name: string, make: () => SessionStore, sql?: Sql) {
         { headers: { cookie: original.cookie } },
         disabled,
       );
-      expect(await res.text()).toContain("We couldn&#39;t add you automatically");
+      expect(await res.text()).toContain("We couldn't add you automatically");
       expect(sessionCookie(res)).toBeUndefined();
       expect(
         fetch.mock.calls.filter(

@@ -6,8 +6,7 @@ import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 import postgres from "postgres";
-import { fixtureSession } from "../kit-live-socket.mjs";
-import { SESSION_COOKIE } from "../parity/fixture.mjs";
+import { fixtureSession, SESSION_COOKIE } from "../parity/fixture.mjs";
 
 // Backends see the same synthetic cutover identity, so neither branch can
 // fall through to preview ownership. Chromium stays on one loopback origin.
@@ -142,12 +141,9 @@ async function follow(page, link, path, renderer) {
   return response;
 }
 
-async function assertEventsAudience(page, response, renderer, signedIn = false) {
+async function assertEventsAudience(page, response, signedIn = false) {
   const cache = await response.headerValue("cache-control");
-  // The Ember rollout prevents browser caching even for guests so an undo
-  // reaches the Worker. Flag-off Hono retains its public guest policy.
-  if (renderer === "kit" || signedIn) assert.equal(cache, "private, no-store");
-  else assert.match(cache ?? "", /^public, max-age=(?:[1-9]|[1-5]\d|60)$/);
+  assert.equal(cache, "private, no-store");
   if (!signedIn) {
     assert.equal(await response.headerValue("set-cookie"), null, "guest Events sets no cookie");
     assert.ok(!(await response.text()).includes(viewer), "guest Events does not expose the viewer");
@@ -180,7 +176,7 @@ async function guestJourney(page, renderer) {
   await expect(page.locator("h1#home-heading")).toBeVisible();
   const events = await openEvents(page, renderer);
   await expect(page.locator("h1#events-heading")).toBeVisible();
-  await assertEventsAudience(page, events, renderer);
+  await assertEventsAudience(page, events);
   await follow(
     page,
     page.locator(".schedule-heading").getByRole("link", { name: "Join the Discord", exact: true }),
@@ -198,7 +194,7 @@ async function guestJourney(page, renderer) {
     await expect(page.getByRole("heading", { name: "Join with one sign-in" })).toBeVisible();
 
   const directory = await page.goto("/members");
-  await assertDocument(page, directory, "/members", null, 404);
+  await assertDocument(page, directory, "/members", "kit", 404);
   assert.equal(await directory.headerValue("set-cookie"), null, "/members sets no cookie");
   await expect(page.getByRole("heading", { name: "We cannot find that page" })).toBeVisible();
   await follow(page, page.getByTestId("error-home"), "/", renderer);
@@ -222,7 +218,7 @@ async function fetchFromOpenDocument(page, path) {
   return response;
 }
 
-async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, honoUndoOrigin }) {
+async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, rootOrigin }) {
   const context = await browser.newContext({ baseURL: proxy.origin, serviceWorkers: "block" });
   try {
     context.setDefaultTimeout(10_000);
@@ -243,7 +239,7 @@ async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, hon
     ]);
     await assertDocument(page, ember, "/", "kit");
     assert.equal(await ember.headerValue("cache-control"), "private, no-store");
-    await expect(page.locator(".ember-home h1#home-heading")).toBeVisible();
+    await expect(page.locator(".ember-shell h1#home-heading")).toBeVisible();
     await expect(page.locator(`header img[src="${sharedLogo}"]`).first()).toBeVisible();
 
     const path = new URL(stylesheet.url()).pathname;
@@ -263,12 +259,11 @@ async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, hon
     assert.match((await emberLogo.headerValue("content-type")) ?? "", /^image\/svg\+xml\b/i);
     assert.ok((await emberLogo.body()).equals(logo), `${sharedLogo}: installed Kit bytes`);
 
-    proxy.switchBackend(honoUndoOrigin);
+    proxy.switchBackend(rootOrigin);
     const refused = await fetchFromOpenDocument(page, path);
     assert.equal(refused.status(), 404, path);
     assert.equal(await refused.headerValue("cache-control"), "no-store, private", path);
     assert.equal(await refused.headerValue("x-content-type-options"), "nosniff", path);
-    assert.equal(await refused.headerValue("x-two-renderer"), null, path);
     assert.equal(await refused.headerValue("location"), null, path);
     assert.equal(await refused.headerValue("set-cookie"), null, path);
 
@@ -277,17 +272,20 @@ async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, hon
     assert.match((await shared.headerValue("content-type")) ?? "", /^image\/svg\+xml\b/i);
     assert.ok(
       (await shared.body()).equals(logo),
-      `${sharedLogo}: Hono and installed Kit serve the same bytes`,
+      `${sharedLogo}: root and installed Kit serve the same bytes`,
     );
-    await expect(page.locator(".ember-home h1#home-heading")).toBeVisible();
+    await expect(page.locator(".ember-shell h1#home-heading")).toBeVisible();
 
     const recovered = await page.reload();
-    await assertDocument(page, recovered, "/", null);
+    await assertDocument(page, recovered, "/", "kit");
     await expect(page.locator("h1#home-heading")).toBeVisible();
-    await expect(page.locator(".ember-home")).toHaveCount(0);
-    assert.ok(!(await recovered.text()).includes(path), "Hono Home omits the retired stylesheet");
+    await expect(page.locator(".ember-shell")).toHaveCount(1);
+    assert.ok(
+      (await recovered.text()).includes(path),
+      "both builds render the same stylesheet link",
+    );
     console.log(
-      `PASS open Ember tab after pure Hono undo: ${path} 404 (no-store, private; nosniff), ${sharedLogo} 200 (same SHA-256 ${createHash("sha256").update(logo).digest("hex")}), Home reload 200 (Hono)`,
+      `PASS open Ember tab on root build: ${path} 404 (no-store, private, nosniff), ${sharedLogo} 200 (same SHA-256 ${createHash("sha256").update(logo).digest("hex")}), Home reload 200`,
     );
   } finally {
     proxy.switchBackend(kitOrigin);
@@ -298,8 +296,7 @@ async function verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, hon
 export async function verifyEmberCutoverJourney({
   kitOrigin,
   kitAssets,
-  fallbackOrigin,
-  honoUndoOrigin,
+  rootOrigin,
   databaseUrl,
   secret,
 }) {
@@ -312,7 +309,7 @@ export async function verifyEmberCutoverJourney({
       args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
       proxy: { server: proxy.origin, bypass: "<-loopback>" },
     });
-    await verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, honoUndoOrigin });
+    await verifyOpenEmberAssets(browser, proxy, { kitOrigin, kitAssets, rootOrigin });
     const context = await browser.newContext({
       baseURL: proxy.origin,
       javaScriptEnabled: false,
@@ -333,7 +330,7 @@ export async function verifyEmberCutoverJourney({
       "PASS installed Ember browser: Home to Events to Join and frozen directory recovery",
     );
     assert.equal(proxy.eventReads, 1, "guest Events reached the installed Worker once");
-    await assertEventsAudience(page, await openEvents(page, "kit"), "kit");
+    await assertEventsAudience(page, await openEvents(page, "kit"));
     assert.equal(proxy.eventReads, 2, "Chromium fetched the private Ember guest document again");
     await page.goto("/");
 
@@ -351,38 +348,36 @@ export async function verifyEmberCutoverJourney({
       },
     ]);
     const signedKit = await openEvents(page, "kit");
-    await assertEventsAudience(page, signedKit, "kit", true);
+    await assertEventsAudience(page, signedKit, true);
 
-    proxy.switchBackend(fallbackOrigin);
-    const signedHono = await page.reload();
-    await assertDocument(page, signedHono, "/events", null);
-    await assertEventsAudience(page, signedHono, null, true);
+    proxy.switchBackend(rootOrigin);
+    const signedRoot = await page.reload();
+    await assertDocument(page, signedRoot, "/events", "kit");
+    await assertEventsAudience(page, signedRoot, true);
     const currentSession = (await context.cookies(proxy.origin)).find(
       ({ name }) => name === SESSION_COOKIE,
     );
-    assert.ok(currentSession, "synthetic browser session survives fallback");
+    assert.ok(currentSession, "synthetic browser session survives the build change");
     await context.clearCookies();
-    await guestJourney(page, null);
-    console.log("PASS flag-off Hono browser fallback: same links and frozen directory recovery");
+    await guestJourney(page, "kit");
+    console.log("PASS root Worker browser links and frozen directory recovery");
 
     const warmReads = proxy.eventReads;
-    await assertEventsAudience(page, await openEvents(page, null), null);
-    assert.equal(
-      proxy.eventReads,
-      warmReads,
-      "Chromium reused Hono's public guest Events document",
-    );
-    await page.goto("/");
-    await context.addCookies([currentSession]);
-    await assertEventsAudience(page, await openEvents(page, null), null, true);
+    await assertEventsAudience(page, await openEvents(page, "kit"));
     assert.equal(
       proxy.eventReads,
       warmReads + 1,
-      "the synthetic session bypassed Hono's guest cache",
+      "Chromium fetched the private guest document again",
     );
-    console.log(
-      "PASS cutover Events cache boundary: Ember stayed private; Hono reused guest HTML and bypassed it for the synthetic session",
+    await page.goto("/");
+    await context.addCookies([currentSession]);
+    await assertEventsAudience(page, await openEvents(page, "kit"), true);
+    assert.equal(
+      proxy.eventReads,
+      warmReads + 2,
+      "the synthetic member session requests the document again",
     );
+    console.log("PASS guest and member Events documents stay private on both builds");
   } finally {
     try {
       await browser?.close();

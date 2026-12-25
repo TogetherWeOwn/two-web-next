@@ -20,6 +20,7 @@ import {
   verifyStagingProof,
   wrangler,
 } from "./kit-cutover-evidence.mjs";
+import { publishedVersion } from "./legal-page-version.mjs";
 import { createRouteEvidenceRequest } from "./route-evidence-github.mjs";
 import { fetchRouteEvidenceProducer } from "./route-evidence-jobs.mjs";
 import { liveVersion, readLiveRevision } from "./rollback-target.mjs";
@@ -203,10 +204,7 @@ export function verifyAuthVersion(
     }
   }
   for (const { name } of version.resources.bindings) {
-    if (
-      (name.startsWith("KIT_ROUTE_") && !active.has(name)) ||
-      name === "DISCORD_LIVE_SOCKET_ENABLED"
-    ) {
+    if (name.startsWith("KIT_ROUTE_") && !active.has(name)) {
       assert.equal(lookup(name), "false", `unexpected active rollout binding ${name}`);
     }
   }
@@ -645,9 +643,9 @@ export async function verifyLiveReviewTerms(origin, fetchImpl = fetch) {
   assert.ok(version >= 14, "Privacy Policy Version 14 must be live before enabling reviews");
   const termsVersions = await Promise.all(
     [
-      ["/terms.md", "text/markdown", /^Version ([2-9]|[1-9]\d{1,5}) — Effective /gm],
-      ["/terms", "text/html", />Version ([2-9]|[1-9]\d{1,5}) — Effective /g],
-    ].map(async ([path, type, versionLine]) => {
+      ["/terms.md", "text/markdown"],
+      ["/terms", "text/html"],
+    ].map(async ([path, type]) => {
       const body = await readLegalPage(origin, path, type, fetchImpl);
       const text = body.replace(/\s+/g, " ");
       for (const clause of [
@@ -655,12 +653,11 @@ export async function verifyLiveReviewTerms(origin, fetchImpl = fetch) {
         "the licence ends when you delete the review",
       ])
         assert.ok(text.includes(clause), `${path} lacks the approved review disclosure`);
-      const matches = [...body.matchAll(versionLine)];
-      assert.equal(matches.length, 1, `${path} must report one served Terms version`);
-      return matches[0][1];
+      return publishedVersion(path, body);
     }),
   );
   assert.equal(termsVersions[0], termsVersions[1], "Terms versions disagree");
+  assert.ok(termsVersions[0] >= 2, "Terms Version 2 must be live before enabling reviews");
 }
 
 async function readLegalPage(origin, path, type, fetchImpl) {
@@ -685,9 +682,9 @@ async function readLegalPage(origin, path, type, fetchImpl) {
 export async function verifyPrivacyPolicy(origin, expected, fetchImpl = fetch, reviews = false) {
   const versions = await Promise.all(
     [
-      ["/privacy", "text/html", />Version ([1-9]\d{0,5}), current policy\s*</g],
-      ["/privacy.md", "text/markdown", /^Version ([1-9]\d{0,5})\r?$/gm],
-    ].map(async ([path, type, pattern]) => {
+      ["/privacy", "text/html"],
+      ["/privacy.md", "text/markdown"],
+    ].map(async ([path, type]) => {
       const body = await readLegalPage(origin, path, type, fetchImpl);
       if (reviews) {
         const text = body.replace(/\s+/g, " ");
@@ -697,9 +694,7 @@ export async function verifyPrivacyPolicy(origin, expected, fetchImpl = fetch, r
           `${path} lacks the approved review disclosure`,
         );
       }
-      const matches = [...body.matchAll(pattern)];
-      assert.equal(matches.length, 1, `${path} must report one published privacy policy version`);
-      return Number(matches[0][1]);
+      return publishedVersion(path, body);
     }),
   );
   assert.equal(versions[0], versions[1], "privacy policy versions disagree");

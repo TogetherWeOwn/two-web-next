@@ -73,7 +73,7 @@ describe("Steam route and consent guardrails", () => {
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
-  it("keeps routes and the profile panel off by default and requires v10 on the apex", async () => {
+  it("keeps routes off by default and requires v10 on the apex", async () => {
     const f = setup();
     for (const value of [undefined, "false", "True", "1"]) {
       expect(
@@ -97,14 +97,14 @@ describe("Steam route and consent guardrails", () => {
     expect(steamLinkingOrigin({ ...env, APP_URL: "http://127.0.0.1:8787" })).toBe(
       "http://127.0.0.1:8787",
     );
-    for (const { path, method } of [{ path: "/profile", method: "GET" }, ...KIT_STEAM_ROUTES]) {
+    for (const { path, method } of KIT_STEAM_ROUTES) {
       const url = new URL(path, origin);
       const response = await dispatchHookRequest(
         { url, request: new Request(url, { method }), route: { id: path } },
         {
           appUrl: origin,
           apiFamilies: [{ flag: "false", routes: KIT_STEAM_ROUTES }],
-          honoFetch: async () => new Response(null, { status: 404 }),
+          resolveUnmatched: async () => new Response(null, { status: 404 }),
           resolve: async () => {
             throw new Error("disabled feature reached Kit");
           },
@@ -117,7 +117,7 @@ describe("Steam route and consent guardrails", () => {
 
   it("routes Steam endpoints to Kit after opt-in and refuses cross-origin writes", async () => {
     const resolve = vi.fn(async () => new Response(null, { status: 204 }));
-    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
     const dispatch = (path: string, method: string, requestOrigin = origin) => {
       const url = new URL(path, origin);
       const request = new Request(url, { method, headers: { origin: requestOrigin } });
@@ -126,7 +126,7 @@ describe("Steam route and consent guardrails", () => {
         {
           appUrl: origin,
           apiFamilies: [{ flag: "true", routes: KIT_STEAM_ROUTES }],
-          honoFetch,
+          resolveUnmatched,
           resolve,
         },
       );
@@ -141,7 +141,7 @@ describe("Steam route and consent guardrails", () => {
     ).toBe(403);
     expect((await dispatch("/auth/steam/unlink", "GET")).status).toBe(404);
     expect(resolve).toHaveBeenCalledTimes(KIT_STEAM_ROUTES.length);
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
   });
 
   it("imports only on manual sync after consent, with the key in a server-side header", async () => {

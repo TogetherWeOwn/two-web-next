@@ -5,15 +5,13 @@ import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import { __resetAnonEventCacheForTests } from "../../src/events/anon-cache";
 import { loadEventsPage } from "../../src/kit-events";
-import { renderEventsHtml } from "../../src/kit-events-html";
-import app from "../app";
+import { renderEventsHtml } from "./kit-events-html";
 import { calendarRow, OTHER_KEY } from "./ics-wire-fixture";
 
 export const GAME_CALENDAR_ORIGIN = "https://calendar.example.test";
 export const HOSTILE_GAME = '東京 🎮;raid,back\\slash & <tag>" /?#=+%';
-export type CalendarRenderer = "hono" | "kit";
 
-export function gameSubscriptionFixture(renderer: CalendarRenderer) {
+export function gameSubscriptionFixture() {
   const rows = ["Factorio", "Helldivers 2", HOSTILE_GAME].map((game, i) =>
     calendarRow({
       id: i + 1,
@@ -72,7 +70,7 @@ export function gameSubscriptionFixture(renderer: CalendarRenderer) {
       __resetAnonEventCacheForTests();
       const url = new URL(path, GAME_CALENDAR_ORIGIN);
       const headers: Record<string, string> = fragment ? { "x-two-island": "events-calendar" } : {};
-      if (renderer === "hono") return app.request(url.href, { headers }, env);
+
       const collected: Record<string, string> = {};
       const data = await loadEventsPage({
         env,
@@ -87,7 +85,7 @@ export function gameSubscriptionFixture(renderer: CalendarRenderer) {
         journeyForFn: async () => null,
         discordForFn: () => discord,
       });
-      const rendered = await renderEventsHtml(data as never, collected);
+      const rendered = await renderEventsHtml(data, collected, false, fragment);
       return new Response(rendered.body, { status: rendered.status, headers: rendered.headers });
     },
   };

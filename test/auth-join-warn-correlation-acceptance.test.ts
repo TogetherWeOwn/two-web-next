@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import {
   captureDiagnosticStream,
@@ -10,7 +10,8 @@ import {
 import { createMemorySessionStore } from "../src/sessions";
 import type { Sql } from "../src/sessions";
 import type { Env } from "../src/env";
-import type { EnvWithJoin } from "../src/join/route";
+import type { EnvWithJoin } from "../src/join/route-shared";
+import { knownRoster } from "./helpers/known-roster";
 
 const TOK = "***synthetic-access-7f3a***";
 const SECRET = "***synthetic-secret-4t8z***";
@@ -87,6 +88,7 @@ function isolatedJoin(envOverride: Partial<Env> = {}) {
   const e = {
     ...baseEnv,
     ...envOverride,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fake.sql },
   } as unknown as EnvWithJoin;
@@ -187,7 +189,7 @@ describe("auth/join failure warns carry correlation IDs", () => {
 
   it("auto-join warn gains guild_id next to request_id and kind", async () => {
     const store = createMemorySessionStore();
-    const e = { ...baseEnv, SESSION_STORE: store } as Env;
+    const e = { ...baseEnv, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
     const logs = captureDiagnosticStream();
     stubSignInDiscord(500);
     const start = await app.request("/auth/discord", {}, e);
@@ -211,7 +213,12 @@ describe("auth/join failure warns carry correlation IDs", () => {
 
   it("auto-join warn carries the guild actually used, not a fixed value", async () => {
     const store = createMemorySessionStore();
-    const e = { ...baseEnv, DISCORD_GUILD_ID: GUILD_B, SESSION_STORE: store } as Env;
+    const e = {
+      ...baseEnv,
+      DISCORD_GUILD_ID: GUILD_B,
+      ROSTER_STORE: knownRoster,
+      SESSION_STORE: store,
+    } as Env;
     const logs = captureDiagnosticStream();
     stubSignInDiscord(500);
     const start = await app.request("/auth/discord", {}, e);

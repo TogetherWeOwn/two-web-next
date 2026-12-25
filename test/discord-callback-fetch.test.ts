@@ -1,12 +1,10 @@
-// The Fetch callback keeps two Hono behaviors that a bare Response would lose:
-// a non-Latin-1 return destination is encoded like Hono's redirect, and a
-// failure after admission keeps the cookies already written for the caller.
 import { afterEach, expect, it, vi } from "vitest";
 import { startDiscordLogin } from "../src/auth/discord-login";
 import { completeDiscordLogin } from "../src/auth/routes";
 import { STATE_COOKIE } from "../src/auth/state";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const USER_ID = "420000000000000042";
 const env = {
@@ -17,6 +15,7 @@ const env = {
   DISCORD_INVITE_URL: "https://discord.gg/invite",
   DISCORD_BOT_TOKEN: "bot-token",
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
+  ROSTER_STORE: knownRoster,
 } as Env;
 
 afterEach(() => {
@@ -54,8 +53,7 @@ async function callback(next: string, store = createMemorySessionStore(), header
   return completeDiscordLogin(request, env, storeFor, "req-1", headers);
 }
 
-it("encodes a non-Latin-1 return destination like Hono's redirect", async () => {
-  // Hono keeps Latin-1 text and encodes only characters above U+00FF.
+it("encodes a non-Latin-1 return destination for the Location header", async () => {
   const response = await callback("/e/東京-café");
   expect(response.status).toBe(302);
   expect(response.headers.get("location")).toBe(encodeURI("/e/東京-café"));

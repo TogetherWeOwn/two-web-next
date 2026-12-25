@@ -9,12 +9,14 @@ import { testDatabaseUrl } from "./helpers/member-data-db";
 import {
   CALLERS,
   expectIssued,
+  expectSentToJoin,
   identity,
   prepareSignin,
   settledWithin,
   signinEnv,
   stubSigninDiscord,
 } from "./helpers/signin-roster";
+import { withKnownAccount } from "./helpers/known-roster";
 
 const runtime = vi.hoisted(() => ({
   enabled: false,
@@ -272,11 +274,13 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
       try {
         const response = await settledWithin(pending, WAIT_MS);
         expect(response, "optional connection acquisition still withheld sign-in").not.toBeNull();
-        await expectIssued(response!, caller, store);
+        // OAuth cannot tell whether the account exists, so Join asks first.
+        if (caller === "oauth") expectSentToJoin(response!);
+        else await expectIssued(response!, caller, store);
         expect(await row(expected.userId)).toMatchObject({ username: "Old name" });
         expect(closeShared).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalledWith(
-          "roster upsert failed",
+          caller === "oauth" ? "account lookup timed out" : "roster upsert failed",
           expect.objectContaining({ request_id: response!.headers.get("X-Request-ID") }),
         );
       } finally {
@@ -310,7 +314,7 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
       const store = createPostgresSessionStore(session as unknown as Sql);
       const invoke = await prepareSignin(
         caller,
-        signinEnv({ SESSION_STORE: store, ROSTER_STORE: asSql() }),
+        signinEnv({ SESSION_STORE: store, ROSTER_STORE: withKnownAccount(asSql()) }),
       );
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       await expectIssued(await invoke(), caller, store);
@@ -378,7 +382,11 @@ describe.skipIf(!url)("sign-in roster SQL lifecycle (isolated test DB)", () => {
           "ALTER TABLE users ADD CONSTRAINT refuse_roster CHECK (false) NOT VALID",
         );
       const store = createPostgresSessionStore(session as unknown as Sql);
-      const env = signinEnv({ SESSION_STORE: store, DATABASE_URL: url!.href });
+      const env = signinEnv({
+        SESSION_STORE: store,
+        ROSTER_STORE: undefined,
+        DATABASE_URL: url!.href,
+      });
       const invoke = await prepareSignin(caller, env);
       vi.spyOn(console, "warn").mockImplementation(() => {});
       runtime.enabled = true;

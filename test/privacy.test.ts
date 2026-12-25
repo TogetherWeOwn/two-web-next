@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import app from "./app";
-import { TERMS_EFFECTIVE_DATE_UTC } from "../src/ai-friendly/terms";
+import { TERMS_UPDATED } from "../src/ai-friendly/terms";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { POLICY_FILE, POLICY_VERSION, renderPolicyMarkdown } from "../src/privacy";
 import type { Env } from "../src/env";
@@ -43,7 +43,7 @@ const noDbEnv = {
 } as unknown as Env;
 
 describe("/privacy versioned policy page (N1)", () => {
-  it("renders v16 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
+  it("renders v18 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
     const res = await app.request("/privacy", {}, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -51,17 +51,21 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
-    expect(html).toContain('data-testid="privacy-version"');
-    expect(html).toContain('data-testid="privacy-version">Version 16');
+    expect(html).toContain('<meta name="two-policy-version" content="18"/>');
+    expect(html).toContain('<h1 id="privacy-heading">Privacy Policy</h1>');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain(
-      '<div data-testid="privacy-policy"><p><strong>Effective 2026-12-23</strong></p>\n<h2>What changes for members</h2>\n<p>The general opt-out from counting Discord activity ends on the date above.',
+      '<p class="policy-date">Last updated: December 23, 2026</p>\n<nav class="policy-contents" aria-label="Contents">',
     );
     expect(html).toContain("If you use <code>/privacy opt-out</code> and name a legal right");
     expect(html).toContain("our network status page and the sign-in page at webmail.two.gg");
-    expect(html).toContain("<h2>Music in voice channels</h2>");
-    expect(html).toContain("Our settings use Global Privacy Control to skip measurement.");
-    expect(html).toContain("<h2>What deletion does</h2>");
+    expect(html).toContain(
+      '<h2 id="who-receives-your-information">4. Who receives your information</h2>',
+    );
+    expect(html).toContain(
+      "We skip Cloudflare Web Analytics measurements when your browser sends Global Privacy Control.",
+    );
+    expect(html).toContain('<h2 id="deleting-your-data">8. Deleting your data</h2>');
   });
 
   it("publishes no editor notes, Discord screen text or unfilled date", async () => {
@@ -69,6 +73,7 @@ describe("/privacy versioned policy page (N1)", () => {
       const body = await (await app.request(path, {}, noDbEnv)).text();
       for (const leak of [
         "{effective date}",
+        "{date}",
         "decisions.md",
         "opt-out-status",
         "What affects rollout",
@@ -78,7 +83,7 @@ describe("/privacy versioned policy page (N1)", () => {
         "/home/",
       ])
         expect(body, `${path}: ${leak}`).not.toContain(leak);
-      expect(body, path).toContain("2026-12-23");
+      expect(body, path).toContain("Last updated: December 23, 2026");
     }
   });
 
@@ -92,7 +97,7 @@ describe("/privacy versioned policy page (N1)", () => {
     const res = await app.request("/privacy", { headers: { cookie: forged } }, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(await res.text()).toContain("Version 16");
+    expect(await res.text()).toContain("How we use your information");
   });
 
   it("appears in the sitemap crawl set at 0.7 (parity matrix §1)", async () => {
@@ -102,16 +107,18 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins Version 16 to its content file and retains v1 through v15", () => {
-    expect(POLICY_VERSION).toBe(16);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
-    expect(POLICY_MARKDOWN.startsWith("**Effective 2026-12-23**\n\n## What changes")).toBe(true);
-    for (let version = 1; version < 16; version++)
+  it("pins Version 18 to its content file and retains v1 through v17", () => {
+    expect(POLICY_VERSION).toBe(18);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v18.md");
+    expect(
+      POLICY_MARKDOWN.startsWith("# Privacy Policy\n\nLast updated: December 23, 2026\n\n## 1. "),
+    ).toBe(true);
+    for (let version = 1; version < 18; version++)
       expect(existsSync(resolve(root, `content/privacy-policy-v${version}.md`))).toBe(true);
   });
 
   it("takes effect on the same date as the Terms", () => {
-    expect(POLICY_MARKDOWN).toContain(`**Effective ${TERMS_EFFECTIVE_DATE_UTC}**`);
+    expect(POLICY_MARKDOWN).toContain(`Last updated: ${TERMS_UPDATED}\n`);
   });
 
   it("drops the legacy-stack claims", () => {
@@ -124,7 +131,7 @@ describe("policy versioning contract", () => {
     const html = renderPolicyMarkdown(
       "## Title\n\nHello **bold** and `code`.\n\n- **First item** — lead,\n  wrapped continuation.\n- Second.\n",
     );
-    expect(html).toContain("<h2>Title</h2>");
+    expect(html).toContain('<h2 id="title">Title</h2>');
     expect(html).toContain("<p>Hello <strong>bold</strong> and <code>code</code>.</p>");
     expect(html).toContain("<li><strong>First item</strong> — lead, wrapped continuation.</li>");
   });

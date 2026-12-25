@@ -1,6 +1,8 @@
+import { siteRoutes } from "./helpers/route-inventory";
+import site from "./app";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { QA_HEADER, STAGING_APP_URL } from "../src/qa";
 import type { Env } from "../src/env";
 import { env as baseEnv } from "./helpers/member-data";
@@ -11,11 +13,12 @@ const VOICE_MOVE = "voice.move_member";
 const PREFERENCE_FILE = "src/profiles/leaderboard-preference.ts";
 
 const WEB_ROOT_FILES = [
-  "src/index.tsx",
+  "web/src/hooks.server.ts",
+  "src/route-ownership.ts",
   "src/worker.ts",
   "src/alert-probe.ts",
   VOICE_PROBE_FILE,
-  "src/static-leaves.tsx",
+  "src/kit-public-fallback.ts",
 ];
 const WEB_DIRS = [
   "src/auth",
@@ -105,29 +108,14 @@ function scanFiles(files: string[], tokens: string[]): Hit[] {
 
 describe("CallInternalAction is never web-dispatched (TOG-12678)", () => {
   it("finds mounted routes at all", () => {
-    expect(app.routes.length).toBeGreaterThan(10);
+    expect(siteRoutes().length).toBeGreaterThan(10);
   });
 
   it("exposes no internal-action route path", () => {
-    const hits = app.routes.filter((r) =>
+    const hits = siteRoutes().filter((r) =>
       /internal-action|call-internal|\/internal\/actions/.test(r.path),
     );
     expect(hits).toEqual([]);
-  });
-
-  it("only the staging probe references the direct voice action in a mounted handler", () => {
-    const problems: string[] = [];
-    for (const r of app.routes) {
-      const source = Function.prototype.toString.call(r.handler);
-      for (const token of DISPATCH_TOKENS) {
-        if (source.includes(token)) {
-          if (token === VOICE_MOVE && r.method === "POST" && r.path === "/__probe/voice-move")
-            continue;
-          problems.push(`${r.method} ${r.path} handler embeds ${token}`);
-        }
-      }
-    }
-    expect(problems).toEqual([]);
   });
 
   it("admits only the staging voice move and Kit leaderboard preference actions", () => {
@@ -213,7 +201,7 @@ describe("web queue behavior (fixture-only)", () => {
         ...baseEnv,
         INTERNAL_ACTION_QUEUE: { send },
       } as unknown as Env;
-      const res = await app.request(
+      const res = await site.request(
         new URL(path, env.APP_URL).toString(),
         { method: "GET", headers: { origin: new URL(env.APP_URL).origin } },
         env,

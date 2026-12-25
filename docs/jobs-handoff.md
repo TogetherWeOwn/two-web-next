@@ -689,9 +689,7 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # next step collides with the still-attached worker:two-web-next consumer.
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
-npm run deploy -- \
-  --var "KIT_ROUTE_ARCHIVE:false" --var "KIT_ROUTE_STATIC:false" --var "KIT_ROUTE_EVENTS:false" \
-  --var "KIT_ROUTE_HOME:false" --var "KIT_ROUTE_JOIN:false"
+npm run deploy
 # The release leaves crons alone. This removes them. It also confirms the domain:
 # run it in a terminal and answer no if it offers to take the domain from another Worker.
 npx --no-install wrangler triggers deploy --config web/wrangler.staging.jsonc

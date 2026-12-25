@@ -38,14 +38,17 @@ journeys: see [visual-regression.md](visual-regression.md).
 
 ## Kit parity
 
-After these journeys, the same job runs the Kit parity project
-(`playwright.kit-parity.config.ts`, `e2e/kit-parity/parity.spec.ts`): the
-no-login journeys above plus the authenticated member-board journey (guest
-bounce, member views, grammar refusals; one shared QA login replayed to both
-targets), parameterized to run against both the Hono worker
-and the adapter-built Kit Worker on the same seeded database, with
-origin-normalized body comparison, manifest-derived renderer expectations,
-mobile/desktop viewports and a startup probe. The JSON report feeds
+The Kit parity project (`playwright.kit-parity.config.ts`,
+`e2e/kit-parity/parity.spec.ts`) runs the no-login journeys above and checks
+guest redirects, member views and invalid filters on the member board. The
+E2E Worker and the adapter-built Kit Worker use the same seeded database.
+The fixture logs in once on the E2E Worker and seeds a separate session for
+the same QA member on the Kit Worker. Each full board read rotates that
+Worker's session, so the fixture keeps the latest cookie for each Worker.
+
+The project compares origin-normalized bodies, checks renderer expectations
+from the manifest, exercises mobile and desktop viewports and runs a startup
+probe. The JSON report feeds
 `ci/check-kit-parity.mjs`, which fails loud on all-skipped/empty like the
 staging ledger. Status/header, semantic DOM, no-JS and preview-URL gates live
 in `ci/kit-parity-gates.mjs`; worker and generated-asset budgets in
@@ -200,7 +203,7 @@ Coverage reuses the CI journey logic with staging-safe setup:
 | QA member keyboard profile edit | `e2e/staging/profile.spec.ts` | Same 1000 ms floor and Tab flow as CI; PATCH 200; `Profile saved.` focused; unique bio and games survive reload |
 | Moderator draft create and cancel | `e2e/staging/admin.spec.ts` | `Create draft` → `Status: draft`; guest draft 403; `Cancel event` → `Status: cancelled`; guest cancelled 410. Never publishes |
 | Moderator featured slot create, homepage render, edit, delete | `e2e/featured.spec.ts` (local CI proves the same journey before merge against wrangler dev) + `e2e/staging/featured.spec.ts` (post-deploy proves it on staging with a bounded homepage poll) | `/admin/featured/new` form (published, UTC window, last position, no image) → `/admin/featured/<id>`; guest `/` shows a `featured-item` under `featured-content` ("From the community team") with the headline and body (bounded poll); edited headline replaces the old one; `delete-featured` → guest `/` drops it and `/admin/featured/<id>` answers 404; the fixture is deleted by id in `finally` through the request API, so a red run leaves no live card on the homepage |
-| Join funnel CTA, entries, QA profile | `e2e/staging/join.spec.ts` | Guest: homepage `join` CTA href `/auth/discord`, `/join` one-click href `/join/discord`, both entries 302 to Discord authorize with no follow; QA member session opens `/profile` (`QA Member`) with the tested staging revision recorded as a report annotation |
+| Join funnel CTA, entries, QA profile | `e2e/staging/join.spec.ts` | Guest: homepage `join` CTA href `/join`, `/join` one-click href `/join/discord`, both entries 302 to Discord authorize with no follow; QA member session opens `/profile` (`QA Member`) with the tested staging revision recorded as a report annotation |
 | QA member sign-out, revoked replay | `e2e/staging/logout.spec.ts` | Sign out returns to guest `/`; session cookie cleared; old cookie replays to guest home and `/profile` bounces to OAuth |
 | Public collection feeds and SEO | `e2e/staging/feeds.spec.ts` | Guest GETs only, no QA token, no fixtures: sitemap/robots/RSS/ICS collections 200 with contract content-types and exact cache headers, no `set-cookie`; empty feeds are valid |
 | Published owned-event RSS and calendar download | `e2e/staging/event-rsvp.spec.ts` | During the existing RSVP fixture's published window, an isolated empty-storage request context finds that exact key's RSS GUID and downloads its ICS: 200, calendar content-type, private cache, attachment filename, no cookies, VCALENDAR envelope, matching UID and CONFIRMED status; logs record the staging revision, owned key, RSS item count and cancel response; the existing `finally` cancels the fixture even if a feed assertion fails |

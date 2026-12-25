@@ -6,8 +6,7 @@ import {
   gameMarkdownSlugFromPath,
 } from "./games/routes";
 
-import { Context } from "hono";
-import { deleteCookie } from "hono/cookie";
+import { clearedCookieHeader } from "./http/signed-cookie";
 import {
   EVENT_MARKDOWN_ENDPOINT_ID,
   EVENT_MARKDOWN_PATH,
@@ -15,27 +14,27 @@ import {
 import type { AccessSink } from "./access-log";
 import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
+import { isLiveRefresh } from "./discord-live/page";
+import { liveViewer } from "./discord-live/reader";
+import { fetchKitEventWrite, matchEventWrite } from "./events/kit-event-write-fetch";
 import {
-  isContentLeafPath,
   isKitFallbackDocument,
   robotsTagFor,
   securityHeadersFor,
   withKitFallbackStyleCsp,
 } from "./headers";
-import { STAGING_APP_URL } from "./qa";
 import { KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
 import { requestReference, setObservedRoute, writeHttpRequestLog } from "./request-log";
 import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
+import { withErrorReference } from "./http/error-reference";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
-import { PRODUCTION_APEX } from "./http/robots";
-import { EVENTS_CALENDAR_ISLAND } from "./islands/contracts-calendar";
+import { endpointFailure, negotiatedPageRefusal, opsCrossOriginResponse } from "./error-responses";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
-import { transformContentLeafChunk } from "./kit-content-chunk";
 import { KIT_CSP_REPORTS_ROUTE } from "./kit-csp-reports-fetch";
 import type { KitHomePanels } from "./kit-home-panels";
 import type { KitLocals } from "./kit-session";
@@ -43,12 +42,9 @@ import type { RecoveryRender } from "./recovery-outcome";
 import { isKitNoticeDocument, readKitRestoredWrite } from "./kit-restored-write";
 import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 import { type MemberRead, memberReadResponse } from "./member-reads";
-import { JOIN_RESULT_COOKIE, deleteOpts } from "./return-journey";
-import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origin";
-import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
-import { isPrivacyEdgeRender } from "./privacy-edge-render";
-import { PRIVACY_DOCUMENT } from "./privacy-edge-request";
-import { isTrustedHost } from "./trust-hosts";
+import { JOIN_RESULT_COOKIE } from "./return-journey";
+import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS } from "./http/same-origin";
+import { isTrustedHost, isTrustedRequest } from "./http/trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_DUPLICATE_FORM_PATH,
@@ -64,19 +60,18 @@ import {
   privateAdminResponse,
   usesKitDefaultAction,
 } from "./admin/kit-serving";
-import type { RenderTransitionRefusal } from "./admin/error-pages";
-import type { RenderEventEditorRefusal } from "./admin/event-editor-refusal";
 import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
 import { KIT_GAME_REVIEW_ADMIN_ROUTES as REVIEWS } from "./admin/kit-game-reviews";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
+import { fetchPublicFallback, PUBLIC_READ_PATHS } from "./kit-public-fallback";
 import { PLANNER_PATH } from "./timezone-planner";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
 
-export type RouteOwner = "kit" | "hono";
+export type RouteOwner = "kit" | "unmatched";
 
 export type RouteReads = "public" | MemberRead;
 
@@ -85,7 +80,6 @@ export interface OwnedRoute {
   path: string;
   enabled: boolean;
   reads?: RouteReads;
-  documentGetOnly?: true;
 }
 
 export interface RouteDecision {
@@ -96,12 +90,6 @@ export interface RouteDecision {
 const ADMIN_EVENT_CREATE_REDIRECT = "/admin/events/create";
 const ADMIN_EVENT_EDIT_REDIRECT = "/admin/events/:key/edit";
 const ADMIN_EVENT_EDIT_REDIRECT_ID = "/admin/events/[key]/edit";
-const PROFILE_READ: OwnedRoute = {
-  method: "GET",
-  path: "/profile",
-  enabled: false,
-  reads: { resource: "profile", action: "view", route: "profile" },
-};
 
 export const ROUTE_MANIFEST: OwnedRoute[] = [
   {
@@ -113,68 +101,69 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   { method: "GET", path: "/events/past", enabled: true, reads: "public" },
   { method: "GET", path: "/events", enabled: true, reads: "public" },
   { method: "GET", path: "/about", enabled: true, reads: "public" },
-  { method: "GET", path: "/privacy", enabled: false, reads: "public" },
-  { method: "GET", path: "/rules", enabled: false, reads: "public" },
+  { method: "GET", path: "/privacy", enabled: true, reads: "public" },
+  { method: "GET", path: "/rules", enabled: true, reads: "public" },
+  { method: "GET", path: "/terms", enabled: true, reads: "public" },
   { method: "GET", path: "/faq", enabled: true, reads: "public" },
   { method: "GET", path: "/join", enabled: true, reads: "public" },
   {
     method: "GET",
     path: "/admin",
-    enabled: false,
+    enabled: true,
     reads: { resource: "dashboard", action: "view", route: "admin.dashboard" },
   },
   {
     method: "GET",
     path: "/admin/featured",
-    enabled: false,
+    enabled: true,
     reads: { resource: "featured_contents", action: "list", route: "admin.featured.index" },
   },
   {
     method: "GET",
     path: "/admin/featured/new",
-    enabled: false,
+    enabled: true,
     reads: { resource: "featured_contents", action: "view", route: "admin.featured.create" },
   },
   {
     method: "GET",
     path: "/admin/featured/:id",
-    enabled: false,
+    enabled: true,
     reads: { resource: "featured_contents", action: "view", route: "admin.featured.edit" },
   },
   {
     method: "GET",
     path: "/admin/activity-log",
-    enabled: false,
+    enabled: true,
     reads: { resource: "activity_log", action: "list", route: "admin.activity-log.index" },
   },
   {
     method: "GET",
     path: "/admin/events",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "list", route: "admin.events.index" },
   },
   {
     method: "GET",
     path: "/admin/events/new",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.create" },
   },
   {
     method: "GET",
     path: "/admin/events/create",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.legacy-create" },
   },
   {
     method: "GET",
     path: "/admin/events/:key",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.edit" },
   },
   {
     method: "GET",
     path: "/admin/events/:key/edit",
-    enabled: false,
+    enabled: true,
     reads: { resource: "events", action: "view", route: "admin.events.legacy-edit" },
   },
   {
@@ -190,17 +179,23 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     reads: { resource: "join_attempts", action: "view", route: "admin.join-attempts.show" },
   },
   { method: "GET", path: "/auth/recover", enabled: true, reads: "public" },
-  PROFILE_READ,
+  {
+    method: "GET",
+    path: "/profile",
+    enabled: true,
+    reads: { resource: "profile", action: "view", route: "profile" },
+  },
   {
     method: "GET",
     path: "/members/:user",
-    enabled: false,
+    enabled: true,
     reads: { resource: "profile", action: "view", route: "profiles.show" },
   },
   { method: "GET", path: "/hotzones", enabled: true, reads: "public" },
   { method: "GET", path: "/hotzones/joins", enabled: true, reads: "public" },
   { method: "GET", path: "/hotzones/voice", enabled: true, reads: "public" },
   { method: "GET", path: "/hotzones/games", enabled: true, reads: "public" },
+  KIT_HOTZONE_SIGNAL_ROUTE,
   {
     method: "GET",
     path: "/leaderboards/members",
@@ -210,57 +205,30 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   {
     method: "GET",
     path: "/e/:key",
-    enabled: false,
+    enabled: true,
     reads: { resource: "member", action: "list", route: "events.page" },
   },
 ];
 
 const ATTENDANCE_FIXTURE_PATH = "/admin/attendance";
 
+/** Unreleased moderator pages that only a loopback test Worker may open. */
 export function fixtureManifestFor(env: {
   APP_URL?: string;
-  KIT_PARITY_FIXTURE_MEMBER_BOARD?: string;
-  KIT_PARITY_FIXTURE_EVENT_DETAIL?: string;
-  KIT_PARITY_FIXTURE_JOIN?: string;
-  KIT_PARITY_FIXTURE_ADMIN_DASHBOARD?: string;
   includeReconciliation?: boolean;
   includeAttendance?: boolean;
 }): OwnedRoute[] | undefined {
-  const wantBoard = env.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true";
-  const wantDetail = env.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true";
-  const wantJoin = env.KIT_PARITY_FIXTURE_JOIN === "true";
-  const wantDashboard = env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true";
   const wantReconciliation = env.includeReconciliation === true;
   const wantAttendance = env.includeAttendance === true;
+  if (!wantReconciliation && !wantAttendance) return undefined;
+  const app = URL.parse(env.APP_URL ?? "");
+  // URL keeps the brackets on an IPv6 hostname ("[::1]").
   if (
-    !wantBoard &&
-    !wantDetail &&
-    !wantJoin &&
-    !wantDashboard &&
-    !wantReconciliation &&
-    !wantAttendance
+    app?.protocol !== "http:" ||
+    !["127.0.0.1", "localhost", "::1", "[::1]"].includes(app.hostname)
   )
     return undefined;
-  let app: URL;
-  try {
-    app = new URL(env.APP_URL ?? "");
-  } catch {
-    return undefined;
-  }
-  if (app.protocol !== "http:") return undefined;
-  // URL keeps the brackets on an IPv6 hostname ("[::1]").
-  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(app.hostname)) return undefined;
-  const routes = ROUTE_MANIFEST.map((entry) => {
-    if (wantBoard && entry.method === "GET" && entry.path === "/leaderboards/members")
-      return { ...entry, enabled: true };
-    if (wantDetail && entry.method === "GET" && entry.path === "/e/:key")
-      return { ...entry, enabled: true };
-    if (wantJoin && entry.method === "GET" && ["/join", "/auth/recover"].includes(entry.path))
-      return { ...entry, enabled: true };
-    if (wantDashboard && entry.method === "GET" && entry.path === "/admin")
-      return { ...entry, enabled: true };
-    return entry;
-  });
+  const routes = [...ROUTE_MANIFEST];
   if (wantReconciliation) {
     const detailPath = "/admin/reconciliation/:key";
     const reads = [
@@ -293,148 +261,13 @@ export function fixtureManifestFor(env: {
   return routes;
 }
 
-export function stagingManifestFor(
-  env: {
-    APP_URL?: string;
-    KIT_ROUTE_ARCHIVE?: string;
-    KIT_ROUTE_STATIC?: string;
-    KIT_ROUTE_EVENTS?: string;
-    KIT_ROUTE_HOME?: string;
-    KIT_ROUTE_JOIN?: string;
-  },
-  routes: OwnedRoute[] = ROUTE_MANIFEST,
-  staticDocumentReady = STAGING_STATIC_DOCUMENT_READY,
-): OwnedRoute[] | undefined {
-  let app: URL | undefined;
-  try {
-    app = new URL(env.APP_URL ?? "");
-  } catch {
-    app = undefined;
-  }
-  const hasRolloutFlags =
-    env.KIT_ROUTE_ARCHIVE !== undefined ||
-    env.KIT_ROUTE_STATIC !== undefined ||
-    env.KIT_ROUTE_EVENTS !== undefined ||
-    env.KIT_ROUTE_HOME !== undefined ||
-    env.KIT_ROUTE_JOIN !== undefined;
-  if (app?.hostname !== new URL(STAGING_APP_URL).hostname && !hasRolloutFlags) return undefined;
-
-  const archiveEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_ARCHIVE === "true";
-  const staticEnabled = archiveEnabled && env.KIT_ROUTE_STATIC === "true";
-  const eventsEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_EVENTS === "true";
-  const homeEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_HOME === "true";
-  const joinEnabled = env.APP_URL === STAGING_APP_URL && env.KIT_ROUTE_JOIN === "true";
-  return routes.map((entry) => {
-    const documentReady = staticDocumentReady.get(entry.path);
-    if (entry.method === "GET" && documentReady !== undefined) {
-      return {
-        ...entry,
-        enabled: staticEnabled && entry.reads === "public" && documentReady,
-        documentGetOnly: true,
-      };
-    }
-    const familyEnabled =
-      entry.method === "GET" &&
-      ((entry.path === "/events" && eventsEnabled) ||
-        (entry.path === "/" && homeEnabled) ||
-        (entry.path === "/join" && joinEnabled) ||
-        (entry.path === "/events/past" && archiveEnabled) ||
-        ((entry.path === "/about" || entry.path === "/faq") && staticEnabled));
-    return { ...entry, enabled: entry.enabled && familyEnabled };
-  });
-}
-
-const PRODUCTION_APP_URL = `https://${PRODUCTION_APEX}`;
-const ISOLATED_CUTOVER_ORIGIN =
-  /^https:\/\/two-web-kit-cutover-proof-[1-9]\d{0,14}-[1-9]\d{0,14}\.[a-z0-9][a-z0-9-]{0,62}\.workers\.dev$/;
-const PRODUCTION_DOCUMENT_VARY = [
-  "X-Two-Island",
-  "Sec-Fetch-Dest",
-  "Sec-Fetch-Mode",
-  "Sec-Fetch-Site",
-  "Purpose",
-  "Sec-Purpose",
-  "X-Moz",
-];
-type ProductionRollout = Pick<
-  HookDispatchDeps,
-  "appUrl" | "kitRouteArchive" | "kitRouteStatic" | "kitRouteEmberPages"
->;
-
-function emberDocumentPath(url: URL, deps: ProductionRollout): boolean {
-  return (
-    deps.kitRouteEmberPages === "true" &&
-    deps.appUrl === url.origin &&
-    (url.origin === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(url.origin)) &&
-    (url.pathname === "/" || url.pathname === "/events" || url.pathname === "/join")
-  );
-}
-
-function isProductionRolloutPath(url: URL, deps: ProductionRollout): boolean {
-  if (emberDocumentPath(url, deps)) return true;
-  return (
-    deps.appUrl === PRODUCTION_APP_URL &&
-    url.origin === PRODUCTION_APP_URL &&
-    deps.kitRouteArchive === "true" &&
-    (url.pathname === "/events/past" ||
-      (deps.kitRouteStatic === "true" && (url.pathname === "/about" || url.pathname === "/faq")))
-  );
-}
-
-export function productionManifestFor(
-  event: Pick<HookEventLike, "request" | "url" | "isDataRequest">,
-  deps: ProductionRollout,
-  routes: OwnedRoute[] = ROUTE_MANIFEST,
-): OwnedRoute[] | undefined {
-  const requestUrl = new URL(event.request.url);
-  const onApex = requestUrl.hostname === PRODUCTION_APEX || event.url.hostname === PRODUCTION_APEX;
-  const cutoverProof = [requestUrl.origin, event.url.origin, deps.appUrl ?? ""].some((origin) =>
-    ISOLATED_CUTOVER_ORIGIN.test(origin),
-  );
-  if (!onApex && !cutoverProof) {
-    return undefined;
-  }
-  const fetchSite = event.request.headers.get("sec-fetch-site");
-  const calendarFragment =
-    requestUrl.pathname === "/events" &&
-    emberDocumentPath(requestUrl, deps) &&
-    event.request.method === "GET" &&
-    !event.isDataRequest &&
-    (fetchSite === null || fetchSite === "same-origin") &&
-    event.request.headers.get("x-two-island") === EVENTS_CALENDAR_ISLAND;
-  if (
-    (onApex && requestUrl.origin !== PRODUCTION_APP_URL) ||
-    !isProductionRolloutPath(requestUrl, deps) ||
-    event.url.origin !== requestUrl.origin ||
-    event.url.pathname !== requestUrl.pathname ||
-    (!calendarFragment && !isKitNoticeDocument(event.request, event.isDataRequest)) ||
-    // Older Firefox sends X-Moz: prefetch without Fetch Metadata.
-    /(?:^|,)\s*prefetch\s*(?:,|$)/i.test(event.request.headers.get("x-moz") ?? "")
-  ) {
-    return [];
-  }
-  return routes
-    .filter((entry) => entry.method === "GET" && entry.path === requestUrl.pathname)
-    .map((entry) => ({
-      ...entry,
-      enabled:
-        entry.enabled &&
-        (entry.path === "/"
-          ? entry.reads !== "public" &&
-            entry.reads?.resource === "member" &&
-            entry.reads.action === "list" &&
-            entry.reads.route === "home"
-          : entry.reads === "public"),
-    }));
-}
-
 export const KIT_RENDERER_HEADER = "x-two-renderer";
 export const KIT_RENDERER_VALUE = "kit";
 
 const RESERVED_API_ROOT = "/api";
 const RESERVED_EXACT = new Set(["/up", "/version", "/csp-reports"]);
-// Adapter assets normally bypass the hook. Keep any that reach it on Hono's
-// host-guarded ASSETS branch, even when a caller opts into reservation release.
+// Keep adapter assets out of the route manifest. A request that reaches
+// the hook must pass the host check before the ASSETS lookup.
 const KIT_ASSET_ROOT = "/_app";
 
 // Kit data requests carry the page path with this suffix; ownership follows
@@ -442,8 +275,8 @@ const KIT_ASSET_ROOT = "/_app";
 const DATA_SUFFIX = "/__data.json";
 
 // Kit 3.0.0 routes on decode_pathname (respond.js:299): split on %25 to
-// avoid double-decoding, decodeURI each piece. Malformed sequences fail
-// closed to Hono, never to Kit.
+// avoid double-decoding, decodeURI each piece. Malformed paths bypass
+// normal matching and are handled against the original request.
 function decodeKitPath(path: string): string | null {
   try {
     return path.split("%25").map(decodeURI).join("%25");
@@ -461,7 +294,7 @@ function normalizePath(path: string, stripData = true): string | null {
   // so /events/past/%5F%5Fdata.json follows its page like the literal form.
   const base =
     stripData && decoded.endsWith(DATA_SUFFIX) ? decoded.slice(0, -DATA_SUFFIX.length) : decoded;
-  // Hono treats non-root trailing-slash variants as distinct paths.
+  // Treat non-root trailing-slash variants as distinct paths.
   if (base.length > 1 && base.endsWith("/")) return null;
   return base || "/";
 }
@@ -504,15 +337,17 @@ function enabledRouteFor(
   manifest: OwnedRoute[],
   {
     stripData = true,
-    originalUrl,
     reservedReleases,
   }: {
     stripData?: boolean;
-    originalUrl?: string;
     reservedReleases?: readonly RouteDecision[];
   } = {},
 ): OwnedRoute | undefined {
-  const normalized = normalizePath(decision.path, stripData);
+  // A malformed single signal still has a specific season/unknown-signal
+  // refusal. Never let a decoding failure select a grid or a different page.
+  const normalized =
+    normalizePath(decision.path, stripData) ??
+    (/^\/hotzones\/[^/]+$/.test(decision.path) ? decision.path : null);
   if (normalized === null || isInNamespace(normalized, KIT_ASSET_ROOT)) return undefined;
   const reserved = isReservedPath(normalized);
   const upper = decision.method.toUpperCase();
@@ -530,11 +365,6 @@ function enabledRouteFor(
   const best = bestMatch(normalized, candidates);
   if (!best?.enabled) return undefined;
   if (reserved && (best.path !== normalized || best.path.includes(":"))) return undefined;
-  if (best.documentGetOnly) {
-    const documentUrl = originalUrl ? new URL(originalUrl) : undefined;
-    if (documentUrl && documentUrl.origin !== STAGING_APP_URL) return undefined;
-    if (upper !== "GET" || (documentUrl?.pathname ?? decision.path) !== best.path) return undefined;
-  }
   return best;
 }
 
@@ -543,7 +373,7 @@ export function resolveRouteOwner(
   manifest: OwnedRoute[] = ROUTE_MANIFEST,
   reservedReleases?: readonly RouteDecision[],
 ): RouteOwner {
-  return enabledRouteFor(decision, manifest, { reservedReleases }) ? "kit" : "hono";
+  return enabledRouteFor(decision, manifest, { reservedReleases }) ? "kit" : "unmatched";
 }
 
 export function decideRoute(request: Request, manifest: OwnedRoute[] = ROUTE_MANIFEST, url?: URL) {
@@ -552,12 +382,12 @@ export function decideRoute(request: Request, manifest: OwnedRoute[] = ROUTE_MAN
   return enabledRouteFor(
     { method: request.method, path: (url ?? new URL(request.url)).pathname },
     manifest,
-    { stripData: !url, originalUrl: request.url },
+    { stripData: !url },
   );
 }
 
 export function decideOwner(request: Request, manifest: OwnedRoute[] = ROUTE_MANIFEST): RouteOwner {
-  return decideRoute(request, manifest) ? "kit" : "hono";
+  return decideRoute(request, manifest) ? "kit" : "unmatched";
 }
 
 function viewerOf(locals: unknown): string | null {
@@ -569,8 +399,6 @@ function kitRequestId(locals: unknown): string | undefined {
   const id = (locals as { requestId?: unknown } | undefined)?.requestId;
   return typeof id === "string" ? id : undefined;
 }
-
-export const HONO_FALLBACK_ROUTE_ID = "/[...path]";
 
 export interface HookEventLike {
   request: Request;
@@ -591,30 +419,19 @@ export interface HookDispatchDeps {
   appUrl: string;
   admin?: { env: Env; completeForm: () => never };
   sessionSecret?: string;
-  kitRouteArchive?: string;
-  kitRouteStatic?: string;
-  kitRouteEvents?: string;
-  kitRouteHome?: string;
-  kitRouteJoin?: string;
-  kitRouteEmberPages?: string;
-  membersNotFound?: {
-    flag: string | undefined;
-    render: (path: string) => Promise<string>;
-  };
+  publicEnv?: Env;
+  notFoundPage?: (path: string) => Promise<string>;
   featuredImageHosts?: string;
-  honoFetch: (request: Request) => Promise<Response>;
+  resolveUnmatched?: (request: Request) => Promise<Response>;
   resolve: (event: HookEventLike, opts?: KitResolveOptions) => Promise<Response>;
   manifest?: OwnedRoute[];
-  fixtureMemberBoard?: boolean;
-  fixtureEventDetail?: boolean;
-  fixtureJoin?: boolean;
   recoveryPage?: (request: Request, render: RecoveryRender, requestId: string) => Promise<Response>;
   fixtureAdminDashboard?: boolean;
   fixtureAdminAttendance?: boolean;
-  steamLinkingEnabled?: boolean;
   sessionFor?: (event: HookEventLike) => Promise<KitLocals>;
-  homePanelsFor?: (request: Request) => Promise<KitHomePanels>;
+  homePanelsFor?: (request: Request, viewer: Promise<string | null>) => Promise<KitHomePanels>;
   homeRenewalFor?: (event: HookEventLike) => Promise<string | null>;
+  eventsRenewalFor?: (event: HookEventLike) => Promise<string[] | null>;
   authStatusCookieFor?: (
     event: HookEventLike,
     releasedAccountDocument?: boolean,
@@ -661,7 +478,7 @@ function decorateKitResponse(
     response.headers.set(name, value);
   }
   const contentType = response.headers.get("content-type") ?? "";
-  // Kit sends a bare `text/html`; Hono's c.html() names the charset.
+  // Keep the explicit charset on HTML documents.
   if (contentType === "text/html") response.headers.set("Content-Type", "text/html; charset=UTF-8");
   if (contentType.includes("text/html")) {
     const tag = robotsTagFor(appUrl, event.url.hostname);
@@ -760,8 +577,13 @@ function renderMemberRead(
       onRelease?.(response);
       return deps.afterMemberRead?.(event, response) ?? Promise.resolve();
     },
+    () => endpointFailure(event.request, kitRequestId(event.locals), new Headers(), true),
   );
 }
+
+// An open page asks for these in the background and can abort them, which would lose a new session cookie.
+const isBackgroundRefresh = (request: Request): boolean =>
+  isLiveRefresh(request) || request.headers.get("x-two-island") === "attendees-live";
 
 function releasedProfileConsumesJoinFlash(
   route: OwnedRoute,
@@ -785,9 +607,24 @@ function releasedEventDetailRenewsSession(
   if (event.request.method !== "GET") return false;
   if (response.status !== 200 && response.status !== 403) return false;
   if (!response.headers.get("content-type")?.includes("text/html")) return false;
-  if (event.request.headers.get("x-two-island") === "attendees-live") return false;
+  if (isBackgroundRefresh(event.request)) return false;
   const locals = event.locals as Partial<KitLocals> | undefined;
   return locals?.status === "authenticated";
+}
+
+function releasedEventsPageRenewsSession(
+  route: OwnedRoute,
+  { request }: HookEventLike,
+  response: Response,
+): boolean {
+  return (
+    route.path === "/events" &&
+    request.method === "GET" &&
+    request.headers.has("cookie") &&
+    request.headers.get("x-two-island") !== "events-calendar" &&
+    response.status === 200 &&
+    !!response.headers.get("content-type")?.includes("text/html")
+  );
 }
 
 function releasedAdminRenewsSession(
@@ -812,57 +649,15 @@ export async function dispatchHookRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
 ): Promise<Response> {
-  let response = await dispatchOwnedRequest(event, deps);
-  if (
-    (event.request.method === "GET" || event.request.method === "HEAD") &&
-    isProductionRolloutPath(new URL(event.request.url), deps)
-  ) {
-    const headers = new Headers(response.headers);
-    headers.set("cache-control", "private, no-store");
-    const vary = headers.get("vary")?.toLowerCase().split(/,\s*/) ?? [];
-    if (!vary.includes("*")) {
-      for (const name of PRODUCTION_DOCUMENT_VARY) {
-        if (!vary.includes(name.toLowerCase())) headers.append("vary", name);
-      }
-    }
-    response = new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-    });
-  }
-  return applySingleValidator(event.request, response);
-}
-
-// Kit ignores a page's `csr = false` when its load throws, then the CSP blocks the start script.
-function withoutKitClient(response: Response): Response {
-  return new HTMLRewriter()
-    .on('link[rel="modulepreload"], script:not([src])', {
-      element(element) {
-        element.remove();
-      },
-    })
-    .transform(response);
+  return applySingleValidator(event.request, await dispatchOwnedRequest(event, deps));
 }
 
 async function dispatchOwnedRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
 ): Promise<Response> {
-  if (!isTrustedHost(deps.appUrl, [event.request.headers.get("host"), event.url.host])) {
-    return deps.honoFetch(event.request);
-  }
-  if (
-    isPrivacyEdgeRender(event.request) &&
-    event.route?.id === PRIVACY_DOCUMENT &&
-    !event.isDataRequest
-  ) {
-    return dispatchKitRequest(event, deps, {
-      method: "GET",
-      path: PRIVACY_DOCUMENT,
-      enabled: true,
-      reads: "public",
-    });
+  if (!isTrustedRequest(deps.appUrl, event.request, event.url)) {
+    return dispatchPublicFallback(event, deps, false);
   }
   const path = new URL(event.request.url).pathname;
   if (catalogNamespace(path)) {
@@ -879,21 +674,25 @@ async function dispatchOwnedRequest(
             ? catalog.index === "true"
             : (gameDetailOrShareSlugFromPath(path) ?? gameMarkdownSlugFromPath(path)));
     const requestId = requestReference(event.request);
-    if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
-      return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);
+    const read = !event.isDataRequest && (method === "GET" || method === "HEAD");
+    if (!enabled || !read) {
+      const { notFoundPage } = deps;
+      const response =
+        notFoundPage && read && event.request.headers.get("accept")?.includes("text/html")
+          ? await brandedNotFoundFallback(event.request, () => notFoundPage(path))
+          : catalogNotFound(event.request);
+      return finishKitResponse(response, event, deps, requestId);
     }
     event.locals = { ...(event.locals as object), requestId };
     const rendered = await deps.resolve(event);
-    const missingGame = rendered.status === 404 && event.route?.id === "/games/[slug]";
-    const page = missingGame ? withoutKitClient(rendered) : rendered;
-    const response = await finishKitResponse(page, event, deps, requestId);
+    const response = await finishKitResponse(rendered, event, deps, requestId);
     response.headers.set("Cache-Control", "no-store");
     if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
   }
-  const members = deps.membersNotFound;
+  const { notFoundPage } = deps;
   if (
-    members?.flag === "true" &&
+    notFoundPage &&
     !event.isDataRequest &&
     (event.request.method === "GET" || event.request.method === "HEAD")
   ) {
@@ -903,40 +702,19 @@ async function dispatchOwnedRequest(
       const started = performance.now();
       const requestId = requestReference(event.request);
       setReleaseMetadata(deps.versionMetadata);
-      const response = await brandedNotFoundFallback(event.request, () => members.render(path));
+      const response = await brandedNotFoundFallback(event.request, () => notFoundPage(path));
       const result = await finishKitResponse(response, event, deps, requestId);
       writeHttpRequestLog(event.request, requestId, path, result.status, started);
       return result;
     }
   }
   const admin = deps.admin;
-  const queuePreview =
-    admin &&
-    event.request.method === "GET" &&
-    event.route?.id === KIT_QUEUE_PREVIEW_ID &&
-    admitsKitAdmin(
-      event.request,
-      event.url,
-      event.isDataRequest,
-      deps.appUrl,
-      admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW,
-    ) &&
-    decideRoute(event.request, [KIT_QUEUE_PREVIEW_ROUTE], event.url);
-  if (
-    admin &&
-    (queuePreview ||
-      admitsKitAdmin(
-        event.request,
-        event.url,
-        event.isDataRequest,
-        deps.appUrl,
-        admin.env.KIT_ROUTE_ADMIN,
-        deps.kitRouteEmberPages === "true" &&
-          (deps.appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(deps.appUrl)),
-      ))
-  ) {
+  if (admin && admitsKitAdmin(event.request, event.url, event.isDataRequest, deps.appUrl)) {
+    const queuePreview =
+      event.route?.id === KIT_QUEUE_PREVIEW_ID &&
+      decideRoute(event.request, [KIT_QUEUE_PREVIEW_ROUTE], event.url);
     const featuredLegacy = familyRouteFor(event, ROUTE_MANIFEST, [
-      { flag: admin.env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_FEATURED_LEGACY_ROUTES },
+      { flag: "true", routes: KIT_ADMIN_FEATURED_LEGACY_ROUTES },
     ]);
     if (featuredLegacy) {
       const started = performance.now();
@@ -960,33 +738,14 @@ async function dispatchOwnedRequest(
     event,
     deps,
     deps.manifest ??
-      productionManifestFor(event, deps) ??
       fixtureManifestFor({
         APP_URL: deps.appUrl,
-        KIT_PARITY_FIXTURE_MEMBER_BOARD: deps.fixtureMemberBoard ? "true" : undefined,
-        KIT_PARITY_FIXTURE_EVENT_DETAIL: deps.fixtureEventDetail ? "true" : undefined,
-        KIT_PARITY_FIXTURE_JOIN: deps.fixtureJoin ? "true" : undefined,
         includeReconciliation: deps.fixtureAdminDashboard,
         includeAttendance:
           deps.fixtureAdminAttendance &&
           event.request.method === "GET" &&
           !event.isDataRequest &&
           new URL(event.request.url).pathname === ATTENDANCE_FIXTURE_PATH,
-        // Use the original URL: Kit strips the data suffix from event.url.
-        KIT_PARITY_FIXTURE_ADMIN_DASHBOARD:
-          deps.fixtureAdminDashboard &&
-          event.request.method === "GET" &&
-          new URL(event.request.url).pathname === "/admin"
-            ? "true"
-            : undefined,
-      }) ??
-      stagingManifestFor({
-        APP_URL: deps.appUrl,
-        KIT_ROUTE_ARCHIVE: deps.kitRouteArchive,
-        KIT_ROUTE_STATIC: deps.kitRouteStatic,
-        KIT_ROUTE_EVENTS: deps.kitRouteEvents,
-        KIT_ROUTE_HOME: deps.kitRouteHome,
-        KIT_ROUTE_JOIN: deps.kitRouteJoin,
       }) ??
       ROUTE_MANIFEST,
   );
@@ -1005,7 +764,7 @@ async function dispatchKitAdminRequest(
 ): Promise<Response | null> {
   const { request, url } = event;
   const endpoint = familyRouteFor(event, ROUTE_MANIFEST, [
-    { flag: env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_ENDPOINTS },
+    { flag: "true", routes: KIT_ADMIN_ENDPOINTS },
   ]);
   const routeId = event.route?.id ?? null;
   const legacyCreate = routeId === ADMIN_EVENT_CREATE_REDIRECT && url.pathname === routeId;
@@ -1021,8 +780,6 @@ async function dispatchKitAdminRequest(
   const started = performance.now();
   const requestId = requestReference(request);
   setReleaseMetadata(deps.versionMetadata);
-  const context = new Context<{ Bindings: Env }>(request, { env, path: url.pathname });
-  context.set("requestId", requestId);
   const finish = async (response: Response) => {
     const referrerPolicy = response.headers.get("referrer-policy");
     const result = await finishKitResponse(
@@ -1035,13 +792,18 @@ async function dispatchKitAdminRequest(
     writeHttpRequestLog(request, requestId, route, result.status, started);
     return result;
   };
-  const originRefused = await sameOrigin(context, async () => {});
-  if (originRefused) return finish(originRefused);
+  if (!isSameOriginAllowed(request, env.APP_URL, url))
+    return finish(await opsCrossOriginResponse(request, requestId));
   if (queuePreview || endpoint) {
     event.locals = { ...(event.locals as object), requestId };
     return finish(await deps.resolve(event));
   }
-  const admission = await kitAdminAdmission(context, () => deps.sessionFor?.(event));
+  const admission = await kitAdminAdmission(
+    request,
+    env,
+    () => deps.sessionFor?.(event),
+    requestId,
+  );
   if (admission.kind === "refused") return finish(admission.response);
   event.locals = { ...(event.locals as object), ...admission.locals, requestId };
   if (read) {
@@ -1058,15 +820,13 @@ async function dispatchKitAdminRequest(
 
   if (formPath === ADMIN_EVENT_PUBLISH_FORM_PATH || formPath === ADMIN_EVENT_DUPLICATE_FORM_PATH) {
     Object.assign(event.locals as object, {
-      runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) =>
-        fetchKitEventForm(request, env, admission.actor, requestId, { editor: renderRefusal }),
+      runAdminEventEditorAction: () => fetchKitEventForm(request, env, admission.actor, requestId),
     });
     return finish(await deps.resolve(event));
   }
   if (formPath === ADMIN_EVENT_CANCEL_FORM_PATH) {
     Object.assign(event.locals as object, {
-      runAdminCancel: (renderRefusal: RenderTransitionRefusal) =>
-        fetchKitEventForm(request, env, admission.actor, requestId, { cancel: renderRefusal }),
+      runAdminCancel: () => fetchKitEventForm(request, env, admission.actor, requestId),
     });
     return finish(await deps.resolve(event));
   }
@@ -1100,29 +860,103 @@ async function dispatchKitAdminRequest(
   return finish(await outcome);
 }
 
+async function dispatchPublicFallback(
+  event: HookEventLike,
+  deps: HookDispatchDeps,
+  trusted: boolean,
+): Promise<Response> {
+  const { request } = event;
+  const { publicEnv, notFoundPage } = deps;
+  if (!publicEnv || !notFoundPage) {
+    if (deps.resolveUnmatched) return deps.resolveUnmatched(request);
+    throw new Error("Missing unmatched request handler");
+  }
+  const started = performance.now();
+  const id = requestReference(request);
+  const result = await fetchPublicFallback(request, publicEnv, id, trusted, notFoundPage);
+  setObservedRoute(request, result.path);
+  // An auth data miss is not the callback. Apply credential and referrer
+  // rules to the address the browser actually requested, including its query.
+  const source =
+    event.isDataRequest && isInNamespace(decodeRoutePath(event.url.pathname), "/auth")
+      ? { ...event, url: new URL(request.url) }
+      : event;
+  const response = await finishKitResponse(result.response, source, deps, id);
+  writeHttpRequestLog(request, id, result.path, response.status, started);
+  return event.isDataRequest ? withErrorReference(request, response, id) : response;
+}
+
+// Kit may have no route ID for a malformed key, or strip a data suffix.
+// Only the original request can distinguish a registered write from a miss.
+async function dispatchUnmatched(event: HookEventLike, deps: HookDispatchDeps): Promise<Response> {
+  const { request } = event;
+  const target = matchEventWrite(request);
+  if (!target) return dispatchPublicFallback(event, deps, true);
+  const family = deps.apiFamilies?.find((f) => f.eventWrites?.kind === target.kind);
+  const { notFoundPage } = deps;
+  if (!family?.eventWrites || family.flag !== "true" || !notFoundPage)
+    return dispatchPublicFallback(event, deps, true);
+
+  const { env } = family.eventWrites;
+  const route: KitApiRoute = target.route ?? {
+    path: "unmatched",
+    method: request.method,
+    enabled: true,
+    reads: "public",
+  };
+  const serve = async () => {
+    if (target.route) return fetchKitEventWrite(request, env, kitRequestId(event.locals));
+    if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.status !== 404) return new Response(asset.body, asset);
+    }
+    return brandedNotFoundFallback(request, () => notFoundPage(target.path));
+  };
+  const response = await dispatchApiRequest(event, { ...deps, resolve: serve }, route, family);
+  // The hook skips Kit data envelopes. This is the original HTTP refusal.
+  return event.isDataRequest
+    ? withErrorReference(request, response, requestReference(request))
+    : response;
+}
+
 async function dispatchFromManifest(
   event: HookEventLike,
   deps: HookDispatchDeps,
   manifest: OwnedRoute[],
 ): Promise<Response> {
-  const steamProfile =
-    deps.steamLinkingEnabled &&
-    decideRoute(event.request, [{ ...PROFILE_READ, enabled: true }], event.url);
-  const route = steamProfile || decideRoute(event.request, manifest, event.url);
+  // No page hydrates. The literal /hotzones/__data.json was itself an
+  // unknown signal, unlike a data request beneath a signal.
+  const route = decideRoute(
+    event.request,
+    manifest,
+    event.isDataRequest ? new URL(event.request.url) : event.url,
+  );
+  if (event.isDataRequest && route?.path !== KIT_HOTZONE_SIGNAL_ROUTE.path)
+    return dispatchUnmatched(event, deps);
   if (
     event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||
     event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
     route?.path === ADMIN_EVENT_CREATE_REDIRECT
   ) {
-    return deps.honoFetch(event.request);
+    return dispatchUnmatched(event, deps);
   }
   if (route && !eventMarkdownShadowsPage(event, route))
     return dispatchKitRequest(event, deps, route);
   const selection = familyRouteFor(event, manifest, deps.apiFamilies);
   if (!selection) {
-    return (await dispatchLegacySuffixRead(event, deps, manifest)) ?? deps.honoFetch(event.request);
+    return (
+      (await dispatchLegacySuffixRead(event, deps, manifest)) ?? dispatchUnmatched(event, deps)
+    );
   }
-  const { route: apiRoute, family } = selection;
+  return dispatchApiRequest(event, deps, selection.route, selection.family);
+}
+
+async function dispatchApiRequest(
+  event: HookEventLike,
+  deps: HookDispatchDeps,
+  apiRoute: KitApiRoute,
+  family: KitApiFamily,
+): Promise<Response> {
   const started = performance.now();
   setReleaseMetadata(deps.versionMetadata);
   const response = await dispatchKitRequest(event, deps, apiRoute, family);
@@ -1142,6 +976,14 @@ async function finishKitResponse(
   const decorated = decorateKitResponse(response, event, deps.appUrl, deps.featuredImageHosts);
   await allowlistKitFallbackStyle(decorated);
   return decorated;
+}
+
+function withResponseCookies(response: Response, cookies: string | readonly string[]): Response {
+  const result = new Response(response.body, response);
+  for (const cookie of typeof cookies === "string" ? [cookies] : cookies) {
+    result.headers.append("set-cookie", cookie);
+  }
+  return result;
 }
 
 async function dispatchKitRequest(
@@ -1166,7 +1008,7 @@ async function dispatchKitRequest(
   }
   if (route.path === "/auth/recover") {
     if (event.isDataRequest || event.route?.id !== route.path || !deps.recoveryPage)
-      return deps.honoFetch(event.request);
+      return dispatchPublicFallback(event, deps, true);
 
     const started = performance.now();
     setReleaseMetadata(deps.versionMetadata);
@@ -1184,10 +1026,13 @@ async function dispatchKitRequest(
     writeHttpRequestLog(event.request, requestId, route.path, result.status, started);
     return result;
   }
-  if (route === KIT_HOTZONE_SIGNAL_ROUTE) {
-    const context = new Context<{ Bindings: Env }>(event.request);
-    const season = context.req.query("season") ?? null;
-    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400, requestId);
+  if (route.path === KIT_HOTZONE_SIGNAL_ROUTE.path) {
+    const season = new URL(event.request.url).searchParams.get("season");
+    const refused = await refuseHotzone(
+      event.request,
+      parseSeasonParam(season) ? 404 : 400,
+      requestId,
+    );
     return finishKitResponse(refused, event, deps, requestId);
   }
   if (api && route.reads === "public") {
@@ -1211,7 +1056,7 @@ async function dispatchKitRequest(
       });
     }
   };
-  // Native archive and list reads share the Hono guard and anonymous cache.
+  // Native archive and list reads share the admission guard and anonymous cache.
   // The route id owns the branch (SvelteKit sets it before handle runs); the
   // manifest owns the Kit half above, so an unowned path never reaches either
   // wrapper.
@@ -1229,14 +1074,18 @@ async function dispatchKitRequest(
         event.request,
         async () => {
           await bridgeSession();
-          return renderMemberRead(event, reads, deps);
+          return renderMemberRead(event, reads, deps, (released) => {
+            releasedMemberResponse = released;
+          });
         },
         requestId,
       );
     } else {
+      const session = bridgeSession();
+      const viewer = () => session.then(() => liveViewer(event.locals));
       const [, homePanels] = await Promise.all([
-        bridgeSession(),
-        route.path === "/" ? deps.homePanelsFor?.(event.request) : undefined,
+        session,
+        route.path === "/" ? deps.homePanelsFor?.(event.request, viewer()) : undefined,
       ]);
       if (homePanels) event.locals = { ...(event.locals as object), homePanels };
       response = await renderMemberRead(event, reads, deps, (released) => {
@@ -1249,23 +1098,20 @@ async function dispatchKitRequest(
     response = await deps.eventsPage(event.request, () => deps.resolve(event), requestId);
   } else if (isHotzonesPage && deps.hotzones) {
     response = await deps.hotzones(event.request, () => deps.resolve(event), requestId);
-  } else if (isContentLeafPath(route.path)) {
-    response = await deps.resolve(event, {
-      transformPageChunk: ({ html }) => transformContentLeafChunk(html),
-    });
   } else {
     response = await deps.resolve(event);
   }
-  if (event.route?.id === HONO_FALLBACK_ROUTE_ID) return response;
   const locals = event.locals as Partial<KitLocals> | undefined;
   const renewHome =
     route.path === "/" &&
     response === releasedMemberResponse &&
     event.request.method === "GET" &&
     !event.isDataRequest &&
+    !isBackgroundRefresh(event.request) &&
     response.status === 200 &&
     response.headers.get("content-type")?.includes("text/html") &&
     locals?.status === "authenticated";
+  let releasedAccountDocument = false;
   if (
     deps.authStatusCookieFor &&
     event.request.method === "GET" &&
@@ -1277,8 +1123,8 @@ async function dispatchKitRequest(
     if (
       renewHome ||
       (response === releasedMemberResponse &&
-        locals.session?.member === true &&
-        ["/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
+        !isBackgroundRefresh(event.request) &&
+        ["/e/:key", "/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
     ) {
       const html = await response.clone().text();
       accountDocument =
@@ -1297,44 +1143,31 @@ async function dispatchKitRequest(
         );
       }
     }
+    releasedAccountDocument = accountDocument;
     const adminDocument = /^\/admin(?:\/|$)/.test(event.url.pathname) && locals.session?.moderator;
     try {
       const cookie =
         accountDocument || adminDocument
           ? await deps.authStatusCookieFor(event, accountDocument)
           : null;
-      if (cookie) {
-        const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookie) response = withResponseCookies(response, cookie);
     } catch (err) {
       console.warn("kit auth-status probe unavailable; rendering without probe cookie.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
       });
     }
   }
-  const documentRotationFor = renewHome
-    ? deps.homeRenewalFor
-    : releasedEventDetailRenewsSession(route, event, response)
-      ? deps.eventDetailRotationFor
-      : undefined;
+  const documentRotationFor = releasedEventDetailRenewsSession(route, event, response)
+    ? deps.eventDetailRotationFor
+    : renewHome || releasedAccountDocument
+      ? deps.homeRenewalFor
+      : releasedEventsPageRenewsSession(route, event, response)
+        ? deps.eventsRenewalFor
+        : undefined;
   if (documentRotationFor) {
     try {
-      const cookie = await documentRotationFor(event);
-      if (cookie) {
-        const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      const cookies = await documentRotationFor(event);
+      if (cookies) response = withResponseCookies(response, cookies);
     } catch (err) {
       console.warn("kit document rotation unavailable; rendering without renewal.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1344,15 +1177,7 @@ async function dispatchKitRequest(
   if (deps.adminRenewalFor && releasedAdminRenewsSession(route, event, response)) {
     try {
       const cookie = await deps.adminRenewalFor(event);
-      if (cookie) {
-        const headers = new Headers(response.headers);
-        headers.append("set-cookie", cookie);
-        response = new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
+      if (cookie) response = withResponseCookies(response, cookie);
     } catch (err) {
       console.warn("kit admin renewal unavailable; rendering without renewal.", {
         exception: (err as Error)?.constructor?.name ?? "unknown",
@@ -1360,10 +1185,7 @@ async function dispatchKitRequest(
     }
   }
   if (releasedProfileConsumesJoinFlash(route, event, response)) {
-    const c = new Context(event.request);
-    c.res = response;
-    deleteCookie(c, JOIN_RESULT_COOKIE, deleteOpts);
-    response = c.res;
+    response = withResponseCookies(response, clearedCookieHeader(JOIN_RESULT_COOKIE));
   }
   if (
     response.status === 200 &&
@@ -1390,14 +1212,12 @@ async function dispatchKitRequest(
         html,
       )
     ) {
-      const c = new Context(event.request);
-      c.res = response;
-      deleteCookie(c, EXPIRED_WRITE_COOKIE, deleteOpts);
-      response = c.res;
+      response = withResponseCookies(response, clearedCookieHeader(EXPIRED_WRITE_COOKIE));
       response.headers.set("cache-control", "private, no-store");
       response.headers.delete("etag");
     }
   }
+  if (!api) response = await negotiatedPageRefusal(event.request, response, requestId);
   return finishKitResponse(response, event, deps, requestId);
 }
 
@@ -1406,6 +1226,7 @@ interface KitApiFamily {
   routes: readonly KitApiRoute[];
   origin?: string;
   crossOriginRefusal?: (request: Request, requestId: string) => Response | Promise<Response>;
+  eventWrites?: { kind: "rsvp" | "event"; env: Env };
   legacySuffix?: {
     path: string;
     keyFor: (request: Request, raw: string, decoded: string | null) => string | undefined;
@@ -1414,6 +1235,7 @@ interface KitApiFamily {
 }
 
 interface KitApiRoute extends OwnedRoute {
+  allowEncoded?: true;
   reads: RouteReads;
   dynamic?: {
     id: string;
@@ -1422,45 +1244,21 @@ interface KitApiRoute extends OwnedRoute {
   };
 }
 
-export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefined): KitApiFamily {
-  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
-  return {
-    flag: production ? staticFlag : "true",
-    routes: [CROSSPLAY_PATH, PLANNER_PATH].map((path) => ({
-      method: "GET",
-      path,
-      enabled: true,
-      reads: "public",
-    })),
-  };
-}
+export const KIT_PUBLIC_TOOLS_FAMILY: KitApiFamily = {
+  flag: "true",
+  routes: [CROSSPLAY_PATH, PLANNER_PATH, "/tools/game-picker"].map((path) => ({
+    method: "GET",
+    path,
+    enabled: true,
+    reads: "public",
+  })),
+};
 
-export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefined): KitApiFamily {
-  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
-  return {
-    flag: production ? emberFlag : "true",
-    origin: appUrl,
-    routes: [{ method: "GET", path: "/tools/game-picker", enabled: true, reads: "public" }],
-  };
-}
+const ENCODED_PUBLIC_READS = new Set([CROSSPLAY_PATH, PLANNER_PATH, ...PUBLIC_READ_PATHS]);
 
-export function kitCoreOpsFamily(
-  appUrl: string,
-  emberFlag: string | undefined,
-  opsFlag: string | undefined,
-): KitApiFamily {
-  let flag: string | undefined;
-  if (appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl)) {
-    flag = emberFlag;
-  } else if (appUrl === STAGING_APP_URL) {
-    flag = opsFlag ?? "true";
-  } else if (opsFlag === "true") {
-    const app = URL.parse(appUrl);
-    if (app?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(app.hostname))
-      flag = opsFlag;
-  }
+export function kitCoreOpsFamily(appUrl: string): KitApiFamily {
   return {
-    flag,
+    flag: "true",
     origin: appUrl,
     routes: [
       KIT_UP_ROUTE,
@@ -1492,7 +1290,7 @@ async function dispatchLegacySuffixRead(
   const { pathname } = new URL(request.url);
   const decoded = normalizePath(pathname, false);
   // Kit can call the hook with no route ID after a decoding failure. A
-  // suffix registration still has to match Hono's original request path.
+  // suffix registration still has to match the original request path.
   const path = decoded ?? decodeRoutePath(pathname);
   if (isReservedPath(path) || path.endsWith(DATA_SUFFIX) || isInNamespace(path, KIT_ASSET_ROOT)) {
     return;
@@ -1523,6 +1321,19 @@ async function dispatchLegacySuffixRead(
   return decorated;
 }
 
+// Host admission already checked both authorities. Read-only health probes
+// also run on the site's other HTTPS ports. Keep writes bound to the exact origin.
+function matchesOpsOrigin(url: URL, expected: string, method: string, path: string) {
+  if (url.origin === expected) return true;
+  return (
+    method === "GET" &&
+    (path === KIT_UP_ROUTE.path || path === KIT_VERSION_ROUTE.path) &&
+    url.protocol === "https:" &&
+    url.port !== "" &&
+    `https://${url.hostname}` === expected
+  );
+}
+
 function familyRouteFor(
   event: HookEventLike,
   manifest: OwnedRoute[],
@@ -1532,7 +1343,8 @@ function familyRouteFor(
   if (!id || event.isDataRequest || !families?.some(({ flag }) => flag === "true"))
     return undefined;
   // Kit may strip the data suffix from event.url. Match the original request.
-  const { origin, pathname } = new URL(event.request.url);
+  const requested = new URL(event.request.url);
+  const { origin, pathname } = requested;
   const decoded = normalizePath(pathname, false);
   if (!decoded || decoded.endsWith(DATA_SUFFIX) || isInNamespace(decoded, KIT_ASSET_ROOT))
     return undefined;
@@ -1543,7 +1355,9 @@ function familyRouteFor(
     if (family.flag !== "true") continue;
     if (
       family.origin !== undefined &&
-      (origin !== family.origin || event.url.origin !== origin || event.url.pathname !== pathname)
+      (!matchesOpsOrigin(requested, family.origin, method, decoded) ||
+        event.url.origin !== origin ||
+        event.url.pathname !== pathname)
     ) {
       continue;
     }
@@ -1560,15 +1374,19 @@ function familyRouteFor(
           !route.dynamic.matches(pathname, decoded)
         )
           continue;
-      } else if (
-        id !== pathname ||
-        route.path !== pathname ||
-        decoded !== pathname ||
-        pathname.includes("[") ||
-        pathname.includes(":") ||
-        pathname.includes("%")
-      )
-        continue;
+      } else {
+        if (
+          id !== decoded ||
+          route.path !== decoded ||
+          (pathname !== decoded &&
+            !route.allowEncoded &&
+            (method !== "GET" || route.reads !== "public" || !ENCODED_PUBLIC_READS.has(decoded))) ||
+          decoded.includes("[") ||
+          decoded.includes(":") ||
+          decoded.includes("%")
+        )
+          continue;
+      }
       if (selected) return undefined;
       selected = { route, family };
     }
@@ -1580,9 +1398,8 @@ function familyRouteFor(
     matchPattern(entry.path, decoded) &&
     !(route.path === EVENT_MARKDOWN_PATH && eventMarkdownShadowsPage(event, entry));
   if (manifest.some(overlaps) || ROUTE_MANIFEST.some(overlaps)) return undefined;
-  if (route.dynamic) return route.enabled && !route.documentGetOnly ? selected : undefined;
-  return enabledRouteFor({ method: event.request.method, path: pathname }, [route], {
-    originalUrl: event.request.url,
+  if (route.dynamic) return route.enabled ? selected : undefined;
+  return enabledRouteFor({ method: event.request.method, path: decoded }, [route], {
     reservedReleases: [route],
   })
     ? selected

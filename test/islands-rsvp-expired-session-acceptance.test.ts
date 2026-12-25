@@ -4,7 +4,7 @@ import { expiredRsvpBrowser } from "./helpers/expired-rsvp-browser";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const NEXT = `/e/${KEY}?attendees=2`;
 const RECOVERY = "/auth/recover?next=" + encodeURIComponent(NEXT);
-const JOIN = "/join/discord?next=" + encodeURIComponent(NEXT);
+const JOIN = "/auth/discord?next=" + encodeURIComponent(NEXT);
 
 describe("shipped RSVP island expired-session destinations (local fixtures)", () => {
   for (const answer of [null, "going"] as const) {
@@ -27,11 +27,7 @@ describe("shipped RSVP island expired-session destinations (local fixtures)", ()
       const notice = browser.root.querySelector('[data-testid="rsvp-session-expired"]');
       expect(notice).not.toBeNull();
       expect(notice!.getAttribute("role")).toBe("alert");
-      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([
-        "/terms",
-        "/privacy",
-        RECOVERY,
-      ]);
+      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([RECOVERY]);
     });
 
     it(`${method} bare guest 401 keeps the join link and never invents recovery`, async () => {
@@ -45,11 +41,7 @@ describe("shipped RSVP island expired-session destinations (local fixtures)", ()
       expect(browser.broadcasts).toEqual([]);
       const notice = browser.root.querySelector('[data-testid="rsvp-session-expired"]');
       expect(notice).not.toBeNull();
-      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([
-        "/terms",
-        "/privacy",
-        JOIN,
-      ]);
+      expect(notice!.querySelectorAll("a").map((link) => link.href)).toEqual([JOIN]);
     });
   }
 });

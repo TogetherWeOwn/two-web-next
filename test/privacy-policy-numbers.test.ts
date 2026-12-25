@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   JOURNEY_TTL_SECONDS as JOIN_JOURNEY_TTL_SECONDS,
   STATE_TTL_SECONDS as JOIN_STATE_TTL_SECONDS,
-} from "../src/join/route";
+} from "../src/join/route-shared";
 import { THROTTLE_COUNTER_RETENTION_MINUTES } from "../src/join/service";
 import { MEMBER_ACCESS_LOG_RETENTION_DAYS } from "../src/jobs/constants";
 import {
@@ -95,7 +95,7 @@ function sourceFiles(dir: string): string[] {
 
 type Claim = { label: string; anchor: string; phrase: string; pin: string };
 
-const COOKIES = "We use secure cookies to keep you signed in";
+const COOKIES = "Secure cookies protect sign-in";
 const CLAIMS: Claim[] = [
   {
     label: "Rate-limit counters",
@@ -119,8 +119,8 @@ const CLAIMS: Claim[] = [
     [
       [OAUTH_STATE_TTL_SECONDS, "STATE_TTL_SECONDS, src/auth/state.ts"],
       [OAUTH_JOURNEY_TTL_SECONDS, "OAUTH_JOURNEY_TTL_SECONDS, src/oauth-journeys.ts"],
-      [JOIN_STATE_TTL_SECONDS, "STATE_TTL_SECONDS, src/join/route.ts"],
-      [JOIN_JOURNEY_TTL_SECONDS, "JOURNEY_TTL_SECONDS, src/join/route.ts"],
+      [JOIN_STATE_TTL_SECONDS, "STATE_TTL_SECONDS, src/join/route-shared.ts"],
+      [JOIN_JOURNEY_TTL_SECONDS, "JOURNEY_TTL_SECONDS, src/join/route-shared.ts"],
       [RETURN_JOURNEY_TTL_SECONDS, "JOURNEY_TTL_SECONDS, src/return-journey.ts"],
       [WRITE_RECOVERY_TTL_SECONDS, "WRITE_RECOVERY_TTL_SECONDS, src/write-recovery.tsx"],
     ] as const
@@ -209,8 +209,8 @@ function cookieCalls(text: string): string[] {
 
 const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   SESSION_TTL_SECONDS: ["src/sessions.ts"],
-  STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route.ts", "src/join/route-shared.ts"],
-  JOURNEY_TTL_SECONDS: ["src/join/route.ts", "src/join/route-shared.ts", "src/return-journey.ts"],
+  STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route-shared.ts"],
+  JOURNEY_TTL_SECONDS: ["src/join/route-shared.ts", "src/return-journey.ts"],
   WRITE_RECOVERY_TTL_SECONDS: ["src/write-recovery.tsx"],
 };
 
@@ -259,22 +259,6 @@ function unpinnedCookieCalls(file: string, text: string): string[] {
     }
     return [`${where}: ${call.replace(/\s+/g, " ").slice(0, 80)}`];
   });
-}
-
-function withoutCookieDeletions(text: string): string {
-  if (
-    !importEntries(text).some(
-      (entry) =>
-        entry.local === "generateCookie" &&
-        entry.imported === "generateCookie" &&
-        entry.source === "hono/cookie",
-    )
-  )
-    return text;
-  return text.replace(
-    /\bgenerateCookie\(\s*\w+\s*,\s*(?:""|'')\s*,\s*\{\s*(?:\.\.\.\w+\s*,\s*)?maxAge:\s*0\s*,?\s*\}\s*\)/g,
-    "",
-  );
 }
 
 const CODEC_AGE_INDEX = new Map([
@@ -367,7 +351,6 @@ function unpinnedCodecCalls(where: string, text: string): string[] {
 function cookieLifetimeOffenders(file: string, text: string): string[] {
   const where = relative(root, file);
   const codecCalls = unpinnedCodecCalls(where, text);
-  text = withoutCookieDeletions(text);
   if (where === "src/http/signed-cookie.ts") {
     text = text
       .replace('ageSeconds === undefined ? "" : `; Max-Age=${ageSeconds}`', "")
@@ -580,10 +563,10 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(cookieLifetimeOffenders(file, 'const expiry = "; Max-Age=600";')).toHaveLength(1);
   });
 
-  it("recognizes an explicit empty-cookie deletion rather than a live lifetime", () => {
+  it("allows the fixed-scope cookie clearer", () => {
     const source = [
-      'import { generateCookie } from "hono/cookie";',
-      'generateCookie(LOGIN_INTENDED_COOKIE, "", { ...options, maxAge: 0 });',
+      'import { clearedCookieHeader } from "./http/signed-cookie";',
+      "clearedCookieHeader(LOGIN_INTENDED_COOKIE);",
     ].join("\n");
     expect(cookieLifetimeOffenders(resolve(root, "src/example.ts"), source)).toEqual([]);
   });
@@ -596,11 +579,11 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     },
     {
       label: "a different local binding",
-      declaration: 'import { generateCookie as otherCookie } from "hono/cookie";',
+      declaration: 'import { generateCookie as otherCookie } from "./cookie-writer";',
     },
     {
       label: "a different imported writer",
-      declaration: 'import { generateSignedCookie as generateCookie } from "hono/cookie";',
+      declaration: 'import { generateSignedCookie as generateCookie } from "./cookie-writer";',
     },
   ])("rejects a deletion-shaped call with $label", ({ declaration }) => {
     const source = `${declaration}\ngenerateCookie(name, "", { maxAge: 0 });`;
@@ -620,7 +603,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     'generateCookie(name, "", { ...generateCookie(other, "live", { maxAge: 31536000 }), maxAge: 0 });',
     'generateCookie(name, "", { maxAge: 0 }); generateCookie(other, "live", { maxAge: 31536000 });',
   ])("still rejects an unpinned writer: %s", (call) => {
-    const source = `import { generateCookie } from "hono/cookie";\n${call}`;
+    const source = `import { generateCookie } from "./cookie-writer";\n${call}`;
     expect(cookieLifetimeOffenders(resolve(root, "src/example.ts"), source).length).toBeGreaterThan(
       0,
     );
@@ -628,7 +611,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
 
   it("rejects a same-named local constant shadowing a pinned lifetime", () => {
     const rogue = [
-      'import { setCookie } from "hono/cookie";',
+      'import { setCookie } from "./cookie-writer";',
       "const STATE_TTL_SECONDS = 31536000;",
       "export function attack(c: never, v: string) {",
       '  setCookie(c, "two_oauth_state", v, { maxAge: STATE_TTL_SECONDS });',

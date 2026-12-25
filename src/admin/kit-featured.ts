@@ -69,8 +69,8 @@ export async function resolveKitFeaturedList(
       published: query.published ? query.published === "1" : undefined,
     });
   } catch (err) {
-    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     alertRequestError(err, { method: "GET", route: "/admin/featured" });
+    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     throw err;
   }
   const rows = fetched.slice(0, FEATURED_PAGE_SIZE).map((r) => ({

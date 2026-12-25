@@ -421,11 +421,8 @@ return 413 with no throttle spend and without enqueueing, even when the budget
 is exhausted. Only under-cap probes can return the ordinary 429. Disabled or
 unauthenticated probes never read bodies or consume throttle budget.
 
-Kit owns the literal POST on canonical staging by default. Set
-`KIT_ROUTE_OPS=false` to restore Hono. Production cutover smoke sends an
-unauthenticated same-origin POST and checks the branded 404, `no-store`,
-cookie absence and selected renderer. The drill still requires the staging
-QA gate even when Kit handles the request.
+SvelteKit serves this POST on every origin. Outside canonical staging it answers
+the branded 404 with `no-store` and no cookie.
 
 An authorized call enqueues `{ kind: "alert-probe", probeId, requestId }` on the staging internal
 queue, then throws `AlertProbeError` through the real 500 handler. **500 is the

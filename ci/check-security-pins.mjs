@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseLeafModule } from "./leaf-css-parser.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const TRUST_HOSTS_PATH = "src/trust-hosts.ts";
+const TRUST_HOSTS_PATH = "src/http/trust-hosts.ts";
 const HEADERS_PATH = "src/http/secure-headers.ts";
 const LEAF_MODULE_PATH = "src/leaf-critical-css.ts";
 const LEAF_SOURCES = [
@@ -18,7 +18,7 @@ const LEAF_SOURCES = [
 ];
 const THREAT_MODEL_PATH = "docs/threat-model.md";
 
-const INLINE_CRITICAL_PATHS = ["/", "/about", "/faq", "/rules", "/privacy"];
+const INLINE_CRITICAL_PATHS = ["/", "/about", "/faq", "/rules"];
 
 const CHECK_MATCHERS = [
   { id: "host-forward-matrix", describe: "host-admission forwarding contract" },
@@ -38,7 +38,7 @@ function stripComments(source) {
 export function extractHeaderReads(source) {
   const code = stripComments(source);
   const reads = [];
-  for (const match of code.matchAll(/\.header\s*\(\s*["'`]([^"'`]+)["'`]/gi)) {
+  for (const match of code.matchAll(/\brequest\.headers\.get\s*\(\s*["'`]([^"'`]+)["'`]/gi)) {
     reads.push(match[1].toLowerCase());
   }
   return [...new Set(reads)].sort();
@@ -49,13 +49,6 @@ export function checkHostSourcePin(source = file(TRUST_HOSTS_PATH)) {
     return { id: "host-source-pin", status: "fail", detail: "deliberate-ignore marker missing" };
   }
   const code = stripComments(source);
-  if (/\.headers\s*\.\s*get\s*\(/i.test(code)) {
-    return {
-      id: "host-source-pin",
-      status: "fail",
-      detail: "admission uses raw headers.get (non-Host read)",
-    };
-  }
   if (/\.raw\b/i.test(code)) {
     return {
       id: "host-source-pin",
@@ -63,16 +56,21 @@ export function checkHostSourcePin(source = file(TRUST_HOSTS_PATH)) {
       detail: "admission uses .raw request access (non-Host read)",
     };
   }
-  const totalHeaderCalls = (code.match(/\.header\s*\(/gi) ?? []).length;
-  const literalHeaderCalls = [...code.matchAll(/\.header\s*\(\s*["'`][^"'`]+["'`]/gi)].length;
+  const totalHeaderCalls = (code.match(/\brequest\.headers\.get\s*\(/gi) ?? []).length;
+  const literalHeaderCalls = [
+    ...code.matchAll(/\brequest\.headers\.get\s*\(\s*["'`][^"'`]+["'`]/gi),
+  ].length;
   if (totalHeaderCalls > literalHeaderCalls) {
     return {
       id: "host-source-pin",
       status: "fail",
-      detail: "admission uses non-literal .header() argument (pin is blind)",
+      detail: "admission uses non-literal headers.get() argument (pin is blind)",
     };
   }
-  const withoutAllowedReads = code.replace(/\.header\s*\(\s*["'`]host["'`]\s*\)/gi, " ");
+  const withoutAllowedReads = code.replace(
+    /\brequest\.headers\.get\s*\(\s*["'`]host["'`]\s*\)/gi,
+    " ",
+  );
   if (/headers?\b/i.test(withoutAllowedReads) || /\.raw\b/i.test(withoutAllowedReads)) {
     return {
       id: "host-source-pin",
@@ -176,7 +174,7 @@ const EVIDENCE_ROWS = [
     pointers: ["test/host-admission-forwarding.test.ts", "ci/check-security-pins.mjs"],
   },
   {
-    marker: "outside the five inline-critical paths",
+    marker: "outside the four inline-critical paths",
     pointers: ["test/inline-style-route-sweep.test.ts", "ci/check-security-pins.mjs"],
   },
 ];
@@ -347,17 +345,21 @@ function selftest() {
     if (!cond) throw new Error(`selftest case failed: ${label}`);
   };
   const hostOnly =
-    '// X is deliberately ignored\nc.req.header("host") // header("x-forwarded-host")\n';
+    '// X is deliberately ignored\nrequest.headers.get("host") // header("x-forwarded-host")\n';
   assert(checkHostSourcePin(hostOnly).status === "pass", "host-only read passes");
-  assert(checkHostSourcePin('c.req.header("host")').status === "fail", "missing marker fails");
+  assert(
+    checkHostSourcePin('request.headers.get("host")').status === "fail",
+    "missing marker fails",
+  );
   assert(
     checkHostSourcePin(
-      '// deliberately ignored\nc.req.header("host")\nc.req.header("x-forwarded-host")',
+      '// deliberately ignored\nrequest.headers.get("host")\nrequest.headers.get("x-forwarded-host")',
     ).status === "fail",
     "forwarding read fails",
   );
   assert(
-    checkHostSourcePin("// deliberately ignored\nc.req.header('Forwarded')").status === "fail",
+    checkHostSourcePin("// deliberately ignored\nrequest.headers.get('Forwarded')").status ===
+      "fail",
     "capitalized forwarding read fails",
   );
   assert(
@@ -365,22 +367,23 @@ function selftest() {
     "zero reads fails blind",
   );
   assert(
-    JSON.stringify(extractHeaderReads('a.header("Host"); b.header(`X-Host`);')) ===
-      JSON.stringify(["host", "x-host"]),
+    JSON.stringify(
+      extractHeaderReads('request.headers.get("Host"); request.headers.get(`X-Host`);'),
+    ) === JSON.stringify(["host", "x-host"]),
     "reads dedupe and lowercase",
   );
   assert(
-    checkHostSourcePin('// deliberately ignored\nc.req.header ("host")').status === "pass",
+    checkHostSourcePin('// deliberately ignored\nrequest.headers.get ("host")').status === "pass",
     "spaced host read passes",
   );
   assert(
-    checkHostSourcePin('// deliberately ignored\nc.req.header ("x-forwarded-host")').status ===
-      "fail",
+    checkHostSourcePin('// deliberately ignored\nrequest.headers.get ("x-forwarded-host")')
+      .status === "fail",
     "spaced forwarding read fails",
   );
   assert(
     checkHostSourcePin(
-      '// deliberately ignored\nconst fwd = c.req.raw.headers.get("x-original-host");\nc.req.header("host")',
+      '// deliberately ignored\nconst fwd = c.req.raw.headers.get("x-original-host");\nrequest.headers.get("host")',
     ).status === "fail",
     "raw headers.get read fails",
   );
@@ -389,19 +392,19 @@ function selftest() {
     "raw request access fails",
   );
   assert(
-    checkHostSourcePin('// deliberately ignored\nconst name = "host";\nc.req.header(name)')
+    checkHostSourcePin('// deliberately ignored\nconst name = "host";\nrequest.headers.get(name)')
       .status === "fail",
     "variable header name fails",
   );
   assert(
     checkHostSourcePin(
-      '// deliberately ignored\nconst fwd = c.req["header"]("x-forwarded-server");\nisTrustedHost(u, [fwd ?? c.req.header("host"), urlHost])',
+      '// deliberately ignored\nconst fwd = c.req["header"]("x-forwarded-server");\nisTrustedHost(u, [fwd ?? request.headers.get("host"), urlHost])',
     ).status === "fail",
     "bracket header read fails",
   );
   assert(
     checkHostSourcePin(
-      '// deliberately ignored\nconst readHeader = c.req.header.bind(c.req);\nisTrustedHost(u, [readHeader("x-forwarded-server") ?? c.req.header("host"), urlHost])',
+      '// deliberately ignored\nconst readHeader = request.headers.get.bind(request.headers);\nisTrustedHost(u, [readHeader("x-forwarded-server") ?? request.headers.get("host"), urlHost])',
     ).status === "fail",
     "bind-aliased header read fails",
   );
@@ -448,50 +451,44 @@ function selftest() {
   const allowlistSource = (entries) =>
     `const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([\n${entries}\n]);`;
   assert(
-    checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",'),
-    ).status === "pass",
-    "five paths pass",
+    checkInlineAllowlist(allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",')).status ===
+      "pass",
+    "four paths pass",
   );
   assert(
     checkInlineAllowlist(allowlistSource('  "/",\n  "/about",')).status === "fail",
     "narrowed allowlist fails",
   );
   assert(
-    checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",\n  "/join",'),
-    ).status === "fail",
+    checkInlineAllowlist(allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/join",'))
+      .status === "fail",
     "widened allowlist fails",
   );
   assert(
     checkInlineAllowlist(
-      allowlistSource(
-        '  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",\n  ...EXTRA_INLINE_PATHS,',
-      ),
+      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  ...EXTRA_INLINE_PATHS,'),
     ).status === "fail",
     "spread widening fails",
   );
   assert(
     checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",\n  EXTRA_PATH,'),
+      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  EXTRA_PATH,'),
     ).status === "fail",
     "identifier entry fails",
   );
   assert(
-    checkInlineAllowlist(
-      allowlistSource("  '/',\n  '/about',\n  '/faq',\n  '/rules',\n  '/privacy',"),
-    ).status === "fail",
+    checkInlineAllowlist(allowlistSource("  '/',\n  '/about',\n  '/faq',\n  '/rules',")).status ===
+      "fail",
     "single-quoted entries fail",
   );
   assert(
-    checkInlineAllowlist(
-      allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  // "/privacy",'),
-    ).status === "fail",
+    checkInlineAllowlist(allowlistSource('  "/",\n  "/about",\n  "/faq",\n  // "/rules",'))
+      .status === "fail",
     "commented-out path fails",
   );
   assert(
     checkInlineAllowlist(
-      `${allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",\n  "/privacy",')}\n(INLINE_CRITICAL_CSS_PATHS as unknown as Set<string>).add("/profile");`,
+      `${allowlistSource('  "/",\n  "/about",\n  "/faq",\n  "/rules",')}\n(INLINE_CRITICAL_CSS_PATHS as unknown as Set<string>).add("/profile");`,
     ).status === "fail",
     "post-definition .add widening fails",
   );
@@ -500,7 +497,7 @@ function selftest() {
   const forwardOk =
     "| row | X-Forwarded-Host` (or other forwarding headers) ... test/host-admission-forwarding.test.ts ... ci/check-security-pins.mjs |";
   const styleOk =
-    "| row | outside the five inline-critical paths ... test/inline-style-route-sweep.test.ts ... ci/check-security-pins.mjs |";
+    "| row | outside the four inline-critical paths ... test/inline-style-route-sweep.test.ts ... ci/check-security-pins.mjs |";
   assert(
     checkThreatEvidence(evidenceModel(forwardOk, styleOk)).status === "pass",
     "both rows with pointers pass",

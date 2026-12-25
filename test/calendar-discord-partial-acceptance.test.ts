@@ -1,17 +1,17 @@
-import { Hono } from "hono";
+import { renderEventsPage } from "./helpers/kit-events-html";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { loadCalendarPageModel, resolveCalendarInput } from "../src/events/page-models.server";
 import { listCalendarPast, listUpcoming, listUpcomingForMonth } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventPages } from "./helpers/events-app";
 import { recordSearch } from "../src/events/search-log";
 import {
   discordNotices,
   PARTIAL_INVITE,
   partialEvent,
-  partialHtml,
+  partialData,
 } from "./helpers/calendar-discord-partial";
 
 vi.mock("../src/events/reads", async (original) => ({
@@ -41,12 +41,7 @@ const env = {
   DISCORD_EVENTS: discord,
   DISCORD_BOT_TOKEN: "fixture-provider-secret-not-for-output",
 } as unknown as Env;
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => null,
-  async () => null,
-);
+const app = eventPages();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -145,9 +140,9 @@ describe("incomplete calendar search evidence", () => {
 });
 
 describe("partial-source calendar rendering", () => {
-  for (const adapter of ["Hono", "Kit"] as const) {
+  for (const adapter of ["served page", "component"] as const) {
     async function render(input: Record<string, string>) {
-      if (adapter === "Kit") return partialHtml(await model(input));
+      if (adapter === "component") return renderEventsPage(partialData(await model(input)));
       const response = await app.request(`/events?${new URLSearchParams(input)}`, undefined, env);
       expect(response.status).toBe(200);
       return response.text();

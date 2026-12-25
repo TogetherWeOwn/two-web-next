@@ -1,7 +1,7 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { expect, vi } from "vitest";
 import type { Env } from "../../src/env";
-import { AUTH_STATUS_COOKIE } from "../../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../../src/http/auth-status";
 import { QA_HEADER } from "../../src/qa";
 import { SESSION_COOKIE } from "../../src/session-cookie";
 import {
@@ -11,6 +11,7 @@ import {
   type SessionStore,
 } from "../../src/sessions";
 import app from "../app";
+import { knownRoster } from "./known-roster";
 
 export const CALLERS = ["oauth", "join", "qa"] as const;
 export type SigninCaller = (typeof CALLERS)[number];
@@ -48,6 +49,7 @@ export function signinEnv(extra: Record<string, unknown> = {}): Env {
     DISCORD_MODERATOR_ROLE_IDS: MOD_ROLE,
     QA_AUTH_TOKEN: "qa-fixture-token-with-32-plus-characters",
     SESSION_STORE: createMemorySessionStore(),
+    ROSTER_STORE: knownRoster,
     THROTTLE_STORE: async () => null,
     JOIN_DEPS: { store: async () => null },
     ...extra,
@@ -147,6 +149,13 @@ export async function expectIssued(response: Response, caller: SigninCaller, sto
   expect(status).toBeTruthy();
   expect(await store.isActive(status!)).toBe(true);
   return hash;
+}
+
+export function expectSentToJoin(response: Response) {
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe("/join?next=%2Fprofile");
+  const names = response.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
+  expect(names).not.toContain(SESSION_COOKIE);
 }
 
 export async function priorSession(store: SessionStore) {

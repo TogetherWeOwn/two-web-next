@@ -1,6 +1,6 @@
-// route-inventory: GET /about
+// route-inventory: GET /join/callback
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { freezeBannerEnabled, freezeBannerHtml, FREEZE_BANNER_TESTID } from "../src/freeze-banner";
 import type { Env } from "../src/env";
 
@@ -19,6 +19,13 @@ const baseEnv: Env = {
 };
 
 const onEnv: Env = { ...baseEnv, FREEZE_BANNER_ENABLED: "true", FREEZE_BANNER_DATES: DATES };
+
+const joinRecovery = (env: Env) =>
+  app.request(
+    "/join/callback?error=access_denied",
+    { headers: { "cf-ray": "0123456789abcdef-LHR" } },
+    env,
+  );
 
 describe("cutover freeze banner flag", () => {
   it.each(["true", "1"])("flag %s enables the banner", (flag) => {
@@ -58,15 +65,15 @@ describe("cutover freeze banner flag", () => {
     expect(html).toContain("&lt;script&gt;");
   });
 
-  it("flag off leaves the public page banner-free with shared cache headers", async () => {
-    const res = await app.request("/about", {}, baseEnv);
+  it("flag off leaves the join recovery banner-free with private cache headers", async () => {
+    const res = await joinRecovery(baseEnv);
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain(FREEZE_BANNER_TESTID);
-    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("cache-control")).toBe("no-store, private");
   });
 
   it("flag on prepends the banner inside <main> without touching cache headers", async () => {
-    const res = await app.request("/about", {}, onEnv);
+    const res = await joinRecovery(onEnv);
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain(`data-testid="${FREEZE_BANNER_TESTID}"`);
@@ -75,11 +82,11 @@ describe("cutover freeze banner flag", () => {
     expect(html.indexOf(`data-testid="${FREEZE_BANNER_TESTID}"`)).toBeGreaterThan(
       html.indexOf("<main"),
     );
-    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("cache-control")).toBe("no-store, private");
   });
 
   it("flag on renders one status region first inside <main>", async () => {
-    const res = await app.request("/about", {}, onEnv);
+    const res = await joinRecovery(onEnv);
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html.match(/role="status"/g) ?? []).toHaveLength(1);
@@ -94,10 +101,7 @@ describe("cutover freeze banner flag", () => {
   });
 
   it("flag on changes nothing except the banner insertion", async () => {
-    const [offRes, onRes] = await Promise.all([
-      app.request("/about", {}, baseEnv),
-      app.request("/about", {}, onEnv),
-    ]);
+    const [offRes, onRes] = await Promise.all([joinRecovery(baseEnv), joinRecovery(onEnv)]);
     expect(offRes.status).toBe(200);
     expect(onRes.status).toBe(200);
     const offHtml = await offRes.text();
@@ -116,10 +120,7 @@ describe("cutover freeze banner flag", () => {
   });
 
   it("banner adds no scripts or styles to the page", async () => {
-    const [offRes, onRes] = await Promise.all([
-      app.request("/about", {}, baseEnv),
-      app.request("/about", {}, onEnv),
-    ]);
+    const [offRes, onRes] = await Promise.all([joinRecovery(baseEnv), joinRecovery(onEnv)]);
     const offHtml = await offRes.text();
     const onHtml = await onRes.text();
     const bannerEl = onHtml.match(
@@ -135,7 +136,7 @@ describe("cutover freeze banner flag", () => {
   });
 
   it("banner link is the relative /privacy path only", async () => {
-    const res = await app.request("/about", {}, onEnv);
+    const res = await joinRecovery(onEnv);
     const bannerEl = (await res.text()).match(
       new RegExp(`<p\\b[^>]*data-testid="${FREEZE_BANNER_TESTID}"[^>]*>.*?</p>`, "s"),
     )![0];
@@ -150,13 +151,13 @@ describe("cutover freeze banner flag", () => {
       FREEZE_BANNER_ENABLED: "1",
       FREEZE_BANNER_DATES: '"><script>alert(1)</script>',
     };
-    const res = await app.request("/about", {}, probe);
+    const res = await joinRecovery(probe);
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain(`data-testid="${FREEZE_BANNER_TESTID}"`);
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("cache-control")).toBe("no-store, private");
   });
 
   it("flag on skips non-document responses untouched", async () => {

@@ -11,6 +11,7 @@ import {
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import type { Env } from "../src/env";
 import type { EnvWithThrottle } from "../src/throttle";
+import { knownRoster } from "./helpers/known-roster";
 
 const baseEnv: Env = {
   APP_URL: "https://next.example.test",
@@ -72,6 +73,7 @@ function fixture(throttleSql?: Sql) {
   const create = vi.spyOn(store, "create");
   const env = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     THROTTLE_STORE: async () => throttleSql ?? throttle!.sql,
   } as unknown as EnvWithThrottle as Env;
@@ -204,6 +206,7 @@ describe("auth callback refuses oversized OAuth params before throttle", () => {
     const store = createMemorySessionStore(() => Date.now());
     const env = {
       ...baseEnv,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: store,
       THROTTLE_STORE: async () => exhaustedThrottleStore(),
     } as unknown as Env;
@@ -231,6 +234,7 @@ describe("auth callback refuses oversized OAuth params before throttle", () => {
     const store = createMemorySessionStore(() => Date.now());
     const env = {
       ...baseEnv,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: store,
       THROTTLE_STORE: async () => exhaustedThrottleStore(),
     } as unknown as Env;

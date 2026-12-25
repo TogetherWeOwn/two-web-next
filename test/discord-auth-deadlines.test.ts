@@ -11,6 +11,7 @@ import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const exchange = () =>
   exchangeCode("fixture-code", "fixture-client", "fixture-secret", "https://example.test/callback");
@@ -42,6 +43,7 @@ function isolatedJourney() {
     DISCORD_INVITE_URL: "https://discord.gg/fixture-invite",
     SESSION_SECRET: "fixture signing key ".repeat(3),
     DISCORD_MODERATOR_ROLE_IDS: "1".repeat(18),
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => withThrottleTx(sql) },
   };

@@ -39,6 +39,21 @@ const REVIEWED = [
     why: "false leaves out the status cookie. The session is stored and its cookie is set by then.",
   },
   {
+    caller: "src/auth/qa-login.ts fetchKitQaLogin",
+    callee: "src/http/login-session.ts issueLoginSession",
+    call: `issueLoginSession(
+      {
+        request: body.request,
+        env,
+        requestId: id,
+        appendCookie: (line) => headers.append("set-cookie", line),
+      },
+      await storeForEnv(env),
+      qaSession(fixture),
+    )`,
+    why: "false skips only the optional status cookie. A failed session write throws before QA login can return 204.",
+  },
+  {
     caller: "src/join/route-callback.ts createDiscordJoinCallback",
     callee: "src/join/route-callback.ts issueSession",
     call: `issueSession(io, store, {
@@ -55,12 +70,6 @@ const REVIEWED = [
     callee: "src/steam/store.ts complete",
     call: "store.complete(memberId, hash, null)",
     why: "A null Steam ID only spends the request. false means none was live, and the member is told the link was cancelled either way.",
-  },
-  {
-    caller: "src/live/guild-hub.ts LiveGuildHub.webSocketMessage",
-    callee: "src/live/sockets.ts message",
-    call: "this.#sockets.message(socket, message, () => this.#refreshPublic())",
-    why: "The answer is whether voice was handled. It is false for an open socket that did not ask for voice or whose voice is unavailable, and for a closed one. message() has already sent the notice or closed the socket, and webSocketMessage has no reply to give.",
   },
   {
     caller: "src/events/sync.ts enqueueEventSync",

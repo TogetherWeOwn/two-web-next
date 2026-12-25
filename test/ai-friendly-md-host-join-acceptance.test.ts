@@ -1,11 +1,11 @@
+import { renderEventPage } from "./helpers/event-pages";
 // route-inventory: GET /events.md
 // route-inventory: GET /e/:file{.+\.md}
 // route-inventory: GET /e/:key
 import { createHash } from "node:crypto";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { EventPage } from "../src/events/pages";
+
 import { getPublicEvent, listFeed, type PublicEvent } from "../src/events/reads";
 import { MARKDOWN_MIME, mdEvent, mdEvents, type MdEvent } from "../src/ai-friendly/md";
 import { requestApp } from "./helpers/fetch-app";
@@ -573,13 +573,10 @@ describe("Markdown error envelopes unchanged (guards)", () => {
 
 describe("HTML-detail visibility diff", () => {
   const renderHtml = (e: PublicEvent): Promise<string> =>
-    jsx(EventPage, {
+    renderEventPage({
       e,
-      neighbors: { previous: null, next: null },
-      related: [],
       appUrl: APP_URL,
-      jsonLd: "{}",
-    }).toString() as unknown as Promise<string>;
+    });
 
   it("markdown carries the same organizer, URL, and instructions the HTML shows", async () => {
     const e = publicRow({

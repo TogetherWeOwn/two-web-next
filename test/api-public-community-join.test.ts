@@ -10,7 +10,7 @@ import {
   type JoinHandoffDto,
 } from "../src/public-data/contracts";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
-import { JOIN_INTRO } from "../src/screens/join";
+import { JOIN_INTRO } from "../src/home-copy";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";

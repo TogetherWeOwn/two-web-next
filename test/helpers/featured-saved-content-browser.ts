@@ -9,7 +9,7 @@ import {
   WINDOW_CASES,
   savedFeatured,
 } from "./featured-saved-content-cases";
-import { renderSavedHono, renderSavedKit } from "./featured-saved-content-render";
+import { renderSavedKit } from "./featured-saved-content-render";
 
 declare const document: { activeElement: unknown };
 
@@ -54,85 +54,78 @@ async function openFixture(
 }
 
 export function registerSavedContentBrowser(getBrowser: () => Browser) {
-  for (const [twin, render] of [
-    ["Hono", renderSavedHono],
-    ["Kit", renderSavedKit],
-  ] as const) {
-    for (const width of [1280, 390]) {
-      for (const fixture of WINDOW_CASES.slice(0, 4)) {
-        it(`SC16-${twin}-${width}-${fixture.status}: saved card and named eligibility work without JavaScript`, async () => {
-          const { context, page, writes } = await openFixture(
-            getBrowser(),
-            await render(savedFeatured(fixture.row)),
-            width,
-          );
-          try {
-            const panel = page.locator('[data-testid="featured-preview"]');
-            expect(
-              await panel
-                .getByRole("heading", { name: "Saved content preview", exact: true })
-                .count(),
-            ).toBe(1);
-            expect(
-              await panel.getByRole("heading", { name: /Homepage eligibility/i }).count(),
-            ).toBe(1);
-            const item = panel.locator('[data-testid="featured-item"]');
-            expect(await item.count()).toBe(1);
-            expect(await item.innerText()).toContain(SAVED_TITLE);
-            expect(await item.innerText()).toContain(SAVED_BODY);
-            expect(
-              await item.getByRole("link", { name: SAVED_TITLE, exact: true }).getAttribute("href"),
-            ).toBe("https://example.com/community-night");
-            expect(
-              await item
-                .getByRole("img", { name: "A table ready for board games", exact: true })
-                .count(),
-            ).toBe(1);
-            expect(await panel.locator(`[data-status="${fixture.status}"]`).innerText()).toBe(
-              fixture.status,
-            );
-            expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(1);
-            await page.getByRole("textbox", { name: "Headline", exact: true }).focus();
-            await page.keyboard.press("Tab");
-            expect(
-              await page
-                .locator('[name="body"]')
-                .evaluate((element) => element === document.activeElement),
-            ).toBe(true);
-            expect(writes).toEqual([]);
-          } finally {
-            await context.close();
-          }
-        });
-      }
-
-      it(`SC17-${twin}-${width}: typing a draft never replaces a saved unpublished card`, async () => {
+  for (const width of [1280, 390]) {
+    for (const fixture of WINDOW_CASES.slice(0, 4)) {
+      it(`SC16-Kit-${width}-${fixture.status}: saved card and named eligibility work without JavaScript`, async () => {
         const { context, page, writes } = await openFixture(
           getBrowser(),
-          await render(savedFeatured({ isPublished: false })),
+          await renderSavedKit(savedFeatured(fixture.row)),
           width,
-          true,
         );
         try {
-          await page
-            .getByRole("textbox", { name: "Headline", exact: true })
-            .fill("UNSAVED draft headline");
-          await page.getByRole("textbox", { name: "Body", exact: true }).fill("UNSAVED draft body");
           const panel = page.locator('[data-testid="featured-preview"]');
+          expect(
+            await panel
+              .getByRole("heading", { name: "Saved content preview", exact: true })
+              .count(),
+          ).toBe(1);
+          expect(await panel.getByRole("heading", { name: /Homepage eligibility/i }).count()).toBe(
+            1,
+          );
           const item = panel.locator('[data-testid="featured-item"]');
           expect(await item.count()).toBe(1);
           expect(await item.innerText()).toContain(SAVED_TITLE);
           expect(await item.innerText()).toContain(SAVED_BODY);
-          expect(await panel.innerText()).not.toContain("UNSAVED");
-          expect(await panel.locator('[data-status="unpublished"]').innerText()).toBe(
-            "unpublished",
+          expect(
+            await item.getByRole("link", { name: SAVED_TITLE, exact: true }).getAttribute("href"),
+          ).toBe("https://example.com/community-night");
+          expect(
+            await item
+              .getByRole("img", { name: "A table ready for board games", exact: true })
+              .count(),
+          ).toBe(1);
+          expect(await panel.locator(`[data-status="${fixture.status}"]`).innerText()).toBe(
+            fixture.status,
           );
-          expect(await page.locator('[name="title"]').inputValue()).toBe("UNSAVED draft headline");
+          expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(1);
+          await page.getByRole("textbox", { name: "Headline", exact: true }).focus();
+          await page.keyboard.press("Tab");
+          expect(
+            await page
+              .locator('[name="body"]')
+              .evaluate((element) => element === document.activeElement),
+          ).toBe(true);
           expect(writes).toEqual([]);
         } finally {
           await context.close();
         }
       });
     }
+
+    it(`SC17-Kit-${width}: typing a draft never replaces a saved unpublished card`, async () => {
+      const { context, page, writes } = await openFixture(
+        getBrowser(),
+        await renderSavedKit(savedFeatured({ isPublished: false })),
+        width,
+        true,
+      );
+      try {
+        await page
+          .getByRole("textbox", { name: "Headline", exact: true })
+          .fill("UNSAVED draft headline");
+        await page.getByRole("textbox", { name: "Body", exact: true }).fill("UNSAVED draft body");
+        const panel = page.locator('[data-testid="featured-preview"]');
+        const item = panel.locator('[data-testid="featured-item"]');
+        expect(await item.count()).toBe(1);
+        expect(await item.innerText()).toContain(SAVED_TITLE);
+        expect(await item.innerText()).toContain(SAVED_BODY);
+        expect(await panel.innerText()).not.toContain("UNSAVED");
+        expect(await panel.locator('[data-status="unpublished"]').innerText()).toBe("unpublished");
+        expect(await page.locator('[name="title"]').inputValue()).toBe("UNSAVED draft headline");
+        expect(writes).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
   }
 }

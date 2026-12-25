@@ -365,7 +365,7 @@
       }
       var authSwaps = [
         ['header a[data-testid="signin"]', "/auth/discord"],
-        [".schedule-heading a.btn", "/join"],
+        [".schedule-heading a", "/join"],
       ].map(function (entry) {
         var target = document.querySelector(entry[0]);
         var source = page.querySelector(entry[0]);
@@ -373,7 +373,7 @@
         return { target: target, href: source && authHref(source, entry[1]) };
       });
       Array.from(next.querySelectorAll('a[data-testid="signin"]')).forEach(function (source) {
-        authHref(source, "/join/discord");
+        authHref(source, "/auth/discord");
       });
       var restoreAfterSwap = (opts.focus || opts.control) && ownsFocus();
       var byName = new Map();

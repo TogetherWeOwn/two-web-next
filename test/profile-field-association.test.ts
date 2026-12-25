@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { jsx } from "hono/jsx";
 import { describe, expect, it, vi } from "vitest";
-import { ProfilePage } from "../src/profiles/pages";
+import { renderProfile } from "./helpers/profile-view";
 
 const member = {
   id: "100000000000000001",
@@ -21,7 +20,7 @@ const base = {
 const render = (
   errors: Record<string, string>,
   values = { bio: "draft bio", games_text: "Go", timezone: "UTC" },
-): string => String(jsx(ProfilePage, { ...base, errors, values }));
+): string => renderProfile({ ...base, errors, values });
 
 describe("profile SSR field association", () => {
   it("bio error links the summary to the bio control with invalid state", () => {
@@ -62,7 +61,7 @@ describe("profile SSR field association", () => {
       timezone: "Choose a valid IANA timezone, e.g. America/Chicago.",
     });
     for (const id of ["profile-bio-error", "profile-games-text-error", "profile-timezone-error"]) {
-      expect(html).toMatch(new RegExp(`</label><p id="${id}"`));
+      expect(html).toMatch(new RegExp(`</label>\\s*<p id="${id}"`));
     }
   });
 
@@ -85,9 +84,9 @@ describe("profile SSR field association", () => {
       { bio: "<script>alert(1)</script>" },
       { bio: "<b>draft</b>", games_text: "<img>", timezone: "UTC" },
     );
-    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&lt;script>");
     expect(html).not.toContain("<script>alert(1)</script>");
-    expect(html).toContain("&lt;b&gt;draft&lt;/b&gt;");
+    expect(html).toContain("&lt;b>draft&lt;/b>");
   });
 
   it("every describedby token resolves to a node id, with no duplicate ids", () => {

@@ -1,6 +1,6 @@
 ---
 name: verify-two-web
-description: Verify TWO web visitor workflows in Chromium. Use for the Kit Game Picker, game page offers, saved games, price alerts, event search, past events, and calendar subscriptions without Discord or live prices.
+description: Verify TWO web visitor workflows in Chromium. Use for the Kit Game Picker, game page offers, saved games, price alerts, live Discord data, event search, past events, and calendar subscriptions without Discord or live prices.
 ---
 
 # Verify TWO web in Chromium
@@ -31,9 +31,9 @@ two_web_local() {
 two_web_local npm --prefix web run build
 ```
 
-Each command below starts its own instance and closes it on exit. Game Picker and the game page run the built Worker in Miniflare on a fresh loopback port. Calendar commands run the Kit renderer and shipped scripts inside Playwright with synthetic event rows.
+Each command below starts its own instance and closes it on exit. Game Picker, the game page and live Discord data run the built Worker in Miniflare on a fresh loopback port. Calendar commands run the Kit renderer and shipped scripts inside Playwright with synthetic event rows.
 
-The game page and saved games also need `DATABASE_URL` set to the [disposable test database](../../../docs/internals/15_testing.md#where-tests-live). Each run migrates its own schema there and drops it on exit. Prices come from the [recorded responses](../../../test/fixtures/two).
+The game page, saved games and live Discord data also need `DATABASE_URL` set to the [disposable test database](../../../docs/internals/15_testing.md#where-tests-live). Each run migrates its own schema there and drops it on exit. Prices come from the [recorded responses](../../../test/fixtures/two).
 
 ## Doctor
 
@@ -75,6 +75,8 @@ two_web_local "$skill/pick-game.mjs" "$proof/picker" | tee "$proof/picker.log"
 
 For the game page, run the `two_web_game` command in the selected feature file.
 
+For [live Discord data](features/live-discord.md), run the command in its feature file.
+
 For the calendar, run the `two_web_calendar` command in the selected feature file. Check the names of the passing cases. On failure, inspect the corresponding log in the printed directory.
 
 ## Evidence
@@ -89,4 +91,4 @@ The helpers and the calendar suites close what they start. Never kill by name. E
 
 ## Helpers
 
-[pick-game.mjs](pick-game.mjs) and [visit-game.mjs](visit-game.mjs) drive the pages. [offline-worker.mjs](offline-worker.mjs) starts the Worker and Chromium for both. The calendar commands use the existing Vitest browser suites.
+[pick-game.mjs](pick-game.mjs), [visit-game.mjs](visit-game.mjs) and [visit-live.mjs](visit-live.mjs) drive the pages. [offline-worker.mjs](offline-worker.mjs) starts the Worker and Chromium for all three. The calendar commands use the existing Vitest browser suites.

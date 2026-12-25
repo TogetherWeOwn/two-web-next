@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { jsx } from "hono/jsx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PROFILE_COPY,
@@ -9,7 +8,7 @@ import {
   PROFILE_NEW_MEMBER_TESTID,
   PROFILE_PENDING_TESTID,
 } from "../src/islands/contracts";
-import { ProfilePage } from "../src/profiles/pages";
+import { renderProfile } from "./helpers/profile-view";
 
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 
@@ -686,13 +685,8 @@ describe("shipped member-profile edit lifecycle", () => {
     await flush();
     expect(f.form.elements.bio!.value).toBe("Keep this draft");
     expect(f.departure().defaultPrevented).toBe(true);
-    const recoveryLink = f
-      .notice("profile-session-expired")
-      ?.querySelector('[data-testid="profile-recovery-link"]');
+    const recoveryLink = f.notice("profile-session-expired")?.querySelector("a");
     expect(recoveryLink?.href).toContain("/auth/recover?next=");
-    for (const link of f.notice("profile-session-expired")!.querySelector("p")!.children)
-      link.dispatch("click", { button: 0 });
-    expect(f.departure().defaultPrevented).toBe(true);
     recoveryLink?.dispatch("click", { button: 1 });
     expect(f.departure().defaultPrevented).toBe(true);
     recoveryLink?.dispatch("click", { button: 0, ctrlKey: true });
@@ -1064,7 +1058,7 @@ describe("shipped member-profile edit lifecycle", () => {
       const expired = f.notice("profile-session-expired")!;
       expect(expired.getAttribute("role")).toBe("alert");
       expect(expired.textContent).toContain("Your session expired. Your changes are still here.");
-      expect(expired.querySelector('[data-testid="profile-recovery-link"]')?.href).toBe(
+      expect(expired.querySelector("a")?.href).toBe(
         `/auth/recover?next=${encodeURIComponent("/members/100000000000000001?edit=1&tab=games")}`,
       );
       expect(f.document.activeElement).toBe(expired);
@@ -1117,13 +1111,11 @@ describe("shipped member-profile edit lifecycle", () => {
     const expired = f.notice("profile-session-expired")!;
     expect(expired.getAttribute("role")).toBe("alert");
     expect(f.document.activeElement).toBe(expired);
-    expect(expired.querySelector('[data-testid="profile-recovery-link"]')?.href).toBe(
+    expect(expired.querySelector("a")?.href).toBe(
       `/auth/recover?next=${encodeURIComponent("/members/100000000000000001?tab=games")}`,
     );
     expect(f.departure().defaultPrevented).toBe(true);
-    expired
-      .querySelector('[data-testid="profile-recovery-link"]')
-      ?.dispatch("click", { button: 0 });
+    expired.querySelector("a")?.dispatch("click", { button: 0 });
     expect(f.departure().defaultPrevented).toBe(false);
     f.edit.dispatch("click");
     expect(f.notice("profile-session-expired")).toBe(expired);
@@ -1167,7 +1159,7 @@ describe("shipped member-profile edit lifecycle", () => {
   });
 
   it("preserves the visible no-JS POST form and hides enhancement-only re-edit control", () => {
-    const html = jsx(ProfilePage, {
+    const html = renderProfile({
       member: {
         id: "100000000000000001",
         username: "Fixture",
@@ -1178,13 +1170,13 @@ describe("shipped member-profile edit lifecycle", () => {
       },
       isOwner: true,
       appUrl: "https://next.example.test",
-    }).toString();
+    });
     expect(html).toMatch(
       /<form method="post" action="\/members\/100000000000000001" data-testid="profile-form">/,
     );
     expect(html).toContain('name="_method" value="PATCH"');
     expect(html).toMatch(
-      /<div data-testid="profile-edit-control" hidden=""><button class="btn" type="button" data-testid="profile-edit-again">/,
+      /<div data-testid="profile-edit-control" hidden=""><button[^>]* type="button" data-testid="profile-edit-again">/,
     );
     expect(html).toContain('data-testid="profile-bio"');
     expect(html).toContain('data-testid="profile-games"');
@@ -1192,7 +1184,7 @@ describe("shipped member-profile edit lifecycle", () => {
     expect(html).toContain('name="website"');
     expect(html).toContain('name="formOpenedAt"');
     expect(html).toContain('type="reset" data-testid="profile-cancel"');
-    const viewer = jsx(ProfilePage, {
+    const viewer = renderProfile({
       member: {
         id: "100000000000000001",
         username: "Fixture",
@@ -1203,7 +1195,7 @@ describe("shipped member-profile edit lifecycle", () => {
       },
       isOwner: false,
       appUrl: "https://next.example.test",
-    }).toString();
+    });
     expect(viewer).not.toContain('data-testid="profile-edit-again"');
     expect(viewer).not.toContain('data-testid="profile-new-member"');
   });

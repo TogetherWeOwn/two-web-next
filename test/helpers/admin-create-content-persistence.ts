@@ -1,13 +1,10 @@
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildEventCreateView } from "../../src/admin/kit-event-create";
-import { adminApp } from "../../src/admin/routes";
+import { adminApp } from "./admin-app";
 import { activityLog, events } from "../../src/db/admin-schema";
-import type { Env } from "../../src/env";
 import { getPublicEvent } from "../../src/events/reads";
-import { registerDetailRoutes } from "../../src/events/routes";
-import { sameOrigin } from "../../src/same-origin";
+import { siteApp } from "./site-app";
 import { createMemorySessionStore } from "../../src/sessions";
 import { decode, fields, nativeForm, values } from "./admin-create-content-form";
 import { compileKitForms } from "./admin-validation-correction";
@@ -36,14 +33,7 @@ export function registerCreateContentPersistenceAcceptance() {
     ) {
       const sessions = createMemorySessionStore();
       const cookie = actor ? await cookieFor(sessions, actor) : "";
-      const app = new Hono<{ Bindings: Env }>()
-        .use("*", sameOrigin)
-        .route("/admin", adminApp({ sessionStore: sessions, db: fixture.db }));
-      registerDetailRoutes(
-        app,
-        async () => null,
-        async () => null,
-      );
+      const app = adminApp({ sessionStore: sessions, db: fixture.db });
       const bindings = { ...env, ADMIN_DB: fixture.db };
       const response = await app.request(
         "/admin/events",
@@ -59,7 +49,7 @@ export function registerCreateContentPersistenceAcceptance() {
         },
         bindings,
       );
-      return { response, app, bindings };
+      return { response, bindings };
     }
 
     for (const state of ["populated", "blank", "whitespace", "omitted"] as const) {
@@ -76,7 +66,7 @@ export function registerCreateContentPersistenceAcceptance() {
           }),
         );
         if (state === "omitted") for (const field of fields) form.body.delete(field.name);
-        const { response, app, bindings } = await submit(form.body);
+        const { response, bindings } = await submit(form.body);
         expect(response.status).toBe(303);
         const redirect = new URL(response.headers.get("location")!, env.APP_URL);
         expect(redirect.pathname).toMatch(/^\/admin\/events\/[0-9A-Z]{26}$/);
@@ -117,13 +107,13 @@ export function registerCreateContentPersistenceAcceptance() {
           }),
         ]);
         const path = `/e/${row.eventKey}`;
-        const draft = await app.request(path, {}, bindings);
+        const draft = await siteApp.request(path, {}, bindings);
         expect(draft.status).toBe(403);
         expect(await draft.text()).not.toContain('data-testid="event-organizer"');
 
         await fixture.db.update(events).set({ status: "published" }).where(eq(events.id, row.id));
         expect(await getPublicEvent(fixture.db, row.eventKey)).toMatchObject(expected);
-        const published = await app.request(path, {}, bindings);
+        const published = await siteApp.request(path, {}, bindings);
         expect(published.status).toBe(200);
         expect(published.headers.get("cache-control")).toContain("private");
         expect(published.headers.get("cache-control")).toContain("no-store");

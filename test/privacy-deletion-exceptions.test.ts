@@ -9,8 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file: string): string => readFileSync(resolve(root, file), "utf8");
 
 function deletionSection(markdown: string): string {
-  const start = markdown.indexOf("## What deletion does");
-  const end = markdown.indexOf("## Changes to this policy");
+  const start = markdown.indexOf("## 8. Deleting your data");
+  const end = markdown.indexOf("## 9. Changes to this policy");
   expect(start, "policy needs a deletion section").toBeGreaterThanOrEqual(0);
   expect(end, "policy needs a Changes section after deletion").toBeGreaterThan(start);
   return markdown.slice(start, end);
@@ -62,9 +62,9 @@ describe("deletion-exception inventory", () => {
   });
 
   it("ships as a new numbered version with priors preserved and the bundle regenerated", () => {
-    expect(POLICY_VERSION).toBe(16);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
-    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    expect(POLICY_VERSION).toBe(18);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v18.md");
+    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
       expect(
         existsSync(resolve(root, `content/privacy-policy-v${prior}.md`)),
         `prior policy version v${prior} must stay in history`,

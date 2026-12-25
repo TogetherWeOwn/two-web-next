@@ -1,7 +1,3 @@
-<script lang="ts">
-import JoinNotice from "#lib/JoinNotice.svelte";
-</script>
-
 <section class="highlights" aria-labelledby="community-heading" data-testid="home-guest-intro">
   <div class="band-head">
     <h2 id="community-heading">What happens here.</h2>
@@ -30,13 +26,10 @@ import JoinNotice from "#lib/JoinNotice.svelte";
     </li>
   </ul>
   <section class="discord-preview" aria-labelledby="discord-heading">
-    <h3 id="discord-heading">In the Discord</h3>
-    <p>Visit the join page for the server preview and ways to join.</p>
-    <JoinNotice />
-    <p>
-      <a href="/join#join-heading" data-testid="home-widget-link">View the Discord lobby</a>
-      {" · "}
-      <a href="/discord" data-testid="home-discord-invite">Open Discord</a>
-    </p>
+    <div>
+      <h3 id="discord-heading">In the Discord</h3>
+      <p>Visit the join page for the server preview and ways to join.</p>
+    </div>
+    <a class="btn secondary" href="/join#join-heading" data-testid="home-widget-link">View the Discord lobby</a>
   </section>
 </section>

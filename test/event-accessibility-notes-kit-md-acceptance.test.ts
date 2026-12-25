@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
 import type { Db } from "../src/db/index";
 import { events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
@@ -192,7 +192,7 @@ async function kitGuestHtml(
   return renderDetail(model as unknown as Record<string, unknown>);
 }
 
-async function honoGuestHtml(
+async function servedGuestHtml(
   notes: string | null,
   description: string | null = "Bring a friend & a board.",
 ): Promise<string> {
@@ -219,13 +219,13 @@ async function honoGuestHtml(
     transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
   });
   const sessionStore = createMemorySessionStore();
-  const honoEnv = {
+  const servedEnv = {
     APP_URL: `${APP_URL}/`,
     SESSION_SECRET: SECRET,
     SESSION_STORE: sessionStore,
     ADMIN_DB: db as unknown as Db,
   } as unknown as Env;
-  const res = await app.request(`/e/${KEY}`, {}, honoEnv);
+  const res = await app.request(`/e/${KEY}`, {}, servedEnv);
   expect(res.status).toBe(200);
   return res.text();
 }
@@ -329,9 +329,9 @@ describe("kit detail presentation: accessibility section", () => {
   });
 });
 
-describe("hono detail twin: accessibility section", () => {
+describe("served event detail: accessibility section", () => {
   it("carries the same pinned testid, heading and trimmed notes", async () => {
-    const html = await honoGuestHtml(PADDED_NOTES);
+    const html = await servedGuestHtml(PADDED_NOTES);
     expect(html).toContain(`data-testid="${ACCESSIBILITY_TESTID}"`);
     expect(html).toContain(ACCESSIBILITY_HEADING);
     expect(html).toContain(NOTES);
@@ -339,7 +339,7 @@ describe("hono detail twin: accessibility section", () => {
   });
 
   it("PIN: orders the section after About and before the join pitch", async () => {
-    const html = await honoGuestHtml(NOTES);
+    const html = await servedGuestHtml(NOTES);
     const about = html.indexOf("About this event");
     const notes = html.indexOf("event-accessibility-heading");
     const pitch = html.indexOf('data-testid="event-join-pitch"');
@@ -351,24 +351,24 @@ describe("hono detail twin: accessibility section", () => {
   });
 
   it("PIN: renders no section when notes are absent", async () => {
-    const html = await honoGuestHtml(null);
+    const html = await servedGuestHtml(null);
     expect(html).not.toContain("event-accessibility");
   });
 
   it("PIN: escapes hostile notes", async () => {
-    const html = await honoGuestHtml(HOSTILE_NOTES);
+    const html = await servedGuestHtml(HOSTILE_NOTES);
     expect(html).not.toContain("<script>alert");
-    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&lt;script>");
   });
 });
 
-describe("twin parity: accessibility section", () => {
-  it("both renderers share heading markup, testid and order", async () => {
-    const [kit, hono] = await Promise.all([
+describe("accessibility section on the served page and component", () => {
+  it("both share heading markup, testid and order", async () => {
+    const [kit, served] = await Promise.all([
       kitGuestHtml(PADDED_NOTES),
-      honoGuestHtml(PADDED_NOTES),
+      servedGuestHtml(PADDED_NOTES),
     ]);
-    for (const html of [kit, hono]) {
+    for (const html of [kit, served]) {
       expect(html).toContain(ACCESSIBILITY_HEADING);
       expect(html).toContain(`data-testid="${ACCESSIBILITY_TESTID}"`);
       const about = html.indexOf("About this event");

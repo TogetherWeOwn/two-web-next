@@ -1,13 +1,13 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { getEventNeighbors, listRelatedEvents, type EventLink } from "../src/events/reads";
-import { fmt } from "../src/events/pages-shared";
+import { fmt } from "../src/events/date-format";
 import {
   createMemorySessionStore,
   hashToken,
@@ -245,11 +245,11 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
   );
 
   it.each([
-    ["2030-01-10T20:00:00Z", "2030-01-11T01:00:00Z", "GMT", "GMT-05:00"],
-    ["2030-07-10T19:00:00Z", "2030-07-11T00:00:00Z", "GMT+01:00", "GMT-04:00"],
+    ["2030-01-10T20:00:00Z", "2030-01-11T01:00:00Z"],
+    ["2030-07-10T19:00:00Z", "2030-07-11T00:00:00Z"],
   ])(
     "distinguishes equal host-local related times across zones at %s",
-    async (londonStart, newYorkStart, londonOffset, newYorkOffset) => {
+    async (londonStart, newYorkStart) => {
       const london = row(3, { startsAt: new Date(londonStart!), timezone: "Europe/London" });
       const newYork = row(4, { startsAt: new Date(newYorkStart!), timezone: "America/New_York" });
       const html = await (
@@ -261,16 +261,18 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
         london.startsAt.toISOString(),
         newYork.startsAt.toISOString(),
       ]);
-      expect(times[0]![2]).toContain(`20:00 ${londonOffset}`);
-      expect(times[1]![2]).toContain(`20:00 ${newYorkOffset}`);
+      expect(times[0]![2]).toContain(`20:00 Europe/London`);
+      expect(times[1]![2]).toContain(`01:00 Europe/London`);
       expect(times[0]![2]).not.toBe(times[1]![2]);
     },
   );
 
-  it("falls back to an explicit UTC instant for an invalid related-event zone", async () => {
+  it("uses the current event zone even for a related event with an invalid zone", async () => {
     const sibling = row(3, { timezone: "Invalid/Zone" });
     const html = await (await pageFixture(row(2), null, null, [sibling]).request()).text();
-    expect(html).toContain(`<time datetime="${NOW.toISOString()}">${NOW.toISOString()}</time>`);
+    expect(html).toContain(
+      `<time datetime="${NOW.toISOString()}">Thu 10 Jan, 20:00 Europe/London</time>`,
+    );
   });
 
   it.each(["published", "draft", "past"] as const)(
@@ -354,11 +356,11 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
   it("keeps draft authorization and cancelled 410 ahead of navigation reads", async () => {
     const draft = pageFixture(row(2, { status: "draft" }));
     expect((await draft.request()).status).toBe(403);
-    expect(draft.queries).toHaveLength(3);
+    expect(draft.queries).toHaveLength(1);
     const mod = await draft.request({ headers: { cookie: await cookie(draft.env, true) } });
     expect(mod.status).toBe(200);
     expect(mod.headers.get("cache-control")).toBe("private, no-store");
-    expect(draft.queries.slice(6)).toHaveLength(6);
+    expect(draft.queries.slice(4)).toHaveLength(6);
     const cancelled = pageFixture(row(2, { status: "cancelled" }));
     const gone = await cancelled.request();
     expect(gone.status).toBe(410);
@@ -368,7 +370,7 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
     for (const q of cancelled.queries) {
       expect(q.sql).not.toMatch(/"starts_at" [<>]/);
     }
-    const relatedQuery = cancelled.queries[3]!;
+    const relatedQuery = cancelled.queries.find((q) => q.sql.includes('"events"."ends_at" >='))!;
     expect(relatedQuery.sql).toContain('"events"."status" =');
     expect(relatedQuery.sql).toContain('"events"."ends_at" >=');
     expect(goneHtml).toContain('data-testid="event-cancelled-alternatives"');
@@ -394,7 +396,7 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
     const section = cancelledAlternativesSection(html);
     expect(section).toContain(fmt(venueSibling.startsAt, venueSibling.timezone));
     expect(section).toContain(fmt(rovingSibling.startsAt, rovingSibling.timezone));
-    expect(section).toContain(" · The lobby");
+    expect(section).toMatch(/·\s*The lobby/);
     expect(section).not.toContain(fmt(cancelledEvent.startsAt, cancelledEvent.timezone));
     expect(section).not.toContain("null");
   });
@@ -409,7 +411,7 @@ describe("event navigation SQL and SSR (local fixtures)", () => {
     expect(html).toContain("&lt;img");
     expect(html).not.toContain("<img src=x");
     expect(html).not.toContain("<script>bad</script>");
-    expect(html).toContain("15:00");
+    expect(html).toContain("20:00 Europe/London");
   });
 });
 

@@ -1,15 +1,9 @@
-import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 import type { Env } from "../env";
-import { renderNotFoundDocument } from "../error-pages";
-import {
-  databaseUnavailable,
-  endpointFailure,
-  notFoundHandler,
-  unhandledEndpointError,
-} from "../error-responses";
+import { renderNotFoundDocument } from "../error-responses";
+import { databaseUnavailable, endpointFailure, unhandledEndpointError } from "../error-responses";
 import { BRANDED_NOT_FOUND } from "../http/not-found";
 import { safeRequestId } from "../http/request-log";
-import { fetchPublicReadGuard, publicReadGuard, type Ctx } from "./routes-shared";
+import { fetchPublicReadGuard } from "./routes-shared";
 
 export interface EventReadWire {
   env: Env;
@@ -24,9 +18,9 @@ export interface EventReadWire {
   res: { headers: Headers };
   requestId: string | undefined;
   header(name: string, value: string): void;
-  body(body: string | null, status?: StatusCode, headers?: Record<string, string>): Response;
-  json(body: object, status?: ContentfulStatusCode, headers?: Record<string, string>): Response;
-  text(body: string, status: ContentfulStatusCode, headers?: Record<string, string>): Response;
+  body(body: string | null, status?: number, headers?: Record<string, string>): Response;
+  json(body: object, status?: number, headers?: Record<string, string>): Response;
+  text(body: string, status: number, headers?: Record<string, string>): Response;
   redirect(location: string, status: 301 | 302): Response;
   notFound(): Promise<Response>;
   databaseUnavailable(): Response | Promise<Response>;
@@ -81,8 +75,7 @@ export async function fetchEventRead(
         status: BRANDED_NOT_FOUND.status,
         headers: withHeaders(BRANDED_NOT_FOUND.headers),
       }),
-    databaseUnavailable: () =>
-      endpointFailure(request, env.DISCORD_INVITE_URL, requestId, headers, true),
+    databaseUnavailable: () => endpointFailure(request, requestId, headers, true),
     admit: () => fetchPublicReadGuard(request, env, requestId, format),
   };
   let response: Response;
@@ -90,35 +83,9 @@ export async function fetchEventRead(
     response = await read(input);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    response = await unhandledEndpointError(
-      error,
-      request,
-      route,
-      env.DISCORD_INVITE_URL,
-      requestId,
-      headers,
-    );
+    response = await unhandledEndpointError(error, request, route, requestId, headers);
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
-}
-
-export function honoReadWire(c: Ctx): EventReadWire {
-  return {
-    env: c.env,
-    req: c.req,
-    get res() {
-      return c.res;
-    },
-    requestId: c.get("requestId"),
-    header: c.header,
-    body: c.newResponse,
-    json: c.json,
-    text: c.text,
-    redirect: c.redirect,
-    notFound: () => notFoundHandler(c),
-    databaseUnavailable: () => databaseUnavailable(c),
-    admit: () => publicReadGuard(c),
-  };
 }
 
 function decodeQueryPart(part: string): string {

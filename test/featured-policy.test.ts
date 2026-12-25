@@ -1,8 +1,10 @@
+import { siteRoutes } from "./helpers/route-inventory";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { readFileSync, readdirSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { activityLog, featuredContents } from "../src/db/admin-schema";
 import { listVisibleFeatured } from "../src/featured";
@@ -16,7 +18,7 @@ import {
   isFeaturedPubliclyVisible,
 } from "../src/featured-policy";
 import { createMemorySessionStore, type SessionStore } from "../src/sessions";
-import rawApp from "../src/index";
+
 import app from "./app";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -103,7 +105,7 @@ describe("featured policy statement (pure, DB-free)", () => {
     // the inventory guard (test/helpers/route-inventory.ts) before comparing.
     const mounted = [
       ...new Set(
-        rawApp.routes
+        siteRoutes()
           .filter((r) => r.method === "POST" && r.path.includes("featured"))
           .map((r) => `${r.method} ${r.path}`),
       ),
@@ -116,9 +118,9 @@ describe("featured write surface (DB-free source allowlist)", () => {
   it("registers exactly the four moderator write routes, no public featured writer", () => {
     const writes = [
       ...new Set(
-        adminApp(createMemorySessionStore())
-          .routes.filter((r) => r.method === "POST" && r.path.includes("featured"))
-          .map((r) => `${r.method} ${r.path}`),
+        siteRoutes()
+          .filter((r) => r.method === "POST" && r.path.includes("featured"))
+          .map((r) => `${r.method} ${r.path.replace(/^\/admin/, "")}`),
       ),
     ].sort();
     expect(writes).toEqual([
@@ -326,7 +328,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured policy (agent-testdb)", () 
         SESSION_STORE: createMemorySessionStore(),
       } as EnvWithAdminDb);
       expect(res.status).toBe(200);
-      const html = await res.text();
+      const html = withoutSvelteMarkers(await res.text());
       for (const title of ["Inside", "Open", "Start exact"])
         expect(html).toContain(`<h3>${title}</h3>`);
       for (const title of ["Draft", "Future", "Past", "End exact"])

@@ -93,15 +93,15 @@
     var marker = "?next=";
     var at = raw.indexOf(marker);
     var base = at === -1 ? raw : raw.slice(0, at);
-    if (base !== "/join/discord") return fallback;
-    if (at === -1) return "/join/discord";
+    if (base !== "/auth/discord") return fallback;
+    if (at === -1) return "/auth/discord";
     var next;
     try {
       next = decodeURIComponent(raw.slice(at + marker.length));
     } catch {
       return fallback;
     }
-    return "/join/discord?next=" + encodeURIComponent(next);
+    return "/auth/discord?next=" + encodeURIComponent(next);
   }
   function safeRecoveryUrl(raw) {
     var prefix = "/auth/recover?next=";
@@ -114,7 +114,7 @@
   }
   var loginUrl = safeLoginUrl(
     root.getAttribute("data-login-url"),
-    "/join/discord?next=" +
+    "/auth/discord?next=" +
       encodeURIComponent(typeof location !== "undefined" ? location.pathname : "/"),
   );
   function isSameEventPath(pathname) {
@@ -202,28 +202,6 @@
     });
   }
 
-  // The approved join notice (src/join-notice.ts). test/join-notice.test.ts keeps the wording in step.
-  function joinNotice() {
-    var p = document.createElement("p");
-    p.className = "join-notice";
-    [
-      "TWO is open only to adults aged 18 or older who live outside the EU/EEA and the UK. By joining or signing in, you agree to our ",
-      ["Terms of Use", "/terms"],
-      " and ",
-      ["Privacy Policy", "/privacy"],
-      ".",
-    ].forEach(function (part) {
-      var node = document.createTextNode(part);
-      if (typeof part !== "string") {
-        node = document.createElement("a");
-        node.textContent = part[0];
-        node.href = part[1];
-      }
-      p.appendChild(node);
-    });
-    return p;
-  }
-
   function notice(testid, role, text, withLogin, shouldFocus, recoveryHref) {
     clearOutcome();
     var old = root.querySelector('[data-testid="' + testid + '"]');
@@ -237,7 +215,7 @@
     el.setAttribute("tabindex", "-1");
     el.textContent = text;
     if (withLogin) {
-      el.appendChild(joinNotice());
+      el.appendChild(document.createTextNode(" "));
       var a = document.createElement("a");
       a.href = recoveryHref || loginUrl;
       a.textContent = COPY.guestCta;

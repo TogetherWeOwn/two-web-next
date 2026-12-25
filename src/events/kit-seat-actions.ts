@@ -69,7 +69,7 @@ export function kitSeatActionBar(
       state: "guest",
       title: "Log in to RSVP",
       detail: model.rsvpOpen ? KIT_SIGNUPS_OPEN : "Paused",
-      href: eventJoinHref("/join/discord", model.joinReturnTo, model.joinSource),
+      href: eventJoinHref("/auth/discord", model.joinReturnTo, model.joinSource),
       label: RSVP_COPY.guestCta,
     } as const;
   }

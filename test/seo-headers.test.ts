@@ -1,11 +1,11 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
-import rawApp from "../src/index";
+import rawApp from "./helpers/site-app";
 import app from "./app";
 import { robotsTagFor, SECURITY_HEADERS } from "../src/headers";
 import { robotsTagFor as robotsDecision } from "../src/http/robots";
 import { fetchApp, requestApp } from "./helpers/fetch-app";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
@@ -270,14 +270,12 @@ describe("static leaves (DB-free floor)", () => {
     }
   });
 
-  it("/privacy renders the versioned policy with a join CTA and no scripts", async () => {
+  it("/privacy renders the versioned policy with no scripts", async () => {
     const html = await (await app.request("/privacy", {}, env)).text();
-    expect(html).toContain("Privacy policy");
-    expect(html).toContain("Version 16");
+    expect(html).toContain("Privacy Policy");
     expect(html).toContain('data-testid="privacy-policy"');
-    expect(html).toContain('data-testid="privacy-join"');
-    expect(html).toContain("<h2>What changes for members</h2>");
-    expect(html).toContain("<h2>What deletion does</h2>");
+    expect(html).toContain('<h2 id="information-we-collect">2. Information we collect</h2>');
+    expect(html).toContain('<h2 id="deleting-your-data">8. Deleting your data</h2>');
     expect(html).toContain("legal@two.gg");
     expect(html).not.toContain("<script");
   });
@@ -311,8 +309,8 @@ describe("homepage degraded fallback", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("Together We Own");
-    expect(html).toContain("The lobby is open.");
-    expect(html).toContain("No application. No interview.");
+    expect(html).toContain("The lobby is <em>open</em>.");
+    expect(html).toContain("No tryout, no skill bar");
     expect(html).toContain("Not a crowd. A place that knows your name.");
     expect(html).toContain('data-testid="join"');
     expect(html).not.toContain('data-testid="member-count"');
@@ -335,7 +333,7 @@ describe("profile share tags (TOG-6793)", () => {
     ]);
     return {
       sessions,
-      app: profilesApp({ sessionStore: sessions, store, accessLog: async () => true }),
+      app: profilePages({ sessionStore: sessions, store, accessLog: async () => true }),
     };
   }
 
@@ -462,7 +460,7 @@ describe("security headers per route class", () => {
       expect(res.headers.get("cache-control"), url).toBe("no-store, private");
       expect(res.headers.get("X-Robots-Tag"), url).toBe("noindex, nofollow");
     }
-    const prod = await rawApp.request("https://togetherweown.com/", {}, apex);
+    const prod = await app.request("https://togetherweown.com/", {}, apex);
     expect(prod.status).toBe(200);
     expect(prod.headers.get("X-Robots-Tag")).toBeNull();
     const preview = { ...env, APP_URL: "https://preview.example.test" };
@@ -516,8 +514,7 @@ describe("security headers per route class", () => {
   });
 
   it("never emits Strict-Transport-Security from the app: the edge owns HSTS (TOG-8729)", async () => {
-    // Hono defaults strictTransportSecurity on; src/index.tsx explicitly
-    // disables it, so a local dev server can never pin a machine to HTTPS.
+    // Local servers must never pin a development machine to HTTPS.
     for (const path of ["/", "/about", "/up"]) {
       const res = await app.request(path, {}, env);
       expect(res.headers.get("Strict-Transport-Security"), path).toBeNull();
@@ -576,10 +573,7 @@ describe("URL freeze + no soft 404s", () => {
   });
 });
 
-// * The nginx template has no Workers equivalent: the edge (Cloudflare)
-// owns HSTS there, so this card explicitly disables Hono's default HSTS
-// (strictTransportSecurity: false in src/index.tsx) and pins its absence
-// instead of asserting on a file that does not exist.
+// Cloudflare owns HSTS. The mapping below checks its absence from app responses.
 describe("mapping table", () => {
   it("names only sections that exist in this file", async () => {
     const { readFileSync } = await import("node:fs");

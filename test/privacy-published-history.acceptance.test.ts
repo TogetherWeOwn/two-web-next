@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { POLICY_FILE, POLICY_VERSION, renderPolicyMarkdown } from "../src/privacy";
+import { POLICY_FILE, POLICY_VERSION, renderPolicyPage } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import app from "./app";
 import {
@@ -13,75 +13,8 @@ import {
   guardedPrivacyEnv,
   historyRoot,
   renderPrivacyHistory,
-  type HistoryTarget,
   type PrivacyHistoryFixture,
 } from "./helpers/privacy-published-history";
-
-const REQUIRED_PUBLISHED = [
-  {
-    id: "v15",
-    version: 15,
-    sourcePath: "content/privacy-policy-v15.md",
-    sourceCommit: "d57a21492351ef4e531b3c71d4218c37859b9414",
-    blob: "39c99f74d82be67f5ec1503700a646509b153c0a",
-  },
-  {
-    id: "v14",
-    version: 14,
-    sourcePath: "content/privacy-policy-v14.md",
-    sourceCommit: "8724b2a6495bda79e06d5e1a08490ed501556083",
-    blob: "3330284e16d33238ce46efc2bae5f7f2324406a4",
-  },
-  {
-    id: "v13",
-    version: 13,
-    sourcePath: "content/privacy-policy-v13.md",
-    sourceCommit: "8724b2a6495bda79e06d5e1a08490ed501556083",
-    blob: "1f83bf5fd1f84c8693e70819c516908148607e2b",
-  },
-  {
-    id: "v12",
-    version: 12,
-    sourcePath: "content/privacy-policy-v12.md",
-    sourceCommit: "8724b2a6495bda79e06d5e1a08490ed501556083",
-    blob: "21473a597effd3da490d61c02e4b76b665098d92",
-  },
-  {
-    id: "v11",
-    version: 11,
-    sourcePath: "content/privacy-policy-v11.md",
-    sourceCommit: "11f3150857572ffc6d6cc6c57fe957acc9881475",
-    blob: "86a454a1b8387c7ac20442075fe09ba3ee7bb311",
-  },
-  {
-    id: "v9",
-    version: 9,
-    sourcePath: "content/privacy-policy-v9.md",
-    sourceCommit: "7e1094e200b8e96a5d1be25f7f34307a161d904c",
-    blob: "bd808c7fca3d534d1139e6fddb9693404913f5e4",
-  },
-  {
-    id: "v8",
-    version: 8,
-    sourcePath: "content/privacy-policy-v8.md",
-    sourceCommit: "c38ba12503dda028ae89b60d5de3367e3dd323b5",
-    blob: "58501a96332125cc891deb98384be1640e5734c4",
-  },
-  {
-    id: "v6",
-    version: 6,
-    sourcePath: "content/privacy-policy-v6.md",
-    sourceCommit: "c7d10e68af4561c2878781a3655862c517a6de6f",
-    blob: "9b9fa33f5a25302846a69763579b20264501a230",
-  },
-  {
-    id: "v5",
-    version: 5,
-    sourcePath: "content/privacy-policy-v5.md",
-    sourceCommit: "1846a6f2fbf2c956b07f72fb8c0eee76cb92c0ad",
-    blob: "77d7b1c75f5b9f0df93971facaec890ab4eddd75",
-  },
-] as const;
 
 let fixture: PrivacyHistoryFixture;
 let fetches: number;
@@ -92,39 +25,12 @@ beforeEach(() => {
   fetches = 0;
   vi.stubGlobal("fetch", async () => {
     fetches += 1;
-    throw new Error("Published history acceptance forbids external requests");
+    throw new Error("Privacy page acceptance forbids external requests");
   });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-function entries(): readonly HistoryTarget[] {
-  expect(
-    fixture.history.PREVIOUS_PUBLISHED_POLICIES,
-    "PH-01: missing explicit previous-published metadata authority in src/privacy-history.ts",
-  ).toBeInstanceOf(Array);
-  return fixture.history.PREVIOUS_PUBLISHED_POLICIES!;
-}
-
-function historyList(html: string) {
-  const heading = /<h2\b[^>]*>\s*Previous published versions\s*<\/h2>/i.exec(html);
-  expect(
-    heading,
-    "PH-02: privacy must expose a native Previous published versions heading",
-  ).not.toBeNull();
-  const following = html.slice(heading!.index + heading![0].length);
-  const list = /<(ul|ol)\b[^>]*>[\s\S]*?<\/\1>/i.exec(following);
-  expect(list, "PH-02: history must be a native list, not JS-only controls").not.toBeNull();
-  return { html: list![0], introduction: following.slice(0, list!.index) };
-}
-
-function links(html: string) {
-  return [...html.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((match) => ({
-    href: match[1]!,
-    label: match[2]!,
-  }));
-}
 
 function sha256(value: string | Buffer) {
   return createHash("sha256").update(value).digest("hex");
@@ -145,144 +51,26 @@ const stripHtmlComments = (html: string): string => {
   return out;
 };
 
-describe("published privacy history: metadata and source integrity", () => {
-  it("PH-01 requires stable IDs, descending order and evidence-backed eligible earlier sources", () => {
-    const values = entries();
-    expect(values.map(({ id }) => id)).toEqual(REQUIRED_PUBLISHED.map(({ id }) => id));
-    expect(new Set(values.map(({ id }) => id)).size).toBe(values.length);
-    for (const [index, value] of values.entries()) {
-      expect(value.version).toBeLessThan(16);
-      expect(value.id).toBe(`v${value.version}`);
-      if (index > 0) expect(values[index - 1]!.version).toBeGreaterThan(value.version);
-      expect(value.sourceCommit).toMatch(/^[0-9a-f]{40}$/);
-      expect(value.sourcePath).toBe(`content/privacy-policy-v${value.version}.md`);
-      expect(value.href).toBe(
-        `https://github.com/TogetherWeOwn/two-web-next/blob/${value.sourceCommit}/${value.sourcePath}`,
-      );
-      const url = new URL(value.href);
-      expect(url.username + url.password + url.search + url.hash).toBe("");
-      const evidence = REQUIRED_PUBLISHED.find(({ id }) => id === value.id)!;
-      expect(value.sourceCommit).toBe(evidence.sourceCommit);
-      const gitBlob = execFileSync("git", ["hash-object", value.sourcePath], {
-        cwd: historyRoot,
-        encoding: "utf8",
-      }).trim();
-      expect(gitBlob).toBe(evidence.blob);
-      expect(
-        execFileSync("git", ["ls-files", "--error-unmatch", value.sourcePath], {
-          cwd: historyRoot,
-          encoding: "utf8",
-        }).trim(),
-      ).toBe(evidence.sourcePath);
-    }
+describe("Kit privacy page", () => {
+  it("preserves the current legal body, no JS, public load cache and zero state reads", async () => {
+    const signed = await renderPrivacyHistory(fixture);
+    expect(signed.status).toBe(200);
+    expect(signed.touches).toEqual([]);
+    expect(signed.headers["cache-control"]).toBe("public, max-age=3600");
+    expect(signed.headers["set-cookie"]).toBeUndefined();
+    expect(signed.html).not.toMatch(/<script\b|data-island=/i);
+    const body = signed.html.match(
+      /<article\b[^>]*data-testid="privacy-policy"[^>]*>([\s\S]*?)<\/article>/,
+    )?.[1];
+    expect(body === undefined ? body : stripHtmlComments(body)).toBe(
+      renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
+    );
     expect(fetches).toBe(0);
-  });
-
-  it.each([
-    "v1",
-    "v2",
-    "v3",
-    "v4",
-    "v7",
-    "v16",
-    "v0",
-    "v999",
-    "latest",
-    "",
-    "../privacy-policy-v7.md",
-    "https://example.test/",
-  ])(
-    "PH-03 refuses current/future/unpublished/unknown target %j locally with bounded remediation",
-    async (id) => {
-      expect(
-        fixture.history.checkPublishedPolicyTarget,
-        "PH-03: missing local target checker",
-      ).toBeTypeOf("function");
-      const result = (await fixture.history.checkPublishedPolicyTarget!(id)) as Record<
-        string,
-        unknown
-      >;
-      expect(result).toMatchObject({ ok: false, code: "unknown_policy_version", retryable: false });
-      expect(result.next_action).toBeTypeOf("string");
-      expect(String(result.next_action)).toMatch(/published|version|privacy/i);
-      expect(String(result.next_action).length).toBeGreaterThan(10);
-      expect(JSON.stringify(result).length).toBeLessThanOrEqual(512);
-      expect(fetches).toBe(0);
-    },
-  );
-
-  it("PH-03b does not reflect an oversized unknown ID in its bounded failure", async () => {
-    expect(
-      fixture.history.checkPublishedPolicyTarget,
-      "PH-03b: missing local target checker",
-    ).toBeTypeOf("function");
-    const result = await fixture.history.checkPublishedPolicyTarget!("unpublished-".repeat(2048));
-    expect(result).toMatchObject({ ok: false, code: "unknown_policy_version", retryable: false });
-    expect(JSON.stringify(result).length).toBeLessThanOrEqual(512);
-    expect(fetches).toBe(0);
-  });
-
-  it("PH-04 resolves every eligible stable ID to the same checked target, never a guessed latest URL", async () => {
-    for (const target of entries()) {
-      expect(fixture.history.checkPublishedPolicyTarget).toBeTypeOf("function");
-      const result = await fixture.history.checkPublishedPolicyTarget!(target.id);
-      expect(result).toMatchObject({ ok: true, target });
-    }
-    expect(fetches).toBe(0);
+    expect(fixture.csr).toBe(false);
   });
 });
 
-for (const twin of ["Hono", "Kit"] as const) {
-  describe(`${twin} published history: executed route and HTML`, () => {
-    it("PH-02 lists the exact authoritative targets with external and historical-not-current labels", async () => {
-      const { html, status } = await renderPrivacyHistory(fixture, twin);
-      expect(status).toBe(200);
-      const list = historyList(html);
-      expect(links(list.html).map(({ href }) => href)).toEqual(entries().map(({ href }) => href));
-      const rows = [...list.html.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(
-        (match) => match[1]!,
-      );
-      expect(rows).toHaveLength(REQUIRED_PUBLISHED.length);
-      for (const [index, row] of rows.entries()) {
-        expect(row).toMatch(new RegExp(`Version\\s+${REQUIRED_PUBLISHED[index]!.version}\\b`, "i"));
-        expect(row).toMatch(/GitHub|public repository/i);
-        expect(`${list.introduction} ${row}`).toMatch(/historical|previous/i);
-        expect(`${list.introduction} ${row}`).toMatch(/not (?:the )?current|no longer current/i);
-      }
-      const version = html.match(
-        /<p\b[^>]*data-testid="privacy-version"[^>]*>([\s\S]*?)<\/p>/,
-      )?.[1];
-      expect(version).toMatch(/Version\s+16\b/);
-      expect(version).toMatch(/current/i);
-      expect(list.html).not.toMatch(/v7\.md|v16\.md|v999|javascript:/);
-    });
-
-    it("PH-C01 CONTROL preserves the current legal body, no JS, cache and zero state reads even with a cookie", async () => {
-      const anonymous = await renderPrivacyHistory(fixture, twin);
-      const signed = await renderPrivacyHistory(
-        fixture,
-        twin,
-        "__Host-two_session=fixture.invalid",
-      );
-      expect(anonymous.status).toBe(200);
-      expect(signed.html).toBe(anonymous.html);
-      expect(signed.touches).toEqual([]);
-      expect(signed.headers["cache-control"]).toBe("public, max-age=3600");
-      expect(signed.headers["set-cookie"]).toBeUndefined();
-      expect(signed.html).not.toMatch(/<script\b|data-island=/i);
-      const body = signed.html.match(
-        /<div\b[^>]*data-testid="privacy-policy"[^>]*>([\s\S]*?)<\/div>/,
-      )?.[1];
-      expect(body === undefined ? body : stripHtmlComments(body)).toBe(
-        renderPolicyMarkdown(POLICY_MARKDOWN),
-      );
-      expect(fetches).toBe(0);
-      if (twin === "Kit") expect(fixture.csr).toBe(false);
-    });
-  });
-}
-
-describe("published privacy history: machine alternate and valid controls", () => {
+describe("privacy page: machine alternate and valid controls", () => {
   it("PH-C04 CONTROL the verified v5 source pin is present and byte-correct without historical Git objects", () => {
     expect(
       execFileSync("git", ["hash-object", "content/privacy-policy-v5.md"], {
@@ -299,35 +87,7 @@ describe("published privacy history: machine alternate and valid controls", () =
     expect(fetches).toBe(0);
   });
 
-  it("PH-05 Markdown agrees with both native HTML lists, outside the unchanged current policy body", async () => {
-    const { env, touches } = guardedPrivacyEnv();
-    fixture.setEnv(env);
-    const response = await fixture.request("/privacy.md");
-    expect(response.status).toBe(200);
-    const markdown = await response.text();
-    const section = markdown.split("## Previous published versions\n")[1];
-    expect(section, "PH-05: machine-readable privacy history is missing").toBeDefined();
-    const mdTargets = [
-      ...section!.matchAll(
-        /\[[^\]]+\]\((https:\/\/github\.com\/TogetherWeOwn\/two-web-next\/blob\/[^)]+)\)/g,
-      ),
-    ].map((match) => match[1]);
-    expect(mdTargets).toEqual(entries().map(({ href }) => href));
-    expect(section).toMatch(/GitHub|public repository/i);
-    expect(section).toMatch(/not (?:the )?current|no longer current/i);
-    for (const twin of ["Hono", "Kit"] as const) {
-      expect(
-        links(historyList((await renderPrivacyHistory(fixture, twin)).html).html).map(
-          ({ href }) => href,
-        ),
-      ).toEqual(mdTargets);
-    }
-    expect(markdown).toContain(POLICY_MARKDOWN.trimEnd());
-    expect(touches).toEqual([]);
-    expect(fetches).toBe(0);
-  });
-
-  it("PH-C02 CONTROL full Hono endpoints retain public caching, Markdown revalidation and no session side effects", async () => {
+  it("PH-C02 CONTROL public responses retain caching, Markdown revalidation and no session side effects", async () => {
     const { env, touches } = guardedPrivacyEnv();
     for (const path of ["/privacy", "/privacy.md"]) {
       const plain = await app.request(path, {}, env);
@@ -339,7 +99,10 @@ describe("published privacy history: machine alternate and valid controls", () =
       expect(plain.status).toBe(200);
       expect(cookie.status).toBe(200);
       expect(cookie.headers.getSetCookie()).toEqual([]);
-      expect(cookie.headers.get("cache-control")).toBe("public, max-age=3600");
+      expect(plain.headers.get("cache-control")).toBe("public, max-age=3600");
+      expect(cookie.headers.get("cache-control")).toBe(
+        path.endsWith(".md") ? "public, max-age=3600" : "private, no-store",
+      );
       expect(await cookie.text()).toBe(await plain.text());
       if (path.endsWith(".md")) {
         expect(plain.headers.get("content-type")).toContain("text/markdown");
@@ -357,17 +120,17 @@ describe("published privacy history: machine alternate and valid controls", () =
     expect(fetches).toBe(0);
   });
 
-  it("PH-C03 CONTROL keeps v16 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
-    expect(POLICY_VERSION).toBe(16);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v16.md");
+  it("PH-C03 CONTROL keeps v18 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
+    expect(POLICY_VERSION).toBe(18);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v18.md");
     expect(sha256(POLICY_MARKDOWN)).toBe(
-      "47f7211fe64c490900962c25852b4fbf387625809a2920c6cf2f6b00a0a01abe",
+      "89b7386fab27feeaa4f45151405498d4713742a470ec0f54b1f768e60cfa6115",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
-      "db0a00a42ddd00400350d7fb193bbfcdfe33be68565c2dcabcf2b935853215af",
+      "1e756078562f59f84c12711337651d3c324ee96f724ef98c79b51b9d00d79cf3",
     );
     expect(
-      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-5])\.md$/.test(path)),
+      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-7])\.md$/.test(path)),
     ).toEqual([]);
     expect(sha256(readFileSync(join(historyRoot, "content/privacy-policy-v7.md")))).toBe(
       "efcb8872f82f29720cf70f0bd262314cb1c21596b9b85a8cb4a6465150dcd4d7",

@@ -5,7 +5,7 @@ import { PRODUCTION_APEX } from "../src/http/robots";
 
 const root = new URL("../", import.meta.url);
 const THIS_FILE = "test/source-hostnames.test.ts";
-const policyMarkdown = readFileSync(new URL("content/privacy-policy-v16.md", root), "utf8");
+const policyMarkdown = readFileSync(new URL("content/privacy-policy-v18.md", root), "utf8");
 
 const HOSTNAME_PATTERNS = [/togetherweown\\?\.com/i, /discord\\?\.gg\\?\//i];
 

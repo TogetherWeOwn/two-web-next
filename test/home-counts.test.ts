@@ -6,6 +6,7 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { createWebV1Fixture, type WebV1Fixture } from "./helpers/web-v1-fixture";
 
@@ -52,7 +53,7 @@ const baseEnv: Env = {
 describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", () => {
   let fixture: WebV1Fixture;
   let env: Env;
-  let app: typeof import("../src/index")["default"];
+  let app: typeof import("./app")["default"];
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
@@ -133,7 +134,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     } as Env;
     vi.spyOn(Date, "now").mockReturnValue(NOW);
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    app = (await import("../src/index")).default;
+    app = (await import("./app")).default;
   });
   afterEach(async () => {
     state.fixture = null;
@@ -146,7 +147,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    const html = await res.text();
+    const html = withoutSvelteMarkers(await res.text());
     expect(html).toContain('data-testid="home-events-list"');
     expect(html).toContain('href="/e/counts-game-night"');
     expect(html).toContain("Counts fixture game night");
@@ -158,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
   const emptyCounts = (html: string) => {
     expect(html).not.toContain('data-testid="member-count"');
     expect(html).toContain('data-testid="join"');
-    expect(html).toContain("The lobby is open.");
+    expect(html).toContain("Next game night: <em>Counts fixture game night</em>.");
     expect(html).toContain('data-testid="rank-stack"');
     expect(html).not.toContain("SQLSTATE");
   };
@@ -171,7 +172,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
       ["Prospect", "24"],
       ["Member", "40"],
     ]) {
-      expect(html).toContain(`<dt>${rank}</dt><dd>${value}</dd>`);
+      expect(html).toContain(`<dt>${rank}</dt> <dd>${value}</dd>`);
     }
     const ordered = Array.from(html.matchAll(/data-rank="([^"]+)"/g), ([, key]) => key);
     expect(ordered).toEqual(["prospect", "member"]);
@@ -182,7 +183,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
   it("transfers exact large aggregates without limiting the member population", async () => {
     await fixture.sql`UPDATE web_v1.rank_counts SET member_count = 9007199254740991 WHERE rank_key = 'member'`;
     const html = await home();
-    expect(html).toContain("<dt>Member</dt><dd>9007199254740991</dd>");
+    expect(html).toContain("<dt>Member</dt> <dd>9007199254740991</dd>");
     const rows = state.rankTransfers[0]!;
     expect(rows).toHaveLength(5);
     expect(rows.map((row) => row.rank_key)).toEqual([
@@ -213,7 +214,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     expect(rows.slice(5).every((row) => row.rank_label === null)).toBe(true);
     expect(JSON.stringify(rows).length).toBeLessThan(4096);
     for (const rank of ["Prospect", "Member"]) {
-      expect(html).toContain(`<dt>${rank}</dt><dd></dd>`);
+      expect(html).toContain(`<dt>${rank}</dt> <dd></dd>`);
     }
     expect(html).not.toContain("123456789");
     expect(html).toContain("<strong>84</strong> members");
@@ -232,7 +233,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
       expect(rows).toHaveLength(5);
       expect(rows[1]![field]).toBeNull();
       expect(JSON.stringify(rows)).not.toContain("🦊");
-      expect(html).not.toContain("<dt>Prospect</dt><dd>24</dd>");
+      expect(html).not.toContain("<dt>Prospect</dt> <dd>24</dd>");
       expect(html).toContain("<strong>84</strong> members");
       expect(warn).toHaveBeenCalledTimes(1);
     },
@@ -242,8 +243,8 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     await fixture.sql`DELETE FROM web_v1.rank_counts WHERE rank_key IN ('prospect', 'soldier', 'veteran')`;
     await fixture.sql`UPDATE web_v1.rank_counts SET rank_label = repeat('🦊', 64) WHERE rank_key = 'member'`;
     const html = await home();
-    expect(html).toContain(`<dt>${"🦊".repeat(64)}</dt><dd>40</dd>`);
-    expect(html).toContain("<dt>Prospect</dt><dd></dd>");
+    expect(html).toContain(`<dt>${"🦊".repeat(64)}</dt> <dd>40</dd>`);
+    expect(html).toContain("<dt>Prospect</dt> <dd></dd>");
     expect(html).not.toContain("Legend");
     expect(state.rankTransfers[0]!.map((row) => row.rank_key)).toEqual(["member", "legend"]);
     expect(warn).not.toHaveBeenCalled();
@@ -253,7 +254,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     await fixture.sql`DELETE FROM web_v1.rank_counts`;
     const html = await home();
     expect(state.rankTransfers).toEqual([[]]);
-    expect(html).toContain("<dt>Member</dt><dd></dd>");
+    expect(html).toContain("<dt>Member</dt> <dd></dd>");
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -271,25 +272,25 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     };
     const html = await home();
     expect(html).not.toContain('data-testid="member-count"');
-    expect(html).toContain("The lobby is open.");
+    expect(html).toContain("Next game night: <em>Counts fixture game night</em>.");
   });
 
   it("shows a real zero rank count as 0 from the new two-row view", async () => {
     await fixture.sql`DELETE FROM web_v1.rank_counts WHERE rank_key NOT IN ('prospect', 'member')`;
     await fixture.sql`UPDATE web_v1.rank_counts SET member_count = 0 WHERE rank_key = 'prospect'`;
     const html = await home();
-    expect(html).toContain("<dt>Prospect</dt><dd>0</dd>");
-    expect(html).toContain("<dt>Member</dt><dd>40</dd>");
+    expect(html).toContain("<dt>Prospect</dt> <dd>0</dd>");
+    expect(html).toContain("<dt>Member</dt> <dd>40</dd>");
   });
 
-  it("keeps a genuine zero member count, and omits zero online", async () => {
+  it("keeps a genuine zero member count, and zero online", async () => {
     await fixture.sql`UPDATE web_v1.live_counts SET human_member_count = 0, online_count = 0`;
     const html = await home();
     expect(html).toContain("<strong>0</strong> members");
-    expect(html).not.toContain("</strong> online");
+    expect(html).toContain("<strong>0</strong> online");
   });
 
-  it.each([-599_999, 599_999])(
+  it.each([-299_999, 0])(
     "renders text timestamps just inside the freshness boundary (%i ms)",
     async (offset) => {
       const timestamp = new Date(NOW + offset).toISOString();
@@ -297,17 +298,32 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
       const [row] =
         await fixture.sql`SELECT counts_updated_at, pg_typeof(counts_updated_at)::text AS type FROM web_v1.live_counts`;
       expect(row).toEqual({ counts_updated_at: timestamp, type: "text" });
-      expect(await home()).toContain("<strong>84</strong> members");
+      const html = await home();
+      expect(html).toContain("<strong>84</strong> members");
+      expect(html).toContain('data-testid="member-count" data-stale="false"');
     },
   );
 
-  it.each([-600_000, 600_000])(
-    "suppresses text timestamps at the exact stale boundary (%i ms); ranks remain readable",
+  it.each([-300_000, -600_000])(
+    "labels stale counts with their observation time (%i ms)",
+    async (offset) => {
+      const timestamp = new Date(NOW + offset).toISOString();
+      await fixture.sql`UPDATE web_v1.live_counts SET counts_updated_at = ${timestamp}::text`;
+      const html = await home();
+      expect(html).toContain('data-testid="member-count" data-stale="true"');
+      expect(html).toContain("<strong>84</strong> members");
+      expect(html).toContain(`Last seen <time datetime="${timestamp}">`);
+      expect(html).toContain("<dt>Member</dt> <dd>40</dd>");
+    },
+  );
+
+  it.each([1, 600_000])(
+    "suppresses future timestamps (%i ms); ranks remain readable",
     async (offset) => {
       await fixture.sql`UPDATE web_v1.live_counts SET counts_updated_at = ${new Date(NOW + offset).toISOString()}::text`;
       const html = await home();
       emptyCounts(html);
-      expect(html).toContain("<dt>Member</dt><dd>40</dd>");
+      expect(html).toContain("<dt>Member</dt> <dd>40</dd>");
     },
   );
 
@@ -321,7 +337,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     emptyCounts(await home());
     await fixture.sql`DELETE FROM web_v1.live_counts`;
     vi.resetModules();
-    app = (await import("../src/index")).default;
+    app = (await import("./app")).default;
     emptyCounts(await home());
   });
 
@@ -330,7 +346,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     const html = await home();
     emptyCounts(html);
     for (const rank of ["Prospect", "Member"]) {
-      expect(html).toContain(`<dt>${rank}</dt><dd></dd>`);
+      expect(html).toContain(`<dt>${rank}</dt> <dd></dd>`);
     }
     expect(warn).toHaveBeenCalledTimes(2);
   });
@@ -347,7 +363,7 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
   it("escapes producer-provided rank labels instead of inserting HTML", async () => {
     await fixture.sql`UPDATE web_v1.rank_counts SET rank_label = '<script>bad()</script>' WHERE rank_key = 'member'`;
     const html = await home();
-    expect(html).toContain("&lt;script&gt;bad()&lt;/script&gt;");
+    expect(html).toContain("&lt;script>bad()&lt;/script>");
     expect(html).not.toContain("<script>bad()</script>");
   });
 });

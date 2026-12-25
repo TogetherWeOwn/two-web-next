@@ -6,27 +6,26 @@ const APP_URL = "https://fixture.example.test";
 const REQUEST_ID = "0123456789abcdef";
 const PATH = "/members/111111111111111111";
 
-describe("default-off Kit profile ownership", () => {
+describe("Kit profile write ownership", () => {
   it.each([
-    [undefined, "PATCH", PATH, "hono", 200],
-    ["false", "POST", PATH, "hono", 200],
-    ["TRUE", "PATCH", PATH, "hono", 200],
+    [undefined, "PATCH", PATH, "unmatched", 200],
+    ["false", "POST", PATH, "unmatched", 200],
+    ["TRUE", "PATCH", PATH, "unmatched", 200],
     ["true", "PATCH", PATH, "kit", 200],
-    ["true", "PATCH", "/mem%62ers/111111111111111111", "hono", 200],
+    ["true", "PATCH", "/mem%62ers/111111111111111111", "unmatched", 200],
     ["true", "POST", PATH, "kit", 200],
-    ["true", "PATCH", "/members", "hono", 200],
-    ["true", "POST", "/members/", "hono", 200],
-    ["true", "PATCH", `${PATH}/`, "hono", 200],
-    ["true", "PATCH", "/members/a%2Fb", "hono", 200],
-    ["true", "POST", `${PATH}/__data.json`, "hono", 200],
-    ["true", "GET", PATH, "hono", 200],
-    ["true", "HEAD", "/members/", "hono", 200],
-    ["true", "OPTIONS", PATH, "hono", 200],
+    ["true", "PATCH", "/members", "unmatched", 200],
+    ["true", "POST", "/members/", "unmatched", 200],
+    ["true", "PATCH", `${PATH}/`, "unmatched", 200],
+    ["true", "PATCH", "/members/a%2Fb", "unmatched", 200],
+    ["true", "POST", `${PATH}/__data.json`, "unmatched", 200],
+    ["true", "HEAD", "/members/", "unmatched", 200],
+    ["true", "OPTIONS", PATH, "unmatched", 200],
     ["true", "POST", PATH, "kit", 403, "https://cross-origin.example.test"],
     ["true", "PATCH", PATH, "kit", 403, "https://cross-origin.example.test"],
     ["true", "POST", PATH, "kit", 200, null, "same-origin"],
     ["true", "POST", PATH, "kit", 403, null, "cross-site"],
-    ["true", "POST", PATH, "hono", 200, APP_URL, undefined, "/[...path]"],
+    ["true", "POST", PATH, "unmatched", 200, APP_URL, undefined, "/[...path]"],
   ] as const)(
     "%s %s %s routes to %s",
     async (flag, method, path, renderer, status, origin?:
@@ -47,19 +46,19 @@ describe("default-off Kit profile ownership", () => {
         isDataRequest: path.endsWith("/__data.json"),
         locals: {},
       };
-      const honoFetch = vi.fn(async () => new Response());
+      const resolveUnmatched = vi.fn(async () => new Response());
       const resolve = vi.fn(async () => new Response());
       const sessionFor = vi.fn();
       const result = await dispatchHookRequest(event, {
         appUrl: APP_URL,
         apiFamilies: [{ flag, routes: KIT_PROFILE_WRITE_ROUTES }],
-        honoFetch,
+        resolveUnmatched,
         resolve,
         sessionFor,
       });
       expect(result.status).toBe(status);
       expect(result.headers.get("x-two-renderer")).toBe(renderer === "kit" ? "kit" : null);
-      expect(honoFetch.mock.calls).toHaveLength(renderer === "hono" ? 1 : 0);
+      expect(resolveUnmatched.mock.calls).toHaveLength(renderer === "unmatched" ? 1 : 0);
       expect(resolve.mock.calls).toHaveLength(renderer === "kit" && status === 200 ? 1 : 0);
       expect(sessionFor).not.toHaveBeenCalled();
       expect(request.bodyUsed).toBe(false);

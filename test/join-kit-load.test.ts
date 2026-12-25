@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import type { DiscordWidgetSnapshot } from "../src/discord-widget";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";

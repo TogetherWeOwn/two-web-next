@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { POLICY_VERSION } from "../src/privacy.ts";
 import { readGitHubMetadataJson } from "./github-metadata-json.mjs";
 import { rollbackTarget } from "./gradual-promote/gradual-promote.mjs";
+import { publishedVersion } from "./legal-page-version.mjs";
 import { APEX_ORIGIN } from "./operator-constants.mjs";
 import {
   assertProductionHold,
@@ -93,10 +94,8 @@ export async function verifyPrivacy(mode, send) {
     });
   const markdown = await request(`${path}.md`, { "cache-control": "no-cache" });
   assert.equal(markdown.statusCode, 200);
-  const version = (await readResponseText(markdown.body)).match(/^Version ([1-9]\d*)\r?$/m)?.[1];
-  assert.ok(version, "privacy Markdown must identify the published version");
-  if (mode === "attached") assert.equal(version, String(POLICY_VERSION));
-  const marker = new RegExp(`>\\s*Version ${version}, current policy\\s*<`);
+  const version = publishedVersion("/privacy.md", await readResponseText(markdown.body));
+  if (mode === "attached") assert.equal(version, POLICY_VERSION);
   const header = "x-two-privacy-cache";
   const expectedState = mode === "attached" ? "hit" : undefined;
   let html;
@@ -109,7 +108,7 @@ export async function verifyPrivacy(mode, send) {
   }
   assert.equal(page.statusCode, 200);
   assert.equal(page.headers[header], expectedState);
-  assert.ok(marker.test(html), "unexpected document policy version");
+  assert.equal(publishedVersion("/privacy", html), version, "unexpected document policy version");
   assert.ok(html.includes(`rel="canonical" href="${path}"`));
   assert.match(page.headers["content-security-policy"] ?? "", /script-src 'self'/);
   assert.equal(page.headers["x-content-type-options"], "nosniff");
@@ -127,8 +126,9 @@ export async function verifyPrivacy(mode, send) {
       const bypass = await request(url, headers);
       assert.equal(bypass.statusCode, 200);
       assert.equal(bypass.headers[header], undefined);
-      assert.ok(
-        marker.test(await readResponseText(bypass.body)),
+      assert.equal(
+        publishedVersion("/privacy", await readResponseText(bypass.body)),
+        version,
         "unexpected bypass policy version",
       );
     }

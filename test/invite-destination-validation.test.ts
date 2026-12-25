@@ -1,10 +1,11 @@
 // route-inventory: GET /discord
 // route-inventory: GET /join/callback
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
+import { fetchKitStaticText } from "../src/static-public";
 import type { Env } from "../src/env";
 import { FALLBACK_INVITE, inviteDestination } from "../src/invite";
-import type { EnvWithJoin } from "../src/join/route";
+import type { EnvWithJoin } from "../src/join/route-shared";
 
 const campaignInvites = [
   "https://discord.gg/Ab12?utm_campaign=join%20now&utm_source=日本#日本%20campaign",
@@ -147,23 +148,23 @@ describe("GET /discord invite floor", () => {
       throw new Error("invite floor must not read dependencies");
     });
     const e = { ...env, DISCORD_INVITE_URL: configured };
-    for (const key of [
-      "DATABASE_URL",
-      "DB",
-      "SESSION_STORE",
-      "SESSION_SECRET",
-      "COUNTS_SNAPSHOT_KV",
-    ]) {
+    for (const key of ["DATABASE_URL", "DB", "SESSION_STORE", "COUNTS_SNAPSHOT_KV"]) {
       Object.defineProperty(e, key, { get: dependency });
     }
     vi.stubGlobal("fetch", dependency);
     vi.stubGlobal("caches", { open: dependency });
 
-    const res = await app.request(
-      "/discord",
-      { headers: { cookie: "__Host-two_session=synthetic" } },
-      e,
-    );
+    const request = new Request(new URL("/discord", env.APP_URL), {
+      headers: { cookie: "__Host-two_session=synthetic" },
+    });
+    // The global Kit hook reads its signing configuration. The invite handler
+    // itself must work even when that configuration is unavailable.
+    const handlerEnv = Object.create(e, { SESSION_SECRET: { get: dependency } });
+    const direct = await fetchKitStaticText(request, handlerEnv);
+    expect(direct?.status).toBe(302);
+    expect(direct?.headers.get("location")).toBe(destination);
+    expect(direct?.headers.getSetCookie()).toEqual([]);
+    const res = await app.fetch(request, e);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(destination);
     const resolved = new URL(res.headers.get("location")!, env.APP_URL);
@@ -180,35 +181,24 @@ describe("GET /discord invite floor", () => {
 });
 
 describe("join recovery invite", () => {
-  it.each<[string, string]>([
-    ...malformedInvites.map((configured): [string, string] => [configured, FALLBACK_INVITE]),
-    ...campaignInvites.map((configured): [string, string] => [
-      configured,
-      new URL(configured).href,
-    ]),
-    [
-      "https://discord.com/invite/Ab_12-cD?utm_source=web#campaign",
-      "https://discord.com/invite/Ab_12-cD?utm_source=web#campaign",
-    ],
-    ["https://discord.com/login", FALLBACK_INVITE],
-    ["https://discord.com/oauth2/authorize", FALLBACK_INVITE],
-    ["https://synthetic-user:synthetic-password@discord.gg/Ab12", FALLBACK_INVITE],
-    ["https://discord.gg:8443/Ab12", FALLBACK_INVITE],
-  ])("uses the same validated destination: %s", async (configured, destination) => {
-    const e: EnvWithJoin = {
-      ...env,
-      DISCORD_INVITE_URL: configured,
-      JOIN_DEPS: { store: async () => null },
-    };
-    const network = vi.fn(() => {
-      throw new Error("recovery must not call Discord");
-    });
-    vi.stubGlobal("fetch", network);
-    const res = await app.request("/join/callback?error=access_denied", {}, e);
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain(`href="${destination.replaceAll("&", "&amp;")}"`);
-    if (configured !== destination) expect(html).not.toContain(configured);
-    expect(network).not.toHaveBeenCalled();
-  });
+  it.each([...malformedInvites, ...campaignInvites])(
+    "leads to the join page and never prints the configured value: %s",
+    async (configured) => {
+      const e: EnvWithJoin = {
+        ...env,
+        DISCORD_INVITE_URL: configured,
+        JOIN_DEPS: { store: async () => null },
+      };
+      const network = vi.fn(() => {
+        throw new Error("recovery must not call Discord");
+      });
+      vi.stubGlobal("fetch", network);
+      const res = await app.request("/join/callback?error=access_denied", {}, e);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('href="/join" data-testid="recovery-invite"');
+      expect(html).not.toContain(configured.replaceAll("&", "&amp;"));
+      expect(network).not.toHaveBeenCalled();
+    },
+  );
 });

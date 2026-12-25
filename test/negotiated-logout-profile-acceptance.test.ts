@@ -1,8 +1,6 @@
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
-import { requestLog } from "../src/request-log";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { cookieFor, env, MEMBER } from "./helpers/member-data";
@@ -76,7 +74,7 @@ describe("logout revocation failure stays authoritative and offers browser recov
     expect(body).toContain('data-testid="error-support-reference"');
     expect(body).toContain(RAY);
     expect(body).toMatch(/back to the homepage/i);
-    expect(body).toContain('href="https://discord.gg/invite"');
+    expect(body).toContain('href="/join"');
     expect(body).not.toContain('href="/auth/discord"');
   });
 
@@ -164,11 +162,9 @@ async function profileRequest(failure: (typeof refusals)[number], accept: string
       if (failure.name === "save error") throw new Error(PRIVATE);
     }),
   };
-  const mounted = new Hono<{ Bindings: Env }>();
-  mounted.use("*", requestLog);
-  mounted.route(
-    "/",
-    profilesApp({ sessionStore: sessions, store, throttle: async () => ({ limited: false }) }),
+  const mounted = profilesApp(
+    { sessionStore: sessions, store, throttle: async () => ({ limited: false }) },
+    true,
   );
   const response = await mounted.request(
     `/members/${MEMBER.userId}`,

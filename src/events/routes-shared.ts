@@ -1,23 +1,22 @@
-import type { Context, Hono } from "hono";
+import { type Context, formFields } from "../http/context";
 import type { Env, Session } from "../env";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import { warnInvalidConfigOnce } from "../config-warn";
 import { loginUrl, wallDateIso, wallTimeHm } from "../islands/contracts";
 import { safeNext } from "../join/service";
-import { checkRequestThrottle, throttleGuard } from "../throttle";
+import { checkRequestThrottle } from "../throttle";
 import {
   PUBLIC_DATA_ERROR_NEXT,
   PUBLIC_EVENT_STATUS,
   type PublicEventDto,
   type PublicEventId,
 } from "../public-data/contracts";
-import { clampOutageRetryAfter, OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
+import { OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
 import { publicRateLimitResponse } from "../error-responses";
 import type { PublicEvent } from "./reads";
 import type { EventReadWire } from "./read-request";
 
 export type Ctx = Context<{ Bindings: Env }>;
-export type App = Hono<{ Bindings: Env }>;
 export type SessionReader = (c: Ctx) => Promise<Session | null>;
 
 export const PUBLIC_EVENT_READS_PER_MINUTE = 60;
@@ -41,12 +40,6 @@ export function checkPublicReadBudget(request: Request, env: Env) {
   return checkRequestThrottle(request, env, PUBLIC_READ_BUCKET, publicReadBudget(env));
 }
 
-export async function publicReadGuard(c: Ctx): Promise<Response | null> {
-  const limited = await throttleGuard(c, PUBLIC_READ_BUCKET, publicReadBudget(c.env));
-  if (limited) limited.headers.set("cache-control", "no-store, private");
-  return limited;
-}
-
 export async function fetchPublicReadGuard(
   request: Request,
   env: Env,
@@ -55,13 +48,7 @@ export async function fetchPublicReadGuard(
 ): Promise<Response | null> {
   const verdict = await checkPublicReadBudget(request, env);
   if (!verdict.limited) return null;
-  const refused = await publicRateLimitResponse(
-    request,
-    env.DISCORD_INVITE_URL,
-    requestId,
-    verdict.retryAfter,
-    format,
-  );
+  const refused = await publicRateLimitResponse(request, requestId, verdict.retryAfter, format);
   return request.method === "HEAD" ? new Response(null, refused) : refused;
 }
 
@@ -70,7 +57,7 @@ export async function fetchPublicReadGuard(
  * quality grammar as jsonSession below): absent, wildcard, feed-native and
  * q=0-excluded callers stay on the plaintext feed contract.
  */
-function feedJsonRequested(c: Pick<EventReadWire, "req">): boolean {
+function feedJsonRequested(c: { req: Pick<EventReadWire["req"], "header"> }): boolean {
   const accept = c.req.header("accept");
   if (!accept) return false;
   return accept
@@ -90,7 +77,10 @@ function feedJsonRequested(c: Pick<EventReadWire, "req">): boolean {
 }
 
 export function unavailableFeed(
-  c: Pick<EventReadWire, "req" | "res" | "header" | "requestId" | "json" | "text">,
+  c: { req: Pick<EventReadWire["req"], "header"> } & Pick<
+    EventReadWire,
+    "res" | "header" | "requestId" | "json" | "text"
+  >,
   message: string,
   retryAfter?: number,
 ): Response {
@@ -112,20 +102,6 @@ export function unavailableFeed(
   }
   return c.text(message, 503, { "cache-control": "no-store" });
 }
-
-export const eventsUnavailable = (c: Ctx, retryAfter: number = OUTAGE_RETRY_AFTER_SECONDS) =>
-  unavailableFeed(
-    {
-      req: c.req,
-      res: c.res,
-      header: c.header,
-      requestId: c.get("requestId"),
-      json: c.json,
-      text: c.text,
-    },
-    "Events temporarily unavailable",
-    clampOutageRetryAfter(retryAfter),
-  );
 
 export function dbUnavailableJson(c: Pick<EventReadWire, "json">): Response {
   return c.json({ error: "db_unavailable" }, 503, {
@@ -213,7 +189,7 @@ export async function body(
   // (first-wins would let a filled duplicate hide behind an empty sibling).
   const ct = (c.req.header("content-type") ?? "").toLowerCase();
   if (ct.includes("application/json")) {
-    const j = await c.req.json().catch(() => null);
+    const j = await c.req.raw.json().catch(() => null);
     return j && typeof j === "object" ? (j as Record<string, unknown>) : {};
   }
   // A malformed multipart body rejects the parse (Node: TypeError from
@@ -223,7 +199,7 @@ export async function body(
   // before and independent of the session check. Callers that must never turn
   // a parse failure into an empty write (eventBody) opt into the throw and
   // map it to a 422 themselves.
-  const parsed = c.req.parseBody({ all: true });
+  const parsed = formFields(c.req.raw, true);
   if (opts?.onMalformedForm === "throw") return (await parsed) as Record<string, unknown>;
   return (await parsed.catch(() => ({}))) as Record<string, unknown>;
 }

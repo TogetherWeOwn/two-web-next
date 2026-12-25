@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES, requestBodyLimit } from "../src/body-limit";
 import type { Env } from "../src/env";
@@ -12,12 +12,17 @@ const PENDING = Symbol("pending");
 const DEADLINE_MS = 750;
 
 function fixture(onDownstream: () => void) {
-  const app = new Hono<{ Bindings: Env }>();
-  app.post("/x", requestBodyLimit("action"), async (c) => {
-    onDownstream();
-    return c.json({ bytes: (await c.req.arrayBuffer()).byteLength });
-  });
-  return app;
+  return {
+    async request(input: Request | string, init?: RequestInit) {
+      const req =
+        typeof input === "string" ? new Request(new URL(input, "https://two.test"), init) : input;
+      const c = requestContext(req, { env: {} as Env });
+      const refusal = await requestBodyLimit("action")(c, async () => {});
+      if (refusal) return refusal;
+      onDownstream();
+      return c.json({ bytes: (await c.req.raw.arrayBuffer()).byteLength });
+    },
+  };
 }
 
 async function within<T>(promise: Promise<T> | T, ms = DEADLINE_MS): Promise<T | typeof PENDING> {

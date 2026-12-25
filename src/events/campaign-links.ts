@@ -7,14 +7,13 @@ export function facebookEventSource(query: URLSearchParams): FacebookEventSource
   return query.get("source") === FACEBOOK_EVENT_SOURCE ? FACEBOOK_EVENT_SOURCE : undefined;
 }
 
+/** Sign-in cannot carry a campaign source, so campaign visitors go to the join page. */
 export function eventJoinHref(
-  destination: "/join" | "/join/discord",
+  destination: "/join" | "/auth/discord",
   returnTo: string,
   source?: FacebookEventSource,
 ): string {
-  const href =
-    destination === "/join/discord"
-      ? loginUrl(returnTo)
-      : `/join?next=${encodeURIComponent(returnTo)}`;
-  return source ? `${href}${href.includes("?") ? "&" : "?"}source=${source}` : href;
+  if (destination === "/auth/discord" && !source) return loginUrl(returnTo);
+  const href = `/join?next=${encodeURIComponent(returnTo)}`;
+  return source ? `${href}&source=${source}` : href;
 }

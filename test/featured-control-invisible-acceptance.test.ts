@@ -2,12 +2,10 @@
 //   returns false for them): this suite pins parity, not a new surrogate rule.
 //   They are validator-only pins: URL-encoding replaces a lone surrogate with
 //   U+FFFD before the server sees it, so no route test can deliver one.
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   containsControlCharacters,
   parseFeaturedForm,
@@ -19,6 +17,8 @@ import type { Env } from "../src/env";
 import { __resetHomeGuestCacheForTests, cachedFeatured } from "../src/home-cache";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { clearAuditRows } from "./helpers/audit-rows";
+import { savedFeatured } from "./helpers/featured-saved-content-cases";
+import { renderNewKit, renderSavedKit } from "./helpers/featured-saved-content-render";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const EVENT_COPY = "Remove control or invisible characters.";
@@ -283,12 +283,8 @@ describe("featured form keeps accepting valid text (validator controls)", () => 
   });
 });
 
-function kitSource(rel: string): string {
-  return readFileSync(fileURLToPath(new URL(rel, import.meta.url).href), "utf8");
-}
-
-const newSource = kitSource("../web/src/routes/admin/featured/new/+page.svelte");
-const editSource = kitSource("../web/src/routes/admin/featured/[id]/+page.svelte");
+const newSource = await renderNewKit();
+const editSource = await renderSavedKit(savedFeatured({ id: 7 }));
 
 function* liveSpans(source: string): Generator<string> {
   let index = 0;
@@ -314,20 +310,17 @@ function matchLive(source: string, pattern: RegExp): RegExpMatchArray | null {
 }
 
 function saveFormAction(source: string): string {
-  const plain = matchLive(source, /<form method="post" action="([^"]+)"/)?.[1];
-  if (plain) return plain;
-  const templated = matchLive(source, /<form method="post" action=\{`([^`]+)`\}/)?.[1];
-  if (templated) return templated;
+  const action = matchLive(source, /<form method="post" action="([^"]+)"/)?.[1];
+  if (action) return action;
   throw new Error("Kit featured page has no plain-POST save form action");
 }
 
 const KIT_NEW_ACTION = saveFormAction(newSource);
-const KIT_EDIT_ACTION_TEMPLATE = saveFormAction(editSource);
+const KIT_EDIT_ACTION = saveFormAction(editSource);
 
 function kitEditAction(id: number): string {
-  const resolved = KIT_EDIT_ACTION_TEMPLATE.replace(/\$\{[^}]+\}/, String(id));
-  expect(resolved, "Kit edit action must embed the record id exactly once").not.toContain("${");
-  return resolved;
+  expect(KIT_EDIT_ACTION, "Kit edit action must end with the record id").toMatch(/\/7$/);
+  return KIT_EDIT_ACTION.replace(/7$/, String(id));
 }
 
 function appPath(publicPath: string): string {
@@ -347,7 +340,7 @@ describe("Kit featured forms submit raw text to the shared validator (no client 
     });
   }
 
-  it("both Kit save destinations are the Hono featured controllers under test", () => {
+  it("both Kit save destinations are the featured controllers under test", () => {
     expect(KIT_NEW_ACTION).toBe("/admin/featured");
     expect(kitEditAction(7)).toBe("/admin/featured/7");
   });
@@ -466,7 +459,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await db.select().from(activityLog)).toEqual([]);
     }
 
-    describe("Hono create path (POST /featured)", () => {
+    describe("Native create form (POST /admin/featured)", () => {
       for (const { label, char } of routeControls) {
         it(`422s a ${label} in the title with the event copy, no row and no audit`, async () => {
           await expectCreateRefused(
@@ -507,7 +500,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
     });
 
-    describe("Hono edit path (POST /featured/:id)", () => {
+    describe("Native edit form (POST /admin/featured/:id)", () => {
       for (const { label, char } of routeControls) {
         it(`422s a ${label} in the title and leaves the row unchanged, with no audit`, async () => {
           const [seeded] = await seed();
@@ -581,7 +574,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       }
     });
 
-    describe("Kit paths enforce identically to Hono", () => {
+    describe("Rendered form actions enforce the same limits", () => {
       for (const { label, char } of routeControls) {
         it(`Kit new refuses a ${label} in the title with the oracle 422 and persists nothing`, async () => {
           await expectCreateRefused(

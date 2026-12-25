@@ -3,13 +3,11 @@
 // route-inventory: POST /admin/featured
 // route-inventory: GET /admin
 import { readFileSync } from "node:fs";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
-import production from "../src/index";
-import { adminApp } from "../src/admin/routes";
+import production from "./app";
+import { adminApp } from "./helpers/admin-app";
 import { safeNext } from "../src/join/service";
-import { sameOrigin } from "../src/same-origin";
 import { ADMIN_SESSION_EXPIRED_COPY, ADMIN_SESSION_EXPIRED_TESTID } from "../src/islands/contracts";
 import type { Env } from "../src/env";
 import { EXPIRED_WRITE_COOKIE } from "../src/write-recovery";
@@ -20,7 +18,6 @@ import {
   type SessionStore,
 } from "../src/sessions";
 import { eventEditorBrowser } from "./helpers/admin-event-editor";
-import { NOTICE_TEXT } from "./helpers/join-notice";
 import { fixtureDiscord, MEMBER, mergeCookies, recoveryFixture } from "./fixtures/session-recovery";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -73,9 +70,7 @@ const untouchedDb = () =>
   );
 
 function mountedApp(store: SessionStore) {
-  const app = new Hono<{ Bindings: Env }>();
-  app.use("*", sameOrigin);
-  app.route("/admin", adminApp({ sessionStore: store, db: untouchedDb() as never }));
+  const app = adminApp({ sessionStore: store, db: untouchedDb() as never });
   const request = (path: string, init?: RequestInit) =>
     app.request(new URL(path, APP_URL), init, env);
   return { request };
@@ -173,6 +168,7 @@ describe("expired admin writes recover instead of 403ing", () => {
     });
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       error: "unauthenticated",
       recovery: "/auth/recover?next=%2Fadmin%2Fevents%2Fabc",
     });
@@ -204,7 +200,7 @@ describe("expired admin writes recover instead of 403ing", () => {
       username: "mod",
       moderator: true,
     });
-    const live = await mountedApp(store).request("/admin/events", {
+    const live = await appWithStore(store).request("/admin/events", {
       method: "POST",
       headers: {
         cookie: mod.cookie,
@@ -315,16 +311,10 @@ describe("admin editor session-expiry island", () => {
     expect(notice).toBeDefined();
     expect(notice!.attrs.role).toBe("alert");
     expect(notice!.textContent).toContain(ADMIN_SESSION_EXPIRED_COPY);
-    expect(notice!.children).toHaveLength(2);
-    const [joinNotice, link] = notice!.children;
-    expect(joinNotice!.children.map((part) => part.textContent).join("")).toBe(NOTICE_TEXT);
-    expect(joinNotice!.children.filter((part) => part.tag === "a").map((a) => a.href)).toEqual([
-      "/terms",
-      "/privacy",
-    ]);
-    expect(link!.tag).toBe("a");
-    expect(link!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
-    expect(link!.textContent).toBe("Sign in again");
+    expect(notice!.children).toHaveLength(1);
+    expect(notice!.children[0]!.tag).toBe("a");
+    expect(notice!.children[0]!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
+    expect(notice!.children[0]!.textContent).toBe("Sign in again");
     expect(notice!.focused).toBe(true);
     expect(b.inserted).toHaveLength(1);
     expect(b.inserted[0]!.before).toBe(b.editor);
@@ -348,7 +338,8 @@ describe("admin editor session-expiry island", () => {
     expect(safeNext(hostile)).toBeNull();
     const b = eventEditorBrowser({});
     b.expireSession(hostile);
-    expect(b.recoveryLink()!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
+    const notice = b.created.find((el) => el.attrs["data-testid"] === ADMIN_SESSION_EXPIRED_TESTID);
+    expect(notice!.children[0]!.href).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
   });
 
   it("accepts any detail safeNext accepts, unchanged", () => {
@@ -356,7 +347,8 @@ describe("admin editor session-expiry island", () => {
     expect(safeNext(safe)).toBe(safe);
     const b = eventEditorBrowser({});
     b.expireSession(safe);
-    expect(b.recoveryLink()!.href).toBe(safe);
+    const notice = b.created.find((el) => el.attrs["data-testid"] === ADMIN_SESSION_EXPIRED_TESTID);
+    expect(notice!.children[0]!.href).toBe(safe);
   });
 
   it("keeps prompting a dirty expired editor on unrelated navigation; only the recovery trip is exempt", () => {

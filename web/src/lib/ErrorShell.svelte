@@ -1,19 +1,23 @@
 <script lang="ts">
-import JoinNotice from "#lib/JoinNotice.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
+import type { SuggestedEvent } from "../../../src/events/suggestions";
 import { kitErrorCopy, type KitErrorStatus } from "../../../src/kit-errors";
 
 let {
   code,
-  inviteUrl,
   supportReference,
   adminBack,
+  returnTo,
+  suggestions,
+  ownProfileOnly = false,
   offerUnavailable = false,
 }: {
   code: KitErrorStatus;
-  inviteUrl: string;
   supportReference?: string;
   adminBack?: { href: string; label: string } | null;
+  returnTo?: { href: string; label: string };
+  suggestions?: SuggestedEvent[];
+  ownProfileOnly?: boolean;
   offerUnavailable?: boolean;
 } = $props();
 
@@ -25,19 +29,17 @@ const copy = $derived(
         title: "This offer is no longer available",
         lead: "Browse current game deals for other verified offers.",
       }
-    : kitErrorCopy(code),
+    : ownProfileOnly
+      ? {
+          code: "403",
+          title: "Only your own profile",
+          lead: "You can only edit your own profile — this save was refused and nothing was changed. Head back to your profile and try again from there.",
+        }
+      : kitErrorCopy(code),
 );
 
 const OUTAGE_CODES: KitErrorStatus[] = [403, 429, 500, 503];
-const isOutage = $derived(OUTAGE_CODES.includes(code));
 </script>
-
-{#snippet outageAccount()}
-  <div>
-    <span class="account-caption">Welcome, guest</span>
-    <a class="btn" href={inviteUrl} data-testid="signin">Open Discord</a>
-  </div>
-{/snippet}
 
 {#snippet eventSearch()}
   <form action="/events" method="get" role="search" class="error-events-search">
@@ -58,23 +60,38 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
   </form>
 {/snippet}
 
-<Shell
+{#snippet happeningSoon(events: SuggestedEvent[])}
+  <section
+    class="recovery-events"
+    aria-labelledby="error-events-heading"
+    data-testid="error-event-suggestions"
+  >
+    <h2 id="error-events-heading">Happening soon</h2>
+    {#if events.length}
+      <ul class="link-rows">
+        {#each events as event (event.key)}
+          <li>
+            <a href="/e/{encodeURIComponent(event.key)}" data-testid="error-event-suggestion">{event.title}</a>
+            <p>
+              <time datetime={event.startsAt.toISOString()}>{event.startsAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
+              {#if event.location}· {event.location}{/if}
+            </p>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p data-testid="error-events-empty">Nothing is on the calendar right now — check back soon.</p>
+    {/if}
+  </section>
+{/snippet}
+
+<EmberShell
   title={copy.title}
   robots="noindex, nofollow"
   theme="home"
-  accountChrome={isOutage ? outageAccount : undefined}
+  hideSignIn={OUTAGE_CODES.includes(code) && !ownProfileOnly}
 >
   <section class="hero recovery-hero" aria-labelledby="error-heading">
-    <div class="hero-detail hero-detail-left" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
-    <div class="hero-detail hero-detail-right" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
     <p class="recovery-code" aria-hidden="true">{copy.code}</p>
     <h1 id="error-heading">{copy.title}</h1>
     <p class="lead">{copy.lead}</p>
@@ -82,15 +99,30 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       <p class="recovery-actions">
         <a class="btn" href="/deals">Browse current deals</a>
       </p>
-    {:else if code === 404}
-      <JoinNotice />
+    {:else if ownProfileOnly}
       <p class="recovery-actions">
-        <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
+        <a class="btn" href="/profile" data-testid="error-own-profile">Back to your profile</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
+    {:else if code === 413}
+      <p>The refused request was not saved, so you will need to enter it again.</p>
+      <p class="recovery-actions">
+        {#if returnTo}
+          <a class="btn" href={returnTo.href} data-testid="error-return">{returnTo.label}</a>
+        {/if}
+        <a href="/" data-testid="error-home">Back to the homepage</a>
+      </p>
+    {:else if code === 404}
+      <p class="recovery-actions">
+        <a class="btn" href="/join" data-testid="error-join">Join with Discord</a>
+        <a href="/" data-testid="error-home">Back to the homepage</a>
+      </p>
+      {#if suggestions}
+        {@render happeningSoon(suggestions)}
+      {/if}
       <p><a href="/events" data-testid="error-all-events">Browse all events</a></p>
       {@render eventSearch()}
-    {:else if code === 400 || code === 410}
+    {:else if code === 400 || code === 410 || code === 415}
       <p class="recovery-actions">
         <a class="btn" href="/events" data-testid="error-events">Browse all events</a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
@@ -102,10 +134,9 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else if code === 403}
-      <JoinNotice />
       <p class="recovery-actions">
         <a class="btn" href="/join" data-testid="error-join-unlock">Join to unlock member pages</a>
-        <a href={inviteUrl} data-testid="error-invite" rel="noopener">
+        <a href="/join" data-testid="error-invite">
           Use the Discord invite instead
         </a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
@@ -114,20 +145,18 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       {#if adminBack}
         <p class="admin-back-note">Your submission was not saved. Reopen the form and try again.</p>
       {/if}
-      <JoinNotice />
       <p class="recovery-actions">
         {#if adminBack}
           <a href={adminBack.href} data-testid="error-admin-back">{adminBack.label}</a>
         {/if}
-        <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
+        <a class="btn" href="/join" data-testid="error-invite">
           Use the Discord invite instead
         </a>
         <a href="/" data-testid="error-home">Back to the homepage</a>
       </p>
     {:else}
-      <JoinNotice />
       <p class="recovery-actions">
-        <a class="btn" href={inviteUrl} data-testid="error-invite" rel="noopener">
+        <a class="btn" href="/join" data-testid="error-invite">
           Use the Discord invite instead
         </a>
         <a href="/" data-testid="error-retry">Back to the homepage</a>
@@ -139,4 +168,4 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
       </p>
     {/if}
   </section>
-</Shell>
+</EmberShell>

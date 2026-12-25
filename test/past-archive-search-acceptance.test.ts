@@ -1,6 +1,7 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { siteApp } from "./helpers/site-app";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests, retireAnonEventCaches } from "../src/events/anon-cache";
 import { PAST_EVENTS_COPY, PAST_EVENTS_OUT_OF_RANGE_TESTID } from "../src/islands/contracts";
 import {
@@ -9,14 +10,10 @@ import {
   archiveReadFixture,
   archiveRow,
   archiveRows,
-  archiveTwins,
-  compileArchiveKit,
   eventKeys,
   firstMatchKeys,
   lastMatchKeys,
   linksIn,
-  requestArchive,
-  requestCalendar,
 } from "./helpers/past-archive-search-acceptance";
 import {
   attribute,
@@ -31,11 +28,6 @@ vi.mock("../src/events/search-log", async (original) => ({
   recordSearch: vi.fn(async () => {}),
 }));
 
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-beforeAll(async () => {
-  kit = await compileArchiveKit();
-}, 60_000);
-afterAll(() => kit?.dispose());
 beforeEach(() => {
   __resetAnonEventCacheForTests();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -87,12 +79,12 @@ describe("archive link label extraction", () => {
   );
 });
 
-describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
+describe("Kit archive search acceptance", () => {
   it("keeps authored passage breaks and literal markup around search highlights", async () => {
     const description = "Bring a game.\n<b>Doors</b> at 7.\n\nEveryone welcome.";
     const source = archiveReadFixture();
     source.replaceRows([archiveRow(200, { description })]);
-    const response = await requestArchive(twin, searchPath("Doors"), source.env, kit);
+    const response = await siteApp.request(searchPath("Doors"), {}, source.env);
     expect(response.status).toBe(200);
     const page = document(await response.text());
     const passages = elements(page, (element) =>
@@ -108,7 +100,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
 
   it("preserves the ordinary 20-row archive and reuses its anonymous cache", async () => {
     const source = archiveReadFixture();
-    const first = await requestArchive(twin, "/events/past", source.env, kit);
+    const first = await siteApp.request("/events/past", {}, source.env);
     const body = await first.text();
     expect(first.status).toBe(200);
     expect(eventKeys(body)).toHaveLength(20);
@@ -116,14 +108,14 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
     expect(body).not.toContain('data-island="rsvp-button"');
     expect(first.headers.get("cache-control")).toContain("public");
     source.statements.length = 0;
-    expect(await (await requestArchive(twin, "/events/past", source.env, kit)).text()).toBe(body);
+    expect(await (await siteApp.request("/events/past", {}, source.env)).text()).toBe(body);
     expect(source.statements).toEqual([]);
   });
 
   it("filters before paging and counting: 25 matches, 20 + 5, no duplicates or unrelated rows", async () => {
     const source = archiveReadFixture();
-    const first = await requestArchive(twin, searchPath(), source.env, kit);
-    const second = await requestArchive(twin, searchPath(ARCHIVE_QUERY, 2), source.env, kit);
+    const first = await siteApp.request(searchPath(), {}, source.env);
+    const second = await siteApp.request(searchPath(ARCHIVE_QUERY, 2), {}, source.env);
     const bodies = await Promise.all([first.text(), second.text()]);
     expect(eventKeys(bodies[0]!)).toEqual(firstMatchKeys);
     expect(eventKeys(bodies[1]!)).toEqual(lastMatchKeys);
@@ -140,11 +132,10 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
     const source = archiveReadFixture();
     for (const page of [1, 2]) {
       const body = await (
-        await requestArchive(
-          twin,
+        await siteApp.request(
           `${searchPath(ARCHIVE_QUERY, page)}&month=2030-01&view=calendar`,
+          {},
           source.env,
-          kit,
         )
       ).text();
       const pager = linksIn(body).filter((link) => link.pager);
@@ -164,7 +155,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
     ["no such meeting", []],
   ])("uses existing trim/NUL/case/literal-whitespace matching for %j", async (q, expected) => {
     const source = archiveReadFixture();
-    const response = await requestArchive(twin, searchPath(q), source.env, kit);
+    const response = await siteApp.request(searchPath(q), {}, source.env);
     expect(response.status).toBe(200);
     expect(eventKeys(await response.text())).toEqual(expected);
     privateSearch(response);
@@ -172,7 +163,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
 
   it.each(["", "  ", "\0", " \0 "])("keeps normalized blank %j an ordinary archive", async (q) => {
     const source = archiveReadFixture();
-    const response = await requestArchive(twin, searchPath(q), source.env, kit);
+    const response = await siteApp.request(searchPath(q), {}, source.env);
     expect(response.status).toBe(200);
     expect(eventKeys(await response.text())).toHaveLength(20);
     expect(response.headers.get("cache-control")).toContain("public");
@@ -186,7 +177,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
       archiveRow(199, { eventKey: "wildcard-decoy", title: "100XX & tea" }),
       ...archiveRows(),
     ]);
-    const response = await requestArchive(twin, searchPath(q), source.env, kit);
+    const response = await siteApp.request(searchPath(q), {}, source.env);
     expect(eventKeys(await response.text())).toEqual(["literal"]);
     privateSearch(response);
   });
@@ -201,7 +192,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
       archiveRow(200, { eventKey: "boundary-target", title: q }),
       archiveRow(199, { eventKey: "truncation-decoy", title: [...q].slice(0, -1).join("") }),
     ]);
-    const response = await requestArchive(twin, searchPath(q), source.env, kit);
+    const response = await siteApp.request(searchPath(q), {}, source.env);
     expect(response.status).toBe(200);
     expect(eventKeys(await response.text())).toEqual(["boundary-target"]);
     privateSearch(response);
@@ -216,7 +207,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
     "rejects 256 raw %s code points before reads, even if normalization would shorten q",
     async (_label, q) => {
       const source = archiveReadFixture();
-      const response = await requestArchive(twin, searchPath(q), source.env, kit);
+      const response = await siteApp.request(searchPath(q), {}, source.env);
       expect(response.status).toBe(422);
       privateSearch(response);
       expect(source.statements).toEqual([]);
@@ -227,11 +218,11 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
 
   it("checks raw length before a warm ordinary-cache hit can hide an oversized blank query", async () => {
     const source = archiveReadFixture();
-    const ordinary = await requestArchive(twin, "/events/past", source.env, kit);
+    const ordinary = await siteApp.request("/events/past", {}, source.env);
     expect(eventKeys(await ordinary.text())).toHaveLength(20);
     source.statements.length = 0;
     for (const q of [" ".repeat(256), "\0".repeat(256)]) {
-      const response = await requestArchive(twin, searchPath(q), source.env, kit);
+      const response = await siteApp.request(searchPath(q), {}, source.env);
       expect(response.status).toBe(422);
       privateSearch(response);
       expect(source.statements).toEqual([]);
@@ -246,11 +237,10 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
   ])("normalizes invalid page (%s) without losing the filter", async (_label, page) => {
     const source = archiveReadFixture();
     const body = await (
-      await requestArchive(
-        twin,
+      await siteApp.request(
         `/events/past?${new URLSearchParams({ q: ARCHIVE_QUERY, page })}`,
+        {},
         source.env,
-        kit,
       )
     ).text();
     expect(eventKeys(body)).toEqual(firstMatchKeys);
@@ -261,7 +251,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
   it("separates no matches from out-of-range and supplies usable recovery for each", async () => {
     const source = archiveReadFixture();
     const empty = await (
-      await requestArchive(twin, searchPath("no such meeting"), source.env, kit)
+      await siteApp.request(searchPath("no such meeting"), {}, source.env)
     ).text();
     expect(eventKeys(empty)).toEqual([]);
     expect(empty).not.toContain(PAST_EVENTS_OUT_OF_RANGE_TESTID);
@@ -269,7 +259,7 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
     expect(linksIn(empty).some(isClear)).toBe(true);
     source.statements.length = 0;
     const far = await (
-      await requestArchive(twin, searchPath(ARCHIVE_QUERY, 999), source.env, kit)
+      await siteApp.request(searchPath(ARCHIVE_QUERY, 999), {}, source.env)
     ).text();
     expect(eventKeys(far)).toEqual([]);
     expect(far).toContain(PAST_EVENTS_OUT_OF_RANGE_TESTID);
@@ -284,21 +274,21 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
 
   it("offers an intentional clear from a nonempty search back to the ordinary archive", async () => {
     const source = archiveReadFixture();
-    const body = await (await requestArchive(twin, searchPath(), source.env, kit)).text();
+    const body = await (await siteApp.request(searchPath(), {}, source.env)).text();
     const clear = linksIn(body).find(isClear);
     expect(clear).toBeDefined();
-    const response = await requestArchive(twin, clear!.url.href, source.env, kit);
+    const response = await siteApp.request(clear!.url.href, {}, source.env);
     expect(eventKeys(await response.text())).toHaveLength(20);
     expect(response.headers.get("cache-control")).toContain("public");
   });
 
   it("never serves warm unfiltered HTML to q, or one query to another", async () => {
     const source = archiveReadFixture();
-    const ordinary = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
-    const a = await requestArchive(twin, searchPath(), source.env, kit);
+    const ordinary = await (await siteApp.request("/events/past", {}, source.env)).text();
+    const a = await siteApp.request(searchPath(), {}, source.env);
     expect(eventKeys(await a.text())).toEqual(firstMatchKeys);
     privateSearch(a);
-    const b = await requestArchive(twin, searchPath("Chess", 2), source.env, kit);
+    const b = await siteApp.request(searchPath("Chess", 2), {}, source.env);
     expect(eventKeys(await b.text())).toEqual([
       "archive-other-5",
       "archive-other-4",
@@ -307,56 +297,50 @@ describe.each(archiveTwins)("%s archive search acceptance", (twin) => {
       "archive-other-1",
     ]);
     privateSearch(b);
-    expect(await (await requestArchive(twin, "/events/past", source.env, kit)).text()).toBe(
-      ordinary,
-    );
+    expect(await (await siteApp.request("/events/past", {}, source.env)).text()).toBe(ordinary);
   });
 
   it("does not settle a search into any shared entry, including repeated q and cookie requests", async () => {
     const source = archiveReadFixture();
     for (const init of [undefined, { headers: { cookie: "unrelated=1" } }]) {
-      const first = await requestArchive(twin, searchPath(), source.env, kit, init);
+      const first = await siteApp.request(searchPath(), init, source.env);
       privateSearch(first);
       source.replaceRows([archiveRow(100, { eventKey: "fresh-search", title: ARCHIVE_QUERY })]);
-      const fresh = await requestArchive(twin, searchPath(), source.env, kit, init);
+      const fresh = await siteApp.request(searchPath(), init, source.env);
       expect(eventKeys(await fresh.text())).toEqual(["fresh-search"]);
       source.replaceRows(archiveRows());
     }
-    const ordinary = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
+    const ordinary = await (await siteApp.request("/events/past", {}, source.env)).text();
     expect(eventKeys(ordinary)).toHaveLength(20);
     expect(ordinary).toContain('data-total-pages="3"');
   });
 
   it("retains ordinary archive cache retirement while query reads remain isolated", async () => {
     const source = archiveReadFixture();
-    await requestArchive(twin, "/events/past", source.env, kit);
+    await siteApp.request("/events/past", {}, source.env);
     source.replaceRows([archiveRow(100, { eventKey: "after-retirement" })]);
     retireAnonEventCaches();
-    const response = await requestArchive(twin, "/events/past", source.env, kit);
+    const response = await siteApp.request("/events/past", {}, source.env);
     expect(eventKeys(await response.text())).toEqual(["after-retirement"]);
     expect(response.headers.get("cache-control")).toContain("public");
   });
 });
 
 describe("calendar search continuation", () => {
-  it.each(archiveTwins)(
-    "%s keeps the past preview bounded and links to the same filtered archive",
-    async (twin) => {
-      const source = archiveReadFixture();
-      const response = await requestCalendar(
-        twin,
-        `/events?${new URLSearchParams({ q: ARCHIVE_QUERY, past: "1" })}`,
-        source.env,
-        kit,
-      );
-      expect(response.status).toBe(200);
-      const html = await response.text();
-      expect(eventKeys(html)).toEqual(firstMatchKeys);
-      expect(response.headers.get("cache-control")).toContain("no-store");
-      const continuation = linksIn(html).filter((link) => link.url.pathname === "/events/past");
-      expect(
-        continuation.some((link) => queryMeaning(link.url.searchParams.get("q")) === "raid  night"),
-      ).toBe(true);
-    },
-  );
+  it("Kit keeps the past preview bounded and links to the same filtered archive", async () => {
+    const source = archiveReadFixture();
+    const response = await siteApp.request(
+      `/events?${new URLSearchParams({ q: ARCHIVE_QUERY, past: "1" })}`,
+      {},
+      source.env,
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(eventKeys(html)).toEqual(firstMatchKeys);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const continuation = linksIn(html).filter((link) => link.url.pathname === "/events/past");
+    expect(
+      continuation.some((link) => queryMeaning(link.url.searchParams.get("q")) === "raid  night"),
+    ).toBe(true);
+  });
 });

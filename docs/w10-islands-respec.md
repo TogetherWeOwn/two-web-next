@@ -76,7 +76,7 @@ TOG-6990 syncing-vs-failed, TOG-8715 honeypot swallow).
   flight (`aria-busy`); throttle wait (CM copy verbatim, `role="status"`, button stays
   enabled); failure alert beside an enabled control; session-expired → login link with
   `?next=` return path captured at SSR (never the update endpoint), through the
-  existing `/join/discord` signed-return flow, not the home-only auth alias.
+  `/auth/discord` sign-in. First-time visitors continue on `/join` with the same path.
 - Member controls are POST form submits to `/e/{key}/rsvp` without JavaScript;
   the adapter reuses the JSON handlers' auth, caller identity, traps and shared
   budget, then returns 303 to the event. The binder prevents native submission
@@ -150,7 +150,7 @@ Legacy: `PastEvents.php` + `past-events.blade.php` + `PastEventsArchiveTest.php`
   allow retry; back/forward re-reads without adding a history entry.
 - Count and page reads share the same archived-row predicate and captured clock.
   One grouped going-count aggregate serves the page; no viewer-answer lookup or N+1.
-- Drift tests execute the shipped binder and real Hono/Drizzle reads hermetically:
+- Drift tests execute the shipped binder and real SvelteKit/Drizzle reads hermetically:
   page-turn requests, both empty states, canonicals, per-page count, no RSVP control,
   no viewer-answer query, stale-response rejection, retry and back/forward. The W8
   agent-testdb/CI-service test also pins row eligibility and stable newest-first paging.

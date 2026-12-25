@@ -1,6 +1,6 @@
-import type { Context } from "hono";
+import { requestContext } from "../src/http/context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { recordQueuePreviewAccess } from "../src/admin/queue-preview";
+import { type QueuePreviewVars, recordQueuePreviewAccess } from "../src/admin/queue-preview";
 import { recordQueueRedispatchAccess, respondQueueRedispatch } from "../src/admin/queue-redispatch";
 import { fetchSourceEvidence } from "../src/admin/source-evidence";
 import { handleAgentEvents } from "../src/agent-events/route";
@@ -25,7 +25,6 @@ import {
 } from "../src/jobs/preview";
 import { enqueueSyncEvent, handleQueue, handleScheduled } from "../src/jobs/worker";
 import { loadSparksRanking } from "../src/leaderboards/sparks";
-import { readLiveSocketSession } from "../src/live/socket-route";
 import { readOwnedMemberStats } from "../src/profiles/stats";
 import { STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore } from "../src/sessions";
@@ -130,7 +129,6 @@ describe("work that must fail when its connection does not close", () => {
     ["store extras", () => handleSteamStoreExtrasScheduled(hourly, env)],
     ["game stats", () => handleGameStatsScheduled(hourly, env)],
     ["sparks ranking", () => loadSparksRanking(env, {} as Db)],
-    ["live socket session", () => readLiveSocketSession(env, "ref")],
   ];
 
   it.each(strict)(
@@ -145,15 +143,16 @@ describe("work that must fail when its connection does not close", () => {
 
   it("a redispatch answers 503 after its audit closed cleanly", async () => {
     database.closesUntilFailure = 1;
-    const c = {
-      env: {
-        ...env,
-        REDISPATCH_DEPS: { loadCandidate: async () => ({ preview, eventKey: "synthetic" }) },
-      },
-      get: () => ({ id: "1" }),
-      json: (body: unknown, status: number) => Response.json(body, { status }),
-    } as unknown as Context;
-    expect((await respondQueueRedispatch(c as never, 7)).status).toBe(503);
+    const bindings = {
+      ...env,
+      REDISPATCH_DEPS: { loadCandidate: async () => ({ preview, eventKey: "synthetic" }) },
+    };
+    const c = requestContext<QueuePreviewVars>(
+      new Request(new URL("/admin/queue/failed/7/redispatch", env.APP_URL), { method: "POST" }),
+      { env: bindings },
+    );
+    c.set("adminActor", { id: "1", username: "operator" });
+    expect((await respondQueueRedispatch(c, 7)).status).toBe(503);
     expect(database.closed).toBe(2);
   });
 

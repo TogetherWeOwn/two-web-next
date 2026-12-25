@@ -8,67 +8,56 @@ type Element = DefaultTreeAdapterMap["element"];
 const { lead, terms, and, privacy, end } = JOIN_NOTICE;
 export const NOTICE_TEXT = `${lead}${terms.label}${and}${privacy.label}${end}`;
 
+/** Any wording of the notice, so an old or edited copy is found too. */
+const NOTICE = /agree to our \[?Terms of Use/g;
+
+const INLINE = /^(a|b|code|em|i|span|strong|time)$/;
 const isElement = (node: Node): node is Element => "tagName" in node;
 const attr = (element: Element, name: string) =>
   element.attrs.find((entry) => entry.name === name)?.value;
-const text = (node: Node): string =>
-  "value" in node ? node.value : "childNodes" in node ? node.childNodes.map(text).join("") : "";
 
-function anchors(node: Node, inside = false): Element[] {
-  if (!("childNodes" in node)) return [];
-  return node.childNodes.flatMap((child) => [
-    ...(inside && isElement(child) && child.tagName === "a" ? [child] : []),
-    ...anchors(child, inside),
-  ]);
+export function countNotices(text: string): number {
+  return text.replace(/\s+/g, " ").match(NOTICE)?.length ?? 0;
 }
 
-function isJoinHref(href: string): boolean {
-  return (
-    /^\/(join|discord|join\/discord|auth\/discord)([?#]|$)/.test(href) ||
-    /^https:\/\/discord\.(gg|test)\//.test(href)
-  );
+/** The text of the whole page, hidden menus included, and the links that lead into the server. */
+export function readPage(html: string): { text: string; notices: number; invites: string[] } {
+  const invites: string[] = [];
+  const read = (node: Node): string => {
+    if (isElement(node)) {
+      if (/^(script|style|template|head)$/.test(node.tagName)) return "";
+      const href = attr(node, "href") ?? "";
+      if (/^\/discord([?#]|$)|^https:\/\/discord\.gg\//.test(href)) invites.push(href);
+    }
+    if ("value" in node) return node.value;
+    if (!("childNodes" in node)) return "";
+    const inner = node.childNodes.map(read).join("");
+    return isElement(node) && !INLINE.test(node.tagName) ? ` ${inner} ` : inner;
+  };
+  const text = read(parseRenderedPage(html)).replace(/\s+/g, " ").trim();
+  return { text, notices: countNotices(text), invites };
 }
 
-/**
- * Walks a page in document order. Every join or sign-in link must follow a complete notice with no
- * heading and no landmark start in between; every notice must sit outside links and buttons.
- */
-export function auditJoinNotices(html: string): {
-  actions: string[];
-  unnoticed: string[];
-  notices: number;
-} {
-  const actions: string[] = [];
-  const unnoticed: string[] = [];
-  let notices = 0;
-  let noticed = false;
-
-  const visit = (node: Node, interactive: boolean) => {
+/** What stands between the notice and the "Join with Discord" button that follows it. */
+export function betweenNoticeAndButton(html: string): string | undefined {
+  let between: string[] | undefined;
+  let reached = false;
+  const visit = (node: Node): void => {
+    if (reached) return;
     if (isElement(node)) {
       if (attr(node, "data-join-notice") !== undefined) {
-        const links = anchors(node, true).map((link) => [text(link), attr(link, "href")]);
-        const expected = [
-          [terms.label, terms.href],
-          [privacy.label, privacy.href],
-        ];
-        if (interactive) throw new Error("the join notice is inside a link or button");
-        if (text(node) !== NOTICE_TEXT || JSON.stringify(links) !== JSON.stringify(expected))
-          throw new Error(`incomplete join notice: ${text(node)}`);
-        notices += 1;
-        noticed = true;
+        between = [];
         return;
       }
-      if (/^(h[1-6]|main|footer)$/.test(node.tagName)) noticed = false;
-      const href = node.tagName === "a" ? attr(node, "href") : undefined;
-      if (href && isJoinHref(href)) {
-        const label = `${text(node).trim().replace(/\s+/g, " ")} -> ${href}`;
-        actions.push(label);
-        if (!noticed) unnoticed.push(label);
+      if (between && attr(node, "data-testid") === "join-oneclick") {
+        reached = true;
+        return;
       }
-      interactive ||= node.tagName === "a" || node.tagName === "button";
+      if (attr(node, "class") !== "join-actions") between?.push(`<${node.tagName}>`);
     }
-    if ("childNodes" in node) for (const child of node.childNodes) visit(child, interactive);
+    if (node.nodeName === "#text" && "value" in node) between?.push(node.value.trim());
+    if ("childNodes" in node) node.childNodes.forEach(visit);
   };
-  visit(parseRenderedPage(html), false);
-  return { actions, unnoticed, notices };
+  visit(parseRenderedPage(html));
+  return reached ? between?.join("") : undefined;
 }
