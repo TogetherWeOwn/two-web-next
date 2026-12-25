@@ -7,6 +7,7 @@
   var DEADLINE_MS = 10000;
   var PAUSE_MS = 300;
   var FRESH_MS = 30000;
+  var LEAVING_MS = 1000;
   var HEAD =
     'title,meta[name="description"],meta[name^="twitter:"],meta[property^="og:"],link[rel="canonical"]';
   var DATA = 'script[type="application/ld+json"]';
@@ -19,6 +20,9 @@
   status.className = "sr-only";
   status.setAttribute("role", "status");
   document.body.append(status);
+  var notice = document.createElement("p");
+  notice.className = "notice";
+  notice.setAttribute("role", "alert");
 
   function address() {
     return location.pathname + location.search;
@@ -50,29 +54,35 @@
     ahead = null;
   }
 
+  // Gives the page, or null for an answer the browser should handle itself. Fails when the
+  // read was cut off: some browsers do that as soon as the visitor starts to leave.
   function read(path) {
-    if (ahead && ahead.path === path && Date.now() - ahead.at < FRESH_MS) return ahead;
+    if (ahead && ahead.path === path && Date.now() - ahead.at < FRESH_MS) return ahead.answer;
     drop();
     var request = new AbortController();
-    var deadline = setTimeout(() => request.abort(), DEADLINE_MS);
+    var late = false;
+    var deadline = setTimeout(() => {
+      late = true;
+      request.abort();
+    }, DEADLINE_MS);
     var answer = fetch(path, { headers: { accept: "text/html" }, signal: request.signal })
-      .then((response) => {
-        if (!response.ok || response.redirected) throw new Error("Search unavailable");
-        return response.text();
-      })
+      .then((response) => (response.ok && !response.redirected ? response.text() : ""))
       .then((html) => {
         var page = new DOMParser().parseFromString(html, "text/html");
-        if (!page.querySelector("#main .title-search") || !styled(page))
-          throw new Error("Unexpected page");
-        return page;
+        return page.querySelector("#main .title-search") && styled(page) ? page : null;
+      })
+      .catch((error) => {
+        if (late) return null;
+        throw error;
       })
       .finally(() => clearTimeout(deadline));
+    var next = (ahead = { path: path, request: request, answer: answer, at: Date.now() });
     // A read made ahead of a search may fail unseen. The search then asks again.
-    answer.catch(() => {
-      if (ahead && ahead.request === request) ahead = null;
-    });
-    ahead = { path: path, request: request, answer: answer, at: Date.now() };
-    return ahead;
+    function forget(page) {
+      if (!page && ahead === next) ahead = null;
+    }
+    answer.then(forget, () => forget(null));
+    return answer;
   }
 
   function settle() {
@@ -80,6 +90,24 @@
     status.textContent = "";
     main.removeAttribute("aria-busy");
     main.style.opacity = "";
+    notice.remove();
+  }
+
+  // The visitor is going elsewhere. A late search must not replace the page or add a history
+  // entry. Back has already moved the address, so its answer may still arrive.
+  function leave() {
+    if (pending && pending.back) pending.left = true;
+    else settle();
+  }
+
+  function offer(path) {
+    settle();
+    var again = document.createElement("a");
+    again.setAttribute("href", path);
+    again.textContent = "Try again";
+    notice.replaceChildren("The games did not load. ", again);
+    main.prepend(notice);
+    scrollTo(0, 0);
   }
 
   function show(page, back) {
@@ -100,20 +128,28 @@
     var count = main.querySelectorAll("#results > li").length;
     status.textContent = count
       ? "Showing " + count + (count === 1 ? " game" : " games")
-      : "No games match your search.";
+      : main.querySelector(".title-search p")?.textContent || "No games shown.";
   }
 
   async function go(path, back) {
-    var wanted = (pending = read(path));
+    settle();
     clearTimeout(timer);
+    var mine = (pending = { back: back, left: false });
     main.setAttribute("aria-busy", "true");
     main.style.opacity = "0.6";
     status.textContent = "Loading games";
     var page = null;
+    var cut = false;
     try {
-      page = await wanted.answer;
-    } catch {}
-    if (pending !== wanted) return;
+      page = await read(path);
+    } catch {
+      // Loading a page now would replace the one a leaving visitor asked for, and not every
+      // browser says that they are leaving. So offer the page instead.
+      cut = true;
+      await new Promise((resolve) => setTimeout(resolve, LEAVING_MS));
+    }
+    if (pending !== mine || (!page && mine.left)) return;
+    if (cut) return offer(path);
     ahead = null;
     settle();
     if (!page) {
@@ -141,23 +177,25 @@
     clearTimeout(timer);
     timer = setTimeout(() => {
       var path = searchPath(form);
-      if (path && path !== address()) read(path);
+      if (path && path !== address()) void read(path);
     }, PAUSE_MS);
   });
-  // Leaving: a late answer must not replace the page or add a history entry. Back has
-  // already moved the address, so its answer must still arrive.
   document.addEventListener("click", (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || !event.target.closest("a[href]"))
-      return;
-    if (address() === shown) settle();
+    var link = event.target.closest("a[href]");
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    // A link to a part of this page leaves nothing.
+    if (!link.hash || link.pathname + link.search !== address()) leave();
   });
+  addEventListener("beforeunload", leave);
   addEventListener("pagehide", () => {
     settle();
     drop();
   });
-  addEventListener("popstate", () => {
-    // A link to a part of this page also fires popstate, with nothing to load.
-    settle();
+  function follow() {
     if (address() !== shown) void go(address(), true);
-  });
+    else if (pending ? pending.back : notice.isConnected) settle();
+  }
+  addEventListener("popstate", follow);
+  // The browser may bring back a page that was left before its Back had loaded.
+  addEventListener("pageshow", follow);
 })();

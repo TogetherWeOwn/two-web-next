@@ -13,6 +13,7 @@ const FORM = ".title-search form";
 /** Enough of an element for the island: children, attributes and lookups by a given label. */
 class Node {
   childNodes: Node[] = [];
+  parent: Node | null = null;
   attributes = new Map<string, string>();
   listeners = new Map<string, (event: unknown) => void>();
   style: Record<string, string> = {};
@@ -26,11 +27,22 @@ class Node {
   append(...nodes: Node[]) {
     this.childNodes.push(...nodes);
   }
-  prepend(...nodes: Node[]) {
-    this.childNodes.unshift(...nodes);
+  prepend(node: Node) {
+    this.childNodes.unshift(node);
+    node.parent = this;
+  }
+  get isConnected() {
+    return this.parent !== null;
+  }
+  remove() {
+    if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((n) => n !== this);
+    this.parent = null;
   }
   replaceChildren(...nodes: Node[]) {
     this.childNodes = nodes;
+  }
+  querySelector(selector: string) {
+    return this.querySelectorAll(selector)[0] ?? null;
   }
   querySelectorAll(selector: string) {
     return this.childNodes.filter((child) => child.label === selector);
@@ -76,16 +88,23 @@ function gamesPage(count: number, sheet = "/theme.css") {
     },
   };
 }
+const partsOf = ({ pathname, search, hash }: URL) => ({ pathname, search, hash });
 type Page = ReturnType<typeof gamesPage>;
 type Answer = { page?: Page; ok?: boolean; redirected?: boolean };
 
 function start(path = "/games", saveData = false) {
   const page = gamesPage(24);
   const windowEvents = new Map<string, () => void>();
+  const announce = (type: string) => windowEvents.get(type)?.();
   const loads: string[] = [];
   const history = [path];
   const scrolled: number[] = [];
-  const reads: { path: string; signal: AbortSignal; answer: (reply: Answer) => void }[] = [];
+  const reads: {
+    path: string;
+    signal: AbortSignal;
+    answer: (reply: Answer) => void;
+    cut: () => void;
+  }[] = [];
   const location = Object.assign(new URL(path, ORIGIN), {
     assign: (to: string) => loads.push(to),
     reload: () => loads.push("reload"),
@@ -106,13 +125,14 @@ function start(path = "/games", saveData = false) {
         reads.push({
           path: to,
           signal,
+          cut: () => reject(new TypeError("Load failed")),
           answer: ({ page: body, ok = true, redirected = false }) =>
             resolve({ ok, redirected, text: async () => body }),
         });
       }),
     DOMParser: class {
-      parseFromString(body: Page) {
-        return body;
+      parseFromString(body: Page | "") {
+        return body || { querySelector: () => null };
       }
     },
     FormData: class {
@@ -145,22 +165,29 @@ function start(path = "/games", saveData = false) {
     history,
     scrolled,
     settled,
+    announce,
     status: () => page.body.childNodes.at(-1)?.textContent,
+    /** Where the visible notice leads, or null without one. */
+    offered: () => page.main.querySelector("p")?.childNodes.at(-1)?.getAttribute("href") ?? null,
     type: (q: string) => page.main.listeners.get("input")?.({ target: form(q) }),
     search(q: string) {
       const event = { target: form(q), defaultPrevented: false, preventDefault: vi.fn() };
       page.main.listeners.get("submit")?.(event);
       return event.preventDefault.mock.calls.length > 0;
     },
-    click: (label: string) => page.listeners.get("click")?.({ target: new Node(label) }),
+    click: (to = "/about") =>
+      page.listeners.get("click")?.({
+        target: Object.assign(new Node("a[href]"), partsOf(new URL(to, location.href))),
+      }),
     async back(to: string) {
       location.href = new URL(to, ORIGIN).href;
-      windowEvents.get("popstate")?.();
+      announce("popstate");
       await settled();
     },
   };
 }
 
+type Tab = ReturnType<typeof start>;
 const VALE = "/games?platform=Mac&q=Drift+Vale";
 
 beforeEach(() => void vi.useFakeTimers());
@@ -266,11 +293,99 @@ describe("games title search island", () => {
   it("drops a late answer once the visitor follows a link", async () => {
     const tab = start();
     tab.search("Drift Vale");
-    tab.click("a[href]");
+    tab.click();
     tab.reads[0]!.answer({ page: gamesPage(1) });
     await tab.settled();
     expect(tab.history).toEqual(["/games"]);
     expect(tab.page.main.childNodes).toHaveLength(24);
+  });
+
+  it("finishes the search when the visitor jumps within the page", async () => {
+    const tab = start(VALE);
+    tab.search("Kestrel");
+    tab.click("#sort-and-filter");
+    await tab.back(`${VALE}#sort-and-filter`);
+    tab.reads[0]!.answer({ page: gamesPage(1) });
+    await tab.settled();
+    expect(tab.history.at(-1)).toBe("/games?platform=Mac&q=Kestrel");
+    // Chromium can report the jump only after the results are in.
+    tab.announce("popstate");
+    expect(tab.status()).toBe("Showing 1 game");
+  });
+
+  // Firefox and Safari cancel reads as soon as the visitor starts to leave. Safari on iPhone
+  // never sends beforeunload, so nothing else says that this is why the read failed.
+  describe.each([
+    ["a search", VALE, async (tab: Tab) => void tab.search("Drift Vale")],
+    ["Back", "/games", async (tab: Tab) => void (await tab.back("/games"))],
+  ])("when a read for %s is cut off", (_name, path, begin) => {
+    async function cutOff(leaving: (tab: Tab) => void) {
+      const tab = start(path === VALE ? "/games" : VALE);
+      await begin(tab);
+      const entries = tab.history.length;
+      tab.reads[0]!.cut();
+      await tab.settled();
+      leaving(tab);
+      expect(tab.offered()).toBeNull();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(tab.loads).toEqual([]);
+      expect(tab.history).toHaveLength(entries);
+      expect(tab.reads).toHaveLength(1);
+      return tab;
+    }
+
+    it("never loads a page over the one the visitor asked for", async () => {
+      const tab = await cutOff(() => {});
+      expect(tab.offered()).toBe(path);
+      expect(tab.page.main.childNodes).toHaveLength(25);
+      expect(tab.page.main.getAttribute("aria-busy")).toBeNull();
+      tab.search("Kestrel");
+      expect(tab.offered()).toBeNull();
+      tab.reads[1]!.answer({ page: gamesPage(1) });
+      await tab.settled();
+      expect(tab.status()).toBe("Showing 1 game");
+    });
+
+    it.each([
+      ["beforeunload", (tab: Tab) => tab.announce("beforeunload")],
+      ["a followed link", (tab: Tab) => tab.click()],
+    ])("shows nothing more after %s", async (_event, leaving) => {
+      expect((await cutOff(leaving)).offered()).toBeNull();
+    });
+  });
+
+  it("does not reload over the page a visitor leaves for while Back fails", async () => {
+    const tab = start(VALE);
+    await tab.back("/games");
+    tab.announce("beforeunload");
+    tab.reads[0]!.answer({ ok: false });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(tab.loads).toEqual([]);
+  });
+
+  it("reads the page again when the browser brings it back before its Back had loaded", async () => {
+    const tab = start(VALE);
+    tab.announce("pageshow");
+    expect(tab.reads).toHaveLength(0);
+    await tab.back("/games");
+    tab.announce("pagehide");
+    tab.announce("pageshow");
+    tab.reads[1]!.answer({ page: gamesPage(24) });
+    await tab.settled();
+    expect(tab.status()).toBe("Showing 24 games");
+  });
+
+  it.each([
+    ["no match", "No games match your search.", "No games match your search."],
+    ["no reason given by the search form", undefined, "No games shown."],
+  ])("announces an empty page with %s", async (_name, text, status) => {
+    const tab = start();
+    tab.search("Drift Vale");
+    const empty = gamesPage(0);
+    if (text) empty.main.append(Object.assign(new Node(".title-search p"), { textContent: text }));
+    tab.reads[0]!.answer({ page: empty });
+    await tab.settled();
+    expect(tab.status()).toBe(status);
   });
 
   it("reads the earlier page again on Back and keeps its scroll position", async () => {
@@ -283,7 +398,7 @@ describe("games title search island", () => {
     await tab.back("/games");
     expect(tab.reads.at(-1)!.path).toBe("/games");
     // Back moved the address already, so a link here must not strand the old results.
-    tab.click("a[href]");
+    tab.click();
     tab.reads.at(-1)!.answer({ page: gamesPage(24) });
     await tab.settled();
     expect(tab.page.main.childNodes).toHaveLength(24);
