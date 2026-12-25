@@ -21,6 +21,7 @@ fmt-check:
 lint:
 	npm run lint
 	node ci/check-script-paths.mjs
+	node ci/check-events-badge-layout.mjs
 
 typecheck:
 	npm run typecheck && npm run e2e:typecheck && npm --prefix web run check
