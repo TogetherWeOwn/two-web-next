@@ -159,12 +159,13 @@ describe("schedule member nav board link", () => {
     const { body } = await kitMemberRender();
     expect(primaryNavOf(body)).toContain('<a href="/events"');
     expect(primaryNavOf(body)).toContain(BOARD_LINK);
-    expect(body).toContain('<a class="btn" href="/discord">Open Discord</a>');
+    expect(body).toContain(`<a class="ember-who" href="/profile">${MEMBER}</a>`);
   });
 
   it("omits the board link when the viewer is not a member", async () => {
     const { data } = await kitMemberRender();
-    const rendered = await renderEventsHtml({ ...data, member: false } as never, {});
+    const session = { username: MEMBER, member: false };
+    const rendered = await renderEventsHtml({ ...data, session, member: false } as never, {});
     expect(primaryNavOf(rendered.body)).not.toContain(BOARD_LINK);
   });
 });

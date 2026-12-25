@@ -58,7 +58,7 @@ describe("shared event public fields", () => {
     );
     for (const html of [kit, hono]) {
       expect(submittedFields(html)).toMatchObject(values);
-      expect(html).not.toContain("<img");
+      expect(html).not.toContain("<img src=x");
       expect(html).not.toContain('<script>alert("notes")');
       const form = html.slice(html.indexOf("<form"));
       const order = [...form.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]);

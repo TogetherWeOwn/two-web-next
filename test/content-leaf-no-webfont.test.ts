@@ -82,7 +82,6 @@ describe("content leaves use the optional display face", () => {
   it("guards only the homepage-specific display rules", () => {
     expect(displayTargets(LEAF_CRITICAL_CSS).length).toBeGreaterThanOrEqual(7);
     expect(guardsOf(LEAF_CRITICAL_CSS)).toEqual([
-      ".base-theme:not(.content-theme) .hero.kit-home h1",
       ".base-theme:not(.content-theme) .event-band .home-event-link h3",
     ]);
   });

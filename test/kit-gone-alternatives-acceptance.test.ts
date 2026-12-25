@@ -15,6 +15,7 @@ import type { Env } from "../src/env";
 import type { EventLink, PublicEvent } from "../src/events/reads";
 import { resolveEventState, type EventStateStore } from "../src/kit-event-states";
 import app from "./app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -343,7 +344,7 @@ describe("Kit gone alternatives acceptance", () => {
       ">See upcoming events</a>",
     ]) {
       expect(honoHtml).toContain(core);
-      expect(html).toContain(core);
+      expect(withoutSvelteMarkers(html)).toContain(core);
     }
     expect(honoHtml).not.toContain("Chess finals");
     expect(honoHtml).not.toContain('data-testid="event-cancelled-alternative"');

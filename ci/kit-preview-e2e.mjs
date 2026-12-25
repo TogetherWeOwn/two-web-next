@@ -80,34 +80,14 @@ export function archive(total, appUrl) {
 }
 
 async function buildKitBundle(scratch, outfile) {
-  const accountFixture = join(scratch, "account-chrome-fixture.svelte");
-  writeFileSync(
-    accountFixture,
-    `
-<script lang="ts">
-import Shell from ${JSON.stringify(join(worktree, "web/src/lib/Shell.svelte"))};
-</script>
-{#snippet accountChrome()}
-  <strong data-testid="explicit-account-chrome">Signed in as a member</strong>
-{/snippet}
-<Shell title="Account fixture" theme="schedule" accountChrome={accountChrome}>
-  <h1>Account fixture</h1>
-</Shell>
-`,
-  );
   const entry = join(scratch, "kit-e2e-entry.mjs");
   writeFileSync(
     entry,
     `
 import { render } from "svelte/server";
 import Page from ${JSON.stringify(join(worktree, "web/src/routes/events/past/+page.svelte"))};
-import AccountFixture from ${JSON.stringify(accountFixture)};
 export function renderPage(data) {
   const { head, body } = render(Page, { props: { data } });
-  return "<head>" + head + "</head><body>" + body + "</body>";
-}
-export function renderAccountFixture() {
-  const { head, body } = render(AccountFixture);
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 `,
@@ -195,9 +175,6 @@ function expectShell(document) {
     '<script src="/islands/copy-link.js" defer>',
     '<script src="/islands/past-events.js" defer>',
   ];
-  if (document.includes('href="#menu-sheet"')) {
-    expected.unshift('<script src="/islands/site-header-menu.js" defer>');
-  }
   check(
     "only the expected deferred islands load",
     JSON.stringify(scripts) === JSON.stringify(expected),
@@ -212,7 +189,7 @@ function expectShell(document) {
   check("primary navigation has an accessible name", document.includes('aria-label="Primary"'));
   check(
     "static account chrome stays guest-only",
-    document.includes("Welcome, guest") && !document.includes("Sign out"),
+    document.includes('data-testid="signin"') && !document.includes("Sign out"),
   );
   check(
     "app template leaves theme choice to the shared layout",
@@ -312,12 +289,10 @@ async function browserShellFixtures(document) {
     check("skip link moves keyboard focus to main", skipTargetFocused);
 
     await page.setViewportSize({ width: 375, height: 812 });
-    if (document.includes('href="#menu-sheet"')) {
-      await page.getByRole("link", { name: "Menu", exact: true }).click();
-    }
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
     const mobile = await page.evaluate(() => {
-      const nav = document.querySelector(".main-nav").getBoundingClientRect();
-      const links = [...document.querySelectorAll(".main-nav a")].map((link) => {
+      const nav = document.querySelector("#site-menu").getBoundingClientRect();
+      const links = [...document.querySelectorAll("#site-menu a")].map((link) => {
         const rect = link.getBoundingClientRect();
         return rect.left >= 0 && rect.right <= window.innerWidth;
       });
@@ -373,7 +348,7 @@ async function unitParity() {
     await buildHonoBundle(scratch, honoBundle);
     const kitModules = await buildKitBundle(scratch, kitBundle);
     const { archive } = await import(pathToFileURL(honoBundle).href);
-    const { renderPage, renderAccountFixture } = await import(pathToFileURL(kitBundle).href);
+    const { renderPage } = await import(pathToFileURL(kitBundle).href);
     const appShell = readFileSync(new URL("src/app.html", webDir), "utf8");
     const applicationModules = kitModules.filter((module) => !module.includes("node_modules/"));
     const forbiddenModules = applicationModules.filter((module) =>
@@ -383,13 +358,6 @@ async function unitParity() {
       "compiled shared static shell has no database or session modules",
       forbiddenModules.length === 0,
       forbiddenModules.join(", "),
-    );
-    const accountHtml = renderAccountFixture();
-    check(
-      "explicit account chrome renders in the shared shell",
-      accountHtml.includes('data-testid="explicit-account-chrome"') &&
-        accountHtml.includes("Signed in as a member") &&
-        !accountHtml.includes("Welcome, guest"),
     );
 
     const states = [

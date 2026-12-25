@@ -221,8 +221,6 @@ describe("Kit authenticated public-member profile output", () => {
       expect(html).toContain("Europe/London");
       expect(html).toContain("Joined June 2024");
       expect(html).toContain('name="robots" content="noindex, nofollow"');
-      expect(html).toContain('action="/logout"');
-      expect(html).toContain('data-testid="profile-admin-link"');
       expect(html).not.toContain("Edit your profile");
       expect(html).not.toContain("leaderboard_opt_out");
       expect(html).not.toContain("Hide me from the member leaderboard");

@@ -1,23 +1,13 @@
 <script lang="ts">
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { kitErrorCopy } from "../../../src/kit-errors";
 
 let { code, supportReference }: { code: 400 | 404; supportReference?: string } = $props();
 const copy = $derived(kitErrorCopy(code));
 </script>
 
-<Shell title={copy.title} robots="noindex, nofollow" theme="home">
+<EmberShell title={copy.title} robots="noindex, nofollow" theme="home">
   <section class="hero recovery-hero" aria-labelledby="error-heading">
-    <div class="hero-detail hero-detail-left" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
-    <div class="hero-detail hero-detail-right" aria-hidden="true">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
     <p class="recovery-code" aria-hidden="true">{copy.code}</p>
     <h1 id="error-heading">{copy.title}</h1>
     {#if code === 400}
@@ -48,4 +38,4 @@ const copy = $derived(kitErrorCopy(code));
       </p>
     {/if}
   </section>
-</Shell>
+</EmberShell>

@@ -4,7 +4,6 @@ import { livePage, readLive } from "../../../../src/discord-live/reader";
 import { discordWidgetHealth, toPublicWidgetSnapshot } from "../../../../src/discord-widget";
 import { HOME_JOIN_RESULT_COPY, JOIN_INTRO } from "../../../../src/home-copy";
 import { inviteDestination } from "../../../../src/invite";
-import { loginUrl } from "../../../../src/islands/contracts";
 import { applyJoinPageResponsePolicy, parseJoinNotice } from "../../../../src/join/kit-page";
 import { safeNext, sanitizeSource } from "../../../../src/join/service";
 import type { PageServerLoad } from "./$types";
@@ -48,7 +47,7 @@ export const load: PageServerLoad = async ({ url, request, cookies, setHeaders }
           : source
             ? `/join/discord?source=${encodeURIComponent(source)}`
             : "/join/discord",
-    signInHref: loginUrl(next),
+    returnTo: next,
     appUrl: env.APP_URL,
     joinResult,
     notice,

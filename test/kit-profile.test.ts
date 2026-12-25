@@ -384,7 +384,7 @@ describe("Kit profile view: single-source Hono parity", () => {
   it("preserves the Hono chrome: canonical member URL, owner edit form, moderator link, sign-out and islands", () => {
     const page = view();
     expect(page).toContain("/members/${member.id}");
-    expect(page).toContain('data-testid="profile-signout"');
+    expect(page).toContain('data-testid="profile-signout-everywhere"');
     expect(page).toContain('data-testid="profile-admin-link"');
     expect(page).toContain('data-testid="profile-stats"');
     expect(page).toContain('data-testid="join-result"');
@@ -397,14 +397,10 @@ describe("Kit profile view: single-source Hono parity", () => {
 
   it("keeps the name out of the tab title while checking an owner's saved games", () => {
     const page = view();
-    expect(page).toContain("<svelte:head>");
-    expect(page).toContain("<title>{title}</title>");
-    expect(page).toContain('property="og:title" content={title}');
+    expect(page).toContain("exactTitle={title}");
+    expect(page).toContain("hideName={!!profileVersion}");
     expect(page).toContain(
       'profileVersion ? "Your profile" : `${member.username} — Member profile`',
     );
-    expect(page).not.toContain("<SiteMetadata");
-    expect(page).not.toContain("#lib/SiteMetadata.svelte");
-    expect(page).toContain('title="Together We Own Events"');
   });
 });

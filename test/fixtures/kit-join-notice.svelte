@@ -8,7 +8,6 @@ import LiveSentence from "../../web/src/lib/LiveSentence.svelte";
 import MembersDirectoryHeader from "../../web/src/lib/MembersDirectoryHeader.svelte";
 import Recovery from "../../web/src/lib/Recovery.svelte";
 import SelectedOffer from "../../web/src/lib/SelectedOffer.svelte";
-import Shell from "../../web/src/lib/Shell.svelte";
 import About from "../../web/src/routes/about/+page.svelte";
 import Crossplay from "../../web/src/routes/tools/crossplay-checker/+page.svelte";
 import Faq from "../../web/src/routes/faq/+page.svelte";
@@ -21,4 +20,4 @@ import Rules from "../../web/src/routes/rules/+page.svelte";
 export let data: { component: string; props?: Record<string, unknown> };
 </script>
 
-{#each [({ About, CalendarCard, CalendarScreen, Crossplay, EmberShell, ErrorShell, EventMissing, Faq, Home, HomeGuestIntro, Join, LiveSentence, MembersDirectoryHeader, Privacy, Recovery, Rules, SelectedOffer, Shell } as Record<string, any>)[data.component]] as Component}<Component {...data.props} />{/each}
+{#each [({ About, CalendarCard, CalendarScreen, Crossplay, EmberShell, ErrorShell, EventMissing, Faq, Home, HomeGuestIntro, Join, LiveSentence, MembersDirectoryHeader, Privacy, Recovery, Rules, SelectedOffer } as Record<string, any>)[data.component]] as Component}<Component {...data.props} />{/each}

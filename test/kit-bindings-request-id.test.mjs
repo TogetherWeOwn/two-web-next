@@ -41,10 +41,6 @@ async function bundleRoute(entryRelPath, stubs) {
           }));
           build.onResolve({ filter: /src\/admin\/db$/ }, () => ({ path: "db", namespace }));
           build.onResolve({ filter: /src\/alerts$/ }, () => ({ path: "alerts", namespace }));
-          build.onResolve({ filter: /src\/hotzones\/pages$/ }, () => ({
-            path: "grid",
-            namespace,
-          }));
           build.onResolve({ filter: /src\/kit-hotzones$/ }, () => ({
             path: "kit-hotzones",
             namespace,

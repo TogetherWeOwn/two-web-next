@@ -25,7 +25,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
 
 <section id={notice ? undefined : "reviews"} class="game-reviews" aria-labelledby="game-reviews">
   <h2 id="game-reviews">Member reviews</h2>
-  {#if notice}<p role="status" class="review-notice" id="reviews" tabindex="-1">{notice}</p>{/if}
+  {#if notice}<p role="status" class="review-notice notice" id="reviews" tabindex="-1">{notice}</p>{/if}
   <p class="score">{scoreSummary(reviews.score)}</p>
 
   {#if reviews.writer}
@@ -43,7 +43,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
         <textarea id="review-body" name="body" rows="4" maxlength="2000" aria-describedby="review-body-help">{reviews.own?.body ?? ""}</textarea>
         <p id="review-body-help" class="muted">Up to 2,000 characters. Reviews are published without your name after a moderator approves them.</p>
         <label class="review-consent"><input type="checkbox" name="consent" value="yes" required /> I agree to publish this rating and review on this game page and at the game's public review address (/game-reviews/{slug}).</label>
-        <button type="submit">{reviews.own ? "Update review" : "Publish review"}</button>
+        <button type="submit" class="btn">{reviews.own ? "Update review" : "Publish review"}</button>
       </fieldset>
     </form>
     {#if reviews.own}
@@ -52,7 +52,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
         <form method="post" {action}>
           <input type="hidden" name="action" value="delete" />
           <p class="muted">This permanently removes your rating and review.</p>
-          <button type="submit">Delete permanently</button>
+          <button type="submit" class="btn secondary">Delete permanently</button>
         </form>
       </details>
     {/if}
@@ -77,7 +77,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
                   <option value="">Choose a reason</option>
                   {#each REVIEW_REPORT_REASONS as reason}<option value={reason}>{reasons[reason]}</option>{/each}
                 </select>
-                <button type="submit">Send report</button>
+                <button type="submit" class="btn secondary">Send report</button>
               </form>
             </details>
           {/if}
@@ -90,24 +90,9 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
 </section>
 
 <style>
-  .game-reviews, .review-form fieldset {
-    display: grid;
-    gap: 0.75rem;
-  }
-
-  .review-form fieldset {
-    border: 1px solid var(--color-lobby-line);
-    border-radius: 0.5rem;
-    background: var(--color-lobby-raised);
-    color: var(--color-lobby-ink);
-  }
-
-  .rating {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
+  .game-reviews, .review-form fieldset { display: grid; gap: 0.75rem; }
+  .review-form .btn { justify-self: start; }
+  .rating { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .rating label {
     display: inline-flex;
     align-items: center;
@@ -116,57 +101,12 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
     min-inline-size: 44px;
     cursor: pointer;
   }
-
-  .review-consent {
-    overflow-wrap: anywhere;
-  }
-
-  button, select {
-    min-block-size: 44px;
-    padding-inline: 0.75rem;
-    font: inherit;
-  }
-
-  summary {
-    box-sizing: border-box;
-    min-block-size: 44px;
-    padding-block: 0.5rem;
-    cursor: pointer;
-  }
-
-  details form {
-    display: grid;
-    justify-items: start;
-    gap: 0.5rem;
-    padding-block: 0.5rem;
-  }
-
-  input[type="radio"], input[type="checkbox"] {
-    accent-color: var(--color-lobby-accent);
-  }
-
-  .review-list {
-    list-style: none;
-    padding: 0;
-    display: grid;
-    gap: 1rem;
-  }
-
-  .review-list p, .score {
-    margin: 0;
-  }
-
-  .review-body {
-    white-space: pre-line;
-  }
-
-  .review-notice {
-    margin: 0;
-    padding: 0.5rem 0.75rem;
-    border-inline-start: 4px solid var(--color-lobby-accent);
-  }
-
-  .muted {
-    color: var(--color-lobby-muted);
-  }
+  .review-consent { overflow-wrap: anywhere; font-weight: var(--font-weight-regular); }
+  summary { box-sizing: border-box; min-block-size: 44px; padding-block: 0.5rem; }
+  details form { display: grid; justify-items: start; gap: 0.5rem; padding-block: 0.5rem; }
+  .review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .review-list li { padding: 14px 18px; border: 1px solid var(--color-hair2); border-radius: var(--radius-m); background: var(--ember-card); }
+  .review-list p, .score, .review-notice { margin: 0; }
+  .review-list [role="img"] { color: var(--ember); }
+  .review-body { white-space: pre-line; }
 </style>

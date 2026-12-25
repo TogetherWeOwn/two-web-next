@@ -36,10 +36,6 @@ export async function robotsTag(c: Context<{ Bindings: Env }>, next: Next): Prom
   if (tag) c.res.headers.set("X-Robots-Tag", tag);
 }
 
-export function isContentLeafPath(path: string): boolean {
-  return isInlineCriticalCssPath(path) && path !== "/";
-}
-
 export function leafInlineStyleCsp(c: Context): void {
   if (!isInlineCriticalCssPath(c.req.path)) return;
   const csp = c.res.headers.get("Content-Security-Policy");

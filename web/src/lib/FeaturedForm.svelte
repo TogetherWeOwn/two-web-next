@@ -48,12 +48,8 @@ function described(name: string, id: string, hint = false) {
   {/if}
 {/snippet}
 
-<svelte:head>
-  <link rel="stylesheet" href="/featured-editor.css" />
-</svelte:head>
-
 <AdminShell {title} {restoredWrite} watchAuth={saveRefused !== undefined || !invalid}>
-<section class="base-theme featured-form featured-editor">
+<section class="featured-form featured-editor">
   <h1 id="featured-editor-heading">{title}</h1>
   {#if saved}
     <section

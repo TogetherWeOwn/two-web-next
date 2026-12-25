@@ -557,7 +557,8 @@ describe("acceptance: no-JS behaviour", () => {
   });
 
   it("every control works without scripts: real forms, submit buttons and anchor navigation", async () => {
-    const html = renderPage({ view: await okView() });
+    const page = renderPage({ view: await okView() });
+    const html = page.slice(page.indexOf("<main"), page.indexOf("</main>"));
     const forms = html.match(/<form\b[^>]*>/g) ?? [];
     expect(forms.filter((form) => form.includes('method="post"'))).toHaveLength(4);
     expect(forms.filter((form) => form.includes('method="get"'))).toHaveLength(1);

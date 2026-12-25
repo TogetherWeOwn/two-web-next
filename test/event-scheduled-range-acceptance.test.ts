@@ -163,7 +163,9 @@ for (const twin of ["Hono", "Kit"] as const) {
         if (viewer === "member") {
           const action = html.indexOf('data-testid="rsvp-going"');
           expect(action, "fixture has a real RSVP action").toBeGreaterThan(0);
-          expect(end.index, "end is discoverable before the RSVP decision").toBeLessThan(action);
+          expect(text(html.slice(0, action)), "end is read before the RSVP decision").toMatch(
+            new RegExp(`\\bends\\b.*${fixture.end.clock}`, "i"),
+          );
         }
       });
     }
