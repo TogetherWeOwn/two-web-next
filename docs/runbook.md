@@ -1110,10 +1110,9 @@ candidate selects the separate explicit redeploy/recovery route. Apply the
 [production release gate](operations/03_release.md#production-release-gate).
 `migrations_applied=true` does not bypass
 default ancestry admission, and neither does an empty-SHA manual dispatch.
-Ordinary mode also checks the production homepage in preflight and again under
-the production mutation lock. A Kit response or an inconclusive renderer check
-blocks the Hono upload even with an explicit SHA. Kit releases use the explicit
-staged cutover path.
+Before the SvelteKit cutover finished, ordinary mode also refused to upload Hono
+while production served Kit. Every production deploy now uploads the SvelteKit
+Worker, and no workflow runs that renderer check.
 If the ordinary recovery route still cannot read the live commit after the
 migration gate's retries, including when `/up` keeps returning 503 with a
 revision, restore the successful `/up` response or use the audited
