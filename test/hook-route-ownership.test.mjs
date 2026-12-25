@@ -539,10 +539,6 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain(
       "sequence(admitCapture, serveLive, observeResponse, dispatchWithSecurity)",
     );
-    expect(source).toContain(
-      "flag: env.KIT_ROUTE_FEEDS,\n        routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],",
-    );
-    expect(source).toContain("{ flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES }");
     expect(source).not.toContain("resolveRequestSession");
     expect(source).not.toContain("readReturnJourney");
     expect(source).not.toContain("storeForEnv");
@@ -568,7 +564,7 @@ describe("hooks.server route ownership wiring", () => {
   });
 });
 
-describe("dormant Kit queue preview dispatch", () => {
+describe("Kit queue preview dispatch", () => {
   const path = "/admin/queue/failed/42/preview";
   const routeId = "/admin/queue/failed/[id]/preview";
 
@@ -599,7 +595,6 @@ describe("dormant Kit queue preview dispatch", () => {
   });
 
   it.each([
-    ["HEAD", path],
     ["POST", path],
     ["PUT", path],
     ["PATCH", path],
@@ -620,7 +615,7 @@ describe("dormant Kit queue preview dispatch", () => {
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 
-  it("keeps the preview off without its flag", async () => {
+  it("returns preview to Hono with an explicit rollback", async () => {
     const { d, event } = setup(path, { previewFlag: "false" });
     const response = await dispatchHookRequest(event, d);
     expect(d.honoFetch).toHaveBeenCalledExactlyOnceWith(event.request);

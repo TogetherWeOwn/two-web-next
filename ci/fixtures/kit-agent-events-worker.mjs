@@ -50,7 +50,7 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
       assert.equal(response.status, status, label);
       assert.equal(
         response.headers.get("x-two-renderer"),
-        flag === "true" && method === "POST" && target === path ? "kit" : null,
+        (flag ?? "true") === "true" && method === "POST" && target === path ? "kit" : null,
         label,
       );
       assert.equal(response.headers.get("x-request-id"), requestId, label);
@@ -95,7 +95,7 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
       );
     }
 
-    for (const flag of [undefined, "true"]) {
+    for (const flag of ["false", undefined, "true"]) {
       for (const method of ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
         const refused = await send(flag, 404, { method, headers: { origin: APP_URL } });
         if (method === "HEAD") assert.equal(await refused.text(), "");
@@ -269,7 +269,7 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
 
       db.prespend(`mutating:${grantId}`, 10);
       const hitsBeforeReplay = db.hits.length;
-      const other = flag === "true" ? undefined : "true";
+      const other = flag === "false" ? undefined : "false";
       const replay = await json(other, 201, { db, ...authorized });
       assert.match(replay.request_id, ulid);
       assert.notEqual(replay.request_id, request_id);

@@ -1,4 +1,5 @@
 import { renderEventPage } from "./helpers/event-pages";
+import { MODERATOR } from "./helpers/member-data";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -50,12 +51,24 @@ function render(status: PublicEvent["status"]) {
   return renderEventPage({
     e,
     appUrl: "https://next.example.test",
+    session: status === "draft" ? { ...MODERATOR, id: MODERATOR.userId, avatar: null } : null,
+    now: new Date("2030-01-10T12:00:00Z"),
   });
 }
 
 describe("event time-from-now served-markup pins", () => {
+  it("omits the relative-time control from a moderator's draft preview", async () => {
+    const html = await render("draft");
+    expect(html).toContain('data-testid="event-draft"');
+    expect(html).not.toContain("Show time from now");
+    expect(html).not.toContain("data-event-time-from-now");
+    expect(html).not.toContain('data-testid="event-time-from-now-button"');
+  });
+
   it("serves a hidden row whose instants equal the visible host times", async () => {
     const html = await render("published");
+    expect(html).toContain('data-testid="event-time-from-now-button"');
+    expect(html).toContain("Show time from now");
     const row = html.slice(html.indexOf("<dt>Time from now</dt>"));
     expect(row).toContain('data-starts-at="2030-01-10T20:00:00.000Z"');
     expect(row).toContain('data-ends-at="2030-01-10T22:00:00.000Z"');

@@ -159,7 +159,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
       const transportRefusal = error === "cross_origin" || status === 413;
       assert.equal(
         response.headers.get("x-two-renderer"),
-        (mode === "on" || mode === "both") && exact ? "kit" : null,
+        (mode === "on" || mode === "both" || mode === "default") && exact ? "kit" : null,
         label,
       );
       assert.equal(

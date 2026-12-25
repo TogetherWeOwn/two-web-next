@@ -240,6 +240,23 @@ process.stdout.write(renderList(JSON.parse(readFileSync(0, "utf8"))));`,
       expect(html).toContain("(unrenderable end time)");
     });
 
+    it.each([true, false])(
+      "withholds RSVP controls when the published end is unusable (rsvpOpen=%s)",
+      (rsvpOpen) => {
+        const row = listRow({ eventKey: "EVTBADEND1", rsvpOpen, endsAt: INVALID });
+        const html = renderList(buildEventListView(parseEventListQuery({}), [row]));
+        expect(html).toContain('data-testid="event-unrenderable-time-EVTBADEND1"');
+        expect(html).not.toContain("rsvp-pause");
+        expect(html).not.toContain("rsvp-reopen");
+        expect(html).not.toContain("Pause RSVPs");
+        expect(html).not.toContain("Reopen RSVPs");
+        const valid = { ...row, endsAt: new Date("2099-12-01T22:00:00Z") };
+        const control = renderList(buildEventListView(parseEventListQuery({}), [valid]));
+        const action = rsvpOpen ? "rsvp-pause" : "rsvp-reopen";
+        expect(control).toContain(`action="/admin/events/${row.eventKey}/${action}"`);
+      },
+    );
+
     it("emits no empty datetime attribute and no Invalid Date text", () => {
       const html = renderList(mixedView());
       expect(html).not.toContain('datetime=""');

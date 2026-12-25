@@ -125,7 +125,7 @@ default. See [configuration](../config.md).
 | Public API | `/api/public/*`, `/openapi.json` | GET |
 | Text for machines | `/llms.txt`, `/*.md`, `/e/:file.md` | GET |
 | MCP and agents | `/mcp`, `/api/agent-events` | POST; OPTIONS for `/mcp` |
-| Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
+| Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap.xml`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
 
 ### Endpoint migration order
 
@@ -135,15 +135,25 @@ also marked the Discord sign-in and join redirects, auth status, robots,
 sitemap index and `/llms.txt` as Kit. Check the shared auth selector on the
 callback and sign-out journeys before deleting their fallback.
 
-1. Move static Markdown, security.txt, vanity redirects and any remaining
-   sitemap routing. Retire the redundant SEO branch after checking the edge redirect.
-2. Move event feeds including per-event calendars, event Markdown, event JSON,
-   the public API and OpenAPI. Preserve draft visibility, HEAD and cache validators.
-3. Move MCP, agent event ingestion, queue and source-evidence operations. Keep
-   method refusals and staging restrictions intact.
-4. Verify the sign-in family, then migrate profile writes, RSVP and event
-   mutations separately. Verify session renewal and revocation, CSRF, audit
-   and native form responses before removing each fallback.
+1. Static Markdown, the three vanity redirects and `/.well-known/security.txt`
+   default to Kit. Verify the serving marker and cache headers in production.
+   The edge still redirects `/sitemap.xml` to the sitemap index.
+2. Kit is the default for feeds (including per-event calendars and
+   `/events.json`), single-event JSON, the public API, OpenAPI and event
+   Markdown. Each family keeps its own explicit `false` rollback setting.
+   Verify draft visibility, HEAD, conditional reads and cache validators in
+   production before removing those handlers.
+3. Kit handles robots, the sitemap index and its origin redirect, read-only MCP,
+   queue preview and source evidence by default. Each has a rollback setting
+   in [configuration](../config.md). Preview and verification stay restricted
+   to staging. Kit also handles agent ingestion and redispatch by default.
+   Their enablement gates are independent of routing. Check idempotent replay
+   and audit-before-send on staging before deleting the fallback handlers.
+4. Kit handles Discord login, Join OAuth, status and logout by default. QA
+   login stays disabled outside staging. Verify session renewal and revocation
+   across rollback. Profile POST and PATCH use Kit by default. Check rejected
+   drafts, persistence and owner-only access before removing the fallback.
+   Migrate RSVP and moderator event writes separately.
 5. Remove the remaining middleware and catch-all after the path and method
    inventory has no gaps. Replace remaining Hono context and cookie helpers,
    then remove the dependency in its own change.

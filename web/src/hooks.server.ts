@@ -59,7 +59,7 @@ import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAccountGameListFamily } from "../../src/games/account-list-route";
 import { kitAlertStopFamily } from "../../src/games/alert-stop";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
-import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
+import { authOriginRefusal, KIT_AUTH_ROUTES } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
 import { opsOriginRefusal } from "#lib/server/ops.ts";
 import { kitMcpFamily } from "#lib/server/mcp.ts";
@@ -84,6 +84,7 @@ const admitCapture: Handle = ({ event, resolve }) => {
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
   if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
+  const profileWrites = env.KIT_ROUTE_PROFILE_WRITES ?? "true";
   const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: {
@@ -105,8 +106,8 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitAccountGameListFamily(env),
       kitAlertStopFamily(env),
       {
-        flag: env.KIT_ROUTE_AUTH,
-        routes: kitAuthRoutes(env.APP_URL),
+        flag: env.KIT_ROUTE_AUTH ?? "true",
+        routes: KIT_AUTH_ROUTES,
         crossOriginRefusal: authOriginRefusal,
       },
       {
@@ -115,7 +116,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       },
       { flag: gameReviewsEnabled(env) ? "true" : undefined, routes: KIT_GAME_REVIEW_ROUTES },
       {
-        flag: env.KIT_ROUTE_FEEDS,
+        flag: env.KIT_ROUTE_FEEDS ?? "true",
         routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],
         legacySuffix: {
           path: EVENT_CALENDAR_ROUTE,
@@ -125,20 +126,20 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         },
       },
       kitStaticTextFamily(env),
-      { flag: env.KIT_ROUTE_EVENT_JSON, routes: [KIT_EVENT_JSON_ROUTE] },
-      { flag: env.KIT_ROUTE_PUBLIC_API, routes: KIT_PUBLIC_API_ROUTES },
+      { flag: env.KIT_ROUTE_EVENT_JSON ?? "true", routes: [KIT_EVENT_JSON_ROUTE] },
+      { flag: env.KIT_ROUTE_PUBLIC_API ?? "true", routes: KIT_PUBLIC_API_ROUTES },
       kitMcpFamily(),
       kitEventMarkdownFamily(),
-      { flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES },
-      { flag: env.KIT_ROUTE_SECURITY_TXT, routes: [KIT_SECURITY_TXT_ROUTE] },
+      { flag: env.KIT_ROUTE_SEO ?? "true", routes: KIT_SEO_ROUTES },
+      { flag: env.KIT_ROUTE_SECURITY_TXT ?? "true", routes: [KIT_SECURITY_TXT_ROUTE] },
       {
-        flag: env.KIT_ROUTE_ADMIN_SOURCE_EVIDENCE,
+        flag: env.KIT_ROUTE_ADMIN_SOURCE_EVIDENCE ?? "true",
         routes: KIT_SOURCE_EVIDENCE_ROUTES,
         crossOriginRefusal: (request, requestId) =>
           refuseSourceEvidenceOrigin(request, env, requestId),
       },
       {
-        flag: env.KIT_ROUTE_PROFILE_WRITES,
+        flag: profileWrites,
         routes: KIT_PROFILE_WRITE_ROUTES,
         crossOriginRefusal: authOriginRefusal,
       },
@@ -164,9 +165,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     resolve: (hookEvent, opts) => {
       const owned = hookEvent as Parameters<typeof resolve>[0];
       const render = () => resolve(owned, opts as Parameters<typeof resolve>[1]);
-      return env.KIT_ROUTE_PROFILE_WRITES === "true"
-        ? resolveProfileWrite(owned, render, env)
-        : render();
+      return profileWrites === "true" ? resolveProfileWrite(owned, render, env) : render();
     },
     recoveryPage: (request, render, requestId) =>
       dispatchKitRecovery(request, env, render, requestId),

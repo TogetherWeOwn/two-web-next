@@ -63,7 +63,7 @@ async function assertInventory() {
 
 export async function assertEventReadsParity({
   hono,
-  unset,
+  rollback,
   feedOn,
   combinedOn,
   eventJsonOn,
@@ -72,7 +72,7 @@ export async function assertEventReadsParity({
 }) {
   await assertInventory();
   const sql = postgres(databaseUrl, { max: 1 });
-  const workers = [hono, unset, eventJsonOn, publicApiOn, feedOn];
+  const workers = [hono, rollback, eventJsonOn, publicApiOn, feedOn];
   const ips = new Map(workers.map((worker, index) => [worker, `192.0.2.${150 + index}`]));
   const buckets = [...ips.values()].map((ip) => `events-read:${ip}`);
   const combinedIp = "192.0.2.155";
@@ -133,7 +133,7 @@ export async function assertEventReadsParity({
       const requestHeaders = { ...headers };
       if (ownEtag) requestHeaders["if-none-match"] = ownEtag[index];
       if (method === "POST")
-        requestHeaders.origin ??= worker === unset ? unset.origin : hono.origin;
+        requestHeaders.origin ??= worker === rollback ? rollback.origin : hono.origin;
       const { response, body } = await read(worker, path, { method, headers: requestHeaders });
       const label = `${worker.name}: ${method ?? "GET"} ${path}`;
       assert.equal(response.status, status, label);
@@ -171,7 +171,7 @@ export async function assertEventReadsParity({
         }
       }
       if (path.endsWith(".ics")) {
-        const host = new URL(worker === unset ? unset.origin : hono.origin).host;
+        const host = new URL(worker === rollback ? rollback.origin : hono.origin).host;
         const uid = `UID:${published}@${host}\r\n`;
         assert.ok(body.includes(uid), `${label}: UID uses configured authority`);
         normalized = normalized.replace(uid, `UID:${published}@FIXTURE_HOST\r\n`);
