@@ -109,17 +109,18 @@ describe("Kit admin event-create dispatch: privileged boundary releases and rout
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 
-  it("GET /admin/events/create legacy alias stays Hono-owned", async () => {
+  it("gates the old create bookmark even when the route ID is for the new form", async () => {
     const request = new Request(`${APP_URL}/admin/events/create`, {
       method: "GET",
       headers: { host: "next.example.test" },
     });
     const res = await dispatchHookRequest(
       { request, url: new URL(request.url), route: { id: "/admin/events/new" } },
-      depsFor(),
+      depsFor({ publicEnv: baseEnv, notFoundPage: async () => "not found" }),
     );
-    expect(await res.text()).toBe("hono");
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/auth/discord");
+    expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   });
 });
 

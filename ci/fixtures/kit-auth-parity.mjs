@@ -150,7 +150,7 @@ export async function assertAuthParity(origin, secret, browser) {
       `${path}?n%65xt=%2Fevents&next=%2Fprofile&redirect_uri=https%3A%2F%2Foutside.test&state=ignored`,
       { flag, method },
     );
-    owns(response, 302, (flag === "true" || flag === "unset") && path === loginStart);
+    owns(response, 302, flag === "true" || flag === "unset");
     assert.equal(response.headers.get("cache-control"), "no-store, private");
     const authorize = new URL(location(response));
     assert.equal(authorize.origin + authorize.pathname, "https://discord.com/oauth2/authorize");
@@ -185,7 +185,7 @@ export async function assertAuthParity(origin, secret, browser) {
   const headLogout = { method: "HEAD", headers: { origin } };
   const direct = await request("/logout", { ...headLogout, flag: "false" });
   const enabled = await request("/logout", headLogout);
-  owns(enabled, direct.status, false);
+  owns(enabled, direct.status, true);
   assert.equal(location(enabled), location(direct));
   // The untrusted signer and oversized value preserve the journey. A handoff
   // from Kit to Hono spends it once, including when both owners see the retry.
@@ -211,7 +211,10 @@ export async function assertAuthParity(origin, secret, browser) {
     assert.equal(hits(oversized, "login-callback"), hits(stray, "login-callback"));
   }
   await assertDiscordCallbackFailures(request, query, issued, hits, exchanges);
-  const success = await request(`${encodedCallback}?${query}`, { cookies: issued.cookies });
+  const success = await request(`${encodedCallback}?${query}`, {
+    flag: "false",
+    cookies: issued.cookies,
+  });
   owns(success, 302, false);
   assert.equal(location(success), "/events");
   assert.equal(exchanges(success), issued.exchanges + 1);
@@ -257,7 +260,7 @@ export async function assertAuthParity(origin, secret, browser) {
       cookies: first,
       headers: { "x-fixture-foreign-host": "1" },
     });
-    owns(foreignHost, 404, false);
+    owns(foreignHost, 404, true);
     assert.equal(foreignHost.headers.has("set-cookie"), false);
     assert.equal(hits(foreignHost, "logout"), 0);
 
@@ -322,9 +325,8 @@ export async function assertAuthParity(origin, secret, browser) {
   await status(sibling, false, "false");
   await status(other, true);
 
-  // The encoded path stays on Hono with the flag on. Kit consumes its
-  // journey and Hono can still revoke the resulting session.
-  const reverse = await start("true", { path: encodedLoginStart });
+  // Roll back the encoded start, then let Kit consume that journey.
+  const reverse = await start("false", { path: encodedLoginStart });
   assert.equal(reverse.exchanges, exchanges(replay));
   const reverseQuery = new URLSearchParams({ state: reverse.state, code: "fixture-code" });
   const kitSignIn = await request(`${callback}?${reverseQuery}`, {
@@ -368,7 +370,7 @@ export async function assertAuthParity(origin, secret, browser) {
   );
   console.log("PASS signed session and one-shot OAuth continuity across both auth owner flips");
 
-  const getStart = await start("true");
+  const getStart = await start("true", { path: encodedLoginStart });
   const getDenial = new URLSearchParams({ state: getStart.state, error: "access_denied" });
   const cancelled = await request(`${callback}?${getDenial}`, {
     flag: "false",
@@ -526,7 +528,7 @@ async function assertDiscordLoginFailures(request, hits, secret) {
     [loginStart, "HEAD"],
   ]) {
     const refused = await request(path, { method, headers: { accept: "application/json" } });
-    owns(refused, 429, path === loginStart);
+    owns(refused, 429, true);
     assertNoSession(refused, "");
     assert.equal(refused.headers.has("set-cookie"), false);
     assert.equal(refused.headers.has("location"), false);
@@ -597,7 +599,7 @@ async function assertDiscordRedirectParity(request) {
         method,
         headers,
       });
-      await assertRedirect(alias, false, "/events");
+      await assertRedirect(alias, flag === "true", "/events");
     }
     for (const [method, suffix, extraHeaders] of [
       ["GET", path + "/"],
@@ -614,7 +616,11 @@ async function assertDiscordRedirectParity(request) {
         method,
         headers: { ...headers, ...extraHeaders },
       });
-      owns(response, 404, false);
+      owns(
+        response,
+        404,
+        flag === "true" || method === "POST" || !!extraHeaders || suffix.startsWith("/auth%2F"),
+      );
       assert.equal(response.headers.has("location"), false);
       assert.equal(response.headers.has("set-cookie"), false);
       assertSessionReads(response, 0);
@@ -668,7 +674,7 @@ async function assertStatusParity({ origin, request, hits, bearer, statusKey, ex
     }
     for (const method of ["GET", "HEAD"]) {
       const alias = await request("/auth/%73tatus", { method, flag, cookies: bearer, headers });
-      owns(alias, 200, false);
+      owns(alias, 200, flag === "true");
       await assertStatusResponse(alias, true, { head: method === "HEAD" });
       assertSessionReads(alias, 1);
       assert.equal(hits(alias, "events-read"), ++readHits);
@@ -688,7 +694,7 @@ async function assertStatusParity({ origin, request, hits, bearer, statusKey, ex
         cookies: bearer,
         headers: { origin, "sec-fetch-site": "same-origin", ...extraHeaders },
       });
-      owns(response, 404, false);
+      owns(response, 404, flag === "true" || method === "POST" || !!extraHeaders);
       assert.equal(response.headers.has("set-cookie"), false);
       assertSessionReads(response, 0);
       assert.equal(hits(response, "events-read"), readHits);
@@ -795,7 +801,7 @@ async function assertRecoveryParity(secret, request, hits) {
       method,
       headers: { "sec-fetch-site": "same-origin" },
     });
-    owns(response, 404, false);
+    owns(response, 404, true);
     assert.equal(response.headers.has("set-cookie"), false);
     for (const bucket of ["events-read", "login-recover"])
       assert.equal(hits(response, bucket), hits(before, bucket), `${suffix}: ${bucket} untouched`);
@@ -808,6 +814,7 @@ async function assertRecoveryParity(secret, request, hits) {
     const refused = await request(path + query, {
       headers: { ...headers, "x-fixture-fill-recovery-budget": "1", accept: "text/html" },
     });
+    // Recovery marks only a successfully rendered document.
     owns(refused, 429, false);
     assert.equal(refused.headers.get("retry-after"), "30");
     assert.equal(refused.headers.get("cache-control"), "no-store, private");
@@ -834,7 +841,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     const init = { method, headers: { origin } };
     const hono = await request(path, { ...init, flag: "false" });
     const enabled = await request(path, init);
-    owns(enabled, hono.status, false);
+    owns(enabled, hono.status, true);
     assert.equal(location(enabled)?.split("?")[0], location(hono)?.split("?")[0]);
     assert.equal(enabled.headers.has("set-cookie"), false);
   }
@@ -850,7 +857,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     assert.match(await document.text(), /data-testid="join-oneclick"/);
   }
   const foreign = await request(joinStart, { headers: { "x-fixture-foreign-host": "1" } });
-  owns(foreign, 404, false);
+  owns(foreign, 404, true);
   assert.equal(foreign.headers.has("set-cookie"), false);
   const head = await request(joinCallback, { method: "HEAD" });
   owns(head, 200, true);
@@ -1014,7 +1021,7 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
   assert.equal(await last.text(), "");
   const overlong = "x".repeat(OAUTH_CODE_STATE_MAX_LENGTH + 1);
   for (const [path, method, kit] of [
-    [encodedJoinStart, "GET", false],
+    [encodedJoinStart, "GET", true],
     [joinStart, "HEAD", true],
     [joinCallback, "GET", true],
     [`${joinCallback}?code=${overlong}&error=access_denied`, "GET", true],
@@ -1148,7 +1155,7 @@ async function assertQaParity(request, post, hits) {
     ["true", production, 404, true],
     ["unset", production, 404, true],
     ["false", production, 404, false],
-    ["true", { "x-fixture-foreign-host": "1" }, 404, false],
+    ["true", { "x-fixture-foreign-host": "1" }, 404, true],
     [
       "true",
       { origin: "https://foreign.example.test", "sec-fetch-site": "same-origin" },
@@ -1178,7 +1185,7 @@ async function assertQaParity(request, post, hits) {
     const headers = { ...qaHeaders, [QA_HEADER]: "wrong" };
     const direct = await request(path, { method, headers, flag: "false" });
     const enabled = await request(path, { method, headers });
-    owns(enabled, direct.status, false);
+    owns(enabled, direct.status, true);
     assert.equal(enabled.headers.has("set-cookie"), false);
     assert.equal(hits(enabled, "qa-login"), 0);
   }
