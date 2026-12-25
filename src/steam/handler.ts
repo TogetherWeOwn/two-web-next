@@ -2,6 +2,7 @@ import { timingSafeEqualHex } from "../agent-events/payload";
 import { hmacSha256Hex } from "../bot/signer";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
+import { profileFormRefusal } from "../profiles/form-refusal";
 import { hashToken, isValidSessionToken, newSessionToken } from "../sessions";
 import { parseSteamCallback, steamLoginUrl, verifySteamAssertion } from "./provider";
 import { steamLinkingOrigin, steamNotices, type SteamNotice } from "./routes";
@@ -58,6 +59,12 @@ const headers = { "cache-control": "private, no-store", "referrer-policy": "no-r
 
 function reply(status: number) {
   return new Response(null, { status, headers });
+}
+
+async function refuse(request: Request, status: 401 | 403 | 503) {
+  const page = await profileFormRefusal(request, status);
+  page.headers.set("referrer-policy", headers["referrer-policy"]);
+  return page;
 }
 
 function noticeSection(notice: SteamNotice) {
@@ -129,7 +136,7 @@ export async function handleSteamRequest(
   let failure: SteamNotice = "unavailable";
   try {
     const principal = await deps.principal();
-    if (typeof principal === "number") return reply(principal);
+    if (typeof principal === "number") return refuse(request, principal);
     const { memberId } = principal;
     owner = memberId;
     const show = (notice: SteamNotice) => profile(env.SESSION_SECRET, memberId, notice);
@@ -174,11 +181,11 @@ export async function handleSteamRequest(
       if (value === null) return reply(400);
       if (value.preference === "community-snapshots") {
         failure = "community_snapshots_unavailable";
-        if (!(await principal.isActive())) return reply(401);
+        if (!(await principal.isActive())) return refuse(request, 401);
         await store.setCommunitySnapshotsOptOut(memberId, value.checked);
         return show(value.checked ? "community_snapshots_off" : "community_snapshots_on");
       }
-      if (!(await principal.isActive())) return reply(401);
+      if (!(await principal.isActive())) return refuse(request, 401);
       if (!(await store.setConsent(memberId, value.checked))) return show("link_failed");
       return show(value.checked ? "consent_on" : "consent_off");
     }
@@ -187,12 +194,12 @@ export async function handleSteamRequest(
       fetcher: deps.fetcher,
       beforeCommit: principal.isActive,
     });
-    if (result === "session-ended") return reply(401);
+    if (result === "session-ended") return refuse(request, 401);
     if (result === "private") return show("sync_private");
     if (result === "synced" || result === "unavailable") return show(result);
     return show("sync_wait");
   } catch {
     console.warn("Steam account request failed", { action });
-    return owner ? profile(env.SESSION_SECRET, owner, failure) : reply(503);
+    return owner ? profile(env.SESSION_SECRET, owner, failure) : refuse(request, 503);
   }
 }

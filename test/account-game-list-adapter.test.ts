@@ -45,6 +45,10 @@ const stubs: [RegExp, string][] = [
     'export const publicRateLimitResponse = (request, ref, seconds) => new Response(null, { status: 429, headers: { "retry-after": String(seconds) } });',
   ],
   [
+    /src\/profiles\/form-refusal$/,
+    'export const profileFormRefusal = async (request, status) => new Response("refused", { status });',
+  ],
+  [
     /src\/http\/signed-cookie$/,
     `export const signedCookiePairs = () => new Map([["s", "t"]]);
      export const verifySignedCookie = async () => "token";`,
