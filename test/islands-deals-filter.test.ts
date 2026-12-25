@@ -550,6 +550,15 @@ describe("deals filter island", () => {
     expect([view.title(), view.stopped]).toEqual(["Humble", [1]]);
   });
 
+  it("does not stop a link that is still opening when a hidden page returns", () => {
+    const view = start(LOW, ["/about"]);
+    view.back(FREE);
+    view.click("/about");
+    view.setHidden(true);
+    view.setHidden(false);
+    expect([view.reads.length, view.stopped]).toEqual([2, []]);
+  });
+
   it("leaves offers, other pages and the old directory to the browser", () => {
     const links = ["/deals?out=1&source=hub", "/games/example", "/deals?view=games", "#main"];
     const view = start(LOW, links);

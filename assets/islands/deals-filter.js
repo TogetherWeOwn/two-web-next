@@ -106,6 +106,8 @@
   function returned() {
     if (document.hidden) return;
     pages.clear();
+    // Returning is not a click, so it must not stop a link that is still opening.
+    opening = false;
     if (pending) pending.again();
     else if (address() !== shown) void go(address());
   }
