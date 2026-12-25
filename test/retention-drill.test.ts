@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { config } from "../ci/retention/config.mjs";
 import { target } from "../ci/retention/target.mjs";
 import worker from "../ci/retention/worker.mjs";
+
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 const head = "a".repeat(40);
 const run = "123-1";

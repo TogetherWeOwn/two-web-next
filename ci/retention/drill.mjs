@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { readResponseJson } from "../../lib/response-body.mjs";
 import { config } from "./config.mjs";
 import { backup, connect, initialize, snapshot } from "./database.mjs";
 import { seed, seedBoundary, verify } from "./fixture.mjs";
@@ -80,7 +81,7 @@ async function drill() {
         ? await harness.fetch("/" + step, options)
         : await fetch(plan.origin + "/" + step, options);
       assert.equal(response.status, 200);
-      same(await response.json(), { version, sha: plan.head, run, step });
+      same(await readResponseJson(response), { version, sha: plan.head, run, step });
     }
     const [instance] = await source`select datname as db, pg_get_userbyid(datdba) as owner,
       current_setting('retention.run',true) as run,
@@ -126,7 +127,7 @@ async function drill() {
     verify(before, after, "native");
     same(after, await check("on", 3));
     console.log(
-      "PASS default off, committed removal of 1 edition, 2 wishlists and 1 registration, protected rows and repeat",
+      "PASS default off, committed removal of 1 edition, 2 wishlists and 2 alert addresses, protected rows and repeat",
     );
     await seedBoundary(source);
     const boundary = await snapshot(db);

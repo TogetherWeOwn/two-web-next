@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
+import { seedAlertEmails } from "../../test/helpers/alert-emails.ts";
 
 export async function seed(sql) {
   await sql`insert into games (igdb_id, slug) values (990001, 'retention-fixture')`;
@@ -20,9 +21,15 @@ export async function seed(sql) {
     from users where id <> 'edition'`;
   await sql`update member_game_lists set alert_below_cents = 500, alert_email = true,
     alert_set_at = '2022-02-01T00:00:00Z' where member_id = 'alert'`;
-  await sql`insert into member_alert_emails (member_id, address, confirmed_at, expires_at)
-    select id, id || '@example.invalid', '2022-01-01T00:00:00Z', '2022-01-08T00:00:00Z'
-    from users where id in ('alert', 'login')`;
+  // An active member's expired unconfirmed address goes. Only inactivity removes a confirmed one.
+  await seedAlertEmails(sql, {
+    confirmed: ["alert", "login"].map((memberId) => ({
+      memberId,
+      confirmedAt: "2022-01-01T00:00:00Z",
+      expiresAt: "2022-01-08T00:00:00Z",
+    })),
+    unconfirmed: [{ memberId: "session", expiresAt: "2022-01-08T00:00:00Z" }],
+  });
 }
 
 // Twelve UTC months before leap day. Hold one timestamp old and vary the other.
@@ -56,7 +63,7 @@ export function verify(before, after, stage) {
   } = before;
   assert.equal(editions.length, native ? 4 : 8);
   assert.equal(lists.length, native ? 6 : 9);
-  assert.equal(emails.length, native ? 2 : 1);
+  assert.equal(emails.length, native ? 3 : 1);
   assert.equal(before.web_sessions.length, 1);
   assert(!lists.some((row) => row.member_id === "edition"));
   const expired = ["login-past", "save-past"];
@@ -68,7 +75,9 @@ export function verify(before, after, stage) {
     member_game_lists: lists.filter(
       ({ member_id }) => !(native ? ["wish", "alert"] : expired).includes(member_id),
     ),
-    member_alert_emails: emails.filter(({ member_id }) => member_id !== "alert"),
+    member_alert_emails: emails.filter(
+      ({ member_id }) => !["alert", "session"].includes(member_id),
+    ),
   };
   assert.equal(expected.member_game_editions.length, native ? 3 : 6);
   assert.equal(expected.member_game_lists.length, native ? 4 : 7);
