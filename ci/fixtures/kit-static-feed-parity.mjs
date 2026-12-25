@@ -293,7 +293,7 @@ export async function assertStaticFeedParity({
       if (status !== 200) assert.equal(actual.headers.get("cache-control"), "no-store, private");
     }
     console.log(
-      "PASS built Worker security.txt absent/off/on: host policy, exact ownership and wire parity",
+      "PASS built Worker security.txt rollback/on: host policy, exact ownership and wire parity",
     );
   }
 

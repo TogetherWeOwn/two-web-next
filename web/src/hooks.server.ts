@@ -130,7 +130,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       kitMcpFamily(),
       kitEventMarkdownFamily(),
       { flag: env.KIT_ROUTE_SEO, routes: KIT_SEO_ROUTES },
-      { flag: env.KIT_ROUTE_SECURITY_TXT, routes: [KIT_SECURITY_TXT_ROUTE] },
+      { flag: env.KIT_ROUTE_SECURITY_TXT ?? "true", routes: [KIT_SECURITY_TXT_ROUTE] },
       {
         flag: env.KIT_ROUTE_ADMIN_SOURCE_EVIDENCE,
         routes: KIT_SOURCE_EVIDENCE_ROUTES,

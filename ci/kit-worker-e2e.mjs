@@ -896,6 +896,7 @@ export default {
     KIT_ROUTE_EVENT_JSON: "false",
     KIT_ROUTE_PUBLIC_API: "false",
     KIT_ROUTE_EVENT_MARKDOWN: "false",
+    KIT_ROUTE_SECURITY_TXT: "false",
   };
   const honoEntry = join(repo, "src/worker.ts");
   const honoWithSession = await startAdminProbe(
@@ -1296,7 +1297,7 @@ export default {
       const appUrl = "https://policy.example.test";
       const [direct, enabled] = await Promise.all(
         [
-          ["hono-policy", join(repo, "src/worker.ts"), join(repo, "public"), undefined],
+          ["hono-policy", join(repo, "src/worker.ts"), join(repo, "public"), "false"],
           ["kit-policy", worker, assets, "true"],
         ].map(async ([name, main, assetsDirectory, flag]) => {
           const entry = join(scratch, `${name}.mjs`);
