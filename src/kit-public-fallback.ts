@@ -1,11 +1,15 @@
 import { fetchKitEventForm } from "./admin/event-form";
+import { fetchKitFeaturedAction } from "./admin/featured-actions";
+import {
+  AFFILIATE_PATCH_PATH,
+  affiliateIndex,
+  affiliatePatchPath,
+  fetchKitAffiliatePrograms,
+  KIT_AFFILIATE_PROGRAM_ROUTES,
+} from "./admin/kit-affiliate-programs";
 import { adminBookmark } from "./admin/kit-featured-legacy";
 import { operatorFallback } from "./admin/kit-operator-fallback";
-import {
-  ADMIN_EVENT_CREATE_FORM_PATH,
-  adminWritePath,
-  kitFeaturedAction,
-} from "./admin/kit-serving";
+import { adminWritePath, kitFeaturedAction } from "./admin/kit-serving";
 import { fetchKitAlertProbe, KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { writeKitProfileEndpoint } from "./profiles/kit-write";
 import { KIT_PROFILE_WRITE_PATH, profileWritePath } from "./profiles/kit-write-route";
@@ -65,13 +69,11 @@ function malformedEventDetailRoute(method: string, path: string) {
   if (KIT_EVENT_JSON_ROUTE.dynamic.matches(path)) return KIT_EVENT_JSON_ROUTE.path;
 }
 
-function malformedWrite(method: string, path: string) {
-  if ((method === "POST" || method === "PATCH") && profileWritePath.test(path))
-    return KIT_PROFILE_WRITE_PATH;
-  if (method === "POST") {
-    const form = adminWritePath(path);
-    if (form && form !== ADMIN_EVENT_CREATE_FORM_PATH && !kitFeaturedAction(form)) return form;
-  }
+function fallbackWritePath(method: string, path: string) {
+  if (method !== "POST" && method !== "PATCH") return;
+  if (profileWritePath.test(path)) return KIT_PROFILE_WRITE_PATH;
+  if (method === "POST") return adminWritePath(path);
+  if (affiliatePatchPath(path)) return AFFILIATE_PATCH_PATH;
 }
 
 // The host check allows a different port, while the core ops family requires
@@ -109,10 +111,11 @@ async function publicMiss(
   if (response) return response;
   if (write === KIT_PROFILE_WRITE_PATH)
     return writeKitProfileEndpoint(request, env, id, "fallback");
-  if (write)
-    return serveModeratorWrite(request, env, id, path, (actor) =>
-      fetchKitEventForm(request, env, actor, id),
-    );
+  if (write === AFFILIATE_PATCH_PATH) return fetchKitAffiliatePrograms(request, env, id);
+  if (write) {
+    const submit = kitFeaturedAction(write) ? fetchKitFeaturedAction : fetchKitEventForm;
+    return serveModeratorWrite(request, env, id, path, (actor) => submit(request, env, actor, id));
+  }
   if (isPublicApiPath(path)) {
     const response = publicApiNotFound(id);
     return request.method === "HEAD" ? new Response(null, response) : response;
@@ -131,7 +134,11 @@ async function publicMiss(
     return brandedNotFoundFallback(request, () => notFoundPage(path));
   };
   if (/^\/admin(?:\/|$)/.test(path)) {
-    const target = read && adminBookmark(env, path, raw);
+    const target =
+      read &&
+      (path === KIT_AFFILIATE_PROGRAM_ROUTES[0].path
+        ? affiliateIndex(env)
+        : adminBookmark(env, path, raw));
     return serveProtectedRequest(
       request,
       env,
@@ -184,7 +191,7 @@ export async function fetchPublicFallback(
   const path = decodeRoutePath(raw);
   const operator = operatorFallback(request, env, path, id);
   const respond = operator?.respond ?? probeOrReport(request, env, path, id);
-  const write = malformedWrite(request.method, path);
+  const write = fallbackWritePath(request.method, path);
   const detail = malformedEventDetailRoute(request.method, path);
   const route = detail ?? operator?.path ?? write ?? (respond ? path : "unmatched");
   try {
