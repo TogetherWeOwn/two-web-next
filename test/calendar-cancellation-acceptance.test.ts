@@ -171,10 +171,11 @@ describe("cancelled MonthGrid acceptance", () => {
 });
 
 let member = false;
-const session = (): Session | null =>
+const session = (): (Session & { userId: string }) | null =>
   member
     ? {
         id: "123456789012345678",
+        userId: "123456789012345678",
         username: "Fixture member",
         avatar: null,
         member: true,

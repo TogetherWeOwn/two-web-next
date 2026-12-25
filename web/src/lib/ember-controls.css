@@ -396,6 +396,10 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
+.ember-tag[data-status="waitlisted"] {
+  --tag: var(--two-color-state-warn);
+  --tag-ground: var(--two-color-state-warn-bg);
+}
 
 /* Tables */
 .ember-shell main :where(table) {
