@@ -296,7 +296,10 @@ describe("homepage theme", () => {
     expect(css).toMatch(/\.ember-who\s*\{[^}]*max-width:\s*14rem/);
     const mobile = css.slice(css.indexOf("@media (width <= 980px)"));
     // Without this, a long name widens the page instead of ending in dots.
-    const wide = css.slice(css.indexOf("@media (width > 980px)"), css.indexOf("@media (width <= 980px)"));
+    const wide = css.slice(
+      css.indexOf("@media (width > 980px)"),
+      css.indexOf("@media (width <= 980px)"),
+    );
     expect(wide).toMatch(/\.ember-account\s*\{[^}]*min-width:\s*0/);
     expect(mobile).toMatch(/\.ember-menu-button\s*\{[^}]*width: 40px;\s*height: 40px/);
     expect(mobile).toMatch(/\.ember-account > a[^}]*button\)\s*\{[^}]*min-height: 48px/);

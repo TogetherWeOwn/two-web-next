@@ -137,7 +137,7 @@ export async function assertMembersNotFoundParity({ root, kit, databaseUrl, secr
       [profilePath, "GET", 302, "/auth/discord"],
       [`${profilePath}/__data.json`, "GET", 302, "/auth/discord"],
       ["/members/__data.json", "GET", 302, "/auth/discord"],
-      ["/%6dembers", "GET", 404, null],
+      ["/%6dembers", "GET", 302, "/auth/discord"],
       ["/members/", "POST", 401, null],
       [`/__browser_fixture__${query}`, "GET", 404, null],
     ]) {

@@ -265,7 +265,7 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /leaderboards/discord-sync` | public | leaderboards: tells the bot whether its copy of the saved hides is current; no-store, no input, no member data |
 | `GET /leaderboards/members` | member | leaderboards: seasonal member board; guest 302 → OAuth, non-member 403, `?season=`/`?scope=overall\|relative`/`?activity=` else 400 |
 | `GET /llms.txt` | public | ai-friendly-md: assistant index of every Markdown alternate, static TTL, staging noindex |
-| `GET /members` | member | profiles: member list; guest 302 → OAuth, non-member 403. HEAD follows GET. The Kit fallback keeps a 404 for other spellings such as `/%6dembers` |
+| `GET /members` | member | profiles: member list; guest 302 → OAuth, non-member 403. HEAD follows GET. The same page route answers encoded spellings such as `/%6dembers`, with the same access check and access log |
 | `GET /members/` | public | profiles: retired trailing-slash path, frozen 404 for every role |
 | `GET /members/:user` | member | profiles: legacy `/members/{user}` |
 | `GET /openapi.json` | public | public-data: OpenAPI 3.1 for the public read API, static |

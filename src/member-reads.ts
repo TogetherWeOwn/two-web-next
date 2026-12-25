@@ -23,6 +23,7 @@ export type NonSensitiveRead =
   | "leaderboard-hides"
   | "going-counts"
   | "roster-count"
+  | "directory-count"
   | "search-widget"
   | "timeouts";
 type ReadPermit = {

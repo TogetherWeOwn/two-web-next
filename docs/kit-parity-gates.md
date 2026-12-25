@@ -71,9 +71,12 @@ first and comes back, a non-member gets 403, and an unreadable session gets 503.
 `/members/` stays a retired 404.
 
 [`src/members-directory.server.ts`](../src/members-directory.server.ts) reads
-at most 21 members for a page and 6 newcomers inside the audited member-read
-boundary. A page shows names, avatars, up to three profile games and the month
-each member joined. Its links carry Discord IDs, as profile addresses do.
+at most 20 members for a page and 6 newcomers inside the audited member-read
+boundary, so the access log names only people the page shows. A count of matching
+members decides whether there is a next page. A page shows names, avatars, up to
+three profile games and the month each member joined. Its links carry Discord IDs,
+as profile addresses do. Search compares names after NFKC, so `Fancy` finds a name
+written in stylized letters.
 
 The list uses the member board's rule, applied in SQL before the limit:
 `users.member` is true, `leaderboard_opt_out` is not set and the bot does not

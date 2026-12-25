@@ -1,9 +1,9 @@
-import { and, asc, desc, eq, gte, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "./db/index";
 import { memberReadDb } from "./db/member-reads";
 import { profiles, users } from "./db/schema";
 import { escapeLikeTerm, profileAvatarSrcset, profileJoinedMonth } from "./islands/contracts";
-import { keyedMemberRead } from "./member-reads";
+import { keyedMemberRead, nonSensitiveRead } from "./member-reads";
 
 export const DIRECTORY_PAGE_SIZE = 20;
 export const DIRECTORY_SEARCH_LIMIT = 80;
@@ -64,13 +64,26 @@ export async function readMembersDirectory(
   const weekAgo = new Date(+now - 7 * DAY_MS);
   const select = () =>
     db.select(fields).from(users).leftJoin(profiles, eq(profiles.userId, users.id));
-  const [rows, recent] = await Promise.all([
+  // The search text is NFKC already, so a name in stylized letters matches as pasted or typed.
+  const matching = listed(
+    hidden,
+    q ? ilike(sql`normalize(${users.username}, nfkc)`, `%${escapeLikeTerm(q)}%`) : undefined,
+  );
+  const [rows, [total], recent] = await Promise.all([
     keyedMemberRead(() =>
       select()
-        .where(listed(hidden, q ? ilike(users.username, `%${escapeLikeTerm(q)}%`) : undefined))
+        .where(matching)
         .orderBy(sql`lower(${users.username})`, asc(users.id))
-        .limit(DIRECTORY_PAGE_SIZE + 1)
+        .limit(DIRECTORY_PAGE_SIZE)
         .offset((page - 1) * DIRECTORY_PAGE_SIZE),
+    ),
+    // A count finds the next page. Reading one more row would log a person nobody was shown.
+    nonSensitiveRead("directory-count", () =>
+      db
+        .select({ people: count() })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.userId, users.id))
+        .where(matching),
     ),
     q || page > 1
       ? []
@@ -84,8 +97,8 @@ export async function readMembersDirectory(
   return {
     q,
     page,
-    hasNext: rows.length > DIRECTORY_PAGE_SIZE,
-    members: rows.slice(0, DIRECTORY_PAGE_SIZE).map((row) => ({
+    hasNext: (total?.people ?? 0) > page * DIRECTORY_PAGE_SIZE,
+    members: rows.map((row) => ({
       id: row.id,
       name: row.name,
       avatar: profileAvatarSrcset(row.id, row.avatar),

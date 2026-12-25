@@ -29,6 +29,8 @@ const rosterCountStatus =
   /^select count\(\*\) from "rsvps" inner join "events" on "events"\."id" = "rsvps"\."event_id" where \("events"\."event_key" = \$\d+ and "rsvps"\."status" = \$\d+\)$/;
 const rosterCountStatusFiltered =
   /^select count\(\*\) from "rsvps" inner join "events" on "events"\."id" = "rsvps"\."event_id" left join "users" on "users"\."id" = "rsvps"\."user_id" where \("events"\."event_key" = \$\d+ and "rsvps"\."status" = \$\d+ and "users"\."username" ilike \$\d+\)$/;
+const directoryCount =
+  /^select count\(\*\) from "users" left join "profiles" on "profiles"\."user_id" = "users"\."id" where \("users"\."member" = \$\d+ and "users"\."username" <> \$\d+ and \("profiles"\."leaderboard_opt_out" is null or "profiles"\."leaderboard_opt_out" = \$\d+\) and "users"\."id" <> all\(string_to_array\(\$\d+, ','\)\)(?: and normalize\("users"\."username", nfkc\) ilike \$\d+)?\)$/;
 const fillCount =
   /select count\(\*\) from "rsvps" where \("rsvps"\."event_id" = "events"\."id" and "rsvps"\."status" = \$\d+\)/g;
 const featuredEditRead = `select "id", "legacy_id", "title", "body", "url", "image_url", "image_alt", "is_published", "position", "starts_at", "ends_at", "created_by", "created_at", "updated_at", CASE WHEN isfinite("starts_at") THEN to_char("starts_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || CASE WHEN EXTRACT(YEAR FROM "starts_at" AT TIME ZONE 'UTC') < 0 THEN ' BC' ELSE '' END ELSE "starts_at"::text END, CASE WHEN isfinite("ends_at") THEN to_char("ends_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || CASE WHEN EXTRACT(YEAR FROM "ends_at" AT TIME ZONE 'UTC') < 0 THEN ' BC' ELSE '' END ELSE "ends_at"::text END from "featured_contents" where "featured_contents"."id" = $1`;
@@ -58,6 +60,10 @@ export function validateNonSensitiveRead(
       !rosterCountStatusFiltered.test(query)
     )
       refuseMemberRead();
+    return;
+  }
+  if (classification === "directory-count") {
+    if (!directoryCount.test(query)) refuseMemberRead();
     return;
   }
   if (
