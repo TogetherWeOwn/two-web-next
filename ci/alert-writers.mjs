@@ -184,7 +184,7 @@ export function refusals({
       ...(complete ? [] : ["the last 10 deployments do not reach back 15 minutes; wait"]),
     ];
   }
-  if (!migrated) return ["migration 1060 is not applied, so list saves would fail"];
+  if (!migrated) return ["migration 1061 is not applied, so list saves would fail"];
   if (worker !== "web") return [];
   // A recorded version has no `kit`: a compatible one passed this before it was recorded.
   if (target.kit === false)
@@ -335,7 +335,7 @@ export async function openTransactions(sql) {
   return busy;
 }
 
-/** Rows with an alert or a copied list date. Works before migration 1060 too. */
+/** Rows with an alert or a copied list date. Works before migration 1061 too. */
 export async function alertRows(sql) {
   const [{ rows }] = await sql`
     SELECT count(*)::int AS rows FROM member_game_lists l
@@ -360,7 +360,7 @@ export async function clearEndedAlerts(sql) {
 
 /**
  * Alerts that were saved after the list date but without copying it. Older code
- * saves them so. They send nothing. Works before migration 1060 too.
+ * saves them so. They send nothing. Works before migration 1061 too.
  */
 export async function silentAlerts(sql) {
   const [{ silent }] = await sql`

@@ -128,7 +128,7 @@ prunes and use the rehearsed recovery if already-deleted rows need restoring.
 ### Rolling back with stored alerts
 
 An alert is active only while `alert_added_at` equals `added_at`. When it ends,
-that copied date must be removed at once. Code from before migration 1060 does
+that copied date must be removed at once. Code from before migration 1061 does
 not know the column. It leaves the date behind when a member cancels, and its
 Jobs can send an alert the member already ended. Cleaning up later does not
 repair that, so older code may not serve while anyone can store an alert.
@@ -142,7 +142,7 @@ version. Raise the number when older code would mishandle rows that new code
 writes. From then on the scripts of older commits refuse, so run them from a
 checkout with the new number.
 
-Apply migration 1060 before the new code runs. List saves and alert delivery fail
+Apply migration 1061 before the new code runs. List saves and alert delivery fail
 without it. Move a version, back or forward, only with this script:
 
 ```bash
@@ -522,7 +522,7 @@ someone did, keep alerts off, wait 15 minutes, and then move to the right versio
 `scripts/rollback.sh`.
 
 A revert merged to `main` is a deploy and passes the same check. A revert that
-drops migration 1060 is also refused by `ci/db-migrate.mjs`. Never revert the
+drops migration 1061 is also refused by `ci/db-migrate.mjs`. Never revert the
 check, the rules number and the alert code together while alerts are stored.
 
 ### The shared bot token

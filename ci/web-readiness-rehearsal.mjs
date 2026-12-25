@@ -179,7 +179,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
             "1057_game-steam-chart-state",
             "1058_member-game-editions",
             "1059_game-sitemap-slug-index",
-            "1060_alert-added-at",
+            "1061_alert-added-at",
           ].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));
