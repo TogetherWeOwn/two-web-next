@@ -2239,19 +2239,18 @@ protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
 
-**Rotation on the production web Worker cannot run today.** It needs `provision_secrets` and
-the packet modes of the old `deploy-production` workflow, and `scripts/deploy.sh` reads none
-of the settings below. [#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a
-replacement. Do not run `wrangler secret put` on that Worker instead: it puts a new version
-live at once and strips the commit tag. For a suspected compromise, start with the escalation
-below. Jobs Worker secrets have [their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
-The next paragraph records how web rotation was designed to run.
-
 For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
 For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
 A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
 Clear the Environment secret after use. Direct secret writes strip the commit tag.
+
+**A production web Worker secret cannot be rotated today.** No workflow or script does it, so
+do not start from the paragraph above.
+[#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a replacement. Do
+not run `wrangler secret put` on that Worker instead: it puts a new version live at once and
+strips the commit tag. Jobs Worker secrets have
+[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
