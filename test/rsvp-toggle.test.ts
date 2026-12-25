@@ -2,7 +2,7 @@
 // route-inventory: POST /events/:key/rsvp-reopen
 // route-inventory: POST /admin/events/:key/rsvp-pause
 // route-inventory: POST /admin/events/:key/rsvp-reopen
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./helpers/site-app";

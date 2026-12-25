@@ -1,9 +1,9 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { kitAuthStatusResponse } from "../src/kit-auth-status";
 import { resolveRequestSession } from "../src/kit-session";
-import { decideOwner } from "../src/route-ownership";
+import site from "./helpers/site-app";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { hashToken, newSessionToken, SESSION_PREDECESSOR_GRACE_SECONDS } from "../src/sessions";
 import { EXPIRED_WRITE_COOKIE } from "../src/write-recovery";
@@ -22,11 +22,12 @@ async function signed(name: string, value: string): Promise<string> {
 
 async function expectParity(f: Fixture, cookie: string, authenticated: boolean, status = 200) {
   const headers = { cookie, accept: "text/html", "cf-ray": REQUEST_ID };
-  const [hono, kit] = await Promise.all([
-    f.app.request(new URL(PATH, f.env.APP_URL), { headers }, f.env),
+  const [installed, endpoint] = await Promise.all([
+    site.request(new URL(PATH, f.env.APP_URL), { headers }, f.env),
     kitAuthStatusResponse(new Request(KIT_URL, { headers }), f.env, REQUEST_ID),
   ]);
-  for (const response of [hono, kit]) {
+  expect(installed.headers.get("x-two-renderer")).toBe("kit");
+  for (const response of [installed, endpoint]) {
     expect(response.status).toBe(status);
     expect(response.headers.get("content-type")).toBe("application/json");
     expect(response.headers.get("cache-control")).toBe("no-store, private");
@@ -37,10 +38,14 @@ async function expectParity(f: Fixture, cookie: string, authenticated: boolean, 
   }
 }
 
-describe("detached Kit auth status parity", () => {
-  it("leaves all status methods with Hono", () => {
+describe("Kit auth status through the hook and endpoint", () => {
+  it("serves only status reads and omits the body for HEAD", async () => {
+    const { env } = recoveryFixture();
     for (const method of ["GET", "HEAD", "POST", "OPTIONS"]) {
-      expect(decideOwner(new Request(KIT_URL, { method }))).toBe("unmatched");
+      const response = await site.request(PATH, { method, headers: { origin: env.APP_URL } }, env);
+      expect(response.status).toBe(method === "GET" || method === "HEAD" ? 200 : 404);
+      expect(response.headers.get("x-two-renderer")).toBe("kit");
+      if (method === "HEAD") expect(await response.text()).toBe("");
     }
   });
 

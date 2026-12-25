@@ -62,7 +62,10 @@ async function compare(
     if (!candidate) throw new Error("The SEO adapter declined an admitted route");
     return candidate;
   });
-  const resolveUnmatched = vi.fn((req: Request) => fetchApp(req, env));
+  const resolveUnmatched = vi.fn((original: Request) => {
+    expect(original).toBe(request);
+    return fetchApp(original, env);
+  });
   const sessionFor = vi.fn().mockRejectedValue(new Error("SEO dispatch read a session"));
   const response = await dispatchHookRequest(
     {
@@ -82,13 +85,27 @@ async function compare(
   expect(resolve).toHaveBeenCalledTimes(fallback ? 0 : 1);
   expect(resolveUnmatched).toHaveBeenCalledTimes(fallback ? 1 : 0);
   expect(sessionFor).not.toHaveBeenCalled();
-  expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(fallback ? null : KIT_RENDERER_VALUE);
+  expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+  expect(response.headers.get("x-request-id")).toBe(REQUEST_ID);
+  expect(response.headers.getSetCookie()).toEqual([]);
   expect(response.status).toBe(baseline.status);
-  const actualHeaders = new Headers(response.headers);
-  actualHeaders.delete(KIT_RENDERER_HEADER);
-  expect([...actualHeaders]).toEqual([...baseline.headers]);
+  expect([...response.headers]).toEqual([...baseline.headers]);
   const bytes = Buffer.from(await response.arrayBuffer());
-  expect(bytes).toEqual(Buffer.from(await baseline.arrayBuffer()));
+  const mountedBytes = Buffer.from(await baseline.arrayBuffer());
+  if (
+    !fallback &&
+    response.headers.get("content-type")?.startsWith("text/html") &&
+    init?.method !== "HEAD"
+  ) {
+    const main = (html: Buffer) => {
+      const start = html.indexOf("<main");
+      const end = html.indexOf("</main>", start);
+      if (start < 0 || end < 0) throw new Error("Missing sitemap error content");
+      return html.subarray(start, end + 7);
+    };
+    expect(main(bytes)).toEqual(main(mountedBytes));
+    expect(mountedBytes.toString()).not.toContain("synthetic driver detail");
+  } else expect(bytes).toEqual(mountedBytes);
   return { response, body: bytes.toString("utf8") };
 }
 
@@ -143,8 +160,16 @@ it("lists verified game URLs only on the enabled Kit sitemap", async () => {
   expect(query.mock.calls.map(([sql]) => sql)).toContainEqual(
     expect.stringMatching(/FROM games WHERE allowlisted AND fetched_at IS NOT NULL/),
   );
-  const fallback = await fetchApp(request, env);
-  expect(await fallback.text()).not.toMatch(/<loc>[^<]+\/(?:deals|games\/)/);
+  const mounted = await fetchApp(request, env);
+  expect(mounted.status).toBe(200);
+  expect(await mounted.text()).toBe(body);
+  const disabled = await fetchApp(new Request(request), {
+    ...env,
+    IGDB_GAMES_ENABLED: "false",
+    DEALS_HUB_ENABLED: "false",
+  });
+  expect(disabled.status).toBe(200);
+  expect(await disabled.text()).not.toMatch(/<loc>[^<]+\/(?:deals|games\/)/);
 });
 
 it("serves only bounded published event URLs in the existing sitemap URL set", async () => {
@@ -275,18 +300,21 @@ it.each([
   ["/%72obots.txt", 200],
   ["/sitemap%5Findex.xml", 200],
   ["/site%6dap.xml", 301],
-] as const)("serves %s through Kit unless rolled back", async (path, status) => {
-  for (const method of ["GET", "HEAD"]) {
-    for (const flag of ["true", "false"]) {
-      const { response } = await compare(path, baseEnv, {
-        flag,
-        init: { method },
-        fallback: flag === "false",
-      });
-      expect(response.status).toBe(status);
+] as const)(
+  "serves %s through Kit even when the isolated family declines",
+  async (path, status) => {
+    for (const method of ["GET", "HEAD"]) {
+      for (const flag of ["true", "false"]) {
+        const { response } = await compare(path, baseEnv, {
+          flag,
+          init: { method },
+          fallback: flag === "false",
+        });
+        expect(response.status).toBe(status);
+      }
     }
-  }
-});
+  },
+);
 
 it("keeps the flag, host, path and method guards on SEO routes", async () => {
   for (const path of [ROBOTS, SITEMAP]) {
@@ -326,7 +354,7 @@ it("keeps the flag, host, path and method guards on SEO routes", async () => {
   ).resolves.toBeNull();
 });
 
-it("keeps the branded Hono failure and redacts unexpected error details", async () => {
+it("keeps the branded Kit failure and redacts unexpected error details", async () => {
   const env = {
     ...baseEnv,
     get E2E_PUBLIC_READ_BUDGET(): string {

@@ -7,7 +7,7 @@ import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliat
 import { loadCatalogDeals, publishedGameTitle } from "../src/games/catalog";
 import { dealsHubLinked, gamesIndexLinked } from "../src/games/routes";
 import { resolveSponsoredOffer } from "../src/games/sponsored-deal";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { securityHeadersFor } from "../src/http/secure-headers";
 import { buildSitemapUrls } from "../src/seo";
@@ -43,12 +43,12 @@ describe("catalog route and affiliate boundaries", () => {
     expect(resolve).not.toHaveBeenCalled();
     expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();
-    const legacy = await app.fetch(new Request(`${appUrl}/games/known`), {
+    const disabled = await app.fetch(new Request(`${appUrl}/games/known`), {
       ...env,
       APP_URL: appUrl,
     });
-    expect(legacy.status).toBe(404);
-    expect(legacy.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(disabled.status).toBe(404);
+    expect(disabled.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 
   it("dispatches only enabled canonical documents and tags resolved 404s", async () => {
@@ -124,7 +124,7 @@ describe("catalog route and affiliate boundaries", () => {
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
   });
 
-  it("keeps catalog discovery out of the legacy llms.txt even with both catalogs enabled", async () => {
+  it("publishes both enabled catalogs in the installed llms.txt response", async () => {
     const response = await app.fetch(new Request(`${appUrl}/llms.txt`), {
       ...env,
       APP_URL: appUrl,
@@ -132,7 +132,9 @@ describe("catalog route and affiliate boundaries", () => {
       GAMES_INDEX_ENABLED: "true",
       DEALS_HUB_ENABLED: "true",
     });
-    expect(await response.text()).toBe(llmsTxt(appUrl));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-two-renderer")).toBe("kit");
+    expect(await response.text()).toBe(llmsTxt(appUrl, { games: true, deals: true }));
   });
 
   it.each([

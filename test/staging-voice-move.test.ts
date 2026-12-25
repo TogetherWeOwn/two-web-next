@@ -1,7 +1,7 @@
 // route-inventory: POST /__probe/voice-move
 // route-inventory: POST /__probe/voice-move/session
 import { createHash, createHmac } from "node:crypto";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { Env } from "../src/env";
@@ -26,6 +26,7 @@ const source = move.results.moved.from_channel_id;
 const botUrl = "https://two-bot-next-staging.5150.workers.dev";
 const secret = "fixture-hmac-key-for-staging-voice-move";
 const requestId = move.refusals.discord_unavailable.body.request_id;
+const edgeId = "0123456789abcdef";
 const success = (result: unknown) => ({ ok: true, request_id: requestId, result });
 const outbound = vi.fn<typeof fetch>();
 let now: number;
@@ -68,7 +69,11 @@ function post(
   origin?: string | null,
 ) {
   const bindings = probeEnv(bind);
-  const headers: Record<string, string> = { cookie: bearer, "content-type": "application/json" };
+  const headers: Record<string, string> = {
+    cookie: bearer,
+    "content-type": "application/json",
+    "cf-ray": edgeId,
+  };
   if (origin === null) headers["sec-fetch-site"] = "same-origin";
   else headers.origin = origin ?? new URL(bindings.APP_URL).origin;
   const init = { method: "POST", body: JSON.stringify(body), headers };
@@ -116,7 +121,8 @@ it.each(Object.values(move.refusals))("projects $status refusal", async ({ statu
   const res = await botReply(Response.json(input, { status, headers: { "Retry-After": "16" } }));
   expect(res.status).toBe(status);
   expect(res.headers.get("retry-after")).toBe(status === 429 ? "16" : null);
-  expect(await res.json()).toEqual(body);
+  expect(res.headers.get("x-request-id")).toBe(edgeId);
+  expect(await res.json()).toEqual({ ...body, error: { ...body.error, request_id: edgeId } });
 });
 
 it("preserves a lease expiry refusal at handoff and requires a new request after renewal", async () => {
@@ -160,7 +166,11 @@ it("preserves a lease expiry refusal at handoff and requires a new request after
   expect(expired.status).toBe(403);
   expect(expired.headers.get("cache-control")).toBe("no-store, private");
   expect(expired.headers.has("retry-after")).toBe(false);
-  expect(await expired.json()).toEqual(refused);
+  expect(expired.headers.get("x-request-id")).toBe(edgeId);
+  expect(await expired.json()).toEqual({
+    ...refused,
+    error: { ...refused.error, request_id: edgeId },
+  });
   expect(outbound).toHaveBeenCalledTimes(2);
   expect(effects).toEqual([target]);
 
@@ -195,7 +205,8 @@ it.each([
 ])("leaves invalid Bot replies and transport loss unconfirmed (%#)", async (response) => {
   const res = await botReply(response);
   expect(res.status).toBe(502);
-  expect(await res.json()).toEqual({ error: "bot_unavailable" });
+  expect(res.headers.get("x-request-id")).toBe(edgeId);
+  expect(await res.json()).toEqual({ error: "bot_unavailable", request_id: edgeId });
 });
 
 it.each([null, "null", "https://elsewhere.example"])("refuses Origin %s", async (origin) => {

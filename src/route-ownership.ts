@@ -44,7 +44,7 @@ import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 import { type MemberRead, memberReadResponse } from "./member-reads";
 import { JOIN_RESULT_COOKIE } from "./return-journey";
 import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS } from "./http/same-origin";
-import { isTrustedHost } from "./http/trust-hosts";
+import { isTrustedHost, isTrustedRequest } from "./http/trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_DUPLICATE_FORM_PATH,
@@ -656,7 +656,7 @@ async function dispatchOwnedRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
 ): Promise<Response> {
-  if (!isTrustedHost(deps.appUrl, [event.request.headers.get("host"), event.url.host])) {
+  if (!isTrustedRequest(deps.appUrl, event.request, event.url)) {
     return dispatchPublicFallback(event, deps, false);
   }
   const path = new URL(event.request.url).pathname;

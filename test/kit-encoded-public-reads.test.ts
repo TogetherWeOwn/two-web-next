@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import * as reads from "../src/events/reads";
-import hono from "../src/index";
+
 import { calendarRow } from "./helpers/ics-wire-fixture";
 import { env } from "./helpers/member-data";
 import site from "./helpers/site-app";
@@ -24,7 +24,6 @@ afterEach(() => {
 });
 
 async function read(path: string, method: "GET" | "HEAD", flags?: Partial<Env>, etag?: string) {
-  const fallback = vi.spyOn(hono, "fetch").mockClear();
   const response = await site.request(
     path,
     { method, headers: etag ? { "if-none-match": etag } : {} },
@@ -32,7 +31,6 @@ async function read(path: string, method: "GET" | "HEAD", flags?: Partial<Env>, 
   );
   const { headers, status } = response;
   return {
-    calls: fallback.mock.calls.length,
     marker: headers.get("x-two-renderer"),
     wire: {
       status,
@@ -54,7 +52,7 @@ describe.each(aliases)("%s", (encoded, literal, mime) => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now());
     vi.spyOn(reads, "listFeed").mockResolvedValue([calendarRow({ game: "Chess" })]);
     const baseline = await read(literal, "GET");
-    expect(baseline).toMatchObject({ calls: 0, marker: "kit" });
+    expect(baseline).toMatchObject({ marker: "kit" });
     const { wire } = baseline;
     expect(wire.status).toBe(200);
     expect(wire.type).toBe(mime);
@@ -65,7 +63,7 @@ describe.each(aliases)("%s", (encoded, literal, mime) => {
     expect(wire.body.length).toBeGreaterThan(0);
     const expected = method === "HEAD" ? { ...wire, body: "" } : wire;
     if (method === "HEAD") {
-      expect(await read(literal, method)).toEqual({ calls: 0, marker: "kit", wire: expected });
+      expect(await read(literal, method)).toEqual({ marker: "kit", wire: expected });
     }
     const direct = await read(encoded, method);
     expect(direct.wire).toEqual(expected);
@@ -80,9 +78,9 @@ describe.each(aliases)("%s", (encoded, literal, mime) => {
       disposition: null,
       location: null,
     });
-    expect([direct, cached].map(({ calls, marker }) => ({ calls, marker }))).toEqual([
-      { calls: 0, marker: "kit" },
-      { calls: 0, marker: "kit" },
+    expect([direct, cached].map(({ marker }) => ({ marker }))).toEqual([
+      { marker: "kit" },
+      { marker: "kit" },
     ]);
   });
 });
@@ -94,16 +92,15 @@ it("keeps catalog discovery on Kit", async () => {
     DEALS_HUB_ENABLED: "true",
   };
   const literal = await read("/llms.txt", "GET", flags);
-  expect(literal).toMatchObject({ calls: 0, marker: "kit", wire: { status: 200 } });
+  expect(literal).toMatchObject({ marker: "kit", wire: { status: 200 } });
   expect(literal.wire.body).toContain(`[Games](${env.APP_URL}/games)`);
   expect(literal.wire.body).toContain(`[Game deals](${env.APP_URL}/deals)`);
   const etag = literal.wire.etag;
   if (!etag) throw new Error("Missing catalog ETag");
   for (const method of ["GET", "HEAD"] as const) {
     const wire = method === "GET" ? literal.wire : { ...literal.wire, body: "" };
-    expect(await read("/ll%6ds.txt", method, flags)).toEqual({ calls: 0, marker: "kit", wire });
+    expect(await read("/ll%6ds.txt", method, flags)).toEqual({ marker: "kit", wire });
     expect(await read("/ll%6ds.txt", method, flags, etag)).toMatchObject({
-      calls: 0,
       marker: "kit",
       wire: { status: 304, body: "", etag, cookie: null },
     });
@@ -115,7 +112,6 @@ it("keeps the catalog sitemap on the robots alias", async () => {
   const literal = await read("/robots.txt", "GET", flags);
   const alias = await read("/robot%73.txt", "GET", flags);
   expect(alias).toEqual(literal);
-  expect(alias.calls).toBe(0);
   expect(alias.wire.body).toContain("/sitemap_index.xml?catalog=index");
 });
 
@@ -139,7 +135,7 @@ it.each([
   }
   for (const method of ["GET", "HEAD"] as const) {
     const expected = method === "GET" ? wire : { ...wire, body: "" };
-    expect(await read(encoded, method)).toEqual({ calls: 0, marker: "kit", wire: expected });
+    expect(await read(encoded, method)).toEqual({ marker: "kit", wire: expected });
   }
 });
 

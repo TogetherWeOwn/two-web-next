@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.mocked(listFeed).mockResolvedValue([row]);
   vi.mocked(listJson).mockResolvedValue({ rows: [publicRow], total: 1, page: 1 });
   vi.mocked(waitlistPosition).mockResolvedValue(null);
-  vi.spyOn(throttle, "throttleGuard");
+  vi.spyOn(throttle, "checkRequestThrottle");
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -127,7 +127,7 @@ const representations = [
   },
 ] as const;
 
-describe("Hono feed HEAD representations", () => {
+describe("Kit feed HEAD representations", () => {
   it.each(representations)(
     "$path keeps GET headers and reads, but sends no body",
     async ({ path, actor, type, cache, marker, read }) => {
@@ -289,6 +289,7 @@ describe("detail JSON conditional reads", () => {
       if (method === "HEAD") expect(await response.text()).toBe("");
       else
         expect(await response.json()).toEqual({
+          request_id: response.headers.get("x-request-id"),
           reason: "event_cancelled",
           message: "This event was cancelled.",
           event_key: KEY,
@@ -332,7 +333,12 @@ describe("feed path and refusal dispatch", () => {
       expect(response.headers.get("etag")).toBeNull();
       if (method === "HEAD") expect(await response.text()).toBe("");
       else expect(await response.text()).toContain('data-testid="error-home"');
-      expect(throttle.throttleGuard).toHaveBeenCalledWith(expect.anything(), "events-read", 60);
+      expect(throttle.checkRequestThrottle).toHaveBeenCalledWith(
+        expect.any(Request),
+        expect.anything(),
+        "events-read",
+        60,
+      );
       expect(f.get).not.toHaveBeenCalled();
       expectNoEventReads();
     },
@@ -342,7 +348,10 @@ describe("feed path and refusal dispatch", () => {
     const f = fixture();
     const response = await f.request("/events/.ics", "GET", "member", "*");
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "not_found" });
+    expect(await response.json()).toEqual({
+      error: "not_found",
+      request_id: response.headers.get("x-request-id"),
+    });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(f.get).toHaveBeenCalledTimes(1);
     expectNoEventReads();
@@ -361,7 +370,7 @@ describe("feed path and refusal dispatch", () => {
     expect(response.headers.get("etag")).toBeNull();
     if (method === "HEAD") expect(await response.text()).toBe("");
     else expect(await response.text()).toContain('data-testid="error-home"');
-    expect(throttle.throttleGuard).not.toHaveBeenCalled();
+    expect(throttle.checkRequestThrottle).not.toHaveBeenCalled();
     expect(f.get).not.toHaveBeenCalled();
     expectNoEventReads();
   });

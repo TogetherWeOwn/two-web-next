@@ -41,7 +41,6 @@ export const renderKit = (data) => render(Page, { props: { data } });
     format: "esm",
     write: false,
     metafile: true,
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
     nodePaths: [join(historyRoot, "web/node_modules"), join(historyRoot, "node_modules")],
     alias: { "#lib": join(historyRoot, "web/src/lib") },
     banner: {

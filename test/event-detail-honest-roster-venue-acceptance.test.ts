@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
@@ -766,37 +766,29 @@ describe("honest venue: Where TBD fallback + Discord pointer", () => {
     expect(html).toMatch(/data-testid="event-venue-tbd".*?href="\/join"/s);
   });
 
-  it("Served page: venue-less list cards stay clean (no TBD, no venue row)", async () => {
-    const { Hono } = await import("hono");
-
-    const cardApp = new Hono();
-    cardApp.get("/card", (c) => {
-      const row = {
-        startsAt: new Date("2030-01-10T20:00:00Z"),
-        endsAt: new Date("2030-01-10T22:00:00Z"),
-        eventKey: KEY,
-        title: "Chess night",
-        game: "Chess",
-        description: null,
-        status: "published",
-        location: null,
-        goingCount: 2,
-        goingOccupancy: 2,
-        capacity: 10,
-        timezone: "UTC",
-      };
-      return c.html(
-        renderCalCard({
-          e: row as never,
-          zone: "UTC",
-          isPast: false,
-          member: false,
-          inviteUrl: "/discord",
-          loginReturnTo: "/events",
-        }),
-      );
+  it("keeps a venue-less calendar card free of TBD and venue rows", () => {
+    const row = {
+      startsAt: new Date("2030-01-10T20:00:00Z"),
+      endsAt: new Date("2030-01-10T22:00:00Z"),
+      eventKey: KEY,
+      title: "Chess night",
+      game: "Chess",
+      description: null,
+      status: "published",
+      location: null,
+      goingCount: 2,
+      goingOccupancy: 2,
+      capacity: 10,
+      timezone: "UTC",
+    };
+    const html = renderCalCard({
+      e: row as never,
+      zone: "UTC",
+      isPast: false,
+      member: false,
+      inviteUrl: "/discord",
+      loginReturnTo: "/events",
     });
-    const html = await (await cardApp.request("/card")).text();
     expect(html).not.toMatch(tbdCopy);
     expect(html).not.toContain("event-venue");
   });

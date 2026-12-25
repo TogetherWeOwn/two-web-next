@@ -215,7 +215,6 @@ export const respond = (request, bindings, resolve) => {
 
   it("keeps literal compile-time guards at every capture importing boundary", () => {
     for (const path of [
-      "src/index.tsx",
       "src/kit-past-events.ts",
       "web/src/hooks.server.ts",
       "web/src/routes/e/[key]/+page.server.ts",

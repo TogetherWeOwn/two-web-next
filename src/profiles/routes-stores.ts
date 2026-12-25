@@ -5,7 +5,7 @@ import { dbFor, type EnvWithAdminDb } from "../admin/db";
 import { recordAccess } from "../admin/store";
 import { botDatabaseUrl, databaseOptions } from "../db/connection";
 import type { Env } from "../env";
-import type { Ctx, ProfileDeps } from "./routes-shared";
+import type { ProfileDeps } from "./routes-shared";
 import {
   MEMBER_STATS_BUDGET_MS,
   memberStatsWithBudget,
@@ -21,7 +21,7 @@ export function profileStores(deps: ProfileDeps) {
     return db ? createDbProfileStore(db) : null;
   };
   const statsFor = (
-    c: Pick<Ctx, "env"> & { get: (key: "requestId") => string | undefined },
+    c: { env: Env } & { get: (key: "requestId") => string | undefined },
     id: string,
   ) =>
     memberStatsWithBudget(

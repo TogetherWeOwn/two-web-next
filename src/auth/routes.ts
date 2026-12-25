@@ -1,10 +1,9 @@
-import { type Context, Hono } from "hono";
 import { exceptionClass } from "../alerts";
-import { requestBodyLimit } from "../body-limit";
+
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
 import { RosterTimeout } from "../db/roster";
 import { hasOversizedOAuthParams } from "../oauth-code-state-length";
-import { AUTH_STATUS_COOKIE, authStatus } from "../auth-status";
+
 import {
   addGuildMemberDetailed,
   exchangeCode,
@@ -17,39 +16,20 @@ import { publicRateLimitResponse } from "../error-responses";
 import { hasAccount, issueLoginSession } from "../http/login-session";
 import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
 import { safeRequestId } from "../request-log";
-import type { QaIdentity } from "../qa";
+
 import { loginIntendedCookie, takeLoginReturn } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
-import { type DbSessionRow, hashToken, type SessionStore } from "../sessions";
-import {
-  AUTH_THROTTLE_PER_MINUTE,
-  WRITE_THROTTLE_PER_MINUTE,
-  checkRequestThrottle,
-  throttle,
-} from "../throttle";
-import { publicReadGuard } from "../events/routes-shared";
+import { hashToken, type SessionStore } from "../sessions";
+import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle } from "../throttle";
+
 import { expiredWriteCookie, takeExpiredWrite } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
-import { startDiscordLogin } from "./discord-login";
-import { discordRedirectLocation, firstQueryValue } from "./discord-redirect";
-import { admitQaLogin, qaSession } from "./qa-login";
-import { signOut } from "./sign-out";
+
+import { firstQueryValue } from "./discord-redirect";
+
 import { discordCallbackUri, STATE_COOKIE } from "./state";
 
 export { SESSION_COOKIE };
-
-type Ctx = Context<{ Bindings: Env }>;
-
-declare module "hono" {
-  interface ContextVariableMap {
-    qaFixture: QaIdentity;
-  }
-}
-
-export type AuthHooks = {
-  storeFor: (c: Ctx) => Promise<SessionStore>;
-  issueSession: (c: Ctx, store: SessionStore, row: DbSessionRow) => Promise<void>;
-};
 
 export async function completeDiscordLogin(
   request: Request,
@@ -210,72 +190,4 @@ export async function completeDiscordLogin(
     appendCookie(await expiredWriteCookie("restored", expiredWrite, env.SESSION_SECRET));
   }
   return redirect(returnTo ?? `/?n=${join}`);
-}
-
-export function registerLogoutRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
-  app.post(
-    "/logout",
-    requestBodyLimit("action"),
-    throttle("logout", WRITE_THROTTLE_PER_MINUTE),
-    (c) => signOut(c.req.raw, c.env, () => hooks.storeFor(c), "/logout", c.get("requestId")),
-  );
-
-  app.post(
-    "/logout/everywhere",
-    requestBodyLimit("action"),
-    throttle("logout", WRITE_THROTTLE_PER_MINUTE),
-    (c) =>
-      signOut(c.req.raw, c.env, () => hooks.storeFor(c), "/logout/everywhere", c.get("requestId")),
-  );
-}
-
-export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
-  app.get("/auth/discord/redirect", (c) => {
-    c.header("cache-control", "no-store, private");
-    return c.redirect(discordRedirectLocation(c.req.query("next")), 302);
-  });
-
-  app.get("/auth/status", async (c) => {
-    const limited = await publicReadGuard(c);
-    if (limited) return limited;
-    return authStatus(c, () => hooks.storeFor(c));
-  });
-
-  app.get("/auth/discord", (c) =>
-    startDiscordLogin(c.req.raw, c.env, () => hooks.storeFor(c), c.get("requestId")),
-  );
-
-  app.get("/auth/discord/callback", async (c) => {
-    const headers = new Headers();
-    const storeFor = () => hooks.storeFor(c);
-    try {
-      return await completeDiscordLogin(c.req.raw, c.env, storeFor, c.get("requestId"), headers);
-    } catch (err) {
-      for (const line of headers.getSetCookie()) c.header("set-cookie", line, { append: true });
-      throw err;
-    }
-  });
-
-  registerLogoutRoutes(app, hooks);
-
-  registerQaAuthRoute(app, hooks);
-}
-
-function registerQaAuthRoute(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
-  app.post(
-    "/auth/qa/:identity",
-    async (c, next) => {
-      const fixture = await admitQaLogin(c.req.raw, c.env, c.req.param("identity"));
-      if (!fixture) return c.notFound();
-      c.set("qaFixture", fixture);
-      await next();
-    },
-    requestBodyLimit("action"),
-    throttle("qa-login", AUTH_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const store = await hooks.storeFor(c);
-      await hooks.issueSession(c, store, qaSession(c.get("qaFixture")));
-      return c.body(null, 204);
-    },
-  );
 }

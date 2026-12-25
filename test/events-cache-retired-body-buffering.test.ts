@@ -1,7 +1,7 @@
 // route-inventory: GET /events
 // route-inventory: GET /events/past
 // route-inventory: PATCH /events/:key
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";

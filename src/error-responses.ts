@@ -15,7 +15,7 @@ import {
 import { jsonRefusal, refusalBody } from "./json-refusal";
 import { cachedNotFoundSuggestions } from "./not-found-suggestions";
 import { acceptsJson } from "./media-type";
-import { requestRoute, safeRequestId } from "./request-log";
+import { safeRequestId } from "./request-log";
 import { renderSitePage, type SiteErrorPage } from "./site-page";
 
 function supportReference(c: Context): string | undefined {
@@ -54,7 +54,7 @@ export async function notFoundHandler(c: Context): Promise<Response> {
 export function internalErrorHandler(
   err: unknown,
   c: Context,
-  routeLabel = requestRoute(c),
+  routeLabel = "unmatched",
 ): Response | Promise<Response> {
   alertRequestError(err, {
     method: c.req.method,

@@ -1,11 +1,10 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { document, tag, testId, text } from "./helpers/schedule-search-context-acceptance";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { liveDiscordEventsSource } from "../src/events/discord-transients";
-import { registerEventRoutes } from "./helpers/events-app";
+import { eventPages } from "./helpers/events-app";
 import { EVENT_CARD_TESTID } from "../src/islands/contracts";
 
 const NOW = new Date("2030-01-01T00:00:00Z");
@@ -42,12 +41,7 @@ function mountedCalendar() {
         insert: () => ({ values: async () => {} }),
       } as unknown as Db),
   });
-  const app = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(
-    app,
-    async () => null,
-    async () => null,
-  );
+  const app = eventPages();
   return { app, bindings: { ...env, ADMIN_DB: db as unknown as Db } as Env };
 }
 

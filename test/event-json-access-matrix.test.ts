@@ -1,5 +1,5 @@
 // route-inventory: GET /events.json
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
 import { events, rsvps } from "../src/db/admin-schema";
@@ -125,7 +125,10 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON access matrix (agent-test
     });
     const res = await get("/events.json", null);
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
+      error: "unauthenticated",
+    });
   });
 
   it("shows only published events to a guest session", async () => {

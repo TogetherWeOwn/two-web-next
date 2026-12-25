@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { adminApp } from "./helpers/admin-app";
@@ -11,9 +10,8 @@ import { activityLog, events, rsvps } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { agentEventGrants } from "../src/db/schema";
 import type { Env, Session } from "../src/env";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 import type { SessionReader } from "../src/events/routes-shared";
-import { sameOrigin } from "../src/same-origin";
 import {
   createMemorySessionStore,
   hashToken,
@@ -78,8 +76,7 @@ const memberSession: Session = {
 };
 let currentSession: Session | null = null;
 const reader: SessionReader = async () => currentSession;
-const jsonApp = new Hono<{ Bindings: Env }>();
-registerEventRoutes(jsonApp, reader, reader);
+const jsonApp = eventWrites(reader);
 
 const JSON_HEADERS = { "content-type": "application/json" };
 
@@ -431,9 +428,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("refuses non-moderators and guests while moderators succeed", async () => {
-      // Folded by necessity: Hono runs use() middleware on unregistered paths,
-      // so the 403/303 legs already answer on the base head. The moderator
-      // leg is the failing-first leg that proves the route exists.
       const source = await seed({ status: "published" });
       const denied = await duplicateHtml(source.eventKey, plebCookie);
       expect(denied.status).toBe(403);
@@ -453,9 +447,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("duplicate POST is same-origin gated", async () => {
       const source = await seed({ status: "published" });
-      const mounted = new Hono<{ Bindings: Env }>()
-        .use("*", sameOrigin)
-        .route("/admin", adminApp({ sessionStore: store, db }));
+      const mounted = adminApp({ sessionStore: store, db });
       const forged = await mounted.request(
         `/admin/events/${source.eventKey}/duplicate`,
         { method: "POST", headers: { cookie: modCookie, origin: "https://evil.test" } },

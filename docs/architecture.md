@@ -11,7 +11,7 @@ see the [runbook](./runbook.md).
 ## 1. Request path: Worker entry to routes to the database
 
 Read from: [src/worker.ts](../src/worker.ts),
-[src/index.tsx](../src/index.tsx), [src/db/](../src/db/).
+[src/http/session.ts](../src/http/session.ts), [src/db/](../src/db/).
 
 The Worker serves SvelteKit through its Cloudflare adapter. The local
 entry also wires queue and scheduled events to [the jobs handlers](../src/jobs/worker.ts).
@@ -23,21 +23,12 @@ Kit checks the session and role on protected misses and old bookmarks.
 Kit also handles probes, CSP reports, MCP and agent events. To roll back any endpoint,
 restore the [recorded Worker version](runbook.md#worker-rollback).
 
-Only legacy fixtures import the old [Hono app](../src/index.tsx). The Worker has no catch-all route or bridge to it.
-Its middleware runs in this order in the legacy fixtures.
-
-1. Request logging plus static security headers and the staging robots tag,
-   with handler errors settled to the branded 500 (`app.use`).
-2. `trustHosts()`: refuses foreign `Host` values before routing.
-3. `sameOrigin`, `authStatusScript`, `expiredWriteBanner`, `freezeBanner`,
-   `webmcpPilot`.
-
-Route-scoped middleware applies per route instead: body-size budgets on the
-agent-events and logout/QA posts, admission and throttles on the agent
-ingress, and the QA gate on the staging-only QA sign-in.
-
-The endpoint app mounts sign-in and join callbacks, agent ingress, feeds,
-profile and event writes, moderator actions, probes and machine endpoints.
+The Worker passes requests to the Kit adapter. The hook checks host and origin,
+assigns a request ID and observes the final status. Each endpoint applies its
+own body limits, admission checks and throttles. The Worker facade protects
+responses that the adapter returns before the hook runs. The routing guard in
+[make lint](../Makefile) rejects imports of the retired framework and dependency
+entries in the manifests and lockfiles.
 
 There is no global database pool. Each request builds a short-lived client
 from `databaseUrl(c.env)` with `databaseOptions`
@@ -214,7 +205,7 @@ Read from: [src/sessions.ts](../src/sessions.ts),
 [bin/revoke-sessions.mjs](../bin/revoke-sessions.mjs),
 [src/discord.ts](../src/discord.ts), [src/oauth-journeys.ts](../src/oauth-journeys.ts),
 [src/auth-status.ts](../src/auth-status.ts), [src/roles.ts](../src/roles.ts),
-[src/qa.ts](../src/qa.ts), [src/index.tsx](../src/index.tsx).
+[src/qa.ts](../src/qa.ts), [src/http/session.ts](../src/http/session.ts).
 
 Sign-in is Discord OAuth2 with the `identify` and `guilds.join` scopes
 ([src/discord.ts](../src/discord.ts)); the access token is used for the join
@@ -222,7 +213,7 @@ request and never stored. The session cookie (`__Host-two_session`,
 [src/session-cookie.ts](../src/session-cookie.ts)) carries
 only a random `two_` token while the row in `web_sessions` carries identity,
 member/moderator flags, and expiry ([src/sessions.ts](../src/sessions.ts),
-[src/index.tsx](../src/index.tsx)); tokens are SHA-256 hashed at rest,
+[src/http/session.ts](../src/http/session.ts)); tokens are SHA-256 hashed at rest,
 sessions have a 120-minute sliding window with rotation on authenticated reads
 (`SESSION_TTL_SECONDS`) and an absolute 24-hour lineage cap
 (`SESSION_ABSOLUTE_MAX_AGE_SECONDS`). Rotation preserves the original login's
@@ -268,7 +259,7 @@ Read from: [web/package.json](../web/package.json),
   ([ADR 0001](adr/0001-sveltekit-page-renderer.md)). The hook
   ([web/src/hooks.server.ts](../web/src/hooks.server.ts)) matches the request
   against [src/route-ownership.ts](../src/route-ownership.ts).
-  [Kit’s fallback](../src/kit-public-fallback.ts) handles encoded reads,
+  [The Kit handler for unmatched URLs](../src/kit-public-fallback.ts) handles encoded reads,
   moderator and profile write aliases, and public misses. The form handlers
   use [request state](../src/http/context.ts) built from Fetch requests and
   responses. [Signed cookies](../src/http/signed-cookie.ts) use Web Crypto. On paths such as `/admin/nope`, the
@@ -346,11 +337,10 @@ exactly once.
 | `src/discord.ts` | auth |
 | `src/ember-fallback-style.ts` | http-guard |
 | `src/env.ts` | entry |
-| `src/error-registration.ts` | entry |
 | `src/error-responses.ts` | entry |
 | `src/errors.ts` | entry |
-| `src/events/` | events |
 | `src/events-critical-css.ts` | events |
+| `src/events/` | events |
 | `src/exception-class.ts` | observability |
 | `src/featured-eligibility.ts` | content |
 | `src/featured-image.ts` | content |
@@ -372,7 +362,6 @@ exactly once.
 | `src/http-date.ts` | http-guard |
 | `src/http/` | observability |
 | `src/image-policy.ts` | content |
-| `src/index.tsx` | entry |
 | `src/invite-fallback.ts` | join |
 | `src/invite.ts` | join |
 | `src/json-refusal.ts` | http-guard |
@@ -440,15 +429,12 @@ exactly once.
 | `src/seo.ts` | content |
 | `src/seo-json-ld.ts` | content |
 | `src/seo-slots.ts` | content |
-| `src/seo-leaves.tsx` | entry |
 | `src/seo-responses.ts` | entry |
 | `src/session-cookie.ts` | auth |
-| `src/session-hono.ts` | auth |
 | `src/session-revocation.ts` | auth |
 | `src/session-role-refresh.ts` | auth |
 | `src/sessions.ts` | auth |
 | `src/site-page.ts` | entry |
-| `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
 | `src/status-worker/` | observability |
 | `src/steam/` | auth |
@@ -456,7 +442,6 @@ exactly once.
 | `src/timezone-planner-edge.ts` | content |
 | `src/timezone-planner-entrypoint.ts` | content |
 | `src/timezone-planner.ts` | content |
-| `src/trust-hosts.ts` | http-guard |
 | `src/up-body.ts` | observability |
 | `src/up-config.ts` | observability |
 | `src/up-database.ts` | observability |

@@ -1,12 +1,7 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminGuard, type AccessDecl, type Actor } from "../src/admin/guard";
 import type { Env } from "../src/env";
-import { bufferedMemberHtml } from "../src/member-reads";
-import { registerGate } from "../src/profiles/routes-gate";
-import type { ProfileApp } from "../src/profiles/routes-shared";
-import { profileStores } from "../src/profiles/routes-stores";
+import { protectedSession } from "./helpers/protected-session";
 import {
   createMemorySessionStore,
   hashToken,
@@ -63,23 +58,7 @@ function protectedApp(
   store: SessionStore,
   render: (viewerId: string) => Promise<string>,
 ) {
-  if (gate.name === "profile") {
-    const app: ProfileApp = new Hono();
-    const deps = { sessionStore: store, accessLog: async () => true };
-    registerGate(app, deps, profileStores(deps));
-    app.get("/profile", async (c) => bufferedMemberHtml(c, await render(c.get("viewer").id)));
-    return app;
-  }
-  const app = new Hono<{
-    Bindings: Env;
-    Variables: { adminActor: Actor; access: AccessDecl };
-  }>();
-  app.use("/*", adminGuard({ sessionStore: store }));
-  app.get("/admin", async (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-renewal-races" });
-    return bufferedMemberHtml(c, await render(c.get("adminActor").id));
-  });
-  return app;
+  return protectedSession(gate.name === "profile" ? "member" : "moderator", store, render);
 }
 
 const START = Date.parse("2026-10-20T12:00:00.000Z");

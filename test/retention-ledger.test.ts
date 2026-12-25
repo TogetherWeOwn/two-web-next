@@ -249,7 +249,7 @@ describe("retention ledger doc rows", () => {
       "recordSearch",
       "bin/import/content-funnel.mjs",
       "topZeroResultSearches",
-      "src/admin/routes.tsx",
+      "web/src/routes/admin/+page.server.ts",
       "src/db/read-classification.ts",
     ]) {
       expect(doc, `ledger must pin event-search claim: ${claim}`).toContain(claim);
@@ -1417,7 +1417,12 @@ describe("retention ledger L8b core member tables", () => {
   });
 
   it("pins the rsvp member-action paths and the never-firing parent cascade", () => {
-    expect(read("src/events/routes-rsvp.tsx")).toContain('app.delete("/events/:key/rsvp"');
+    expect(read("web/src/routes/events/[key]/rsvp/+server.ts")).toContain(
+      "export const fallback = serveEventWrite",
+    );
+    expect(read("src/events/routes-rsvp.tsx")).toMatch(
+      /if \(c\.req\.method === "DELETE"\) \{\s*return deleteRsvp\(/,
+    );
     const store = read("src/events/rsvp.ts");
     expect(store).toContain(".delete(rsvps)");
     expect(read("drizzle/1002_rsvps.sql")).toContain("ON DELETE cascade");

@@ -1,6 +1,6 @@
 {
   "secret": "parity-signed-cookie-vector-secret-not-a-real-key",
-  "library": "hono/cookie generateSignedCookie",
+  "library": "Web Crypto HMAC-SHA-256",
   "options": {
     "path": "/",
     "secure": true,
@@ -142,9 +142,7 @@
         "src/admin/guard.ts",
         "src/events/read-session.ts",
         "src/http/login-session.ts",
-        "src/kit-session.ts",
-        "src/profiles/routes-gate.ts",
-        "src/session-hono.ts"
+        "src/kit-session.ts"
       ],
       "vectors": [
         {

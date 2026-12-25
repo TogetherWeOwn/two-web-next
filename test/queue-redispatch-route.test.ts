@@ -1,13 +1,12 @@
 // route-inventory: ALL /admin/queue/*
 // route-inventory: POST /admin/queue/failed/:id/redispatch
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchKitQueueRedispatch,
   kitQueueRedispatchFamily,
 } from "../src/admin/kit-queue-redispatch";
-import { adminApp } from "../src/admin/routes";
+import { operatorApp } from "./helpers/admin-app";
 import type { RedispatchDeps } from "../src/admin/queue-redispatch";
 import type { Env } from "../src/env";
 import * as previews from "../src/jobs/preview";
@@ -96,7 +95,7 @@ function request(
     dispatch: async () => true,
   },
 ) {
-  const app = new Hono().route("/admin", adminApp(store));
+  const app = operatorApp(store);
   return fetchApp(
     new Request(`${origin}${path}`, {
       method: "POST",
@@ -343,7 +342,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
     },
   );
   it("an absent Origin cannot borrow Fetch Metadata or a QA token", async () => {
-    const app = new Hono().route("/admin", adminApp(createMemorySessionStore()));
+    const app = operatorApp(createMemorySessionStore());
     const res = await app.request(
       `${STAGING_APP_URL}/admin/queue/failed/7/redispatch`,
       {

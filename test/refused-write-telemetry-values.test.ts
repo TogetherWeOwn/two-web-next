@@ -1,8 +1,7 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /events
 // route-inventory: GET /discord
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import {
@@ -19,9 +18,9 @@ import type { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env, Session } from "../src/env";
 import { getPublicEvent } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 import { FALLBACK_INVITE } from "../src/invite";
-import { profilesApp } from "../src/profiles/routes";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import app from "./app";
 
@@ -39,7 +38,7 @@ vi.mock("../src/events/reads", async (importOriginal) => ({
 vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
 vi.mock("../src/throttle", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/throttle")>()),
-  throttle: () => async (_c: unknown, next: () => Promise<void>) => next(),
+  throttleGuard: async () => null,
 }));
 
 const APP_URL = "https://next.example.test";
@@ -273,12 +272,7 @@ const moderator: Session = {
   moderator: true,
 };
 
-const eventApp = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  eventApp,
-  async () => moderator,
-  async () => moderator,
-);
+const eventApp = eventWrites(async () => moderator);
 
 function savedEvent(input: EventFormInput): typeof events.$inferSelect {
   const { startsAtUtc, endsAtUtc, ...fields } = input;
