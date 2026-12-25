@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { databaseUrl } from "./db/connection";
+import { closeClient, databaseUrl } from "./db/connection";
 import type { Env } from "./env";
 import { durationSince, requestReference } from "./http/request-observation";
 import { pgQueueDepth } from "./jobs/postgres";
@@ -55,7 +55,7 @@ export async function readinessResponse(
     );
   } finally {
     if (owned) {
-      const closed = owned.end({ timeout: 0 }).catch(() => {});
+      const closed = closeClient(owned, 0);
       try {
         waitUntil(closed);
       } catch {

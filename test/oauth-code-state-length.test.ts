@@ -4,12 +4,13 @@
 // state this app issues is a UUID, so a multi-kilobyte value is never
 // legitimate. Without an inbound bound, a valid-state holder can make the
 // callback POST an arbitrarily large `code` to Discord on every hit.
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const baseEnv: Env = {
   APP_URL: "https://next.example.test",
@@ -74,6 +75,7 @@ function fixture() {
   const replace = vi.fn(store.replace);
   const env = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: { ...store, create, replace },
     JOIN_DEPS: { store: async () => withThrottleTx(fake) },
   } as Env;
@@ -94,7 +96,7 @@ async function expectGenericFailure(flow: Flow, res: Response) {
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
   } else {
     expect(res.status).toBe(200);
-    expect(await res.text()).toMatch(/Join link expired|We couldn&#39;t add you automatically/);
+    expect(await res.text()).toMatch(/Join link expired|We couldn't add you automatically/);
   }
 }
 

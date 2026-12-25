@@ -116,8 +116,9 @@ independently of the send flag. Use the [isolated retention drill](operations/re
 with synthetic old and recent accounts. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Production activation requires the published v13 alert retention text,
-Privacy & Legal Officer sign-off for wishlist and saved edition retention
-and delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
+[member-data release evidence](config.md#member-data-release-evidence) in the
+release PR for wishlist and saved edition retention and delivery logging, and
+the [production release gate](operations/03_release.md#production-release-gate).
 Record the exact candidate, staging results, verified backup and restore
 rehearsal before the first production prune. Use the protected workflow for
 the current production cron owner. The [production handoff](production-jobs-handoff.md)
@@ -293,9 +294,7 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
 npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA" \
-  --var "KIT_ROUTE_ARCHIVE:false" --var "KIT_ROUTE_STATIC:false" --var "KIT_ROUTE_EVENTS:false" \
-  --var "KIT_ROUTE_HOME:false" --var "KIT_ROUTE_JOIN:false"
+npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the

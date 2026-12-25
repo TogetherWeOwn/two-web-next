@@ -10,7 +10,7 @@ shard reports and enforces the repository's coverage thresholds. The separate
 Blacksmith runner on same-repository pull requests when `CI_BLACKSMITH_2VCPU`
 is set to `blacksmith-2vcpu-ubuntu-2404`. Trusted main pushes and eligible
 merge groups can use Boat during overflow. Other runs use GitHub-hosted
-`ubuntu-latest`. See [runner selection](private-flip-checklist.md#runner-separation-verify-already-in-code).
+`ubuntu-latest`. See [runner selection](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/private-flip-checklist.md#runner-separation-verify-already-in-code).
 
 ## Budgets
 

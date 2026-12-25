@@ -13,7 +13,7 @@ export const GET: RequestHandler = async ({ request, locals }) => {
     if (limited) return limited;
     return await kitAuthStatusResponse(request, env, requestId);
   } catch (err) {
-    return unhandledEndpointError(err, request, path, env.DISCORD_INVITE_URL, requestId);
+    return unhandledEndpointError(err, request, path, requestId);
   }
 };
 

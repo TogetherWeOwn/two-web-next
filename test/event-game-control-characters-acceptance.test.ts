@@ -1,5 +1,4 @@
 // route-inventory: POST /api/agent-events
-import { Hono } from "hono";
 import type postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import mountedApp from "./app";
@@ -16,9 +15,9 @@ import { DEFAULT_CONFIG, validateFields } from "../src/agent-events/service";
 import { sha256Hex } from "../src/bot/signer";
 import type { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import type { Env, Session } from "../src/env";
+import type { Session } from "../src/env";
 import { getPublicEvent } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 import { clearAuditRows } from "./helpers/audit-rows";
 import {
   createMemberDataFixture,
@@ -243,12 +242,7 @@ const moderator: Session = {
   member: true,
   moderator: true,
 };
-const humanApp = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  humanApp,
-  async () => moderator,
-  async () => moderator,
-);
+const humanApp = eventWrites(async () => moderator);
 function saved(input: EventFormInput): typeof events.$inferSelect {
   const { startsAtUtc, endsAtUtc, ...fields } = input;
   return { ...storedRow, ...fields, startsAt: startsAtUtc, endsAt: endsAtUtc };

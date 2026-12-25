@@ -1,6 +1,6 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import {
@@ -14,9 +14,9 @@ import type { EventFormInput } from "../src/admin/validation";
 import { dispatchWriteBack } from "../src/admin/writeback";
 import type { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import type { Env, Session } from "../src/env";
+import type { Session } from "../src/env";
 import { getPublicEvent } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 import { body as parseBody } from "../src/events/routes-shared";
 
 vi.mock("../src/admin/store", async (importOriginal) => ({
@@ -90,27 +90,22 @@ const moderator: Session = {
   moderator: true,
 };
 
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => moderator,
-  async () => moderator,
-);
+const app = eventWrites(async () => moderator);
 
-const permissive = new Hono<{ Bindings: EnvWithAdminDb }>();
-permissive.patch("/control/:key", async (c) => {
+async function permissivePatch(key: string, init: RequestInit, env: EnvWithAdminDb) {
+  const c = requestContext(new Request(new URL("/control/" + key, env.APP_URL), init), { env });
   const patch = await parseBody(c);
-  const db = c.env.ADMIN_DB;
+  const db = env.ADMIN_DB;
   if (!db) throw new Error("control harness needs ADMIN_DB");
   const { row: updated } = await patchEvent(
     db,
     { id: moderator.id, username: moderator.username },
-    c.req.param("key"),
+    key,
     patch,
   );
   await dispatchWriteBack(c.env, { eventKey: updated.eventKey, status: "published" }, undefined);
   return c.json({ patched: patch });
-});
+}
 
 function saved(input: EventFormInput): typeof events.$inferSelect {
   const { startsAtUtc, endsAtUtc, ...fields } = input;
@@ -247,8 +242,8 @@ describe("controls", () => {
   });
 
   it("negative control: the same malformed bytes through the empty-default parser become an empty write", async () => {
-    const res = await permissive.request(
-      `/control/${KEY}`,
+    const res = await permissivePatch(
+      KEY,
       {
         method: "PATCH",
         headers: { "content-type": "multipart/form-data; boundary=x" },

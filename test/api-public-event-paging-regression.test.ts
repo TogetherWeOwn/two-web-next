@@ -1,12 +1,11 @@
 // route-inventory: GET /api/public/events
-import { Hono } from "hono";
+import { siteApp as app } from "./helpers/site-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { listPublicApiEvents, type PublicApiEvent } from "../src/events/reads";
 import * as cache from "../src/public-data/cache";
 import type { PublicApiEventCollectionDto } from "../src/public-data/contracts";
 import { getOpenApiDocument } from "../src/public-data/openapi";
-import { registerPublicApiRoutes } from "../src/public-data/routes";
 
 vi.mock("../src/admin/db", () => ({ dbFor: async () => ({}) }));
 vi.mock("../src/events/reads", async (importOriginal) => ({
@@ -15,7 +14,7 @@ vi.mock("../src/events/reads", async (importOriginal) => ({
 }));
 vi.mock("../src/events/routes-shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/routes-shared")>()),
-  publicReadGuard: async () => null,
+  fetchPublicReadGuard: async () => null,
 }));
 
 const ORIGIN = "https://next.example.test";
@@ -75,8 +74,6 @@ function fixture(initialTotal: number) {
       page,
     };
   });
-  const app = new Hono<{ Bindings: Env }>();
-  registerPublicApiRoutes(app);
   return {
     setTotal: (next: number) => {
       total = next;

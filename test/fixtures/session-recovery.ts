@@ -1,13 +1,9 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
-import production from "../../src/index";
-import { authStatusScript } from "../../src/auth-status";
-import { expiredWriteBanner } from "../../src/write-recovery";
-import { sameOrigin } from "../../src/same-origin";
-import { profilesApp } from "../../src/profiles/routes";
+import { serializeSigned } from "../helpers/signed-cookie.mjs";
+import { profilePages } from "../helpers/profiles-app";
 import { createMemoryProfileStore } from "../../src/profiles/store";
-import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
+import { createMemorySessionStore, hashToken, newSessionToken, type Sql } from "../../src/sessions";
 import type { Env } from "../../src/env";
+import { knownRoster } from "../helpers/known-roster";
 
 export const MEMBER = "100000000000000001";
 export const SECRET = "local-fixture-secret-at-least-32-bytes-long";
@@ -36,10 +32,11 @@ export function recoveryFixture(
     },
   ]);
   const state = { logDown: false, writes: 0 };
-  const env: Env & { SESSION_STORE: typeof sessions } = {
+  const env: Env & { SESSION_STORE: typeof sessions; ROSTER_STORE: Sql } = {
     APP_URL: origin,
     SESSION_SECRET: SECRET,
     SESSION_STORE: sessions,
+    ROSTER_STORE: knownRoster,
     DISCORD_CLIENT_ID: "fixture-client",
     DISCORD_CLIENT_SECRET: "fixture-secret",
     DISCORD_BOT_TOKEN: "fixture-bot",
@@ -47,32 +44,22 @@ export function recoveryFixture(
     DISCORD_INVITE_URL: "https://discord.gg/fixture",
     ...extra,
   };
-  const app = new Hono<{ Bindings: Env }>();
-  for (const path of ["/profile", "/members/*"]) {
-    app.use(path, sameOrigin);
-    app.use(path, authStatusScript);
-    app.use(path, expiredWriteBanner);
-  }
-  app.route(
-    "/",
-    profilesApp({
-      sessionStore: sessions,
-      store: {
-        find: profiles.find,
-        save: async (id, attrs) => {
-          state.writes++;
-          await profiles.save(id, attrs);
-        },
+  const app = profilePages({
+    sessionStore: sessions,
+    store: {
+      find: profiles.find,
+      save: async (id, attrs) => {
+        state.writes++;
+        await profiles.save(id, attrs);
       },
-      stats: async () => null,
-      accessLog: async () => {
-        if (state.logDown) throw new Error("fixture audit failure");
-        return true;
-      },
-      throttle: async () => ({ limited: false }),
-    }),
-  );
-  app.route("/", production);
+    },
+    stats: async () => null,
+    accessLog: async () => {
+      if (state.logDown) throw new Error("fixture audit failure");
+      return true;
+    },
+    throttle: async () => ({ limited: false }),
+  });
   const request = (path: string, init?: RequestInit) =>
     app.request(new URL(path, env.APP_URL), init, env);
   async function login(expiresAt = new Date(Date.now() + 3600_000), moderator = false) {

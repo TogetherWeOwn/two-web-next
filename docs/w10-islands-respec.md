@@ -76,7 +76,7 @@ TOG-6990 syncing-vs-failed, TOG-8715 honeypot swallow).
   flight (`aria-busy`); throttle wait (CM copy verbatim, `role="status"`, button stays
   enabled); failure alert beside an enabled control; session-expired → login link with
   `?next=` return path captured at SSR (never the update endpoint), through the
-  existing `/join/discord` signed-return flow, not the home-only auth alias.
+  `/auth/discord` sign-in. First-time visitors continue on `/join` with the same path.
 - Member controls are POST form submits to `/e/{key}/rsvp` without JavaScript;
   the adapter reuses the JSON handlers' auth, caller identity, traps and shared
   budget, then returns 303 to the event. The binder prevents native submission
@@ -128,7 +128,7 @@ TOG-5624 share tags, TOG-8400 search logging, TOG-7332 announcements, TOG-6958 t
   Host-zone event/today buckets use the same canonical ISO years, interpreting
   Gregorian eras (1 BC = year zero); unsupported implicit host months fall back.
 - Drafts invisible to non-moderators including inside search; withCount aggregate (no N+1);
-  Discord display-only transients merged in start order. [Expiring shared snapshots](discord-snapshots.md)
+  Discord display-only transients merged in start order. [Expiring shared snapshots](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/discord-snapshots.md)
   are not canonical events and never enter feeds, RSVP or write-back.
 - Drift tests pin: requests per action (single in flight, abort), all empty states,
   URL-bound search, grid math (weeks/today/fallbacks), draft invisibility, log shape.

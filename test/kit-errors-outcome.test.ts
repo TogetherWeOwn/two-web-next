@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { build } from "esbuild";
+import { errorFixture } from "./helpers/error-response";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
 import { memberReadResponse } from "../src/member-reads";
 import { dispatchHookRequest, resolveRouteOwner } from "../src/route-ownership";
-import { trustHosts } from "../src/trust-hosts";
+import siteApp from "./helpers/site-app";
 import type { Env } from "../src/env";
 
 const env: Env = {
@@ -44,8 +47,7 @@ function assertNoLeak(body: string) {
 describe("negotiated 403/410 helpers", () => {
   it("forbidden answers HTML to browsers with private no-store and Vary Accept", async () => {
     const { forbidden } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/forbidden", (c) => forbidden(c));
+    const f = errorFixture(forbidden);
     const res = await f.request("/forbidden", {}, env);
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
@@ -62,10 +64,7 @@ describe("negotiated 403/410 helpers", () => {
 
   it("forbidden answers JSON when Accept prefers it, with quality/specificity/q=0 parity", async () => {
     const { forbidden } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/forbidden", (c) => forbidden(c));
-    f.post("/events/:key/publish", (c) => forbidden(c));
-    f.post("/api/thing", (c) => forbidden(c));
+    const f = errorFixture(forbidden);
     const cases: Array<[string, RequestInit, boolean]> = [
       ["/forbidden", { headers: { accept: "application/json" } }, true],
       ["/forbidden", { headers: { accept: "APPLICATION/JSON" } }, true],
@@ -94,8 +93,7 @@ describe("negotiated 403/410 helpers", () => {
 
   it("gone answers 410 HTML with private no-store, and JSON to JSON callers", async () => {
     const { gone } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/gone", (c) => gone(c));
+    const f = errorFixture(gone);
     const htmlRes = await f.request("/gone", {}, env);
     expect(htmlRes.status).toBe(410);
     expect(htmlRes.headers.get("cache-control")).toBe("private, no-store");
@@ -118,9 +116,7 @@ describe("negotiated 403/410 helpers", () => {
 
   it("feed paths keep a non-HTML contract instead of the branded shell", async () => {
     const { forbidden, gone } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/events/:file{.+\\.ics}", (c) => forbidden(c));
-    f.get("/retired.ics", (c) => gone(c));
+    const f = errorFixture((c) => (c.req.path === "/retired.ics" ? gone(c) : forbidden(c)));
     const denied = await f.request("/events/abc.ics", {}, env);
     expect(denied.status).toBe(403);
     expect(denied.headers.get("content-type")).toMatch(/text\/plain/);
@@ -138,19 +134,18 @@ describe("negotiated 403/410 helpers", () => {
     const { forbidden, gone } = await import("../src/errors");
     const { memberReadBoundary } = await import("../src/member-reads");
     const sink = vi.fn(async () => true);
-    const f = new Hono<{ Bindings: Env }>();
-    f.use("*", (c, next) =>
-      memberReadBoundary(
+    const f = errorFixture(async (c) => {
+      await memberReadBoundary(
         c,
         { resource: "profile", action: "view", route: "test.kit-errors", viewer: null },
         sink,
-        next,
-      ),
-    );
-    f.get("/forbidden", (c) => forbidden(c));
-    f.get("/gone", (c) => gone(c));
-    f.get("/events/:file{.+\\.ics}", (c) => forbidden(c));
-    f.get("/retired.ics", (c) => gone(c));
+        async () => {
+          if (c.req.path === "/gone" || c.req.path === "/retired.ics") await gone(c);
+          else await forbidden(c);
+        },
+      );
+      return c.res;
+    });
 
     const htmlForbidden = await f.request("/forbidden", {}, env);
     expect(htmlForbidden.status).toBe(403);
@@ -204,9 +199,7 @@ describe("negotiated 403/410 helpers", () => {
 describe("unknown and retired URLs stay 404", () => {
   it("unknown routes answer the branded 404 with noindex", async () => {
     const { notFoundHandler } = await import("../src/errors");
-    const f = new Hono<{ Bindings: Env }>();
-    f.notFound(notFoundHandler);
-    f.get("/events/:file{.+\\.ics}", (c) => notFoundHandler(c));
+    const f = errorFixture(notFoundHandler);
     for (const path of ["/definitely-not-here", "/e/no-such", "/events/no-such.ics"]) {
       const res = await f.request(path, {}, env);
       expect(res.status).toBe(404);
@@ -232,23 +225,23 @@ describe("unknown and retired URLs stay 404", () => {
 describe("Kit error surfaces", () => {
   it("missing /_app/* assets never gain the Kit marker", async () => {
     expect(resolveRouteOwner({ method: "GET", path: "/_app/immutable/chunks/abc.js" })).toBe(
-      "hono",
+      "unmatched",
     );
     const request = new Request(new URL("/_app/immutable/chunks/abc.js", env.APP_URL).href, {
       headers: { host: "next.example.test" },
     });
     const event = { request, url: new URL(request.url), route: { id: "/_app/immutable/x" } };
-    const honoFetch = vi.fn(async () => new Response("hono-asset", { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched-asset", { status: 404 }));
     const resolveFn = vi.fn(async () => new Response("must not resolve"));
     const res = await dispatchHookRequest(event, {
       appUrl: env.APP_URL,
-      honoFetch,
+      resolveUnmatched,
       resolve: resolveFn,
     });
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(resolveFn).not.toHaveBeenCalled();
     expect(res.headers.get("x-two-renderer")).toBeNull();
-    expect(await res.text()).toBe("hono-asset");
+    expect(await res.text()).toBe("unmatched-asset");
   });
 
   it("a hostile Host is refused before Kit resolve with no host echo", async () => {
@@ -256,21 +249,18 @@ describe("Kit error surfaces", () => {
       headers: { host: "evil.example" },
     });
     const event = { request, url: new URL(request.url), route: { id: "/events/past" } };
-    const honoFetch = vi.fn(async () => new Response("hono"));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched"));
     const resolveFn = vi.fn(async () => new Response("must not resolve"));
     await dispatchHookRequest(event, {
       appUrl: env.APP_URL,
       manifest: [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }],
-      honoFetch,
+      resolveUnmatched,
       resolve: resolveFn,
     });
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     expect(resolveFn).not.toHaveBeenCalled();
 
-    const f = new Hono<{ Bindings: Env }>();
-    f.use("*", trustHosts());
-    f.get("/events/past", (c) => c.text("ok"));
-    const refused = await f.request("/events/past", { headers: { host: "evil.example" } }, env);
+    const refused = await siteApp.fetch(request, env);
     expect(refused.status).toBe(404);
     expect(refused.headers.get("cache-control")).toBe("no-store, private");
     const body = await refused.text();
@@ -320,11 +310,79 @@ describe("Kit error surfaces", () => {
   });
 });
 
+// HTMLRewriter exists only in workerd, so these run in a local Worker.
+describe("client code on Kit error pages", () => {
+  const client =
+    '<link href="/start.js" rel="modulepreload"><script>{ import("/start.js"); }</script>';
+  const kept = [
+    '<link rel="preload" href="/site.woff2" as="font"/>',
+    '<script src="/islands/auth-status.js" defer></script>',
+    '<script type="application/ld+json">{}</script>',
+  ];
+  const kitPage = `<html><head>${client}${kept.join("")}</head><body><a href="/">Home</a></body></html>`;
+  let worker: Miniflare;
+  beforeAll(async () => {
+    const bundle = await build({
+      stdin: {
+        resolveDir: process.cwd(),
+        loader: "ts",
+        contents: `
+          import { withErrorReference } from "./src/http/error-reference";
+          export default {
+            fetch(request) {
+              const status = Number(request.headers.get("x-status"));
+              const page = new Response(${JSON.stringify(kitPage)}, {
+                status,
+                headers: { "content-type": "text/html" },
+              });
+              return withErrorReference(request, page, "01ARZ3NDEKTSV4RRFFQ69G5FAV");
+            },
+          };`,
+      },
+      bundle: true,
+      write: false,
+      format: "esm",
+      platform: "browser",
+      target: "es2022",
+      conditions: ["workerd", "worker", "browser"],
+      external: ["node:*", "cloudflare:*"],
+      plugins: [workerNodeBuiltins],
+    });
+    worker = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script: bundle.outputFiles[0]!.text,
+        compatibilityDate: "2026-09-29",
+        compatibilityFlags: ["nodejs_compat"],
+        outboundService: () => {
+          throw new Error("External network forbidden");
+        },
+      }),
+    );
+    await worker.ready;
+  });
+  afterAll(() => worker?.dispose());
+
+  it.each([400, 403, 404, 500, 503])("removes it from a page with status %i", async (status) => {
+    const response = await worker.dispatchFetch(env.APP_URL, {
+      headers: { "x-status": String(status) },
+    });
+    expect(response.status).toBe(status);
+    const html = await response.text();
+    expect(html).not.toContain("/start.js");
+    for (const part of kept) expect(html).toContain(part);
+  });
+
+  it("leaves a page that rendered alone", async () => {
+    const response = await worker.dispatchFetch(env.APP_URL, { headers: { "x-status": "200" } });
+    expect(await response.text()).toBe(kitPage);
+  });
+});
+
 describe("shared HTML outcome renderer", () => {
   it("one recovery adapter renders through the injected renderer exactly once", async () => {
     const { renderHtmlOutcome } = await import("../src/html-outcome");
     const { recoveryOutcome } = await import("../src/recovery-outcome");
-    const { Hono } = await import("hono");
     const calls: unknown[] = [];
     const outcome = recoveryOutcome(
       {
@@ -332,15 +390,13 @@ describe("shared HTML outcome renderer", () => {
         message: "Sign in again, then review and submit them when you are ready.",
         retryUrl: "/auth/discord?next=%2Fprofile",
         retryLabel: "Log in with Discord",
-        inviteUrl: "/discord",
       },
       async (model) => {
         calls.push(model);
-        return `<main><h1 id="recovery-heading">${model.title}</h1><a href="${model.retryUrl}" data-testid="recovery-retry">${model.retryLabel}</a><a href="${model.inviteUrl}" data-testid="recovery-invite">invite</a></main>`;
+        return `<main><h1 id="recovery-heading">${model.title}</h1><a href="${model.retryUrl}" data-testid="recovery-retry">${model.retryLabel}</a><a href="/join" data-testid="recovery-invite">invite</a></main>`;
       },
     );
-    const f = new Hono<{ Bindings: Env }>();
-    f.get("/recover", (c) => renderHtmlOutcome(c, outcome));
+    const f = errorFixture((c) => renderHtmlOutcome(c, outcome));
     const res = await f.request("/recover", {}, env);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
@@ -349,30 +405,25 @@ describe("shared HTML outcome renderer", () => {
     expect(html).toContain('id="recovery-heading"');
     expect(html).toContain('data-testid="recovery-retry"');
     expect(html).toContain('data-testid="recovery-invite"');
-    const second = new Hono<{ Bindings: Env }>();
-    second.get("/recover", (c) => renderHtmlOutcome(c, outcome));
+    const second = errorFixture((c) => renderHtmlOutcome(c, outcome));
     expect(await (await second.request("/recover", {}, env)).text()).toBe(html);
     expect(calls).toHaveLength(1);
   });
 
-  it("Hono-to-outcome identity: same model, status and headers as the direct render", async () => {
+  it("Recovery outcome identity: same model, status and headers as the direct render", async () => {
     const { renderHtmlOutcome } = await import("../src/html-outcome");
     const { recoveryOutcome } = await import("../src/recovery-outcome");
-    const { Hono } = await import("hono");
     const model = {
       title: "Your session expired",
       message: "idem",
       retryUrl: "/auth/discord?next=%2Fprofile",
       retryLabel: "Log in with Discord",
-      inviteUrl: "/discord",
     };
-    const direct = new Hono<{ Bindings: Env }>();
-    direct.get("/direct", (c) => {
+    const direct = errorFixture((c) => {
       c.header("cache-control", "no-store, private");
       return c.html(`<main><h1>${model.title}</h1><p>${model.message}</p></main>`, 200);
     });
-    const via = new Hono<{ Bindings: Env }>();
-    via.get("/direct", (c) =>
+    const via = errorFixture((c) =>
       renderHtmlOutcome(
         c,
         recoveryOutcome(model, async (m) => `<main><h1>${m.title}</h1><p>${m.message}</p></main>`, {
@@ -414,7 +465,6 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
     const page = read("web/src/routes/+error.svelte");
     expect(page).toContain("ErrorShell");
     expect(page).toContain("isKitErrorStatus");
-    expect(page).toContain("FALLBACK_INVITE");
     expect(page).not.toMatch(/page\.error/);
     expect(page).not.toMatch(/dbFor|getSignedCookie|readSession|fetch\(/);
     expect(page).toContain("noindex");
@@ -427,7 +477,7 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
     expect(page).toContain(
-      "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
+      "<ErrorShell code={status} supportReference={page.data.requestId} adminBack={adminBack} />",
     );
     expect(page).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(page).not.toMatch(/page\.error/);
@@ -445,7 +495,7 @@ describe("Kit Svelte error shells (text pins; the root suite cannot transform Sv
     }
   });
 
-  it("kit-errors copy matches the Hono shells and negotiates without swallowing machine contracts", async () => {
+  it("kit-errors copy matches the shared shells and negotiates without swallowing machine contracts", async () => {
     const { kitErrorCopy, negotiateKitError } = await import("../src/kit-errors");
     expect(kitErrorCopy(404).title).toBe("We cannot find that page");
     expect(kitErrorCopy(403).title).toContain("do not have access");

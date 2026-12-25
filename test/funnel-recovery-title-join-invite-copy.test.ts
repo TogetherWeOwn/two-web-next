@@ -4,16 +4,17 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { URL as NodeURL, fileURLToPath } from "node:url";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
+import { requestContext } from "../src/http/context";
 import { renderHtmlOutcome } from "../src/html-outcome";
 import { HOME_JOIN_RESULT_COPY } from "../src/home-copy";
 import { FALLBACK_INVITE, inviteDestination } from "../src/invite";
 import { kitErrorCopy, type KitErrorStatus } from "../src/kit-errors";
-import { honoRecoveryRenderer } from "../src/recovery-hono";
+import { renderSitePage } from "../src/site-page";
+const renderRecovery = (recovery: RecoveryModel) => renderSitePage({ kind: "recovery", recovery });
 import { recoveryOutcome, type RecoveryModel } from "../src/recovery-outcome";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 
@@ -51,13 +52,7 @@ const joinLoad = readFileSync(
   new NodeURL("../web/src/routes/join/+page.server.ts", import.meta.url),
   "utf8",
 );
-const joinRoutePage = readFileSync(
-  new NodeURL("../src/join/route-page.ts", import.meta.url),
-  "utf8",
-);
-const joinScreen = readFileSync(new NodeURL("../src/screens/join.tsx", import.meta.url), "utf8");
 const homeCopy = readFileSync(new NodeURL("../src/home-copy.ts", import.meta.url), "utf8");
-const errorPages = readFileSync(new NodeURL("../src/error-pages.tsx", import.meta.url), "utf8");
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -86,20 +81,19 @@ function joinInviteHref(html: string): string | null {
   return (match?.[1] ?? null)?.replaceAll("&amp;", "&") ?? null;
 }
 
-/** Hono escapes text nodes (`'` → `&#39;`): compare copy after unescaping. */
+/** The renderer escapes text nodes (`'` → `&#39;`): compare copy after unescaping. */
 function unescapeHtml(html: string): string {
   return html.replaceAll("&#39;", "'").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
-async function renderHonoRecovery(model: RecoveryModel): Promise<string> {
-  const f = new Hono<{ Bindings: Env }>();
-  f.get("/recover", (c) => renderHtmlOutcome(c, recoveryOutcome(model, honoRecoveryRenderer)));
-  const res = await f.request("/recover", {}, env);
+async function renderRecoveryResponse(model: RecoveryModel): Promise<string> {
+  const c = requestContext(new Request(new URL("/recover", env.APP_URL)), { env });
+  const res = await renderHtmlOutcome(c, recoveryOutcome(model, renderRecovery));
   expect(res.status).toBe(200);
   return res.text();
 }
 
-function shellTag(source: string, component = "Shell"): string {
+function shellTag(source: string, component = "EmberShell"): string {
   const start = source.indexOf(`<${component}`);
   if (start < 0) throw new Error(`expected a <${component}> invocation`);
   const end = source.indexOf(">", start);
@@ -114,7 +108,7 @@ function shellProp(tag: string, name: string): string | null {
 }
 
 function kitRecoveryTitleFor(modelTitle: string): string {
-  const tag = shellTag(recoveryLib, "SiteMetadata");
+  const tag = shellTag(recoveryLib);
   if (tag.includes("exactTitle")) return `${modelTitle} ${SITE_SUFFIX}`;
   const titleProp = shellProp(tag, "title") ?? "";
   if (titleProp.includes("Together We Own")) return `${modelTitle} ${SITE_SUFFIX} ${SITE_SUFFIX}`;
@@ -150,45 +144,43 @@ async function signedFlashCookie(result: "added" | "already_member"): Promise<st
   ).split(";")[0]!;
 }
 
-describe("Hono Recovery titles suffix once and carry no share tags", () => {
+describe("Recovery response titles suffix once and carry no share tags", () => {
   const model: RecoveryModel = {
     title: "Your session expired",
     message: "Sign in again, then review and submit them when you are ready.",
     retryUrl: "/auth/discord?next=%2Fprofile",
     retryLabel: "Log in with Discord",
-    inviteUrl: "/discord",
   };
 
   it("renders the tab title with exactly one site suffix", async () => {
-    const title = tabTitle(await renderHonoRecovery(model));
+    const title = tabTitle(await renderRecoveryResponse(model));
     expect(title).toBe(`Your session expired ${SITE_SUFFIX}`);
     expect(suffixCount(title)).toBe(1);
   });
 
   it("emits no og:title or twitter:title on the transient recovery page", async () => {
-    const html = await renderHonoRecovery(model);
+    const html = await renderRecoveryResponse(model);
     expect(html).not.toContain("og:title");
     expect(html).not.toContain("twitter:title");
   });
 });
 
-describe("Kit Recovery titles match Hono byte-for-byte", () => {
+describe("Kit Recovery titles match the response byte-for-byte", () => {
   const model: RecoveryModel = {
     title: "Join cancelled",
     message: "You cancelled the Discord approval, so we couldn't add you to the server.",
     retryUrl: "/join/discord",
     retryLabel: "Try again",
-    inviteUrl: FALLBACK_INVITE,
   };
 
-  it("passes a bare title to SiteMetadata instead of a pre-suffixed one", () => {
-    const titleProp = shellProp(shellTag(recoveryLib, "SiteMetadata"), "title");
-    expect(titleProp, "Recovery.svelte <SiteMetadata> title prop").not.toBeNull();
+  it("passes a bare title to the shell instead of a pre-suffixed one", () => {
+    const titleProp = shellProp(shellTag(recoveryLib), "title");
+    expect(titleProp, "Recovery.svelte <EmberShell> title prop").not.toBeNull();
     expect(titleProp ?? "").not.toContain("Together We Own");
   });
 
   it("renders through a bare title or an exactTitle, never a pre-suffixed title", () => {
-    const tag = shellTag(recoveryLib, "SiteMetadata");
+    const tag = shellTag(recoveryLib);
     const titleProp = shellProp(tag, "title") ?? "";
     const exactProp = shellProp(tag, "exactTitle");
     expect(titleProp.includes("Together We Own") && exactProp === null).toBe(false);
@@ -198,22 +190,22 @@ describe("Kit Recovery titles match Hono byte-for-byte", () => {
     }
   });
 
-  it("derives the same tab bytes Hono renders for the same model", async () => {
-    const honoTitle = tabTitle(await renderHonoRecovery(model));
-    expect(honoTitle).toBe(`Join cancelled ${SITE_SUFFIX}`);
-    expect(kitRecoveryTitleFor(model.title)).toBe(honoTitle);
+  it("derives the same tab bytes the response renders for the same model", async () => {
+    const responseTitle = tabTitle(await renderRecoveryResponse(model));
+    expect(responseTitle).toBe(`Join cancelled ${SITE_SUFFIX}`);
+    expect(kitRecoveryTitleFor(model.title)).toBe(responseTitle);
   });
 
   it("derives the suffix exactly once for every recovery title", async () => {
     for (const title of ["Join cancelled", "Join link expired", "Your session expired"]) {
-      const honoTitle = tabTitle(await renderHonoRecovery({ ...model, title }));
-      expect(suffixCount(honoTitle)).toBe(1);
+      const responseTitle = tabTitle(await renderRecoveryResponse({ ...model, title }));
+      expect(suffixCount(responseTitle)).toBe(1);
       expect(suffixCount(kitRecoveryTitleFor(title))).toBe(1);
     }
   });
 
-  it("adds no canonical or share title, matching Hono's absent share tags", () => {
-    const tag = shellTag(recoveryLib, "SiteMetadata");
+  it("adds no canonical or share title, matching the recovery response", () => {
+    const tag = shellTag(recoveryLib);
     expect(tag).not.toContain("canonical");
     expect(tag).not.toContain("shareTitle");
   });
@@ -222,7 +214,13 @@ describe("Kit Recovery titles match Hono byte-for-byte", () => {
 describe("ErrorShell titles stay exactly as they are", () => {
   const statuses: KitErrorStatus[] = [400, 404, 403, 410, 429, 500, 503];
 
-  it("renders the Hono 404 with a single suffix", async () => {
+  it.each(statuses)("renders one site suffix for the %i error", async (code) => {
+    const title = tabTitle(await renderSitePage({ kind: "error", code }));
+    expect(title).toBe(`${kitErrorCopy(code).title} ${SITE_SUFFIX}`);
+    expect(suffixCount(title)).toBe(1);
+  });
+
+  it("renders the 404 with a single suffix", async () => {
     const res = await app.request("/this-page-does-not-exist-34800", {}, env);
     expect(res.status).toBe(404);
     const title = tabTitle(await res.text());
@@ -230,15 +228,7 @@ describe("ErrorShell titles stay exactly as they are", () => {
     expect(suffixCount(title)).toBe(1);
   });
 
-  it("keeps every Kit error title identical to its Hono ErrorShell title", () => {
-    for (const status of statuses) {
-      expect(errorPages, `Hono title for ${status}`).toContain(
-        `title="${kitErrorCopy(status).title}"`,
-      );
-    }
-  });
-
-  it("keeps the Kit ErrorShell on a bare copy.title through Shell", () => {
+  it("keeps the Kit ErrorShell on a bare copy.title through EmberShell", () => {
     const tag = shellTag(errorShellLib);
     expect(shellProp(tag, "title")).toBe("copy.title");
     expect(tag).not.toContain("Together We Own");
@@ -249,7 +239,7 @@ describe("ErrorShell titles stay exactly as they are", () => {
   });
 });
 
-describe("Hono /join degrades a bad invite to the hardcoded fallback", () => {
+describe("GET /join degrades a bad invite to the hardcoded fallback", () => {
   const hostile = [
     "",
     "not a URL",
@@ -267,7 +257,11 @@ describe("Hono /join degrades a bad invite to the hardcoded fallback", () => {
       throw new Error("invite fallback must not call Discord");
     });
     vi.stubGlobal("fetch", network);
-    const res = await app.request("/join", {}, { ...env, DISCORD_INVITE_URL: configured });
+    const res = await app.request(
+      "/join",
+      {},
+      { ...env, DISCORD_GUILD_ID: "", DISCORD_INVITE_URL: configured },
+    );
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(joinInviteHref(html)).toBe(FALLBACK_INVITE);
@@ -277,7 +271,11 @@ describe("Hono /join degrades a bad invite to the hardcoded fallback", () => {
 
   it("normalizes a usable invite instead of echoing it raw", async () => {
     const configured = "https://DISCORD.GG/Ab12";
-    const res = await app.request("/join", {}, { ...env, DISCORD_INVITE_URL: configured });
+    const res = await app.request(
+      "/join",
+      {},
+      { ...env, DISCORD_GUILD_ID: "", DISCORD_INVITE_URL: configured },
+    );
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(joinInviteHref(html)).toBe(inviteDestination(configured));
@@ -286,18 +284,13 @@ describe("Hono /join degrades a bad invite to the hardcoded fallback", () => {
 
   it("keeps a plain valid invite on its own destination", async () => {
     const configured = "https://discord.gg/Ab12";
-    const res = await app.request("/join", {}, { ...env, DISCORD_INVITE_URL: configured });
+    const res = await app.request(
+      "/join",
+      {},
+      { ...env, DISCORD_GUILD_ID: "", DISCORD_INVITE_URL: configured },
+    );
     expect(res.status).toBe(200);
     expect(joinInviteHref(await res.text())).toBe(configured);
-  });
-
-  it("wraps the data-source invite in inviteDestination", () => {
-    expect(joinRoutePage).toContain('from "../invite"');
-    expect(joinRoutePage).toContain("inviteDestination(c.env.DISCORD_INVITE_URL)");
-  });
-
-  it("preserves the widget-snapshot invite chain in the Hono screen", () => {
-    expect(joinScreen).toContain("widgetSnapshot.inviteUrl ?? inviteUrl");
   });
 });
 
@@ -322,19 +315,10 @@ describe("Kit /join degrades a bad invite to the hardcoded fallback", () => {
   });
 });
 
-describe("join result copy lives in one source both renderers read", () => {
+describe("join result copy lives in one source pages read", () => {
   it("exports JOIN_INTRO from the plain-TS home-copy module", () => {
     expect(homeCopy).toContain("export const JOIN_INTRO");
     expect(homeCopy).toContain(JOIN_INTRO_SENTENCE);
-  });
-
-  it("no longer defines the intro sentence inside the Hono join screen", () => {
-    expect(joinScreen).not.toContain("export const JOIN_INTRO =");
-  });
-
-  it("reads the Hono join intro from the shared module", () => {
-    expect(joinScreen).toContain('from "../home-copy"');
-    expect(joinScreen).toContain("JOIN_INTRO");
   });
 
   it("flows the shared result copy through the Kit join load", () => {
@@ -360,7 +344,7 @@ describe("join result copy lives in one source both renderers read", () => {
   });
 });
 
-describe("Hono join copy renders the shared bytes", () => {
+describe("GET /join renders the shared bytes", () => {
   it("renders the pinned intro sentence verbatim", async () => {
     const res = await app.request("/join", {}, env);
     expect(res.status).toBe(200);

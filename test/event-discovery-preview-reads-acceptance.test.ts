@@ -1,15 +1,15 @@
 // route-inventory: GET /e/:key
 import { drizzle } from "drizzle-orm/postgres-js";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminSchema, schema, type Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { kitEventDetailStore, resolveKitEventDetail } from "../src/events/kit-detail";
 import { getEventNeighbors, getEventSeriesContext, listRelatedEvents } from "../src/events/reads";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
-import { adjacentEvent, adjacentKey, type DetailTwin } from "./helpers/event-adjacent-preview";
+import { adjacentEvent, adjacentKey } from "./helpers/event-adjacent-preview";
+import { useEventReadFixture } from "./helpers/event-read-fixture";
 import { renderSeriesDetail } from "./helpers/event-series-context-render";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import type { MemberDataFixture } from "./helpers/member-data-db";
 
 const NOW = new Date("2026-11-01T18:00:00.000Z");
 const current = adjacentEvent(20, {
@@ -23,16 +23,13 @@ let fixture: MemberDataFixture;
 let db: Db;
 const queries: { sql: string; params: unknown[] }[] = [];
 
-beforeAll(async () => {
-  fixture = await createMemberDataFixture(
-    process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres",
-  );
+useEventReadFixture((created) => {
+  fixture = created;
   db = drizzle(fixture.client, {
     schema: { ...schema, ...adminSchema },
     logger: { logQuery: (sql, params) => queries.push({ sql, params }) },
   });
 });
-afterAll(async () => fixture?.dispose());
 beforeEach(async () => {
   await fixture.reset();
   await fixture.client`
@@ -59,18 +56,14 @@ async function discovery() {
   const series = await getEventSeriesContext(db, current);
   return { neighbors, related, series };
 }
-async function render(twin: DetailTwin, id = 20) {
+async function render(id = 20) {
   const env = {
     APP_URL: "https://example.test",
     ADMIN_DB: db,
     SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
     SESSION_STORE: createMemorySessionStore(),
   } as unknown as Env;
-  if (twin === "Hono") {
-    const response = await app.request(`/e/${adjacentKey(id)}`, {}, env);
-    expect(response.status).toBe(200);
-    return response.text();
-  }
+
   const outcome = await resolveKitEventDetail({
     key: adjacentKey(id),
     search: "",
@@ -161,56 +154,54 @@ describe("discovery reads carry row-local preview data", () => {
   });
 });
 
-for (const twin of ["Hono", "Kit"] as const) {
-  describe(`${twin} production detail read path`, () => {
-    it("RED: keeps distinct preview metadata on each rail from SQL through SSR", async () => {
-      const html = await render(twin);
-      const previous = link(html, "event-previous");
-      expect(previous).toContain(`href="/e/${adjacentKey(15)}"`);
-      expect(previous).toContain("Co-op");
-      expect(previous).toContain("RSVPs paused");
-      expect(previous).not.toMatch(/Earlier game|Ended|Past event/i);
-      const earlier = link(html, "event-series-previous");
-      expect(earlier).toContain(`href="/e/${adjacentKey(10)}"`);
-      expect(earlier).toContain("Earlier game");
-      expect(earlier).toMatch(/\b(?:Ended|Past event)\b/i);
-      expect(earlier).not.toContain("RSVPs paused");
-      const later = link(html, "event-series-next");
-      expect(later).toContain(`href="/e/${adjacentKey(30)}"`);
-      expect(later).toContain("RSVPs paused");
-      expect(later).not.toMatch(/Current game|Co-op|Earlier game|Ended|Past event/i);
-      expect(link(html, "event-next")).toContain("Current game");
-      const related = [
-        ...html.matchAll(/<a\b[^>]*data-testid="event-related-link"[^>]*>[\s\S]*?<\/a>/g),
-      ];
-      expect(related).toHaveLength(3);
-      expect(related[0]![0]).toContain(`href="/e/${adjacentKey(25)}"`);
-      expect(related[0]![0]).toContain("Current game");
-      expect(related[1]![0]).toContain("RSVPs paused");
-      expect(html).not.toMatch(/Hidden draft|Hidden cancelled|Private game/);
-    });
+describe(`Kit production detail read path`, () => {
+  it("RED: keeps distinct preview metadata on each rail from SQL through SSR", async () => {
+    const html = await render();
+    const previous = link(html, "event-previous");
+    expect(previous).toContain(`href="/e/${adjacentKey(15)}"`);
+    expect(previous).toContain("Co-op");
+    expect(previous).toContain("RSVPs paused");
+    expect(previous).not.toMatch(/Earlier game|Ended|Past event/i);
+    const earlier = link(html, "event-series-previous");
+    expect(earlier).toContain(`href="/e/${adjacentKey(10)}"`);
+    expect(earlier).toContain("Earlier game");
+    expect(earlier).toMatch(/\b(?:Ended|Past event)\b/i);
+    expect(earlier).not.toContain("RSVPs paused");
+    const later = link(html, "event-series-next");
+    expect(later).toContain(`href="/e/${adjacentKey(30)}"`);
+    expect(later).toContain("RSVPs paused");
+    expect(later).not.toMatch(/Current game|Co-op|Earlier game|Ended|Past event/i);
+    expect(link(html, "event-next")).toContain("Current game");
+    const related = [
+      ...html.matchAll(/<a\b[^>]*data-testid="event-related-link"[^>]*>[\s\S]*?<\/a>/g),
+    ];
+    expect(related).toHaveLength(3);
+    expect(related[0]![0]).toContain(`href="/e/${adjacentKey(25)}"`);
+    expect(related[0]![0]).toContain("Current game");
+    expect(related[1]![0]).toContain("RSVPs paused");
+    expect(html).not.toMatch(/Hidden draft|Hidden cancelled|Private game/);
+  });
 
-    it("CONTROL: series detail stays at seven reads with RSVP counts only for the current event", async () => {
-      await render(twin);
-      expectDetailBudget(7, 20);
-    });
+  it("CONTROL: series detail stays at seven reads with RSVP counts only for the current event", async () => {
+    await render();
+    expectDetailBudget(7, 20);
+  });
 
-    it("CONTROL: unrelated extra events do not add reads or aggregate preview RSVPs", async () => {
-      await fixture.client`
+  it("CONTROL: unrelated extra events do not add reads or aggregate preview RSVPs", async () => {
+    await fixture.client`
         insert into events (id, event_key, title, starts_at, ends_at, status)
         select n, lpad(n::text, 26, '0'), 'Extra future night', '2027-01-01T18:00Z'::timestamptz,
           '2027-01-01T20:00Z'::timestamptz, 'published' from generate_series(100, 149) as n
       `;
-      const html = await render(twin);
-      expectDetailBudget(7, 20);
-      expect([...html.matchAll(/data-testid="event-related-link"/g)]).toHaveLength(3);
-    });
-
-    it("CONTROL: standalone detail stays at six reads and has no series rail", async () => {
-      const html = await render(twin, 15);
-      expectDetailBudget(6, 15);
-      expect(html).not.toContain('data-testid="event-series-nav"');
-      expect(html).toContain('data-testid="event-pagination"');
-    });
+    const html = await render();
+    expectDetailBudget(7, 20);
+    expect([...html.matchAll(/data-testid="event-related-link"/g)]).toHaveLength(3);
   });
-}
+
+  it("CONTROL: standalone detail stays at six reads and has no series rail", async () => {
+    const html = await render(15);
+    expectDetailBudget(6, 15);
+    expect(html).not.toContain('data-testid="event-series-nav"');
+    expect(html).toContain('data-testid="event-pagination"');
+  });
+});

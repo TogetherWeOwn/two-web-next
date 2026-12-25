@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { readResponseText, ResponseTooLargeError } from "../../lib/response-body.mjs";
 import {
   detailExtras,
   detailFields,
+  detailRowLimits,
   type GameDetails,
   gameId,
   imageId,
@@ -16,6 +18,49 @@ export const IGDB_BATCH_SIZE = 20;
 const MAX_TOKEN_BYTES = 16 * 1024;
 const MAX_JSON_DEPTH = 9;
 const MAX_JSON_CONTAINERS = 20_000;
+const MAX_NAMES = 100;
+
+const catalogFields = `name,summary,cover.image_id,platforms.name,genres.name,first_release_date,${detailFields}`;
+const timesFields = "game_id,hastily,normally,completely,count";
+const editionsFields = "name,slug,version_parent,version_title";
+const popularityFields = "game_id,popularity_type,calculated_at,value";
+
+/** IGDB adds an `id` to every object it returns, requested or not. */
+function maxRecordEntries(fields: string, rowLimits: Record<string, number> = {}) {
+  const entries = new Map<string, number>();
+  for (const field of fields.split(",")) {
+    let prefix = "";
+    let copies = 1;
+    for (const part of field.split(".")) {
+      const path = prefix + part;
+      const rows = rowLimits[path] ?? 0;
+      entries.set(`${prefix}id`, copies);
+      entries.set(path, copies * (1 + rows));
+      copies *= rows || 1;
+      prefix = `${path}.`;
+    }
+  }
+  return [...entries.values()].reduce((sum, count) => sum + count, 0);
+}
+
+function maxRowEntries(rows: number, recordEntries: number) {
+  return rows * (1 + recordEntries);
+}
+
+const MAX_JSON_ENTRIES =
+  maxRowEntries(4, 2) +
+  maxRowEntries(
+    IGDB_BATCH_SIZE,
+    maxRecordEntries(catalogFields, {
+      ...detailRowLimits,
+      platforms: MAX_NAMES,
+      genres: MAX_NAMES,
+    }),
+  ) +
+  [timesFields, editionsFields, popularityFields].reduce(
+    (sum, fields) => sum + maxRowEntries(MAX_QUERY_RESULTS, maxRecordEntries(fields)),
+    0,
+  );
 
 const MAX_CATALOG_REQUESTS = 12;
 const SPLIT_PAUSE_MS = 250;
@@ -33,6 +78,7 @@ function discard(response: Response) {
 function boundedJsonShape(text: string) {
   let depth = 0;
   let containers = 0;
+  let commas = 0;
   let inString = false;
   for (let index = 0; index < text.length; index += 1) {
     const char = text.charCodeAt(index);
@@ -40,16 +86,19 @@ function boundedJsonShape(text: string) {
       if (char === 0x5c) index += 1;
       else if (char === 0x22) inString = false;
     } else if (char === 0x22) inString = true;
+    else if (char === 0x2c) commas += 1;
     else if (char === 0x5b || char === 0x7b) {
       depth += 1;
       containers += 1;
       if (depth > MAX_JSON_DEPTH) return false;
     } else if (char === 0x5d || char === 0x7d) depth -= 1;
   }
-  if (containers > MAX_JSON_CONTAINERS) throw new ResponseTooLarge();
+  const mostEntries = commas + containers;
+  if (containers > MAX_JSON_CONTAINERS || mostEntries > MAX_JSON_ENTRIES)
+    throw new ResponseTooLarge();
   return true;
 }
-const names = z.array(z.object({ name: pgText.min(1).max(200) })).max(100);
+const names = z.array(z.object({ name: pgText.min(1).max(200) })).max(MAX_NAMES);
 const recordId = z.object({ id: gameId });
 const metadata = z.object({
   name: pgText.trim().min(1).max(500),
@@ -106,30 +155,12 @@ export function createIgdbClient(
   }
 
   async function json(response: Response, maxBytes: number): Promise<unknown> {
-    if (!response.body) throw new Error("IGDB returned invalid JSON");
-    const reader = response.body.getReader();
-    let complete = false;
-    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-    let text = "";
-    let size = 0;
+    let text: string;
     try {
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) {
-          complete = true;
-          text += decoder.decode();
-          break;
-        }
-        size += chunk.value.byteLength;
-        if (size > maxBytes) throw new ResponseTooLarge();
-        text += decoder.decode(chunk.value, { stream: true });
-      }
+      text = await readResponseText(response, maxBytes, { fatal: true });
     } catch (error) {
-      if (error instanceof ResponseTooLarge) throw error;
+      if (error instanceof ResponseTooLargeError) throw new ResponseTooLarge();
       throw new Error("IGDB returned invalid JSON");
-    } finally {
-      if (!complete) void reader.cancel().catch(() => {});
-      reader.releaseLock();
     }
     if (!boundedJsonShape(text)) throw new Error("IGDB returned invalid JSON");
     try {
@@ -197,10 +228,10 @@ export function createIgdbClient(
     const filter = ids.join(",");
     const response = await post(
       "https://api.igdb.com/v4/multiquery",
-      `query games "catalog" { fields name,summary,cover.image_id,platforms.name,genres.name,first_release_date,${detailFields}; where id = (${filter}); limit ${ids.length}; };
-query game_time_to_beats "times" { fields game_id,hastily,normally,completely,count; where game_id = (${filter}); limit ${MAX_QUERY_RESULTS}; };
-query games "editions" { fields name,slug,version_parent,version_title; where version_parent = (${filter}); sort id asc; limit ${MAX_QUERY_RESULTS}; };
-query popularity_primitives "popularity" { fields game_id,popularity_type,calculated_at,value; where game_id = (${filter}) & popularity_type = (1,2,3,4,5); sort calculated_at desc; limit ${MAX_QUERY_RESULTS}; };`,
+      `query games "catalog" { fields ${catalogFields}; where id = (${filter}); limit ${ids.length}; };
+query game_time_to_beats "times" { fields ${timesFields}; where game_id = (${filter}); limit ${MAX_QUERY_RESULTS}; };
+query games "editions" { fields ${editionsFields}; where version_parent = (${filter}); sort id asc; limit ${MAX_QUERY_RESULTS}; };
+query popularity_primitives "popularity" { fields ${popularityFields}; where game_id = (${filter}) & popularity_type = (1,2,3,4,5); sort calculated_at desc; limit ${MAX_QUERY_RESULTS}; };`,
       { "Client-ID": clientId, Authorization: `Bearer ${bearer}`, Accept: "application/json" },
     );
     if (!response.ok) discard(response);

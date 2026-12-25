@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { requireStagingEvidence } from "./production-deploy-gate.mjs";
 import { deployTitle } from "./resolve-promotion-sha.mjs";
 import { captureStagingSoakReceipt, validateStagingSoakReceipt } from "./staging-soak-receipt.mjs";
+import { readResponseJson, readResponseText } from "../lib/response-body.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
 const RUN_ID = /^[1-9][0-9]{0,19}$/;
@@ -24,7 +25,7 @@ async function githubRun(repository, runId, token, fetchImpl) {
     },
   );
   if (!response.ok) throw new Error(`Run lookup failed (HTTP ${response.status})`);
-  return response.json();
+  return readResponseJson(response);
 }
 
 export async function resolveSoakRuns(env, { fetchImpl = fetch, now = Date.now } = {}) {
@@ -69,7 +70,7 @@ async function uploadStep(repository, deploy, token, fetchImpl) {
     },
   );
   if (!response.ok) throw new Error(`Deploy jobs lookup failed (HTTP ${response.status})`);
-  const steps = ((await response.json()).jobs ?? [])
+  const steps = ((await readResponseJson(response)).jobs ?? [])
     .filter((job) => job.name === "deploy-staging")
     .flatMap((job) => (job.steps ?? []).map((step) => ({ ...step, jobId: job.id })))
     .filter((step) => step.name === UPLOAD_STEP);
@@ -100,7 +101,7 @@ async function deployJobLog(repository, jobId, token, fetchImpl) {
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
-  const text = response.ok ? await response.text() : "";
+  const text = response.ok ? await readResponseText(response) : "";
   if (!text || text.length > MAX_LOG_CHARS) throw new Error("Deploy job log could not be read");
   return text;
 }

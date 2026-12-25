@@ -8,6 +8,7 @@ import app from "./app";
 import { createMemorySessionStore, type SessionStore } from "../src/sessions";
 import type { Env } from "../src/env";
 import { QA_HEADER } from "../src/qa";
+import { knownRoster } from "./helpers/known-roster";
 
 const MOD_ROLE = "1546777856984481792";
 
@@ -44,10 +45,15 @@ function mockDiscord({ joinStatus = 201, memberRoles = [] }: DiscordStubOpts = {
       calls.push({ url, init });
       if (url.endsWith("/oauth2/token")) return Response.json({ access_token: "user-token" });
       if (url.endsWith("/users/@me"))
-        return Response.json({ id: "42", username: "rick", global_name: "Rick", avatar: null });
-      if (url.includes("/members/42") && (init as RequestInit)?.method === "PUT")
+        return Response.json({
+          id: "100000000000000042",
+          username: "rick",
+          global_name: "Rick",
+          avatar: null,
+        });
+      if (url.includes("/members/100000000000000042") && (init as RequestInit)?.method === "PUT")
         return new Response(null, { status: joinStatus });
-      if (url.includes("/members/42")) {
+      if (url.includes("/members/100000000000000042")) {
         if (memberRoles === "http500") return new Response("boom", { status: 500 });
         if (memberRoles === "nonjson") return new Response("<html>edge</html>", { status: 200 });
         return Response.json({ roles: memberRoles, joined_at: "2024-01-01T00:00:00Z" });
@@ -60,7 +66,7 @@ function mockDiscord({ joinStatus = 201, memberRoles = [] }: DiscordStubOpts = {
 
 function isolated(clock: () => number = Date.now) {
   const store = createMemorySessionStore(clock);
-  const e = { ...env, SESSION_STORE: store } as Env;
+  const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: store } as Env;
   return { store, env: e };
 }
 
@@ -110,7 +116,9 @@ describe("Discord sign-in", () => {
     const res = await signIn(e, state, cookie);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/?n=joined");
-    const join = calls.find((c) => c.url.includes("/members/42") && c.init?.method === "PUT")!;
+    const join = calls.find(
+      (c) => c.url.includes("/members/100000000000000042") && c.init?.method === "PUT",
+    )!;
     expect((join.init?.headers as Record<string, string>).authorization).toBe("Bot bot-token");
     expect(JSON.parse(join.init?.body as string)).toEqual({ access_token: "user-token" });
 
@@ -128,14 +136,14 @@ describe("Discord sign-in", () => {
     expect(res.headers.get("location")).toBe("/?n=already_member");
   });
 
-  it("still signs in when the auto-join fails, and offers the invite link", async () => {
+  it("still signs in when the auto-join fails, and offers the way in", async () => {
     const { env: e } = isolated();
     mockDiscord({ joinStatus: 403 });
     const { state, cookie } = await startSignIn(e);
     const res = await signIn(e, state, cookie);
     expect(res.headers.get("location")).toBe("/?n=join_failed");
     const home = await app.request("/?n=join_failed", { headers: { cookie: cookiesFrom(res) } }, e);
-    expect(await home.text()).toContain("https://discord.gg/invite");
+    expect(await home.text()).toContain('<a href="/join">Join with an invite link instead</a>');
   });
 
   it("refuses a callback whose state does not match the cookie", async () => {
@@ -282,7 +290,7 @@ describe("DB-backed sessions and rotation", () => {
       revokeUserSessions: (u, h) => inner.revokeUserSessions(u, h),
       sweepExpired: (now) => inner.sweepExpired(now),
     };
-    const e = { ...env, SESSION_STORE: instrumented } as Env;
+    const e = { ...env, ROSTER_STORE: knownRoster, SESSION_STORE: instrumented } as Env;
     mockDiscord();
     const { state, cookie } = await startSignIn(e);
     await signIn(e, state, cookie);
@@ -362,6 +370,7 @@ describe("staging-only QA seam", () => {
       ...env,
       APP_URL: "https://next.togetherweown.com",
       QA_AUTH_TOKEN: token,
+      ROSTER_STORE: knownRoster,
       SESSION_STORE: createMemorySessionStore(),
     }) as Env;
 

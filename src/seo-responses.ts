@@ -188,7 +188,7 @@ export async function sitemapResponse(
   }
   const verdict = await checkPublicReadBudget(request, env);
   if (verdict.limited) {
-    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+    return publicRateLimitResponse(request, requestId, verdict.retryAfter);
   }
   if (catalogPart !== undefined) {
     return await catalogSitemapResponse(

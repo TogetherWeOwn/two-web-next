@@ -1,12 +1,12 @@
 // Writes the config the production Kit upload uses: the reviewed source contract
 // (web/wrangler.production.jsonc) minus the vars the live Worker owns.
 // keep_vars: true makes Wrangler inherit those from the version being replaced,
-// so a deploy changes code and never flips a route-family or catalog flag.
+// including any inert route settings, while live catalog flags stay unchanged.
 import { readFileSync, writeFileSync } from "node:fs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const liveOwned =
-  /^(?:KIT_ROUTE_.+|DEALS_.+|GAMES_(?!INDEX_ENABLED$).+|DISCORD_LIVE_SOCKET_ENABLED|GAME_EXTRAS_ENABLED|GAME_RANKS_ENABLED|GAME_REVIEWS_ENABLED|IGDB_GAMES_ENABLED)$/;
+  /^(?:KIT_ROUTE_.+|DEALS_.+|GAMES_(?!(?:INDEX|FILTERS)_ENABLED$).+|GAME_EXTRAS_ENABLED|GAME_RANKS_ENABLED|GAME_REVIEWS_ENABLED|IGDB_GAMES_ENABLED)$/;
 
 export function productionKitConfig(config) {
   if (config.keep_vars !== true) throw new Error("The production Kit config must keep_vars.");

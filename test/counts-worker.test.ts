@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { FALLBACK_RANKS } from "../src/home-copy";
 
 describe("counts cache invocation lifetime in workerd", () => {
   let mf: Miniflare;
@@ -100,7 +101,10 @@ describe("counts cache invocation lifetime in workerd", () => {
   const fresh = {
     memberCount: 84,
     onlineCount: 12,
-    ranks: [{ key: "member", label: "Member", memberCount: 40 }],
+    ranks: [
+      { key: "prospect", label: "Prospect", memberCount: null },
+      { key: "member", label: "Member", memberCount: 40 },
+    ],
   };
 
   it("does not reuse an abandoned pending fill; following calls reuse only settled values", async () => {
@@ -123,7 +127,7 @@ describe("counts cache invocation lifetime in workerd", () => {
       const before = await stats();
       const path = `/counts?mode=${mode}`;
       const expected = mode.endsWith("failure")
-        ? { memberCount: null, onlineCount: null, ranks: [] }
+        ? { memberCount: null, onlineCount: null, ranks: FALLBACK_RANKS }
         : fresh;
       const replies: Promise<void>[] = [];
       for (let i = 0; i < 12; i++) {
@@ -169,7 +173,7 @@ describe("counts cache invocation lifetime in workerd", () => {
 
     const following = await request("/counts?mode=hung");
     expect(following.status).toBe(200);
-    const degraded = { memberCount: null, onlineCount: null, ranks: [] };
+    const degraded = { memberCount: null, onlineCount: null, ranks: FALLBACK_RANKS };
     expect(await following.json()).toEqual({
       counts: degraded,
       queries: before.queries + 2,

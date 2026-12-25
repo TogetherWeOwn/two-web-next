@@ -10,7 +10,7 @@ import {
   type JoinHandoffDto,
 } from "../src/public-data/contracts";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
-import { JOIN_INTRO } from "../src/screens/join";
+import { JOIN_INTRO } from "../src/home-copy";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -57,7 +57,10 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: community + join", 
     expect(Object.keys(body).sort()).toEqual([...COMMUNITY_SNAPSHOT_FIELDS].sort());
     expect(body.member_count).toBeNull();
     expect(body.online_count).toBeNull();
-    expect(body.ranks).toEqual([]);
+    expect(body.ranks).toEqual([
+      { key: "prospect", label: "Prospect", member_count: null },
+      { key: "member", label: "Member", member_count: null },
+    ]);
     expect(validatePublicSchema(body, "CommunitySnapshot")).toEqual([]);
   });
 

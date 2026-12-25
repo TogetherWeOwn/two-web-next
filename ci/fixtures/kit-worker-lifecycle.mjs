@@ -60,34 +60,3 @@ export async function withFixtureCleanup(run, cleanUp, reportCleanupFailure) {
 export function withWorkerCleanup(run, cleanUp) {
   return withFixtureCleanup(run, cleanUp, (error) => console.error("Worker cleanup failed", error));
 }
-
-export async function withPublicVoiceBrowserWorkers({
-  startOff,
-  startEnabled,
-  waitForWorker,
-  verify,
-  stopWorker,
-}) {
-  const workers = [];
-  await withWorkerCleanup(
-    async () => {
-      for (const start of [startOff, startEnabled]) {
-        const worker = await start();
-        workers.push(worker);
-        await waitForWorker(worker);
-      }
-      const [off, enabled] = workers;
-      await verify(off.origin, enabled.origin);
-    },
-    async () => {
-      const stops = await Promise.allSettled(workers.map(async (worker) => stopWorker(worker)));
-      const unconfirmed = workers.filter(
-        (worker, index) => stops[index].status === "rejected" || !worker.stopped,
-      );
-      if (unconfirmed.length) {
-        const names = unconfirmed.map(({ name }) => name).join(", ");
-        throw new Error(`Could not confirm closure of public voice browser Workers (${names})`);
-      }
-    },
-  );
-}

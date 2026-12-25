@@ -7,24 +7,24 @@ import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliat
 import { loadCatalogDeals, publishedGameTitle } from "../src/games/catalog";
 import { dealsHubLinked, gamesIndexLinked } from "../src/games/routes";
 import { resolveSponsoredOffer } from "../src/games/sponsored-deal";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { securityHeadersFor } from "../src/http/secure-headers";
 import { buildSitemapUrls } from "../src/seo";
-import { fetchKitStaticText, kitStaticTextFamily } from "../src/static-public";
+import { fetchKitStaticText, KIT_STATIC_TEXT_FAMILY } from "../src/static-public";
 import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
 
 const appUrl = "https://togetherweown.com";
 describe("catalog route and affiliate boundaries", () => {
   const resolve = vi.fn();
-  const honoFetch = vi.fn();
+  const resolveUnmatched = vi.fn();
   const sessionFor = vi.fn();
   async function request(path: string, catalog?: HookDispatchDeps["catalog"], method = "GET") {
     const url = new URL(path, appUrl);
     return dispatchHookRequest(
       { url, request: new Request(url, { method }), route: null, locals: {} },
-      { appUrl, resolve, honoFetch, sessionFor, catalog },
+      { appUrl, resolve, resolveUnmatched, sessionFor, catalog },
     );
   }
 
@@ -41,14 +41,14 @@ describe("catalog route and affiliate boundaries", () => {
       if (method === "HEAD") expect(await responses[i]?.text()).toBe("");
     }
     expect(resolve).not.toHaveBeenCalled();
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();
-    const legacy = await app.fetch(new Request(`${appUrl}/games/known`), {
+    const disabled = await app.fetch(new Request(`${appUrl}/games/known`), {
       ...env,
       APP_URL: appUrl,
     });
-    expect(legacy.status).toBe(404);
-    expect(legacy.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(disabled.status).toBe(404);
+    expect(disabled.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 
   it("dispatches only enabled canonical documents and tags resolved 404s", async () => {
@@ -62,13 +62,12 @@ describe("catalog route and affiliate boundaries", () => {
     expect(sessionFor).not.toHaveBeenCalled();
   });
 
-  it("admits HEAD for game and deal documents and allows IGDB covers on catalog pages", async () => {
+  it("admits HEAD for every catalog document and allows IGDB covers on catalog pages", async () => {
     resolve.mockClear().mockImplementation(() => new Response(null));
     const flags = { games: "true", deals: "true", index: "true" };
-    for (const path of ["/games/known-game", "/games/known-game.md", "/deals", "/deals.md"]) {
-      expect((await request(path, flags, "HEAD")).status).toBe(200);
-    }
-    expect(resolve).toHaveBeenCalledTimes(4);
+    const paths = ["/games", "/games/known-game", "/games/known-game.md", "/deals", "/deals.md"];
+    for (const path of paths) expect((await request(path, flags, "HEAD")).status).toBe(200);
+    expect(resolve).toHaveBeenCalledTimes(paths.length);
     const csp = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy");
     for (const path of ["/games", "/games/known-game", "/deals"]) {
@@ -125,7 +124,7 @@ describe("catalog route and affiliate boundaries", () => {
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
   });
 
-  it("keeps catalog discovery out of the legacy llms.txt even with both catalogs enabled", async () => {
+  it("publishes both enabled catalogs in the installed llms.txt response", async () => {
     const response = await app.fetch(new Request(`${appUrl}/llms.txt`), {
       ...env,
       APP_URL: appUrl,
@@ -133,7 +132,9 @@ describe("catalog route and affiliate boundaries", () => {
       GAMES_INDEX_ENABLED: "true",
       DEALS_HUB_ENABLED: "true",
     });
-    expect(await response.text()).toBe(llmsTxt(appUrl));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-two-renderer")).toBe("kit");
+    expect(await response.text()).toBe(llmsTxt(appUrl, { games: true, deals: true }));
   });
 
   it.each([
@@ -141,31 +142,26 @@ describe("catalog route and affiliate boundaries", () => {
       games: undefined,
       index: undefined,
       deals: undefined,
-      staticText: undefined,
       showGames: false,
     },
-    { games: "true", index: "false", deals: "true", staticText: undefined, showGames: false },
-    { games: "TRUE", index: "true", deals: "false", staticText: undefined, showGames: false },
-    { games: "false", index: "true", deals: "false", staticText: "true", showGames: false },
-    { games: "true", index: "true", deals: "false", staticText: undefined, showGames: true },
-    { games: "true", index: "true", deals: "true", staticText: undefined, showGames: true },
+    { games: "true", index: "false", deals: "true", showGames: false },
+    { games: "false", index: "false", deals: "false", showGames: false },
+    { games: "TRUE", index: "true", deals: "false", showGames: false },
+    { games: "false", index: "true", deals: "false", showGames: false },
+    { games: "true", index: "true", deals: "false", showGames: true },
+    { games: "true", index: "true", deals: "true", showGames: true },
   ])(
-    "serves llms.txt with games=$games index=$index deals=$deals staticText=$staticText",
-    async ({ games, index, deals, staticText, showGames }) => {
+    "serves llms.txt with games=$games index=$index deals=$deals",
+    async ({ games, index, deals, showGames }) => {
       const config: Env = {
         ...env,
         APP_URL: appUrl,
         IGDB_GAMES_ENABLED: games,
         GAMES_INDEX_ENABLED: index,
         DEALS_HUB_ENABLED: deals,
-        KIT_ROUTE_STATIC_TEXT: staticText,
       };
       const url = new URL("/llms.txt", appUrl);
       const sessionFor = vi.fn();
-      if (!staticText)
-        expect(kitStaticTextFamily(config).routes).toMatchObject([
-          { path: "/llms.txt", method: "GET" },
-        ]);
       const send = (bindings: Env, method = "GET", etag?: string) => {
         const headers = new Headers({ cookie: "web_session=synthetic" });
         if (etag) headers.set("if-none-match", etag);
@@ -174,8 +170,8 @@ describe("catalog route and affiliate boundaries", () => {
           { url, request, route: { id: "/llms.txt" }, locals: {} },
           {
             appUrl,
-            apiFamilies: [kitStaticTextFamily(bindings)],
-            honoFetch: async (request) => app.fetch(request, bindings),
+            apiFamilies: [KIT_STATIC_TEXT_FAMILY],
+            resolveUnmatched: async (request) => app.fetch(request, bindings),
             resolve: async ({ request }) =>
               (await fetchKitStaticText(request, bindings)) ?? new Response(null, { status: 405 }),
             sessionFor,
@@ -185,9 +181,7 @@ describe("catalog route and affiliate boundaries", () => {
       const showDeals = deals === "true";
       const get = await send(config);
       expect(get.status).toBe(200);
-      expect(get.headers.get("x-two-renderer")).toBe(
-        showGames || showDeals || staticText === "true" ? "kit" : null,
-      );
+      expect(get.headers.get("x-two-renderer")).toBe("kit");
       expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
       expect(get.headers.get("cache-control")).toBe("public, max-age=3600");
       expect(get.headers.has("set-cookie")).toBe(false);

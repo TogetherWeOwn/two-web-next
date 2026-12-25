@@ -1,7 +1,7 @@
-import { Context } from "hono";
+import { type Context, requestContext } from "../http/context";
 import postgres from "postgres";
 import { requestBodyLimit } from "../body-limit";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 import type { SourceReadReport, SourceReadStatement } from "../jobs/events";
 import { loadReplayCandidateWithSql, parseFailureId } from "../jobs/preview";
@@ -165,12 +165,11 @@ export function sourceEvidenceMethodRefused<E extends { Bindings: Env }>(c: Cont
   return c.json({ error: "method_not_allowed" }, 405);
 }
 
-export function sourceEvidenceHandler<E extends { Bindings: Env }>(c: Context<E>) {
-  return sourceEvidenceResponse(c, () => c.req.param("id"));
-}
-
 function sourceEvidenceContext(request: Request, env: Env, requestId?: string) {
-  const c = new Context<{ Bindings: Env }>(request, { env, path: new URL(request.url).pathname });
+  const c = requestContext<{ Bindings: Env }>(request, {
+    env,
+    path: new URL(request.url).pathname,
+  });
   if (requestId) c.set("requestId", requestId);
   return c;
 }
@@ -272,6 +271,6 @@ async function sourceEvidenceResponse<E extends { Bindings: Env }>(
     });
     return c.json({ error: "evidence_unavailable" }, 503);
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }

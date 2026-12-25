@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
 import { createIgdbClient } from "./igdb";
@@ -32,7 +32,7 @@ async function syncGameCatalog(env: JobsEnv) {
     if (outcome === "deferred_failure") console.warn(result);
     else console.info(result);
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 

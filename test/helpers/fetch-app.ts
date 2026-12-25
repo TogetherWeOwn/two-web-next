@@ -1,5 +1,5 @@
+import { siteApp } from "./site-app";
 import type { Env } from "../../src/env";
-import app from "../../src/index";
 
 export type AppFetch = (
   request: Request,
@@ -8,17 +8,16 @@ export type AppFetch = (
 ) => Response | Promise<Response>;
 
 type FetchTarget =
-  | [ctx?: Parameters<typeof app.fetch>[2]]
+  | [ctx?: Parameters<typeof siteApp.fetch>[2]]
   | [ctx: ExecutionContext, candidate: AppFetch];
 
-// A built Worker needs a context; Hono fixtures can keep their context-free path.
 export async function fetchApp(
   request: Request,
   env: Env,
   ...target: FetchTarget
 ): Promise<Response> {
   if (target.length === 2) return target[1](request, env, target[0]);
-  return app.fetch(request, env, target[0]);
+  return siteApp.fetch(request, env, target[0]);
 }
 
 export function requestApp(

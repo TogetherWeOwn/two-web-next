@@ -13,6 +13,7 @@ import {
 } from "../src/sessions";
 import { QA_HEADER } from "../src/qa";
 import usersMigration from "../drizzle/0000_init-users.sql?raw";
+import { withKnownAccount } from "./helpers/known-roster";
 
 const MOD_ROLE = "1546777856984481792";
 
@@ -56,14 +57,24 @@ function fakeRoster() {
 function isolated(extra: Record<string, unknown> = {}) {
   const store = createMemorySessionStore();
   const roster = fakeRoster();
-  const e = { ...env, SESSION_STORE: store, ROSTER_STORE: roster.sql, ...extra } as unknown as Env;
+  const e = {
+    ...env,
+    SESSION_STORE: store,
+    ROSTER_STORE: withKnownAccount(roster.sql),
+    ...extra,
+  } as unknown as Env;
   return { store, roster, env: e };
 }
 
 type Profile = { id: string; username: string; global_name: string | null; avatar: string | null };
 
 function mockDiscord(
-  profile: Profile = { id: "42", username: "rick", global_name: "Rick", avatar: "ava-1" },
+  profile: Profile = {
+    id: "100000000000000042",
+    username: "rick",
+    global_name: "Rick",
+    avatar: "ava-1",
+  },
   opts: { joinStatus?: number; memberRoles?: string[] } = {},
 ) {
   const { joinStatus = 201, memberRoles = [] } = opts;
@@ -95,21 +106,46 @@ afterEach(() => vi.unstubAllGlobals());
 describe("upsertRosterUser", () => {
   it("repeat logins update the row in place, never a duplicate", async () => {
     const { sql, rows } = fakeRoster();
-    await upsertRosterUser(sql, { id: "42", username: "rick", avatar: "ava-1", member: false });
-    await upsertRosterUser(sql, { id: "42", username: "Rick", avatar: "ava-2", member: true });
+    await upsertRosterUser(sql, {
+      id: "100000000000000042",
+      username: "rick",
+      avatar: "ava-1",
+      member: false,
+    });
+    await upsertRosterUser(sql, {
+      id: "100000000000000042",
+      username: "Rick",
+      avatar: "ava-2",
+      member: true,
+    });
     expect(rows.size).toBe(1);
-    expect(rows.get("42")).toEqual({ id: "42", username: "Rick", avatar: "ava-2", member: true });
+    expect(rows.get("100000000000000042")).toEqual({
+      id: "100000000000000042",
+      username: "Rick",
+      avatar: "ava-2",
+      member: true,
+    });
   });
 
   it("a missing store degrades to a no-op, like recordAttempt", async () => {
     await expect(
-      upsertRosterUser(null, { id: "42", username: "rick", avatar: null, member: true }),
+      upsertRosterUser(null, {
+        id: "100000000000000042",
+        username: "rick",
+        avatar: null,
+        member: true,
+      }),
     ).resolves.toBeUndefined();
   });
 
   it("the emitted write never carries a moderator field", async () => {
     const { sql, statements } = fakeRoster();
-    await upsertRosterUser(sql, { id: "42", username: "rick", avatar: null, member: true });
+    await upsertRosterUser(sql, {
+      id: "100000000000000042",
+      username: "rick",
+      avatar: null,
+      member: true,
+    });
     expect(statements).toHaveLength(1);
     expect(statements.join(" ")).not.toMatch(/moderator/i);
     expect(statements[0]).toContain("ON CONFLICT (id) DO UPDATE");
@@ -120,15 +156,15 @@ describe("sign-in writes the roster", () => {
   it("the callback upserts username/avatar/member; the session flag still comes from recompute", async () => {
     const { store, roster, env: e } = isolated();
     mockDiscord(
-      { id: "42", username: "rick", global_name: "Rick", avatar: "ava-1" },
+      { id: "100000000000000042", username: "rick", global_name: "Rick", avatar: "ava-1" },
       { memberRoles: [MOD_ROLE] },
     );
     const { state, cookie } = await startSignIn(e);
     const res = await signIn(e, state, cookie);
     expect(res.headers.get("location")).toBe("/?n=joined");
 
-    expect(roster.rows.get("42")).toEqual({
-      id: "42",
+    expect(roster.rows.get("100000000000000042")).toEqual({
+      id: "100000000000000042",
       username: "Rick",
       avatar: "ava-1",
       member: true,
@@ -148,17 +184,27 @@ describe("sign-in writes the roster", () => {
 
   it("a second login with a new profile refreshes the same row", async () => {
     const { roster, env: e } = isolated();
-    mockDiscord({ id: "42", username: "rick", global_name: "Rick", avatar: "ava-1" });
+    mockDiscord({
+      id: "100000000000000042",
+      username: "rick",
+      global_name: "Rick",
+      avatar: "ava-1",
+    });
     const first = await startSignIn(e);
     await signIn(e, first.state, first.cookie);
 
-    mockDiscord({ id: "42", username: "rick", global_name: "Rick Updated", avatar: "ava-2" });
+    mockDiscord({
+      id: "100000000000000042",
+      username: "rick",
+      global_name: "Rick Updated",
+      avatar: "ava-2",
+    });
     const second = await startSignIn(e);
     await signIn(e, second.state, second.cookie);
 
     expect(roster.rows.size).toBe(1);
-    expect(roster.rows.get("42")).toEqual({
-      id: "42",
+    expect(roster.rows.get("100000000000000042")).toEqual({
+      id: "100000000000000042",
       username: "Rick Updated",
       avatar: "ava-2",
       member: true,
@@ -170,7 +216,11 @@ describe("sign-in writes the roster", () => {
     const failing = (async () => {
       throw new Error("db down");
     }) as unknown as Sql;
-    const e = { ...env, SESSION_STORE: store, ROSTER_STORE: failing } as unknown as Env;
+    const e = {
+      ...env,
+      SESSION_STORE: store,
+      ROSTER_STORE: withKnownAccount(failing),
+    } as unknown as Env;
     mockDiscord();
     const { state, cookie } = await startSignIn(e);
     const res = await signIn(e, state, cookie);
@@ -183,7 +233,12 @@ describe("sign-in writes the roster", () => {
 describe("join callback writes the roster", () => {
   it("a successful join upserts the row with member true", async () => {
     const { roster, env: e } = isolated({ JOIN_DEPS: { store: async () => null } });
-    mockDiscord({ id: "42", username: "rick", global_name: "Rick", avatar: "ava-9" });
+    mockDiscord({
+      id: "100000000000000042",
+      username: "rick",
+      global_name: "Rick",
+      avatar: "ava-9",
+    });
     const start = await app.request("/join/discord", {}, e);
     const location = new URL(start.headers.get("location")!);
     const res = await app.request(
@@ -192,8 +247,8 @@ describe("join callback writes the roster", () => {
       e,
     );
     expect(res.status).toBe(302);
-    expect(roster.rows.get("42")).toEqual({
-      id: "42",
+    expect(roster.rows.get("100000000000000042")).toEqual({
+      id: "100000000000000042",
       username: "Rick",
       avatar: "ava-9",
       member: true,
@@ -254,12 +309,29 @@ describe.skipIf(!process.env.DATABASE_URL)("roster upsert (agent-testdb)", () =>
 
   it("same id twice yields one refreshed row, and users has no moderator column", async () => {
     const db = sql as unknown as Sql;
-    await upsertRosterUser(db, { id: "42", username: "rick", avatar: "ava-1", member: false });
-    await upsertRosterUser(db, { id: "42", username: "Rick", avatar: "ava-2", member: true });
+    await upsertRosterUser(db, {
+      id: "100000000000000042",
+      username: "rick",
+      avatar: "ava-1",
+      member: false,
+    });
+    await upsertRosterUser(db, {
+      id: "100000000000000042",
+      username: "Rick",
+      avatar: "ava-2",
+      member: true,
+    });
 
-    const rows = await sql<Record<string, unknown>[]>`SELECT * FROM users WHERE id = ${"42"}`;
+    const rows = await sql<
+      Record<string, unknown>[]
+    >`SELECT * FROM users WHERE id = ${"100000000000000042"}`;
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: "42", username: "Rick", avatar: "ava-2", member: true });
+    expect(rows[0]).toMatchObject({
+      id: "100000000000000042",
+      username: "Rick",
+      avatar: "ava-2",
+      member: true,
+    });
     expect("moderator" in rows[0]!).toBe(false);
 
     const cols = await sql<{ column_name: string }[]>`
@@ -273,7 +345,7 @@ describe.skipIf(!process.env.DATABASE_URL)("roster upsert (agent-testdb)", () =>
     const e = {
       ...env,
       SESSION_STORE: store,
-      ROSTER_STORE: sql as unknown as Sql,
+      ROSTER_STORE: withKnownAccount(sql as unknown as Sql),
     } as unknown as Env;
     mockDiscord(
       { id: "7", username: "morty", global_name: "Morty", avatar: "ava-m" },

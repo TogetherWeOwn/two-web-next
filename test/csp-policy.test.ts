@@ -42,16 +42,16 @@ describe("route CSP (local fixtures, no DB)", () => {
   });
 
   it.each(["GET", "HEAD"])(
-    "%s content leaf allowlists only the inlined style hash",
+    "%s content leaf retains its pinned style policy with external styles",
     async (method) => {
-      for (const path of ["/about", "/faq", "/rules", "/privacy"]) {
+      for (const path of ["/about", "/faq", "/rules"]) {
         const res = await app.request(path, { method }, env);
         expect(res.status).toBe(200);
         const csp = directives(res);
         expect(csp["style-src"]).toBe(`'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
         expect(csp["script-src"]).toBe("'self'");
         expect(res.headers.get("Content-Security-Policy")).not.toContain("unsafe-inline");
-        if (method === "GET") expect(await res.text()).toContain("<style>");
+        if (method === "GET") expect(await res.text()).not.toMatch(/<style[\s>]/i);
       }
     },
   );

@@ -3,7 +3,7 @@ import { dispatchWriteBack } from "../admin/writeback";
 import { alertRequestError, exceptionClass } from "../alerts";
 import { signedEventReader } from "../bot/event-read";
 import { warnInvalidConfigOnce } from "../config-warn";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClient, databaseOptions, databaseUrl } from "../db/connection";
 import { isDatabaseUnavailable } from "../db/errors";
 import type { Env } from "../env";
 import { ingressDenial } from "./envelope";
@@ -111,6 +111,6 @@ export async function handleAgentEvents(
       500,
     );
   } finally {
-    if (!injected) waitUntil(sql.end({ timeout: 2 }).catch(() => {}));
+    if (!injected) waitUntil(closeClient(sql, 2));
   }
 }

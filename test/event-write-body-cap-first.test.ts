@@ -1,6 +1,6 @@
 // route-inventory: POST /events/:key/duplicate
 import { describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";

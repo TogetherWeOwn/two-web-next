@@ -7,8 +7,7 @@ export type JoinPageCacheControl = "private, no-store" | "no-store" | "public, m
 
 /**
  * The `?notice=` value Kit accepts: exactly the store-down bounce value, else
- * no notice. Same exact-match rule as the Hono GET /join handler
- * (`./route-page.ts` against `JOIN_START_FAILED_NOTICE`): a hostile, mistyped
+ * no notice. A hostile, mistyped
  * or empty value renders the plain page and leaves no trace in the HTML or
  * the load data. Type-only import keeps this module free of the journey
  * store's runtime graph for the Kit worker.
@@ -20,9 +19,10 @@ export function parseJoinNotice(value: string | null): typeof JOIN_START_FAILED_
 export function joinPageCacheControl(
   joinResult: JoinResult | null,
   snapshot: DiscordWidgetSnapshot | null | undefined,
+  live = false,
 ): JoinPageCacheControl {
   if (joinResult) return "private, no-store";
-  if (snapshot) return "no-store";
+  if (snapshot || live) return "no-store";
   return "public, max-age=3600";
 }
 
@@ -30,6 +30,8 @@ type JoinPagePolicyInput = {
   request: Request;
   sessionSecret: string;
   snapshot: DiscordWidgetSnapshot | null | undefined;
+  /** The page shows live Discord data, which a stored copy would get wrong. */
+  live?: boolean;
   cookies: {
     delete: (
       name: string,
@@ -48,6 +50,7 @@ export async function applyJoinPageResponsePolicy({
   request,
   sessionSecret,
   snapshot,
+  live,
   cookies,
   setHeaders,
 }: JoinPagePolicyInput): Promise<{ joinResult: JoinResult | null }> {
@@ -61,7 +64,7 @@ export async function applyJoinPageResponsePolicy({
     });
   }
   setHeaders({
-    "cache-control": joinPageCacheControl(joinResult, snapshot),
+    "cache-control": joinPageCacheControl(joinResult, snapshot, live),
     vary: "Cookie",
   });
   return { joinResult };

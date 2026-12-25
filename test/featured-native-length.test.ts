@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FeaturedFormPage } from "../src/admin/pages";
+import { renderAdminPage } from "./helpers/admin-pages";
 import type { FeaturedRow } from "../src/admin/store";
 import { parseFeaturedForm, ValidationError } from "../src/admin/validation";
 import { registerSavedContentBrowser } from "./helpers/featured-saved-content-browser";
@@ -55,16 +55,13 @@ function form(
   values: Record<string, unknown> = base,
   errors: Record<string, string> = {},
 ): string {
-  return String(
-    FeaturedFormPage({
-      mode,
-      ...(mode === "edit" ? { row } : {}),
-      values,
-      errors,
-      now: new Date(0),
-      appUrl: "https://next.example.test",
-    }),
-  );
+  return renderAdminPage({
+    kind: "featured-form",
+    row: mode === "edit" ? { ...row, startsAtText: null, endsAtText: null } : undefined,
+    values,
+    errors,
+    appUrl: "https://next.example.test",
+  });
 }
 
 function inputTag(html: string, name: string): string {

@@ -1,6 +1,5 @@
-import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
-import { EventFormPage, FeaturedFormPage, Field } from "../src/admin/pages";
+import { renderAdminPage } from "./helpers/admin-pages";
 import type { EventRow, FeaturedRow } from "../src/admin/store";
 
 const eventRow: EventRow = {
@@ -65,100 +64,20 @@ const values = {
   recurrence_ends_on: "",
 };
 
-const renderField = (props: {
-  name: string;
-  label: string;
-  errors?: Record<string, string>;
-  hint?: string;
-  describedBy?: string;
-}) =>
-  String(
-    Field({
-      name: props.name,
-      label: props.label,
-      errors: props.errors ?? {},
-      hint: props.hint,
-      children: (id: string) =>
-        jsx("input", {
-          id,
-          name: props.name,
-          type: "text",
-          value: "",
-          ...(props.describedBy ? { "aria-describedby": props.describedBy } : undefined),
-        }),
-    }),
-  );
-
-describe("shared admin Field association", () => {
-  it("hint-only state points at the hint node without an invalid marker", () => {
-    const html = renderField({ name: "nickname", label: "Nickname", hint: "Pick a zone." });
-    expect(html).toContain('aria-describedby="f-nickname-hint"');
-    expect(html).not.toContain("aria-invalid");
-    expect(html).toContain('<p id="f-nickname-hint" class="hint">Pick a zone.</p>');
-    expect(html).not.toContain("f-nickname-error");
-  });
-
-  it("error-only state points at the error node and marks the control invalid", () => {
-    const html = renderField({
-      name: "nickname",
-      label: "Nickname",
-      errors: { nickname: "Required." },
-    });
-    expect(html).toContain('aria-describedby="f-nickname-error"');
-    expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain('data-testid="error-nickname"');
-  });
-
-  it("hint+error lists the hint first, matching reading order", () => {
-    const html = renderField({
-      name: "nickname",
-      label: "Nickname",
-      hint: "Pick a zone.",
-      errors: { nickname: "Required." },
-    });
-    expect(html).toContain('aria-describedby="f-nickname-hint f-nickname-error"');
-    expect(html).toContain('aria-invalid="true"');
-  });
-
-  it("appends after inline wiring instead of clobbering it", () => {
-    const html = renderField({
-      name: "nickname",
-      label: "Nickname",
-      hint: "Pick a zone.",
-      errors: { nickname: "Required." },
-      describedBy: "island-node",
-    });
-    expect(html).toContain('aria-describedby="island-node f-nickname-hint f-nickname-error"');
-  });
-
-  it("dedupes an already-wired token instead of repeating it", () => {
-    const html = renderField({
-      name: "nickname",
-      label: "Nickname",
-      errors: { nickname: "Required." },
-      describedBy: "f-nickname-error",
-    });
-    expect(html).toContain('aria-describedby="f-nickname-error"');
-    expect(html).not.toContain("f-nickname-error f-nickname-error");
-  });
-
-  it("leaves a bare control untouched when Field owns nothing", () => {
-    const html = renderField({ name: "nickname", label: "Nickname" });
-    expect(html).toContain('<input id="f-nickname" name="nickname" type="text" value=""/>');
-    expect(html).not.toContain("aria-");
-  });
-});
-
 const eventNew = (errors: Record<string, string> = {}) =>
-  String(EventFormPage({ mode: "new", values, errors }));
+  renderAdminPage({ kind: "admin-event-new", values, errors });
 const eventEdit = (errors: Record<string, string> = {}) =>
-  String(EventFormPage({ mode: "edit", row: eventRow, values, errors }));
+  renderAdminPage({ kind: "admin-event-edit", row: eventRow, values, errors });
 const featuredNew = (errors: Record<string, string> = {}) =>
-  String(FeaturedFormPage({ mode: "new", values, errors, now: new Date(0), appUrl }));
+  renderAdminPage({ kind: "featured-form", values, errors, appUrl });
 const featuredEdit = (errors: Record<string, string> = {}) =>
-  String(
-    FeaturedFormPage({ mode: "edit", row: featuredRow, values, errors, now: new Date(0), appUrl }),
-  );
+  renderAdminPage({
+    kind: "featured-form",
+    row: { ...featuredRow, startsAtText: null, endsAtText: null },
+    values,
+    errors,
+    appUrl,
+  });
 
 describe("event + featured form association", () => {
   it.each([

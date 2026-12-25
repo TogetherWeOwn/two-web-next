@@ -176,13 +176,10 @@ function stubProductionApi(evidence, seen = {}) {
       return Response.json(protectedEnvironment);
     }
     if (/\/commits\/[0-9a-f]{40}$/.test(parsed.pathname)) {
-      return {
-        ok: true,
-        json: async () => ({ commit: { committer: { date: "2025-12-01T00:00:00Z" } } }),
-      };
+      return Response.json({ commit: { committer: { date: "2025-12-01T00:00:00Z" } } });
     }
     if (parsed.pathname.endsWith("/workflows/e2e-staging.yml/runs")) {
-      return { ok: true, json: async () => ({ total_count: 0, workflow_runs: [] }) };
+      return Response.json({ total_count: 0, workflow_runs: [] });
     }
     seen.ci = (seen.ci ?? 0) + 1;
     if (parsed.pathname.endsWith("/workflows/ci.yml/runs")) {
@@ -1639,10 +1636,7 @@ function stubAutoApi(staging, environment = autoEnvironment, seen = {}) {
       return Response.json(environment);
     }
     if (/\/commits\/[0-9a-f]{40}$/.test(parsed.pathname)) {
-      return {
-        ok: true,
-        json: async () => ({ commit: { committer: { date: "2025-12-01T00:00:00Z" } } }),
-      };
+      return Response.json({ commit: { committer: { date: "2025-12-01T00:00:00Z" } } });
     }
     for (const file of ["deploy.yml", "e2e-staging.yml"]) {
       if (parsed.pathname.endsWith(`/workflows/${file}/runs`)) {
@@ -1652,19 +1646,16 @@ function stubAutoApi(staging, environment = autoEnvironment, seen = {}) {
         const page = Number(parsed.searchParams.get("page"));
         const size = Number(parsed.searchParams.get("per_page"));
         const runs = staging[file] ?? [];
-        return {
-          ok: true,
-          json: async () => ({
-            total_count: runs.length,
-            workflow_runs: runs.slice((page - 1) * size, page * size),
-          }),
-        };
+        return Response.json({
+          total_count: runs.length,
+          workflow_runs: runs.slice((page - 1) * size, page * size),
+        });
       }
     }
     const jobsOf = parsed.pathname.match(/\/actions\/runs\/(\d+)\/jobs$/)?.[1];
     if (jobsOf && (staging["e2e-staging.yml"] ?? []).some((run) => String(run.id) === jobsOf)) {
       const jobs = staging.jobs?.[jobsOf] ?? e2eJobs(staging.journeys?.[jobsOf]);
-      return { ok: true, json: async () => ({ jobs }) };
+      return Response.json({ jobs });
     }
     return ci(url, init);
   };

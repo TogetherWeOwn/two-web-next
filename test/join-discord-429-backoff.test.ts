@@ -146,7 +146,7 @@ async function expectThrottleRecovery(res: Response) {
   expect(html).toContain("rate-limiting approvals");
   expect(html).toContain("Wait a moment, then try again below, or use the invite link.");
   expect(html).toContain('href="/join/discord"');
-  expect(html).toContain("https://discord.gg/invite");
+  expect(html).toContain('href="/join" data-testid="recovery-invite"');
   expect(html).not.toContain("unreachable");
   expect(html).not.toContain("expired");
   expect(html).not.toContain("Join approval expired");
@@ -163,7 +163,7 @@ async function expectUnreachableRecovery(res: Response) {
   expect(html).toContain("reach Discord to complete the join");
   expect(html).toContain("Try again in a moment, or use the invite link below.");
   expect(html).toContain('href="/join/discord"');
-  expect(html).toContain("https://discord.gg/invite");
+  expect(html).toContain('href="/join" data-testid="recovery-invite"');
   expect(html).not.toContain("Join approval expired");
   expect(html).not.toContain("Join link expired");
   expect(html).not.toContain(PROVIDER_MARKER);

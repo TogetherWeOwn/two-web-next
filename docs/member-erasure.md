@@ -236,8 +236,7 @@ Scope below.
   lazily after five minutes, like the throttle buckets below
   (`src/agent-events/rate-limit.ts`, `src/agent-events/shield.ts`); grants
   last until they expire or are disabled, with no age-based deletion. The
-  published [retention ledger](retention-ledger.md) has no row for these
-  tables yet, so the windows above are cited from the code, not the ledger.
+  [retention ledger](retention-ledger.md) has a row for each of these tables.
 - `event_search_logs` holds aggregate search counts only: one row per search
   with the normalized query text and how many results it returned — no user
   id, session, or IP by design (`src/db/admin-schema.ts`). Erasure leaves it
@@ -269,7 +268,7 @@ Scope below.
 
 `web_throttle_hits.bucket` embeds a Discord id in these budgets:
 `rsvp-write:<discord id>` (`src/events/rsvp.ts`),
-`profile-write:<discord id>` (`src/profiles/routes-admission.ts`),
+`profile-write:<discord id>` (`src/profiles/patch-core.ts`),
 `steam-sync-member:<discord id>` (`src/steam/sync.ts`) and
 `account-games-member:<discord id>` (`web/src/routes/account/games/+server.ts`).
 These rows are not

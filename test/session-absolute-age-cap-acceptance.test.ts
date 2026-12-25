@@ -4,22 +4,17 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
-import { generateSignedCookie } from "hono/cookie";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminGuard, type AccessDecl, type Actor } from "../src/admin/guard";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import type { Env } from "../src/env";
 import { __resetHomeGuestCacheForTests } from "../src/home-cache";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pgPruneStores } from "../src/jobs/postgres";
 import { resolveRequestSession } from "../src/kit-session";
-import { bufferedMemberHtml } from "../src/member-reads";
 import { POLICY_FILE, POLICY_VERSION } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
-import { memberGate } from "../src/profiles/routes-gate";
-import type { ProfileApp } from "../src/profiles/routes-shared";
+import { memberApp, moderatorApp, protectedSession } from "./helpers/protected-session";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
   createMemorySessionStore,
@@ -100,29 +95,9 @@ function sessionCookies(response: Response) {
   return response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${COOKIE_NAME}=`));
 }
 
-function memberApp(store: SessionStore) {
-  const gated: ProfileApp = new Hono();
-  gated.use("/*", memberGate({ sessionStore: store }));
-  gated.get("/profile", (c) => c.html(`<p>${c.get("viewer").id}</p>`));
-  return gated;
-}
-
-function moderatorApp(store: SessionStore) {
-  const gated = new Hono<{
-    Bindings: Env;
-    Variables: { adminActor: Actor; access: AccessDecl };
-  }>();
-  gated.use("/*", adminGuard({ sessionStore: store }));
-  gated.get("/admin", (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-absolute-cap" });
-    return bufferedMemberHtml(c, `<p>${c.get("adminActor").id}</p>`);
-  });
-  return gated;
-}
-
 const gates = [
-  { name: "memberGate", viewer: MEMBER, path: "/profile", app: memberApp },
-  { name: "adminGuard", viewer: MODERATOR, path: "/admin", app: moderatorApp },
+  { name: "member", viewer: MEMBER, path: "/profile", app: memberApp },
+  { name: "moderator", viewer: MODERATOR, path: "/admin", app: moderatorApp },
 ] as const;
 
 describe("absolute cap contract pins", () => {
@@ -146,21 +121,10 @@ describe("absolute cap contract pins", () => {
     expect(existsSync(join(root, POLICY_FILE))).toBe(true);
   });
 
-  it("documents the absolute cap in the session paragraph", () => {
-    const paragraph = POLICY_MARKDOWN.split(/\n\s*\n/).find((block) =>
-      block.includes("`__Host-two_session` keeps you signed in"),
+  it("documents the idle window and the absolute cap", () => {
+    expect(POLICY_MARKDOWN).toContain(
+      "A session expires after two hours idle or 24 hours from sign-in, whichever comes first.",
     );
-    expect(paragraph).toBeDefined();
-    expect(paragraph!.toLowerCase()).toContain("absolute");
-  });
-
-  it("keeps the idle-window promise in the session paragraph", () => {
-    const paragraph = POLICY_MARKDOWN.split(/\n\s*\n/).find((block) =>
-      block.includes("`__Host-two_session` keeps you signed in"),
-    );
-    expect(paragraph).toBeDefined();
-    expect(paragraph!).toContain("120 minutes");
-    expect(paragraph!).toContain("two hours");
   });
 });
 
@@ -511,34 +475,14 @@ describe.each(gates)("$name past the absolute cap (hermetic)", (gate) => {
     );
     const requestTime = LOGIN_AT + CAP_MS - 1_000;
     vi.setSystemTime(requestTime);
-    const gated =
-      gate.name === "memberGate"
-        ? (() => {
-            const appFor: ProfileApp = new Hono();
-            appFor.use("/*", memberGate({ sessionStore: real }));
-            appFor.get("/profile", async (c) => {
-              vi.setSystemTime(LOGIN_AT + CAP_MS + 1_000);
-              return bufferedMemberHtml(c, `<p>${c.get("viewer").id}</p>`);
-            });
-            return appFor;
-          })()
-        : (() => {
-            const appFor = new Hono<{
-              Bindings: Env;
-              Variables: { adminActor: Actor; access: AccessDecl };
-            }>();
-            appFor.use("/*", adminGuard({ sessionStore: real }));
-            appFor.get("/admin", async (c) => {
-              c.set("access", {
-                resource: "events",
-                action: "view",
-                route: "test.session-absolute-cap",
-              });
-              vi.setSystemTime(LOGIN_AT + CAP_MS + 1_000);
-              return bufferedMemberHtml(c, `<p>${c.get("adminActor").id}</p>`);
-            });
-            return appFor;
-          })();
+    const gated = protectedSession(
+      gate.name === "member" ? "member" : "moderator",
+      real,
+      async (id) => {
+        vi.setSystemTime(LOGIN_AT + CAP_MS + 1_000);
+        return `<p>${id}</p>`;
+      },
+    );
     const response = await gated.request(gate.path, { headers: { cookie } }, env);
     expect([200, 302]).toContain(response.status);
     expect(sessionCookies(response)).toHaveLength(0);
@@ -546,7 +490,7 @@ describe.each(gates)("$name past the absolute cap (hermetic)", (gate) => {
   });
 });
 
-describe("Hono homepage past the cap (hermetic full app)", () => {
+describe("Kit homepage past the cap (hermetic full app)", () => {
   beforeEach(() => {
     __resetHomeGuestCacheForTests();
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -665,7 +609,7 @@ describe("/auth/status past the cap (hermetic full app)", () => {
     const key = await store.statusHash(tokenHash);
     expect(key).toMatch(/^[a-f0-9]{64}$/);
     return (
-      await generateSignedCookie(AUTH_STATUS_COOKIE, key!, SECRET, {
+      await serializeSigned(AUTH_STATUS_COOKIE, key!, SECRET, {
         path: "/",
         secure: true,
         httpOnly: true,

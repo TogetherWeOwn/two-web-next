@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { NOTICES } from "../src/page-shell";
 import {
   FALLBACK_RANKS,
   HOME_JOIN_RESULT_COPY,
@@ -66,10 +65,6 @@ describe("Kit home port: shared server models, no duplicated content", () => {
     walk(join(root, "web/src/routes"));
     expect(hits).toEqual([]);
   });
-
-  it("keeps the Hono shell on the identical copy source", () => {
-    expect(NOTICES).toEqual({ ...HOME_NOTICES });
-  });
 });
 
 describe("Kit home port: request posture", () => {
@@ -109,20 +104,7 @@ describe("Kit home port: manifest", () => {
   });
 });
 
-describe("Kit home port: header, hero and metadata chrome", () => {
-  it("renders the session-aware header states", () => {
-    const page = read(pagePath);
-    expect(page).toContain("Welcome, guest");
-    expect(page).toContain('href="/auth/discord"');
-    expect(page).toContain('data-testid="signin"');
-    expect(page).toContain('action="/logout"');
-    expect(page).toContain("Signed in");
-    expect(page).toContain('class="who"');
-    expect(page).toContain("sessionUnavailable");
-    expect(page).toContain("Join with an invite link");
-    expect(page).toMatch(/\{\:else if session\?\.member\}/);
-  });
-
+describe("Kit home port: hero and metadata", () => {
   it("renders the hero, notice slot and exact page metadata", () => {
     const page = read(pagePath);
     expect(page).toContain('id="home-heading"');
@@ -135,7 +117,7 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     expect(page).toContain('data-testid="join"');
     expect(page).toContain('data-testid="discord-join"');
     expect(page).toContain('theme="home"');
-    expect(page).toContain('href="/" aria-current="page"');
+    expect(page).toContain('activeNav="home"');
     expect(page).toContain("Together We Own — the lobby is open");
     expect(page).toContain('testid="site-jsonld"');
   });
@@ -152,7 +134,6 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     const guestIntro = read(join(root, "web/src/routes/HomeGuestIntro.svelte"));
     expect(page).toContain("<HomeGuestIntro />");
     expect(guestIntro).toContain('data-testid="home-widget-link"');
-    expect(guestIntro).toContain('data-testid="home-discord-invite"');
     expect(page).toContain('id="featured-heading"');
     expect(guestIntro).toContain('id="community-heading"');
     expect(guestIntro).toContain('id="discord-heading"');
@@ -166,7 +147,7 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     const page = read(pagePath);
     expect(page).toContain("{#if countsSnapshot}");
     expect(page).toContain("countsSnapshot.observedAt");
-    expect(page).toContain("unclaimed");
+    expect(page).not.toMatch(/unclaimed|Ranks stack|Soldier|Veteran|Legend/);
     expect(page).toContain("featured.length > 0");
     expect(page).toContain("upcomingEvents.length > 0");
     expect(page).toContain('"unavailable"');
@@ -185,14 +166,10 @@ describe("Kit home port: header, hero and metadata chrome", () => {
     expect(page).toContain("RSVP in Discord");
   });
 
-  it("allows only the flag-gated public voice island as page JavaScript", () => {
+  it("allows only the live feed as page JavaScript", () => {
     const page = read(pagePath);
-    const island = 'src="/islands/kit-public-voice.js"';
-    expect(page.match(/<script[^>]+\bsrc="[^"]+"/g)).toEqual([`<script ${island}`]);
-    expect(page.match(/src="\/islands\/[^"]+"/g)).toEqual([island]);
-    expect(page).toMatch(
-      /\{#if data\.publicVoiceEnabled\}[^{}]+\{@html publicVoiceIsland\}\s*\{\/if\}/,
-    );
+    expect(page.match(/<script[^>]+\bsrc="[^"]+"/g)).toBeNull();
+    expect(page.match(/<LiveFeed\b[^>]*>/g)).toEqual(["<LiveFeed live={data.live} />"]);
     expect(page).not.toContain("unsafe-inline");
   });
 
@@ -229,13 +206,7 @@ describe("home-copy: notice validation and flash precedence", () => {
   });
 
   it("keeps the ladder fallback and banner copy byte-identical to Hono", () => {
-    expect(FALLBACK_RANKS.map((r) => r.label)).toEqual([
-      "Prospect",
-      "Member",
-      "Soldier",
-      "Veteran",
-      "Legend",
-    ]);
+    expect(FALLBACK_RANKS.map((r) => r.label)).toEqual(["Prospect", "Member"]);
     for (const rank of FALLBACK_RANKS) {
       expect(rank.key).toBe(rank.label.toLowerCase());
       expect(rank.memberCount).toBeNull();

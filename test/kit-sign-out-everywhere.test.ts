@@ -1,5 +1,5 @@
 // route-inventory: POST /logout/everywhere
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { fetchKitSignOutEverywhere } from "../src/kit-sign-out";
@@ -70,10 +70,10 @@ it("leaves ownership and method refusals with Hono", async () => {
   });
   Object.defineProperty(f.env, "SESSION_STORE", { get: acquire });
   const admitted = post(f, live.cookie, "*/*");
-  expect(decideOwner(admitted)).toBe("hono");
+  expect(decideOwner(admitted)).toBe("unmatched");
   for (const method of ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"] as const) {
     const request = new Request(admitted.url, { method, headers: admitted.headers });
-    expect(decideOwner(request)).toBe("hono");
+    expect(decideOwner(request)).toBe("unmatched");
     expect(await fetchKitSignOutEverywhere(request, f.env)).toBeNull();
     await expectFrozenResponse(await app.request(request, undefined, f.env), method);
   }

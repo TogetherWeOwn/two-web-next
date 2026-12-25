@@ -1,13 +1,12 @@
-import { type Context, Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import siteApp from "./helpers/site-app";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import {
-  consumeExpiredWrite,
+  takeExpiredWrite,
   EXPIRED_WRITE_COOKIE,
-  expiredWriteBanner,
-  expiredWriteBounce,
+  withExpiredWriteBanner,
+  expiredWriteResponse,
   expiredWriteCookie,
-  recoveryLanding,
   recoveryUrl,
 } from "../src/write-recovery";
 
@@ -42,65 +41,52 @@ describe("recoveryUrl", () => {
   });
 });
 
-describe("consumeExpiredWrite", () => {
-  const app = new Hono();
-  app.get("/consume", async (c) => c.json({ next: await consumeExpiredWrite(c) }));
+describe("takeExpiredWrite", () => {
+  const consume = (cookie?: string) =>
+    takeExpiredWrite(new Request(APP_URL, { headers: cookie ? { cookie } : {} }), SECRET);
 
   it("returns the pending destination and clears the cookie", async () => {
-    const res = await app.request(
-      "/consume",
-      { headers: { cookie: await signed("pending|/profile?edit=1") } },
-      env,
-    );
-    expect(await res.json()).toEqual({ next: "/profile?edit=1" });
-    expect(cleared(res)).toBe(true);
+    const { next, cookie } = await consume(await signed("pending|/profile?edit=1"));
+    expect(next).toBe("/profile?edit=1");
+    expect(cookie).toContain(EXPIRED_WRITE_COOKIE + "=; Max-Age=0");
   });
 
-  it.each(["pending|https://evil.example/", "pending|//evil.example/", "pending|"])(
-    "refuses hostile or empty pending value %s while still clearing it",
-    async (value) => {
-      const res = await app.request("/consume", { headers: { cookie: await signed(value) } }, env);
-      expect(await res.json()).toEqual({ next: null });
-      expect(cleared(res)).toBe(true);
-    },
-  );
-
-  it.each(["restored|/profile", "pending", "restored"])(
-    "ignores wrong-prefix or empty value %s",
-    async (value) => {
-      const res = await app.request("/consume", { headers: { cookie: await signed(value) } }, env);
-      expect(await res.json()).toEqual({ next: null });
-    },
-  );
+  it.each([
+    "pending|https://evil.example/",
+    "pending|//evil.example/",
+    "pending|",
+    "restored|/profile",
+    "pending",
+    "restored",
+  ])("ignores unsafe, expired or empty destinations and clears %s", async (value) => {
+    const { next, cookie } = await consume(await signed(value));
+    expect(next).toBeNull();
+    expect(cookie).toContain(EXPIRED_WRITE_COOKIE + "=; Max-Age=0");
+  });
 
   it("ignores a forged unsigned cookie", async () => {
-    const res = await app.request(
-      "/consume",
-      { headers: { cookie: EXPIRED_WRITE_COOKIE + "=forged" } },
-      env,
-    );
-    expect(await res.json()).toEqual({ next: null });
+    expect((await consume(EXPIRED_WRITE_COOKIE + "=forged")).next).toBeNull();
   });
 
   it("returns null when no cookie is present", async () => {
-    const res = await app.request("/consume", {}, env);
-    expect(await res.json()).toEqual({ next: null });
+    expect((await consume()).next).toBeNull();
   });
 });
 
-describe("expiredWriteCookie", () => {
-  const banner = new Hono();
-  banner.use("*", expiredWriteBanner);
-  banner.get(
-    "/page",
-    (c) =>
-      new Response("<html><body><main>Document</main></body></html>", {
-        headers: { "content-type": "text/html" },
-      }),
-  );
+const document = "<html><body><main>Document</main></body></html>";
+function bannerPage(body: string, status = 200, contentType = "text/html") {
+  return (path: string, init: RequestInit) =>
+    withExpiredWriteBanner(
+      new Request(new URL(path, APP_URL), init),
+      path,
+      env,
+      new Response(body, { status, headers: { "content-type": contentType } }),
+    );
+}
 
+describe("expiredWriteCookie", () => {
   it.each(["pending", "restored"] as const)(
-    "matches Hono's signed Set-Cookie for a %s notice",
+    "uses the signed Set-Cookie format for a %s notice",
     async (state) => {
       expect(await expiredWriteCookie(state, "/profile?edit=1", SECRET)).toBe(
         await serializeSigned(EXPIRED_WRITE_COOKIE, `${state}|/profile?edit=1`, SECRET, {
@@ -116,15 +102,14 @@ describe("expiredWriteCookie", () => {
 
   it("sets a restored notice that the banner renders exactly once", async () => {
     const pair = (await expiredWriteCookie("restored", "/profile?edit=1", SECRET)).split(";")[0]!;
-    const page = await banner.request("/page", { headers: { cookie: pair } }, env);
+    const page = await bannerPage(document)("/page", { headers: { cookie: pair } });
     expect(await page.text()).toContain('data-testid="auth-error"');
     expect(cleared(page)).toBe(true);
   });
 });
 
-describe("recoveryLanding", () => {
-  const app = new Hono();
-  app.get("/auth/recover", (c) => recoveryLanding(c));
+describe("GET /auth/recover", () => {
+  const app = siteApp;
 
   it("carries a safe destination into the intended cookie and the login link, arming no pending notice", async () => {
     const res = await app.request("/auth/recover?next=%2Fprofile%3Fedit%3D1", {}, env);
@@ -150,21 +135,19 @@ describe("recoveryLanding", () => {
   );
 });
 
-describe("expiredWriteBounce", () => {
-  const bounce = (jsonOnly: boolean) => {
-    const app = new Hono();
-    const handler = (c: Context) => expiredWriteBounce(c, jsonOnly);
-    app.post("/probe", handler);
-    app.get("/probe", handler);
-    app.post("/members/123", handler);
-    app.post("/admin", handler);
-    app.post("/admin/events", handler);
-    app.post("/admin/events/abc/publish", handler);
-    return app;
-  };
+describe("expiredWriteResponse", () => {
+  function bounce(path: string, init: RequestInit, jsonOnly = false) {
+    return expiredWriteResponse(
+      new Request(new URL(path, APP_URL), init),
+      path,
+      env,
+      undefined,
+      jsonOnly,
+    );
+  }
 
   it("a JSON-only route keeps 401 with a recovery link and no redirect", async () => {
-    const res = await bounce(true).request("/probe", { method: "POST" }, env);
+    const res = await bounce("/probe", { method: "POST" }, true);
     expect(res.status).toBe(401);
     expect(res.headers.get("location")).toBeNull();
     expect(await res.json()).toEqual({
@@ -177,11 +160,7 @@ describe("expiredWriteBounce", () => {
     ["accept", "application/json"],
     ["content-type", "application/json"],
   ])("a negotiated %s request keeps the JSON 401 shape", async (header, value) => {
-    const res = await bounce(false).request(
-      "/probe",
-      { method: "POST", headers: { [header]: value } },
-      env,
-    );
+    const res = await bounce("/probe", { method: "POST", headers: { [header]: value } });
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({
       error: "unauthenticated",
@@ -195,11 +174,7 @@ describe("expiredWriteBounce", () => {
     ["accept", "APPLICATION/JSON; charset=UTF-8"],
     ["accept", "text/html, Application/Json"],
   ])("a mixed-case %s request keeps the JSON 401 shape", async (header, value) => {
-    const res = await bounce(false).request(
-      "/probe",
-      { method: "POST", headers: { [header]: value } },
-      env,
-    );
+    const res = await bounce("/probe", { method: "POST", headers: { [header]: value } });
     expect(res.status, `${header}: ${value}`).toBe(401);
     expect(await res.json()).toEqual({
       error: "unauthenticated",
@@ -213,31 +188,25 @@ describe("expiredWriteBounce", () => {
     ["accept", 'text/html; note="application/json"'],
     ["content-type", "application/jsonx"],
   ])("a lookalike %s request stays on the HTML 303 path", async (header, value) => {
-    const res = await bounce(false).request(
-      "/probe",
-      { method: "POST", headers: { [header]: value } },
-      env,
-    );
+    const res = await bounce("/probe", { method: "POST", headers: { [header]: value } });
     expect(res.status, `${header}: ${value}`).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fevents");
   });
 
   it("a comma inside a quoted Accept parameter does not select JSON", async () => {
-    const res = await bounce(false).request(
-      "/probe",
-      { method: "POST", headers: { accept: 'text/html; note="a,b"' } },
-      env,
-    );
+    const res = await bounce("/probe", {
+      method: "POST",
+      headers: { accept: 'text/html; note="a,b"' },
+    });
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fevents");
   });
 
   it("a quoted comma plus a real JSON range still selects JSON", async () => {
-    const res = await bounce(false).request(
-      "/probe",
-      { method: "POST", headers: { accept: 'text/html; note="a,b", Application/JSON' } },
-      env,
-    );
+    const res = await bounce("/probe", {
+      method: "POST",
+      headers: { accept: 'text/html; note="a,b", Application/JSON' },
+    });
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({
       error: "unauthenticated",
@@ -246,89 +215,62 @@ describe("expiredWriteBounce", () => {
   });
 
   it("a native form POST redirects to recovery, never the write URL", async () => {
-    const res = await bounce(false).request(
-      "/probe",
-      { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" } },
-      env,
-    );
+    const res = await bounce("/probe", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fevents");
   });
 
   it("a same-origin referer becomes the recovery destination", async () => {
-    const res = await bounce(false).request(
-      "/probe",
-      { method: "POST", headers: { referer: APP_URL + "/profile?edit=1" } },
-      env,
-    );
+    const res = await bounce("/probe", {
+      method: "POST",
+      headers: { referer: APP_URL + "/profile?edit=1" },
+    });
     expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fprofile%3Fedit%3D1");
   });
 
   it.each(["https://hostile.example/profile", APP_URL + "//evil.example/"])(
     "a hostile or unsafe referer %s falls back instead of being carried",
     async (referer) => {
-      const res = await bounce(false).request(
-        "/probe",
-        { method: "POST", headers: { referer } },
-        env,
-      );
+      const res = await bounce("/probe", { method: "POST", headers: { referer } });
       expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fevents");
     },
   );
 
   it("an origin-only referer (credential-URL page) is no history: members fall back to the profile", async () => {
-    const res = await bounce(false).request(
-      "/members/123",
-      { method: "POST", headers: { referer: APP_URL + "/" } },
-      env,
-    );
+    const res = await bounce("/members/123", {
+      method: "POST",
+      headers: { referer: APP_URL + "/" },
+    });
     expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fprofile");
   });
 
   it("member writes fall back to the profile, admin writes to their form page", async () => {
-    const app = bounce(false);
     const hostile = { method: "POST", headers: { referer: "https://hostile.example/x" } } as const;
-    expect((await app.request("/members/123", hostile, env)).headers.get("location")).toBe(
+    expect((await bounce("/members/123", hostile)).headers.get("location")).toBe(
       "/auth/recover?next=%2Fprofile",
     );
-    expect((await app.request("/admin/events", hostile, env)).headers.get("location")).toBe(
+    expect((await bounce("/admin/events", hostile)).headers.get("location")).toBe(
       "/auth/recover?next=%2Fadmin%2Fevents%2Fnew",
     );
-    expect(
-      (await app.request("/admin/events/abc/publish", hostile, env)).headers.get("location"),
-    ).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fabc");
-    expect((await app.request("/admin", hostile, env)).headers.get("location")).toBe(
+    expect((await bounce("/admin/events/abc/publish", hostile)).headers.get("location")).toBe(
+      "/auth/recover?next=%2Fadmin%2Fevents%2Fabc",
+    );
+    expect((await bounce("/admin", hostile)).headers.get("location")).toBe(
       "/auth/recover?next=%2Fadmin",
     );
   });
 });
 
-describe("expiredWriteBanner", () => {
-  const bannerApp = (body: string, status = 200, contentType = "text/html") => {
-    const app = new Hono();
-    app.use("*", expiredWriteBanner);
-    app.get(
-      "/page",
-      (c) => new Response(body, { status, headers: { "content-type": contentType } }),
-    );
-    app.post(
-      "/page",
-      (c) => new Response(body, { status, headers: { "content-type": contentType } }),
-    );
-    app.get(
-      "/auth/login",
-      (c) => new Response(body, { status, headers: { "content-type": contentType } }),
-    );
-    return app;
-  };
-  const document = "<html><body><main>Document</main></body></html>";
+describe("withExpiredWriteBanner", () => {
+  const renderDocument = bannerPage(document);
 
   it("injects the one-shot banner on a full document and clears the notice", async () => {
-    const res = await bannerApp(document).request(
-      "/page",
-      { headers: { cookie: await signed("restored|/profile?edit=1") } },
-      env,
-    );
+    const res = await renderDocument("/page", {
+      headers: { cookie: await signed("restored|/profile?edit=1") },
+    });
     const html = await res.text();
     expect(html).toContain('role="status" tabindex="-1" data-testid="auth-error"');
     expect(html).toContain(
@@ -350,7 +292,7 @@ describe("expiredWriteBanner", () => {
     async (cookieValue) => {
       const cookie =
         cookieValue === EXPIRED_WRITE_COOKIE + "=forged" ? cookieValue : await signed(cookieValue);
-      const res = await bannerApp(document).request("/page", { headers: { cookie } }, env);
+      const res = await renderDocument("/page", { headers: { cookie } });
       expect(await res.text()).toBe(document);
       expect(res.headers.getSetCookie()).toEqual([]);
     },
@@ -359,27 +301,16 @@ describe("expiredWriteBanner", () => {
   it("leaves the notice pending for POSTs, non-200s, non-HTML, auth pages and fragments", async () => {
     const cookie = await signed("restored|/profile");
     const cases: Array<[string, Response]> = [
-      [
-        "POST",
-        await bannerApp(document).request("/page", { method: "POST", headers: { cookie } }, env),
-      ],
-      ["non-200", await bannerApp(document, 404).request("/page", { headers: { cookie } }, env)],
+      ["POST", await renderDocument("/page", { method: "POST", headers: { cookie } })],
+      ["non-200", await bannerPage(document, 404)("/page", { headers: { cookie } })],
       [
         "non-HTML",
-        await bannerApp('{"ok":true}', 200, "application/json").request(
-          "/page",
-          { headers: { cookie } },
-          env,
-        ),
+        await bannerPage('{"ok":true}', 200, "application/json")("/page", { headers: { cookie } }),
       ],
-      ["auth page", await bannerApp(document).request("/auth/login", { headers: { cookie } }, env)],
+      ["auth page", await renderDocument("/auth/login", { headers: { cookie } })],
       [
         "fragment",
-        await bannerApp("<main>Fragment only</main>").request(
-          "/page",
-          { headers: { cookie } },
-          env,
-        ),
+        await bannerPage("<main>Fragment only</main>")("/page", { headers: { cookie } }),
       ],
     ];
     for (const [name, res] of cases) {

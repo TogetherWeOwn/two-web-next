@@ -1,12 +1,7 @@
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { loadMembersBoardData } from "../src/kit-members";
-import {
-  consumeLoginReturn,
-  JOURNEY_TTL_SECONDS,
-  LOGIN_INTENDED_COOKIE,
-} from "../src/return-journey";
+import { takeLoginReturn, JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP = "https://next.example.test";
@@ -43,11 +38,8 @@ async function bounceCookie(overrides: Record<string, unknown>): Promise<string 
   return caught?.intendedCookie;
 }
 
-const consume = async (cookie: string) => {
-  const app = new Hono<{ Bindings: Env }>();
-  app.get("/", async (c) => c.text((await consumeLoginReturn(c)) ?? "default"));
-  return app.request("/", { headers: { cookie } }, env);
-};
+const consume = (cookie: string) =>
+  takeLoginReturn(new Request(APP, { headers: { cookie } }), SESSION_SECRET);
 
 describe("Kit member-board guest intended cookie", () => {
   it("signs a safe destination the login-return consumer verifies", async () => {
@@ -56,7 +48,7 @@ describe("Kit member-board guest intended cookie", () => {
     expect(intendedCookie).toContain(`Max-Age=${JOURNEY_TTL_SECONDS}`);
     expect(intendedCookie).toContain("HttpOnly");
     const pair = intendedCookie!.split(";")[0]!;
-    expect(await (await consume(pair)).text()).toBe(DESTINATION);
+    expect((await consume(pair)).returnTo).toBe(DESTINATION);
   });
 
   it("clears stale intended state for hostile and oversized destinations", async () => {

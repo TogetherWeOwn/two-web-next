@@ -1,6 +1,7 @@
+import { siteRoutes } from "./helpers/route-inventory";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { NOT_FOUND_SUGGESTIONS_TTL_MS } from "../src/not-found-suggestions";
 import type { Env } from "../src/env";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -96,7 +97,7 @@ describe.each(["https://togetherweown.com", "https://next.togetherweown.com"])(
             const body = await unknown.text();
             const unknownReads = reads();
             expect(unknown.status, `${method} unknown route: ${name}`).toBe(expectedStatus);
-            if (expectedStatus === 403 || state === "absent") {
+            if (expectedStatus === 403 || method === "HEAD" || state === "absent") {
               expect(unknownReads).toEqual([0, 0, 0, 0]);
             } else if (state === "available") {
               expect(transaction).toHaveBeenCalledOnce();
@@ -195,7 +196,7 @@ describe.each(["https://togetherweown.com", "https://next.togetherweown.com"])(
     });
 
     it("does not register diagnostic routes for any method", () => {
-      expect(app.routes.filter((route) => removed.includes(route.path))).toEqual([]);
+      expect(siteRoutes().filter((route) => removed.includes(route.path))).toEqual([]);
     });
   },
 );

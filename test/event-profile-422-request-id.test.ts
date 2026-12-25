@@ -3,17 +3,15 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
 // route-inventory: POST /api/agent-events
-import { serializeSigned } from "hono/utils/cookie";
-import { Hono } from "hono";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { DEFAULT_CONFIG } from "../src/agent-events/service";
 import { activityLog, events, rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
 import type { QueueMessage } from "../src/jobs/types";
-import { profilesApp } from "../src/profiles/routes";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
-import { requestLog } from "../src/request-log";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { makeFakeAgentDb } from "./helpers/fake-agent-ingress-db";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -277,7 +275,7 @@ describe.skipIf(!process.env.DATABASE_URL)("event JSON 422 request_id (agent-tes
 
 const PROFILE_ID = "100000000000000001";
 const PROFILE_URL = "https://next.example.test";
-const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. Europe/London.";
+const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. America/Chicago.";
 
 async function profileSetup(logged: boolean) {
   const sessions = createMemorySessionStore();
@@ -310,19 +308,15 @@ async function profileSetup(logged: boolean) {
     },
   ]);
   const save = vi.spyOn(store, "save");
-  const inner = profilesApp({
-    sessionStore: sessions,
-    store,
-    accessLog: async () => true,
-    throttle: async () => ({ limited: false }),
-  });
-  let client: { request: typeof inner.request } = inner;
-  if (logged) {
-    const router = new Hono<{ Bindings: Env }>();
-    router.use("*", requestLog);
-    router.route("/", inner);
-    client = router;
-  }
+  const client = profilesApp(
+    {
+      sessionStore: sessions,
+      store,
+      accessLog: async () => true,
+      throttle: async () => ({ limited: false }),
+    },
+    logged,
+  );
   const env = { APP_URL: PROFILE_URL, SESSION_SECRET } as Env;
   const send = (
     body: BodyInit,
@@ -481,7 +475,7 @@ describe("profile JSON 422 request_id", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("x-request-id")).toBe(RAY);
     const html = await res.text();
-    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(html).toContain("&lt;b>x&lt;/b>");
     expect(html).not.toContain("<b>x</b>");
     expect(save).not.toHaveBeenCalled();
   });
@@ -546,9 +540,17 @@ describe("agent ingress envelope shape (control)", () => {
     expect(res.status).toBe(403);
     const text = await res.text();
     const body = JSON.parse(text) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(["code", "message", "next", "reason", "request_id"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "code",
+      "message",
+      "next",
+      "reason",
+      "request_id",
+      "request_reference",
+    ]);
     expect(body.reason).toBe("forbidden_action");
     expect(body.request_id).toMatch(ULID);
+    expect(body.request_reference).toBe(RAY);
     expectNoLeak(text, [CRED, CALLER]);
   });
 
@@ -568,9 +570,11 @@ describe("agent ingress envelope shape (control)", () => {
       "next",
       "reason",
       "request_id",
+      "request_reference",
     ]);
     expect(body.reason).toBe("validation_failed");
     expect(body.request_id).toMatch(ULID);
+    expect(body.request_reference).toBe(RAY);
     expectNoLeak(text, [CRED, CALLER]);
   });
 });

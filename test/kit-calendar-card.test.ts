@@ -31,6 +31,7 @@ export const bodies = {
   past: renderCard(event, { isPast: true }),
   cancelled: renderCard({ ...event, status: "cancelled", availability: null }),
   discord: renderCard({ ...event, kind: "discord", key: "discord-9" }),
+  memberDiscord: renderCard({ ...event, kind: "discord", key: "discord-9" }, { member: true }),
   marks: renderCard({ ...event, titleSegments: [{ text: "<b>", match: false },
     { text: "Tom & ", match: true }, { text: "x", match: false }] }),
   emptyDescription: renderCard({ ...event, description: "" }),
@@ -74,7 +75,7 @@ it("renders calendar card actions and escapes search spans", async () => {
     const { bodies: b } = (await import(pathToFileURL(outfile).href)) as {
       bodies: Record<string, string>;
     };
-    expect(b.visitor).toContain('href="/join/discord?next=%2Fevents%3Fpage%3D2"');
+    expect(b.visitor).toContain('href="/auth/discord?next=%2Fevents%3Fpage%3D2"');
     expect(b.visitor).toContain('href="/e/a"');
     expect(b.visitor).toContain("Spots open");
     expect(b.member).not.toContain('data-testid="signin"');
@@ -82,7 +83,9 @@ it("renders calendar card actions and escapes search spans", async () => {
     expect(b.cancelled).toContain('data-testid="event-cancelled"');
     expect(b.cancelled).not.toContain('href="/e/a"');
     expect(b.cancelled).not.toContain('data-testid="signin"');
-    expect(b.discord).toContain('href="https://discord.test/invite"');
+    expect(b.discord).toContain('href="/join"');
+    expect(b.discord).not.toContain("discord.test");
+    expect(b.memberDiscord).toContain('href="https://discord.test/invite"');
     expect(b.discord).not.toContain('href="/e/a"');
     expect(b.marks).toMatch(
       /&lt;b(?:>|&gt;)(?:<!--[^>]*-->)*<mark>Tom &amp; <\/mark>(?:<!--[^>]*-->)*x/,

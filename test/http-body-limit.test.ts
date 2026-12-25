@@ -1,7 +1,4 @@
-import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { requestBodyLimit } from "../src/body-limit";
-import type { Env } from "../src/env";
 import { type BodyClass, limitRequestBody } from "../src/http/body-limit";
 
 const contentType = "application/octet-stream";
@@ -17,23 +14,12 @@ function upload(body: RequestInit["body"], length?: string) {
   } as RequestInit);
 }
 
-const implementations = {
-  Hono: (kind: BodyClass, request: Request) => {
-    const app = new Hono<{ Bindings: Env }>();
-    app.post(
-      "/upload",
-      requestBodyLimit(kind),
-      (c) => new Response(c.req.raw.body, { headers: c.req.raw.headers }),
-    );
-    return app.request(request);
-  },
-  Fetch: async (kind: BodyClass, request: Request) => {
-    const result = await limitRequestBody(request, kind);
-    return result.ok
-      ? new Response(result.request.body, { headers: result.request.headers })
-      : new Response(null, { status: result.status });
-  },
-};
+async function run(kind: BodyClass, request: Request) {
+  const result = await limitRequestBody(request, kind);
+  return result.ok
+    ? new Response(result.request.body, { headers: result.request.headers })
+    : new Response(null, { status: result.status });
+}
 
 const limits = {
   form: 65536,
@@ -44,7 +30,7 @@ const limits = {
   action: 4096,
 };
 
-describe.each(Object.entries(implementations))("%s body cap contract", (_name, run) => {
+describe("Fetch body cap contract", () => {
   it.each(Object.entries(limits) as [BodyClass, number][])(
     "admits %s at the byte limit and rejects one more byte",
     async (kind, max) => {

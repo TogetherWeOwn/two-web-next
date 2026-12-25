@@ -44,8 +44,8 @@ export async function resolveKitJoinAttemptDetail(
   try {
     found = await get(deps.db, id);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     alertRequestError(err, { method: "GET", route: "/admin/join-attempts/:id" });
+    if (isDatabaseUnavailable(err)) return { kind: "unavailable" };
     throw err;
   }
   if (!found) return { kind: "notFound" };

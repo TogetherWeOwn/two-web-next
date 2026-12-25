@@ -1,8 +1,7 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { maintenanceHandler, registerErrorHandlers } from "../src/errors";
+import { maintenanceHandler, internalErrorHandler } from "../src/errors";
 import type { Env } from "../src/env";
-import { requestLog } from "../src/request-log";
 
 const INVITE = "https://discord.gg/invite";
 const env = { APP_URL: "https://example.test", DISCORD_INVITE_URL: INVITE } as Env;
@@ -23,30 +22,15 @@ const outage = () =>
     cause: Object.assign(new Error("private connection details"), { code: "ECONNREFUSED" }),
   });
 
-function fixture() {
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  registerErrorHandlers(router);
-  router.get("/500", () => {
-    throw new Error(SECRETS.join(" "));
-  });
-  router.get("/503-db", () => {
-    throw outage();
-  });
-  router.get("/503-maintenance", maintenanceHandler(INVITE));
-  return router;
-}
-
-function withoutRequestLog() {
-  const router = new Hono<{ Bindings: Env }>();
-  registerErrorHandlers(router);
-  router.get("/500", () => {
-    throw new Error("private fixture details");
-  });
-  router.get("/503-db", () => {
-    throw outage();
-  });
-  return router;
+function fixture(logged = true) {
+  return errorFixture(
+    (c) => {
+      if (c.req.path === "/503-maintenance") return maintenanceHandler()(c);
+      const error = c.req.path === "/503-db" ? outage() : new Error(SECRETS.join(" "));
+      return internalErrorHandler(error, c);
+    },
+    { logged },
+  );
 }
 
 function reference(html: string): string | null {
@@ -144,7 +128,7 @@ describe("missing request ID", () => {
   it.each(["/500", "/503-db"])(
     "omits the reference rather than printing a placeholder on %s",
     async (path) => {
-      const res = await withoutRequestLog().request(path, {}, env);
+      const res = await fixture(false).request(path, {}, env);
       const html = await res.text();
       expect(html).not.toContain('data-testid="error-support-reference"');
       expect(html).not.toContain("undefined");

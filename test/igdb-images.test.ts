@@ -220,7 +220,7 @@ it("logs bounded IGDB cache and upstream outcomes on the existing Kit request ev
           {
             appUrl: site,
             resolve: () => serve(request),
-            honoFetch: async () => new Response(null, { status: 404 }),
+            resolveUnmatched: async () => new Response(null, { status: 404 }),
             apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
           },
         ),
@@ -340,16 +340,16 @@ it.each([cover, cardCover, retinaCardCover])(
       route: { id: KIT_IGDB_IMAGE_ROUTE.dynamic.id },
     };
     const resolve = vi.fn(() => serve(event.request));
-    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
     const sessionFor = vi.fn();
-    const deps = { appUrl: site, resolve, honoFetch, sessionFor };
+    const deps = { appUrl: site, resolve, resolveUnmatched, sessionFor };
     const response = await dispatchHookRequest(event, {
       ...deps,
       apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
     });
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=2592000, immutable");
     await Promise.all(work);
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();
     expect((await dispatchHookRequest(event, deps)).status).toBe(404);
     expect(resolve).toHaveBeenCalledOnce();
@@ -404,9 +404,7 @@ it.each([
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? "";
     const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? "";
     const isDetail = path === "games/[slug]";
-    expect(html.includes('href="/schedule-theme.css"')).toBe(
-      path === "games/[slug]" || (path === "deals" && "directory" in data && !!data.directory),
-    );
+    expect(html).not.toContain('href="/schedule-theme.css"');
     expect(footer.match(credit)).toHaveLength(1);
     expect(main.match(credit) ?? []).toHaveLength(isDetail ? 0 : 1);
     const fragment = parseFragment(main);

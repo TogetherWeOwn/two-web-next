@@ -1,7 +1,7 @@
 // route-inventory: POST /admin/events
 // route-inventory: POST /admin/events/:key
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { createEvent, getEvent, recordAccess, updateEvent } from "../src/admin/store";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
@@ -12,10 +12,14 @@ import { WRITE_THROTTLE_PER_MINUTE, type EnvWithThrottle } from "../src/throttle
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 
+vi.mock("../src/admin/store-event-reads", async (original) => ({
+  ...(await original<typeof import("../src/admin/store-event-reads")>()),
+  getEvent: vi.fn(),
+}));
+
 vi.mock("../src/admin/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/store")>()),
   createEvent: vi.fn(),
-  getEvent: vi.fn(),
   updateEvent: vi.fn(),
   recordAccess: vi.fn(),
 }));

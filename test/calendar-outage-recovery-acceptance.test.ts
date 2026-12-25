@@ -1,15 +1,14 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as adminDb from "../src/admin/db";
 import type { Env } from "../src/env";
 import { databaseUnavailable } from "../src/errors";
-import { registerCalendarRoutes } from "../src/events/routes-calendar";
-import { FALLBACK_INVITE } from "../src/invite";
-import { requestLog } from "../src/request-log";
+import { requestContext } from "../src/http/context";
+import { requestReference } from "../src/http/request-observation";
+import { withErrorReference } from "../src/http/error-reference";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
 import { cookieFor, MEMBER } from "./helpers/member-data";
 
 const ORIGIN = "https://outage.example.test";
@@ -76,16 +75,12 @@ function assertUnavailableHeaders(response: Response, type: string) {
   expect(response.headers.getSetCookie()).toEqual([]);
 }
 
-function assertRecoveryDocument(html: string, invite = INVITE) {
+function assertRecoveryDocument(html: string) {
   expect(html).toMatch(/<!doctype html>/i);
   expect(html).toContain("Together We Own");
   expect(html).toMatch(/<h1\b[^>]*>[^<]+<\/h1>/);
   expect(html).toContain('name="robots" content="noindex, nofollow"');
-  expect(html).toMatch(
-    new RegExp(
-      `<a[^>]*href="${invite.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*data-testid="error-invite"`,
-    ),
-  );
+  expect(html).toMatch(/<a[^>]*href="\/join"[^>]*data-testid="error-invite"/);
   expect(html).toMatch(/<a[^>]*href="\/"[^>]*data-testid="error-retry"/);
   expect(html).toContain(REQUEST_ID);
   expect(html).not.toMatch(/href="\/(?:auth\/discord|join\/discord)/);
@@ -147,7 +142,7 @@ describe.each(PATHS)("%s no-database document", (path) => {
       { ...f.bindings, DISCORD_INVITE_URL: "https://evil.example/steal" },
     );
     const html = await response.text();
-    assertRecoveryDocument(html, FALLBACK_INVITE);
+    assertRecoveryDocument(html);
     expect(html).not.toMatch(/PRIVATE_QUERY_MARKER|evil\.example/);
   });
 });
@@ -179,20 +174,14 @@ describe("preservation controls", () => {
   it.each(["text/html", "application/json"])(
     "existing shared %s envelope merges Vary and stays correlated",
     async (accept) => {
-      const control = new Hono<{ Bindings: Env }>();
-      control.use("*", requestLog);
-      control.use("*", async (c, next) => {
-        c.header("vary", "Cookie, X-Two-Island");
-        await next();
+      const request = new Request(`${ORIGIN}/control`, {
+        headers: { accept, "cf-ray": REQUEST_ID },
       });
-      control.get("/control", (c) => databaseUnavailable(c));
-      const response = await control.request(
-        `${ORIGIN}/control`,
-        {
-          headers: { accept, "cf-ray": REQUEST_ID },
-        },
-        ENV,
-      );
+      const c = requestContext(request, { env: ENV });
+      const requestId = requestReference(request);
+      c.set("requestId", requestId);
+      c.header("vary", "Cookie, X-Two-Island");
+      const response = await withErrorReference(request, await databaseUnavailable(c), requestId);
       assertUnavailableHeaders(response, accept);
       const vary = response.headers
         .get("vary")
@@ -204,28 +193,6 @@ describe("preservation controls", () => {
       else assertRecoveryDocument(await response.text());
     },
   );
-
-  it("existing calendar session failure uses the shared envelope without a second read", async () => {
-    vi.spyOn(adminDb, "dbFor").mockResolvedValue({} as never);
-    const readSession = vi.fn(async () => {
-      throw new Error("private fixture failure");
-    });
-    const readFragment = vi.fn(async () => null);
-    const routes = new Hono<{ Bindings: Env }>();
-    routes.use("*", requestLog);
-    registerCalendarRoutes(routes, readSession, readFragment);
-    const response = await routes.request(
-      `${ORIGIN}/events`,
-      {
-        headers: { accept: "application/json", "cf-ray": REQUEST_ID },
-      },
-      ENV,
-    );
-    expect(readSession).toHaveBeenCalledTimes(1);
-    expect(readFragment).not.toHaveBeenCalled();
-    assertUnavailableHeaders(response, "application/json");
-    expect(await response.json()).toEqual(JSON_BODY);
-  });
 });
 
 describe.each([
@@ -233,13 +200,8 @@ describe.each([
   { island: "past-events", path: "/events/past", next: "/events/past?page=2" },
 ])("$island shipped controller preservation", ({ island, path, next }) => {
   it("keeps last-good zones/history/metadata and exposes feedback on a branded HTTP 503", async () => {
-    const control = new Hono<{ Bindings: Env }>();
-    control.get("/503", (c) => databaseUnavailable(c));
-    const response = await control.request(
-      `${ORIGIN}/503`,
-      { headers: { accept: "text/html" } },
-      ENV,
-    );
+    const request = new Request(`${ORIGIN}/503`, { headers: { accept: "text/html" } });
+    const response = await databaseUnavailable(requestContext(request, { env: ENV }));
     expect(response.status).toBe(503);
     const body = vi.fn(() => response.text());
     const localFetch = vi.fn(async () => ({

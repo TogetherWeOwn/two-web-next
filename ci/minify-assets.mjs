@@ -19,6 +19,12 @@ import { ARTIFACTS, HONO_CONSUMERS, build as buildEmberTokens } from "./build-em
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const esbuild = join(repoRoot, "node_modules", ".bin", "esbuild");
 const headerAsset = "public/kit-site-header.css";
+const policyAsset = "public/policy.css";
+const POLICY_IMPORTS = [
+  "web/src/lib/ember-header.css",
+  "web/src/lib/ember-footer.css",
+  "web/src/lib/site-ember.css",
+];
 
 const AUTHORED_CSS = new Set([
   "public/event-theme.css",
@@ -27,7 +33,6 @@ const AUTHORED_CSS = new Set([
   "public/schedule-theme.css",
   "public/timezone-planner.css",
   "public/kit-events-controls.css",
-  "public/kit-events-schedule.css",
 ]);
 function budgetPathsFor(root) {
   const budgets = loadBundleBudgets(root);
@@ -41,7 +46,7 @@ function sourceFor(entry) {
   return entry.replace(/^public\//, "assets/");
 }
 
-function minifyBytes(entry, root) {
+export function minifyBytes(entry, root = repoRoot) {
   const source = join(root, sourceFor(entry));
   if (!existsSync(source)) {
     throw new Error(
@@ -53,10 +58,10 @@ function minifyBytes(entry, root) {
   // explicit --loader): a probe that minified member-profile.js without its
   // .js extension silently dropped the "use strict" prefix.
   const args = entry.endsWith(".css")
-    ? ["--loader:.css=css", "--minify", source]
+    ? [...(entry === policyAsset ? ["--bundle"] : []), "--loader:.css=css", "--minify", source]
     : entry === "public/islands/event-device-timezone.js" ||
         entry === "public/islands/kit-live-event-time.js" ||
-        entry === "public/islands/kit-public-voice.js" ||
+        entry === "public/islands/live.js" ||
         entry === "public/islands/timezone-planner.js"
       ? ["--bundle", "--format=iife", "--minify", source]
       : ["--minify", source];
@@ -188,12 +193,18 @@ function selftest() {
     cpSync(join(repoRoot, "public"), join(scratch, "public"), { recursive: true });
     cpSync(join(repoRoot, "vendor"), join(scratch, "vendor"), { recursive: true });
     cpSync(join(repoRoot, "lib"), join(scratch, "lib"), { recursive: true });
-    for (const path of ["src/live/browser-topic.ts", "src/live/client-topic.ts"]) {
-      mkdirSync(dirname(join(scratch, path)), { recursive: true });
-      copyFileSync(join(repoRoot, path), join(scratch, path));
-    }
+    mkdirSync(join(scratch, "src/discord-live"), { recursive: true });
+    copyFileSync(
+      join(repoRoot, "src/discord-live/page.ts"),
+      join(scratch, "src/discord-live/page.ts"),
+    );
     cpSync(join(repoRoot, "src/timezone-planner.ts"), join(scratch, "src/timezone-planner.ts"));
-    for (const path of [...HONO_CONSUMERS, ...ARTIFACTS, sourceFor(headerAsset)]) {
+    for (const path of [
+      ...HONO_CONSUMERS,
+      ...ARTIFACTS,
+      sourceFor(headerAsset),
+      ...POLICY_IMPORTS,
+    ]) {
       mkdirSync(dirname(join(scratch, path)), { recursive: true });
       copyFileSync(join(repoRoot, path), join(scratch, path));
     }

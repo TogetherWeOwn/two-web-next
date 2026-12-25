@@ -2,7 +2,7 @@ import { assertTargetArtifacts } from "./route-kit-artifacts";
 
 const apiSlices = new Set(["API-3", "API-4", "API-5", "API-6", "API-7", "API-8", "API-9"]);
 const sources = new Set([
-  "docs/adr/0001-sveltekit-page-renderer.md#page-families-move-to-kit-before-m0",
+  "docs/adr/0001-sveltekit-page-renderer.md#page-families",
   "src/index.tsx admin middleware chain; API-0b",
   "src/index.tsx global middleware chain; API-0b",
 ]);

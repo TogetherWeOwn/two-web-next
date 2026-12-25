@@ -40,7 +40,7 @@ function copy(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
         <li>
           <a href={gameOfferHref(game.slug, game)}>{game.name}</a>
           <span>{label(game)}</span>
-          <button type="button" class="btn profile-secondary" aria-label="Remove {game.name} {label(game)}" onclick={() => onremove?.(offerKey(game))}>Remove</button>
+          <button type="button" class="btn secondary" aria-label="Remove {game.name} {label(game)}" onclick={() => onremove?.(offerKey(game))}>Remove</button>
         </li>
       {/each}
     </ul>
@@ -55,7 +55,7 @@ function copy(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
           {/each}
         </fieldset>
         <button type="submit" class="btn">Copy chosen games</button>
-        <button type="button" class="btn profile-secondary" onclick={() => ondecline?.()}>Not now</button>
+        <button type="button" class="btn secondary" onclick={() => ondecline?.()}>Not now</button>
       </form>
     {/if}
   {/if}

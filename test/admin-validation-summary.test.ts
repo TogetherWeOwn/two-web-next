@@ -1,7 +1,11 @@
-import { jsx } from "hono/jsx";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { validationSummary } from "../src/admin/form-errors";
-import { ValidationSummary } from "../src/admin/pages/validation-summary";
+
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+
+const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/AdminFormNotice.svelte");
+afterAll(cleanup);
 
 describe("admin correction target boundaries", () => {
   describe.each(["new", "edit"] as const)("%s editor", (mode) => {
@@ -19,7 +23,7 @@ describe("admin correction target boundaries", () => {
 
     it("renders the accessibility-notes correction link with the supplied message", () => {
       const errors = { accessibility_notes: "Keep accessibility notes to 1000 characters." };
-      const html = String(jsx(ValidationSummary, { errors, kind: "event", mode }));
+      const html = withoutSvelteMarkers(renderPage({}, { errors, kind: "event", mode }));
       expect(html).toContain(
         '<a href="#f-accessibility-notes">Accessibility notes: Keep accessibility notes to 1000 characters.</a>',
       );
@@ -35,7 +39,7 @@ describe("admin correction target boundaries", () => {
           target: null,
         },
       ]);
-      const html = String(jsx(ValidationSummary, { errors, kind: "featured", mode }));
+      const html = withoutSvelteMarkers(renderPage({}, { errors, kind: "featured", mode }));
       expect(html).toContain("<li>This field does not belong to featured content.</li>");
       expect(html).not.toContain("<a ");
     });
@@ -67,8 +71,8 @@ describe("admin correction target boundaries", () => {
       });
 
       it(`renders the ${key} correction link with the supplied message`, () => {
-        const html = String(
-          jsx(ValidationSummary, { errors: { [key]: message }, kind: "event", mode }),
+        const html = withoutSvelteMarkers(
+          renderPage({}, { errors: { [key]: message }, kind: "event", mode }),
         );
         expect(html).toContain(`<a href="#${target}">${label}: ${message}</a>`);
       });
@@ -100,7 +104,7 @@ describe("admin correction target boundaries", () => {
           target: null,
         },
       ]);
-      const html = String(jsx(ValidationSummary, { errors, kind: "featured", mode }));
+      const html = withoutSvelteMarkers(renderPage({}, { errors, kind: "featured", mode }));
       expect(html).not.toContain("<a ");
     });
 
@@ -110,7 +114,7 @@ describe("admin correction target boundaries", () => {
         { key: "_global", message: "Try again later.", label: null, target: null },
         { key: "future_field", message: "Unrecognized field.", label: null, target: null },
       ]);
-      const html = String(jsx(ValidationSummary, { errors, kind: "event", mode }));
+      const html = withoutSvelteMarkers(renderPage({}, { errors, kind: "event", mode }));
       expect(html).toContain("<li>Try again later.</li>");
       expect(html).toContain("<li>Unrecognized field.</li>");
       expect(html).not.toContain("<a ");

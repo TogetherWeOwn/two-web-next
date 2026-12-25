@@ -1,5 +1,5 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { errorFixture } from "./helpers/error-response";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -17,11 +17,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
-import {
-  createMemberDataFixture,
-  testDatabaseUrl,
-  type MemberDataFixture,
-} from "./helpers/member-data-db";
+import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { events } from "../src/db/admin-schema";
 
 const APP_URL = "https://next.example.test";
@@ -148,11 +144,8 @@ describe("rsvp refusal outcome", () => {
     const outcome: HtmlOutcome<RsvpRefusalModel> = rsvpRefusalOutcome(model, renderer, {
       status: 403,
     });
-    const probe = new Hono<{ Bindings: Env }>();
-    probe.get("/once", (c) => renderHtmlOutcome(c, outcome));
-    probe.get("/twice", async (c) => {
-      const first = await renderHtmlOutcome(c, outcome);
-      void first;
+    const probe = errorFixture(async (c) => {
+      if (c.req.path === "/twice") await renderHtmlOutcome(c, outcome);
       return renderHtmlOutcome(c, outcome);
     });
     const first = await probe.request("/once", {}, baseEnv);
@@ -167,7 +160,7 @@ describe("POST /e/:key/rsvp refusal contract (preserved through the refactor)", 
   it("redirects a guest POST to login without rendering the refusal", async () => {
     const res = await guestPost("01ARZ3NDEKTSV4RRFFQ69G5FAA", "going", baseEnv);
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toContain("/join/discord?next=");
+    expect(res.headers.get("location")).toContain("/auth/discord?next=");
   });
 
   it("renders the 503 refusal as branded HTML when the database is unavailable", async () => {
@@ -175,13 +168,12 @@ describe("POST /e/:key/rsvp refusal contract (preserved through the refactor)", 
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const html = await res.text();
-    // Hono JSX escapes the apostrophe; the served bytes carry &#39;.
-    expect(html).toContain(`<h1>${RSVP_COPY.failedTitle.replaceAll("'", "&#39;")}</h1>`);
+    expect(html).toContain(`<h1>${RSVP_COPY.failedTitle}</h1>`);
     expect(html).toContain('role="alert"');
     expect(html).toContain(RSVP_REFUSAL_GENERIC_MESSAGE);
     expect(html).toContain('href="/e/01ARZ3NDEKTSV4RRFFQ69G5FAA"');
     expect(html).toContain("Return to the event");
-    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/<script\b(?![^>]*\bsrc="\/islands\/)/);
     expect(html).not.toContain("u1");
   });
 });
@@ -240,13 +232,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(res.headers.get("retry-after")).toBeNull();
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       const html = await res.text();
-      // Hono JSX escapes the apostrophe; the served bytes carry &#39;.
-      expect(html).toContain(`<h1>${RSVP_COPY.failedTitle.replaceAll("'", "&#39;")}</h1>`);
+      expect(html).toContain(`<h1>${RSVP_COPY.failedTitle}</h1>`);
       expect(html).toContain('role="alert"');
       expect(html).toContain(RSVP_REFUSAL_GENERIC_MESSAGE);
       expect(html).toContain(`href="/e/${row.eventKey}"`);
       expect(html).toContain("Return to the event");
-      expect(html).not.toContain("<script");
+      expect(html).not.toMatch(/<script\b(?![^>]*\bsrc="\/islands\/)/);
       expect(html).not.toContain("paused-member");
     });
 
@@ -279,12 +270,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
       expect(limited.headers.get("cache-control")).toBe("no-store, private");
       const html = await limited.text();
-      // Hono JSX escapes the apostrophe; the served bytes carry &#39;.
-      expect(html).toContain(`<h1>${RSVP_COPY.failedTitle.replaceAll("'", "&#39;")}</h1>`);
+      expect(html).toContain(`<h1>${RSVP_COPY.failedTitle}</h1>`);
       expect(html).toContain('role="alert"');
       expect(html).toContain(throttleWaitCopy(Number(retryAfter)));
       expect(html).toContain(`href="/e/${row.eventKey}"`);
-      expect(html).not.toContain("<script");
+      expect(html).not.toMatch(/<script\b(?![^>]*\bsrc="\/islands\/)/);
       expect(html).not.toContain("busy-member");
     });
   },

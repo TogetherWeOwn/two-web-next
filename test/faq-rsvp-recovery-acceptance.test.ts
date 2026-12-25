@@ -44,8 +44,7 @@ beforeAll(async () => {
     `
 import { render } from "svelte/server";
 import Page from ${JSON.stringify(join(repoRoot, "web/src/routes/faq/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(repoRoot, "src/leaf-critical-css.ts"))};
-export const renderPage = data => { const r = render(Page, { props: { data: { ...data, leafCss: LEAF_CRITICAL_CSS } } }); return r.head + r.body; };
+export const renderPage = data => { const r = render(Page, { props: { data } }); return r.head + r.body; };
 `,
   );
   await build({
@@ -91,18 +90,18 @@ export const renderPage = data => { const r = render(Page, { props: { data: { ..
 });
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-function eventsText(renderer: keyof typeof outputs) {
-  if (renderer === "Markdown") {
-    const match = /## Events\s+([\s\S]*?)(?=\n## |$)/.exec(outputs.Markdown);
-    expect(match, "Markdown retains the existing Events group").not.toBeNull();
-    return match![1]!.replace(/\s+/g, " ");
-  }
-  const match = /<section\b[^>]*aria-labelledby="faq-events"[^>]*>([\s\S]*?)<\/section>/.exec(
-    outputs[renderer],
-  );
-  expect(match, `${renderer} retains the existing Events group`).not.toBeNull();
-  return htmlText(match![1]!);
+function groupText(renderer: keyof typeof outputs, heading: string, sectionId: string) {
+  const pattern =
+    renderer === "Markdown"
+      ? new RegExp(`## ${heading}\\s+([\\s\\S]*?)(?=\\n## |$)`)
+      : new RegExp(`<section\\b[^>]*aria-labelledby="${sectionId}"[^>]*>([\\s\\S]*?)</section>`);
+  const match = pattern.exec(outputs[renderer]);
+  expect(match, `${renderer} retains the existing ${heading} group`).not.toBeNull();
+  return renderer === "Markdown" ? match![1]!.replace(/\s+/g, " ") : htmlText(match![1]!);
 }
+const eventsText = (renderer: keyof typeof outputs) => groupText(renderer, "Events", "faq-events");
+const joiningText = (renderer: keyof typeof outputs) =>
+  groupText(renderer, "Getting in", "faq-getting-in");
 
 const meanings = [
   [
@@ -111,23 +110,12 @@ const meanings = [
     /Going expresses your plan to show up/,
     /not measured attendance/,
   ],
+  ["launch events are uncapped", /Event seat caps and waitlists are not active at launch/],
   [
-    "launch events are uncapped and there are three Discord RSVP answers",
-    /\/rsvp as Going, Interested, or Declined/,
-    /Event seat caps and waitlists are not active at launch/,
-  ],
-  [
-    "Discord reminders are best-effort with a count-only fallback",
-    /Going or Interested \(not Declined\)/,
-    /at most one best-effort reminder/,
-    /final 15 minutes/,
-    /count-only summary/,
-  ],
-  [
-    "reminders stay in the event channel with pings suppressed",
-    /event's Discord channel/,
-    /channel-only \(never DMs\)/,
-    /notification pings suppressed/,
+    "website RSVPs trigger no Discord reminder and calendar alerts depend on the app",
+    /Website RSVPs don't trigger Discord reminders/,
+    /calendar subscription and \.ics downloads include an alert 30 minutes before start/,
+    /not every calendar app supports it/,
   ],
   ["members can withdraw a website answer", /Can't make it/, /to withdraw/],
   [
@@ -154,6 +142,22 @@ for (const renderer of ["Hono", "Kit", "Markdown"] as const) {
       expect(text).toMatch(/Discord/i);
       expect(text).toMatch(/log.?in|sign.?in/i);
       expect(text).not.toMatch(/join the waitlist|FIFO|waitlist promotions/i);
+    });
+    it("offers no Discord RSVP command and promises no bot reminder", () => {
+      const text = eventsText(renderer);
+      expect(text).not.toMatch(/\/rsvp\b(?!-)|Interested|Declined/);
+      expect(text).not.toMatch(/bot posts|best-effort reminder|final 15 minutes/i);
+    });
+    it("answers age and region once and keeps the invite answer to invites", () => {
+      const text = joiningText(renderer);
+      expect(text.match(/EU\/EEA/g)).toHaveLength(1);
+      expect(text).toMatch(
+        /Who can join\? Adults aged 18 or older who live outside the EU\/EEA and the UK\./,
+      );
+      expect(text).toMatch(
+        /Do I need an invite or a referral\? No\. You can join without a personal invite or a referral\./,
+      );
+      expect(text).not.toMatch(/eligib/i);
     });
     for (const [name, ...requirements] of meanings) {
       it(name, () => {

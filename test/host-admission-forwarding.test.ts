@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import app from "../src/index";
+import app from "./app";
 import * as adminDb from "../src/admin/db";
 import type { Env } from "../src/env";
 

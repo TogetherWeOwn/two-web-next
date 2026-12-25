@@ -1,8 +1,8 @@
 // Stateless public read-only MCP at POST /mcp (B2), served by the pinned
 // agents/mcp/server createMcpHandler. Exact path only: the handler 404s any
 // other pathname, and only POST (tool traffic) and OPTIONS (CORS preflight)
-// are registered — GET/PUT/PATCH/DELETE fall through to Hono's 404 or the
-// global same-origin guard, which is not relaxed for this slice.
+// are registered. Kit passes through the original URL, including escapes.
+// Other methods reach the Kit fallback or the global same-origin guard.
 //
 // The same-origin exemption for POST /mcp (src/same-origin.ts) is an exact
 // method+path entry like the agent-ingress one: remote MCP clients cannot
