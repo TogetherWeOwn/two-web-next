@@ -34,6 +34,8 @@ describe("generic hot-zone signal family", () => {
     ["/hotzones/bogus", "GET", 404, "Unknown hot zone signal"],
     ["/hotzones/bogus?season=invalid", "GET", 400, "That season did not match"],
     ["/hotzones/bogus", "HEAD", 404, ""],
+    ["/hotzones/bogus?season=&season=all", "HEAD", 400, ""],
+    ["/hotzones/bogus?%73eason=2026-Q4&season=", "GET", 404, "Unknown hot zone signal"],
     ["/hotzones/%", "GET", 404, "Unknown hot zone signal"],
     ["/hotzones/%FF?season=invalid", "GET", 400, "That season did not match"],
     ["/hotzones/%5F%5Fdata.json", "GET", 404, "Unknown hot zone signal"],
@@ -52,6 +54,7 @@ describe("generic hot-zone signal family", () => {
     expect(response.status).toBe(status);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
+    expect(response.headers.get("content-type")).toMatch(/^text\/html; charset=utf-8$/i);
     const body = await response.text();
     if (copy) expect(body).toContain(copy);
     else expect(body).toBe("");

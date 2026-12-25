@@ -6,7 +6,6 @@ import {
   gameMarkdownSlugFromPath,
 } from "./games/routes";
 
-import { Context } from "hono";
 import { clearedCookieHeader } from "./http/signed-cookie";
 import {
   EVENT_MARKDOWN_ENDPOINT_ID,
@@ -30,7 +29,7 @@ import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { brandedNotFoundFallback } from "./http/not-found";
 import { decodeRoutePath } from "./http/path";
-import { endpointFailure, negotiatedPageRefusal } from "./error-responses";
+import { endpointFailure, negotiatedPageRefusal, opsCrossOriginResponse } from "./error-responses";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
@@ -42,8 +41,8 @@ import { isKitNoticeDocument, readKitRestoredWrite } from "./kit-restored-write"
 import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 import { type MemberRead, memberReadResponse } from "./member-reads";
 import { JOIN_RESULT_COOKIE } from "./return-journey";
-import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origin";
-import { isTrustedHost } from "./trust-hosts";
+import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS } from "./http/same-origin";
+import { isTrustedHost } from "./http/trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_DUPLICATE_FORM_PATH,
@@ -780,8 +779,6 @@ async function dispatchKitAdminRequest(
   const started = performance.now();
   const requestId = requestReference(request);
   setReleaseMetadata(deps.versionMetadata);
-  const context = new Context<{ Bindings: Env }>(request, { env, path: url.pathname });
-  context.set("requestId", requestId);
   const finish = async (response: Response) => {
     const referrerPolicy = response.headers.get("referrer-policy");
     const result = await finishKitResponse(
@@ -794,13 +791,18 @@ async function dispatchKitAdminRequest(
     writeHttpRequestLog(request, requestId, route, result.status, started);
     return result;
   };
-  const originRefused = await sameOrigin(context, async () => {});
-  if (originRefused) return finish(originRefused);
+  if (!isSameOriginAllowed(request, env.APP_URL, url))
+    return finish(await opsCrossOriginResponse(request, requestId));
   if (queuePreview || endpoint) {
     event.locals = { ...(event.locals as object), requestId };
     return finish(await deps.resolve(event));
   }
-  const admission = await kitAdminAdmission(context, () => deps.sessionFor?.(event));
+  const admission = await kitAdminAdmission(
+    request,
+    env,
+    () => deps.sessionFor?.(event),
+    requestId,
+  );
   if (admission.kind === "refused") return finish(admission.response);
   event.locals = { ...(event.locals as object), ...admission.locals, requestId };
   if (read) {
@@ -955,9 +957,12 @@ async function dispatchKitRequest(
     return result;
   }
   if (route.path === KIT_HOTZONE_SIGNAL_ROUTE.path) {
-    const context = new Context<{ Bindings: Env }>(event.request);
-    const season = context.req.query("season") ?? null;
-    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400, requestId);
+    const season = new URL(event.request.url).searchParams.get("season");
+    const refused = await refuseHotzone(
+      event.request,
+      parseSeasonParam(season) ? 404 : 400,
+      requestId,
+    );
     return finishKitResponse(refused, event, deps, requestId);
   }
   if (api && route.reads === "public") {
