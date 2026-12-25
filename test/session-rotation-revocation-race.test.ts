@@ -1,13 +1,20 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import {
   createMemorySessionStore,
   createPostgresSessionStore,
+  hashToken,
   migrate,
+  newSessionToken,
   REVOKE_ALL_EXCEPT,
   type SessionStore,
   type Sql,
 } from "../src/sessions";
+import { signOut } from "../src/auth/sign-out";
+import { withPerRequestStatementBound } from "../src/db/connection";
+import type { Env } from "../src/env";
+import { signedCookieHeader } from "../src/http/signed-cookie";
+import { SESSION_COOKIE } from "../src/session-cookie";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
 const url = process.env.DATABASE_URL;
@@ -209,6 +216,86 @@ describe.skipIf(!url)("postgres rotation eligibility", () => {
     expect(await store.get(source.tokenHash)).toBeNull();
     expect(Boolean(await store.get("new-sign-in"))).toBe(kept === "new-sign-in");
     expect(await store.get(other.tokenHash)).not.toBeNull();
+  });
+
+  it("a sign-out that fails halfway keeps the caller signed in, so a retry ends every device", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const bounded = createPostgresSessionStore(withPerRequestStatementBound(sql as unknown as Sql));
+    const env = { SESSION_SECRET: "test-session-secret-at-least-32-bytes-long" } as Env;
+    const token = newSessionToken();
+    const mine = await hashToken(token);
+    await store.create(session(mine));
+    await store.create(session("phone"));
+    const cookie = (await signedCookieHeader(SESSION_COOKIE, token, env.SESSION_SECRET)).split(";");
+    const press = () =>
+      signOut(
+        new Request("https://next.example.test/logout/everywhere", {
+          method: "POST",
+          headers: { cookie: cookie[0]!, accept: "application/json" },
+        }),
+        env,
+        async () => bounded,
+        "/logout/everywhere",
+      );
+    // Only the pass that reaches the rotated session fails.
+    await sql.unsafe(`create function fail_sweep() returns trigger language plpgsql as
+      $$ begin raise exception 'synthetic failure'; end $$`);
+    await sql.unsafe(`create trigger fail_sweep before update on web_sessions for each row
+      when (old.token_hash = 'phone-rotated') execute function fail_sweep()`);
+    try {
+      let first: Promise<Response> | undefined;
+      await sql.begin(async (tx) => {
+        const [holder] = await tx`select pg_backend_pid() as pid`;
+        const rotating = createPostgresSessionStore(tx as unknown as Sql);
+        expect(await rotating.rotate("phone", session("phone-rotated"))).toBe(true);
+        first = press();
+        await waitForBlocked(holder!.pid);
+      });
+      expect((await first!).status).toBe(503);
+      expect(await store.get(mine)).not.toBeNull();
+      expect(await store.get("phone-rotated")).not.toBeNull();
+    } finally {
+      await sql.unsafe("drop function fail_sweep() cascade");
+      vi.restoreAllMocks();
+    }
+    expect((await press()).status).toBe(303);
+    expect(await store.get(mine)).toBeNull();
+    expect(await store.get("phone-rotated")).toBeNull();
+  });
+
+  it("does not deadlock with a page load that rotates an already rotated session", async () => {
+    await store.create(session("chain-0"));
+    expect(await store.rotate("chain-0", session("chain-1"))).toBe(true);
+    let sweep: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      const [holder] = await tx`select pg_backend_pid() as pid`;
+      // The two locks of a rotation, in its order: the session, then its grace row.
+      await tx`select 1 from web_sessions where token_hash = 'chain-1' for update`;
+      sweep = store.revokeUserSessions("rotation-test-user", REVOKE_ALL_EXCEPT).catch((e) => e);
+      await waitForBlocked(holder!.pid);
+      await tx`delete from web_session_grace where successor_hash = 'chain-1'`;
+    });
+    expect(await sweep).toBeUndefined();
+    expect(await store.get("chain-1")).toBeNull();
+  });
+
+  it("a sweep that repeats leaves a newer sign-in alone, also after it rotates", async () => {
+    await store.create(session("old-device"));
+    await store.create(session("older-sign-in"));
+    let sweep: Promise<void> | undefined;
+    await sql.begin(async (tx) => {
+      const [holder] = await tx`select pg_backend_pid() as pid`;
+      const rotating = createPostgresSessionStore(tx as unknown as Sql);
+      expect(await rotating.rotate("old-device", session("old-device-rotated"))).toBe(true);
+      sweep = store.revokeUserSessions("rotation-test-user", "older-sign-in");
+      await waitForBlocked(holder!.pid);
+      await store.create(session("newer-sign-in"));
+      expect(await store.rotate("newer-sign-in", session("newer-rotated"))).toBe(true);
+    });
+    await sweep;
+    expect(await store.get("old-device-rotated")).toBeNull();
+    expect(await store.get("older-sign-in")).not.toBeNull();
+    expect(await store.get("newer-rotated")).not.toBeNull();
   });
 
   it.each([false, true])(
