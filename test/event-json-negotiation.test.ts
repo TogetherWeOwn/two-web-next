@@ -9,7 +9,7 @@ const KEY = "01J00000000000000000000002";
 const COLLECTION = "/events.json";
 const DETAIL = `/events/${KEY}`;
 
-const loginFor = (path: string) => `/join/discord?next=${encodeURIComponent(path)}`;
+const loginFor = (path: string) => `/auth/discord?next=${encodeURIComponent(path)}`;
 
 function env(): Env {
   return {
@@ -66,28 +66,40 @@ describe("event JSON negotiation (DB-free)", () => {
   it("stays 401 JSON on the collection route for a mixed html+json Accept", async () => {
     const res = await get(COLLECTION, "text/html, application/json");
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    expect(await res.json()).toEqual({
+      error: "unauthenticated",
+      request_id: res.headers.get("x-request-id"),
+    });
     expectNegotiationHeaders(res);
   });
 
   it("stays 401 JSON on the detail route for a mixed html+json Accept", async () => {
     const res = await get(DETAIL, "text/html, application/json");
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    expect(await res.json()).toEqual({
+      error: "unauthenticated",
+      request_id: res.headers.get("x-request-id"),
+    });
     expectNegotiationHeaders(res);
   });
 
   it("stays 401 JSON on the collection route when text/html is q=0-excluded", async () => {
     const res = await get(COLLECTION, "text/html; q=0");
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    expect(await res.json()).toEqual({
+      error: "unauthenticated",
+      request_id: res.headers.get("x-request-id"),
+    });
     expectNegotiationHeaders(res);
   });
 
   it("stays 401 JSON on the detail route when text/html is q=0-excluded", async () => {
     const res = await get(DETAIL, "text/html; q=0");
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    expect(await res.json()).toEqual({
+      error: "unauthenticated",
+      request_id: res.headers.get("x-request-id"),
+    });
     expectNegotiationHeaders(res);
   });
 });

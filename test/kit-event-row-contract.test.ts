@@ -1,20 +1,14 @@
 // route-inventory: GET /events/past
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { siteApp } from "./helpers/site-app";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import {
   ARCHIVE_NOW,
   archiveReadFixture,
   archiveRow,
-  compileArchiveKit,
   linksIn,
-  requestArchive,
 } from "./helpers/past-archive-search-acceptance";
 
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-beforeAll(async () => {
-  kit = await compileArchiveKit();
-}, 60_000);
-afterAll(() => kit?.dispose());
 beforeEach(() => {
   __resetAnonEventCacheForTests();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -30,7 +24,7 @@ describe("Kit archive event row", () => {
     const source = archiveReadFixture();
     source.replaceRows([archiveRow(701, { title: "Raid night", eventKey: "raid-night" })]);
     const path = `/events/past?${new URLSearchParams({ q })}`;
-    const response = await requestArchive("Kit", path, source.env, kit);
+    const response = await siteApp.request(path, {}, source.env);
     expect(response.status).toBe(200);
     const html = await response.text();
     const card = /<li[^>]*data-event-key="raid-night"[\s\S]*?<\/li>/.exec(html)?.[0];

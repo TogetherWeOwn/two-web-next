@@ -1,3 +1,4 @@
+import { renderCalCard } from "./helpers/event-pages";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -6,9 +7,9 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -52,7 +53,7 @@ const NEIGHBORS: EventNeighbors = { previous: null, next: null };
 const RELATED: EventLink[] = [];
 const SUGGESTIONS: SuggestedEvent[] = [];
 
-type HonoFixtureOptions = {
+type RouteFixtureOptions = {
   location?: string | null;
   attendeeRows?: EventAttendee[];
   goingCount?: number;
@@ -63,7 +64,7 @@ type HonoFixtureOptions = {
   answer?: ViewerRsvp | null;
 };
 
-function honoRow(over: Partial<typeof events.$inferSelect> = {}) {
+function servedRow(over: Partial<typeof events.$inferSelect> = {}) {
   const start = new Date("2030-01-10T20:00:00Z");
   return {
     id: 7,
@@ -99,11 +100,11 @@ function honoRow(over: Partial<typeof events.$inferSelect> = {}) {
   } as typeof events.$inferSelect;
 }
 
-function honoFixture(options: HonoFixtureOptions = {}) {
+function servedFixture(options: RouteFixtureOptions = {}) {
   const attendeeRows = options.attendeeRows ?? ATTENDEES;
   const goingCount = options.goingCount ?? attendeeRows.length;
   const goingOccupancy = options.goingOccupancy ?? goingCount;
-  const row = honoRow({
+  const row = servedRow({
     location: options.location === undefined ? "The lobby" : options.location,
     capacity: options.capacity ?? 10,
     status: options.status ?? "published",
@@ -361,7 +362,6 @@ async function kitHtml(
   };
 }
 
-/** Hono escapes `'` as `&#39;`; Svelte renders it raw. Match either. */
 const nudgeCopy = /sign in to see who(&#39;|')s in/i;
 const membersOnlyCopy = /members.only/i;
 const neutralEmptyCopy = "No one is listed as going yet.";
@@ -410,12 +410,12 @@ function rosterJoinContext(html: string, testid: string, joinPath: string) {
   };
 }
 
-const guestNext = `/join/discord?next=${encodeURIComponent(PATH)}`;
+const guestNext = `/auth/discord?next=${encodeURIComponent(PATH)}`;
 const joinNext = `/join?next=${encodeURIComponent(PATH)}`;
 
-describe("honest roster: guest nudge per twin (?next= preserved)", () => {
-  it("Hono: guest on an event with RSVPs sees the nudge, not a hidden roster", async () => {
-    const source = honoFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
+describe("honest roster: guest nudge (?next= preserved)", () => {
+  it("Served page: guest on an event with RSVPs sees the nudge, not a hidden roster", async () => {
+    const source = servedFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
     const res = await source.request();
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -429,7 +429,7 @@ describe("honest roster: guest nudge per twin (?next= preserved)", () => {
     expect(html).not.toContain(BOB_ID);
   });
 
-  it("Kit: guest on an event with RSVPs sees the nudge, not a hidden roster", async () => {
+  it("Component: guest on an event with RSVPs sees the nudge, not a hidden roster", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     const { html, model } = await kitHtml(renderDetail, kitStore(), GUEST);
     expect(html).toContain("2 of 10 going");
@@ -451,9 +451,9 @@ describe("honest roster: guest nudge per twin (?next= preserved)", () => {
   });
 });
 
-describe("honest roster: signed-in non-member explainer + join path per twin", () => {
-  it("Hono: non-member sees the members-only explainer with the join path", async () => {
-    const source = honoFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
+describe("honest roster: signed-in non-member explainer + join path", () => {
+  it("Served page: non-member sees the members-only explainer with the join path", async () => {
+    const source = servedFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
     const res = await source.request(await source.outsiderCookie());
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -465,7 +465,7 @@ describe("honest roster: signed-in non-member explainer + join path per twin", (
     expect(html).not.toContain(BOB_ID);
   });
 
-  it("Kit: non-member sees the members-only explainer with the join path", async () => {
+  it("Component: non-member sees the members-only explainer with the join path", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     const { html, model } = await kitHtml(renderDetail, kitStore(), outsiderKitSession());
     expect(html).toContain('data-testid="event-roster-members-only"');
@@ -481,9 +481,9 @@ describe("honest roster: signed-in non-member explainer + join path per twin", (
   });
 });
 
-describe("honest roster: member empty page-1 state per twin; page>1 unchanged", () => {
-  it("Hono: member on an empty page-1 roster sees an honest empty state", async () => {
-    const source = honoFixture({ attendeeRows: [], goingCount: 0 });
+describe("honest roster: member empty page-1 state; page>1 unchanged", () => {
+  it("Served page: member on an empty page-1 roster sees an honest empty state", async () => {
+    const source = servedFixture({ attendeeRows: [], goingCount: 0 });
     const res = await source.request(await source.memberCookie());
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -491,7 +491,7 @@ describe("honest roster: member empty page-1 state per twin; page>1 unchanged", 
     expectNeutralEmptyRoster(html, "event-roster-empty");
   });
 
-  it("Kit: member on an empty page-1 roster sees an honest empty state", async () => {
+  it("Component: member on an empty page-1 roster sees an honest empty state", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     const { html } = await kitHtml(
       renderDetail,
@@ -502,8 +502,8 @@ describe("honest roster: member empty page-1 state per twin; page>1 unchanged", 
     expectNeutralEmptyRoster(html, "event-roster-empty");
   });
 
-  it("Hono: member on an empty page>1 keeps the existing copy byte-stable", async () => {
-    const source = honoFixture({ attendeeRows: [], goingCount: 0 });
+  it("Served page: member on an empty page>1 keeps the existing copy byte-stable", async () => {
+    const source = servedFixture({ attendeeRows: [], goingCount: 0 });
     const res = await source.request(await source.memberCookie(), `${PATH}?attendees=2`);
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -511,7 +511,7 @@ describe("honest roster: member empty page-1 state per twin; page>1 unchanged", 
     expect(html).not.toContain("event-roster-empty");
   });
 
-  it("Kit: member on an empty page>1 keeps the existing copy byte-stable", async () => {
+  it("Component: member on an empty page>1 keeps the existing copy byte-stable", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     const { html } = await kitHtml(
       renderDetail,
@@ -527,8 +527,8 @@ describe("honest roster: member empty page-1 state per twin; page>1 unchanged", 
 describe("correction: a full event never invites the first going RSVP", () => {
   const fullByNamelessSeat = { capacity: 1, goingCount: 0, goingOccupancy: 1 } as const;
 
-  it("Hono member: waitlist action beside a neutral empty roster", async () => {
-    const source = honoFixture({ attendeeRows: [], ...fullByNamelessSeat });
+  it("Signed-in member: waitlist action beside a neutral empty roster", async () => {
+    const source = servedFixture({ attendeeRows: [], ...fullByNamelessSeat });
     const res = await source.request(await source.memberCookie());
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -538,8 +538,8 @@ describe("correction: a full event never invites the first going RSVP", () => {
     expectNeutralEmptyRoster(html, "event-roster-empty");
   });
 
-  it("Hono guest: no be-the-first invite on a full event", async () => {
-    const source = honoFixture({ attendeeRows: [], ...fullByNamelessSeat });
+  it("Guest: no be-the-first invite on a full event", async () => {
+    const source = servedFixture({ attendeeRows: [], ...fullByNamelessSeat });
     const res = await source.request();
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -576,9 +576,9 @@ describe("correction: empty named-going roster describes listed going, not respo
     ["a maybe answer with RSVPs paused", maybeAnswer, { rsvpOpen: false }, /RSVPs are paused/],
     ["a maybe answer on a past event", maybeAnswer, { status: "past" }, /has been and gone/],
   ])(
-    "Hono member with %s sees no listed going, never 'no RSVPs'",
+    "Signed-in member with %s sees no listed going, never 'no RSVPs'",
     async (_label, answer, over, stateProof) => {
-      const source = honoFixture({
+      const source = servedFixture({
         attendeeRows: [],
         goingCount: 0,
         goingOccupancy: 0,
@@ -644,13 +644,13 @@ describe("correction: roster join links keep bounded validated return context", 
     ],
   ];
 
-  it("Hono: guest sign-in and non-member join roster links return with context", async () => {
-    const source = honoFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
+  it("Served page: guest sign-in and non-member join roster links return with context", async () => {
+    const source = servedFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
     const outsider = await source.outsiderCookie();
     for (const [label, search, archive, page] of contextCases) {
       const guestHtml = await (await source.request(undefined, `${PATH}${search}`)).text();
       expect(
-        rosterJoinContext(guestHtml, "event-roster-guest-nudge", "/join/discord"),
+        rosterJoinContext(guestHtml, "event-roster-guest-nudge", "/auth/discord"),
         `guest ${label}`,
       ).toEqual({ archive, page });
       const outsiderHtml = await (await source.request(outsider, `${PATH}${search}`)).text();
@@ -662,12 +662,12 @@ describe("correction: roster join links keep bounded validated return context", 
     }
   });
 
-  it("Kit: guest sign-in and non-member join roster links return with context", async () => {
+  it("Component: guest sign-in and non-member join roster links return with context", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     for (const [label, search, archive, page] of contextCases) {
       const guest = await kitHtml(renderDetail, kitStore(), GUEST, search);
       expect(
-        rosterJoinContext(guest.html, "event-roster-guest-nudge", "/join/discord"),
+        rosterJoinContext(guest.html, "event-roster-guest-nudge", "/auth/discord"),
         `guest ${label}`,
       ).toEqual({ archive, page });
       const outsider = await kitHtml(renderDetail, kitStore(), outsiderKitSession(), search);
@@ -685,7 +685,7 @@ describe.each([
   {
     audience: "guest sign-in",
     testid: "event-roster-guest-nudge",
-    joinPath: "/join/discord",
+    joinPath: "/auth/discord",
     session: GUEST,
   },
   {
@@ -714,13 +714,13 @@ describe.each([
     },
   ];
 
-  it.each(returnCases)("Hono: $label", async ({ search, inputArchive, expectedParams }) => {
+  it.each(returnCases)("Served page: $label", async ({ search, inputArchive, expectedParams }) => {
     expect(archiveContext(search)).toEqual(inputArchive);
     expect(new TextEncoder().encode(`${PATH}${search}`).byteLength).toBeGreaterThan(
       MAX_RETURN_DESTINATION_BYTES,
     );
     expect(safeNext(`${PATH}${search}`)).toBeNull();
-    const source = honoFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
+    const source = servedFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
     const cookie = audience === "guest sign-in" ? undefined : await source.outsiderCookie();
     const response = await source.request(cookie, `${PATH}${search}`);
     expect(response.status).toBe(200);
@@ -745,63 +745,55 @@ describe.each([
   });
 });
 
-describe("honest venue: Where TBD fallback + Discord pointer per twin", () => {
-  it("Hono: venue-less detail renders a Where row with TBD + Discord pointer", async () => {
-    const source = honoFixture({ location: null });
+describe("honest venue: Where TBD fallback + Discord pointer", () => {
+  it("Served page: venue-less detail renders a Where row with TBD + Discord pointer", async () => {
+    const source = servedFixture({ location: null });
     const res = await source.request();
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("<dt>Where</dt>");
     expect(html).toContain('data-testid="event-venue-tbd"');
     expect(html).toMatch(tbdCopy);
-    expect(html).toContain('href="/discord"');
+    expect(html).toMatch(/data-testid="event-venue-tbd".*?href="\/join"/s);
   });
 
-  it("Kit: venue-less detail renders a Where row with TBD + Discord pointer", async () => {
+  it("Component: venue-less detail renders a Where row with TBD + Discord pointer", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     const { html } = await kitHtml(renderDetail, kitStore({ location: null }), GUEST);
     expect(html).toContain("<dt>Where</dt>");
     expect(html).toContain('data-testid="event-venue-tbd"');
     expect(html).toMatch(tbdCopy);
-    expect(html).toContain('href="/discord"');
+    expect(html).toMatch(/data-testid="event-venue-tbd".*?href="\/join"/s);
   });
 
-  it("Hono: venue-less list cards stay clean (no TBD, no venue row)", async () => {
-    const { Hono } = await import("hono");
-    const { CalCard } = await import("../src/events/pages-calendar-card");
-    const cardApp = new Hono();
-    cardApp.get("/card", (c) => {
-      const row = {
-        startsAt: new Date("2030-01-10T20:00:00Z"),
-        endsAt: new Date("2030-01-10T22:00:00Z"),
-        eventKey: KEY,
-        title: "Chess night",
-        game: "Chess",
-        description: null,
-        status: "published",
-        location: null,
-        goingCount: 2,
-        goingOccupancy: 2,
-        capacity: 10,
-        timezone: "UTC",
-      };
-      return c.html(
-        CalCard({
-          e: row as never,
-          zone: "UTC",
-          isPast: false,
-          member: false,
-          inviteUrl: "/discord",
-          loginReturnTo: "/events",
-        }) as never,
-      );
+  it("keeps a venue-less calendar card free of TBD and venue rows", () => {
+    const row = {
+      startsAt: new Date("2030-01-10T20:00:00Z"),
+      endsAt: new Date("2030-01-10T22:00:00Z"),
+      eventKey: KEY,
+      title: "Chess night",
+      game: "Chess",
+      description: null,
+      status: "published",
+      location: null,
+      goingCount: 2,
+      goingOccupancy: 2,
+      capacity: 10,
+      timezone: "UTC",
+    };
+    const html = renderCalCard({
+      e: row as never,
+      zone: "UTC",
+      isPast: false,
+      member: false,
+      inviteUrl: "/discord",
+      loginReturnTo: "/events",
     });
-    const html = await (await cardApp.request("/card")).text();
     expect(html).not.toMatch(tbdCopy);
     expect(html).not.toContain("event-venue");
   });
 
-  it("Kit: venue-less list cards stay clean (no TBD, no venue row)", async () => {
+  it("Component: venue-less list cards stay clean (no TBD, no venue row)", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     const store = kitStore({ location: "The lobby" });
     const model = await kitResolve(store, GUEST);
@@ -835,8 +827,8 @@ describe("leak assertions: no attendee names/ids in non-member renders", () => {
   ];
   const jsonSecrets = [`"name":"ann"`, `"name":"bob"`, ANN_ID, BOB_ID];
 
-  it("Hono: guest and non-member HTML carry no attendee identity", async () => {
-    const source = honoFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
+  it("Served page: guest and non-member HTML carry no attendee identity", async () => {
+    const source = servedFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
     for (const cookie of [undefined, await source.outsiderCookie()]) {
       const res = await source.request(cookie);
       expect(res.status).toBe(200);
@@ -847,7 +839,7 @@ describe("leak assertions: no attendee names/ids in non-member renders", () => {
     }
   });
 
-  it("Kit: guest and non-member HTML + __data.json carry no attendee identity", async () => {
+  it("Component: guest and non-member HTML + __data.json carry no attendee identity", async () => {
     const { renderDetail } = await buildKitDetailBundle();
     for (const session of [GUEST, outsiderKitSession()]) {
       const { html, model } = await kitHtml(renderDetail, kitStore(), session);
@@ -862,10 +854,10 @@ describe("leak assertions: no attendee names/ids in non-member renders", () => {
     }
   });
 
-  it("control: members still see the linked roster on both twins", async () => {
-    const source = honoFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
-    const honoHtml = await (await source.request(await source.memberCookie())).text();
-    expect(honoHtml).toContain(`<a href="/members/${ANN_ID}">ann</a>`);
+  it("control: members still see the linked roster on the served page and component", async () => {
+    const source = servedFixture({ attendeeRows: ATTENDEES, goingCount: 2 });
+    const servedHtml = await (await source.request(await source.memberCookie())).text();
+    expect(servedHtml).toContain(`<a href="/members/${ANN_ID}">ann</a>`);
     const { renderDetail } = await buildKitDetailBundle();
     const { html: kitHtmlText } = await kitHtml(renderDetail, kitStore(), memberKitSession());
     expect(kitHtmlText).toContain(`href="/members/${ANN_ID}"`);

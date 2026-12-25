@@ -233,7 +233,7 @@ describe("Kit error shell reads nothing and suggests nothing", () => {
 describe("Kit recovery UX the build must not change", () => {
   it("keeps the 404 recovery links alongside the form", () => {
     const html = renderOffline(404);
-    expect(html).toContain('href="/auth/discord" data-testid="error-join">Join with Discord</a>');
+    expect(html).toContain('href="/join" data-testid="error-join">Join with Discord</a>');
     expect(html).toContain('href="/" data-testid="error-home">Back to the homepage</a>');
     expect(html).toContain('href="/events" data-testid="error-all-events">Browse all events</a>');
   });

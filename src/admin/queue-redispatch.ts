@@ -1,6 +1,6 @@
-import type { Context, Next } from "hono";
+import { type Context, type Next } from "../http/context";
 import postgres from "postgres";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
 import type { Env } from "../env";
 import {
   loadRedispatchCandidate,
@@ -65,7 +65,7 @@ async function dispatchRedispatch(
       idempotencyKey,
     );
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 
@@ -95,16 +95,15 @@ export async function recordQueueRedispatchAccess(
           outcome: { before: null, after: outcome },
         })})`;
   } finally {
-    await sql.end({ timeout: 1 });
+    await closeClientOrThrow(sql, 1);
   }
 }
 
 /**
- * Register before adminGuard. Same staging/default-off gating and principal
+ * Run before adminGuard. Same staging/default-off gating and principal
  * check as the preview admission: disabled means no session or source lookup.
  * The handler writes its own audit receipts before dispatching or refusing,
  * so this middleware only gates and never touches the trail.
- * https://hono.dev/docs/guides/middleware#execution-order
  */
 export async function queueRedispatchAdmission(c: Context<QueuePreviewVars>, next: Next) {
   c.header("cache-control", "private, no-store");
@@ -150,17 +149,6 @@ export function queueRedispatchInput(c: Context<QueuePreviewVars>, selector: str
   if (id === null || new URL(c.req.url).search !== "")
     return bufferedMemberJson(c, { error: "invalid_failure_id" }, 422);
   return id;
-}
-
-export async function queueRedispatchPreThrottleRefusal(c: Context<QueuePreviewVars>, next: Next) {
-  const id = queueRedispatchInput(c, c.req.param("id") ?? "");
-  if (typeof id !== "number") return id;
-  await next();
-}
-
-export async function queueRedispatchHandler(c: Context<QueuePreviewVars>) {
-  const id = queueRedispatchInput(c, c.req.param("id") ?? "");
-  return typeof id === "number" ? respondQueueRedispatch(c, id) : id;
 }
 
 export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: number) {

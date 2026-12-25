@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recomputeModerator } from "../src/roles";
 import type { Sql } from "../src/sessions";
@@ -10,16 +10,15 @@ const BOT_TOKEN = "***synthetic-class-bound-bot-token***";
 const ROLE_ID = "123456789012345678";
 
 function probeApp(throttleStore: () => Promise<Sql | null>) {
-  const app = new Hono<{ Bindings: EnvWithThrottle }>();
-  app.get("/probe", async (c) => {
-    const limited = await throttleGuard(c, "probe", 10);
-    if (limited) return limited;
-    return c.json({ limited: false });
-  });
-  return () =>
-    app.request("/probe", { headers: { "cf-connecting-ip": "192.0.2.44" } }, {
-      THROTTLE_STORE: throttleStore,
-    } as unknown as EnvWithThrottle);
+  return async () => {
+    const request = new Request("https://example.test/probe", {
+      headers: { "cf-connecting-ip": "192.0.2.44" },
+    });
+    const c = requestContext(request, {
+      env: { THROTTLE_STORE: throttleStore } as EnvWithThrottle,
+    });
+    return (await throttleGuard(c, "probe", 10)) ?? c.json({ limited: false });
+  };
 }
 
 function namedError(name: string): Error {

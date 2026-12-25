@@ -1,7 +1,6 @@
 import { test, expect } from "./fixtures";
 
 const BLOCKED_CODE = "e2e-blocked-code";
-const INVITE_URL = "https://discord.gg/e2e-never-follow";
 const MEMBER_PUT =
   "PUT https://discord.com/api/v10/guilds/326474832151838730/members/900000000000001398";
 
@@ -36,7 +35,7 @@ test("bot-refused join renders the blocked copy with retry and invite, without s
   expect(await retry.getAttribute("href")).toBe("/join/discord");
   const invite = page.getByTestId("recovery-invite");
   await expect(invite).toBeVisible();
-  expect(await invite.getAttribute("href")).toBe(INVITE_URL);
+  expect(await invite.getAttribute("href")).toBe("/join");
   for (const other of [
     "Join cancelled",
     "Discord is unreachable",

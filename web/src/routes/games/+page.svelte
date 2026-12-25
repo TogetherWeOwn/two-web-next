@@ -1,7 +1,7 @@
 <script lang="ts">
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import GamesFilterForm from "#lib/GamesFilterForm.svelte";
 import Tag from "#lib/Tag.svelte";
 import type { PageProps } from "./$types";
@@ -32,7 +32,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
       <ul class="games" role="list">
         {#each cards as game (game.slug)}
           <li>
-            <article class="game-card">
+            <article class="game-card card">
               {#if game.coverUrl}
                 <img src={game.coverUrl} alt="" width="264" height="374" loading={featured ? "eager" : "lazy"} referrerpolicy="no-referrer" />
               {:else}
@@ -60,16 +60,16 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
 {/snippet}
 
 {#snippet catalogControls()}
-  <nav class="sorts" id="sort-and-filter" tabindex="-1" aria-label="Sort games">
-    {#if data.filters}<span class="label">Sort by</span>{/if}
+  <nav class="chips" id="sort-and-filter" tabindex="-1" aria-label="Sort games">
+    {#if data.filters}<span>Sort by</span>{/if}
     {#each data.sorts as item (item.value)}
       <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
     {/each}
   </nav>
   {#if data.filters}
     {@const f = data.filters}
-    <nav class="sorts" aria-label="Game collections">
-      <span class="label">Collections</span>
+    <nav class="chips" aria-label="Game collections">
+      <span>Collections</span>
       {#each f.presets as item (item.value)}
         <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
       {/each}
@@ -79,7 +79,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
 {/snippet}
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
-<Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
+<EmberShell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
   theme="schedule" scheduleStyles={false} mainClass="games-page"
   description={data.collection?.description ?? "Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one."}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
@@ -92,7 +92,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
         <label for="game-title-search">Search by title</label>
         <div class="search-controls">
           <input id="game-title-search" name="q" type="search" value={search.value} maxlength={search.maxLength} />
-          <button type="submit" class="btn">Search</button>
+          <button type="submit" class="btn secondary">Search</button>
         </div>
         {#if search.value && !data.games.length && !data.clearSubscriptionHref}<p>No games match your search.</p>{/if}
         {#if search.clearHref}
@@ -104,7 +104,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
       </form>
     </search>
   {/if}
-  {#if data.collection}<p>{data.collection.description}</p>{/if}
+  {#if data.collection}<p class="lead">{data.collection.description}</p>{/if}
   {#if data.discovery}
     {@const d = data.discovery}
     {@const shelves = d.featured || d.best.length || d.lows.length || d.upcoming.length || d.recent.length || popular.length || d.free.length}
@@ -123,7 +123,7 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
     <ul class="games" id="results" tabindex="-1" role="list">
       {#each data.games as game (game.slug)}
         <li>
-          <article class="game-card">
+          <article class="game-card card">
             {#if game.coverUrl}
               <picture>
                 <source media="(max-width: 448px) and (max-width: 28rem) and (max-resolution: 1dppx)"
@@ -171,75 +171,52 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
     {#if data.games.length}<p><a href="#results">Back to results</a></p>{/if}
     {@render catalogControls()}
   {/if}
-  <p>Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
+  <p class="muted">Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
   {#if data.rank}
     {#if data.rank.scope === "global"}
-      <p>{data.rank.label}: {data.rank.detail}. Source: <a href={data.rank.url} rel="noreferrer">{data.rank.source}</a>. Global ranks use worldwide public sources only, never member data.</p>
+      <p class="muted">{data.rank.label}: {data.rank.detail}. Source: <a href={data.rank.url} rel="noreferrer">{data.rank.source}</a>. Global ranks use worldwide public sources only, never member data.</p>
     {:else}
-      <p>{data.rank.label} ranks games by {data.rank.source}. Community ranks count member accounts, skip opted-out accounts and show only as Top 100, 250, 500 or 1,000.</p>
+      <p class="muted">{data.rank.label} ranks games by {data.rank.source}. Community ranks count member accounts, skip opted-out accounts and show only as Top 100, 250, 500 or 1,000.</p>
     {/if}
   {/if}
   <IgdbAttribution />
-</Shell>
+</EmberShell>
 
 <style>
-  h1 {
-    font-size: min(11.25vw, clamp(3rem, 7vw, 5rem));
-    margin: 0.5rem 0 1rem;
-  }
-  :global(.games-page a:not(.btn)) {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-  .title-search { margin-block: 1rem; }
-  .title-search form { display: grid; gap: 0.375rem; max-inline-size: 26rem; }
-  .title-search label { font-weight: 700; }
-  .search-links { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+  .title-search { margin-block: 0 1.25rem; }
+  .title-search form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-inline-size: 26rem; }
+  .search-links { display: flex; flex-wrap: wrap; gap: 6px 1rem; }
   .search-controls { display: flex; gap: 0.5rem; }
-  .search-controls input {
-    flex: 1;
-    min-inline-size: 0;
-    min-block-size: 2.75rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--t3);
-    border-radius: var(--radius-s);
-    background: var(--g0);
-    color: var(--t1);
-    font: inherit;
-  }
-  .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
-  #results, #sort-and-filter { scroll-margin-block-start: 4.5rem; }
-  .sorts a[aria-current="true"] { color: var(--t1); font-weight: 700; text-decoration: underline 2px var(--ember); }
-  .sorts a:active { text-decoration-style: double; }
-  .label { color: var(--t2); font-size: 0.875rem; }
-  .shelf { margin-block: 1.5rem; }
+  .search-controls input { flex: 1; min-inline-size: 0; }
+  .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1.25rem; }
+  .pages a, .search-links a { display: inline-flex; align-items: center; min-height: 40px; }
+  #results, #sort-and-filter { scroll-margin-block-start: 5.25rem; }
+  .shelf { margin-block: 1.75rem; padding: 0; border: 0; }
   .shelf-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; }
   .games {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
     gap: 1rem;
     list-style: none;
+    margin: 0 0 1.25rem;
     padding: 0;
   }
-  .game-card {
-    height: 100%;
-    border: 1px solid var(--border);
-    border-radius: 0.75rem;
-    background: var(--g2) var(--ember-panel);
-    padding: 0.75rem;
-  }
+  .game-card { position: relative; box-sizing: border-box; height: 100%; padding: 0.75rem; }
+  .game-card:has(.card-title :global(a:hover)) { border-color: var(--ember); }
   img, .cover {
     display: block;
     width: 100%;
     height: auto;
     aspect-ratio: 264 / 374;
     object-fit: cover;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-m);
     margin-block-end: 0.75rem;
   }
-  .cover { border: 1px dashed var(--border); }
-  .card-title { font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; margin: 0 0 0.5rem; }
+  .cover { background: var(--g3); }
+  .card-title { font-size: 1.05rem; line-height: 1.25; overflow-wrap: anywhere; margin: 0 0 0.375rem; }
+  .card-title :global(a) { color: inherit; text-decoration: none; }
+  .card-title :global(a)::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-l); }
+  .price a { position: relative; }
   .featured .games { grid-template-columns: 1fr; }
   .featured .game-card {
     display: grid;
@@ -249,8 +226,8 @@ const resultsFirst = $derived(Boolean(data.titleSearch?.value));
   }
   .featured :is(img, .cover) { margin: 0; }
   p { margin: 0 0 0.375rem; }
-  .meta { color: var(--color-lobby-muted); font-size: 0.875rem; }
-  .price { font-size: 0.875rem; }
+  .meta { color: var(--t3); font-size: var(--text-small); }
+  .price { font-size: var(--text-small); }
   .badges { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-block: 0.5rem; }
   .badges :global(.tag) { max-width: 100%; white-space: normal; line-height: 1.2; }
   @media (max-width: 35rem) {

@@ -57,7 +57,7 @@ const label = (game: GuestGame) => {
             <input type="hidden" name="intent" value="remove" />
             <input type="hidden" name="offer" value={offerKey(game)} />
             <input type="hidden" name="return" value={returnTo} />
-            <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} {label(game)}">Remove</button>
+            <button type="submit" class="btn secondary" aria-label="Remove {game.name} {label(game)}">Remove</button>
           </form>
         </li>
       {/each}
@@ -74,7 +74,7 @@ const label = (game: GuestGame) => {
           {/each}
         </fieldset>
         <button type="submit" class="btn">Copy chosen games</button>
-        <a class="btn profile-secondary" href={GUEST_COPY_DECLINED}>Not now</a>
+        <a class="btn secondary" href={GUEST_COPY_DECLINED}>Not now</a>
       </form>
     {/if}
   {/if}

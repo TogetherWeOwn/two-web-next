@@ -1,3 +1,4 @@
+import { readResponseJson } from "../../lib/response-body.mjs";
 import type { JobsEnv } from "../env";
 import { httpsUrl, humbleImpactUrl, merchantHttpsUrl, merchantProductUrl } from "./deal-links";
 import type { DealStore, StorePrice } from "./deal-prices";
@@ -61,24 +62,7 @@ async function fetchJson(fetcher: typeof fetch, url: URL, authorization?: string
     if (response.status === 404) return undefined;
     throw new Error(`Store feed request failed (${response.status})`);
   }
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-  const reader = response.body.getReader();
-  let text = "";
-  let size = 0;
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) return JSON.parse(text + decoder.decode()) as unknown;
-      size += chunk.value.byteLength;
-      if (size > MAX_RESPONSE) {
-        void reader.cancel().catch(() => {});
-        throw new Error("Store feed response exceeded the size limit");
-      }
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
+  return readResponseJson(response, MAX_RESPONSE, { fatal: true });
 }
 
 const cents = (value: unknown): value is number =>

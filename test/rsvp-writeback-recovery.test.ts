@@ -1,6 +1,6 @@
 // route-inventory: PUT /events/:key/rsvp
 import { and, eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

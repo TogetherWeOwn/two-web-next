@@ -10,6 +10,7 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { listVisibleFeatured } from "../src/featured";
+import { FALLBACK_RANKS } from "../src/home-copy";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 vi.mock("postgres", () => ({
@@ -271,8 +272,11 @@ describe("Kit home shares one settled live counts read", () => {
       memberCount: scenario.legacyCount,
       onlineCount: scenario.legacyCount === null ? null : 0,
       ranks: scenario.ranksError
-        ? []
-        : [{ key: "prospect", label: "Fixture Rank", memberCount: 24 }],
+        ? FALLBACK_RANKS
+        : [
+            { key: "prospect", label: "Fixture Rank", memberCount: 24 },
+            { key: "member", label: "Member", memberCount: null },
+          ],
     };
     const countsSnapshot = scenario.liveError
       ? null
@@ -293,7 +297,7 @@ describe("Kit home shares one settled live counts read", () => {
     } else {
       expect(html).not.toContain("Last seen");
     }
-    expect(html).toContain(scenario.ranksError ? "Legend" : "Fixture Rank");
+    expect(html).toContain(scenario.ranksError ? "<dt>Prospect</dt>" : "<dt>Fixture Rank</dt>");
     expect(queries.filter((query) => query.includes("web_v1.live_counts"))).toHaveLength(1);
     expect(queries.filter((query) => query.includes("web_v1.rank_counts"))).toHaveLength(1);
     await load(args);

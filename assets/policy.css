@@ -1,0 +1,111 @@
+@import "../web/src/lib/site-header.css";
+@import "../web/src/lib/ember-header.css";
+@import "../web/src/lib/ember-footer.css";
+
+/* The shared header styles use names that only the SvelteKit pages define. */
+.base-theme .ember-header {
+  --g1: var(--two-color-bg-surface);
+  --t1: var(--two-color-text-primary);
+  --t2: var(--two-color-text-secondary);
+  --color-hair2: var(--two-color-hair-2);
+  --font-weight-medium: var(--two-font-weight-medium);
+  --radius-pill: var(--two-radius-pill);
+  --space-2: var(--two-space-2);
+  --space-4: var(--two-space-4);
+}
+
+.base-theme main#main:has(> .policy) {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 56px var(--two-layout-gutter-compact) 40px;
+}
+.policy {
+  color: var(--two-color-text-secondary);
+  font:
+    var(--two-font-weight-regular) var(--two-font-size-body) / var(--two-line-height-reading)
+    var(--two-font-ui);
+  overflow-wrap: break-word;
+}
+.base-theme .policy :is(h1, h2, h3) {
+  color: var(--two-color-text-primary);
+  font-family: var(--two-font-ui);
+  font-weight: var(--two-font-weight-semibold);
+  text-transform: none;
+  text-wrap: balance;
+}
+.base-theme .policy h1 {
+  margin: 0;
+  font-size: clamp(36px, 9vw, 48px);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.base-theme .policy h2 {
+  margin: 36px 0 12px;
+  font-size: 26px;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.base-theme .policy h3 {
+  margin: 24px 0 6px;
+  font-size: 18px;
+  letter-spacing: normal;
+  line-height: 1.35;
+}
+.policy p {
+  margin: 0 0 16px;
+}
+.policy > ul {
+  margin: 0 0 16px;
+  padding-inline-start: 22px;
+}
+.policy > ul li + li {
+  margin-top: 8px;
+}
+.policy a {
+  color: var(--two-color-text-link);
+}
+.policy a:focus-visible {
+  outline: 2px solid var(--two-color-focus-ring);
+  outline-offset: 3px;
+}
+.policy strong {
+  color: var(--two-color-text-primary);
+}
+.policy code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--two-color-bg-raised);
+  color: var(--two-color-text-primary);
+  font-family: var(--two-font-data);
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+.policy .policy-date {
+  margin: 12px 0 34px;
+  color: var(--two-color-text-tertiary);
+}
+.policy-contents :is(ol, ul) {
+  margin: 0;
+  padding-inline-start: 28px;
+  color: var(--two-color-text-tertiary);
+}
+.policy-contents li::marker {
+  font-variant-numeric: normal;
+}
+.policy-contents ul {
+  padding-inline-start: 20px;
+  list-style: disc;
+}
+.policy-contents a {
+  display: inline-block;
+  padding-block: 4px;
+  text-decoration: none;
+}
+.policy-contents a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.policy hr {
+  margin: 36px 0;
+  border: 0;
+  border-top: 1px solid var(--two-color-hair-2);
+}

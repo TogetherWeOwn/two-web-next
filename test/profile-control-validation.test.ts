@@ -1,8 +1,8 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { profileClientErrors } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { validateProfile } from "../src/profiles/validation";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
@@ -182,7 +182,7 @@ describe("profile control-character validation", () => {
     });
     expect(validateProfile({ ...valid, timezone: "Mars/Base" })).toEqual({
       ok: false,
-      errors: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." },
+      errors: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." },
     });
   });
 });

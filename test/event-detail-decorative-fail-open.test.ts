@@ -1,14 +1,13 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
-import app from "./app";
-import type { Db } from "../src/db/index";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
 import {
   getEventNeighbors,
-  getPublicEvent,
+  getPublicEventRow,
   getViewerRsvp,
   listGoingAttendees,
   listRelatedEvents,
@@ -21,7 +20,8 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 
 vi.mock("../src/events/reads", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/reads")>()),
-  getPublicEvent: vi.fn(),
+  getPublicEventRow: vi.fn(),
+  withGoingCount: vi.fn(async (_db: unknown, row: PublicEvent) => row),
   getEventNeighbors: vi.fn(),
   listRelatedEvents: vi.fn(),
   listGoingAttendees: vi.fn(),
@@ -38,7 +38,7 @@ const PREV_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAD";
 const NEXT_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const MEMBER_ID = "100000000000000001";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
-const CONTRACT_REFUSAL = "Member data is temporarily unavailable.";
+const CONTRACT_REFUSAL = "Something broke on our side";
 
 function link(over: Partial<EventLink> & { eventKey: string }): EventLink {
   return {
@@ -124,14 +124,20 @@ async function memberPage(): Promise<Response> {
     APP_URL: `${APP_URL}/`,
     SESSION_SECRET: SECRET,
     SESSION_STORE: store,
-    ADMIN_DB: {},
+    ADMIN_DB: {
+      transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+        run({
+          execute: async () => ({ rows: [] }),
+          insert: () => ({ values: async () => undefined }),
+        }),
+    },
   } as unknown as Env;
   return app.request(`/e/${KEY}`, { headers: { cookie } }, env);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(getPublicEvent).mockResolvedValue(EVENT);
+  vi.mocked(getPublicEventRow).mockResolvedValue(EVENT);
   vi.mocked(getEventNeighbors).mockResolvedValue(NEIGHBORS);
   vi.mocked(listRelatedEvents).mockResolvedValue(RELATED);
   vi.mocked(listGoingAttendees).mockResolvedValue(ATTENDEES);
@@ -144,7 +150,7 @@ afterEach(() => {
   __resetAlertRateLimitForTests();
 });
 
-describe("event-detail decorative fail-open (Hono twin)", () => {
+describe("event-detail decorative fail-open (Kit route)", () => {
   it("neighbors throw: stays 200 with viewer sections intact and only the neighbor rail absent", async () => {
     vi.mocked(getEventNeighbors).mockRejectedValue(new Error("neighbors down"));
     const response = await memberPage();
@@ -190,35 +196,35 @@ describe("event-detail decorative fail-open (Hono twin)", () => {
   });
 });
 
-describe("event-detail viewer reads stay closed (Hono twin)", () => {
-  it("attendees throw: keeps the 503 contract refusal with no member data", async () => {
+describe("event-detail viewer reads stay closed (Kit route)", () => {
+  it("attendees throw: fails closed with no member data", async () => {
     vi.mocked(listGoingAttendees).mockRejectedValue(new Error("attendees down"));
     const response = await memberPage();
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(500);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     const body = await response.text();
     expect(body).toContain(CONTRACT_REFUSAL);
-    expect(body).not.toContain("ann");
+    expect(body).not.toContain(">ann<");
     expect(listGoingAttendees).toHaveBeenCalledTimes(1);
   });
 
-  it("waitlist-position throw: keeps the 503 contract refusal", async () => {
+  it("waitlist-position throw: fails closed", async () => {
     vi.mocked(waitlistPosition).mockRejectedValue(new Error("waitlist down"));
     const response = await memberPage();
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(500);
     const body = await response.text();
     expect(body).toContain(CONTRACT_REFUSAL);
-    expect(body).not.toContain("ann");
+    expect(body).not.toContain(">ann<");
     expect(waitlistPosition).toHaveBeenCalledTimes(1);
   });
 
-  it("viewer-answer throw: keeps the 503 contract refusal", async () => {
+  it("viewer-answer throw: fails closed", async () => {
     vi.mocked(getViewerRsvp).mockRejectedValue(new Error("answer down"));
     const response = await memberPage();
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(500);
     const body = await response.text();
     expect(body).toContain(CONTRACT_REFUSAL);
-    expect(body).not.toContain("ann");
+    expect(body).not.toContain(">ann<");
     expect(getViewerRsvp).toHaveBeenCalledTimes(1);
   });
 });

@@ -60,28 +60,22 @@ differs by call site:
 - Absent store allows: [`checkJoinThrottle`](../src/join/service.ts) returns
   `{ limited: false }` for a null store, so a missing database URL/binding
   with no injected test store lets the request through. This holds for both
-  the generic middleware (via [`throttleStore`](../src/throttle.ts)) and the
-  direct join helper (via [`joinStore`](../src/join/route-shared.ts)).
+  the shared guard (via [`throttleStore`](../src/throttle.ts)) and the
+  direct join helper (via [`joinStoreFor`](../src/join/route-shared.ts)).
 - Held-bucket lock contention refuses: a timed-out admission-lock wait (55P03)
   resolves inside [`checkJoinThrottle`](../src/join/service.ts) to
   `{ limited: true, retryAfter: 1 }` with no hit charged — contention on a
   per-client bucket is that same client's burst, so the busy pass answers the
   shared 429 rather than admitting free — and the busy pass still runs the
   best-effort expiry prune below. Any other store error still propagates
-  (generic middleware allows, direct join keeps its outage envelope).
-- Generic middleware catches count failures:
-  [`throttleGuard`](../src/throttle.ts) catches any throw from store
-  acquisition or the count/insert and allows — a missed count beats a 500 on
-  that path.
+  (shared guard allows, direct join keeps its outage envelope).
+- [`checkRequestThrottle`](../src/throttle.ts) allows the request if opening
+  the store, counting hits or inserting a hit throws an error.
 - Direct join allows unclassified store failures, propagates outages:
-  [`joinThrottleVerdict`](../src/join/route-shared.ts) (shared by the Fetch
-  join start and the callback's `throttled` wrapper) awaits the configured store and
-  [`checkJoinThrottle`](../src/join/service.ts) and allows on any throw
-  except a classified transport/server outage (see
-  [`isDatabaseUnavailable`](../src/db/errors.ts)), which it rethrows so the
-  global handler renders the shared 503 envelope (see
-  [`internalErrorHandler`](../src/error-responses.tsx), or
-  [`unhandledEndpointError`](../src/error-responses.tsx) for Kit's join start). The outage matrix pins
+  [`joinThrottleVerdict`](../src/join/route-shared.ts) checks the budget for
+  both the start and the callback. It allows unclassified errors and rethrows
+  [database outages](../src/db/errors.ts) for the shared 503 response.
+  The outage matrix pins
   the classified case: `GET /join/discord` and `GET /join/callback` answer 503
   on a refused Postgres socket (see
   [`test/db-outage-matrix.test.ts`](../test/db-outage-matrix.test.ts)). Non-error
@@ -89,10 +83,8 @@ differs by call site:
   before the expired-link recovery, preserving that classified-outage 503 with
   no count, lock, hit insertion or prune. Missing stores still allow recovery;
   unclassified query failures are ignored without logging their details.
-- Profile write allows store failures:
-  [`admitWrite`](../src/profiles/routes-admission.ts) catches any throw from
-  the throttle check and allows, and a missing database URL allows without a
-  store — a missed count beats a 500 on that path.
+- [Profile writes](../src/profiles/kit-write.ts) allow the request if the
+  throttle store fails or the database URL is missing.
 - RSVP propagates store failures:
   [`writeRsvp` and `withdrawRsvp`](../src/events/rsvp.ts) run the
   [`chargeThrottle`](../src/events/rsvp.ts) count/insert inside the write
@@ -114,14 +106,14 @@ RSVP writes use
 | Budget | Value | Constant | Buckets and routes |
 | --- | --- | --- | --- |
 | Auth | 10 / 60 s | `AUTH_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | `login-redirect` (`GET /auth/discord`) in [`src/auth/discord-login.ts`](../src/auth/discord-login.ts), `login-callback` (`GET /auth/discord/callback`), `qa-login` (`POST /auth/qa/:identity`) in [`src/auth/routes.ts`](../src/auth/routes.ts) and [`src/auth/qa-login.ts`](../src/auth/qa-login.ts), `login-recover` (`GET /auth/recover`, oversized `?next=` skips spend) in [`src/write-recovery.tsx`](../src/write-recovery.tsx), `alert-probe` in [`src/alert-probe.ts`](../src/alert-probe.ts) |
-| Join | 10 / 60 s | `JOIN_THROTTLE_PER_MINUTE` with `JOIN_THROTTLE_BUCKET = "join"` in [`src/join/service.ts`](../src/join/service.ts) | `join:<clientKey>` shared by `GET /join/discord` and `GET /join/callback` in [`src/join/route-shared.ts`](../src/join/route-shared.ts) (`GET /join` lives in [`src/join/route-page.ts`](../src/join/route-page.ts)) |
-| Write | 30 / 60 s | `WRITE_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | `logout` (`POST /logout` and `POST /logout/everywhere`) in [`src/auth/routes.ts`](../src/auth/routes.ts) and [`src/kit-sign-out.ts`](../src/kit-sign-out.ts) shares one budget across both routes and renderers. `event-write` on `POST /events`, `PATCH /events/:key` and `POST /events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}` in [`src/events/routes-writes.ts`](../src/events/routes-writes.ts). The default-off Kit event endpoints use the same bucket via [`src/events/kit-event-write-fetch.ts`](../src/events/kit-event-write-fetch.ts). `saved-games:<clientKey>` is shared by the save and remove forms on `POST /saved-games` in [`web/src/routes/saved-games/+server.ts`](../web/src/routes/saved-games/+server.ts), charged after the origin check and body cap; the copy intent spends the `account-games` budgets instead. |
-| Admin write | 30 / 60 s | `WRITE_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | `admin-write:<clientKey>` shared by [`src/admin/routes.tsx`](../src/admin/routes.tsx) (`POST /admin/queue/failed/:id/redispatch`, `POST /admin/events`, `POST /admin/events/:key`, `POST /admin/events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}`, `POST /admin/featured`, `POST /admin/featured/:id`, `POST /admin/featured/:id/unpublish`, `POST /admin/featured/:id/delete`, `PATCH /admin/affiliate-programs/:store`), the Kit event create, update, publish, cancel, duplicate, RSVP pause and RSVP reopen submissions in [`src/admin/event-form.tsx`](../src/admin/event-form.tsx), the Kit featured create, update, delete and unpublish submissions in [`src/admin/featured-actions.ts`](../src/admin/featured-actions.ts), Kit affiliate admission in [`src/admin/kit-affiliate-programs.ts`](../src/admin/kit-affiliate-programs.ts), Kit game review decisions (`POST /admin/game-reviews/:id`) in [`src/admin/kit-game-reviews.ts`](../src/admin/kit-game-reviews.ts), the staging Kit redispatch endpoint in [`src/admin/kit-queue-redispatch.ts`](../src/admin/kit-queue-redispatch.ts), and the loopback-only Kit fixture's `POST /admin/reconciliation/:key` in [`src/admin/kit-reconciliation-write.ts`](../src/admin/kit-reconciliation-write.ts) |
-| Profile write | 30 / 60 s | `PROFILE_WRITE_THROTTLE_PER_MINUTE` in [`src/profiles/routes-admission.ts`](../src/profiles/routes-admission.ts) | `profile-write:<viewerId>` per member on `PATCH /members/:user` and form-override `POST /members/:user` in [`src/profiles/routes-writes.tsx`](../src/profiles/routes-writes.tsx) via [`admitWrite`](../src/profiles/routes-admission.ts) |
+| Join | 10 / 60 s | `JOIN_THROTTLE_PER_MINUTE` with `JOIN_THROTTLE_BUCKET = "join"` in [`src/join/service.ts`](../src/join/service.ts) | `join:<clientKey>` shared by `GET /join/discord` and `GET /join/callback` in [`src/join/route-shared.ts`](../src/join/route-shared.ts) (`GET /join` lives in [`web/src/routes/join/+page.server.ts`](../web/src/routes/join/+page.server.ts)) |
+| Write | 30 / 60 s | `WRITE_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | [`src/kit-sign-out.ts`](../src/kit-sign-out.ts) shares the `logout` bucket across `POST /logout` and `POST /logout/everywhere`. [`src/events/kit-event-write-fetch.ts`](../src/events/kit-event-write-fetch.ts) charges `event-write` on `POST /events`, `PATCH /events/:key` and `POST /events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}`. `saved-games:<clientKey>` is shared by the save and remove forms on `POST /saved-games` in [`web/src/routes/saved-games/+server.ts`](../web/src/routes/saved-games/+server.ts), charged after the origin check and body cap; the copy intent spends the `account-games` budgets instead. |
+| Admin write | 30 / 60 s | `WRITE_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | These routes share `admin-write:<clientKey>`. [`src/admin/event-form.tsx`](../src/admin/event-form.tsx) handles `POST /admin/events`, `POST /admin/events/:key` and `POST /admin/events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}`. [`src/admin/featured-actions.ts`](../src/admin/featured-actions.ts) handles `POST /admin/featured`, `POST /admin/featured/:id`, `POST /admin/featured/:id/unpublish` and `POST /admin/featured/:id/delete`. [`src/admin/kit-affiliate-programs.ts`](../src/admin/kit-affiliate-programs.ts) handles `PATCH /admin/affiliate-programs/:store`. [`src/admin/kit-game-reviews.ts`](../src/admin/kit-game-reviews.ts) handles `POST /admin/game-reviews/:id`. [`src/admin/kit-queue-redispatch.ts`](../src/admin/kit-queue-redispatch.ts) handles `POST /admin/queue/failed/:id/redispatch` on staging. [`src/admin/kit-reconciliation-write.ts`](../src/admin/kit-reconciliation-write.ts) handles the loopback fixture's `POST /admin/reconciliation/:key`. |
+| Profile write | 30 / 60 s | `PROFILE_WRITE_THROTTLE_PER_MINUTE` in [`src/profiles/routes-admission.ts`](../src/profiles/routes-admission.ts) | [`src/profiles/kit-write.ts`](../src/profiles/kit-write.ts) uses [`src/profiles/patch-core.ts`](../src/profiles/patch-core.ts) to charge `profile-write:<viewerId>` per member on `PATCH /members/:user` and form-override `POST /members/:user`. |
 | Steam login and profile sync | 10 / 60 s each | `AUTH_THROTTLE_PER_MINUTE` in [`src/throttle.ts`](../src/throttle.ts) | `steam-login:<clientKey>` for `GET /auth/steam/login` and `steam-sync:<clientKey>` for the profile form. |
 | Steam member sync | 1 / 60 s | `steamManualSyncThrottle` in [`src/steam/sync.ts`](../src/steam/sync.ts) | `steam-sync-member:<discordId>` is shared by API and profile requests and survives consent changes. |
 | Public event reads | 60 / 60 s | `PUBLIC_EVENT_READS_PER_MINUTE` in [`src/events/routes-shared.ts`](../src/events/routes-shared.ts) | `events-read:<clientKey>` across public event pages and feeds; see [`event-read-admission.md`](event-read-admission.md) |
-| Shared public reads | 60 / 60 s | `PUBLIC_EVENT_READS_PER_MINUTE` via `checkPublicReadBudget` in [`src/events/routes-shared.ts`](../src/events/routes-shared.ts) | `events-read:<clientKey>`, shared by public event reads, `GET /api/public/*` (via `admitted` in [`src/public-data/routes.ts`](../src/public-data/routes.ts)) and `POST /mcp` (via [`src/mcp/routes.ts`](../src/mcp/routes.ts) under both owners) |
+| Shared public reads | 60 / 60 s | `PUBLIC_EVENT_READS_PER_MINUTE` via `checkPublicReadBudget` in [`src/events/routes-shared.ts`](../src/events/routes-shared.ts) | `events-read:<clientKey>`, shared by public event reads, `GET /api/public/*` (via `admitted` in [`src/public-data/routes.ts`](../src/public-data/routes.ts)) and `POST /mcp` (via [`src/mcp/routes.ts`](../src/mcp/routes.ts)) |
 | RSVP write | 12 / 60 s | `RSVP_RATE_LIMIT` (`maxAttempts: 12`, `decaySeconds: 60`) in [`src/islands/contracts-rsvp-button.ts`](../src/islands/contracts-rsvp-button.ts) | `rsvp-write:<userId>` per member, shared by RSVP PUT and DELETE across events in [`src/events/rsvp.ts`](../src/events/rsvp.ts) |
 | Staging voice self-move | 10 / 60 s | `AUTH_THROTTLE_PER_MINUTE` | `staging-voice-move:<clientKey>` in [`src/probes/staging-voice-move.ts`](../src/probes/staging-voice-move.ts) after the staging flag, origin and body cap |
 
@@ -169,9 +161,9 @@ wall-clock minute still spends one budget. RSVP PUT
 policy refusals (`not_found`, closed events) and DELETE `not_found` return
 before the charge in
 [`chargeThrottle`](../src/events/rsvp.ts) and spend nothing; other paths spend
-before policy is judged — the generic middleware charges before the handler
+before policy is judged — the shared guard charges before the handler
 runs, and profile-write 403s charge before the owner check in
-[`admitWrite`](../src/profiles/routes-admission.ts). The QA seam is the
+[`admitProfilePatch`](../src/profiles/patch-core.ts). The QA seam is the
 exception: its identity/token gate runs before the shared `qa-login` throttle (same
 shape as `/__probe/alert` in [`src/alert-probe.ts`](../src/alert-probe.ts)),
 so unauthenticated probes 404 without spending the shared `qa-login` bucket and
@@ -180,7 +172,7 @@ charge the bucket. Failed guesses are not free, though: both QA-token gates
 draw on the per-client, per-isolate attempt budget in
 [`src/qa.ts`](../src/qa.ts) (`QA_ATTEMPT_CAPACITY` attempts, refilling one
 per second, the ops-token shape in
-[`src/admin/ops-overrides.tsx`](../src/admin/ops-overrides.tsx)). A presented
+[`src/admin/ops-overrides.ts`](../src/admin/ops-overrides.ts)). A presented
 token takes an attempt before the digest comparison and a match refunds it,
 so only failures drain a client; an exhausted budget answers the same 404
 before any comparison runs. It is DB-free and is not a `web_throttle_hits`
@@ -217,7 +209,7 @@ the window); the join-path prune uses `now()`. The table and its
 with the Drizzle shape in
 [`src/db/schema.ts`](../src/db/schema.ts). The request path performs no DDL
 and the runtime role stays read/write-only (see
-[`throttleStore`](../src/throttle.ts) and [`joinStore`](../src/join/route-shared.ts)).
+[`throttleStore`](../src/throttle.ts) and [`joinStoreFor`](../src/join/route-shared.ts)).
 [`migrateJoin`](../src/join/service.ts) is a fixture helper only: it replays
 the same shape so disposable test schemas match migrated databases, and
 production must not call it. The 5-minute retention is five times
@@ -233,7 +225,7 @@ IPv4 rows retain their keys.
 
 `test/throttle-client-key.test.ts` proves shared and distinct prefixes, mapped
 IPv4 equivalence, unchanged IPv4 keys, fallback precedence and malformed values
-through both middleware and in-handler guards, using an in-memory SQL double.
+through the shared guard on reads and writes with an in-memory SQL double.
 These tests do not claim a live Cloudflare IPv6 source-address probe. That
 verification needs an authorized IPv6-capable client and a deployed revision;
 client-supplied headers on a live request cannot stand in for distinct source

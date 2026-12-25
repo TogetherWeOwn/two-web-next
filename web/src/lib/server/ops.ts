@@ -4,7 +4,7 @@ import { opsCrossOriginResponse } from "../../../../src/error-responses";
 import { fetchKitStagingVoiceProbe } from "../../../../src/probes/staging-voice-move";
 
 export function opsOriginRefusal(request: Request, requestId: string) {
-  return opsCrossOriginResponse(request, env.DISCORD_INVITE_URL, requestId);
+  return opsCrossOriginResponse(request, requestId);
 }
 
 export function respondToStagingVoiceProbe({

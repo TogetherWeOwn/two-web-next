@@ -1,8 +1,6 @@
-import { jsx } from "hono/jsx/jsx-runtime";
-import { EventsCalendarPage } from "../../src/events/pages";
 import type { PublicEvent } from "../../src/events/reads";
 import type { CalendarState, DiscordTransient } from "../../src/islands/contracts";
-import { renderEventsHtml } from "../../src/kit-events-html";
+import { renderKitEvents } from "./calendar-game-recovery";
 
 export const intervalCases = [
   {
@@ -131,10 +129,8 @@ export const gatheringKey = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 export const gatheringTitle = "Multi-day gathering";
 export type CanonicalFixture = PublicEvent;
 export type CalendarRow = PublicEvent | DiscordTransient;
-export type CalendarTwin = "Hono" | "Kit";
 
 export async function renderCalendar(
-  twin: CalendarTwin,
   upcoming: CalendarRow[],
   options: {
     month?: string;
@@ -173,11 +169,9 @@ export async function renderCalendar(
     canonical: "https://calendar.example.test/events",
     loginReturnTo: options.loginReturnTo ?? "/events",
     joinResult: null,
-    queryTooLong: false,
+    queryTooLong: false as const,
   };
-  return twin === "Hono"
-    ? await jsx(EventsCalendarPage, data).toString()
-    : (await renderEventsHtml(data, {})).body;
+  return (await renderKitEvents(data, {})).body;
 }
 
 function stripTagMarkup(fragment: string): string {

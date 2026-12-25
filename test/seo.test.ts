@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import app, { FALLBACK_INVITE } from "./app";
 import { requestApp } from "./helpers/fetch-app";
 import { readCounts } from "../src/counts";
+import { FALLBACK_RANKS } from "../src/home-copy";
 import type { Env } from "../src/env";
 import {
   buildRobots,
@@ -107,7 +108,11 @@ describe("funnel leaves (DB-free floor)", () => {
 
 describe("homepage degraded fallback", () => {
   it("renders 200 with no member count when the bot DB is down", async () => {
-    expect(await readCounts(env)).toEqual({ memberCount: null, onlineCount: null, ranks: [] });
+    expect(await readCounts(env)).toEqual({
+      memberCount: null,
+      onlineCount: null,
+      ranks: FALLBACK_RANKS,
+    });
     const res = await app.request("/", {}, env);
     expect(res.status).toBe(200);
     const html = await res.text();

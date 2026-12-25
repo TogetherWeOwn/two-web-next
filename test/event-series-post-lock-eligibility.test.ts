@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { updateEvent, type EventRow } from "../src/admin/store";
 import { parseEventForm, ValidationError } from "../src/admin/validation";

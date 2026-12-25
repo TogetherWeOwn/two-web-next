@@ -15,12 +15,10 @@
 // route-inventory: POST /api/agent-events
 // route-inventory: POST /__probe/alert
 // route-inventory: POST /auth/qa/:identity
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import production from "../src/index";
-import { adminApp } from "../src/admin/routes";
-import { sameOrigin } from "../src/same-origin";
+import production from "./app";
+import { adminApp } from "./helpers/admin-app";
 import type { Env } from "../src/env";
 import { EXPIRED_WRITE_COOKIE } from "../src/write-recovery";
 import {
@@ -85,9 +83,7 @@ const untouchedDb = () =>
   );
 
 function mountedAdmin(store: SessionStore) {
-  const app = new Hono<{ Bindings: Env }>();
-  app.use("*", sameOrigin);
-  app.route("/admin", adminApp({ sessionStore: store, db: untouchedDb() as never }));
+  const app = adminApp({ sessionStore: store, db: untouchedDb() as never });
   return (path: string, init?: RequestInit) => app.request(new URL(path, APP_URL), init, env);
 }
 
@@ -327,6 +323,7 @@ describe("admin: every POST bounces on a dead session with no write and no echo"
       });
       expect(res.status).toBe(401);
       expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
         error: "unauthenticated",
         recovery: `/auth/recover?next=${encodeURIComponent(next)}`,
       });
@@ -352,15 +349,19 @@ describe("admin: every POST bounces on a dead session with no write and no echo"
       username: "mod",
       moderator: true,
     });
-    const live = await mountedAdmin(store)("/admin/events", {
-      method: "POST",
-      headers: {
-        cookie: mod,
-        origin: APP_URL,
-        "content-type": "application/x-www-form-urlencoded",
+    const live = await adminApp(store).request(
+      "/admin/events",
+      {
+        method: "POST",
+        headers: {
+          cookie: mod,
+          origin: APP_URL,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ title: DRAFT_INPUT }),
       },
-      body: new URLSearchParams({ title: DRAFT_INPUT }),
-    });
+      env,
+    );
     expect(live.status).toBe(503);
   });
 });
@@ -379,9 +380,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("dead POST writes nothing; the same POST with a fresh session creates the draft", async () => {
       const store = createMemorySessionStore();
       const app = () => {
-        const a = new Hono<{ Bindings: Env }>();
-        a.use("*", sameOrigin);
-        a.route("/admin", adminApp({ sessionStore: store, db: fixture.db }));
+        const a = adminApp({ sessionStore: store, db: fixture.db });
         return a;
       };
       const liveEnv = { ...env, ADMIN_DB: fixture.db } as Env;

@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import {
@@ -109,7 +109,7 @@ describe("rsvp malformed body", () => {
       env,
     );
     expect(guest.status).toBe(303);
-    expect(guest.headers.get("location")).toContain("/join/discord");
+    expect(guest.headers.get("location")).toContain("/auth/discord");
 
     const member = await app.request(
       `/e/${KEY}/rsvp`,

@@ -8,8 +8,6 @@ import type { Env } from "../env";
 
 export type EnvWithAdminDb = Env & { ADMIN_DB?: Db };
 
-// Takes { env } rather than a hono Context so route contexts with extra
-// Variables stay assignable (hono's Context is invariant over Variables).
 export async function dbFor(c: { env: Env }): Promise<Db | null> {
   const injected = (c.env as EnvWithAdminDb).ADMIN_DB;
   if (injected) return memberReadDb(injected);

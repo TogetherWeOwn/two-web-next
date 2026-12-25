@@ -6,13 +6,9 @@ import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
-import { normalizeSection } from "../ci/kit-section-contract.mjs";
 import { resolveRouteOwner, ROUTE_MANIFEST } from "../src/route-ownership";
 import { mdFaq } from "../src/ai-friendly/md";
 import { FAQS, faqPageData } from "../src/faq-content";
-import { transformContentLeafChunk } from "../src/kit-content-chunk";
-import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
-import { FAQS as screenFaqs } from "../src/screens/faq";
 import { canonicalUrl } from "../src/seo";
 import app from "./app";
 import type { Env } from "../src/env";
@@ -55,10 +51,8 @@ async function buildKitFaqBundle(): Promise<{
       `
 import { render } from "svelte/server";
 import Page from ${JSON.stringify(join(worktree, "web/src/routes/faq/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(worktree, "src/leaf-critical-css.ts"))};
 export function renderPage(data) {
-  // Mirror the server load, which merges leafCss into the page data.
-  const { head, body } = render(Page, { props: { data: { ...data, leafCss: LEAF_CRITICAL_CSS } } });
+  const { head, body } = render(Page, { props: { data } });
   return "<head>" + head + "</head><body>" + body + "</body>";
 }
 `,
@@ -104,42 +98,6 @@ export function renderPage(data) {
   }
 }
 
-// Svelte's empty `<!---->` snippet anchors have no Hono counterpart, so they
-// are excised first: zero-width hydration markers, serializer-owned like the
-// markers the shared treatment already strips — never content. Quote
-// entities differ the same way: Hono escapes `'`/`"` in text while Svelte
-// emits them bare, so map the entities before comparing — the contract is
-// the text, never the serializer's escaping.
-function faqListOf(html: string): string {
-  const start = html.indexOf('<div data-testid="faq-list">');
-  if (start === -1) throw new Error("faq list is missing");
-  const tag = /<\/?div\b[^>]*>/g;
-  tag.lastIndex = start;
-  let depth = 0;
-  let end = -1;
-  let match: RegExpExecArray | null;
-  while ((match = tag.exec(html)) !== null) {
-    depth += match[0].startsWith("</") ? -1 : 1;
-    if (depth === 0) {
-      end = match.index + match[0].length;
-      break;
-    }
-  }
-  if (end === -1) throw new Error("faq list never closes");
-  return normalizeSection(
-    html
-      .slice(start, end)
-      .replace(/<!---->/g, "")
-      .replace(/&#x27;|&#39;/g, "'")
-      .replace(/&quot;/g, '"'),
-  );
-}
-
-async function honoFaq() {
-  const res = await app.request("/faq", {}, env);
-  return { res, html: await res.text() };
-}
-
 describe("faq manifest ownership", () => {
   it("ships the native faq route enabled as public reads", () => {
     expect(ROUTE_MANIFEST).toContainEqual({
@@ -150,21 +108,20 @@ describe("faq manifest ownership", () => {
     });
   });
 
-  it("owns /faq on Kit with Hono as the rollback", () => {
+  it("owns /faq on Kit", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/faq" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/faq" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/faq" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/faq" })).toBe("unmatched");
     expect(
       resolveRouteOwner({ method: "GET", path: "/faq" }, [
         { method: "GET", path: "/faq", enabled: false, reads: "public" },
       ]),
-    ).toBe("hono");
+    ).toBe("unmatched");
   });
 });
 
 describe("faq shared content source", () => {
-  it("serves the same question groups to Hono, Markdown and Kit", () => {
-    expect(screenFaqs).toBe(FAQS);
+  it("serves the same question groups to Markdown and Kit", () => {
     expect(SECTION_IDS).toEqual([
       "faq-getting-in",
       "faq-first-week",
@@ -175,7 +132,7 @@ describe("faq shared content source", () => {
       "faq-profile",
       "faq-privacy",
     ]);
-    expect(QUESTION_COUNT).toBe(20);
+    expect(QUESTION_COUNT).toBe(22);
   });
 
   it("links the two public tools from one crawlable FAQ item each", () => {
@@ -203,23 +160,24 @@ describe("faq shared content source", () => {
   });
 });
 
-describe("Hono /faq contract", () => {
+describe("served Kit /faq contract", () => {
   it("answers 200 with the public cache contract and no session surface", async () => {
-    const { res, html } = await honoFaq();
+    const res = await app.request("/faq", {}, env);
+    const html = await res.text();
+    expect(res.headers.get("x-two-renderer")).toBe("kit");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
     expect(res.headers.getSetCookie()).toHaveLength(0);
+    expect(html).toContain('href="/faq.md"');
     expect(html).toContain('data-testid="faq-list"');
     expect(html).toContain('data-testid="faq-join"');
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(html).toContain("How do I join?");
   });
 });
 
-describe("Kit /faq parity with Hono", () => {
+describe("Kit /faq contract", () => {
   let renderPage: (data: ReturnType<typeof faqPageData>) => string;
   let applicationModules: string[];
 
@@ -234,18 +192,11 @@ describe("Kit /faq parity with Hono", () => {
     expect(forbidden).toEqual([]);
   });
 
-  it("renders the identical question list", async () => {
+  it("renders each tool link exactly once in Markdown and Kit", async () => {
     const kitHtml = renderPage(faqPageData(APP_URL));
-    const { html: honoHtml } = await honoFaq();
-    expect(faqListOf(kitHtml)).toBe(faqListOf(honoHtml));
-  });
-
-  it("renders each tool link exactly once in Hono, Markdown and Kit", async () => {
-    const kitHtml = renderPage(faqPageData(APP_URL));
-    const { html: honoHtml } = await honoFaq();
     const markdown = mdFaq(APP_URL);
     for (const href of TOOL_HREFS) {
-      for (const html of [kitHtml, honoHtml]) {
+      for (const html of [kitHtml]) {
         expect(html.split(`<a href="${href}">`)).toHaveLength(2);
       }
       expect(markdown.split(`](${href})`)).toHaveLength(2);
@@ -276,20 +227,14 @@ describe("Kit /faq parity with Hono", () => {
     expect(html).not.toContain('href="/about" aria-current');
     expect(html).not.toContain('href="/rules" aria-current');
     expect(html).not.toContain('href="/privacy" aria-current');
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
+    expect(html).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(html).not.toContain("Sign out");
   });
 
-  it("keeps the markdown-alternate discovery both renderers share", async () => {
+  it("keeps the Markdown alternate link", () => {
     const kit = renderPage(faqPageData(APP_URL));
     for (const token of ['rel="alternate"', 'type="text/markdown"', 'href="/faq.md"']) {
       expect(kit).toContain(token);
-    }
-    const { html: honoHtml } = await honoFaq();
-    for (const token of ['rel="alternate"', 'href="/faq.md"']) {
-      expect(honoHtml).toContain(token);
     }
   });
 
@@ -300,13 +245,11 @@ describe("Kit /faq parity with Hono", () => {
     expect(html).not.toMatch(/DISCORD_BOT_TOKEN/i);
   });
 
-  it("serves the leaf CSS with zero render-blocking stylesheet links", () => {
-    const html = transformContentLeafChunk(renderPage(faqPageData(APP_URL)));
-    expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-    expect(html).toContain('<body class="base-theme content-theme">');
-    expect(html).not.toMatch(/class="[^"]*(lobby-|font-sans)/);
+  it("loads the same stylesheets as the rest of the site", () => {
+    const html = renderPage(faqPageData(APP_URL));
+    for (const href of ["/styles.css", "/theme.css"])
+      expect(html).toContain(`<link rel="stylesheet" href="${href}"`);
+    expect(html).not.toContain("<style");
   });
 
   it("pins the server load contract at the source level", () => {
@@ -319,7 +262,6 @@ describe("Kit /faq parity with Hono", () => {
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
     expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
-    expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     expect(code).toMatch(/faqPageData\(env\.APP_URL,\s*env\.FAQ_LAST_REVIEWED\)/);
   });
 });

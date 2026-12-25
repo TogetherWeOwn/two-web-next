@@ -8,7 +8,6 @@ import { build } from "esbuild";
 import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
-import { Context } from "hono";
 import { startDiscordLogin } from "../src/auth/discord-login";
 import { completeDiscordLogin } from "../src/auth/routes";
 import { signOut } from "../src/auth/sign-out";
@@ -18,6 +17,7 @@ import type { AccountGameLists, GameListKind, SavedEdition } from "../src/games/
 import type { GuestCopyAccount, GuestGame } from "../src/games/guest-games";
 import { kitGuestGamesFamily } from "../src/games/guest-games-route";
 import { offerKey } from "../src/games/offer-selection";
+import { safeNext } from "../src/join/service";
 import { resolveRequestSession } from "../src/kit-session";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { createMemorySessionStore, type SessionStore, type Sql } from "../src/sessions";
@@ -27,6 +27,7 @@ import { htmlText as text } from "./helpers/html-text";
 import { withA1Identity } from "./helpers/a1-identity";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
+import { knownRoster } from "./helpers/known-roster";
 import { authTestDatabaseUrl } from "./helpers/auth-test-db";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 
@@ -417,6 +418,7 @@ async function discord(input: string | URL | Request, init?: RequestInit) {
 /** Follow a sign-in link through the real start and callback handlers; returns the landing. */
 async function signInThrough(browser: Browser, href: string) {
   const env = {
+    ROSTER_STORE: knownRoster,
     ...seams.env,
     DISCORD_CLIENT_ID: "synthetic-client",
     DISCORD_CLIENT_SECRET: "synthetic-client-secret",
@@ -455,8 +457,8 @@ async function signOutThrough(browser: Browser) {
     method: "POST",
     headers: browser.headers({ origin: WEB }),
   });
-  const context = new Context(request, { env: seams.env as unknown as Env });
-  browser.take(await signOut(context, async () => sessions()));
+  const env = seams.env as unknown as Env;
+  browser.take(await signOut(request, env, async () => sessions(), "/logout"));
 }
 
 const signInLink = (html: string) =>
@@ -951,6 +953,21 @@ describe("signing in from a game page with games saved in this browser", () => {
     return { browser, offered, href, landing };
   }
 
+  it("sends a first-time visitor through /join back to the offer, with the list kept", async () => {
+    const browser = new Browser();
+    for (const edition of [A, B]) await saveFrom(browser, edition);
+    const jar = new Map(browser.jar);
+    seams.env.ROSTER_STORE = async () => [];
+    const landing = await signInThrough(
+      browser,
+      signInLink((await gamePage(browser, B.path)).html),
+    );
+    expect(landing).toBe("/join?next=%2Fprofile%23saved-games");
+    expect(safeNext(new URL(landing, WEB).searchParams.get("next"))).toBe("/profile#saved-games");
+    for (const [name, cookie] of jar) expect(browser.jar.get(name)).toEqual(cookie);
+    expect(browser.jar.has(SESSION)).toBe(false);
+  });
+
   it("copies one of each chosen game when the offer is accepted twice", async () => {
     sim().add(MEMBER, "kestrel-run", "ignored");
     const before = sim().state();
@@ -1165,7 +1182,7 @@ describe("Kit hook dispatch of /saved-games", () => {
   ])("routes the save to Kit only with the account lists flag (%#)", async (flags, status) => {
     const request = new Request(`${WEB}/saved-games`, { method: "POST", headers: { origin: WEB } });
     const route = vi.fn(async () => new Response(null, { status: 303 }));
-    const honoFetch = vi.fn(async () => new Response("Not found", { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response("Not found", { status: 404 }));
     const response = await dispatchHookRequest(
       {
         request,
@@ -1174,7 +1191,7 @@ describe("Kit hook dispatch of /saved-games", () => {
         isDataRequest: false,
         locals: {},
       },
-      { appUrl: WEB, apiFamilies: [kitGuestGamesFamily(flags)], honoFetch, resolve: route },
+      { appUrl: WEB, apiFamilies: [kitGuestGamesFamily(flags)], resolveUnmatched, resolve: route },
     );
     expect(response.status).toBe(status);
     expect(route).toHaveBeenCalledTimes(status === 303 ? 1 : 0);

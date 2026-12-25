@@ -24,6 +24,7 @@ import { webSessionGrace, webSessions } from "../src/db/schema";
 import { ERASURE_TABLES, eraseMember } from "../src/member-erasure";
 import { keyedMemberRead, MemberReadRefused, memberReadResponse } from "../src/member-reads";
 import { migrate } from "../src/sessions";
+import { seedAlertEmails } from "./helpers/alert-emails";
 import { useEventReadFixture } from "./helpers/event-read-fixture";
 import type { MemberDataFixture } from "./helpers/member-data-db";
 
@@ -31,6 +32,7 @@ const root = fileURLToPath(new URL("..", import.meta.url).href);
 const drizzleDir = join(root, "drizzle");
 const srcDir = join(root, "src");
 const docsPath = join(root, "docs", "member-erasure.md");
+const ledgerPath = join(root, "docs", "retention-ledger.md");
 
 type LocatedColumn = { table: string; column: string; source: string };
 type ForeignKey = {
@@ -202,6 +204,8 @@ function collectMigrationForeignKeys(): ForeignKey[] {
 
 function auditCoverage(columns: LocatedColumn[], foreignKeys: ForeignKey[]) {
   const docs = readFileSync(docsPath, "utf8");
+  const ledger = readFileSync(ledgerPath, "utf8");
+  const published = new Set([...ledger.matchAll(/^\| `(\w+)`/gm)].map((match) => match[1]!));
   const erased = new Set([...erasureDeleteKeys()].map(([table, column]) => `${table}.${column}`));
   const keyed = new Set(
     columns
@@ -229,6 +233,9 @@ function auditCoverage(columns: LocatedColumn[], foreignKeys: ForeignKey[]) {
         if (cascaded.has(key)) return !docs.includes(`| \`${table}\` | \`${column}\``);
         return RETAINED.has(key) && !docs.includes(table!);
       })
+      .sort(),
+    unpublished: [...new Set([...keyed].map((key) => key.split(".")[0]!))]
+      .filter((table) => !published.has(table))
       .sort(),
   };
 }
@@ -276,7 +283,7 @@ const MEMBER_BUCKETS = [
   { prefix: "rsvp-write", constructedIn: "src/events/rsvp.ts", prunedIn: "src/events/rsvp.ts" },
   {
     prefix: "profile-write",
-    constructedIn: "src/profiles/routes-admission.ts",
+    constructedIn: "src/profiles/patch-core.ts",
     prunedIn: "src/http/throttle.ts",
   },
 ] as const;
@@ -318,7 +325,7 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
       expect(deleteKeys.has(table), `eraseMember has no delete for "${table}"`).toBe(true);
     }
     const columns = collectMigrationColumns();
-    const { cascaded, uncovered, undocumented } = auditCoverage(
+    const { cascaded, uncovered, undocumented, unpublished } = auditCoverage(
       columns,
       collectMigrationForeignKeys(),
     );
@@ -332,6 +339,11 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
         "docs/member-erasure.md with a deletion proof.",
     ).toEqual([]);
     expect(undocumented, "columns missing from docs/member-erasure.md").toEqual([]);
+    expect(
+      unpublished,
+      "Member tables with no retention row. Add a row for each to docs/retention-ledger.md " +
+        "with how long its rows live, what deletes them, and the files that prove it.",
+    ).toEqual([]);
     expect(cascaded).toEqual(CASCADED_COLUMNS);
     const tables = new Set(columns.map((c) => c.table));
     for (const table of ERASURE_TABLES) {
@@ -442,10 +454,16 @@ describe("member-erasure coverage (migrated Postgres)", () => {
       await sql`insert into member_game_lists (member_id, igdb_id, list) values (${id}, 1, 'wishlist')`;
       await sql`insert into member_game_editions (member_id, igdb_id, store, product_id, region)
         values (${id}, 1, 'steam', '440', 'GB')`;
-      await sql`insert into member_alert_emails (member_id, address, expires_at)
-        values (${id}, ${`${id}@example.test`}, '2099-01-01T00:00:00Z')`;
       await sql`insert into game_reviews (member_id, igdb_id, rating) values (${id}, 1, 5)`;
     }
+    const expiresAt = "2099-01-01T00:00:00Z";
+    await seedAlertEmails(sql, {
+      confirmed: [{ memberId: KEPT, confirmedAt: "2026-01-01T00:00:00Z", expiresAt }],
+      unconfirmed: [
+        { memberId: ERASED, expiresAt },
+        { memberId: REPORTER, expiresAt },
+      ],
+    });
     for (const [reporter, author] of [
       [ERASED, KEPT],
       [KEPT, REPORTER],
@@ -492,6 +510,7 @@ describe("member-erasure coverage (migrated Postgres)", () => {
       cascaded: CASCADED_COLUMNS,
       uncovered: [],
       undocumented: [],
+      unpublished: [],
     });
   });
 

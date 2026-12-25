@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkJoinThrottle } from "../src/join/service";
 import type { Sql } from "../src/sessions";
@@ -47,17 +47,18 @@ function busyThenHealthySql(): Sql {
 }
 
 function probeApp(throttleStore: () => Promise<Sql | null>) {
-  const app = new Hono<{ Bindings: EnvWithThrottle }>();
-  app.get("/probe", async (c) => {
-    const limited = await throttleGuard(c, "probe", 10);
-    if (limited) return limited;
-    return c.json({ limited: false });
-  });
-  return (init?: RequestInit) =>
-    app.request("/probe", { headers: { "cf-connecting-ip": IP }, ...init }, {
-      THROTTLE_STORE: throttleStore,
-      DISCORD_INVITE_URL: "https://discord.gg/invite",
-    } as unknown as EnvWithThrottle);
+  const env = {
+    THROTTLE_STORE: throttleStore,
+    DISCORD_INVITE_URL: "https://discord.gg/invite",
+  } as unknown as EnvWithThrottle;
+  return async (init?: RequestInit) => {
+    const req = new Request("https://two.test/probe", {
+      headers: { "cf-connecting-ip": IP },
+      ...init,
+    });
+    const c = requestContext(req, { env });
+    return (await throttleGuard(c, "probe", 10)) ?? c.json({ limited: false });
+  };
 }
 
 afterEach(() => {

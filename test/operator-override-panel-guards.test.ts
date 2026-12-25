@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
+import { renderSitePage } from "../src/site-page";
 
 const ORIGIN = "https://next.example.test";
 const TOKEN = "operator-override-guards-".padEnd(32, "x");
@@ -132,8 +133,8 @@ describe("record fidelity", () => {
   it("tells a leading-space value from its trimmed twin", async () => {
     const spaced = await withRecord(record({ overrides: { TWO_AUTOMOD_ENFORCE: " 1" } }));
     const exact = await withRecord(record({ overrides: { TWO_AUTOMOD_ENFORCE: "1" } }));
-    expect(row(spaced.html, "TWO_AUTOMOD_ENFORCE")).toContain("<code>&quot; 1&quot;</code>");
-    expect(row(exact.html, "TWO_AUTOMOD_ENFORCE")).toContain("<code>&quot;1&quot;</code>");
+    expect(row(spaced.html, "TWO_AUTOMOD_ENFORCE")).toContain('<code>" 1"</code>');
+    expect(row(exact.html, "TWO_AUTOMOD_ENFORCE")).toContain('<code>"1"</code>');
     expect(row(spaced.html, "TWO_AUTOMOD_ENFORCE")).not.toBe(
       row(exact.html, "TWO_AUTOMOD_ENFORCE"),
     );
@@ -158,8 +159,8 @@ describe("record fidelity", () => {
     );
     const cells = [absent, literal, empty].map((r) => row(r.html, "TWO_AUTOMOD_BAD_WORDS"));
     expect(cells[0]).toContain("<em>not set</em>");
-    expect(cells[1]).toContain("<code>&quot;Not set&quot;</code>");
-    expect(cells[2]).toContain("<code>&quot;&quot;</code>");
+    expect(cells[1]).toContain('<code>"Not set"</code>');
+    expect(cells[2]).toContain('<code>""</code>');
     expect(new Set(cells).size).toBe(3);
     expect(absent.html).not.toBe(literal.html);
   });
@@ -176,8 +177,8 @@ describe("record fidelity", () => {
     const { html } = await withRecord(
       record({ baseline: { K: "a\tb\u200bc\u202ed\u0085e\\f", L: "x\u007fy" } }),
     );
-    expect(html).toContain("&quot;a\\tb\\u200bc\\u202ed\\u0085e\\\\f&quot;");
-    expect(html).toContain("&quot;x\\u007fy&quot;");
+    expect(html).toContain('"a\\tb\\u200bc\\u202ed\\u0085e\\\\f"');
+    expect(html).toContain('"x\\u007fy"');
     expect(html).not.toMatch(/[\u200b\u202e\u0085\u007f]/);
   });
 
@@ -298,5 +299,31 @@ describe("pre-authentication attempt cap", () => {
     expect((await read(first, WRONG)).status).toBe(429);
     for (let i = 0; i < 1030; i++) await read(freshClient(), WRONG);
     expect((await read(first, WRONG)).status).toBe(401);
+  });
+});
+
+describe("operator page", () => {
+  it("renders the operator page with, without and behind a record", async () => {
+    const observedAt = "2026-10-28T12:00:00.000Z";
+    const settings = [
+      { name: "ONLY_OVERRIDE", override: '"1"', baseline: null },
+      { name: "ONLY_BASELINE", override: null, baseline: '"2"' },
+    ];
+    const panel = { observedAt, record: { epoch: 7, enforcement: "pending" as const, settings } };
+    const full = await renderSitePage({ kind: "ops-overrides", panel });
+    expect(full).toContain("<em>not reported</em>");
+    expect(full).toContain("<em>not set</em>");
+    expect(full).not.toContain("No overrides are set.");
+    const empty = await renderSitePage({
+      kind: "ops-overrides",
+      panel: { observedAt, record: { epoch: 0, enforcement: "pending", settings: [] } },
+    });
+    expect(empty).toContain("No overrides are set.");
+    const down = await renderSitePage({
+      kind: "ops-overrides",
+      panel: { observedAt, record: null },
+    });
+    expect(down).toContain("Operator record unavailable");
+    expect(await renderSitePage({ kind: "ops-overrides" })).toContain("Operator access required");
   });
 });

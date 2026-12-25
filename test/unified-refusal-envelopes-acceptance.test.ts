@@ -3,27 +3,24 @@
 // route-inventory: PATCH /events/:key
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
-import type { Context } from "hono";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Db } from "../src/db/index";
 import type { Env, Session } from "../src/env";
-import { registerRsvpRoutes } from "../src/events/routes-rsvp";
-import { registerWriteRoutes } from "../src/events/routes-writes";
-import { profilesApp } from "../src/profiles/routes";
+import { eventWrites } from "./helpers/events-app";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
-import { requestLog } from "../src/request-log";
-import { sameOrigin } from "../src/same-origin";
+import { dispatchHookRequest, isSameOriginAllowed } from "../src/route-ownership";
+import { opsCrossOriginResponse } from "../src/error-responses";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import { expiredWriteBounce } from "../src/write-recovery";
+import { expiredWriteResponse } from "../src/write-recovery";
 
 const RAY = "0123456789abcdef-LHR";
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const ULID_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. Europe/London.";
+const TIMEZONE_ERROR = "Choose a valid IANA timezone, e.g. America/Chicago.";
 const NON_OWNER_MESSAGE = "You can only edit your own profile.";
 
 function loggedRequestIds(log: { mock: { calls: unknown[][] } }): string[] {
@@ -38,28 +35,52 @@ function loggedRequestIds(log: { mock: { calls: unknown[][] } }): string[] {
   return ids;
 }
 
+function postFixture(
+  logged: boolean,
+  reply: (request: Request, path: string, env: Env, id?: string) => Promise<Response>,
+) {
+  return {
+    request(path: string, init: RequestInit, env: Env) {
+      const url = new URL(path, env.APP_URL);
+      const request = new Request(url, init);
+      if (!logged)
+        return isSameOriginAllowed(request, env.APP_URL)
+          ? reply(request, path, env)
+          : opsCrossOriginResponse(request);
+      return dispatchHookRequest(
+        { request, url, route: { id: path } },
+        {
+          appUrl: env.APP_URL,
+          publicEnv: env,
+          resolve: ({ locals }) =>
+            reply(request, path, env, (locals as { requestId: string }).requestId),
+          apiFamilies: [
+            {
+              flag: "true",
+              routes: [{ path, method: "POST", enabled: true, reads: "public" }],
+              crossOriginRefusal: opsCrossOriginResponse,
+            },
+          ],
+        },
+      );
+    },
+  };
+}
+
 function recoveryHarness(logged: boolean, jsonOnly: boolean) {
-  const inner = new Hono<{ Bindings: Env }>();
-  const handler = (c: Context) => expiredWriteBounce(c, jsonOnly);
-  inner.post("/probe", handler);
-  if (!logged) return inner;
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", inner);
-  return router;
+  const post = postFixture(logged, (request, path, env, id) =>
+    expiredWriteResponse(request, path, env, id, jsonOnly),
+  );
+  return {
+    request(path: string, init: RequestInit, env: Env) {
+      const headers = new Headers(init.headers);
+      headers.set("origin", env.APP_URL);
+      return post.request(path, { ...init, headers }, env);
+    },
+  };
 }
 
 const recoveryEnv = { APP_URL, SESSION_SECRET } as Env;
-
-function rsvpHarness(logged: boolean, who: Session | null) {
-  const inner = new Hono<{ Bindings: Env }>();
-  registerRsvpRoutes(inner, async () => who);
-  if (!logged) return inner;
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", inner);
-  return router;
-}
 
 const rsvpEnv = { APP_URL, SESSION_SECRET } as Env;
 
@@ -86,16 +107,6 @@ const throwingDb = new Proxy({} as Db, {
     throw new Error("fixture must not query a DB");
   },
 });
-
-function eventHarness(logged: boolean, who: Session | null) {
-  const inner = new Hono<{ Bindings: Env }>();
-  registerWriteRoutes(inner, async () => who);
-  if (!logged) return inner;
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", inner);
-  return router;
-}
 
 const eventEnv: EnvWithAdminDb = {
   APP_URL,
@@ -141,32 +152,21 @@ async function profileHarness(logged: boolean) {
       timezone: "UTC",
     },
   ]);
-  const inner = profilesApp({
-    sessionStore: sessions,
-    store,
-    accessLog: async () => true,
-    throttle: async () => ({ limited: false }),
-  });
-  let client: { request: typeof inner.request } = inner;
-  if (logged) {
-    const router = new Hono<{ Bindings: Env }>();
-    router.use("*", requestLog);
-    router.route("/", inner);
-    client = router;
-  }
+  const client = profilesApp(
+    {
+      sessionStore: sessions,
+      store,
+      accessLog: async () => true,
+      throttle: async () => ({ limited: false }),
+    },
+    logged,
+  );
   const env = { APP_URL, SESSION_SECRET } as Env;
   return { client, env, cookie };
 }
 
 function originHarness(logged: boolean) {
-  const inner = new Hono<{ Bindings: Env }>();
-  inner.use("*", sameOrigin);
-  inner.all("*", (c) => c.json({ ok: true }));
-  if (!logged) return inner;
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", inner);
-  return router;
+  return postFixture(logged, async () => Response.json({ ok: true }));
 }
 
 const originEnv = {
@@ -247,7 +247,7 @@ describe("RSVP refusals", () => {
     body: unknown,
     extra: Record<string, string> = {},
   ) =>
-    rsvpHarness(logged, who).request(
+    eventWrites(async () => who, logged).request(
       `/events/${key}/rsvp`,
       {
         method: "PUT",
@@ -343,7 +343,7 @@ describe("RSVP refusals", () => {
 
 describe("moderator event-write refusals", () => {
   it("guest POST 401 carries request_id when logged", async () => {
-    const res = await eventHarness(true, null).request(
+    const res = await eventWrites(async () => null, true).request(
       "/events",
       {
         method: "POST",
@@ -359,7 +359,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("guest POST 401 omits request_id on a bare mount (control)", async () => {
-    const res = await eventHarness(false, null).request(
+    const res = await eventWrites(async () => null, false).request(
       "/events",
       {
         method: "POST",
@@ -376,7 +376,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("non-moderator POST 403 carries request_id when logged", async () => {
-    const res = await eventHarness(true, plainMember).request(
+    const res = await eventWrites(async () => plainMember, true).request(
       "/events",
       {
         method: "POST",
@@ -390,7 +390,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("non-moderator POST 403 omits request_id on a bare mount (control)", async () => {
-    const res = await eventHarness(false, plainMember).request(
+    const res = await eventWrites(async () => plainMember, false).request(
       "/events",
       {
         method: "POST",
@@ -406,7 +406,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("POST 422 keeps error plus fields with request_id (control)", async () => {
-    const res = await eventHarness(true, moderator).request(
+    const res = await eventWrites(async () => moderator, true).request(
       "/events",
       {
         method: "POST",
@@ -428,7 +428,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("POST 422 omits request_id on a bare mount (control)", async () => {
-    const res = await eventHarness(false, moderator).request(
+    const res = await eventWrites(async () => moderator, false).request(
       "/events",
       {
         method: "POST",
@@ -448,7 +448,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("POST 415 carries request_id when logged", async () => {
-    const res = await eventHarness(true, moderator).request(
+    const res = await eventWrites(async () => moderator, true).request(
       "/events",
       {
         method: "POST",
@@ -463,7 +463,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("POST 415 omits request_id on a bare mount (control)", async () => {
-    const res = await eventHarness(false, moderator).request(
+    const res = await eventWrites(async () => moderator, false).request(
       "/events",
       {
         method: "POST",
@@ -479,7 +479,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("PATCH forged-key 404 carries request_id when logged", async () => {
-    const res = await eventHarness(true, moderator).request(
+    const res = await eventWrites(async () => moderator, true).request(
       "/events/forged",
       {
         method: "PATCH",
@@ -493,7 +493,7 @@ describe("moderator event-write refusals", () => {
   });
 
   it("PATCH forged-key 404 omits request_id on a bare mount (control)", async () => {
-    const res = await eventHarness(false, moderator).request(
+    const res = await eventWrites(async () => moderator, false).request(
       "/events/forged",
       {
         method: "PATCH",
@@ -796,7 +796,7 @@ describe("refusal vocabulary", () => {
       { method: "POST", headers: { accept: "application/json", "cf-ray": RAY } },
       recoveryEnv,
     );
-    const rsvp = await rsvpHarness(true, null).request(
+    const rsvp = await eventWrites(async () => null, true).request(
       `/events/${ULID_KEY}/rsvp`,
       {
         method: "PUT",
@@ -805,7 +805,7 @@ describe("refusal vocabulary", () => {
       },
       rsvpEnv,
     );
-    const event = await eventHarness(true, null).request(
+    const event = await eventWrites(async () => null, true).request(
       "/events",
       {
         method: "POST",
@@ -821,7 +821,7 @@ describe("refusal vocabulary", () => {
   });
 
   it("RSVP and event-write 401s pin unauthenticated (control)", async () => {
-    const rsvp = await rsvpHarness(true, null).request(
+    const rsvp = await eventWrites(async () => null, true).request(
       `/events/${ULID_KEY}/rsvp`,
       {
         method: "PUT",
@@ -830,7 +830,7 @@ describe("refusal vocabulary", () => {
       },
       rsvpEnv,
     );
-    const event = await eventHarness(true, null).request(
+    const event = await eventWrites(async () => null, true).request(
       "/events",
       {
         method: "POST",

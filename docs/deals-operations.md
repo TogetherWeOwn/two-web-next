@@ -165,7 +165,7 @@ Worker logs as well as the pages.
    runs. They are queued ahead of the 1,000 games from migration `1051`, which
    take about 8.5 hours.
    Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
-   `cutover_profile=catalog`. After the [release gate](../CONTRIBUTING.md#production-release-gate),
+   `cutover_profile=catalog`. After the [release gate](operations/03_release.md#production-release-gate),
    dispatch `deploy-production` in `catalog` mode with the candidate SHA,
    isolated proof pin, serving Auth-on rollback UUID and manifest digest.
 4. Confirm the live privacy policy covers affiliate links and that pages with
@@ -173,9 +173,8 @@ Worker logs as well as the pages.
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
    and the sitemap lists `/deals` and each fetched game. With more than 1,000
    fetched games, check the catalog sitemap index and its child sitemaps, not
-   only the flat sitemap. Only the Kit sitemap
-   lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
-   omits them.
+   only the flat sitemap. The Kit sitemap includes catalog URLs when the corresponding
+   product features are enabled.
 
 On the all-store hub, `/deals?price_max=9.99` shows locally verified USD
 offers at or below $9.99. `/deals?price_max=0` shows verified free USD offers.

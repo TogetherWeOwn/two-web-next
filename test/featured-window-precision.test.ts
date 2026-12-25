@@ -1,7 +1,8 @@
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { parseFeaturedForm, ValidationError, wallToUtc } from "../src/admin/validation";
 import { activityLog, featuredContents } from "../src/db/admin-schema";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -560,7 +561,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           );
           const response = await app.request("/", {}, bindings);
           expect(response.status).toBe(200);
-          const html = await response.text();
+          const html = withoutSvelteMarkers(await response.text());
           expect(
             html.includes(`<h3>${fields.title}</h3>`),
             `${at.toISOString()} afterSave=${saveFirst}`,

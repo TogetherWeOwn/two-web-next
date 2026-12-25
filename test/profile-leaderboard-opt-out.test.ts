@@ -1,11 +1,9 @@
-import { readFileSync } from "node:fs";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import { profiles, users } from "../src/db/schema";
-import { POLICY_FILE } from "../src/privacy";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import {
   createDbProfileStore,
   createMemoryProfileStore,
@@ -204,13 +202,13 @@ describe.each(backends)("owner-only leaderboard opt-out ($name)", (backend) => {
     await close?.();
   });
 
-  let app: ReturnType<typeof profilesApp>;
+  let app: ReturnType<typeof profilePages>;
   let sessions: SessionStore;
   let seeded: Seeded;
   beforeEach(async () => {
     seeded = await backend.seed();
     sessions = createMemorySessionStore();
-    app = profilesApp({
+    app = profilePages({
       sessionStore: sessions,
       store: seeded.store,
       throttle: async () => ({ limited: false }),
@@ -375,17 +373,5 @@ describe.each(backends)("owner-only leaderboard opt-out ($name)", (backend) => {
     const inHtml = await optedIn.text();
     expect(inHtml).toContain('name="leaderboard_opt_out"');
     expect(inHtml).not.toMatch(/<input[^>]*name="leaderboard_opt_out"[^>]*checked/);
-  });
-});
-
-describe("privacy policy names the profile switch", () => {
-  it("the leaderboard paragraph points at the profile form", () => {
-    const policy = readFileSync(POLICY_FILE, "utf8");
-    const paragraph = policy
-      .split(/\n\s*\n/)
-      .find((block) => /member leaderboard is members-only/i.test(block));
-    expect(paragraph).toBeTruthy();
-    expect(paragraph!).toMatch(/switch/i);
-    expect(paragraph!).toMatch(/profile/i);
   });
 });

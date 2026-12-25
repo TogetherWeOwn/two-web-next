@@ -1,3 +1,4 @@
+import { parse } from "@babel/parser";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -25,6 +26,7 @@ const privateDetail = "synthetic error body, fixture config and identifier path 
 const query = "?archivePage=2&archiveQuery=Synthetic%20Markdown";
 const path = `/e/${event.key}${query}`;
 const headers = {
+  "x-two-renderer": "kit",
   "cache-control": "private, no-store",
   vary: "Cookie",
   "content-type": "text/html",
@@ -224,7 +226,7 @@ test("the Markdown fixture preserves a proof error through database teardown", a
   const sql = Object.assign(t.mock.fn(rejectCleanup), { end: t.mock.fn() });
   sql.mock.mockImplementationOnce(() => Promise.reject(proofError));
   const proof = assertEventMarkdownParity({
-    hono: { origin: "http://127.0.0.1:1" },
+    root: { origin: "http://127.0.0.1:1" },
     startKit: async () => {},
     databaseUrl: "postgres://127.0.0.1:1/fixture",
     connectDatabase: () => sql,
@@ -316,4 +318,36 @@ test("a deferred rollback Worker starts its first HTTP probe when readiness is a
   assert.equal(await worker.waitForReadiness(), null);
   assert.equal(await worker.waitForReadiness(), null);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("parity runner awaits phase cleanup before later fixtures", () => {
+  const runner = readFileSync(new URL("./kit-worker-e2e.mjs", import.meta.url), "utf8");
+  const parity = parse(runner, { sourceType: "module" }).program.body.find(
+    (node) => node.type === "FunctionDeclaration" && node.id?.name === "runWorkerParity",
+  );
+  assert.ok(parity, "expected the parity runner function");
+  const statements = parity.body.body.map(({ start, end }) => runner.slice(start, end));
+  const boundaries = [
+    ["await disabledSocket.body?.cancel();", "kit, hono", "const archive = await fetch("],
+    [
+      "PASS installed Worker preserves Kit-owned data redirects",
+      "kit, hono, kitWithSession, rootWithSession",
+      "const pagePaths = [",
+    ],
+    [
+      "PASS generated Worker reserved method/path parity",
+      "kitWithSession, rootWithSession",
+      "await assertResponseContracts({",
+    ],
+    ["return { appUrl, direct, enabled };", "kitWithSession", 'startWorker("kit-auth"'],
+  ];
+  for (const [after, keep, before] of boundaries) {
+    const start = statements.findIndex((statement) => statement.includes(after));
+    const cleanup = statements.indexOf(`await stopCompletedWorkers(workers, [${keep}]);`);
+    const next = statements.findIndex((statement) => statement.includes(before));
+    assert.ok(
+      start >= 0 && start < cleanup && cleanup < next,
+      `confirm Worker closure before ${before}`,
+    );
+  }
 });

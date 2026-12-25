@@ -1,9 +1,9 @@
-import { Hono } from "hono";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { requestContext } from "../src/http/context";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { adminGuard } from "../src/admin/guard";
 import type { QueuePreviewVars } from "../src/admin/queue-preview";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 import type { Env } from "../src/env";
 import {
@@ -83,7 +83,7 @@ describe("admin guard matrix (override seams, no DB)", () => {
     expect(res.headers.get("location")).toBe("/auth/discord");
     const pair = intendedPair(res);
     expect(pair).toBeTruthy();
-    expect(await intendedValue(pair!)).toBe("/events?status=draft");
+    expect(await intendedValue(pair!)).toBe("/admin/events?status=draft");
   });
 
   it("signed non-moderator gets 403, never a login loop", async () => {
@@ -112,7 +112,7 @@ describe("admin guard matrix (override seams, no DB)", () => {
     expect(res.headers.get("vary")).toContain("Accept");
     const body = await res.text();
     expect(body).toContain("We will be right back");
-    expect(body).toContain('<a class="brand" href="/"');
+    expect(body).toContain('<a class="ember-logo" href="/"');
   });
 
   it("moderator passes with private, no-store", async () => {
@@ -127,13 +127,15 @@ describe("admin guard matrix (override seams, no DB)", () => {
   it("overwrites a downstream cacheable value with private, no-store", async () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MOD);
-    const inner = new Hono<QueuePreviewVars>();
-    inner.use("/*", adminGuard({ sessionStore: store }));
-    inner.post("/write", (c) => {
+    const c = requestContext<QueuePreviewVars>(
+      new Request(new URL("/write", env.APP_URL), { method: "POST", headers: { cookie } }),
+      { env },
+    );
+    const denied = await adminGuard({ sessionStore: store })(c, async () => {
       c.header("cache-control", "public, max-age=3600");
-      return c.text("wrote", 200);
+      c.res = c.text("wrote", 200);
     });
-    const res = await inner.request("/write", { method: "POST", headers: { cookie } }, env);
+    const res = denied ?? c.res;
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
@@ -141,13 +143,15 @@ describe("admin guard matrix (override seams, no DB)", () => {
   it("keeps a downstream no-store refusal spelling", async () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MOD);
-    const inner = new Hono<QueuePreviewVars>();
-    inner.use("/*", adminGuard({ sessionStore: store }));
-    inner.post("/write", (c) => {
+    const c = requestContext<QueuePreviewVars>(
+      new Request(new URL("/write", env.APP_URL), { method: "POST", headers: { cookie } }),
+      { env },
+    );
+    const denied = await adminGuard({ sessionStore: store })(c, async () => {
       c.header("cache-control", "no-store, private");
-      return c.text("Slow down", 429);
+      c.res = c.text("Slow down", 429);
     });
-    const res = await inner.request("/write", { method: "POST", headers: { cookie } }, env);
+    const res = denied ?? c.res;
     expect(res.status).toBe(429);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
   });

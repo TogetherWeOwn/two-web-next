@@ -63,7 +63,22 @@ function fixture(db: Db | null = DB) {
     if (!candidate) throw new Error("Candidate declined a matched event detail request");
     expect([mounted.status, candidate.status]).toEqual([status, status]);
     const bytes = Buffer.from(await candidate.arrayBuffer());
-    expect(bytes).toEqual(Buffer.from(await mounted.arrayBuffer()));
+    expect(mounted.headers.get("x-two-renderer")).toBe("kit");
+    expect(mounted.headers.get("x-request-id")).toBe(REQUEST_ID);
+    const mountedBytes = Buffer.from(await mounted.arrayBuffer());
+    if (
+      method === "GET" &&
+      status >= 400 &&
+      candidate.headers.get("content-type")?.startsWith("application/json")
+    ) {
+      // The hook attaches the support reference to a bare handler refusal.
+      const payload = JSON.parse(bytes.toString());
+      expect(mountedBytes).toEqual(
+        Buffer.from(JSON.stringify({ ...payload, request_id: REQUEST_ID })),
+      );
+    } else {
+      expect(mountedBytes).toEqual(bytes);
+    }
     if (method === "HEAD" || status === 304) expect(bytes).toHaveLength(0);
     for (const name of [
       "cache-control",
@@ -114,7 +129,7 @@ it.each([
     expect(result.headers.get("cache-control")).toBe("private, no-store");
     expect(result.headers.get("vary")).toBe("Cookie, Accept");
     expect(result.headers.get("location")).toBe(
-      status === 302 ? `/join/discord?next=${encodeURIComponent(path)}` : null,
+      status === 302 ? `/auth/discord?next=${encodeURIComponent(path)}` : null,
     );
     const body = status === 401 && method === "GET" ? '{"error":"unauthenticated"}' : "";
     expect(result.bytes.toString()).toBe(body);

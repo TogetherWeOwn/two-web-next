@@ -3,7 +3,12 @@ import postgres from "postgres";
 import { alertScheduledFailing, type ScheduledFailingJob } from "../alerts";
 import { createBotClient } from "../bot/client";
 import type { Env, JobsEnv } from "../env";
-import { databaseOptions, databaseUrl, installPerRequestStatementBound } from "../db/connection";
+import {
+  closeClient,
+  databaseOptions,
+  databaseUrl,
+  installPerRequestStatementBound,
+} from "../db/connection";
 import * as adminSchema from "../db/admin-schema";
 import * as schema from "../db/schema";
 import { hourlyPriceAlerts } from "../games/alert-send";
@@ -69,7 +74,7 @@ async function successorSql<T>(
   try {
     return await work(sql);
   } finally {
-    await sql.end({ timeout: 1 }).catch(() => {});
+    await closeClient(sql, 1);
   }
 }
 
@@ -111,7 +116,7 @@ export async function enqueueSyncEvent(
       message.requestId,
     );
   } finally {
-    await sql.end({ timeout: 1 }).catch(() => {});
+    await closeClient(sql, 1);
   }
 }
 
@@ -173,11 +178,8 @@ export async function handleQueue(
       probeEnabled: qaEnabled(env.APP_URL, env.QA_AUTH_TOKEN),
     });
   } finally {
-    await Promise.all([
-      ledgerSql.end({ timeout: 1 }).catch(() => {}),
-      cleanupSql.end({ timeout: 1 }).catch(() => {}),
-    ]);
-    await sql.end({ timeout: 1 }).catch(() => {});
+    await Promise.all([closeClient(ledgerSql, 1), closeClient(cleanupSql, 1)]);
+    await closeClient(sql, 1);
   }
 }
 
@@ -314,10 +316,10 @@ export async function handleScheduled(
     if (pruneStarted !== undefined)
       logPruneOutcome(pruneOutcome ?? "failed", pruneStarted, env.CF_VERSION_METADATA);
     if (dispatchSql !== undefined) {
-      await dispatchSql.end({ timeout: 1 }).catch(() => {});
+      await closeClient(dispatchSql, 1);
     }
     if (sql !== undefined) {
-      await sql.end({ timeout: 1 }).catch(() => {});
+      await closeClient(sql, 1);
     }
   }
 }

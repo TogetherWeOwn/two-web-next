@@ -1,11 +1,9 @@
 import { drizzle } from "drizzle-orm/postgres-js";
-import { serializeSigned } from "hono/utils/cookie";
-import { Hono } from "hono";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import siteApp from "./helpers/site-app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { requestLog } from "../src/request-log";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
 vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
@@ -71,13 +69,6 @@ async function cookieFor(store: ReturnType<typeof createMemorySessionStore>) {
   return s.split(";")[0]!;
 }
 
-function dashboardApp(store: ReturnType<typeof createMemorySessionStore>) {
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", adminApp({ sessionStore: store }));
-  return router;
-}
-
 function widgetLines(pattern: RegExp): string[] {
   const out: string[] = [];
   for (const spy of [vi.mocked(console.warn), vi.mocked(console.info)]) {
@@ -115,10 +106,10 @@ describe("degraded dashboard widgets resolve undefined through the real helpers"
       if (++calls === 1) throw cancellation();
       return realTransaction(work);
     };
-    const res = await dashboardApp(store).request(
-      "/",
+    const res = await siteApp.request(
+      "/admin",
       { headers: { cookie: await cookieFor(store), "cf-ray": RAY } },
-      { ...env, ADMIN_DB: db } as Env,
+      { ...env, ADMIN_DB: db, SESSION_STORE: store },
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toBe(RAY);
@@ -140,10 +131,10 @@ describe("degraded dashboard widgets resolve undefined through the real helpers"
       if (++calls === 2) throw new TypeError("private widget bug");
       return realTransaction(work);
     };
-    const res = await dashboardApp(store).request(
-      "/",
+    const res = await siteApp.request(
+      "/admin",
       { headers: { cookie: await cookieFor(store), "cf-ray": RAY } },
-      { ...env, ADMIN_DB: db } as Env,
+      { ...env, ADMIN_DB: db, SESSION_STORE: store },
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toBe(RAY);

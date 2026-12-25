@@ -16,15 +16,11 @@ const { compile } = webRequire("svelte/compiler") as {
   ) => { js: { code: string } };
 };
 
-const INVITE = "https://discord.gg/fixture-invite";
 const OUTAGE: KitErrorStatus[] = [403, 429, 500, 503];
 const SIGNIN: KitErrorStatus[] = [400, 404, 410, 422];
 const ALL: KitErrorStatus[] = [400, 404, 403, 410, 422, 429, 500, 503];
 
-type RenderErrorShell = (
-  code: KitErrorStatus,
-  inviteUrl: string,
-) => {
+type RenderErrorShell = (code: KitErrorStatus) => {
   head: string;
   body: string;
 };
@@ -42,8 +38,8 @@ beforeAll(async () => {
       `
 import { render } from "svelte/server";
 import ErrorShell from ${JSON.stringify(join(worktree, "web/src/lib/ErrorShell.svelte"))};
-export function renderErrorShell(code, inviteUrl) {
-  const { head, body } = render(ErrorShell, { props: { code, inviteUrl } });
+export function renderErrorShell(code) {
+  const { head, body } = render(ErrorShell, { props: { code } });
   return { head, body };
 }
 `,
@@ -97,7 +93,7 @@ function renderShell(code: KitErrorStatus): { head: string; body: string } {
   });
   vi.stubGlobal("fetch", fetchSpy);
   try {
-    const rendered = requireRender()(code, INVITE);
+    const rendered = requireRender()(code);
     expect(fetchSpy, `${code} renders without a network read`).not.toHaveBeenCalled();
     return rendered;
   } finally {
@@ -105,21 +101,10 @@ function renderShell(code: KitErrorStatus): { head: string; body: string } {
   }
 }
 
-function headerAccount(body: string, label: string): string {
-  const matches = body.match(/<nav[^>]*class="header-account"[^>]*>[\s\S]*?<\/nav>/g);
-  expect(matches, `${label} renders exactly one account nav`).toHaveLength(1);
+function siteHeader(body: string, label: string): string {
+  const matches = body.match(/<header\b[^>]*>[\s\S]*?<\/header>/g);
+  expect(matches, `${label} renders exactly one header`).toHaveLength(1);
   return matches![0]!;
-}
-
-function signinCta(header: string, label: string): { href: string; text: string } {
-  const matches = header.match(/<a\b[^>]*data-testid="signin"[^>]*>[\s\S]*?<\/a>/g);
-  expect(matches, `${label} header keeps exactly one signin CTA`).toHaveLength(1);
-  const anchor = matches![0]!;
-  expect(anchor, `${label} signin CTA keeps the button class`).toMatch(/class="[^"]*\bbtn\b/);
-  const href = /href="([^"]*)"/.exec(anchor)?.[1];
-  expect(href, `${label} signin CTA has an href`).toBeDefined();
-  const text = /<a\b[^>]*>([\s\S]*?)<\/a>/.exec(anchor)?.[1]?.replace(/\s+/g, " ").trim();
-  return { href: href!, text: text ?? "" };
 }
 
 function searchForms(body: string): string[] {
@@ -132,19 +117,12 @@ function mainHtml(body: string, label: string): string {
   return match![1]!;
 }
 
-describe("acceptance: outage headers point at Discord, never the OAuth start", () => {
-  it.each(OUTAGE)("%d header renders the invite Open Discord CTA", (code) => {
+describe("acceptance: outage headers point at the join page, never the OAuth start", () => {
+  it.each(OUTAGE)("%d header offers Join and never links the OAuth start", (code) => {
     const { body } = renderShell(code);
-    const header = headerAccount(body, `${code}`);
-    expect(header).toContain("Welcome, guest");
-    const cta = signinCta(header, `${code}`);
-    expect(cta.href).toBe(INVITE);
-    expect(cta.text).toBe("Open Discord");
-  });
-
-  it.each(OUTAGE)("%d header never links the OAuth start", (code) => {
-    const { body } = renderShell(code);
-    const header = headerAccount(body, `${code}`);
+    const header = siteHeader(body, `${code}`);
+    expect(header).toContain('<a class="ember-join" href="/join">Join</a>');
+    expect(header).not.toContain('data-testid="signin"');
     expect(header).not.toContain("/join/discord");
     expect(header).not.toContain("/auth/discord");
   });
@@ -202,12 +180,12 @@ describe("acceptance: Kit 404 restores the event search form", () => {
     expect(searchForm(code)).toBe(searchForm(404));
   });
 
-  it("markup-matches the Hono NotFoundPage and EventMissing twins", () => {
-    const hono = readFileSync(join(root, "src/error-pages.tsx"), "utf8");
+  it("markup-matches the Kit error shell and EventMissing twins", () => {
+    const shell = readFileSync(join(root, "web/src/lib/ErrorShell.svelte"), "utf8");
     const twin = readFileSync(join(root, "web/src/lib/EventMissing.svelte"), "utf8");
-    const honoForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(hono)?.[0];
+    const shellForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(shell)?.[0];
     const twinForm = /<form\b[^>]*>[\s\S]*?<\/form>/.exec(twin)?.[0];
-    expect(honoForm, "Hono NotFoundPage still carries the search form").toBeDefined();
+    expect(shellForm, "Kit error shell still carries the search form").toBeDefined();
     expect(twinForm, "EventMissing still carries the search form").toBeDefined();
     for (const token of [
       '<form action="/events" method="get" role="search" class="error-events-search">',
@@ -221,7 +199,7 @@ describe("acceptance: Kit 404 restores the event search form", () => {
       'data-testid="error-events-search-submit"',
       'type="submit"',
     ]) {
-      expect(honoForm, `Hono twin keeps ${token}`).toContain(token);
+      expect(shellForm, `ErrorShell keeps ${token}`).toContain(token);
       expect(twinForm, `EventMissing twin keeps ${token}`).toContain(token);
     }
   });
@@ -244,18 +222,9 @@ describe("acceptance: Kit 404 restores the event search form", () => {
 });
 
 describe("controls: sign-in statuses, selectors, indexes and read budget stay put", () => {
-  it.each(SIGNIN)("%d header keeps the sign-in CTA", (code) => {
-    const { body } = renderShell(code);
-    const header = headerAccount(body, `${code}`);
-    expect(header).toContain("Welcome, guest");
-    const cta = signinCta(header, `${code}`);
-    expect(cta.href).toBe("/auth/discord");
-    expect(cta.text).toBe("Sign in with Discord");
-  });
-
-  it.each(ALL)("%d header CTA keeps data-testid signin", (code) => {
-    const { body } = renderShell(code);
-    signinCta(headerAccount(body, `${code}`), `${code}`);
+  it.each(SIGNIN)("%d header keeps ordinary sign-in", (code) => {
+    const header = siteHeader(renderShell(code).body, `${code}`);
+    expect(header).toContain('href="/auth/discord" data-testid="signin"');
   });
 
   it.each(ALL)("%d stays out of search indexes", (code) => {
@@ -274,13 +243,13 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
     expect(shell).not.toContain("<script src");
   });
 
-  it("the root boundary contract is unchanged: fallback, invite, noindex, no echo", () => {
+  it("the root boundary contract is unchanged: fallback, noindex, no echo", () => {
     const page = readFileSync(join(root, "web/src/routes/+error.svelte"), "utf8");
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
     expect(page).toMatch(
-      /<ErrorShell code=\{status\} inviteUrl=\{FALLBACK_INVITE\}(?: supportReference=\{page\.data\.requestId\})? adminBack=\{adminBack\} \/>/,
+      /<ErrorShell code=\{status\}(?: supportReference=\{page\.data\.requestId\})? adminBack=\{adminBack\} \/>/,
     );
     expect(page).toContain('<meta name="robots" content="noindex, nofollow" />');
     expect(page).not.toMatch(/page\.error/);
@@ -289,6 +258,6 @@ describe("controls: sign-in statuses, selectors, indexes and read budget stay pu
   it.each(OUTAGE)("%d body keeps its invite recovery links", (code) => {
     const { body } = renderShell(code);
     expect(body).toContain('data-testid="error-invite"');
-    expect(body).toContain(`href="${INVITE}"`);
+    expect(body).toContain('href="/join"');
   });
 });

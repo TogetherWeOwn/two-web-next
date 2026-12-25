@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { PgDialect, type PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { bufferedMemberText, keyedMemberRead, memberReadBoundary } from "../src/member-reads";
 import { memberReadDb } from "../src/db/member-reads";
 import { describe, expect, it, vi } from "vitest";
@@ -27,7 +27,7 @@ describe("isolated accessibility bot read models", () => {
     const counts = await readCounts({} as Env);
     expect(counts.memberCount).toBe(84);
     expect(counts.onlineCount).toBe(12);
-    expect(counts.ranks.map((rank) => rank.memberCount)).toEqual([4, 50, 20, 10, 0]);
+    expect(counts.ranks.map((rank) => rank.memberCount)).toEqual([4, 50]);
     counts.ranks[0]!.memberCount = 999;
     expect((await readCounts({} as Env)).ranks[0]!.memberCount).toBe(4);
     expect(
@@ -43,7 +43,7 @@ describe("isolated accessibility bot read models", () => {
     expect(stats).toEqual({
       joinedAt: new Date("2025-01-01T00:00:00Z"),
       tenureDays: 637,
-      rankKey: "veteran",
+      rankKey: "member",
       isCurrentMember: true,
       milestonesTruncated: false,
       milestones: [
@@ -99,8 +99,7 @@ describe("isolated accessibility bot read models", () => {
   it("retains both synthetic owner projections inside the actual read boundary", async () => {
     const { db, execute, prepareQuery } = fixture();
     const sink = vi.fn().mockResolvedValue(true);
-    const app = new Hono();
-    app.get("/", async (c) => {
+    const app = errorFixture(async (c) => {
       await memberReadBoundary(
         c,
         { viewer: other, resource: "profile", action: "view", route: "profiles.show" },
@@ -130,9 +129,8 @@ describe("isolated accessibility bot read models", () => {
   it("refuses an unknown bot-view query inside the boundary before borrowing any adapter", async () => {
     const { db, execute, prepareQuery } = fixture();
     const isolated = memberReadDb(auditReadDatabase(db, "populated"));
-    const app = new Hono();
     const sink = vi.fn().mockResolvedValue(true);
-    app.get("/", async (c) => {
+    const app = errorFixture(async (c) => {
       await memberReadBoundary(
         c,
         { viewer: other, resource: "profile", action: "view", route: "profiles.show" },

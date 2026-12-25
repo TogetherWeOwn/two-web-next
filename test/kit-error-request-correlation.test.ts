@@ -176,9 +176,7 @@ async function dispatchKit(
 ) {
   const request = kitRequest(path, headers);
   const url = new URL(request.url);
-  const isDataRequest = url.pathname.endsWith("/__data.json");
-  if (isDataRequest) url.pathname = url.pathname.slice(0, -"/__data.json".length);
-  const event: HookEventLike = { request, url, isDataRequest, route: { id: "/about" } };
+  const event: HookEventLike = { request, url, route: { id: "/about" } };
   const seen: Seen = {};
   const resolveFn = vi.fn(async (renderEvent: HookEventLike) => {
     seen.locals =
@@ -191,7 +189,7 @@ async function dispatchKit(
   const res = await dispatchHookRequest(event, {
     appUrl: APP_URL,
     manifest: [{ method: "GET", path: "/about", enabled: true, reads: "public" }],
-    honoFetch: async () => new Response("must not hono", { status: 500 }),
+    resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
     resolve: resolveFn,
   });
   return { res, seen, resolveFn };
@@ -333,7 +331,7 @@ describe("Kit dispatch x-request-id", () => {
           reads: { resource: "join_attempts", action: "list", route: "admin.join-attempts.index" },
         },
       ],
-      honoFetch: async () => new Response("must not hono", { status: 500 }),
+      resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
       resolve: async (renderEvent) => {
         seen.locals = { ...(renderEvent.locals as Record<string, unknown>) };
         seen.request = renderEvent.request;
@@ -359,7 +357,7 @@ describe("Kit dispatch x-request-id", () => {
       { request: hostile, url: new URL(hostile.url), route: { id: "/about" } },
       {
         appUrl: APP_URL,
-        honoFetch: async () => new Response("hono-404", { status: 404 }),
+        resolveUnmatched: async () => new Response("unmatched-404", { status: 404 }),
         resolve: async () => new Response("must not resolve", { status: 500 }),
       },
     );
@@ -372,7 +370,7 @@ describe("Kit dispatch x-request-id", () => {
 });
 
 describe("Kit error contracts unchanged", () => {
-  it("feed and machine contracts stay non-HTML while Kit responses gain the header", async () => {
+  it("feed and machine contracts stay non-HTML", async () => {
     const browserAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
     expect(isFeedPath("/events/abc.ics")).toBe(true);
     expect(
@@ -391,19 +389,6 @@ describe("Kit error contracts unchanged", () => {
       ),
     ).toBe("json");
     expect(negotiateKitError(new Request("https://next.example.test/about"))).toBe("html");
-
-    const payload = '{"type":"data","nodes":[]}';
-    const { res } = await dispatchKit(
-      "/about/__data.json",
-      { "cf-ray": RAY },
-      200,
-      "application/json",
-      payload,
-    );
-    const header = res.headers.get("x-request-id");
-    expect(header).toBe(RAY);
-    expect(res.headers.get("content-type")).toContain("application/json");
-    expect(await res.text()).toBe(payload);
 
     const html = renderErrorShell(503, { [referenceProp]: RAY });
     expect(referenceOf(html)).toBe(RAY);

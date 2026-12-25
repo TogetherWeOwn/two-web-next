@@ -1,6 +1,6 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -278,20 +278,21 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation admission (agent-test
     expect(sent).toHaveLength(1);
   });
 
-  it.each([" Europe/London ", "", "   "])(
-    "zone %j uses the same normalization/default as form validation",
-    async (timezone) => {
-      const res = await patch({ timezone });
-      expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({
-        data: {
-          timezone: "Europe/London",
-          starts_at: "2026-10-25T01:30:17.000Z",
-          ends_at: "2026-10-25T01:50:29.000Z",
-        },
-      });
-    },
-  );
+  it.each([
+    [" Europe/London ", "Europe/London"],
+    ["", "America/Chicago"],
+    ["   ", "America/Chicago"],
+  ])("zone %j uses the same normalization/default as form validation", async (timezone, stored) => {
+    const res = await patch({ timezone });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      data: {
+        timezone: stored,
+        starts_at: "2026-10-25T01:30:17.000Z",
+        ends_at: "2026-10-25T01:50:29.000Z",
+      },
+    });
+  });
 
   it("a timezone-only PATCH changes the display zone, not the stored instants", async () => {
     const before = await snapshot();

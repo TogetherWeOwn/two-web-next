@@ -1,10 +1,9 @@
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { listUpcoming, rankUpcoming } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventPages } from "./helpers/events-app";
 import { EVENTS_UPCOMING_PAGE_SIZE } from "../src/islands/contracts";
 import { createMemberDataFixture, testDatabaseUrl } from "./helpers/member-data-db";
 
@@ -27,12 +26,7 @@ const routeEnv = (adminDb: EnvWithAdminDb["ADMIN_DB"]) =>
   }) as unknown as Env;
 
 const app = () => {
-  const application = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(
-    application,
-    async () => null,
-    async () => null,
-  );
+  const application = eventPages();
   return application;
 };
 

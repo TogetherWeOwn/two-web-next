@@ -39,7 +39,7 @@ const peaks = $derived([
 
     {#if blended || ranks.length}
       <h3>Ranks</h3>
-      <dl class="global-facts">
+      <dl class="fact-tiles">
         {#if blended}
           <div>
             <dt>Blended popularity</dt>
@@ -56,13 +56,13 @@ const peaks = $derived([
         {/each}
       </dl>
       {#if blended}
-        <p>Blended from Steam player samples and IGDB popularity ranks. {blended.notice}</p>
+        <p class="muted">Blended from Steam player samples and IGDB popularity ranks. {blended.notice}</p>
       {/if}
     {/if}
 
     {#if played || reviews}
       <h3>Steam</h3>
-      <dl class="global-facts">
+      <dl class="fact-tiles">
         {#if played}
           <div><dt>Latest players</dt><dd>{numbers.format(played.latest)}</dd></div>
           {#each peaks as peak}
@@ -79,7 +79,7 @@ const peaks = $derived([
         {/if}
       </dl>
       {#if played}
-        <p>Latest sample <time datetime={played.checkedAt}>{checked.format(new Date(played.checkedAt))} UTC</time></p>
+        <p class="muted">Latest sample <time datetime={played.checkedAt}>{checked.format(new Date(played.checkedAt))} UTC</time></p>
         {#if played.trend.length > 1}
           <h4>Daily sampled peaks (UTC)</h4>
           <ul class="trend" role="list">
@@ -96,13 +96,13 @@ const peaks = $derived([
         {/if}
       {/if}
       {#if steam}
-        <p>Data: <a href={`https://store.steampowered.com/app/${steam.appId}/`} rel="noreferrer">Steam</a></p>
+        <p class="muted">Data: <a href={`https://store.steampowered.com/app/${steam.appId}/`} rel="noreferrer">Steam</a></p>
       {/if}
     {/if}
 
     {#if igdb?.popularity?.length || igdb?.critics || igdb?.players}
       <h3>IGDB</h3>
-      <dl class="global-facts">
+      <dl class="fact-tiles">
         {#each igdb.popularity ?? [] as metric (metric.type)}
           <div><dt>{IGDB_POPULARITY_LABELS[metric.type]}</dt><dd>{metric.type === 5 ? numbers.format(metric.value) : indices.format(metric.value)}</dd></div>
         {/each}
@@ -115,44 +115,22 @@ const peaks = $derived([
           {/if}
         {/each}
       </dl>
-      <p>Data from <a href="https://www.igdb.com/" rel="noreferrer">IGDB.com</a>.</p>
+      <p class="muted">Data from <a href="https://www.igdb.com/" rel="noreferrer">IGDB.com</a>.</p>
     {/if}
   </section>
 {/if}
 
 <style>
-  .global-facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-    gap: 0.75rem;
-  }
-
-  dt {
-    color: var(--color-lobby-muted);
-  }
-
-  dd {
-    margin: 0;
-  }
-
-  .trend {
-    display: grid;
-    gap: 0.4rem;
-    padding: 0;
-  }
-
+  p { margin: 0.625rem 0 1.25rem; }
+  .trend { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
   .trend li {
     display: grid;
     grid-template-columns: minmax(4rem, auto) minmax(0, 1fr) minmax(4rem, auto);
     align-items: center;
     gap: 0.65rem;
+    font-size: var(--text-small);
   }
-
-  meter {
-    width: 100%;
-  }
-
-  .trend-value {
-    grid-column: 3;
-  }
+  .trend time { color: var(--t3); font-family: var(--font-data); }
+  meter { width: 100%; }
+  .trend-value { grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; }
 </style>

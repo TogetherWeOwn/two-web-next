@@ -1,21 +1,18 @@
-import { generateSignedCookie, getSignedCookie } from "hono/cookie";
-import type { Context, Next } from "hono";
-import postgres from "postgres";
+import { readSignedCookie, signedCookieHeader } from "../http/signed-cookie";
+import { type Context, type Next } from "../http/context";
 import type { Env } from "../env";
 import { databaseUnavailable, forbidden, notFoundHandler } from "../errors";
-import { databaseOptions, databaseUrl, withPerRequestStatementBound } from "../db/connection";
+import { persistentSessionStore } from "../http/session";
 import { bounceToLogin } from "../return-journey";
 import { prepareAuthStatus } from "../auth-status";
 import {
   createMemorySessionStore,
-  createPostgresSessionStore,
   hashToken,
   isValidSessionToken,
   newSessionToken,
   SESSION_TTL_SECONDS,
   type DbSessionRow,
   type SessionStore,
-  type Sql,
 } from "../sessions";
 import { refreshSessionRoles, roleRecheckConfigFor } from "../session-role-refresh";
 import { dbFor } from "./db";
@@ -25,15 +22,8 @@ import { SESSION_COOKIE } from "../session-cookie";
 
 export type Actor = { id: string; username: string };
 
-type EnvWithStore = Env & { SESSION_STORE?: SessionStore };
-
-export async function sessionStoreFor(c: { env: Env }): Promise<SessionStore | null> {
-  const injected = (c.env as EnvWithStore).SESSION_STORE;
-  if (injected) return injected;
-  const url = databaseUrl(c.env);
-  if (!url) return null;
-  const sql = postgres(url, databaseOptions) as unknown as Sql;
-  return createPostgresSessionStore(withPerRequestStatementBound(sql));
+export function sessionStoreFor(c: { env: Env }): Promise<SessionStore | null> {
+  return persistentSessionStore(c.env);
 }
 
 export function memoryStoreForTests(): SessionStore {
@@ -58,7 +48,7 @@ export function adminGuard(overrides?: AdminOverrides | SessionStore, detachedRe
     next: Next,
   ) => {
     const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
-    const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
+    const token = await readSignedCookie(c.req.raw, SESSION_COOKIE, c.env.SESSION_SECRET);
     if (!isValidSessionToken(token)) return bounceToLogin(c);
 
     const isStore = (o: unknown): o is SessionStore =>
@@ -109,17 +99,11 @@ export function adminGuard(overrides?: AdminOverrides | SessionStore, detachedRe
             else actor = null;
           } else {
             attachStatus = await prepareAuthStatus(c, resolved, replacementHash, statusKey);
-            const sessionCookie = await generateSignedCookie(
+            const sessionCookie = await signedCookieHeader(
               SESSION_COOKIE,
               replacement,
               c.env.SESSION_SECRET,
-              {
-                path: "/",
-                secure: true,
-                httpOnly: true,
-                sameSite: "Lax",
-                maxAge: SESSION_TTL_SECONDS,
-              },
+              SESSION_TTL_SECONDS,
             );
             rotatedSession = { store: resolved, tokenHash: replacementHash, sessionCookie };
           }
@@ -150,9 +134,7 @@ export function adminGuard(overrides?: AdminOverrides | SessionStore, detachedRe
           return recordAccess(db, entry);
         },
         async () => {
-          if (detachedReadRoute || c.req.matchedRoutes.length > 1) await next();
-          // Only this guard matched. Render here: Hono's single-middleware path
-          // otherwise reassigns/clones a finalized not-found buffer after next().
+          if (detachedReadRoute) await next();
           else await notFoundHandler(c);
         },
         databaseUnavailable,

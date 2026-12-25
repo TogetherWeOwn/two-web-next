@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -7,20 +8,27 @@ import {
   historyOrigin,
   historyRoot,
   renderPrivacyHistory,
-  type HistoryTwin,
   type PrivacyHistoryFixture,
 } from "../test/helpers/privacy-published-history";
 
+const webRequire = createRequire(join(historyRoot, "web/package.json"));
+const { compile: compileTailwind } = webRequire("@tailwindcss/node");
 let fixture: PrivacyHistoryFixture;
+let siteCss: { build: (candidates: string[]) => string };
 test.use({ javaScriptEnabled: false, serviceWorkers: "block" });
 test.beforeAll(async () => {
   fixture = await compilePrivacyHistory();
   expect(fixture.css).toContain(
     readFileSync(join(historyRoot, "web/src/lib/site-header.css"), "utf8"),
   );
+  // The layout loads app.css on every SvelteKit page. The fixture renders the page without it.
+  siteCss = await compileTailwind(readFileSync(join(historyRoot, "web/src/app.css"), "utf8"), {
+    base: join(historyRoot, "web/src"),
+    onDependency: () => {},
+  });
 });
 
-async function openPrivacy(page: Page, twin: HistoryTwin) {
+async function openPrivacy(page: Page) {
   const externalRequests: string[] = [];
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -29,10 +37,13 @@ async function openPrivacy(page: Page, twin: HistoryTwin) {
       return route.abort();
     }
     if (url.pathname === "/privacy") {
-      const result = await renderPrivacyHistory(fixture, twin);
+      const result = await renderPrivacyHistory(fixture);
       expect(result.status).toBe(200);
       expect(result.touches).toEqual([]);
-      const css = twin === "Kit" ? fixture.css : "";
+      const classes = [...result.html.matchAll(/class="([^"]+)"/g)].flatMap(([, names]) =>
+        names!.split(/\s+/),
+      );
+      const css = `${siteCss.build(classes)}\n${fixture.css}`;
       expect(css).not.toContain("</style");
       return route.fulfill({
         status: 200,
@@ -49,89 +60,80 @@ async function openPrivacy(page: Page, twin: HistoryTwin) {
   return externalRequests;
 }
 
-async function capture(page: Page, twin: HistoryTwin, width: number, state: string) {
+async function capture(page: Page, width: number, state: string) {
   const directory = process.env.PRIVACY_HISTORY_SCREENSHOT_DIR;
   if (!directory) return;
   mkdirSync(directory, { recursive: true });
   await page.screenshot({
-    path: join(directory, `${twin}-${width}-${state}.png`),
+    path: join(directory, `Kit-${width}-${state}.png`),
     animations: "disabled",
   });
 }
 
-for (const twin of ["Hono", "Kit"] as const) {
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 844 },
-  ]) {
-    test(`${twin} ${viewport.width} PH-B01 native, named historical navigation works without JS`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await openPrivacy(page, twin);
-      await capture(page, twin, viewport.width, "current");
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test(`Kit ${viewport.width} PH-BC01 CONTROL real current policy fixture is accessible and has no script or overflow`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      javaScriptEnabled: true,
+      viewport,
+      serviceWorkers: "block",
+    });
+    try {
+      const page = await context.newPage();
+      await openPrivacy(page);
       await expect(
-        page.getByRole("heading", { level: 2, name: "Previous published versions", exact: true }),
-      ).toHaveCount(1, { timeout: 1000 });
-      const link = page.getByRole("link", { name: /Version\s+5.*(?:GitHub|public repository)/i });
-      await expect(link).toHaveCount(1);
-      await expect(link).toHaveAttribute(
-        "href",
-        /^https:\/\/github\.com\/TogetherWeOwn\/two-web-next\/blob\/[a-f0-9]{40}\/content\/privacy-policy-v5\.md$/,
+        page.getByRole("heading", { level: 1, name: "Privacy Policy", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Last updated: December 23, 2026", { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator('meta[name="two-policy-version"]')).toHaveAttribute(
+        "content",
+        "18",
       );
-      const row = link.locator("xpath=ancestor::li");
-      await expect(row).toHaveCount(1);
-      await expect(page.locator('[data-testid="privacy-version"]')).toContainText(/current/i);
-      for (let index = 0; index < 60; index += 1) {
-        await page.keyboard.press("Tab");
-        if (await link.evaluate((node) => node === node.ownerDocument.activeElement)) break;
-      }
-      await expect(link).toBeFocused();
-      await capture(page, twin, viewport.width, "history-focused");
-      const box = await link.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
-      const target = await link.getAttribute("target");
-      if (target === "_blank") await expect(link).toHaveAttribute("rel", /noopener/);
-      const navigation = page
-        .context()
-        .waitForEvent("request", (request) =>
-          request.url().includes("github.com/TogetherWeOwn/two-web-next/blob/"),
-        );
-      await page.keyboard.press("Enter");
-      expect((await navigation).url()).toMatch(/\/content\/privacy-policy-v5\.md$/);
-    });
+      await expect(page.locator("main")).not.toContainText(/\bversions?\b|What changes/i);
+      await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);
+      await capture(page, viewport.width, "current");
+      await expect(page.locator("script")).toHaveCount(0);
+      expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
+        viewport.width,
+      );
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(
+        results.violations.filter(({ impact }) => impact === "critical" || impact === "serious"),
+      ).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 
-    test(`${twin} ${viewport.width} PH-BC01 CONTROL real current policy fixture is accessible and has no script or overflow`, async ({
-      browser,
-    }) => {
-      const context = await browser.newContext({
-        javaScriptEnabled: true,
-        viewport,
-        serviceWorkers: "block",
-      });
-      try {
-        const page = await context.newPage();
-        await openPrivacy(page, twin);
-        await expect(
-          page.getByRole("heading", { level: 1, name: "Privacy policy", exact: true }),
-        ).toBeVisible();
-        await expect(
-          page.getByRole("heading", { name: "Who we are, and what this covers", exact: true }),
-        ).toBeVisible();
-        await expect(page.locator('[data-testid="privacy-version"]')).toContainText("Version 16");
-        await expect(page.locator("script")).toHaveCount(0);
-        expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
-          viewport.width,
-        );
-        const results = await new AxeBuilder({ page }).analyze();
-        expect(
-          results.violations.filter(({ impact }) => impact === "critical" || impact === "serious"),
-        ).toEqual([]);
-      } finally {
-        await context.close();
-      }
+  test(`Kit ${viewport.width} footer copyright lines up when it wraps and keeps its gap when it does not`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openPrivacy(page);
+    const { name, copyright } = await page.locator(".footer-copy").evaluate(async (copy) => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      const label = copy.firstChild as Text;
+      range.setStart(label, label.data.search(/\S/));
+      range.setEnd(label, label.data.trimEnd().length);
+      const box = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
+      return {
+        name: box(range.getBoundingClientRect()),
+        copyright: box(copy.querySelector("span")!.getBoundingClientRect()),
+      };
     });
-  }
+    if (viewport.width === 390) {
+      expect(copyright.top).toBeGreaterThanOrEqual(name.bottom - 1);
+      expect(copyright.left).toBeCloseTo(name.left, 1);
+    } else {
+      expect(copyright.top).toBeLessThan(name.bottom);
+      expect(Math.abs(copyright.left - name.right - 11)).toBeLessThan(0.5);
+    }
+  });
 }

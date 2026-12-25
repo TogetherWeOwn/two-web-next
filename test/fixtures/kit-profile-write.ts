@@ -1,4 +1,4 @@
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../helpers/signed-cookie.mjs";
 import { expect, vi } from "vitest";
 import type { Env } from "../../src/env";
 import { BODY_LIMIT_BYTES } from "../../src/http/body-limit";
@@ -33,7 +33,7 @@ export async function fixture(
 ) {
   const sessions = createMemorySessionStore();
   const token = newSessionToken();
-  const credentials = await generateSignedCookie(SESSION_COOKIE, token, secret, {
+  const credentials = await serializeSigned(SESSION_COOKIE, token, secret, {
     path: "/",
     secure: true,
   });
@@ -295,7 +295,7 @@ export const httpCases: HttpCase[] = [
       html,
     ],
     status: 422,
-    draft: { errors: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." } },
+    draft: { errors: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." } },
   },
   {
     name: "preserves the definite native save failure",

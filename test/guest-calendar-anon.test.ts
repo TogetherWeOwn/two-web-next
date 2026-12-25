@@ -1,6 +1,6 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -117,7 +117,7 @@ describe("guest calendar anonymity (TOG-9277)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     const html = await res.text();
-    expect(html).toContain('href="/join/discord?next=%2Fevents" data-testid="signin"');
+    expect(html).toContain('href="/auth/discord?next=%2Fevents" data-testid="signin"');
     expect(html).toContain("Sign in with Discord");
     expect(html).toContain("Game night");
     expect(html).not.toContain('data-testid="rsvp-going"');

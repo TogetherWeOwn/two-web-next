@@ -8,7 +8,7 @@
 // route-inventory: POST /events/:key/cancel
 // route-inventory: GET /events.json
 // route-inventory: PATCH /members/:user
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";
@@ -162,7 +162,7 @@ describe("OAuth throttle envelope (DB-free)", () => {
     const html = await res.text();
     expect(html).toContain("Slow down a little");
     expect(html).toContain('data-testid="error-invite"');
-    expect(html).toContain('href="https://discord.gg/invite"');
+    expect(html).toContain('href="/join"');
     expect(html).not.toContain('href="/auth/discord"');
     expect(html).toContain('name="robots" content="noindex, nofollow"');
     expect(html).not.toContain("ThrottleRequestsException");

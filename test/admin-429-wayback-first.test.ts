@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createEvent,
@@ -45,8 +45,6 @@ const RECOVERABILITY_PHRASES = [
   "recover your draft",
   "back button",
 ];
-
-const INVITE = "https://discord.gg/invite";
 
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
@@ -140,7 +138,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("admin-path 429 shows the admin way back (Hono)", () => {
+describe("admin-path 429 shows the admin way back", () => {
   it.each(WAYBACK_CASES)(
     "%s: throttled moderator POST %s renders the way-back link to %s and keeps invite/home",
     async (_label, path, href, body) => {
@@ -155,7 +153,7 @@ describe("admin-path 429 shows the admin way back (Hono)", () => {
       expect(html).toContain("Slow down a little");
       expectWayback(html, href);
       expect(html).toContain('data-testid="error-invite"');
-      expect(html).toContain(`href="${INVITE}"`);
+      expect(html).toContain('href="/join"');
       expect(html).toContain('data-testid="error-home"');
       expectNoStoreWork(throttle);
     },
@@ -163,8 +161,7 @@ describe("admin-path 429 shows the admin way back (Hono)", () => {
 
   it("non-admin 429 carries no admin way back", async () => {
     const { rateLimitExceeded } = await import("../src/errors");
-    const fixture = new Hono();
-    fixture.get("/429", (c) => rateLimitExceeded(c));
+    const fixture = errorFixture(rateLimitExceeded);
     const response = await fixture.request("/429", {}, env);
     expect(response.status).toBe(429);
     const html = await response.text();
@@ -205,8 +202,7 @@ describe("admin-path 429 shows the admin way back (Hono)", () => {
 
   it("bare JSON envelope keeps its exact bytes", async () => {
     const { rateLimitExceeded } = await import("../src/errors");
-    const fixture = new Hono();
-    fixture.get("/limited", (c) => rateLimitExceeded(c, 30));
+    const fixture = errorFixture((c) => rateLimitExceeded(c, 30));
     const response = await fixture.request(
       "/limited",
       { headers: { accept: "application/json" } },
@@ -238,8 +234,7 @@ describe("draft-loss honesty", () => {
 describe("404/410/403/413 shells untouched", () => {
   it("forbidden keeps its shell with no admin way back", async () => {
     const { forbidden } = await import("../src/errors");
-    const fixture = new Hono();
-    fixture.get("/forbidden", (c) => forbidden(c));
+    const fixture = errorFixture(forbidden);
     const response = await fixture.request("/forbidden", {}, env);
     expect(response.status).toBe(403);
     const html = await response.text();
@@ -250,8 +245,7 @@ describe("404/410/403/413 shells untouched", () => {
 
   it("not-found keeps its shell with no admin way back", async () => {
     const { notFoundHandler } = await import("../src/errors");
-    const fixture = new Hono();
-    fixture.notFound(notFoundHandler);
+    const fixture = errorFixture(notFoundHandler);
     const response = await fixture.request("/definitely-not-here", {}, env);
     expect(response.status).toBe(404);
     const html = await response.text();
@@ -262,8 +256,7 @@ describe("404/410/403/413 shells untouched", () => {
 
   it("gone keeps its shell with no admin way back", async () => {
     const { gone } = await import("../src/errors");
-    const fixture = new Hono();
-    fixture.get("/gone", (c) => gone(c));
+    const fixture = errorFixture(gone);
     const response = await fixture.request("/gone", {}, env);
     expect(response.status).toBe(410);
     const html = await response.text();
@@ -274,8 +267,7 @@ describe("404/410/403/413 shells untouched", () => {
 
   it("payload-too-large keeps its shell with no admin way back", async () => {
     const { payloadTooLarge } = await import("../src/errors");
-    const fixture = new Hono();
-    fixture.post("/upload", (c) => payloadTooLarge(c));
+    const fixture = errorFixture(payloadTooLarge);
     const response = await fixture.request("/upload", { method: "POST" }, env);
     expect(response.status).toBe(413);
     const html = await response.text();
@@ -303,7 +295,7 @@ describe("Kit 429 twin parity", () => {
     expect(page).toMatch(/adminBack\s*=\s*\{/);
   });
 
-  it("Hono and Kit pin the identical way-back testid", async () => {
+  it("The write response and Kit shell pin the identical way-back testid", async () => {
     const throttle = throttleFixture(WRITE_THROTTLE_PER_MINUTE);
     const { cookie, bindings } = await spentBindings(throttle);
     const response = await app.request("/admin/events", postHtml(cookie, FORM_BODY), bindings);

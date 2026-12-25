@@ -1,5 +1,3 @@
-import { Hono } from "hono";
-import { jsx } from "hono/jsx";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,11 +5,11 @@ import {
   PROFILE_MIN_FILL_MS,
   PROFILE_OPENED_AT_FIELD,
 } from "../src/islands/contracts";
-import { ProfilePage } from "../src/profiles/pages";
-import { profilesApp } from "../src/profiles/routes";
+import { renderProfile } from "./helpers/profile-view";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import type { Env } from "../src/env";
 
 const NOW = 1_800_000_000_000;
@@ -38,24 +36,19 @@ afterEach(() => vi.restoreAllMocks());
 describe("profile honeypot rendering", () => {
   it.each([false, true])(
     "hides the SSR trap with external CSS, including validation rerender=%s",
-    async (invalid) => {
+    (invalid) => {
       vi.spyOn(Date, "now").mockReturnValue(NOW);
-      const app = new Hono().get("/", (c) =>
-        c.html(
-          jsx(ProfilePage, {
-            member,
-            isOwner: true,
-            appUrl: env.APP_URL,
-            ...(invalid
-              ? {
-                  errors: { bio: "Bio is too long." },
-                  values: { bio: "attempt", games_text: "", timezone: "" },
-                }
-              : {}),
-          }).toString(),
-        ),
-      );
-      const html = await (await app.request("/")).text();
+      const html = renderProfile({
+        member,
+        isOwner: true,
+        appUrl: env.APP_URL,
+        ...(invalid
+          ? {
+              errors: { bio: "Bio is too long." },
+              values: { bio: "attempt", games_text: "", timezone: "" },
+            }
+          : {}),
+      });
       const form = html.match(
         /<form\b[^>]*data-testid="profile-form"[^>]*>([\s\S]*?)<\/form>/,
       )?.[0];
@@ -75,7 +68,7 @@ describe("profile honeypot rendering", () => {
       expect(form).toContain('name="_method" value="PATCH"');
       expect(form).toContain(`type="hidden" name="${PROFILE_OPENED_AT_FIELD}" value="${NOW}"`);
       expect(html).toContain('rel="stylesheet" href="/styles.css"');
-      expect(html).toContain('<script src="/islands/member-profile.js" defer=""></script>');
+      expect(html).toContain('<script src="/islands/member-profile.js" defer></script>');
       const css = readFileSync("public/styles.css", "utf8");
       expect(css).toMatch(
         /\.sr-only\s*\{[^}]*position:\s*absolute;[^}]*width:\s*1px;[^}]*height:\s*1px;[^}]*overflow:\s*hidden;[^}]*clip:\s*rect\(0 0 0 0\)/,

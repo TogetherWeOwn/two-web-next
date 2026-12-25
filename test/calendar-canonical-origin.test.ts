@@ -1,6 +1,7 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderCalendarPage, renderPastEvents, renderEventPage } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
-import { EventPage, EventsCalendarPage, PastEventsPage } from "../src/events/pages";
+
+import { toPublicPastArchiveRow } from "../src/kit-past-events";
 import type { PublicEvent } from "../src/events/reads";
 import type { CalendarState } from "../src/islands/contracts";
 
@@ -69,7 +70,7 @@ describe("event-list canonical origins", () => {
   it.each(states)("keeps $view/$month/q=$q/past=$past canonical at /events", async (state) => {
     const rendered = await Promise.all(
       ORIGINS.map((appUrl) =>
-        jsx(EventsCalendarPage, {
+        renderCalendarPage({
           state,
           upcoming: [],
           past: [],
@@ -83,7 +84,7 @@ describe("event-list canonical origins", () => {
           member: false,
           inviteUrl: "https://discord.gg/fixture",
           appUrl,
-        }).toString(),
+        }),
       ),
     );
     for (const html of rendered) {
@@ -96,13 +97,13 @@ describe("event-list canonical origins", () => {
   it.each([1, 2, 12])("preserves archive page %i canonical, robots and pager", async (page) => {
     const rendered = await Promise.all(
       ORIGINS.map((appUrl) =>
-        jsx(PastEventsPage, {
-          rows: [{ ...event, status: "past" }],
+        renderPastEvents({
+          rows: [toPublicPastArchiveRow({ ...event, status: "past" })],
           page,
           hasMore: true,
           totalPages: 13,
           appUrl,
-        }).toString(),
+        }),
       ),
     );
     const path = page === 1 ? "/events/past" : `/events/past?page=${page}`;
@@ -127,13 +128,10 @@ describe("event-list canonical origins", () => {
     async (status) => {
       const rendered = await Promise.all(
         ORIGINS.map((appUrl) =>
-          jsx(EventPage, {
+          renderEventPage({
             e: { ...event, status },
-            neighbors: { previous: null, next: null },
-            related: [],
             appUrl,
-            jsonLd: "{}",
-          }).toString(),
+          }),
         ),
       );
       for (const html of rendered) {

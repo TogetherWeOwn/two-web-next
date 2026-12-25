@@ -89,6 +89,7 @@ let {
   now: Date;
 } = $props();
 let searching = $derived(calendarSearching(state));
+let joinHref = $derived(member ? inviteUrl : "/join");
 let hasResultsOrPageNotice = $derived(hasVisibleResults || outOfRange || pageUnreadable);
 let showPartial = $derived(
   discordFailed && emptyState === null && (hasResultsOrPageNotice || state.view === "calendar"),
@@ -119,7 +120,7 @@ let showPartial = $derived(
     <button type="button" class="link" data-testid={EVENTS_READ_CLEAR_TESTID} hidden>{EVENTS_READ_CLEAR_COPY}</button>
   </div>
   <div data-cal-zone="miss">
-    {#if searchMiss}<CalendarEmpty kind="miss" {state} {gameFilter} past={gapPast} {inviteUrl} />{/if}
+    {#if searchMiss}<CalendarEmpty kind="miss" {state} {gameFilter} past={gapPast} {joinHref} />{/if}
   </div>
   <div data-testid={EVENTS_LOADING_TESTID} hidden>
     <p>{EVENTS_LOADING_COPY}</p>
@@ -131,9 +132,9 @@ let showPartial = $derived(
       {:else}Events appear on their local dates. Today, This month and Discord events without a time zone use <strong>{zone}</strong>.{/if}
     </p>
     {#if showPartial}
-      <CalendarEmpty kind="partial" {state} {gameFilter} past={gapPast} {inviteUrl} />
+      <CalendarEmpty kind="partial" {state} {gameFilter} past={gapPast} {joinHref} />
     {/if}
-    {#if emptyState !== null}<CalendarEmpty kind={emptyState} {state} {gameFilter} past={gapPast} {inviteUrl} />{/if}
+    {#if emptyState !== null}<CalendarEmpty kind={emptyState} {state} {gameFilter} past={gapPast} {joinHref} />{/if}
     {#if emptyState === null && hasResultsOrPageNotice && state.view === "list"}
       <CalendarList {zone} {now} {state} {upcoming} {past} {totalPages} {outOfRange} {pageUnreadable} {showPast} {member} {inviteUrl} {loginReturnTo} />
     {/if}

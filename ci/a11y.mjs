@@ -8,11 +8,11 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { chromium, request as apiRequest } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "../test/helpers/signed-cookie.mjs";
 import { A11Y_FREEZE_DATES, A11Y_OPS_CONTROL_TOKEN } from "./a11y-cases.mjs";
 import { assertNoViolations, auditCases, redactAuditLog, AUDIT_VIEWPORTS, WCAG_AA_TAGS } from "./a11y-policy.mjs";
 import { AUDIT_BROWSER_OPTIONS, createAuditLifecycle, stopChildProcess } from "./a11y-lifecycle.mjs";
-import { buildAuditWorker } from "./a11y-build.mjs";
+import { buildAuditRoutes, buildAuditWorker } from "./a11y-build.mjs";
 import { assertAuditContent } from "./a11y-content.mjs";
 import { assertHomeInteractions, assertProfileInteractions } from "./a11y-interactions.mjs";
 
@@ -53,9 +53,11 @@ try {
   await mkdir(output, { recursive: true });
   scratch = await lifecycle.acquire(() => mkdtemp(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "two-a11y-")), (path) => rm(path, { recursive: true, force: true }));
   await lifecycle.run(() => symlink(resolve("node_modules"), join(scratch, "node_modules"), "dir"));
-  const bundled = join(scratch, "routes.mjs");
+  const bundled = join(scratch, "worker.mjs");
+  const inventory = join(scratch, "routes.mjs");
+  await lifecycle.run(() => buildAuditRoutes(inventory));
   await lifecycle.run(() => buildAuditWorker(bundled));
-  const { routes, coverage } = await lifecycle.run(() => import(pathToFileURL(bundled).href));
+  const { routes, coverage } = await lifecycle.run(() => import(pathToFileURL(inventory).href));
   const scenarios = auditCases(routes, coverage);
   assert(scenarios.length > 0, "Empty accessibility coverage");
   report.coverage = { registered: [...new Set(routes.filter((r) => r.method === "GET").map((r) => r.path))], exclusions: Object.entries(coverage).filter(([, entry]) => entry.skip).map(([route, entry]) => ({ route, reason: entry.reason })) };

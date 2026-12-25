@@ -14,11 +14,10 @@
 // route-inventory: POST /admin/featured/:id/delete
 
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { resolveKitEventEdit } from "../src/admin/kit-event-edit";
 import { listRoster } from "../src/admin/reads";
 import { getEvent } from "../src/admin/store-event-reads";
@@ -65,7 +64,6 @@ import type { Env } from "../src/env";
 import { listVisibleFeatured } from "../src/featured";
 import { __resetHomeGuestCacheForTests, cachedFeatured } from "../src/home-cache";
 import { isFeaturedImageUrl } from "../src/image-policy";
-import { sameOrigin } from "../src/same-origin";
 import {
   createMemorySessionStore,
   hashToken,
@@ -172,9 +170,7 @@ describe("admin guard pins (memory store, no DB)", () => {
   it("403s a forged-origin POST even for a moderator", async () => {
     const store = createMemorySessionStore();
     const cookie = await cookieFor(store, MOD);
-    const mounted = new Hono<{ Bindings: Env }>()
-      .use("*", sameOrigin)
-      .route("/admin", adminApp(store));
+    const mounted = adminApp(store);
     const res = await mounted.request(
       "/admin/events",
       {
@@ -188,7 +184,7 @@ describe("admin guard pins (memory store, no DB)", () => {
   });
 
   it("503s without a session store instead of deciding open or closed", async () => {
-    const res = await adminApp().request("/events", {}, env);
+    const res = await adminApp().request("/featured-contents/create", {}, env);
     expect(res.status).toBe(302);
     const forged = await serializeSigned(
       "__Host-two_session",
@@ -202,7 +198,7 @@ describe("admin guard pins (memory store, no DB)", () => {
       },
     );
     const denied = await adminApp().request(
-      "/events",
+      "/featured-contents/create",
       { headers: { cookie: forged.split(";")[0]! } },
       env,
     );
@@ -218,7 +214,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
     let fixture: MemberDataFixture;
     let cookie: string;
     let env: Env;
-    let app: Hono<{ Bindings: Env }>;
+    let app: ReturnType<typeof adminApp>;
     const store = createMemorySessionStore();
     const SESSION_SECRET = "roster-refused-test-secret-at-least-32-bytes";
 
@@ -264,9 +260,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         DISCORD_BOT_TOKEN: "bot-token",
         ADMIN_DB: fixture.db,
       } as Env;
-      app = new Hono<{ Bindings: Env }>()
-        .use("*", sameOrigin)
-        .route("/admin", adminApp({ sessionStore: store, db: fixture.db }));
+      app = adminApp({ sessionStore: store, db: fixture.db });
     });
     afterAll(async () => {
       await fixture?.dispose();
@@ -587,10 +581,11 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         liveEnv(),
       );
       expect(publish.status).toBe(303);
+      expect(publish.headers.get("x-request-id")).toBeTruthy();
       expect(dispatchWriteBack).toHaveBeenCalledWith(
         expect.anything(),
         { eventKey: key, status: "published" },
-        undefined,
+        publish.headers.get("x-request-id"),
       );
 
       const cancel = await app().request(
@@ -599,10 +594,11 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         liveEnv(),
       );
       expect(cancel.status).toBe(303);
+      expect(cancel.headers.get("x-request-id")).toBeTruthy();
       expect(dispatchWriteBack).toHaveBeenCalledWith(
         expect.anything(),
         { eventKey: key, status: "cancelled" },
-        undefined,
+        cancel.headers.get("x-request-id"),
       );
 
       const [final] = await db.select().from(events).where(eq(events.eventKey, key));
@@ -1029,7 +1025,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin round-trips (agent-testdb)", (
         }
       });
 
-      it("event: Kit-minted SQL values save through Hono, retain the stale draft, and reconcile from a fresh Kit load", async () => {
+      it("event: Kit-minted SQL values save through Kit, retain the stale draft, and reconcile from a fresh Kit load", async () => {
         const seeded = await seedEvent();
         const first = await moderator("100000000000000216");
         const second = await moderator("100000000000000217");

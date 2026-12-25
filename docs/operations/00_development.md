@@ -17,10 +17,10 @@ make setup
 | Command | What it runs |
 | --- | --- |
 | `make fmt` / `make fmt-check` | Biome formatting (`biome.json`) |
-| `make lint` | `npm run lint`: Biome lint, warnings fail |
+| `make lint` | checks for Hono imports and dependencies, runs Biome lint and verifies script paths |
 | `make typecheck` | `npm run typecheck` (Worker and `ci/`), `npm run e2e:typecheck`, and `svelte-check` in `web/` |
 | `make test` | `make test-unit` (Vitest), `make test-smoke` (node:test smoke fixtures) and `make test-tier0` (tier-0 suite) |
-| `make build` | builds the SvelteKit app and bundles the Hono Worker with `wrangler deploy --dry-run`; it never deploys |
+| `make build` | builds SvelteKit and bundles the web Worker with `wrangler deploy --dry-run` without deploying |
 
 `make test TEST_ARGS=test/some.test.ts` runs one Vitest file.
 
@@ -30,4 +30,4 @@ Database suites skip unless `DATABASE_URL` is set, and `test/global-test-db-guar
 
 ## Product checks outside `make check`
 
-`package.json` keeps the product's own gates (`npm run a11y`, `npm run lighthouse`, `npm run budget`, `npm run kit-parity`, the Playwright configs and more). CI does not run them yet; run the one that covers your change and say so in the PR.
+`package.json` keeps the product's own gates (`npm run a11y`, `npm run lighthouse`, `npm run budget`, `npm run kit-parity`, the Playwright configs and more). CI does not run them yet; run the one that covers your change.

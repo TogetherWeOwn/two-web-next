@@ -483,11 +483,11 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
         ? kitHeading.test(kitHomeHeadingText(html))
         : /<h1\b[^>]*>\s*The lobby is open\.\s*<\/h1>/i.test(html);
     if (!headingOk) failures.push(`${label}: home heading present`);
-    const oauthJoin =
-      /<a\b(?=[^>]*\shref="\/auth\/discord")(?=[^>]*\sdata-testid="join")[^>]*>\s*Join with Discord\s*<\/a>/i;
+    const join =
+      /<a\b(?=[^>]*\shref="\/join")(?=[^>]*\sdata-testid="join")[^>]*>\s*Join with Discord\s*<\/a>/i;
     const inviteFallback =
-      /<a\b(?=[^>]*\shref="\/discord")(?=[^>]*\sdata-testid="discord-join")[^>]*>\s*Join with an invite link\s*<\/a>/i;
-    if (!oauthJoin.test(html) && !inviteFallback.test(html))
+      /<a\b(?=[^>]*\shref="\/join")(?=[^>]*\sdata-testid="discord-join")[^>]*>\s*Join with an invite link\s*<\/a>/i;
+    if (!join.test(html) && !inviteFallback.test(html))
       failures.push(`${label}: guest join action or session-unavailable invite fallback present`);
     if (/data-testid="(?:home-standing|home-event-own-rsvp)"/.test(html))
       failures.push(`${label}: guest home must not show member RSVP data`);
@@ -525,11 +525,13 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
   }
   if (html.includes("Cross-site POST form submissions"))
     failures.push(`${label}: bare Kit CSRF text (must be the hardened gate)`);
-  const emberHeader = expected.marker === "kit" && (contract === "join" || contract === "events");
+  const mustBeKitHeader =
+    expected.marker === "kit" && (contract === "join" || contract === "events");
   const signInHref = contract === "events" ? "/auth/discord?next=%2Fevents" : "/auth/discord";
   if (
     contract !== "picker" &&
-    !(emberHeader ? hasKitGuestChrome(html, signInHref) : html.includes("Welcome, guest"))
+    !hasKitGuestChrome(html, signInHref) &&
+    (mustBeKitHeader || !html.includes("Welcome, guest"))
   )
     failures.push(`${label}: guest account chrome`);
   if (/<form\b[^>]*\saction="\/logout(?:\/everywhere)?"/i.test(html))
@@ -1464,7 +1466,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       "unit/recover expired session",
       recoverShell(
         "/auth/discord?next=%2Fprofile",
-        "/discord",
+        "/join",
         "Your session expired",
         "Your earlier changes were not saved.",
       ),
@@ -1473,7 +1475,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       "unit/recover join denied",
       recoverShell(
         "/join/discord",
-        "https://discord.gg/invite",
+        "/join",
         "Join cancelled",
         "You cancelled the Discord approval.",
       ),
@@ -1510,7 +1512,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       (html) => html.replace('href="/auth/discord?next=%2Fprofile"', 'href="https://evil.test/"'),
     ],
     ["no-invite", (html) => html.replace('data-testid="recovery-invite"', 'data-testid="x"')],
-    ["javascript-invite", (html) => html.replace('href="/discord"', 'href="javascript:alert(1)"')],
+    ["javascript-invite", (html) => html.replace('href="/join"', 'href="javascript:alert(1)"')],
     ["shared-cache", (html) => html],
   ];
   for (const [name, mutate] of recoverMutants) {
@@ -1980,7 +1982,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
 
   if (parseManifestEntries(manifestSource).some((entry) => entry.path === "/")) {
     const homeMarker = expectedMarkerFor(manifestSource, "/");
-    const join = '<a href="/auth/discord" data-testid="join">Join with Discord</a>';
+    const join = '<a href="/join" data-testid="join">Join with Discord</a>';
     const kitTitle = '<h1 id="home-heading">The lobby is <em>open</em>.</h1>';
     const homeShell =
       `<link rel="canonical" href="https://next.togetherweown.com/">` +
@@ -1998,7 +2000,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
         status: 200,
         expected: { status: 200, marker: homeMarker, contract: "home" },
       });
-    const invite = '<a href="/discord" data-testid="discord-join">Join with an invite link</a>';
+    const invite = '<a href="/join" data-testid="discord-join">Join with an invite link</a>';
     const fallbackShell = homeShell.replace(join, invite);
     const withHeading = (title) => homeShell.replace(/<h1.*?<\/h1>/, title);
     const script = '<script type="application/json">The lobby is open.</script>';
@@ -2010,8 +2012,8 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       ["script heading", withHeading(`<h1 id="home-heading">${script}</h1>`), true],
       ["hidden heading", withHeading(kitTitle.replace("<h1", "<h1 hidden")), true],
       ["hidden ancestor", withHeading(`<div hidden>${kitTitle}</div>`), true],
-      ["join", homeShell.replace('href="/auth/discord"', 'href="https://evil.test/"'), true],
-      ["invite fallback", fallbackShell.replace('href="/discord"', 'href="/join"'), true],
+      ["join", homeShell.replace('href="/join"', 'href="https://evil.test/"'), true],
+      ["invite fallback", fallbackShell.replace('href="/join"', 'href="/discord"'), true],
       ["own RSVP", `${homeShell}<p data-testid="home-standing">Own RSVP</p>`, true],
       ["shared-cache", homeShell, true, "public, max-age=60"],
     ]) {

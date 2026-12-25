@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { resolveCalendarInput } from "../src/events/page-models.server";
 import {
   CALENDAR_DAY_TESTID,

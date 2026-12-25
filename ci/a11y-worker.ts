@@ -3,26 +3,16 @@ import postgres from "postgres";
 import { auditDatabaseOptions, auditDatabaseUrl } from "./a11y-policy.mjs";
 import { auditFixtureState, auditReadDatabase } from "./a11y-read-models";
 import { A11Y_OPS_CONTROL_TOKEN } from "./a11y-cases.mjs";
-import app from "../src/index";
-import {
-  maintenanceHandler,
-  notFoundHandler,
-  notFoundResponse,
-  rateLimitExceeded,
-} from "../src/errors";
+import { withEnv } from "cloudflare:workers";
+import worker from "../src/worker";
+import type { JobsEnv } from "../src/env";
+import { auditErrorPages } from "./a11y-errors";
+import { requestContext } from "../src/http/context";
+import { requestReference } from "../src/http/request-observation";
+import { protectKitWorkerResponse } from "../src/kit-worker-response";
 import { adminSchema, schema } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createPostgresSessionStore, type Sql } from "../src/sessions";
-
-app.get("/__a11y/404", notFoundHandler);
-app.get("/__a11y/404-empty", (c) => notFoundResponse(c));
-app.get("/__a11y/429", (c) => rateLimitExceeded(c));
-app.get("/__a11y/500", () => {
-  throw new Error("Synthetic audit error");
-});
-app.get("/__a11y/503", maintenanceHandler("/discord"));
-export const routes = app.routes.map(({ method, path }) => ({ method, path }));
-export { coverage } from "./a11y-cases.mjs";
 
 export default {
   async fetch(
@@ -70,7 +60,20 @@ export default {
         SESSION_STORE: createPostgresSessionStore(sessionClient as unknown as Sql),
         DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       };
-      return await app.fetch(request, bindings, ctx);
+      return await withEnv(bindings, async () => {
+        const render = auditErrorPages[new URL(request.url).pathname];
+        if (request.method !== "GET" || !render)
+          return worker.fetch(request, bindings as unknown as JobsEnv, ctx);
+        // Initializing the adapter installs the shared Svelte renderer.
+        await worker.fetch(
+          new Request(new URL("/version", request.url)),
+          bindings as unknown as JobsEnv,
+          ctx,
+        );
+        const context = requestContext(request, { env: bindings });
+        context.set("requestId", requestReference(request));
+        return protectKitWorkerResponse(request, await render(context), bindings);
+      });
     } finally {
       await Promise.all([client.end(), sessionClient.end()]);
     }

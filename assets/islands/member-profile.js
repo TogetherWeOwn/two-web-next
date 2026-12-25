@@ -349,7 +349,7 @@
       try {
         new Intl.DateTimeFormat("en", { timeZone: tz });
       } catch {
-        e.push({ key: "timezone", text: "Choose a valid IANA timezone, e.g. Europe/London." });
+        e.push({ key: "timezone", text: "Choose a valid IANA timezone, e.g. America/Chicago." });
       }
     }
     return e;

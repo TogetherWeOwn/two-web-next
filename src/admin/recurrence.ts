@@ -1,3 +1,4 @@
+import { DEFAULT_EVENT_TIMEZONE } from "./event-timezone";
 import { parseRecurrenceDate } from "./recurrence-date";
 import { type FieldErrors, isKnownTimezone, ValidationError } from "./validation";
 import { type PreciseWall, preciseWallToUtc, utcToPreciseWall } from "./recurrence-wall";
@@ -152,7 +153,7 @@ export function parseRecurrenceForm(data: Record<string, unknown>): RecurrenceIn
   }
 
   const startsRaw = str(data.starts_at);
-  const timezone = str(data.timezone) ?? "Europe/London";
+  const timezone = str(data.timezone) ?? DEFAULT_EVENT_TIMEZONE;
   if (endsOn && startsRaw && isKnownTimezone(timezone)) {
     const startsDate =
       /^\d{4}-\d{2}-\d{2}/.test(startsRaw) && parseRecurrenceDate(startsRaw.slice(0, 10))

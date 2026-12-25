@@ -1,6 +1,6 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { listFeatured } from "../src/admin/store";
 import { parseFeaturedForm, ValidationError } from "../src/admin/validation";
 import type { EnvWithAdminDb } from "../src/admin/db";

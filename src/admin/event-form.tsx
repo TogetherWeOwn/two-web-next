@@ -1,13 +1,14 @@
-import { Context } from "hono";
+import { type Context, requestContext } from "../http/context";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { badRequest, internalErrorHandler } from "../errors";
+import { renderSitePage } from "../site-page";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
-import { type RenderTransitionRefusal, writeUnavailable } from "./error-pages";
+import { writeUnavailable } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
 import { submitEventDuplicate } from "./event-duplicate";
-import type { RenderEventEditorRefusal } from "./event-editor-refusal";
 import { submitEventPublish } from "./event-publish";
 import { submitEventRsvp } from "./event-rsvp";
 import { submitEventUpdate } from "./event-update";
@@ -19,10 +20,9 @@ import {
   ADMIN_EVENT_PUBLISH_FORM_PATH,
   ADMIN_EVENT_RSVP_REOPEN_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
-  adminFormPath,
+  adminWritePath,
   isKitAdminRsvpForm,
 } from "./kit-serving";
-import { EventFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
 import { parseRecurrenceForm } from "./recurrence";
 import { type Actor, createEvent } from "./store";
@@ -50,8 +50,7 @@ export async function submitEventCreate(c: Context<QueuePreviewVars>) {
     Object.assign(errors, error.fields);
   }
   if (Object.keys(errors).length > 0) {
-    c.status(422);
-    return c.html(<EventFormPage mode="new" values={values} errors={errors} />);
+    return c.html(renderSitePage({ kind: "admin-event-new", values, errors }), 422);
   }
 
   const { row } = await createEvent(db, c.get("adminActor"), input!, recurrence ?? null);
@@ -69,10 +68,10 @@ export async function fetchKitEventForm(
   env: Env,
   actor: Actor,
   requestId: string,
-  renderRefusal?: { editor?: RenderEventEditorRefusal; cancel?: RenderTransitionRefusal },
 ): Promise<Response> {
-  const pathname = new URL(request.url).pathname;
-  const route = adminFormPath(pathname);
+  const raw = new URL(request.url).pathname;
+  const pathname = decodeRoutePath(raw);
+  const route = adminWritePath(pathname);
   if (
     request.method !== "POST" ||
     (route !== ADMIN_EVENT_CREATE_FORM_PATH &&
@@ -85,7 +84,7 @@ export async function fetchKitEventForm(
     return new Response(null, { status: 404 });
   }
 
-  const c = new Context<QueuePreviewVars>(request, { env, path: pathname });
+  const c = requestContext<QueuePreviewVars>(request, { env, path: pathname });
   c.set("requestId", requestId);
   c.set("adminActor", actor);
   try {
@@ -98,13 +97,10 @@ export async function fetchKitEventForm(
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
     if (route === ADMIN_EVENT_CREATE_FORM_PATH) return await submitEventCreate(c);
-    const key = pathname.split("/")[3] ?? "";
-    if (route === ADMIN_EVENT_PUBLISH_FORM_PATH)
-      return await submitEventPublish(c, key, renderRefusal?.editor);
-    if (route === ADMIN_EVENT_CANCEL_FORM_PATH)
-      return await submitEventCancel(c, key, renderRefusal?.cancel);
-    if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH)
-      return await submitEventDuplicate(c, key, renderRefusal?.editor);
+    const key = decodeRouteParameter(raw.split("/")[3] ?? "");
+    if (route === ADMIN_EVENT_PUBLISH_FORM_PATH) return await submitEventPublish(c, key);
+    if (route === ADMIN_EVENT_CANCEL_FORM_PATH) return await submitEventCancel(c, key);
+    if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH) return await submitEventDuplicate(c, key);
     if (isKitAdminRsvpForm(route))
       return await submitEventRsvp(c, key, route === ADMIN_EVENT_RSVP_REOPEN_FORM_PATH);
     return await submitEventUpdate(c, key);

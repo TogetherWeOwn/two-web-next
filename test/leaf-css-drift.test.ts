@@ -7,7 +7,6 @@ import { URL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseLeafModule } from "../ci/leaf-css-parser.mjs";
 import { decodeCssDictionary } from "../src/css-dictionary";
-import { Layout } from "../src/pages";
 import { LEAF_CRITICAL_CSS, LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
 import type { Env } from "../src/env";
 import app from "./app";
@@ -126,33 +125,15 @@ describe("content-leaf inlined CSS", () => {
     expect(LEAF_CRITICAL_CSS).not.toMatch(/<\/style/i);
   });
 
-  it("renders in the content shell instead of render-blocking links", () => {
-    const html = Layout({ title: "Fixture", theme: "content" })!.toString();
-    expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-    expect(html).not.toContain('rel="stylesheet"');
-    expect(html).not.toMatch(/<link(?=[^>]*rel="preload")(?=[^>]*as="style")/);
-    expect(html).not.toContain('.woff2" as="font"');
-  });
-
-  it("leaves every other shell on external stylesheets", () => {
-    for (const theme of ["home", "event", "join", "profile", "schedule"] as const) {
-      const html = Layout({ title: "Fixture", theme })!.toString();
-      expect(html).toContain('rel="stylesheet" href="/styles.css"');
-      expect(html).not.toContain("<style>");
-    }
-    const plain = Layout({ title: "Fixture" })!.toString();
-    expect(plain).toContain('rel="stylesheet" href="/styles.css"');
-    expect(plain).not.toContain("<style>");
-  });
-
-  it.each(["/about", "/faq", "/rules", "/privacy"])(
-    "%s serves the inlined block under a hash-allowlisted CSP",
+  it.each(["/about", "/faq", "/rules"])(
+    "%s links the shared styles under the pinned content policy",
     async (path) => {
       const response = await app.request(path, {}, env);
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain(`<style>${LEAF_CRITICAL_CSS}</style>`);
-      expect(html).not.toContain('rel="stylesheet"');
+      expect(html).not.toMatch(/<style[\s>]/i);
+      expect(html).toContain('rel="stylesheet" href="/styles.css"');
+      expect(html).toContain('rel="stylesheet" href="/theme.css"');
       const csp = response.headers.get("content-security-policy") ?? "";
       expect(csp).toContain(`style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
       expect(csp).not.toContain("unsafe-inline");

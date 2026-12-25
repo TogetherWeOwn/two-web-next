@@ -42,6 +42,7 @@ import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
 import { pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
+import { seedAlertEmails } from "./helpers/alert-emails";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
   createMemberDataFixture,
@@ -1486,15 +1487,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         expect(await pool.db.$count(memberGameLists)).toBe(5);
         expect(await pool.db.$count(memberGameEditions)).toBe(5);
-        const ids = [MEMBER.userId, MODERATOR.userId, SUBJECT.userId, OUTSIDER.userId, staleRoster];
-        await pool.db.insert(memberAlertEmails).values(
-          ids.map((memberId) => ({
-            memberId,
-            address: "fixture@example.test",
-            confirmedAt: memberId === OUTSIDER.userId ? null : old,
-            expiresAt: edge,
-          })),
-        );
+        const confirmed = (memberId: string) => ({ memberId, confirmedAt: old, expiresAt: edge });
+        await seedAlertEmails(pruneClient, {
+          confirmed: [confirmed(MEMBER.userId), ...protectedOwners.map(confirmed)],
+          unconfirmed: [{ memberId: OUTSIDER.userId, expiresAt: edge }],
+        });
         const stores = pgPruneStores(pruneClient, { accountRetention: true });
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({
           memberGameLists: 3,

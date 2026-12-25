@@ -8,6 +8,7 @@ import {
   parseErrorRateResponse,
   parseWindowStartIso,
 } from "./gradual-promote.mjs";
+import { readResponseJson } from "../../lib/response-body.mjs";
 
 const GRAPHQL_URL = "https://api.cloudflare.com/client/v4/graphql";
 
@@ -24,7 +25,7 @@ async function defaultFetchJson(body, token, timeoutMs) {
   if (!response.ok) {
     throw new Error(`error-rate GraphQL query failed with HTTP ${response.status}`);
   }
-  return response.json();
+  return readResponseJson(response);
 }
 
 function formatLine({ requests, errors, rate, verdict, attempt, attempts }) {

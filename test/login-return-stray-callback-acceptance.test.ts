@@ -4,6 +4,7 @@ import app from "./app";
 import type { Env } from "../src/env";
 import { LOGIN_INTENDED_COOKIE, LOGIN_NEXT_COOKIE } from "../src/return-journey";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
+import { knownRoster } from "./helpers/known-roster";
 
 const STATE_COOKIE = "__Host-two_oauth_state";
 const SESSION_COOKIE = "__Host-two_session";
@@ -41,6 +42,7 @@ function isolated() {
   const store = createMemorySessionStore();
   const env = {
     ...baseEnv,
+    ROSTER_STORE: knownRoster,
     SESSION_STORE: store,
     JOIN_DEPS: { store: async () => fakeSql() },
   } as unknown as Env;

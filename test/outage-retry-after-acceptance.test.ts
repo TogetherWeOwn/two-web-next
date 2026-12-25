@@ -1,37 +1,22 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono, type Context } from "hono";
+import { errorFixture, type ResponseHandler } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import {
+  clampOutageRetryAfter,
   databaseUnavailable,
   databaseUnavailableBuffered,
   internalErrorHandler,
   maintenanceHandler,
   rateLimitExceeded,
 } from "../src/errors";
-import { eventsUnavailable } from "../src/events/routes-shared";
-import { requestLog } from "../src/request-log";
+import { fetchKitFeed } from "../src/events/kit-feed-fetch";
+import { dbUnavailableJson } from "../src/events/routes-shared";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { cookieFor, env, EVENT_KEY, MODERATOR } from "./helpers/member-data";
-
-type NextDatabaseUnavailable = (
-  c: Context,
-  jsonOnly?: boolean,
-  retryAfter?: number,
-) => Response | Promise<Response>;
-type NextBufferedUnavailable = (c: Context, retryAfter?: number) => Response | Promise<Response>;
-type NextEventsUnavailable = (c: Context, retryAfter?: number) => Response;
-type NextMaintenanceHandler = (
-  inviteUrl: string,
-  retryAfter?: number,
-) => (c: Context) => Response | Promise<Response>;
-const dbUnavailableNext = databaseUnavailable as unknown as NextDatabaseUnavailable;
-const dbUnavailableBufferedNext = databaseUnavailableBuffered as unknown as NextBufferedUnavailable;
-const eventsUnavailableNext = eventsUnavailable as unknown as NextEventsUnavailable;
-const maintenanceHandlerNext = maintenanceHandler as unknown as NextMaintenanceHandler;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REQUEST_ID = "0123456789abcdef-LHR";
@@ -84,18 +69,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function scratch(handler: (c: Context) => Response | Promise<Response>): Hono<{ Bindings: Env }> {
-  const control = new Hono<{ Bindings: Env }>();
-  control.use("*", requestLog);
-  control.get("/probe", handler);
-  return control;
-}
-
-async function probe(
-  handler: (c: Context) => Response | Promise<Response>,
-  accept?: string,
-): Promise<Response> {
-  return scratch(handler).request(
+async function probe(handler: ResponseHandler, accept?: string): Promise<Response> {
+  return errorFixture(handler, { logged: true }).request(
     "/probe",
     { headers: { "cf-ray": REQUEST_ID, ...(accept ? { accept } : {}) } },
     BINDINGS,
@@ -132,7 +107,7 @@ describe("FAIL_TO_PASS: the one named constant", () => {
 
 describe("FAIL_TO_PASS: databaseUnavailable", () => {
   it("defaults the HTML twin to Retry-After 60 with identical bytes", async () => {
-    const res = await probe((c) => dbUnavailableNext(c), "text/html");
+    const res = await probe((c) => databaseUnavailable(c), "text/html");
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -141,7 +116,7 @@ describe("FAIL_TO_PASS: databaseUnavailable", () => {
   });
 
   it("defaults the JSON twin to Retry-After 60 with the exact envelope", async () => {
-    const res = await probe((c) => dbUnavailableNext(c), "application/json");
+    const res = await probe((c) => databaseUnavailable(c), "application/json");
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("content-type")).toContain("application/json");
@@ -150,7 +125,7 @@ describe("FAIL_TO_PASS: databaseUnavailable", () => {
   });
 
   it("defaults the jsonOnly leg to Retry-After 60 without an Accept header", async () => {
-    const res = await probe((c) => dbUnavailableNext(c, true));
+    const res = await probe((c) => databaseUnavailable(c, true));
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("content-type")).toContain("application/json");
@@ -160,8 +135,11 @@ describe("FAIL_TO_PASS: databaseUnavailable", () => {
   it.each(CLAMP_CASES)(
     "clamps retryAfter=$retryAfter to $expected on both twins",
     async ({ retryAfter, expected }) => {
-      const html = await probe((c) => dbUnavailableNext(c, false, retryAfter), "text/html");
-      const json = await probe((c) => dbUnavailableNext(c, false, retryAfter), "application/json");
+      const html = await probe((c) => databaseUnavailable(c, false, retryAfter), "text/html");
+      const json = await probe(
+        (c) => databaseUnavailable(c, false, retryAfter),
+        "application/json",
+      );
       expect(html.status).toBe(503);
       expect(json.status).toBe(503);
       expect(html.headers.get("Retry-After")).toBe(expected);
@@ -174,7 +152,7 @@ describe("FAIL_TO_PASS: databaseUnavailable", () => {
 
 describe("FAIL_TO_PASS: databaseUnavailableBuffered", () => {
   it("defaults the HTML twin to Retry-After 60 with identical bytes", async () => {
-    const res = await probe((c) => dbUnavailableBufferedNext(c), "text/html");
+    const res = await probe((c) => databaseUnavailableBuffered(c), "text/html");
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -183,7 +161,7 @@ describe("FAIL_TO_PASS: databaseUnavailableBuffered", () => {
   });
 
   it("defaults the JSON twin to Retry-After 60 with the exact envelope", async () => {
-    const res = await probe((c) => dbUnavailableBufferedNext(c), "application/json");
+    const res = await probe((c) => databaseUnavailableBuffered(c), "application/json");
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("content-type")).toContain("application/json");
@@ -194,8 +172,11 @@ describe("FAIL_TO_PASS: databaseUnavailableBuffered", () => {
   it.each(CLAMP_CASES)(
     "clamps retryAfter=$retryAfter to $expected on both twins",
     async ({ retryAfter, expected }) => {
-      const html = await probe((c) => dbUnavailableBufferedNext(c, retryAfter), "text/html");
-      const json = await probe((c) => dbUnavailableBufferedNext(c, retryAfter), "application/json");
+      const html = await probe((c) => databaseUnavailableBuffered(c, retryAfter), "text/html");
+      const json = await probe(
+        (c) => databaseUnavailableBuffered(c, retryAfter),
+        "application/json",
+      );
       expect(html.status).toBe(503);
       expect(json.status).toBe(503);
       expect(html.headers.get("Retry-After")).toBe(expected);
@@ -206,29 +187,32 @@ describe("FAIL_TO_PASS: databaseUnavailableBuffered", () => {
   );
 });
 
-describe("FAIL_TO_PASS: eventsUnavailable", () => {
+describe("event feed outages", () => {
   it("defaults to Retry-After 60 with the exact text body", async () => {
-    const res = await probe((c) => eventsUnavailableNext(c));
-    expect(res.status).toBe(503);
-    expect(res.headers.get("Retry-After")).toBe("60");
-    expect(res.headers.get("content-type")).toContain("text/plain");
-    expect(await res.text()).toBe(EVENTS_TEXT_BODY);
+    const res = await fetchKitFeed(
+      new Request(new URL("/events.rss", BINDINGS.APP_URL)),
+      BINDINGS,
+      { kind: "rss" },
+      REQUEST_ID,
+    );
+    expect(res).not.toBeNull();
+    expect(res!.status).toBe(503);
+    expect(res!.headers.get("Retry-After")).toBe("60");
+    expect(res!.headers.get("content-type")).toContain("text/plain");
+    expect(await res!.text()).toBe(EVENTS_TEXT_BODY);
   });
 
   it.each(CLAMP_CASES)(
-    "clamps retryAfter=$retryAfter to $expected",
-    async ({ retryAfter, expected }) => {
-      const res = await probe((c) => eventsUnavailableNext(c, retryAfter));
-      expect(res.status).toBe(503);
-      expect(res.headers.get("Retry-After")).toBe(expected);
-      expect(await res.text()).toBe(EVENTS_TEXT_BODY);
+    "the shared outage clamp maps retryAfter=$retryAfter to $expected",
+    ({ retryAfter, expected }) => {
+      expect(clampOutageRetryAfter(retryAfter)).toBe(Number(expected));
     },
   );
 });
 
 describe("FAIL_TO_PASS: maintenanceHandler", () => {
   it("defaults to Retry-After 60 with identical bytes", async () => {
-    const res = await probe(maintenanceHandlerNext(INVITE));
+    const res = await probe(maintenanceHandler());
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -240,7 +224,7 @@ describe("FAIL_TO_PASS: maintenanceHandler", () => {
   it.each(CLAMP_CASES)(
     "clamps retryAfter=$retryAfter to $expected",
     async ({ retryAfter, expected }) => {
-      const res = await probe(maintenanceHandlerNext(INVITE, retryAfter));
+      const res = await probe(maintenanceHandler(retryAfter));
       expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).toBe(expected);
       assertOutageHtml(await res.text());
@@ -249,6 +233,13 @@ describe("FAIL_TO_PASS: maintenanceHandler", () => {
 });
 
 describe("FAIL_TO_PASS: inline db_unavailable JSON legs", () => {
+  it("keeps the inline response minimal before Kit adds the request reference", async () => {
+    const res = await probe(dbUnavailableJson);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(await res.json()).toEqual(INLINE_JSON_BODY);
+  });
+
   const WRITES = [
     { method: "POST", path: "/events", body: {} },
     { method: "PATCH", path: `/events/${EVENT_KEY}`, body: {} },
@@ -286,7 +277,7 @@ describe("FAIL_TO_PASS: inline db_unavailable JSON legs", () => {
       expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).toBe("60");
       expect(res.headers.get("content-type")).toContain("application/json");
-      expect(await res.json()).toEqual(INLINE_JSON_BODY);
+      expect(await res.json()).toEqual({ ...INLINE_JSON_BODY, request_id: REQUEST_ID });
     },
   );
 
@@ -302,7 +293,7 @@ describe("FAIL_TO_PASS: inline db_unavailable JSON legs", () => {
       expect(res.status).toBe(503);
       expect(res.headers.get("Retry-After")).toBe("60");
       expect(res.headers.get("content-type")).toContain("application/json");
-      expect(await res.json()).toEqual(INLINE_JSON_BODY);
+      expect(await res.json()).toEqual({ ...INLINE_JSON_BODY, request_id: REQUEST_ID });
     },
   );
 });
@@ -345,7 +336,7 @@ describe("FAIL_TO_PASS: route-level outage wiring", () => {
     },
   );
 
-  it("the calendar island fragment answers the events text + Retry-After 60", async () => {
+  it("the calendar island fragment answers the branded outage + Retry-After 60", async () => {
     const f = await noDbBindings();
     const res = await app.request(
       "/events",
@@ -354,20 +345,17 @@ describe("FAIL_TO_PASS: route-level outage wiring", () => {
     );
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBe("60");
-    expect(await res.text()).toBe(EVENTS_TEXT_BODY);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    assertOutageHtml(await res.text());
   });
 
   it.each(["text/html", "application/json"])(
     "the global handler renders classified outages with Retry-After 60 for %s",
     async (accept) => {
-      const failing = new Hono<{ Bindings: Env }>();
-      failing.use("*", requestLog);
-      failing.onError(internalErrorHandler);
-      failing.get("/", () => {
-        throw new Error("query", {
-          cause: Object.assign(new Error("private connection details"), { code: "ECONNREFUSED" }),
-        });
+      const error = new Error("query", {
+        cause: Object.assign(new Error("private connection details"), { code: "ECONNREFUSED" }),
       });
+      const failing = errorFixture((c) => internalErrorHandler(error, c), { logged: true });
       const res = await failing.request(
         "/",
         { headers: { accept, "cf-ray": REQUEST_ID } },
@@ -397,12 +385,8 @@ describe("FAIL_TO_PASS: stable header contract row", () => {
 });
 
 describe("PASS_TO_PASS: 429 behavior is untouched", () => {
-  function throttled(retryAfter?: number): Hono<{ Bindings: Env }> {
-    const control = new Hono<{ Bindings: Env }>();
-    control.get("/throttled", (c) =>
-      retryAfter === undefined ? rateLimitExceeded(c) : rateLimitExceeded(c, retryAfter),
-    );
-    return control;
+  function throttled(retryAfter?: number) {
+    return errorFixture((c) => rateLimitExceeded(c, retryAfter));
   }
 
   it("defaults to Retry-After 60 with the rate_limited envelope", async () => {
@@ -436,7 +420,7 @@ describe("PASS_TO_PASS: 429 behavior is untouched", () => {
 
 describe("PASS_TO_PASS: outage bodies gain no retry_after field", () => {
   it("databaseUnavailable JSON carries request_id but no retry_after", async () => {
-    const res = await probe((c) => dbUnavailableNext(c), "application/json");
+    const res = await probe((c) => databaseUnavailable(c), "application/json");
     expect(res.status).toBe(503);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual(OUTAGE_JSON_BODY);
@@ -444,7 +428,7 @@ describe("PASS_TO_PASS: outage bodies gain no retry_after field", () => {
   });
 
   it("the buffered JSON twin carries request_id but no retry_after", async () => {
-    const res = await probe((c) => dbUnavailableBufferedNext(c), "application/json");
+    const res = await probe((c) => databaseUnavailableBuffered(c), "application/json");
     expect(res.status).toBe(503);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).toEqual(OUTAGE_JSON_BODY);

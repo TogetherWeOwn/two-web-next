@@ -1,4 +1,5 @@
 <script lang="ts">
+import "#lib/facts.css";
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
@@ -7,7 +8,7 @@ import GuestGameList from "#lib/GuestGameList.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import SelectedOffer from "#lib/SelectedOffer.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import SteamStoreDetails from "#lib/SteamStoreDetails.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
 import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
@@ -166,12 +167,12 @@ const hasFacts = $derived(
 {/snippet}
 
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
-<Shell title={data.search.title} canonical={data.canonical} theme="schedule" mainClass="events-page"
+<EmberShell title={data.search.title} canonical={data.canonical} theme="schedule" scheduleStyles={false} mainClass="game-page"
   loginReturnTo={data.guest?.games.length ? GUEST_COPY_OFFER : null}
   description={data.search.description}
   shareImage={{ url: data.canonical + GAME_SHARE_IMAGE_SUFFIX, alt: `${data.catalogTitle} on Together We Own` }}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
-  {#if data.gamesBrowseHref}<p><a href={data.gamesBrowseHref}>Browse all games</a></p>{/if}
+  {#if data.gamesBrowseHref}<p class="crumb"><a href={data.gamesBrowseHref}>Browse all games</a></p>{/if}
 
   <header class="game-hero">
     {#if data.coverUrl}
@@ -209,7 +210,7 @@ const hasFacts = $derived(
   {:else if data.selectedOffer?.withheld}
     {#if data.dealsEnabled}<p><a href="/deals">Browse all game deals</a></p>{/if}
   {:else if data.dealsEnabled}
-    <section aria-labelledby="game-deals">
+    <section class="card" aria-labelledby="game-deals">
       <h2 id="game-deals">Store offers</h2>
       <p>There are no {data.selectedOffer ? "other " : ""}verified offers for this game right now.</p>
       {#if data.steamFallbackUrl}
@@ -245,7 +246,7 @@ const hasFacts = $derived(
           {@render gallery("Artwork", details.artworks)}
           {#if details.videos.length}
             <h3>Trailers and videos</h3>
-            <ul>
+            <ul class="link-rows" role="list">
               {#each details.videos as video}
                 <li><a href={`https://www.youtube.com/watch?v=${video.video_id}`} rel="noreferrer">{video.name} on YouTube</a></li>
               {/each}
@@ -257,7 +258,7 @@ const hasFacts = $derived(
       {#if details?.releases.length}
         <section aria-labelledby="game-releases">
           <h2 id="game-releases">Release dates</h2>
-          <dl class="facts">
+          <dl class="fact-tiles">
             {#each details.releases as release}
               <div>
                 <dt>{release.platform}{release.region ? ` · ${release.region}` : ""}</dt>
@@ -276,7 +277,7 @@ const hasFacts = $derived(
           {/if}
           {#each related as group}
             <h3>{group.title}</h3>
-            <ul>{#each group.games as game}<li>{@render gameLink(game)}</li>{/each}</ul>
+            <ul class="chips" role="list">{#each group.games as game}<li>{@render gameLink(game)}</li>{/each}</ul>
           {/each}
         </section>
       {/if}
@@ -284,14 +285,14 @@ const hasFacts = $derived(
       {#if details?.similar.length}
         <section aria-labelledby="game-similar">
           <h2 id="game-similar">Similar games on IGDB</h2>
-          <ul>{#each details.similar as game}<li>{@render gameLink(game)}</li>{/each}</ul>
+          <ul class="chips" role="list">{#each details.similar as game}<li>{@render gameLink(game)}</li>{/each}</ul>
         </section>
       {/if}
 
       {#if data.related.length}
         <section aria-labelledby="related-games">
           <h2 id="related-games">Similar games</h2>
-          <ul class="wrap-anywhere">
+          <ul class="chips wrap-anywhere" role="list">
             {#each data.related as game (game.slug)}
               <li><a href={`/games/${game.slug}`}>{game.name}</a></li>
             {/each}
@@ -302,7 +303,7 @@ const hasFacts = $derived(
       {#if data.upcomingEvents.length}
         <section aria-labelledby="game-events">
           <h2 id="game-events">Upcoming {data.name} events</h2>
-          <ul>
+          <ul class="link-rows" role="list">
             {#each data.upcomingEvents as event (event.eventKey)}
               <li>
                 <a href={`/e/${encodeURIComponent(event.eventKey)}`}>{event.title}</a>
@@ -324,7 +325,7 @@ const hasFacts = $derived(
       <section aria-labelledby="game-community">
         <h2 id="game-community">Community</h2>
         {#if community}
-          <dl class="facts">
+          <dl class="fact-tiles">
             {#each communityRows as { metric, label }}
               {@const count = community[metric]}
               {#if count != null}
@@ -335,7 +336,7 @@ const hasFacts = $derived(
         {/if}
         {#if data.ranks?.community.length}
           <h3>Community ranks</h3>
-          <dl class="facts">
+          <dl class="fact-tiles">
             {#each data.ranks.community as rank (rank.key)}
               <div>
                 <dt>{#if rank.sortHref}<a href={rank.sortHref}>{rank.label}</a>{:else}{rank.label}{/if}</dt>
@@ -351,20 +352,20 @@ const hasFacts = $derived(
         {/if}
         <p><a href={data.crossplay.href}>Crossplay checker</a></p>
         <h3>Find a squad</h3>
-        <p><a href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
+        <p><a class="btn" href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
         <p><a href="/tools/timezone-planner#planner-lobby">Saturday TWO Open Lobby</a></p>
       </section>
     </div>
   </div>
-</Shell>
+</EmberShell>
 
 {#snippet gameInformation()}
   {#if hasFacts || data.igdbUrl || details?.websites.length}
     <aside class="game-sidebar" aria-label="Game information">
       {#if hasFacts}
-        <section aria-labelledby="game-facts">
+        <section class="card" aria-labelledby="game-facts">
           <h2 id="game-facts">Game details</h2>
-          <dl class="facts">
+          <dl class="fact-list">
             {@render fact("Platforms", data.platforms)}
             {#if data.genreLinks?.length}
               <div><dt>Genres</dt><dd>{#each data.genreLinks as { genre, href }, i (genre)}{i ? ", " : ""}{#if href}<a {href}>{genre}</a>{:else}{genre}{/if}{/each}</dd></div>
@@ -393,7 +394,7 @@ const hasFacts = $derived(
           {/if}
           {#if details?.timeToBeat && playtimes.some((item) => item.seconds)}
             <h3>Time to beat</h3>
-            <dl class="facts">
+            <dl class="fact-list">
               {#each playtimes as item}
                 {#if item.seconds}
                   {@render fact(item.label, [`${item.seconds < 360 ? "<0.1" : decimal.format(item.seconds / 3600)} hours`])}
@@ -408,9 +409,9 @@ const hasFacts = $derived(
       {#if data.igdbUrl}<IgdbAttribution gameUrl={data.igdbUrl} />{/if}
 
       {#if details?.websites.length}
-        <section aria-labelledby="game-links">
+        <section class="card" aria-labelledby="game-links">
           <h2 id="game-links">Official sites and social links</h2>
-          <ul>
+          <ul class="chips" role="list">
             {#each details.websites as site}
               <li><a href={site.url} rel="noreferrer">{websiteLabels[site.type.type]}</a></li>
             {/each}
@@ -424,95 +425,49 @@ const hasFacts = $derived(
 <style>
   .guest-save { margin-block: 0 1rem; }
   .guest-save-note { margin: 0.5rem 0 0; }
-  .game-hero, .game-sidebar section {
-    border: 1px solid var(--color-lobby-line);
-    border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
-    padding: clamp(1rem, 3vw, 1.75rem);
-  }
-
+  .crumb { margin: 0 0 1rem; font-size: var(--text-small); }
+  .game-hero { margin-block-end: 1.75rem; }
   .game-hero:has(.game-cover) {
     display: grid;
-    grid-template-columns: minmax(0, clamp(5rem, 17vw, 10rem)) minmax(0, 1fr);
-    gap: 1rem;
-    align-items: start;
+    grid-template-columns: minmax(0, clamp(5rem, 14vw, 8.25rem)) minmax(0, 1fr);
+    gap: clamp(1rem, 2.5vw, 1.75rem);
+    align-items: center;
   }
-
-  .game-hero {
-    margin-block-end: 1.5rem;
-  }
-
-  .game-hero h1 {
-    margin: 0;
-  }
-
+  .game-hero h1 { margin: 0; }
   .game-cover img, .gallery img {
     display: block;
     width: 100%;
     height: auto;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-m);
   }
-
-  .game-cover img {
-    aspect-ratio: 264 / 374;
-    object-fit: contain;
-  }
-
-  .gallery a {
-    display: block;
-  }
-
-  .gallery img {
-    aspect-ratio: 555 / 312;
-    object-fit: cover;
-  }
-
+  .game-cover img { aspect-ratio: 264 / 374; object-fit: contain; }
+  .gallery a { display: block; }
+  .gallery img { aspect-ratio: 555 / 312; object-fit: cover; }
   .game-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: clamp(1rem, 3vw, 2rem);
-    margin-block: 1.5rem;
+    margin-block: 1.75rem;
     overflow-wrap: anywhere;
   }
-
-  .game-layout:has(.game-sidebar) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  }
-
-  section h2 {
-    margin-block-start: 0;
-  }
-
-  .facts, .gallery, .game-sidebar {
-    display: grid;
-    gap: 0.75rem;
-    align-content: start;
-  }
-
-  .game-main .facts, .gallery {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  }
-
-  .facts dt, .muted {
-    color: var(--color-lobby-muted);
-  }
-
-  .facts dd {
-    margin: 0;
-  }
-
+  .game-layout:has(.game-sidebar) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .game-sidebar { grid-column: -2; grid-row: 1; display: grid; align-content: start; gap: 1rem; }
+  .game-sidebar .chips { margin: 0; }
+  .game-main > :global(section) { padding-block: 1.75rem; }
+  .game-main > :global(section:first-child) { padding-block-start: 0; border-block-start: 0; }
+  .game-layout h2 { margin-block-start: 0; }
+  .game-sidebar h2 { font-size: var(--text-title); }
   .gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.75rem;
+    margin: 0 0 1.25rem;
     list-style: none;
     padding: 0;
   }
-
   @media (max-width: 46rem) {
-    .game-layout:has(.game-sidebar) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .game-hero h1 {
-      font-size: clamp(1.7rem, 8vw, 2.5rem);
-    }
+    .game-layout:has(.game-sidebar) { grid-template-columns: minmax(0, 1fr); }
+    .game-sidebar { grid-column: 1; }
+    .game-main { grid-row: 2; }
   }
 </style>

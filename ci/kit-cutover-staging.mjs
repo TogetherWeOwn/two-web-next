@@ -41,6 +41,7 @@ import {
 import { KIT_ROUTE_FLAGS } from "./production-deploy-gate.mjs";
 import { liveVersion, rollbackAction } from "./rollback-target.mjs";
 import { sha256 } from "./worker-bundle-evidence.mjs";
+import { readResponseText } from "../lib/response-body.mjs";
 
 const cutoverProfile = process.env.CUTOVER_PROFILE || "all-off";
 const MAX_WORKERS_RESPONSE_BYTES = 1024 * 1024;
@@ -360,7 +361,7 @@ async function verifyCatalogServing(origin, enabled, steamExtras) {
     assert.equal(response.status, status, `unexpected staged catalog status for ${method} ${path}`);
     return response;
   };
-  const fetchPage = async (path, status) => (await fetchRoute(path, status)).text();
+  const fetchPage = async (path, status) => readResponseText(await fetchRoute(path, status));
   const status = enabled ? 200 : 404;
   const gameMarkdownPath = `${gamePath}.md`;
   const [
@@ -389,7 +390,7 @@ async function verifyCatalogServing(origin, enabled, steamExtras) {
     [dealsMarkdown, dealsHead],
     [gameMarkdown, gameHead],
   ]) {
-    assert.equal(await head.text(), "");
+    assert.equal(await readResponseText(head), "");
     for (const header of ["etag", "link", "cache-control", "x-robots-tag"]) {
       assert.equal(head.headers.get(header), get.headers.get(header), header);
     }
@@ -405,9 +406,9 @@ async function verifyCatalogServing(origin, enabled, steamExtras) {
   for (const path of ["/deals", gamePath])
     assert.equal(sitemap.includes(`<loc>${new URL(path, origin)}</loc>`), enabled);
   const [dealsBody, gameBody] = await Promise.all([
-    dealsMarkdown.text(),
-    gameMarkdown.text(),
-    missing.text(),
+    readResponseText(dealsMarkdown),
+    readResponseText(gameMarkdown),
+    readResponseText(missing),
   ]);
   if (enabled) {
     assert.match(deals, /<link rel="alternate" type="text\/markdown"[^>]*href="\/deals\.md"/);

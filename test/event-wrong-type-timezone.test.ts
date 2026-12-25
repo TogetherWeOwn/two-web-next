@@ -28,9 +28,9 @@ describe("wrong-type event timezone", () => {
   );
 
   it("keeps the default zone for omitted, null and blank timezones", () => {
-    expect(parseEventForm({ ...base }).timezone).toBe("Europe/London");
-    expect(parseEventForm({ ...base, timezone: null }).timezone).toBe("Europe/London");
-    expect(parseEventForm({ ...base, timezone: "   " }).timezone).toBe("Europe/London");
+    expect(parseEventForm({ ...base }).timezone).toBe("America/Chicago");
+    expect(parseEventForm({ ...base, timezone: null }).timezone).toBe("America/Chicago");
+    expect(parseEventForm({ ...base, timezone: "   " }).timezone).toBe("America/Chicago");
   });
 
   it("keeps refusing an unknown zone by name, not with the type message", () => {

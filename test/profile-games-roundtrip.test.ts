@@ -1,7 +1,7 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -104,7 +104,7 @@ describe("profile games JSON/form round-trip", () => {
     );
     expect(res.status).toBe(422);
     const html = await res.text();
-    expect(textarea(html)).toBe("Chess\nGo\n&lt;b&gt;x&lt;/b&gt;");
+    expect(textarea(html)).toBe("Chess\nGo\n&lt;b>x&lt;/b>");
     expect(html).not.toContain("<b>x</b>");
     const fixed = await send(
       new URLSearchParams({ bio: "a", timezone: "UTC", games_text: "Chess\nGo" }).toString(),
@@ -239,7 +239,7 @@ describe("profile save Accept media-range selection", () => {
   const jsonAck = { saved: true, message: "Profile saved." };
   const jsonError = {
     error: "invalid",
-    fields: { timezone: "Choose a valid IANA timezone, e.g. Europe/London." },
+    fields: { timezone: "Choose a valid IANA timezone, e.g. America/Chicago." },
   };
 
   const jsonAccepts = [
@@ -328,7 +328,7 @@ describe("profile save Accept media-range selection", () => {
       expect(res.status, accept).toBe(422);
       expect(res.headers.get("content-type"), accept).toContain("text/html");
       const html = await res.text();
-      expect(textarea(html), accept).toBe("&lt;b&gt;x&lt;/b&gt;");
+      expect(textarea(html), accept).toBe("&lt;b>x&lt;/b>");
       expect(html, accept).not.toContain("<b>x</b>");
       expect(save, accept).not.toHaveBeenCalled();
     },
@@ -347,7 +347,7 @@ describe("profile save Accept media-range selection", () => {
     expect(badRes.status).toBe(422);
     expect(badRes.headers.get("content-type")).toContain("text/html");
     const html = await badRes.text();
-    expect(textarea(html)).toBe("&lt;b&gt;x&lt;/b&gt;");
+    expect(textarea(html)).toBe("&lt;b>x&lt;/b>");
     expect(html).not.toContain("<b>x</b>");
     expect(bad.save).not.toHaveBeenCalled();
   });

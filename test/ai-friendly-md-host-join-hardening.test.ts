@@ -1,6 +1,6 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderEventPage } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import { mdEvent, type MdEvent } from "../src/ai-friendly/md";
 
@@ -65,13 +65,10 @@ const publicRow = (o: Partial<PublicEvent> = {}): PublicEvent => ({
 });
 
 const renderHtml = (e: PublicEvent): Promise<string> =>
-  jsx(EventPage, {
+  renderEventPage({
     e,
-    neighbors: { previous: null, next: null },
-    related: [],
     appUrl: APP_URL,
-    jsonLd: "{}",
-  }).toString() as unknown as Promise<string>;
+  });
 
 describe("Past detail hides Join on both sides", () => {
   const fields = {

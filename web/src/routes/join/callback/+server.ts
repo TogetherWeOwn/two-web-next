@@ -25,7 +25,7 @@ export const GET: RequestHandler = async ({ request, locals }) => {
     return await withExpiredWriteBanner(request, path, env, framed);
   } catch (err) {
     if (!(err instanceof Error)) throw err;
-    return unhandledEndpointError(err, request, path, env.DISCORD_INVITE_URL, requestId, headers);
+    return unhandledEndpointError(err, request, path, requestId, headers);
   }
 };
 

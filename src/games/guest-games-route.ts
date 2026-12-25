@@ -59,7 +59,7 @@ export async function guestGames(request: Request, secret: string | undefined) {
   let chars = 0;
   for (const [name, encoded] of signedCookiePairs(header, names)) {
     chars += name.length + encoded.length + 2;
-    const game = secret ? guestGameFrom(await verifySignedCookie(encoded, secret, "hono")) : null;
+    const game = secret ? guestGameFrom(await verifySignedCookie(encoded, secret, "tolerant")) : null;
     if (game && cookieName(game) === name) games.push(game);
   }
   return { games, chars };
