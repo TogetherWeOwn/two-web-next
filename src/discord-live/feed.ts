@@ -75,9 +75,13 @@ export function freshness(ageMs: number): Freshness | null {
 export type LiveRoom = {
   channelId: string;
   name: string;
-  count: number;
-  /** Nobody while the bot cannot tell who is hidden. */
-  nameableIds: string[];
+  /** Everyone in the room, for its count only. */
+  memberIds: string[];
+  /**
+   * Nobody while the bot cannot tell who is hidden. Absent from an older hub,
+   * because a deploy moves the site Worker first.
+   */
+  nameableIds?: string[];
   occupiedSince: string | null;
   seats: number | null;
   eventKey?: string;
@@ -110,7 +114,7 @@ export function factsFor(state: LiveFeed, viewerId: string | null): LiveFacts {
             .map((entry) => ({
               channelId: entry.channel_id,
               name: entry.name,
-              count: entry.member_ids.length,
+              memberIds: entry.member_ids,
               nameableIds: hidden ? entry.member_ids.filter((id) => !hidden.has(id)) : [],
               occupiedSince: entry.occupied_since,
               seats: entry.user_limit || null,

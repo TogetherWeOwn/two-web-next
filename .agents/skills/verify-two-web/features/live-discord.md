@@ -29,7 +29,7 @@ two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live.mjs" "$proof/l
 - **Down.** Before the bot's first post, expect **Voice numbers are not available right now.** and no numbers.
 - **Change.** The bot starts, someone joins voice, an event appears, the event's room fills and the online count changes. Each time, expect the open page to change without a reload.
 - **Going.** A member RSVPs and withdraws. Expect both counts on the visitor's open event page to follow, with no warning. Expect the same on a page whose sign-in has ended.
-- **Private.** Nobody in voice is named until the bot says who is hidden. When someone hides, their name leaves the open page. A visitor never sees a name or the room that only staff can see.
+- **Private.** Nobody in voice is named until the bot says who is hidden. When someone hides, in Discord or on their own profile, their name leaves the open page. When an event ends, so do its rooms. A visitor never sees a name or the room that only staff can see.
 - **Recovery.** Restart the Worker, then take the browser offline and back. Expect the open page to catch up without a reload.
 
 The log ends with the delay of each change in milliseconds.

@@ -7,7 +7,10 @@ import { keyedMemberRead } from "../member-reads";
 import type { LiveRoom } from "./feed";
 
 type Person = { name: string; avatarUrl?: string };
-export type ShownRoom = Omit<LiveRoom, "nameableIds"> & { occupants: Person[] };
+export type ShownRoom = Omit<LiveRoom, "memberIds" | "nameableIds"> & {
+  count: number;
+  occupants: Person[];
+};
 
 /**
  * Name the people in these rooms from their own site profiles. The bot already
@@ -15,7 +18,7 @@ export type ShownRoom = Omit<LiveRoom, "nameableIds"> & { occupants: Person[] };
  * profile hides them, is counted but not named, and never enters the access log.
  */
 export async function nameOccupants(db: Db | null, rooms: LiveRoom[]): Promise<ShownRoom[]> {
-  const ids = rooms.flatMap((room) => room.nameableIds);
+  const ids = rooms.flatMap((room) => room.nameableIds ?? []);
   const people = new Map<string, Person>();
   if (db && ids.length > 0) {
     const rows = await keyedMemberRead(() =>
@@ -30,8 +33,9 @@ export async function nameOccupants(db: Db | null, rooms: LiveRoom[]): Promise<S
       people.set(id, { name, ...(avatarUrl && { avatarUrl }) });
     }
   }
-  return rooms.map(({ nameableIds, ...room }) => ({
+  return rooms.map(({ memberIds, nameableIds = [], ...room }) => ({
     ...room,
+    count: memberIds.length,
     occupants: nameableIds.flatMap((id) => people.get(id) ?? []),
   }));
 }

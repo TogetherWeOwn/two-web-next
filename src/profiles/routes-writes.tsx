@@ -3,6 +3,7 @@ import { alertRequestError, exceptionClass } from "../alerts";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
 import { createRateLimitedWarn } from "../log-budget";
 import { badRequest, databaseUnavailable, prefersHtmlError, varyAccept } from "../errors";
+import { retireHomeGuestCache } from "../home-cache";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
@@ -129,7 +130,8 @@ export function registerWriteRoutes(
     }
     const trapped = profileTrapTripped(input, Date.now());
     try {
-      if (!trapped) await store.save(id, result.attrs);
+      // Open pages may name this member in voice. A failed save can still have changed the choice.
+      if (!trapped) await store.save(id, result.attrs).finally(retireHomeGuestCache);
     } catch (err) {
       alertRequestError(err, {
         method: c.req.method,

@@ -83,7 +83,10 @@ async function refresh(rev) {
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
       for (const part of document.querySelectorAll("[data-live]")) {
         const next = page.querySelector(`[data-live="${part.dataset.live}"]`);
-        if (next && part.isConnected) morph(part, document.importNode(next, true));
+        if (!part.isConnected) continue;
+        if (next) morph(part, document.importNode(next, true));
+        // For example the voice rooms of an event that has ended.
+        else part.replaceChildren();
       }
       const latest = page.querySelector("[data-live-rev]");
       // Without it live data has been switched off, and the counts stay as they are.
