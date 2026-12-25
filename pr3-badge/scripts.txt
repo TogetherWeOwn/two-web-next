@@ -1,0 +1,21 @@
+Browser scripts that CI does not run. One worker each, headless Chromium, 25 December 2026.
+
+calendar-navigation (38 checks)
+  old #3668 59cf881cb   36 pass, 2 fail. "390: calendar status badges keep whole words within their cells" fails,
+                        and one timing failure (see below)
+  new #3685 a61feb223   38 pass, 0 fail
+
+calendar-game-recovery (69 checks)
+  main  7d3ba9a5c       69 pass
+  #3666 b6ceb0c7a       69 pass
+  old #3668 59cf881cb   37 pass, 32 fail   the game filter's display and alignment
+  old #3685 f12faf403   37 pass, 32 fail   the same, plus the control's border from #3674
+  new #3668 4c13d7e45   69 pass
+  new #3670 20027467c   69 pass
+  new #3674 c02a99d6e   69 pass
+  new #3685 a61feb223   69 pass
+
+"1280: first/last keyboard turns" in calendar-navigation, Kit twin, repeated alone
+  three suites at once, 1 second wait     main 1 of 40 fail, old #3668 2 of 40, fixed #3668 3 of 40
+  two suites at once, 1 second wait       main 0 of 60 fail, fixed #3668 0 of 60
+  three suites at once, 10 second wait    main 0 of 40 fail
