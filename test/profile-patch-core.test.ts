@@ -2,6 +2,7 @@ import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";
 import type { AccessSink } from "../src/access-log";
 import type { Env } from "../src/env";
+import { onCommittedChange } from "../src/home-cache";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
@@ -302,4 +303,24 @@ describe("dormant profile JSON PATCH core", () => {
     expect(f.readJson).not.toHaveBeenCalled();
     expect(f.save).not.toHaveBeenCalled();
   });
+});
+
+it("tells open pages to read a name again once its member's choice may have changed", async () => {
+  const announce = vi.fn(async () => {});
+  onCommittedChange(announce);
+  const save = vi.fn(async () => {});
+  await saveProfilePatch(OWNER, { ...VALID, bio: 7 }, { save });
+  expect(announce).not.toHaveBeenCalled();
+  await saveProfilePatch(OWNER, VALID, { save });
+  expect(save).toHaveBeenCalledBefore(announce);
+  expect(announce).toHaveBeenCalledTimes(1);
+  // The site may hold the new choice even when the bot could not be told about it.
+  save.mockRejectedValueOnce(new Error("pending"));
+  expect(await saveProfilePatch(OWNER, VALID, { save })).toMatchObject({ kind: "saveFailed" });
+  expect(announce).toHaveBeenCalledTimes(2);
+  const { hono } = fixture("owner");
+  expect((await hono("PATCH", { ...VALID, bio: 7 })).status).toBe(422);
+  expect(announce).toHaveBeenCalledTimes(2);
+  expect((await hono("PATCH")).status).toBe(200);
+  expect(announce).toHaveBeenCalledTimes(3);
 });

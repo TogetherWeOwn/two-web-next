@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import postgres from "postgres";
+import {
+  PROFILE_MIN_FILL_MS,
+  PROFILE_SAVE_TESTID,
+} from "../../../src/islands/contracts-member-profile.ts";
 import { createPostgresSessionStore } from "../../../src/sessions.ts";
 import { botFeed, feedRequest, GUILD, KEY } from "../../../test/fixtures/discord-live.ts";
 import { createMemberDataFixture } from "../../../test/helpers/member-data-db.ts";
@@ -87,7 +91,11 @@ try {
       BOT_KEY_ID: KEY.id,
       BOT_SHARED_SECRET: KEY.secret,
     },
-    writes: [`PUT /events/${EVENT_KEY}/rsvp`, `DELETE /events/${EVENT_KEY}/rsvp`],
+    writes: [
+      `PUT /events/${EVENT_KEY}/rsvp`,
+      `DELETE /events/${EVENT_KEY}/rsvp`,
+      `PATCH /members/${SUBJECT.userId}`,
+    ],
     // The restart and the offline spell break requests on purpose, and avatars come from Discord.
     expected: (problem) => /ERR_(CONNECTION|INTERNET|EMPTY)|discord(app)?\.com/.test(problem),
     async drive({ origin, open: openFrom, capture, restart }) {
@@ -171,6 +179,22 @@ try {
         );
         await expect(rooms).toContainText("7 people");
 
+        // The bot is not told of a choice made on the site here, so only the save can reach the page.
+        await bot.change((picture) => (picture.hidden_ids = []));
+        await expect(rooms).toContainText(SUBJECT.username);
+        const profile = await signIn(open, sessions, SUBJECT);
+        await profile.goto(`/members/${SUBJECT.userId}`);
+        await profile.getByRole("checkbox", { name: /Hide me from/ }).check();
+        await delay(PROFILE_MIN_FILL_MS);
+        await measure(
+          "someone in voice hides on the site -> member's page",
+          () => profile.getByTestId(PROFILE_SAVE_TESTID).click(),
+          () => expect(rooms).not.toContainText(SUBJECT.username),
+        );
+        await expect(rooms).toContainText("7 people");
+        await profile.close();
+        await client`UPDATE profiles SET leaderboard_opt_out = false`;
+
         await measure(
           "Discord event created -> visitor's page",
           () =>
@@ -190,6 +214,25 @@ try {
             }),
           () => expect(guest.locator('[data-live="home-events"]')).toContainText("Synthetic Night"),
         );
+
+        // An event that ends takes its voice rooms, and the names in them, off a page left open.
+        const ending = await member.context().newPage();
+        await bot.change((picture) => (picture.voice.rooms[0].event_key = EVENT_KEY));
+        await ending.goto(`/e/${EVENT_KEY}`);
+        const endingRooms = ending.locator('[data-live="event-voice"]');
+        await expect(endingRooms).toContainText(SUBJECT.username);
+        const moveEvent = (years) =>
+          client`UPDATE events SET starts_at = starts_at + ${`${years} years`}::interval,
+            ends_at = ends_at + ${`${years} years`}::interval WHERE event_key = ${EVENT_KEY}`;
+        await moveEvent(-90);
+        await bot.change((picture) => (picture.counts.online = 22));
+        await expect(endingRooms).toBeEmpty(PACED);
+        await ending.close();
+        await moveEvent(90);
+        await bot.change((picture) => {
+          delete picture.voice.rooms[0].event_key;
+          picture.counts.online = 21;
+        });
 
         const eventPage = await signIn(open, sessions, MODERATOR);
         await eventPage.goto(`/e/${EVENT_KEY}`);

@@ -22,11 +22,13 @@ const EVENT_KEY = "01J5V000000000000000000021";
 const HOME = "web/src/routes/+page";
 const EVENT = "web/src/routes/e/[key]/+page";
 const NO_PROFILE = "900000000000000298";
+const ELSEWHERE = "900000000000000297";
 const IN_VOICE = [
   { id: ME, username: "synth-shown", avatar: "aaaa1111" },
   { id: FRIEND, username: "synth-hid-in-discord", avatar: "bbbb2222" },
   { id: STRANGER, username: "synth-hid-on-site", avatar: "cccc3333" },
   { id: NO_PROFILE, username: "synth-no-profile", avatar: "dddd4444" },
+  { id: ELSEWHERE, username: "synth-in-another-room", avatar: "eeee5555" },
 ];
 const member = { userId: VIEWER, username: "viewer", avatar: null, member: true, moderator: false };
 const viewers = {
@@ -46,8 +48,8 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
   let fixture: MemberDataFixture;
   const render: Record<string, RenderPage> = {};
   const cleanups: (() => void)[] = [];
-  /** What the bot knows about hides, and how old its picture is. */
-  let picture: { hidden_ids?: string[] | null; freshness?: "frozen" } = {};
+  /** What the bot knows about hides, how old its picture is, and which hub release passes it on. */
+  let picture: { hidden_ids?: string[] | null; freshness?: "frozen"; oldHub?: true } = {};
 
   beforeAll(async () => {
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
@@ -57,7 +59,12 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
       .values([...IN_VOICE, { id: VIEWER, username: member.username, avatar: null }]);
     await fixture.db
       .insert(profiles)
-      .values([{ userId: ME }, { userId: FRIEND }, { userId: STRANGER, leaderboardOptOut: true }]);
+      .values([
+        { userId: ME },
+        { userId: FRIEND },
+        { userId: STRANGER, leaderboardOptOut: true },
+        { userId: ELSEWHERE },
+      ]);
     await fixture.db.insert(events).values({
       eventKey: EVENT_KEY,
       title: "Synthetic Raid",
@@ -66,16 +73,36 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
       status: "published",
     });
     const { voice } = botFeed();
-    voice.rooms[0]!.event_key = EVENT_KEY;
-    voice.rooms[0]!.member_ids = IN_VOICE.map(({ id }) => id);
+    const [room, , away] = voice.rooms;
+    room!.event_key = EVENT_KEY;
+    room!.member_ids = [ME, FRIEND, STRANGER, NO_PROFILE];
+    voice.rooms.push({
+      ...away!,
+      channel_id: "14",
+      name: "Lounge",
+      afk: false,
+      member_ids: [ELSEWHERE],
+    });
     voice.total_in_voice = 6;
     runtime.env = {
       APP_URL: APP,
       DISCORD_INVITE_URL: "https://discord.gg/example",
       ADMIN_DB: fixture.db,
       ...liveEnv((viewerId) => {
-        const { freshness = "fresh", ...hides } = picture;
+        const { freshness = "fresh", oldHub, ...hides } = picture;
         const facts = factsFor(botFeed({ voice, ...hides }) as LiveFeed, viewerId);
+        // A deploy moves the site Worker first, so its pages read the released hub for a while.
+        if (oldHub && facts.voice.audience === "member")
+          facts.voice.rooms = [
+            {
+              channelId: "11",
+              name: "Raid 1",
+              memberIds: room!.member_ids,
+              occupiedSince: null,
+              seats: null,
+              eventKey: EVENT_KEY,
+            },
+          ];
         return { rev: "r1", eventsRev: "e1", facts, freshness, ageMs: 0 };
       }),
     };
@@ -160,19 +187,26 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
       },
     );
 
-    it.each([HOME, EVENT])("%s names only members whom nothing hides", async (page) => {
-      const [shown, ...others] = IN_VOICE;
+    it.each([
+      [HOME, [ME, ELSEWHERE]],
+      [EVENT, [ME]],
+    ])("%s names only members in its rooms whom nothing hides", async (page, shown) => {
       picture = { hidden_ids: [FRIEND] };
       const { html, logged } = await open(page, "member", headers);
       expect(html).toContain("4 people");
-      expect(html).toContain(shown!.username);
-      expectUnnamed(html, others);
-      expect(logged).toEqual([shown!.id]);
+      for (const { id, username } of IN_VOICE)
+        if (shown.includes(id)) expect(html).toContain(username);
+      expectUnnamed(
+        html,
+        IN_VOICE.filter(({ id }) => !shown.includes(id)),
+      );
+      expect(logged.sort()).toEqual([...shown].sort());
     });
 
     it.each([
       ["the bot cannot tell who is hidden", { hidden_ids: null }],
       ["the picture is frozen", { hidden_ids: [], freshness: "frozen" as const }],
+      ["the hub is a release behind", { oldHub: true as const }],
     ])("names nobody while %s", async (_, unknown) => {
       picture = unknown;
       for (const page of [HOME, EVENT]) {
