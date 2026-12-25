@@ -136,6 +136,8 @@ writeFileSync(
       DISCORD_MODERATOR_ROLE_IDS: "",
       DISCORD_INVITE_URL: "https://example.invalid/invite",
       AGENT_EVENTS_ENABLED: "false",
+      ...(process.env.KIT_ROUTE_FEEDS === "false" ? { KIT_ROUTE_FEEDS: "false" } : {}),
+      ...(process.env.KIT_ROUTE_EVENT_JSON === "false" ? { KIT_ROUTE_EVENT_JSON: "false" } : {}),
       KIT_PARITY_FIXTURE_MEMBER_BOARD: "true",
       KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
       ...(process.env.KIT_PARITY_FIXTURE_ADMIN_DASHBOARD === "true"

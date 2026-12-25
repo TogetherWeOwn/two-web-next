@@ -61,6 +61,8 @@ import {
 import { postParityQaLogin } from "./parity-qa-login.mjs";
 
 const targets = parityTargets();
+const feedMarker = process.env.KIT_ROUTE_FEEDS === "false" ? null : "kit";
+const eventJsonMarker = process.env.KIT_ROUTE_EVENT_JSON === "false" ? null : "kit";
 const contexts = new Map<string, APIRequestContext>();
 
 test.beforeAll(async ({ playwright }) => {
@@ -251,13 +253,6 @@ function memberGoingRsvp(): Promise<void> {
     throw error;
   });
   return memberRsvpPromise;
-}
-
-function expectNoMarker(headers: Record<string, string>, label: string) {
-  expect(
-    headers["x-two-renderer"] ?? null,
-    `${label}: Hono-owned response carries no Kit marker`,
-  ).toBeNull();
 }
 
 async function compactMenu(page: Page) {
@@ -464,7 +459,7 @@ for (const target of targets) {
       expect(body).not.toContain("Sign out");
     });
 
-    test("the JSON read stays Hono-owned and POST uses the fixture's write owner", async () => {
+    test("the JSON collection follows the feed switch and POST uses the fixture's write owner", async () => {
       const post = await api(target).post("/events", {
         headers: { origin: target.origin },
         data: { title: "Seed swap" },
@@ -473,7 +468,9 @@ for (const target of targets) {
       expect(post.headers()["x-two-renderer"]).toBe("kit");
       const json = await api(target).get("/events.json");
       expect(json.status()).toBe(401);
-      expect(json.headers()["x-two-renderer"] ?? null).toBeNull();
+      expect(json.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(json.headers()["cache-control"]).toBe("private, no-store");
+      expect(json.headers()["set-cookie"]).toBeUndefined();
       const requestId = json.headers()["x-request-id"];
       expect(requestId).toBeTruthy();
       expect(await json.json()).toEqual({ error: "unauthenticated", request_id: requestId });
@@ -1009,15 +1006,20 @@ for (const target of targets) {
       }
     });
 
-    test("JSON and ICS stay Hono-owned and the fixture selects Kit for RSVP writes", async () => {
+    test("event JSON and ICS use their own routes and RSVP uses the fixture's write owner", async () => {
       const cookie = await memberCookie(target);
       const json = await api(target).get(`/events/${EVENT_KEY}`, { headers: { cookie } });
       expect(json.status(), `${target.name} event JSON`).toBe(200);
-      expectNoMarker(json.headers(), `${target.name} event JSON`);
+      expect(json.headers()["x-two-renderer"] ?? null).toBe(eventJsonMarker);
+      expect(json.headers()["cache-control"]).toBe("private, no-cache");
+      expect((await json.json()).data.event_key).toBe(EVENT_KEY);
 
       const ics = await api(target).get(`/events/${EVENT_KEY}.ics`);
       expect(ics.status(), `${target.name} event ICS`).toBe(200);
-      expectNoMarker(ics.headers(), `${target.name} event ICS`);
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(ics.headers()["cache-control"]).toBe("max-age=300, private");
+      expect(ics.headers()["set-cookie"]).toBeUndefined();
+      expect(await ics.text()).toContain(`UID:${EVENT_KEY}@`);
 
       const put = await api(target).put(`/events/${EVENT_KEY}/rsvp`, { data: {} });
       expect([401, 403, 404, 422], `${target.name} RSVP PUT refused`).toContain(put.status());
@@ -1039,11 +1041,17 @@ for (const target of targets) {
       const response = await api(target).get("/sitemap_index.xml");
       expect(response.status()).toBe(200);
       expect(response.headers()["content-type"]).toContain("application/xml");
-      expectNoMarker(response.headers(), `${target.name} sitemap`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).toContain("<urlset");
       expect(body).toContain("/e/01J00000000000000000000001</loc>");
+    });
+
+    test("missing event calendars stay out of search results", async () => {
+      const response = await api(target).get("/events/01J00000000000000000000999.ics");
+      expect(response.status()).toBe(404);
+      expect(response.headers()["x-robots-tag"]).toBe("noindex, nofollow");
     });
 
     test("RSS and ICS carry the contract envelopes with no cookies", async () => {
@@ -1052,30 +1060,33 @@ for (const target of targets) {
       expect(rss.headers()["content-type"]).toBe("application/rss+xml; charset=utf-8");
       expect(rss.headers()["cache-control"]).toBe("max-age=300, public");
       expect(rss.headers()["set-cookie"] ?? null).toBeNull();
-      expectNoMarker(rss.headers(), `${target.name} rss`);
+      expect(rss.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
       expect(await rss.text()).toContain('<guid isPermaLink="true">');
 
       const ics = await api(target).get("/events.ics");
       expect(ics.status()).toBe(200);
       expect(ics.headers()["content-type"]).toBe("text/calendar; charset=utf-8");
       expect(ics.headers()["set-cookie"] ?? null).toBeNull();
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(ics.headers()["cache-control"]).toBe("max-age=300, public");
       const icsBody = await ics.text();
       expect(icsBody).toContain("BEGIN:VCALENDAR");
       expect(icsBody).toContain("UID:01J00000000000000000000001@");
     });
   });
 
-  test.describe(`${target.name}: reserved and API surface stays Hono-owned`, () => {
-    test("/up answers without the Kit marker", async () => {
+  test.describe(`${target.name}: reserved and API routes enforce admission`, () => {
+    test("/up answers from Kit without caching", async () => {
       const response = await api(target).get("/up");
       expect(response.status()).toBe(200);
-      expectNoMarker(response.headers(), `${target.name} /up`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
+      expect(response.headers()["cache-control"]).toBe("no-store");
     });
 
-    test("disabled ingress fails closed without the Kit marker", async () => {
+    test("Kit rejects disabled agent ingress", async () => {
       const response = await api(target).post("/api/agent-events", { data: {} });
       expect([401, 403, 404]).toContain(response.status());
-      expectNoMarker(response.headers(), `${target.name} /api/*`);
+      expect(response.headers()["x-two-renderer"]).toBe("kit");
     });
 
     test("cross-origin form POST is refused by the hardened gate", async () => {
