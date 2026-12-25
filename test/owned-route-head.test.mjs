@@ -72,7 +72,6 @@ for (const entry of ROUTE_MANIFEST)
 // Kit renders these for GET only. HEAD goes to Hono, which refuses each actor with its own status.
 const GET_ONLY = {
   "/admin/attendance": { guest: 302, member: 403, moderator: 404 },
-  "/admin/queue/failed/[id]/preview": { guest: 404, member: 404, moderator: 404 },
 };
 const CATALOG = routeIds.filter((id) => /^\/(?:games|deals)/.test(id));
 
