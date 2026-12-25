@@ -5,7 +5,7 @@
 import { serializeSigned } from "hono/utils/cookie";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { setRsvpOpen } from "../src/admin/store";
 import { newEventKey, ValidationError } from "../src/admin/validation";
 import { activityLog, events, rsvps } from "../src/db/admin-schema";
@@ -469,6 +469,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const responses = await Promise.all(
         Array.from({ length: 6 }, () => request(`/events/${row.eventKey}/rsvp-pause`)),
       );
+      expect(responses.map((r) => r.headers.get("x-two-renderer"))).toEqual(Array(6).fill("kit"));
       expect(responses.map((r) => r.status)).toEqual(Array(6).fill(200));
       expect(sent).toHaveLength(1);
       expect(await audits()).toHaveLength(1);
