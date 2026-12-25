@@ -308,119 +308,24 @@ attempted, instead of surfacing as a masked mid-transaction failure; repairing
 the ownership is an operator action outside the runner, which never changes
 owners or role memberships itself.
 
-## Install or remove the readiness projection
+## Readiness projection and serving login isolation
 
-This procedure cannot run today.
-[`ci/db-readiness-projection.mjs`](../ci/db-readiness-projection.mjs) accepts only a
-ledger that ends at `1033_session-roles-checked-at` or `1037_waitlist-offers`.
-Production deploys apply the full journal, which runs past both, so `forward` and
-`undo` both refuse. Its manual workflow (`db-readiness-projection.yml`) was
-[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
-The steps below record how it was designed to run.
+The Worker reads the ledger through the [timestamp view](web-readiness-projection.sql)
+`web_readiness.migration_timestamps` when a database has it, and reads
+`drizzle.__drizzle_migrations` directly when it does not. The
+[runbook](runbook.md) describes that fallback. No tool, workflow or deploy step
+installs the view, removes it, or narrows the ledger access of `two_web_app`.
 
-It was a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
-It used the [shared definition](web-readiness-projection.sql) outside the Drizzle
-journal and kept `1038` deferred. The workflow used `queue: max` in both shared
-lanes. Other workflows could still use GitHub's default policy and replace a
-pending entry when they queued.
+The tools that did so accepted only a ledger that ends at
+`1033_session-roles-checked-at` or `1037_waitlist-offers`. Production deploys
+apply the full journal, so every operation refused, and the tools were
+[removed](https://github.com/TogetherWeOwn/two-web-next/issues/3786).
 
-The workflow read these pins from the `production` Environment. It checked the
-approved commit itself and passed the rest to the tool:
-
-- `PRODUCTION_DB_READINESS_APPROVED_SHA` was the full dispatch commit.
-- `PRODUCTION_DB_READINESS_DATABASE_URL` uses the [pinned PlanetScale production host and branch](runbook.md#neon-web-schema-migrations-separate-operator-action)
-  over direct TLS to `/postgres`, with the ledger owner's schema creation rights.
-- `PRODUCTION_DB_READINESS_PLAN` is JSON with `operation` (`forward` or `undo`),
-  `identity` (the [executor fingerprint](runbook.md#neon-web-schema-migrations-separate-operator-action)),
-  `ledger` (one full tag above), `servingRole` (the shared Web and Jobs login),
-  and `webVersion` (`null` for forward or the qualified fallback Worker UUID for undo).
-  `PRODUCTION_DB_READINESS_PLAN_SHA256` pins the exact JSON bytes.
-- Undo uses `PRODUCTION_DB_READINESS_CF_ACCOUNT_ID` and
-  `PRODUCTION_DB_READINESS_CF_READ_TOKEN` with Workers read access.
-
-Install while the serving login can still read the base timestamp column.
-Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
-direct timestamp access, and the view absent. For undo, restore that access and
-confirm the live binding. If another version serves, switch to the approved
-fallback with `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
-Then run the separately approved undo. It checks direct access, 100% fallback
-traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
-Recheck `/up` and the ledger after the inverse.
-
-## Isolate the Web and Jobs serving login
-
-This procedure cannot run as written. Its operations accept only a ledger that
-ends at `1033` or `1037`, and its forward change also needs a staged Hono version
-serving all Web traffic. Production deploys now apply the full journal and upload
-the SvelteKit Worker, and the `db-serving-ledger-isolation` workflow was
-[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
-The steps below record how it was designed to run.
-
-Install the projection while direct ledger access still works. Qualify the
-compatible Hono artifact and direct-ledger fallback on the exact ledger before
-selecting Hono through the [protected release workflow](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/kit-cutover-release.md).
-Confirm the live Web and Jobs `DB` bindings both resolve to `two_web_app` on
-the intended branch. Confirm Web's `BOT_DB` points to the separate Bot reader.
-The `db-serving-ledger-isolation` dispatch starts the forward change only at
-1033, while the approved compatible Hono version serves 100% of Web traffic
-and reports the exact timestamps through the projection. This operation
-changes grants and role memberships. It changes neither schema nor ledger rows.
-
-On a read-only connection to the pinned Web database, use
-`planServingIsolation(tx, identity, version, artifact)` from
-`ci/db-serving-ledger-isolation.mjs` to capture catalog metadata. The plan
-records `two_web_app` as its serving role. Forward, readback and undo require
-that same login even if another login has identical ACLs. Pass the
-Hono staging packet's `{ sourceSha, digest }` in `artifact`. The forward check
-matches the live Worker's version, source tag and Hono manifest annotation to
-that packet. Rehearse the delta, inverse and effective rights
-against a synthetic copy of the captured catalog. Use PostgreSQL 17 or later
-and confirm that the executor can act as each captured grantor in both directions.
-The runner preserves
-existing public ACLs and adds only missing direct grants from the reviewed
-Web and Jobs workload inventory. It revokes the two broad data memberships
-and direct privileges on the ledger, sequence and schema. The ledger guard
-rejects remaining rights from any reachable role or PUBLIC.
-
-Set the approved dispatch commit, database URL, exact plan JSON and its
-SHA-256 digest in the `production` Environment under
-`PRODUCTION_DB_ISOLATION_APPROVED_SHA`, `PRODUCTION_DB_ISOLATION_DATABASE_URL`,
-`PRODUCTION_DB_ISOLATION_PLAN`, and `PRODUCTION_DB_ISOLATION_PLAN_SHA256`.
-Use `PRODUCTION_DB_ISOLATION_CF_ACCOUNT_ID` and
-`PRODUCTION_DB_ISOLATION_CF_READ_TOKEN` for the forward traffic check. Keep
-the same plan, credential and approved revision available for `readback` and
-`undo`. Plans captured before the serving role field was added require their
-original approved revision for recovery. If the workflow outcome is uncertain,
-classify the state before retrying. The
-isolated state requires no caller authority on the ledger and all reviewed
-Web/Jobs privileges. An unclassified state needs investigation before retry.
-
-Verify the actual logins before and immediately after the change. Through the
-Web and Jobs binding, check the ordered projection, session and event reads,
-queue and event-sync access, and the audit trigger and sequence contract.
-After narrowing, direct table, sequence and schema access must fail. Check the
-Bot runtime's existing read and the Web Bot reader's `web_v1.live_counts`,
-`rank_counts`, `members` and `member_milestones` access in the separate Bot
-database. Use counts and permission verdicts. Rehearse writes only with
-invented data. Watch Web and Jobs health, errors and queues for at least 30
-minutes under the production release gate.
-
-On regression, run the protected `undo` on the actual canonical prefix (1033
-or 1037). It restores the previous grants before removing the added grants.
-Keep the inverse available if the projection becomes unreadable. An undo at
-1037 restores service with the wider grants. Re-isolation at that prefix needs
-a separately reviewed operation because this forward path is limited to 1033.
-After confirming direct timestamp access, use the protected Worker rollback
-if necessary. Remove the projection only with the separate protected inverse
-once the approved fallback serves all traffic and can read the ledger.
-
-Advance `1034_event-echoes`, `1035_bot-reconciliation-intents`,
-`1036_event-sync-claim-started`, and `1037_waitlist-offers` only through the
-separately approved protected migration. This adds echo and attendance tables,
-a reconciliation-intent table, a claim-start timestamp on existing event-sync
-attempts, and a waitlist-offer table. Keep `1038` deferred. A grant inverse
-does not undo any of these schema changes. Use the release's rehearsed
-database recovery procedure for an adverse schema or data effect.
+To see whether a database has the view, run
+`select to_regclass('web_readiness.migration_timestamps')`. A change to the view
+or to these grants needs newly reviewed SQL and separate authorization. Grant the
+serving login `USAGE` on the schema and `SELECT` on the view in the same transaction that
+creates it, and restore direct ledger access before you drop it. Otherwise `/up` returns 503.
 
 ## Audit tables are append-only (deployed-role prerequisite)
 
