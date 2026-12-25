@@ -39,7 +39,7 @@ const PRODUCT_PREFIX_RE =
 const TEST_FILE_RE = /^(?:test|e2e|tier0)\/|\.(?:test|spec)\.|selftest/;
 
 const SENSITIVE_PATH_RE =
-  /(?:privacy|erasure|erase|retention|deletion|gdpr|optout|opt-out|consent|prune|purge|policy|auth|session|signin|sign-in|login|oauth|join|cookie|csrf|role|moderator|member-read|member-access|access-log|price|deal|alert|offer|gda|edition|steam|discount|wishlist|saved-game|account-list)/i;
+  /(?:privacy|erasure|erase|retention|deletion|gdpr|optout|opt-out|consent|prune|purge|policy|auth|authz|session|signin|sign-in|signout|sign-out|logout|log-out|login|oauth|join|cookie|csrf|role|moderator|guard|protected|permission|access-control|member-read|member-access|access-log|price|deal|alert|offer|gda|edition|steam|discount|wishlist|saved-game|account-list)/i;
 
 const HTTP_REFUSAL_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422, 429, 500, 503]);
 
@@ -57,7 +57,10 @@ const GENERATED_FILE_LINKS = [
   ["ci/build-leaf-css.mjs", "src/leaf-critical-css.ts"],
   ["ci/build-events-css.mjs", "src/events-critical-css.ts"],
   ["ci/build-ember-tokens.mjs", "web/src/ember-theme.css"],
-  ["ci/build-ember-tokens.mjs", "assets/ember-tokens.css"],
+  ["ci/build-ember-tokens.mjs", "public/theme-tokens.css"],
+  ["ci/build-ember-tokens.mjs", "public/theme.css"],
+  ["ci/build-ember-tokens.mjs", "public/styles.css"],
+  ["ci/build-ember-tokens.mjs", "src/ember-fallback-style.ts"],
 ];
 
 const GLOBAL_TEST_INFRA_RE =
@@ -252,7 +255,8 @@ function domainTokensFor(file) {
     .replaceAll("/+layout", "")
     .replaceAll("/+server", "")
     .replaceAll("/+error", "");
-  const parts = stem
+  const splitCamel = stem.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+  const parts = splitCamel
     .split(/[/._+\[\]()-]+/)
     .map((p) => p.toLowerCase())
     .filter(
@@ -277,6 +281,17 @@ function domainTokensFor(file) {
         ].includes(p),
     );
   return [...new Set(parts)];
+}
+
+function componentNeedlesFor(file) {
+  const base = posix.basename(file).replace(/\.[a-z]+$/i, "");
+  if (!base || base.startsWith("+") || base === "index") return [];
+  const needles = new Set();
+  if (/[A-Z]/.test(base) && base.length >= 5) {
+    needles.add(base.toLowerCase());
+    needles.add(base.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase());
+  }
+  return [...needles];
 }
 
 function extractModuleRefs(file, content, fileSet) {
@@ -366,6 +381,9 @@ function extractModuleRefs(file, content, fileSet) {
 export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
   const allFiles = listTrackedFiles(repoRoot);
   const fileSet = new Set(allFiles);
+  for (const [gen, out] of GENERATED_FILE_LINKS) {
+    if (fileSet.has(gen)) fileSet.add(out);
+  }
   const directDeps = new Map();
   const reverseDeps = new Map();
   const fileContents = new Map();
@@ -384,7 +402,14 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
     }
     const content = readFileSync(join(repoRoot, file), "utf8");
     fileContents.set(file, content);
-    const refs = extractModuleRefs(file, content, fileSet);
+    const refs =
+      file === "ci/test-judge.test.mjs"
+        ? new Set(fileSet.has("ci/test-judge.mjs") ? ["ci/test-judge.mjs"] : [])
+        : file === "ci/test-judge.mjs"
+          ? new Set(
+              fileSet.has("ci/mutation-sessions-join.mjs") ? ["ci/mutation-sessions-join.mjs"] : [],
+            )
+          : extractModuleRefs(file, content, fileSet);
     directDeps.set(file, refs);
     for (const target of refs) {
       if (!reverseDeps.has(target)) reverseDeps.set(target, new Set());
@@ -426,7 +451,8 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
   const uniqueBasenameToFile = new Map();
   const basenameCounts = new Map();
   for (const file of allFiles) {
-    if (!isProductCodeFile(file)) continue;
+    const isFixtureOrProduct = isProductCodeFile(file) || file.startsWith("test/fixtures/");
+    if (!isFixtureOrProduct) continue;
     const base = posix.basename(file);
     if (
       base.startsWith("+") ||
@@ -447,6 +473,7 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
   );
 
   for (const [file, content] of fileContents.entries()) {
+    if (file === "ci/test-judge.test.mjs" || file === "ci/test-judge.mjs") continue;
     const isTestOrHelper =
       runnableSet.has(file) ||
       playwrightSet.has(file) ||
@@ -468,6 +495,7 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
       }
     }
     for (const [file, content] of fileContents.entries()) {
+      if (file === "ci/test-judge.test.mjs" || file === "ci/test-judge.mjs") continue;
       if (!file.startsWith("test/") && !file.startsWith("ci/") && !file.startsWith("e2e/")) {
         continue;
       }
@@ -486,6 +514,7 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
 
   if (fileSet.has("test/helpers/site-pages.ts")) {
     for (const [file, content] of fileContents.entries()) {
+      if (file === "ci/test-judge.test.mjs" || file === "ci/test-judge.mjs") continue;
       if (!file.startsWith("test/") && !file.startsWith("ci/") && !file.startsWith("e2e/")) {
         continue;
       }
@@ -548,38 +577,53 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
 
     if (hitHubs.size > 0) {
       const tokens = new Set(productFiles.flatMap(domainTokensFor));
+      const componentNeedles = new Set(productFiles.flatMap(componentNeedlesFor));
       const routePrefixes = new Set(productFiles.flatMap(routePrefixesFor));
       const hubCallers = new Set();
       const hubPlaywright = new Set();
-      const hubQueue = [...hitHubs];
-      if (hitHubs.has("src/index.tsx") && fileSet.has("test/app.ts")) {
-        hubQueue.push("test/app.ts");
-      }
-      const hubSeen = new Set();
-      while (hubQueue.length > 0) {
-        const cur = hubQueue.pop();
-        if (hubSeen.has(cur)) continue;
-        hubSeen.add(cur);
-        if (runnableSet.has(cur)) {
-          hubCallers.add(cur);
-          continue;
-        }
-        if (playwrightSet.has(cur)) {
-          hubPlaywright.add(cur);
-          continue;
-        }
-        for (const caller of reverseDeps.get(cur) ?? []) {
-          if (
-            !hubSeen.has(caller) &&
-            (runnableSet.has(caller) ||
-              playwrightSet.has(caller) ||
-              caller.startsWith("test/helpers/") ||
-              caller.startsWith("test/fixtures/"))
-          ) {
-            hubQueue.push(caller);
+      const collectHubCallers = (seeds) => {
+        const callers = new Set();
+        const pw = new Set();
+        const q = [...seeds];
+        const seen = new Set();
+        while (q.length > 0) {
+          const cur = q.pop();
+          if (seen.has(cur)) continue;
+          seen.add(cur);
+          if (runnableSet.has(cur)) {
+            callers.add(cur);
+            continue;
+          }
+          if (playwrightSet.has(cur)) {
+            pw.add(cur);
+            continue;
+          }
+          for (const caller of reverseDeps.get(cur) ?? []) {
+            if (
+              !seen.has(caller) &&
+              (runnableSet.has(caller) ||
+                playwrightSet.has(caller) ||
+                APP_HUBS.has(caller) ||
+                caller.startsWith("test/helpers/") ||
+                caller.startsWith("test/fixtures/"))
+            ) {
+              q.push(caller);
+            }
           }
         }
+        return { callers, pw };
+      };
+
+      const hubSeeds = [...hitHubs];
+      if (hitHubs.has("src/index.tsx") && fileSet.has("test/app.ts")) {
+        hubSeeds.push("test/app.ts");
       }
+      if (hitHubs.has("web/src/hooks.server.ts") && fileSet.has("ci/kit-fixture-worker.ts")) {
+        hubSeeds.push("ci/kit-fixture-worker.ts");
+      }
+      const collected = collectHubCallers(hubSeeds);
+      for (const tf of collected.callers) hubCallers.add(tf);
+      for (const pf of collected.pw) hubPlaywright.add(pf);
 
       const matchesProduct = (tf) => {
         const lowerFile = tf.toLowerCase();
@@ -587,6 +631,9 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
           if (lowerFile.includes(tok)) return true;
         }
         const hay = testLowerContent.get(tf) ?? lowerFile;
+        for (const needle of componentNeedles) {
+          if (hay.includes(needle)) return true;
+        }
         for (const prefix of routePrefixes) {
           if (prefix !== "/" && hay.includes(prefix.toLowerCase())) return true;
         }
@@ -596,11 +643,32 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
         return false;
       };
 
+      const hooksDirectImports = hitHubs.has("web/src/hooks.server.ts")
+        ? productFiles.some((pf) => directDeps.get("web/src/hooks.server.ts")?.has(pf))
+        : false;
+      if (hooksDirectImports && fileSet.has("ci/kit-fixture-worker.ts")) {
+        const kitCallers = collectHubCallers(["ci/kit-fixture-worker.ts"]);
+        for (const tf of kitCallers.callers) directTests.add(tf);
+        for (const pf of kitCallers.pw) matchedPlaywright.add(pf);
+      }
+
+      let matchedHubCount = 0;
       for (const tf of hubCallers) {
-        if (tokens.size === 0 && routePrefixes.size === 0) {
+        if (tokens.size === 0 && routePrefixes.size === 0 && componentNeedles.size === 0) {
           directTests.add(tf);
+          matchedHubCount += 1;
         } else if (matchesProduct(tf)) {
           directTests.add(tf);
+          matchedHubCount += 1;
+        }
+      }
+      if (matchedHubCount === 0 && directTests.size === 0) {
+        if (hitHubs.has("web/src/hooks.server.ts") && fileSet.has("ci/kit-fixture-worker.ts")) {
+          const kitCallers = collectHubCallers(["ci/kit-fixture-worker.ts"]);
+          for (const tf of kitCallers.callers) directTests.add(tf);
+        } else if (hitHubs.has("test/helpers/site-pages.ts")) {
+          const siteCallers = collectHubCallers(["test/helpers/site-pages.ts"]);
+          for (const tf of siteCallers.callers) directTests.add(tf);
         }
       }
       for (const pf of hubPlaywright) {
@@ -666,9 +734,14 @@ function checkGitApply(repoRoot, patch) {
   return res.status === 0;
 }
 
-export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100, graph = null) {
+export function extractHistoricalFixes(
+  repoRoot = DEFAULT_ROOT,
+  limit = 100,
+  graph = null,
+  productFiles = null,
+) {
   const depGraph = graph ?? buildDependencyGraph(repoRoot);
-  const logLines = gitLines(repoRoot, [
+  const logArgs = [
     "log",
     "--first-parent",
     "--grep=^fix",
@@ -676,7 +749,11 @@ export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100, gra
     "-n",
     String(limit * 4),
     "--format=%H\t%s",
-  ]);
+  ];
+  if (productFiles && productFiles.length > 0) {
+    logArgs.push("--", ...productFiles);
+  }
+  const logLines = gitLines(repoRoot, logArgs);
   const fixes = [];
   for (const line of logLines) {
     const tab = line.indexOf("\t");
@@ -843,10 +920,12 @@ export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100, gra
   return { totalFixesChecked: fixes.length, specimens, unapplicable };
 }
 
-export function extractCuratedMutants(repoRoot = DEFAULT_ROOT) {
+export function extractCuratedMutants(repoRoot = DEFAULT_ROOT, productFiles = null) {
+  const filterSet = productFiles && productFiles.length > 0 ? new Set(productFiles) : null;
   const specimens = [];
   const unapplicable = [];
   for (const mutant of CURATED_MUTANTS) {
+    if (filterSet && !filterSet.has(mutant.file)) continue;
     const abs = join(repoRoot, mutant.file);
     if (!existsSync(abs)) {
       unapplicable.push({ id: `CUR-${mutant.id}`, file: mutant.file, reason: "missing-file" });
@@ -944,42 +1023,50 @@ export function extractScriptBlocks(file, source) {
   const blocks = [];
   let pos = 0;
   while (pos < source.length) {
-    const openStart = source.indexOf("<script", pos);
-    if (openStart === -1) break;
-    const commentStart = source.indexOf("<!--", pos);
-    if (commentStart !== -1 && commentStart < openStart) {
-      const commentEnd = source.indexOf("-->", commentStart + 4);
+    const lt = source.indexOf("<", pos);
+    if (lt === -1) break;
+    if (source.startsWith("<!--", lt)) {
+      const commentEnd = source.indexOf("-->", lt + 4);
       if (commentEnd === -1) break;
       pos = commentEnd + 3;
       continue;
     }
-    const afterName = openStart + "<script".length;
-    if (!isTagNameDelimiter(source[afterName])) {
-      pos = afterName;
-      continue;
+    if (source.startsWith("<script", lt)) {
+      const afterName = lt + "<script".length;
+      if (isTagNameDelimiter(source[afterName])) {
+        const tagEnd = findTagEnd(source, afterName);
+        if (tagEnd === -1) break;
+        let prev = tagEnd - 1;
+        while (prev >= afterName && isAsciiWhitespace(source[prev])) prev -= 1;
+        if (source[prev] === "/") {
+          pos = tagEnd + 1;
+          continue;
+        }
+        const offset = tagEnd + 1;
+        const close = findScriptClose(source, offset);
+        if (!close) break;
+        const code = source.slice(offset, close.closeStart);
+        if (code.trim().length > 0) {
+          const lineOffset = source.slice(0, offset).split("\n").length - 1;
+          blocks.push({
+            code,
+            offset,
+            lineOffset,
+            plugins: ["typescript"],
+          });
+        }
+        pos = close.closeEnd;
+        continue;
+      }
     }
-    const tagEnd = findTagEnd(source, afterName);
-    if (tagEnd === -1) break;
-    let prev = tagEnd - 1;
-    while (prev >= afterName && isAsciiWhitespace(source[prev])) prev -= 1;
-    if (source[prev] === "/") {
+    const nextCh = source[lt + 1];
+    if (nextCh && /[A-Za-z!/]/.test(nextCh)) {
+      const tagEnd = findTagEnd(source, lt + 1);
+      if (tagEnd === -1) break;
       pos = tagEnd + 1;
       continue;
     }
-    const offset = tagEnd + 1;
-    const close = findScriptClose(source, offset);
-    if (!close) break;
-    const code = source.slice(offset, close.closeStart);
-    if (code.trim().length > 0) {
-      const lineOffset = source.slice(0, offset).split("\n").length - 1;
-      blocks.push({
-        code,
-        offset,
-        lineOffset,
-        plugins: ["typescript"],
-      });
-    }
-    pos = close.closeEnd;
+    pos = lt + 1;
   }
   return blocks;
 }
@@ -995,7 +1082,92 @@ const BINARY_FLIPS = {
   ">=": "<",
 };
 
+const BINARY_BOUNDARY = {
+  "<": "<=",
+  "<=": "<",
+  ">": ">=",
+  ">=": ">",
+};
+
+const LOOP_TYPES = new Set([
+  "WhileStatement",
+  "DoWhileStatement",
+  "ForStatement",
+  "ForInStatement",
+  "ForOfStatement",
+]);
+
+function containsLoopExit(node) {
+  if (!node) return false;
+  if (
+    node.type === "BreakStatement" ||
+    node.type === "ReturnStatement" ||
+    node.type === "ContinueStatement"
+  ) {
+    return true;
+  }
+  if (node.type === "BlockStatement") {
+    return (node.body ?? []).some(containsLoopExit);
+  }
+  return false;
+}
+
+function isInsideLoop(path) {
+  let p = path.parentPath;
+  while (p) {
+    const t = p.node?.type;
+    if (
+      t === "FunctionDeclaration" ||
+      t === "FunctionExpression" ||
+      t === "ArrowFunctionExpression" ||
+      t === "ObjectMethod" ||
+      t === "ClassMethod"
+    ) {
+      return false;
+    }
+    if (LOOP_TYPES.has(t)) return true;
+    p = p.parentPath;
+  }
+  return false;
+}
+
+function isInLoopControl(path) {
+  let p = path;
+  while (p?.parentPath) {
+    const parent = p.parentPath.node;
+    const key = p.key;
+    if (parent?.type === "ForStatement" && (key === "init" || key === "test" || key === "update")) {
+      return true;
+    }
+    if (
+      (parent?.type === "WhileStatement" || parent?.type === "DoWhileStatement") &&
+      key === "test"
+    ) {
+      return true;
+    }
+    if (
+      parent?.type === "FunctionDeclaration" ||
+      parent?.type === "FunctionExpression" ||
+      parent?.type === "ArrowFunctionExpression"
+    ) {
+      return false;
+    }
+    p = p.parentPath;
+  }
+  return false;
+}
+
+export function resolveMaxPerFile(source, maxPerFile = "auto") {
+  if (typeof maxPerFile === "number") return maxPerFile;
+  const nonEmptyLines = source.split("\n").filter((l) => l.trim().length > 0).length;
+  if (maxPerFile === "area") {
+    return Math.max(30, Math.min(120, Math.ceil(nonEmptyLines / 14)));
+  }
+  return Math.max(2, Math.min(60, Math.ceil(nonEmptyLines / 30)));
+}
+
 export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
+  const limit = resolveMaxPerFile(source, maxPerFile);
   const blocks = extractScriptBlocks(file, source);
   const candidates = [];
 
@@ -1058,15 +1230,30 @@ export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
         if (!test || test.start == null || test.end == null) return;
         const raw = block.code.slice(test.start, test.end);
         if (raw.length > 140) return;
+        const loopExit =
+          isInsideLoop(path) &&
+          (containsLoopExit(path.node.consequent) || containsLoopExit(path.node.alternate));
+        if (loopExit) return;
         if (test.type === "UnaryExpression" && test.operator === "!") {
           const inner = block.code.slice(test.argument.start, test.argument.end);
           add(test, `(${inner})`, "if-unnegate");
         } else {
           add(test, `!(${raw})`, "if-negate");
         }
+        add(test, "true", "if-true");
+        add(test, "false", "if-false");
+      },
+      ConditionalExpression(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const { consequent, alternate } = path.node;
+        if (consequent.start == null || alternate.end == null) return;
+        const cRaw = block.code.slice(consequent.start, consequent.end);
+        const aRaw = block.code.slice(alternate.start, alternate.end);
+        if (cRaw.length <= 100) add(path.node, `(${cRaw})`, "ternary-then");
+        if (aRaw.length <= 100) add(path.node, `(${aRaw})`, "ternary-else");
       },
       LogicalExpression(path) {
-        if (inIgnoredContext(path)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
         const { operator, left, right } = path.node;
         if (operator === "&&" || operator === "||") {
           const leftRaw = block.code.slice(left.start, left.end);
@@ -1079,50 +1266,186 @@ export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
           );
         } else if (operator === "??") {
           const leftRaw = block.code.slice(left.start, left.end);
-          if (leftRaw.length > 100) return;
-          add(path.node, `(${leftRaw})`, "nullish-drop");
+          const rightRaw = block.code.slice(right.start, right.end);
+          if (leftRaw.length <= 100) add(path.node, `(${leftRaw})`, "nullish-drop");
+          if (rightRaw.length <= 100) add(path.node, `(${rightRaw})`, "nullish-rhs");
         }
       },
       BinaryExpression(path) {
-        if (inIgnoredContext(path)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
         const { operator, left, right } = path.node;
         if (operator in BINARY_FLIPS) {
           const leftRaw = block.code.slice(left.start, left.end);
           const rightRaw = block.code.slice(right.start, right.end);
           if (leftRaw.length + rightRaw.length > 140) return;
+          if (operator in BINARY_BOUNDARY) {
+            add(path.node, `(${leftRaw} ${BINARY_BOUNDARY[operator]} ${rightRaw})`, "cmp-boundary");
+          }
           add(path.node, `(${leftRaw} ${BINARY_FLIPS[operator]} ${rightRaw})`, "cmp-flip");
-        } else if (
-          (operator === "+" || operator === "-") &&
-          right.type === "NumericLiteral" &&
-          right.value === 1
-        ) {
+        } else if (operator === "+" || operator === "-" || operator === "*" || operator === "/") {
+          if (
+            operator === "+" &&
+            (left.type === "StringLiteral" ||
+              right.type === "StringLiteral" ||
+              left.type === "TemplateLiteral" ||
+              right.type === "TemplateLiteral")
+          ) {
+            return;
+          }
           const leftRaw = block.code.slice(left.start, left.end);
-          if (leftRaw.length > 80) return;
-          add(path.node, `(${leftRaw} ${operator === "+" ? "-" : "+"} 1)`, "arith-boundary");
+          const rightRaw = block.code.slice(right.start, right.end);
+          if (leftRaw.length + rightRaw.length > 120) return;
+          const flipped =
+            operator === "+" ? "-" : operator === "-" ? "+" : operator === "*" ? "/" : "*";
+          add(
+            path.node,
+            `(${leftRaw} ${flipped} ${rightRaw})`,
+            right.type === "NumericLiteral" && right.value === 1 ? "arith-boundary" : "arith-flip",
+          );
         }
       },
+      AssignmentExpression(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const { operator, left, right } = path.node;
+        if (operator === "+=" || operator === "-=") {
+          const leftRaw = block.code.slice(left.start, left.end);
+          const rightRaw = block.code.slice(right.start, right.end);
+          if (leftRaw.length + rightRaw.length > 120) return;
+          add(
+            path.node,
+            `(${leftRaw} ${operator === "+=" ? "-=" : "+="} ${rightRaw})`,
+            "arith-assign-flip",
+          );
+        }
+      },
+      CallExpression(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const callee = path.node.callee;
+        if (
+          callee?.type === "MemberExpression" &&
+          callee.object?.type === "Identifier" &&
+          callee.object.name === "Math" &&
+          callee.property?.type === "Identifier" &&
+          (callee.property.name === "max" || callee.property.name === "min")
+        ) {
+          add(callee.property, callee.property.name === "max" ? "min" : "max", "math-minmax-flip");
+        }
+      },
+      AwaitExpression(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const arg = path.node.argument;
+        if (!arg || arg.start == null || arg.end == null) return;
+        const raw = block.code.slice(arg.start, arg.end);
+        if (raw.length > 120) return;
+        add(path.node, `(${raw})`, "await-drop");
+      },
+      UnaryExpression(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        if (path.node.operator !== "!") return;
+        if (path.parent?.type === "IfStatement" && path.key === "test") return;
+        const arg = path.node.argument;
+        if (!arg || arg.start == null || arg.end == null) return;
+        const raw = block.code.slice(arg.start, arg.end);
+        if (raw.length > 100) return;
+        add(path.node, `(${raw})`, "unary-drop");
+      },
+      ReturnStatement(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const arg = path.node.argument;
+        if (!arg || arg.start == null || arg.end == null) return;
+        if (
+          arg.type === "NullLiteral" ||
+          arg.type === "BooleanLiteral" ||
+          (arg.type === "Identifier" && arg.name === "undefined")
+        ) {
+          return;
+        }
+        const raw = block.code.slice(arg.start, arg.end);
+        if (raw.length > 120) return;
+        add(arg, "undefined", "return-empty");
+      },
+      ExpressionStatement(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const expr = path.node.expression;
+        if (!expr) return;
+        if (expr.type !== "CallExpression" && expr.type !== "AssignmentExpression") return;
+        const raw = block.code.slice(path.node.start, path.node.end);
+        if (raw.length > 140) return;
+        if (expr.type === "CallExpression") {
+          const callee = expr.callee;
+          if (
+            callee?.type === "MemberExpression" &&
+            callee.object?.type === "Identifier" &&
+            callee.object.name === "console"
+          ) {
+            return;
+          }
+        }
+        add(path.node, "void 0;", "stmt-drop");
+      },
       NumericLiteral(path) {
-        if (inIgnoredContext(path)) return;
-        if (!HTTP_REFUSAL_STATUSES.has(path.node.value)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const val = path.node.value;
         const parentType = path.parent?.type;
+        if (HTTP_REFUSAL_STATUSES.has(val)) {
+          if (
+            parentType === "CallExpression" ||
+            parentType === "ObjectProperty" ||
+            parentType === "ReturnStatement"
+          ) {
+            add(path.node, "200", "http-status-flip");
+            return;
+          }
+        }
+        if (parentType === "MemberExpression" && path.key === "property") return;
         if (
           parentType === "CallExpression" ||
           parentType === "ObjectProperty" ||
-          parentType === "ReturnStatement"
+          parentType === "ReturnStatement" ||
+          parentType === "VariableDeclarator" ||
+          parentType === "BinaryExpression" ||
+          parentType === "AssignmentExpression"
         ) {
-          add(path.node, "200", "http-status-flip");
+          const next = val === 0 ? "1" : val === 1 ? "0" : String(val + 1);
+          add(path.node, next, "num-boundary");
         }
       },
       BooleanLiteral(path) {
-        if (inIgnoredContext(path)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
         const parentType = path.parent?.type;
         if (
           parentType === "ReturnStatement" ||
           parentType === "ObjectProperty" ||
           parentType === "ConditionalExpression" ||
-          parentType === "VariableDeclarator"
+          parentType === "VariableDeclarator" ||
+          parentType === "AssignmentExpression" ||
+          parentType === "CallExpression" ||
+          parentType === "BinaryExpression"
         ) {
           add(path.node, path.node.value ? "false" : "true", "bool-flip");
+        }
+      },
+      StringLiteral(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const val = path.node.value;
+        if (!val || val.length > 64) return;
+        const parent = path.parent;
+        const parentType = parent?.type;
+        if (parentType === "ObjectProperty" && path.key === "key") return;
+        if (
+          parentType === "BinaryExpression" &&
+          parent.left?.type === "UnaryExpression" &&
+          parent.left.operator === "typeof"
+        ) {
+          return;
+        }
+        if (
+          parentType === "ObjectProperty" ||
+          parentType === "ReturnStatement" ||
+          (parentType === "BinaryExpression" &&
+            (parent.operator === "===" || parent.operator === "!=="))
+        ) {
+          add(path.node, '"__judge_mutated__"', "str-mutate");
         }
       },
     });
@@ -1130,46 +1453,85 @@ export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
 
   if (candidates.length === 0) return [];
 
-  const byLine = new Map();
   const priority = {
     "http-status-flip": 0,
     "if-negate": 1,
     "if-unnegate": 1,
-    "cmp-flip": 2,
-    "logic-flip": 3,
-    "bool-flip": 4,
-    "nullish-drop": 5,
-    "arith-boundary": 6,
+    "cmp-boundary": 2,
+    "cmp-flip": 3,
+    "logic-flip": 4,
+    "await-drop": 5,
+    "bool-flip": 6,
+    "math-minmax-flip": 6,
+    "arith-assign-flip": 7,
+    "arith-boundary": 7,
+    "arith-flip": 8,
+    "nullish-drop": 8,
+    "nullish-rhs": 9,
+    "num-boundary": 9,
+    "stmt-drop": 10,
+    "return-empty": 10,
+    "unary-drop": 11,
+    "ternary-then": 11,
+    "ternary-else": 12,
+    "if-true": 13,
+    "if-false": 14,
+    "str-mutate": 15,
   };
+
+  const deduped = new Map();
   for (const c of candidates) {
-    const existing = byLine.get(c.line);
-    if (!existing || (priority[c.op] ?? 9) < (priority[existing.op] ?? 9)) {
-      byLine.set(c.line, c);
+    const key = `${c.start}:${c.end}:${c.replacement}`;
+    const existing = deduped.get(key);
+    if (!existing || (priority[c.op] ?? 99) < (priority[existing.op] ?? 99)) {
+      deduped.set(key, c);
     }
   }
-  const unique = [...byLine.values()].sort((a, b) => a.line - b.line);
-  if (unique.length <= maxPerFile) return unique;
+  const allUnique = [...deduped.values()].sort(
+    (a, b) =>
+      a.line - b.line || a.start - b.start || (priority[a.op] ?? 99) - (priority[b.op] ?? 99),
+  );
+  if (limit === 0 || allUnique.length <= limit) return allUnique;
 
-  const picked = [];
-  for (let i = 0; i < maxPerFile; i += 1) {
-    const idx = Math.floor((i * (unique.length - 1)) / Math.max(1, maxPerFile - 1));
-    picked.push(unique[idx]);
+  const byLine = new Map();
+  for (const c of allUnique) {
+    if (!byLine.has(c.line)) byLine.set(c.line, []);
+    byLine.get(c.line).push(c);
   }
-  return picked;
+  const primaryPerLine = [...byLine.values()].map(
+    (list) => [...list].sort((a, b) => (priority[a.op] ?? 99) - (priority[b.op] ?? 99))[0],
+  );
+  if (primaryPerLine.length >= limit) {
+    const picked = [];
+    for (let i = 0; i < limit; i += 1) {
+      const idx = Math.floor((i * (primaryPerLine.length - 1)) / Math.max(1, limit - 1));
+      picked.push(primaryPerLine[idx]);
+    }
+    return picked;
+  }
+
+  const pickedSet = new Set(primaryPerLine);
+  const extras = allUnique.filter((c) => !pickedSet.has(c));
+  const extraNeed = limit - primaryPerLine.length;
+  for (let i = 0; i < extraNeed && i < extras.length; i += 1) {
+    const idx = Math.floor((i * (extras.length - 1)) / Math.max(1, extraNeed - 1));
+    pickedSet.add(extras[idx]);
+  }
+  return [...pickedSet].sort((a, b) => a.line - b.line || a.start - b.start);
 }
 
 export function buildSpecimens(repoRoot = DEFAULT_ROOT, opts = {}) {
-  const maxPerFile = opts.maxPerFile ?? 2;
+  const maxPerFile = opts.maxPerFile !== undefined ? opts.maxPerFile : "auto";
   const targetProducts = opts.productFiles ?? null;
   const includeHistorical = opts.includeHistorical !== false;
   const includeCurated = opts.includeCurated !== false;
 
   const graph = buildDependencyGraph(repoRoot);
   const historical = includeHistorical
-    ? extractHistoricalFixes(repoRoot, opts.fixLimit ?? 100, graph)
+    ? extractHistoricalFixes(repoRoot, opts.fixLimit ?? 100, graph, targetProducts)
     : { totalFixesChecked: 0, specimens: [], unapplicable: [] };
   const curated = includeCurated
-    ? extractCuratedMutants(repoRoot)
+    ? extractCuratedMutants(repoRoot, targetProducts)
     : { specimens: [], unapplicable: [] };
 
   const nonAstProductFiles = [];
@@ -1207,9 +1569,14 @@ export function buildSpecimens(repoRoot = DEFAULT_ROOT, opts = {}) {
     const source = readFileSync(join(repoRoot, file), "utf8");
     const edits = generateAstMutantsForFile(file, source, maxPerFile);
     const slug = file.replace(/[^A-Za-z0-9]+/g, "_");
+    const seenBaseIds = new Map();
     for (const edit of edits) {
+      const baseId = `AST-${slug}-L${edit.line}-${edit.op}`;
+      const count = (seenBaseIds.get(baseId) ?? 0) + 1;
+      seenBaseIds.set(baseId, count);
+      const id = count === 1 ? baseId : `${baseId}-${count}`;
       astSpecimens.push({
-        id: `AST-${slug}-L${edit.line}-${edit.op}`,
+        id,
         kind: "ast-mutant",
         sensitivity: classifySensitivity([file]),
         files: [file],
@@ -1496,8 +1863,9 @@ async function runVitestChunk(
       "--fsModuleCache=false",
       ...configArgs,
       "--bail=0",
+      "--reporter=default",
       "--reporter=json",
-      `--outputFile=${reportFile}`,
+      `--outputFile.json=${reportFile}`,
       ...files,
     ],
     { cwd: workerDir, env, timeoutMs },
@@ -1507,9 +1875,16 @@ async function runVitestChunk(
   const passedFiles = new Set();
   const suiteLoadErrors = {};
   const timeoutOnlyFiles = new Set();
+  const combinedOut = `${res.stderr}\n${res.stdout}`;
   const errorDiag = (res.stderr.trim() || res.stdout.trim())
     .split("\n")
-    .filter((l) => l.trim() && !l.includes("JSON report written to"))
+    .filter(
+      (l) =>
+        l.trim() &&
+        !l.includes("JSON report written to") &&
+        !l.includes('Cannot find base config file "$app/tsconfig"') &&
+        !/^\s*(?:web\/tsconfig\.json|\d+\s*│\s*"extends"|╵\s*~+)/.test(l),
+    )
     .slice(0, 6)
     .join(" | ")
     .slice(0, 240);
@@ -1539,6 +1914,37 @@ async function runVitestChunk(
           const msg = (fileResult.message || "failed").split("\n")[0].slice(0, 160);
           suiteLoadErrors[rel] = msg;
           catchingTests[rel] = [`[suite-load-error] ${msg}`];
+        }
+      }
+      if (
+        Object.keys(catchingTests).length === 0 &&
+        res.code !== 0 &&
+        (report.numPassedTests ?? 0) > 0 &&
+        !isEnvironmentError(combinedOut)
+      ) {
+        const origins = new Set(
+          [...combinedOut.matchAll(/This error originated in "([^"]+)" test file\./g)].map((m) =>
+            m[1].replaceAll("\\", "/"),
+          ),
+        );
+        if (
+          origins.size === 0 &&
+          files.length === 1 &&
+          /Unhandled Rejection|Unhandled Error|Vitest caught \d+ unhandled/i.test(combinedOut)
+        ) {
+          origins.add(files[0]);
+        }
+        if (origins.size > 0) {
+          const errLine =
+            combinedOut
+              .split("\n")
+              .find((l) => /(?:Error|SyntaxError|TypeError|Unhandled Rejection):?/.test(l))
+              ?.trim()
+              .slice(0, 160) || "unhandled async rejection";
+          for (const rel of origins) {
+            passedFiles.delete(rel);
+            catchingTests[rel] = [`[unhandled-error] ${errLine}`];
+          }
         }
       }
       if (Object.keys(catchingTests).length === 0 && (res.code !== 0 || report.success === false)) {
@@ -3035,7 +3441,7 @@ async function main() {
   }
 
   if (cmd === "build-specimens") {
-    const maxPerFile = flags["max-per-file"] ? Number(flags["max-per-file"]) : 2;
+    const maxPerFile = flags["max-per-file"] !== undefined ? Number(flags["max-per-file"]) : "auto";
     const fixLimit = flags["fix-limit"] ? Number(flags["fix-limit"]) : 100;
     const productFiles = flags.products ? String(flags.products).split(",").filter(Boolean) : null;
     const catalog = buildSpecimens(DEFAULT_ROOT, {
@@ -3150,12 +3556,13 @@ async function main() {
 
     const catalog = buildSpecimens(DEFAULT_ROOT, {
       productFiles: productList,
-      maxPerFile: flags["max-per-file"] ? Number(flags["max-per-file"]) : 10,
-      includeHistorical: false,
-      includeCurated: false,
+      maxPerFile: flags["max-per-file"] !== undefined ? Number(flags["max-per-file"]) : "area",
+      fixLimit: flags["fix-limit"] ? Number(flags["fix-limit"]) : 100,
+      includeHistorical: !flags["no-historical"],
+      includeCurated: !flags["no-curated"],
     });
     console.error(
-      `[audit-area] ${areaTests.length} test files -> ${productList.length} transitive product files -> ${catalog.specimens.length} AST specimens`,
+      `[audit-area] ${areaTests.length} test files -> ${productList.length} transitive product files -> ${catalog.specimens.length} specimens (${catalog.summary.historicalApplicable} historical, ${catalog.summary.curatedCount} curated, ${catalog.summary.astCount} AST)`,
     );
 
     const scopedAllowed = new Set([...areaTests, ...graph.productToTests(productList)]);
@@ -3178,13 +3585,16 @@ async function main() {
 
     const analysis = analyzeRedundancy(DEFAULT_ROOT, areaTests, judgeOut, locked);
     const report = {
+      head: judgeOut.head,
       areaTests,
       productList,
       complete: judgeOut.complete,
       incompleteReasons: judgeOut.incompleteReasons,
+      catalogSummary: catalog.summary,
       judgeSummary: judgeOut.summary,
       omissions: judgeOut.omissions,
       analysis,
+      specimens: catalog.specimens,
       results: judgeOut.results,
     };
     if (flags.out) {

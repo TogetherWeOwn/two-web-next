@@ -24,6 +24,7 @@ import {
   extractScriptBlocks,
   generateAstMutantsForFile,
   listRepoFiles,
+  resolveMaxPerFile,
   runJudge,
   runnerForTestFile,
   runVerifyBatch,
@@ -77,12 +78,15 @@ test("runnerForTestFile maps vitest, smoke node-test, tier0, ci, and playwright"
   assert.equal(runnerForTestFile(".github/scripts/pr-limits.test.cjs"), "node-test");
 });
 
-test("classifySensitivity distinguishes privacy, sign-in, price and deletion", () => {
+test("classifySensitivity distinguishes privacy, sign-in, guard, protected, price and deletion", () => {
   for (const path of [
     "src/privacy-content.ts",
     "src/jobs/retention.ts",
     "src/auth/login.ts",
     "src/sessions.ts",
+    "src/admin/guard.ts",
+    "src/http/protected-request.ts",
+    "src/kit-sign-out.ts",
     "src/games/gda-read.ts",
     "src/games/deals-hub.ts",
     "src/games/alert-send.ts",
@@ -502,6 +506,10 @@ test("extractHistoricalFixes assigns commit-anchored stable IDs and extractCurat
     assert.equal(second.specimens.length, 2);
     assert.ok(second.specimens.some((s) => s.id === firstId));
 
+    const scoped = extractHistoricalFixes(repo, 1, null, ["src/a.ts"]);
+    assert.equal(scoped.specimens.length, 1);
+    assert.equal(scoped.specimens[0].id, firstId);
+
     const curated = extractCuratedMutants(repo);
     assert.equal(curated.specimens.length, 0);
     assert.ok(curated.unapplicable.length > 0);
@@ -509,6 +517,140 @@ test("extractHistoricalFixes assigns commit-anchored stable IDs and extractCurat
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test("buildDependencyGraph bridges hooks.server.ts, links gitignored generated files, and resolves CamelCase Svelte components", () => {
+  const repo = initTempGitRepo("two-judge-hooks-gen-");
+  mkdirSync(join(repo, "web/src/lib/server"), { recursive: true });
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  mkdirSync(join(repo, "test/helpers"), { recursive: true });
+  mkdirSync(join(repo, "test/fixtures"), { recursive: true });
+  try {
+    writeFileSync(join(repo, ".gitignore"), "src/*-critical-css.ts\n");
+    writeFileSync(
+      join(repo, "web/src/lib/server/site-page.ts"),
+      "export function sitePage(ok: boolean) { if (ok) return 200; return 404; }\n",
+    );
+    writeFileSync(
+      join(repo, "web/src/hooks.server.ts"),
+      'import { sitePage } from "#lib/server/site-page";\nexport const handle = () => sitePage(true);\n',
+    );
+    writeFileSync(join(repo, "ci/kit-fixture-worker.ts"), "export const buildKitApp = () => '';\n");
+    writeFileSync(
+      join(repo, "test/helpers/site-app.ts"),
+      'import { inject } from "vitest";\nexport const site = () => inject("kitApp");\n',
+    );
+    writeFileSync(
+      join(repo, "test/kit-auth-defaults.test.ts"),
+      'import { site } from "./helpers/site-app";\nvoid site;\n',
+    );
+    writeFileSync(join(repo, "ci/build-leaf-css.mjs"), "export const build = () => '';\n");
+    writeFileSync(join(repo, "src/leaf-critical-css.ts"), "export const LEAF_CSS = '';\n");
+    writeFileSync(
+      join(repo, "test/leaf-consumer.test.ts"),
+      'import { LEAF_CSS } from "../src/leaf-critical-css";\nvoid LEAF_CSS;\n',
+    );
+    writeFileSync(
+      join(repo, "web/src/lib/AdminError.svelte"),
+      '<script lang="ts">export let code = 500;</script>\n',
+    );
+    writeFileSync(
+      join(repo, "web/src/lib/MembersDirectory.svelte"),
+      '<script lang="ts">export let items = [];</script>\n',
+    );
+    writeFileSync(
+      join(repo, "test/helpers/site-pages.ts"),
+      'import AdminError from "../../web/src/lib/AdminError.svelte";\nexport const renderAdminError = () => AdminError;\n',
+    );
+    writeFileSync(
+      join(repo, "test/kit-admin-error-reference.test.ts"),
+      'import { inject } from "vitest";\nconst p = inject("sitePages");\nexport const x = () => p.renderAdminError();\n',
+    );
+    writeFileSync(
+      join(repo, "test/fixtures/kit-members-directory-parts.svelte"),
+      '<script lang="ts">import MembersDirectory from "../../web/src/lib/MembersDirectory.svelte"; void MembersDirectory;</script>\n',
+    );
+    writeFileSync(
+      join(repo, "test/kit-members-directory.test.ts"),
+      'const fixture = "kit-members-directory-parts.svelte";\nvoid fixture;\n',
+    );
+
+    const graph = buildDependencyGraph(repo);
+    assert.ok(
+      graph
+        .productToTests(["web/src/lib/server/site-page.ts"])
+        .includes("test/kit-auth-defaults.test.ts"),
+    );
+    assert.ok(
+      graph.productToTests(["ci/build-leaf-css.mjs"]).includes("test/leaf-consumer.test.ts"),
+    );
+    assert.ok(
+      graph.productToTests(["src/leaf-critical-css.ts"]).includes("test/leaf-consumer.test.ts"),
+    );
+    assert.ok(
+      graph
+        .productToTests(["web/src/lib/AdminError.svelte"])
+        .includes("test/kit-admin-error-reference.test.ts"),
+    );
+    assert.ok(
+      graph
+        .productToTests(["web/src/lib/MembersDirectory.svelte"])
+        .includes("test/kit-members-directory.test.ts"),
+    );
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("generateAstMutantsForFile covers expanded operators, skips loop-exit infinite loops, and scales auto/area/unlimited limits", () => {
+  const sample = [
+    "export async function run(reader: any, limit: number, a: number, b: number) {",
+    "  const top = Math.max(a, b);",
+    "  const flag = top < limit;",
+    "  const res = await reader.fetch('/health');",
+    "  while (true) {",
+    "    const { done } = await reader.read();",
+    "    if (done) break;",
+    "  }",
+    "  let total = a + b;",
+    "  total += 5;",
+    "  if (flag) {",
+    '    return { status: "ok", total };',
+    "  }",
+    "  return res ? top : 0;",
+    "}",
+    "",
+  ].join("\n");
+  const allEdits = generateAstMutantsForFile("src/sample.ts", sample, 0);
+  const ops = new Set(allEdits.map((e) => e.op));
+  for (const op of [
+    "math-minmax-flip",
+    "cmp-boundary",
+    "cmp-flip",
+    "await-drop",
+    "arith-flip",
+    "arith-assign-flip",
+    "if-negate",
+    "if-true",
+    "if-false",
+    "str-mutate",
+    "return-empty",
+    "ternary-then",
+    "ternary-else",
+    "num-boundary",
+  ]) {
+    assert.ok(ops.has(op), `expected operator ${op}, got ${[...ops]}`);
+  }
+  const line7Edits = allEdits.filter((e) => e.line === 7);
+  assert.equal(line7Edits.length, 0, "must not negate while-loop exit guard `if (done) break;`");
+  for (const edit of allEdits) {
+    assert.equal(sample.slice(edit.start, edit.end), edit.original);
+  }
+  assert.equal(resolveMaxPerFile("a\n".repeat(1500), "auto"), 50);
+  assert.equal(resolveMaxPerFile("a\n".repeat(1500), "area"), 108);
+  assert.equal(resolveMaxPerFile("a\n".repeat(2000), "area"), 120);
+  assert.equal(resolveMaxPerFile("a\n".repeat(1500), 0), 0);
 });
 
 test("analyzeRedundancy marks strictly dominated files redundant while protecting locked files", () => {
@@ -614,6 +756,7 @@ test("generateAstMutantsForFile extracts Svelte script blocks with closing-tag w
   }
 
   const unicodeAndCase = [
+    '<div title="<!--"></div>',
     "<p>İstanbul</p>",
     "<SCRIPT>const uppercaseIgnored = a > b;</SCRIPT>",
     "<script></script>",
@@ -625,9 +768,11 @@ test("generateAstMutantsForFile extracts Svelte script blocks with closing-tag w
   const blocks = extractScriptBlocks("web/src/lib/Unicode.svelte", unicodeAndCase);
   assert.equal(blocks.length, 1);
   const uniEdits = generateAstMutantsForFile("web/src/lib/Unicode.svelte", unicodeAndCase, 10);
-  assert.equal(uniEdits.length, 1);
-  assert.equal(unicodeAndCase.slice(uniEdits[0].start, uniEdits[0].end), uniEdits[0].original);
-  assert.equal(uniEdits[0].line, 5);
+  assert.ok(uniEdits.length >= 2);
+  for (const edit of uniEdits) {
+    assert.equal(unicodeAndCase.slice(edit.start, edit.end), edit.original);
+    assert.equal(edit.line, 6);
+  }
 
   const multiBlock = [
     "<!-- <script>const ignored = a > b;</script> -->",
