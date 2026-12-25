@@ -1,0 +1,151 @@
+import { EVENTS_MARKDOWN_PATH } from "./ai-friendly/kit-event-markdown-routes";
+import {
+  opsCrossOriginResponse,
+  renderNotFoundDocument,
+  unhandledEndpointError,
+} from "./error-responses";
+import { isSameOriginAllowed } from "./http/same-origin";
+import type { Env } from "./env";
+import { fetchKitEventDetailJson } from "./events/kit-detail-json-fetch";
+import { KIT_EVENT_COLLECTION_ROUTE, KIT_EVENT_JSON_ROUTE } from "./events/kit-json-routes";
+import { KIT_STATIC_FEED_PATHS } from "./events/kit-static-feed-routes";
+import { fetchEventRead } from "./events/read-request";
+import { brandedNotFoundFallback } from "./http/not-found";
+import { decodeRouteParameter, decodeRoutePath } from "./http/path";
+import { KIT_SECURITY_TXT_ROUTE } from "./kit-security-txt-route";
+import { KIT_SEO_ROUTES } from "./kit-seo-routes";
+import { withPinnedAssetCache } from "./pinned-assets";
+import { KIT_PUBLIC_API_ROUTES, PUBLIC_API_PATHS } from "./public-data/kit-routes";
+import { publicApiHandlers } from "./public-data/routes";
+import { isPublicApiPath, publicApiNotFound } from "./public-data/unknown-path";
+import { KIT_STATIC_TEXT_ROUTES } from "./static-public";
+import { KIT_UP_ROUTE } from "./up-response";
+import { KIT_VERSION_ROUTE } from "./version";
+
+export const PUBLIC_READ_PATHS: ReadonlySet<string> = new Set([
+  ...KIT_STATIC_TEXT_ROUTES.map(({ path }) => path),
+  EVENTS_MARKDOWN_PATH,
+  ...Object.values(KIT_STATIC_FEED_PATHS),
+  KIT_EVENT_COLLECTION_ROUTE.path,
+  ...KIT_PUBLIC_API_ROUTES.filter((route) => !("dynamic" in route)).map(({ path }) => path),
+  ...KIT_SEO_ROUTES.map(({ path }) => path),
+  KIT_SECURITY_TXT_ROUTE.path,
+  KIT_UP_ROUTE.path,
+  KIT_VERSION_ROUTE.path,
+]);
+
+// These mounts can still authenticate, redirect, audit or perform a write
+// even when Kit found no endpoint. Never replace their decision with a 404.
+function needsLegacyHandler(method: string, path: string): boolean {
+  if (
+    /^\/(?:admin|members)(?:\/|$)/.test(path) ||
+    path === "/profile" ||
+    path === "/leaderboards/members"
+  )
+    return true;
+  if (method === "GET" || method === "HEAD") {
+    return (
+      path.startsWith("/auth/") ||
+      path === "/join/discord" ||
+      path === "/join/callback" ||
+      // Registered reads left over after Kit selection include explicit rollback.
+      PUBLIC_READ_PATHS.has(path) ||
+      /^\/events\/.+\.ics$/.test(path) ||
+      /^\/e\/.+\.md$/.test(path)
+    );
+  }
+  if (path === "/mcp" && method === "OPTIONS") return true;
+  return (
+    method === "POST" &&
+    (path === "/mcp" ||
+      path === "/api/agent-events" ||
+      path === "/csp-reports" ||
+      path.startsWith("/__probe/") ||
+      path.startsWith("/auth/qa/") ||
+      path === "/logout" ||
+      path === "/logout/everywhere")
+  );
+}
+
+async function publicMiss(
+  request: Request,
+  env: Env,
+  path: string,
+  id: string,
+  notFoundPage: (path: string) => Promise<string>,
+): Promise<Response> {
+  if (
+    !isSameOriginAllowed({
+      method: request.method,
+      path,
+      requestUrl: request.url,
+      appUrl: env.APP_URL,
+      origin: request.headers.get("origin") ?? undefined,
+      fetchSite: request.headers.get("sec-fetch-site") ?? undefined,
+    })
+  )
+    return opsCrossOriginResponse(request, id);
+  if (isPublicApiPath(path)) {
+    const response = publicApiNotFound(id);
+    return request.method === "HEAD" ? new Response(null, response) : response;
+  }
+  if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+    const asset = await env.ASSETS.fetch(request);
+    if (asset.status !== 404)
+      return withPinnedAssetCache(request.url, new Response(asset.body, asset));
+  }
+  return brandedNotFoundFallback(request, () => notFoundPage(path));
+}
+
+export async function fetchPublicFallback(
+  request: Request,
+  env: Env,
+  id: string,
+  trusted: boolean,
+  notFoundPage: (path: string) => Promise<string>,
+): Promise<{ path: string; response: Response } | undefined> {
+  if (!trusted) {
+    console.warn(
+      JSON.stringify({
+        event: "http.untrusted_host",
+        request_id: id,
+        next_action: "check_app_url_and_proxy_host",
+      }),
+    );
+    return {
+      path: "unmatched",
+      response: await brandedNotFoundFallback(request, () => renderNotFoundDocument()),
+    };
+  }
+  // Kit may strip a literal __data.json key or have no route ID after a
+  // decoding failure. Classify the original path before reading a parameter.
+  const raw = new URL(request.url).pathname;
+  const path = decodeRoutePath(raw);
+  if (needsLegacyHandler(request.method, path)) return;
+  const read = request.method === "GET" || request.method === "HEAD";
+  const detail = read && /^\/(api\/public\/)?events\/[^/]+$/.exec(path);
+  const route = detail
+    ? detail[1]
+      ? PUBLIC_API_PATHS.event
+      : KIT_EVENT_JSON_ROUTE.path
+    : "unmatched";
+  try {
+    if (!detail)
+      return { path: route, response: await publicMiss(request, env, path, id, notFoundPage) };
+    // Decode the original segment once. A stray percent followed by
+    // escaped digits must never combine into a second, valid escape.
+    const key = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));
+    if (route === PUBLIC_API_PATHS.event) {
+      if ((env.KIT_ROUTE_PUBLIC_API ?? "true") !== "true") return;
+      const response = await fetchEventRead(request, env, route, id, (input) =>
+        publicApiHandlers.event(input, () => key),
+      );
+      return { path: route, response };
+    }
+    if ((env.KIT_ROUTE_EVENT_JSON ?? "true") !== "true") return;
+    const response = await fetchKitEventDetailJson(request, env, key, id);
+    if (response) return { path: route, response };
+  } catch (error) {
+    return { path: route, response: await unhandledEndpointError(error, request, route, id) };
+  }
+}
