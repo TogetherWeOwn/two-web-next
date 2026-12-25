@@ -192,7 +192,8 @@ try {
               count: "2 people",
             },
           ]);
-          await expect(home.tab.locator("body")).toContainText("last sync");
+          for (const { tab } of pages)
+            await expect(tab.locator("body")).toContainText("Last synced");
           await capture(home.tab, "home-frozen");
           await capture(event.tab, "event-frozen");
           const frozenReads = pages.map(({ reads }) => reads);

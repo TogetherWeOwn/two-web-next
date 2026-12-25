@@ -13,6 +13,7 @@ An open page shows how many people are in voice, how many members are online and
 - `live-recovery` catches up after a site restart and a lost connection.
 - `live-limit` stops one address at 50 connections, so it cannot use up everyone's.
 - `live-down` says the numbers are not available when the bot stops.
+- `live-stale` takes names off an open page that cannot confirm them. The counts stay.
 
 ## How to get to it (user POV)
 
@@ -33,6 +34,15 @@ two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live.mjs" "$proof/l
 - **Recovery.** Restart the Worker, then take the browser offline and back. Expect the open page to catch up without a reload.
 
 The log ends with the delay of each change in milliseconds.
+
+A page that shows names asks the site again after 30 seconds without an update. It drops them when any update fails. The second helper breaks open pages with a 503, a 410, a 403, a lost connection, an unanswered request and a lost message, then repairs them. With `--frozen` it stops the bot for two minutes.
+
+```bash
+two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live-stale.mjs" "$proof/stale" | tee "$proof/stale.log"
+two_web_local env DATABASE_URL="$DATABASE_URL" "$skill/visit-live-stale.mjs" --frozen "$proof/frozen" | tee "$proof/frozen.log"
+```
+
+- **Stale.** Expect every name to be gone within 42 seconds and each count to stay. Expect the names of people who may still be shown to return after the repair, and a page without names to ask nothing extra.
 
 ## Gotchas
 
