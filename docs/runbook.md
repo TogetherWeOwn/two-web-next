@@ -737,6 +737,9 @@ checked. Record the serving **Worker Version ID** for
 Confirm that version is still restorable before replacing it. The deployment
 ID and commit SHA cannot be used as the rollback target.
 
+- [Cloudflare limits rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#limits) to the 100 most recently published Worker versions. Once the recorded version falls outside that window, only the source revert below can restore that code.
+- Set `GOOD_VERSION` to the recorded Worker Version ID. With the production account ID and a token scoped to Workers Scripts Read, run this [deployable versions check](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/versions/methods/list/) in Bash. Rely on that ID only if the command prints `true` and exits 0. `(set -o pipefail; curl -fsS -H @- "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID:?}/workers/scripts/two-web-next-production/versions?deployable=true" <<<"Authorization: Bearer ${CLOUDFLARE_API_TOKEN:?}" | jq -e --arg id "${GOOD_VERSION:?}" '.success == true and any(.result.items[:100][]; .id == $id)')`
+
 To undo a routing change, restore the recorded good version from before
 that change using the command below. Verify the serving version and repeat
 the affected flows. For a source rollback, revert later Hono removal PRs one

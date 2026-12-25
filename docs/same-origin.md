@@ -1,8 +1,14 @@
 # Same-origin writes
 
-The outer Hono app registers `sameOrigin` immediately after security headers,
-before any route, throttle, session lookup/rotation, body parsing or write.
-It applies to **POST, PUT, PATCH and DELETE**, including mounted admin/profile
+The SvelteKit hook checks the request host with `isTrustedRequest` from
+`src/http/trust-hosts.ts`. For matched writes, `src/route-ownership.ts` checks
+`isSameOriginAllowed` before dispatch. For unmatched writes,
+`src/kit-public-fallback.ts` calls `isSameOriginAllowed` from
+`src/http/same-origin.ts`. Both use the same list of unsafe methods and
+exemptions. An origin refusal precedes session lookup, body parsing,
+throttling and the write handler.
+
+The check covers **POST, PUT, PATCH and DELETE**, including admin and profile
 routes, login QA, logout, JSON event writes, RSVP writes and HTML form overrides.
 It does not depend on a cookie being present: unauthenticated writes must pass
 it too. GET, HEAD and OPTIONS retain their existing behavior. Methods compare
@@ -19,13 +25,12 @@ For guarded requests:
   `same-site`, `cross-site` and `none` are not substitutes.
 - An explicit foreign, empty, malformed or `null` Origin never falls back to
   Fetch Metadata. Missing both headers and invalid `APP_URL` fail closed.
-- Refusals always return HTTP 403 and `Cache-Control: no-store, private`.
-  Explicit HTML-preferring browser requests receive the branded forbidden page;
-  JSON callers, absent/wildcard Accept, `/api/` paths and JSON-only event writes
-  retain exactly `{"error":"cross_origin"}`. Feed paths retain their existing
-  machine representation. The guard merges `Accept` into `Vary` without removing
-  existing dimensions. It does not set a session cookie or consume a write
-  throttle. Security headers still apply.
+- Origin refusals return HTTP 403 with `Cache-Control: no-store, private`.
+  The mounted JSON response includes `error: "cross_origin"` and a
+  `request_id`. Routes that negotiate HTML can return the branded forbidden
+  page and add `Accept` to `Vary` while preserving existing dimensions.
+  JSON-only event writes remain JSON. Refusals retain security headers and
+  set no session cookie.
 
 ## Exact exemptions
 
@@ -35,37 +40,39 @@ Only these **method + path** pairs bypass this guard:
 |---|---|---|
 | POST | `/api/agent-events` | Machine ingress authenticates with its own bearer grants, budgets and replay protection, not browser cookies. The bot action boundary retains its HMAC signer. |
 | POST | `/csp-reports` | Browser violation reports cannot reliably provide Origin; this bounded, sampled, non-persistent sink has no session, cookie or DB dependency and always returns 204. |
-| POST | `/mcp` | Stateless, cookie-free JSON-RPC for remote MCP clients that cannot send our Origin; the handler validates supplied Origins, while global TrustHosts pins Host before routing (`src/mcp/routes.ts:7-13`, `src/index.tsx:160-166`, `src/trust-hosts.ts:72-85`). |
+| POST | `/mcp` | Remote MCP clients can omit Origin. The hook checks the URL host and any Host header against the configured hostname. The stateless MCP handler in `src/mcp/routes.ts` validates supplied Origins and ignores cookies. |
 
-Other methods on these paths, trailing-slash variants and child paths are not
-exempt. Exemption paths match after Hono's path decoding, so percent-encoded
-spellings of an exempt path (for example `/%6dcp`) are likewise exempt; the
-Kit twin decodes identically, and `test/same-origin-differential.test.ts`
-pins the agreement including adversarial escapes. No new exemptions may be
-added merely to accommodate a browser route or a test client missing headers. Non-browser callers to a guarded route must
-send a matching Origin; neither Origin nor Fetch Metadata is authentication.
+The guard compares exact paths after `decodeRoutePath` in `src/http/path.ts`.
+For example, `/%6dcp` matches the exemption. The guard preserves encoded
+slashes and does not decode a second time. Other unsafe methods, trailing
+slashes and child paths do not qualify. Exemption from the origin check
+does not guarantee that the handler accepts the URL.
+`test/same-origin-differential.test.ts` compares the hook and fallback
+decisions, including encoded and malformed paths.
+
+Do not exempt a browser route or test client just because it lacks headers.
+Non-browser callers to guarded routes must send a matching Origin.
+Neither Origin nor Fetch Metadata authenticates a caller.
 
 ## Regression proof
 
-`test/same-origin.test.ts` enumerates `app.routes`, proves a single global guard
-precedes every unsafe/ALL route registration, and pins all three exemptions to
-real routes. A mutation case proves a handler inserted before the guard fails the
-audit. It sends a JSON-preferring foreign-origin request to every concrete unsafe
-route/method (including the ALL RSVP fallback), with a signed moderator cookie and
-a filled honeypot; each must return the same 403 without reading or changing
-sessions. `test/negotiated-guard-upload-acceptance.test.ts` additionally pins
-branded browser refusals, Accept preference, unchanged machine envelopes and
-preservation of existing `Vary` dimensions.
+`test/same-origin.test.ts` derives unsafe method and path pairs from
+`siteRouteInventory()` in `test/helpers/route-inventory.ts`. It expands
+non-wildcard `ALL` entries and checks that all three exemptions are present.
+For each guarded pair it sends a foreign-origin JSON request to the Kit app
+with a signed moderator cookie and a filled honeypot. It expects a 403 with
+`cross_origin`, a request ID, no `Set-Cookie` and no session read, creation
+or revocation. `test/negotiated-guard-upload-acceptance.test.ts` checks
+the refusal helper's HTML and machine responses and preservation of `Vary`.
+`test/body-limit-admission.test.ts` verifies that host and origin refusals
+leave the upload unread and the throttle untouched.
 Unit cases cover all four methods, missing/null/malformed origins, scheme/port
 mismatch, same-site Fetch Metadata, alternate request hosts, invalid config,
 both admitted header forms, safe methods and exact exemption boundaries.
 
-Existing auth, CRUD, profile, RSVP, throttle and machine-ingress suites continue
-to exercise same-origin behavior. Synthetic POST fixtures explicitly provide
-Origin; isolated-router origin tests mount the shared outer guard, since the
-per-handler checks have been removed. For a full local check, first create and
-migrate a fresh run-owned database following the [README database setup](../README.md#database-and-migrations);
-never run the full suite against shared `two_web_next`.
+For a full local check, first create and migrate a fresh run-owned database
+following the [README database setup](../README.md#database-and-migrations).
+Never run the full suite against shared `two_web_next`.
 
 ```sh
 # Replace the numeric suffix with unused digits for each run.

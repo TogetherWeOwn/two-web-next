@@ -289,7 +289,7 @@ POST paths are form actions, **not URLs to open or call manually**.
 | GET | `/admin/join-attempts/:id` | Read-only attempt outcome and trace detail. |
 | GET | `/admin/activity-log` | Read-only activity log, subject/causer filters and pagination. |
 
-These are the 21 canonical routes in `src/admin/routes.tsx` (10 GET, 11 POST).
+SvelteKit serves these 21 canonical routes (10 GET, 11 POST) under `web/src/routes/admin/`.
 Five additional GET routes retain legacy bookmarks as 301 redirects:
 
 | Legacy path | Destination |
