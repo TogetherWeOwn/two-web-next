@@ -252,6 +252,25 @@ describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated sc
   });
 
   it.each([
+    ["rate limits the request", 429, true],
+    ["is down", 503, true],
+    ["rejects our bot token", 401, true],
+    ["refuses the member", 403, false],
+    ["finds the member's server list full", 400, false],
+  ])("when Discord %s (%s), a member's saved membership is %s", async (_why, status, member) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await sql`INSERT INTO users (id, username, member) VALUES ('42', 'Before', true)
+      ON CONFLICT (id) DO UPDATE SET username = 'Before', member = true`;
+    const env = signinEnv({ SESSION_STORE: createMemorySessionStore(), ROSTER_STORE: sql });
+    stubSigninDiscord(status);
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.headers.get("location")).toBe("/?n=join_failed");
+    expect(await sql`SELECT username, member FROM users WHERE id = '42'`).toEqual([
+      { username: "Roster Member", member },
+    ]);
+  });
+
+  it.each([
     [
       "55P03",
       "locked",

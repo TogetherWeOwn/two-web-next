@@ -219,7 +219,7 @@ export type JoinFinish =
  * added / already_member → sign in; a rate-limited bot add → recoverable
  * with the distinct `rate_limited` outcome (plus the bounded `retryAfter`
  * when the bot seam carried one); any other classified bot refusal
- * (forbidden, provider_outage, transport_failure, failed) or any transport
+ * (unauthorized, forbidden, provider_outage, transport_failure, failed) or any transport
  * throw → degraded (a `retryAfter` riding on any non-rate-limited answer is
  * dropped); the callback never stores the token, never logs it, never queues it.
  */
