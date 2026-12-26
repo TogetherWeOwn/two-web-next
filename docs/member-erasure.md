@@ -137,6 +137,7 @@ For ONE Discord id, in one transaction:
 | `web_session_grace` | `user_id` (retired predecessor identity and bearer hashes) |
 | `join_attempts` | `discord_id` |
 | `event_echo_members` | `user_id` (the aggregate event echo remains) |
+| `account_retention` | `user_id` (the protection date survives session expiry and can exist even if the roster write failed) |
 | `member_steam_link_requests` | `member_id` (cascades from `users`; unlink also removes pending proof) |
 | `member_steam_links` | `member_id` (cascades from `users`; unlink also removes the link) |
 | `member_steam_games` | `member_id` (cascades from the link; opt-out also deletes imports immediately) |
@@ -145,6 +146,10 @@ For ONE Discord id, in one transaction:
 | `member_alert_emails` | `member_id` (cascades from `users`; price alert address and consent) |
 | `game_reviews` | `member_id` (cascades from `users`; the member's reviews and the reports filed against them) |
 | `game_review_reports` | `reporter_id` (cascades from `users`; reports the member filed) |
+
+Dry-run and apply both require migration 1060. Erasure deletes the protection
+date directly, even for a member with no roster row or remaining session.
+The shared recording start contains no member data and stays in place.
 
 The receipt counts direct deletes. Steam, game list, saved edition and game review rows cascade. `web_sessions` counts live
 session rows and `web_session_grace` counts retired predecessor records, so a

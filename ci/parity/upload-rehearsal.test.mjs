@@ -89,14 +89,21 @@ test("rehearsal and verification reject scratch drift and unclean parity", async
     installedOutputSha256: sha256(JSON.stringify(files)),
   };
   const identity = { ...binding, files };
+  const { entries } = JSON.parse(await readFile(join(repo, "drizzle/meta/_journal.json"), "utf8"));
+  const pending = (after) =>
+    entries.filter(({ tag }) => {
+      const number = Number(tag.split("_")[0]);
+      return number > after && number <= Number(CATALOG_LEDGER_STATE);
+    }).length;
   const parity = {
     ...binding,
     failures: [],
     approved: [],
     assets: { failures: [] },
     cutoverReadiness: [
-      { name: "prefix-1033", status: 200, pending: 0 },
-      { name: "transition-1037", status: 200, pending: 0 },
+      { name: `prefix-${CATALOG_LEDGER_STATE}`, status: 200, pending: 0 },
+      { name: "short-1033", status: 503, pending: pending(1033) },
+      { name: "short-1037", status: 503, pending: pending(1037) },
       { name: "missing-1034", status: 503, pending: 1 },
       { name: "malformed", status: 503, pending: null },
     ],
@@ -121,16 +128,7 @@ test("rehearsal and verification reject scratch drift and unclean parity", async
   const check = (value, replay = parity) =>
     verifyUploadRehearsal(value, replay, identity, context, config);
   check(matched);
-  const { entries } = JSON.parse(await readFile(join(repo, "drizzle/meta/_journal.json"), "utf8"));
-  const pending = entries.filter(({ tag }) => {
-    const number = Number(tag.split("_")[0]);
-    return number > 1037 && number <= Number(CATALOG_LEDGER_STATE);
-  }).length;
-  const catalogReadiness = [
-    { name: `prefix-${CATALOG_LEDGER_STATE}`, status: 200, pending: 0 },
-    { name: "short-1037", status: 503, pending },
-    ...parity.cutoverReadiness.slice(2),
-  ];
+  const catalogReadiness = parity.cutoverReadiness.filter(({ name }) => name !== "short-1033");
   const checkCatalog = (cutoverReadiness) =>
     verifyUploadRehearsal(matched, { ...parity, cutoverReadiness }, identity, context, config, {
       catalog: true,
@@ -140,7 +138,7 @@ test("rehearsal and verification reject scratch drift and unclean parity", async
     () =>
       checkCatalog([
         catalogReadiness[0],
-        { ...catalogReadiness[1], pending: pending - 1 },
+        { ...catalogReadiness[1], pending: pending(1037) - 1 },
         ...catalogReadiness.slice(2),
       ]),
     /cutover readiness/,
