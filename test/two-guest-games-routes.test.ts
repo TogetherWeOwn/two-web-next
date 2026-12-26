@@ -142,7 +142,7 @@ function simulatedAccount(members: string[]) {
     version: createHash("sha256")
       .update(JSON.stringify([memberId, lists(memberId), [...editions]]))
       .digest("hex"),
-    lists: { ...lists(memberId), owned: [], alerts: {}, unpriced: [] },
+    lists: { ...lists(memberId), owned: { complete: true, games: [] }, alerts: {}, unpriced: [] },
     editions: [...editions.values()],
     notSaved: false,
     alertsEnabled: false,
