@@ -33,16 +33,75 @@ retry() {
 worker="two-web-next-production"
 prev=""
 
+# operation=rotate-web-secrets in the deploy workflow. Checked before the build, and
+# kept out of the environment that the build and every later command get.
+secret_updates=""
+if [ "${ROTATE_WEB_SECRETS:-false}" = true ]; then
+  secret_updates="$(node ci/web-secret-updates.mjs)"
+  # Wrangler can write request bodies to its debug log file.
+  export WRANGLER_LOG_SANITIZE=true WRANGLER_WRITE_LOGS=false
+elif [ -n "${WEB_SECRET_NAMES:-}${WEB_SECRET_UPDATE_ID:-}" ]; then
+  echo "secret_names and update_id need operation=rotate-web-secrets; refusing to deploy without the change." >&2
+  exit 2
+fi
+unset WEB_SECRET_UPDATES
+if [ -n "$secret_updates" ]; then
+  npx wrangler versions list --env production --name "$worker" --json |
+    node ci/web-secret-updates.mjs --unused
+else
+  # An upload keeps the secrets of the upload before it, live or not. So after a failed
+  # rotation, any other deploy would ship its values. Deploys can already be waiting.
+  rotated="$(npx wrangler versions list --env production --name "$worker" --json |
+    node ci/web-secret-updates.mjs --last-upload)"
+  if [ -n "$rotated" ]; then
+    live="$(npx wrangler deployments list --env production --name "$worker" --json |
+      node ci/gradual-promote/gradual-promote.mjs --capture-rollback-target)" || live=""
+    if [ "$live" != "$rotated" ]; then
+      echo "The last upload, $rotated, is a secret rotation that is not live at 100%." >&2
+      echo "Refusing to deploy: this run would ship its secret values. Start a rotation instead." >&2
+      echo "It deploys main too. See \"Secret rotation pointer\" in docs/runbook.md." >&2
+      exit 1
+    fi
+  fi
+fi
+
+leak_warning() {
+  [ -n "$secret_updates" ] || return 0
+  echo "The version with the new secret values is \"rotate-web-secrets $WEB_SECRET_UPDATE_ID\", tag $1." >&2
+  echo "If an old value leaked, do NOT run wrangler rollback: older versions still have it." >&2
+  echo "Follow \"Recover a failed rotation after a leak\" in docs/runbook.md." >&2
+}
+
 # shellcheck disable=SC2317 # Runs from the EXIT trap set in deploy_production.
 rollback() {
   local status=$?
   trap - EXIT INT TERM
   if [ "$status" -ne 0 ] && [ -n "$prev" ]; then
     echo "Promotion failed; rolling back $worker to $prev." >&2
-    timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes || true
+    if ! timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes; then
+      echo "The rollback failed. Traffic can be split between $prev and $NEW_VERSION." >&2
+    fi
+    if [ -n "$secret_updates" ]; then
+      echo "$prev has the old secret values. Other deploys stop until a rotation succeeds." >&2
+      leak_warning "$VERSION_TAG"
+    fi
   fi
   exit "$status"
 }
+
+# A subshell, so that removing the file does not replace the rollback trap.
+# Secrets that the file leaves out stay as they are.
+upload_version() (
+  if [ -z "$secret_updates" ]; then
+    npx wrangler versions upload --config "$1" --tag "$2"
+    exit
+  fi
+  secrets_file="$(mktemp)"
+  trap 'rm -f "$secrets_file"' EXIT
+  printf '%s' "$secret_updates" >"$secrets_file"
+  npx wrangler versions upload --config "$1" --tag "$2" --secrets-file "$secrets_file" \
+    --message "rotate-web-secrets $WEB_SECRET_UPDATE_ID"
+)
 
 deploy_production() {
   local domain="togetherweown.com"
@@ -58,7 +117,11 @@ deploy_production() {
   npm run generate:first-party
   npm run build:assets:check
   npm run build --prefix web
-  node ci/check-production-secrets.mjs
+  if [ -n "$secret_updates" ]; then
+    node ci/check-production-secrets.mjs --adding "$WEB_SECRET_NAMES"
+  else
+    node ci/check-production-secrets.mjs
+  fi
   node ci/check-jobs-secrets.mjs --env=production
   npm run check:worker-moderators-production
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
@@ -71,11 +134,15 @@ deploy_production() {
   # Uploading a version never changes routes, custom domains or cron triggers (a
   # full deploy retries domain provisioning on the apex and fails).
   node ci/production-kit-config.mjs web/wrangler.production.jsonc "$kit_config"
-  npx wrangler versions upload --config "$kit_config" --tag "$tag"
+  upload_version "$kit_config" "$tag"
   rm -f "$kit_config"
 
-  prev="$(npx wrangler deployments list --env production --name "$worker" --json |
-    node "$promote/gradual-promote.mjs" --capture-rollback-target)"
+  if ! prev="$(npx wrangler deployments list --env production --name "$worker" --json |
+    node "$promote/gradual-promote.mjs" --capture-rollback-target)"; then
+    echo "Uploaded a version, but moved no traffic to it." >&2
+    leak_warning "$tag"
+    exit 1
+  fi
   new="$(npx wrangler versions list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
   echo "promoting $new over $prev"
@@ -105,6 +172,7 @@ deploy_production() {
   done
   trap - EXIT INT TERM
   echo "$worker serves $new at 100%"
+  if [ -n "$secret_updates" ]; then echo "changed web Worker secrets: $WEB_SECRET_NAMES ($WEB_SECRET_UPDATE_ID)"; fi
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"

@@ -129,6 +129,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
   ];
   assert.deepEqual(select(), deploy);
   assert.deepEqual(select("deploy"), deploy);
+  assert.deepEqual(select("rotate-web-secrets"), deploy);
   const detach = "Detach the privacy route for rollback";
   assert.deepEqual(select("privacy-edge-detach"), [detach]);
   assert.deepEqual(

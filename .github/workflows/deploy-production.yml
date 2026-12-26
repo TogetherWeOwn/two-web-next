@@ -9,10 +9,18 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Deploy main or manage only the anonymous privacy document route
+        description: Deploy main, deploy it with new web Worker secrets, or manage only the anonymous privacy document route
         type: choice
         default: deploy
-        options: [deploy, privacy-edge-attach, privacy-edge-detach]
+        options: [deploy, rotate-web-secrets, privacy-edge-attach, privacy-edge-detach]
+      secret_names:
+        description: "rotate-web-secrets only: the names in PRODUCTION_WORKER_SECRET_UPDATES, separated by commas. Never a value"
+        type: string
+        default: ""
+      update_id:
+        description: "rotate-web-secrets only: the UPDATE_ID in PRODUCTION_WORKER_SECRET_UPDATES"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,7 +36,7 @@ jobs:
     name: Deploy production
     # A manual run from another branch would deploy that branch to production.
     if: github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || inputs.operation == 'deploy' ||
+      (github.event_name == 'push' || inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets' ||
        (github.event_name == 'workflow_dispatch' && github.ref_protected &&
         (inputs.operation == 'privacy-edge-attach' || inputs.operation == 'privacy-edge-detach')))
     runs-on: ${{ vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
@@ -55,20 +63,24 @@ jobs:
         run: make deps
 
       - name: Deploy production
-        if: github.event_name == 'push' || inputs.operation == 'deploy'
+        if: github.event_name == 'push' || inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'
         run: ./scripts/deploy.sh "$GITHUB_SHA"
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
+          ROTATE_WEB_SECRETS: ${{ inputs.operation == 'rotate-web-secrets' }}
+          WEB_SECRET_NAMES: ${{ inputs.secret_names }}
+          WEB_SECRET_UPDATE_ID: ${{ inputs.update_id }}
+          WEB_SECRET_UPDATES: ${{ inputs.operation == 'rotate-web-secrets' && secrets.PRODUCTION_WORKER_SECRET_UPDATES || '' }}
 
       - name: Smoke test production
-        if: github.event_name == 'push' || inputs.operation == 'deploy'
+        if: github.event_name == 'push' || inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'
         run: curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://togetherweown.com/up"
 
       - name: Publish production deploy commit status
-        if: ${{ always() && !cancelled() && (github.event_name == 'push' || inputs.operation == 'deploy') }}
+        if: ${{ always() && !cancelled() && (github.event_name == 'push' || inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets') }}
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
