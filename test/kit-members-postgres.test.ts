@@ -31,6 +31,7 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
+import { copyGuestGames, guestGameKey } from "../src/games/guest-games";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
@@ -974,6 +975,164 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
         expect(await pending).toBe(false);
         expect((await store.read(me)).wishlist).toEqual([entry(1, "alpha")]);
+      });
+
+      it("copies only absent chosen games, even when the member chooses between read and write", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 999, email: true, discord: false };
+        await confirmFixtureEmail(me);
+        await fixture.db
+          .insert(games)
+          .values([published(900_100, "gamma"), published(900_101, "delta")]);
+        const standard = {
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          state: "missing",
+          price: null,
+          checkedAt: null,
+        } as const;
+        expect(await store.saveEdition(me, 2, standard)).toBe(true);
+        const guest = (slug: string, productId: string) => ({
+          store: "steam",
+          productId,
+          region: "us",
+          slug,
+          name: slug.toUpperCase(),
+          edition: "Deluxe",
+          platform: "PC",
+        });
+        const browser = [
+          guest("alpha", "1"),
+          guest("beta", "2"),
+          guest("gamma", "3"),
+          guest("delta", "4"),
+          guest("delta", "5"),
+        ];
+        const chosen = new Set(browser.map(guestGameKey));
+        // The member's own choices land after the copy read their lists and before it writes.
+        const account = {
+          ...store,
+          find: async (slug: string) => {
+            if (slug === "alpha") {
+              expect(await store.set(me, 1, "wishlist")).toBe(true);
+              expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+            }
+            if (slug === "beta") expect(await store.set(me, 2, "ignored")).toBe(true);
+            return store.find(slug);
+          },
+        };
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const holder = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        const rows = () =>
+          fixture.db
+            .select()
+            .from(memberGameLists)
+            .where(eq(memberGameLists.memberId, me))
+            .orderBy(memberGameLists.igdbId);
+        let pending: ReturnType<typeof copyGuestGames> | undefined;
+        try {
+          // A concurrent Ignore holds the member's lock while the copy tries to add gamma.
+          await holder.begin(async (tx) => {
+            await tx`select id from users where id = ${me} for no key update`;
+            await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 900100, 'ignored')`;
+            pending = copyGuestGames(account, me, browser, chosen);
+            pending.catch(() => {});
+            for (let i = 0; ; i++) {
+              const [row] = await tx<{ blocked: boolean }[]>`
+                select pg_backend_pid() = any(pg_blocking_pids(${backend!.pid})) as blocked`;
+              if (row?.blocked) break;
+              if (i > 200) throw new Error("the copy never waited on the member's ignore");
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+          });
+        } finally {
+          await holder.end({ timeout: 5 });
+        }
+        const result = await pending!;
+        const after = await rows();
+        expect(after.map(({ igdbId, list }) => [igdbId, list])).toEqual([
+          [1, "wishlist"],
+          [2, "ignored"],
+          [900_100, "ignored"],
+          [900_101, "wishlist"],
+        ]);
+        expect((await store.read(me)).alerts).toEqual({ alpha: alert });
+        expect(result).toEqual({ copied: ["delta"], kept: ["alpha", "beta", "gamma"], failed: [] });
+        expect(await store.readEditions(me)).toMatchObject([{ slug: "beta", productId: "41" }]);
+
+        expect(await copyGuestGames(store, me, browser, chosen)).toEqual({
+          copied: [],
+          kept: [],
+          failed: [],
+        });
+        expect(await rows()).toEqual(after);
+
+        expect(await store.set(me, 900_100, "wishlist")).toBe(true);
+        expect((await store.read(me)).wishlist.map((g) => g.slug).sort()).toEqual([
+          "alpha",
+          "delta",
+          "gamma",
+        ]);
+      });
+
+      it("refuses a copy past the account capacity and keeps every existing row", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const filler = Array.from({ length: MAX_ACCOUNT_GAME_LIST_ROWS }, (_, i) => 900_000 + i);
+        await fixture.db.insert(games).values(filler.map((id) => published(id, `filler-${id}`)));
+        await fixture.db
+          .insert(memberGameLists)
+          .values(filler.map((igdbId) => ({ memberId: me, igdbId, list: "ignored" as const })));
+        const beta = {
+          store: "steam",
+          productId: "2",
+          region: "us",
+          slug: "beta",
+          name: "BETA",
+          edition: null,
+          platform: null,
+        };
+        expect(await copyGuestGames(store, me, [beta], new Set([guestGameKey(beta)]))).toEqual({
+          copied: [],
+          kept: [],
+          failed: ["beta"],
+        });
+        expect(await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me))).toBe(
+          MAX_ACCOUNT_GAME_LIST_ROWS,
+        );
+        expect(await store.set(me, 900_000, "wishlist")).toBe(true);
+      });
+
+      it("clears delisted entries only when the copy adds a game", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        await fixture.db.insert(memberGameLists).values([
+          { memberId: me, igdbId: 5, list: "wishlist" },
+          { memberId: me, igdbId: 1, list: "ignored" },
+        ]);
+        const delisted = () =>
+          fixture.db.$count(
+            memberGameLists,
+            and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 5)),
+          );
+        expect(await store.add(me, 1)).toBe("kept");
+        expect(await store.add(me, 3)).toBe("refused");
+        expect(await delisted()).toBe(1);
+        expect(await store.add(me, 2)).toBe("added");
+        expect(await delisted()).toBe(0);
+        expect((await store.read(me)).ignored).toEqual([entry(1, "alpha")]);
       });
 
       it("cascades erasure and catalog removal", async () => {

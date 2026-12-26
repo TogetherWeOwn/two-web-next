@@ -1,9 +1,14 @@
+import type { Expiring } from "../deals-edge-policy";
 import type { Env } from "../env";
 import { observeDealsRead } from "../http/request-observation";
 import { canonicalUrl } from "../seo";
 import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
 import { type GdaDealsRoute, gdaDeals, gdaReadClient } from "./gda-read";
 
+/**
+ * The offers /deals shows, and every date that can change them. Hidden offers count: one that a
+ * quote or a filter keeps off the page can come back when the quote expires.
+ */
 export async function readDealsHub(
   env: Env,
   correlation: { route: GdaDealsRoute; requestId: string | undefined },
@@ -12,7 +17,8 @@ export async function readDealsHub(
   freeOnly = false,
   lowOnly = false,
   maxUsdCents?: number,
-) {
+): Promise<{ deals: CatalogDeal[]; expiring: Expiring[] }> {
+  let quoteChanges: Expiring[] = [];
   const deals = await observeDealsRead(
     request,
     async () => loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly, maxUsdCents),
@@ -20,16 +26,23 @@ export async function readDealsHub(
       // The budget applies to locally verified prices. A later refresh could change the price.
       const withGda = maxUsdCents === undefined && (!request || request.method === "GET");
       const gda = withGda && gdaReadClient(env);
-      if (gda) return gdaDeals(gda, local, correlation.route, correlation.requestId);
+      if (!gda) return;
+      return gdaDeals(gda, local, correlation.route, correlation.requestId).then((read) => {
+        quoteChanges = read.quoteChanges ?? [];
+        return read;
+      });
     },
   );
   const now = Date.now();
-  return deals.filter(
-    (deal) =>
-      Date.parse(deal.validUntil) > now &&
-      (!freeOnly || deal.amount === 0) &&
-      (!lowOnly || deal.isHistoricalLow),
-  );
+  return {
+    deals: deals.filter(
+      (deal) =>
+        Date.parse(deal.validUntil) > now &&
+        (!freeOnly || deal.amount === 0) &&
+        (!lowOnly || deal.isHistoricalLow),
+    ),
+    expiring: [...deals, ...quoteChanges],
+  };
 }
 
 const offerLabel = (label: string) =>
