@@ -1,9 +1,9 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { PROFILE_COPY } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import {
   createMemorySessionStore,

@@ -1,9 +1,8 @@
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
-import { registerEventRoutes } from "./helpers/events-app";
+import { eventPages } from "./helpers/events-app";
 import {
   listCalendarPast,
   listUpcoming,
@@ -24,12 +23,7 @@ vi.mock("../src/events/search-log", async (original) => ({
   recordSearch: vi.fn(async () => {}),
 }));
 
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => null,
-  async () => null,
-);
+const app = eventPages();
 const env = {
   APP_URL: "https://next.example.test",
   DISCORD_INVITE_URL: "https://discord.gg/example",

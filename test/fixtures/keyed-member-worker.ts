@@ -1,54 +1,60 @@
-import { Hono } from "hono";
-import { bufferedMemberText, memberReadBoundary } from "../../src/member-reads";
-import type { AccessDecl, AccessEntry } from "../../src/access-log";
+import { requestContext } from "../../src/http/context";
+import type { Env } from "../../src/env";
+import {
+  bufferedMemberText,
+  declareMemberResult,
+  memberReadBoundary,
+} from "../../src/member-reads";
+import type { AccessEntry } from "../../src/access-log";
 
-const app = new Hono<{
-  Bindings: import("../../src/env").Env;
-  Variables: { access: AccessDecl };
-}>();
 let pulls = 0;
 const entries: AccessEntry[] = [];
-app.use("/reads/*", (c, next) =>
-  memberReadBoundary(
-    c,
-    {
-      viewer: "100000000000000102",
-      resource: "member",
-      action: "list",
-      route: "test.workerd.members",
-    },
-    async (entry) => {
-      entries.push(entry);
-      return true;
-    },
-    next,
-  ),
-);
-app.get("/reads/buffered", (c) => bufferedMemberText(c, "known buffered bytes"));
-app.get("/reads/ordinary", () => new Response("unclassified sensitive token"));
-app.get("/reads/:mode", (c) => {
-  if (c.req.param("mode") === "declared") {
-    c.set("access", {
-      resource: "member",
-      action: "list",
-      route: "test.workerd.members",
-      subjects: ["100000000000000101"],
-    });
-    bufferedMemberText(c, "previous buffer cannot authorize a replacement");
-  }
-  c.res = new Response(
-    new ReadableStream(
+
+export default {
+  async fetch(request: Request, env: Env) {
+    const path = new URL(request.url).pathname;
+    if (path === "/state") return Response.json({ pulls, entries: entries.length });
+    if (!path.startsWith("/reads/")) return new Response(null, { status: 404 });
+    const c = requestContext(request, { env });
+    await memberReadBoundary(
+      c,
       {
-        pull(controller) {
-          pulls++;
-          controller.enqueue(new TextEncoder().encode("stream-sensitive-token"));
-          controller.close();
-        },
+        viewer: "100000000000000102",
+        resource: "member",
+        action: "list",
+        route: "test.workerd.members",
       },
-      { highWaterMark: 0 },
-    ),
-  );
-  return c.res;
-});
-app.get("/state", (c) => c.json({ pulls, entries: entries.length }));
-export default app;
+      async (entry) => {
+        entries.push(entry);
+        return true;
+      },
+      async () => {
+        if (path === "/reads/buffered") {
+          bufferedMemberText(c, "known buffered bytes");
+          return;
+        }
+        if (path === "/reads/ordinary") {
+          c.res = new Response("unclassified sensitive token");
+          return;
+        }
+        if (path === "/reads/declared") {
+          declareMemberResult(["100000000000000101"]);
+          bufferedMemberText(c, "previous buffer cannot authorize a replacement");
+        }
+        c.res = new Response(
+          new ReadableStream(
+            {
+              pull(controller) {
+                pulls++;
+                controller.enqueue(new TextEncoder().encode("stream-sensitive-token"));
+                controller.close();
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+        );
+      },
+    );
+    return c.res;
+  },
+};

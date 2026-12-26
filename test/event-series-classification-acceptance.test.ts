@@ -1,6 +1,7 @@
+import { requestContext, type Context } from "../src/http/context";
+import { env } from "./helpers/member-data";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { events } from "../src/db/admin-schema";
@@ -198,21 +199,25 @@ function observedFixture() {
   return { db: memberReadDb(raw as unknown as Db), prepared, executions: () => executions };
 }
 
-function boundary(viewer: string | null) {
-  const app = new Hono<{ Bindings: import("../src/env").Env }>();
+async function readWithinBoundary(
+  viewer: string | null,
+  path: string,
+  render: (c: Context) => Promise<Response>,
+) {
+  const c = requestContext(new Request(new URL(path, env.APP_URL)), { env });
   const audit: AccessEntry[] = [];
-  app.use("*", (c, next) =>
-    memberReadBoundary(
-      c,
-      { viewer, resource: "event", action: "view", route: "events.show" },
-      async (entry) => {
-        audit.push(entry);
-        return true;
-      },
-      next,
-    ),
+  await memberReadBoundary(
+    c,
+    { viewer, resource: "event", action: "view", route: "events.show" },
+    async (entry) => {
+      audit.push(entry);
+      return true;
+    },
+    async () => {
+      c.res = await render(c);
+    },
   );
-  return { app, audit };
+  return { response: c.res, audit };
 }
 
 describe("exact public series SELECT classification", () => {
@@ -287,12 +292,11 @@ describe("exact public series SELECT classification", () => {
   });
 });
 
-describe("generated series read inside the Hono member boundary", () => {
+describe("generated series read inside the member boundary", () => {
   it.each([null, "100000000000000102"])(
     "releases the actual bounded series context audit-silently for viewer %j",
     async (viewer) => {
       const fixture = observedFixture();
-      const { app, audit } = boundary(viewer);
       const event: SeriesEventRef = {
         id: 72,
         parentEventId: 71,
@@ -300,10 +304,9 @@ describe("generated series read inside the Hono member boundary", () => {
         recurrenceFrequency: null,
         organizer_name: "Current host",
       };
-      app.get("/events/series", async (c) =>
+      const { response, audit } = await readWithinBoundary(viewer, "/events/series", async (c) =>
         bufferedMemberJson(c, await getEventSeriesContext(fixture.db, event)),
       );
-      const response = await app.request("/events/series");
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       expect(await response.json()).toEqual({
@@ -343,8 +346,7 @@ describe("generated series read inside the Hono member boundary", () => {
 
   it("keeps ordinary column-only event queries working under observation", async () => {
     const fixture = observedFixture();
-    const { app, audit } = boundary(null);
-    app.get("/events/columns", async (c) => {
+    const { response, audit } = await readWithinBoundary(null, "/events/columns", async (c) => {
       const rows = await nonSensitiveRead("events", () =>
         fixture.db
           .select({ id: events.id, title: events.title })
@@ -356,7 +358,6 @@ describe("generated series read inside the Hono member boundary", () => {
         rows.map(({ id, title }) => ({ id, title })),
       );
     });
-    const response = await app.request("/events/columns");
     expect(response.status).toBe(200);
     expect(await response.json()).toContainEqual({ id: 72, title: "Current night" });
     expect(fixture.executions()).toBe(1);
@@ -367,27 +368,29 @@ describe("generated series read inside the Hono member boundary", () => {
     "refuses a generated %s projection before transport even when caught",
     async (variant) => {
       const fixture = observedFixture();
-      const { app, audit } = boundary(null);
       let refusal: unknown;
-      app.get("/events/unreviewed", async (c) => {
-        try {
-          await nonSensitiveRead("events", () =>
-            fixture.db
-              .select({
-                id: events.id,
-                extra:
-                  variant === "computed"
-                    ? sql`lower(${events.title})`
-                    : sql`(select "username" from "users" limit 1)`,
-              })
-              .from(events),
-          );
-        } catch (error) {
-          refusal = error;
-        }
-        return bufferedMemberJson(c, { marker: "must-not-release" });
-      });
-      const response = await app.request("/events/unreviewed");
+      const { response, audit } = await readWithinBoundary(
+        null,
+        "/events/unreviewed",
+        async (c) => {
+          try {
+            await nonSensitiveRead("events", () =>
+              fixture.db
+                .select({
+                  id: events.id,
+                  extra:
+                    variant === "computed"
+                      ? sql`lower(${events.title})`
+                      : sql`(select "username" from "users" limit 1)`,
+                })
+                .from(events),
+            );
+          } catch (error) {
+            refusal = error;
+          }
+          return bufferedMemberJson(c, { marker: "must-not-release" });
+        },
+      );
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       expect(await response.text()).not.toContain("must-not-release");

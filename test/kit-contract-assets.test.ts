@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { PINNED_ASSET_CACHE_CONTROL } from "../src/pinned-assets";
 
 const baseEnv = {
@@ -29,7 +29,7 @@ const fixture = (response: Response) => {
 const requestFor = (path: string, method = "GET", headers?: HeadersInit) =>
   new Request(`${baseEnv.APP_URL}${path}`, { method, headers });
 
-describe("Hono static asset passthrough contracts", () => {
+describe("Kit static asset passthrough contracts", () => {
   it.each(["GET", "HEAD"])(
     "%s preserves registered font metadata and binary bytes (HEAD has no body)",
     async (method) => {
@@ -121,7 +121,7 @@ describe("Hono static asset passthrough contracts", () => {
     ["/fonts/nested/fixture.woff2", false],
     ["/fonts/fixture.woff2/", false],
     ["/islands/nested/fixture.js?revision=1", false],
-  ] as const)("delegates %s without a Hono redirect or path rewrite", async (path, pinned) => {
+  ] as const)("delegates %s without a redirect or path rewrite", async (path, pinned) => {
     const { fetch, env } = fixture(new Response(bytes, { headers: fontHeaders }));
     const request = requestFor(path);
     const res = await app.fetch(request, env);

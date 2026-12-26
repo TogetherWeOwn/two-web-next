@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
-import { registerJoinRoutes } from "../src/join/route";
+import { createDiscordJoinCallback } from "../src/join/route-callback";
+import { startDiscordJoin } from "../src/join/route-start";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
 const MOD_ROLE = "1546777856984481792";
@@ -268,17 +268,16 @@ describe("denied/error join attempts record the context request ID", () => {
 });
 
 describe("missing request-ID context still records null", () => {
-  it("a join mount without the request-ID middleware records null and never fails", async () => {
+  it("a join callback without a request ID records null and never fails", async () => {
     const fake = fakeSql();
     const store = createMemorySessionStore();
     let sessionsIssued = 0;
-    const router = new Hono<{ Bindings: Env }>();
-    registerJoinRoutes(router, {
-      storeFor: async () => store,
-      issueSession: async () => {
+    const completeJoin = createDiscordJoinCallback(
+      async () => store,
+      async () => {
         sessionsIssued++;
       },
-    });
+    );
     const e = {
       ...env,
       SESSION_STORE: store,
@@ -286,25 +285,28 @@ describe("missing request-ID context still records null", () => {
     } as unknown as Env;
     stubNoDiscord();
 
-    const start = await router.request(
-      "https://next.example.test/join/discord?source=web-homepage",
-      {},
+    const start = await startDiscordJoin(
+      new Request("https://next.example.test/join/discord?source=web-homepage"),
       e,
+      async () => store,
     );
     expect(start.status).toBe(302);
     const state = new URL(start.headers.get("location")!).searchParams.get("state")!;
-
-    const res = await router.request(
-      `https://next.example.test/join/callback?error=access_denied&state=${state}`,
-      {
-        headers: {
-          cookie: cookiesFrom(start),
-          "cf-ray": "0123456789abcdef-LHR",
-          "x-request-id": CLIENT_FORGED,
+    const cookies = new Headers();
+    const res = await completeJoin({
+      request: new Request(
+        `https://next.example.test/join/callback?error=access_denied&state=${state}`,
+        {
+          headers: {
+            cookie: cookiesFrom(start),
+            "cf-ray": "0123456789abcdef-LHR",
+            "x-request-id": CLIENT_FORGED,
+          },
         },
-      },
-      e,
-    );
+      ),
+      env: e,
+      appendCookie: (line) => cookies.append("set-cookie", line),
+    });
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toBeNull();
     const body = await res.text();

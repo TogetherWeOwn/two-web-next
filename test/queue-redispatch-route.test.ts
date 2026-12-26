@@ -1,13 +1,12 @@
 // route-inventory: ALL /admin/queue/*
 // route-inventory: POST /admin/queue/failed/:id/redispatch
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchKitQueueRedispatch,
   kitQueueRedispatchFamily,
 } from "../src/admin/kit-queue-redispatch";
-import { adminApp } from "../src/admin/routes";
+import { operatorApp } from "./helpers/admin-app";
 import type { RedispatchDeps } from "../src/admin/queue-redispatch";
 import type { Env } from "../src/env";
 import * as previews from "../src/jobs/preview";
@@ -96,7 +95,7 @@ function request(
     dispatch: async () => true,
   },
 ) {
-  const app = new Hono().route("/admin", adminApp(store));
+  const app = operatorApp(store);
   return fetchApp(
     new Request(`${origin}${path}`, {
       method: "POST",
@@ -127,12 +126,11 @@ describe("staging one-row guarded re-dispatch admission", () => {
     const path = "/admin/queue/failed/7/redispatch";
     const routeId = "/admin/queue/failed/[id]/redispatch";
     const requestId = "0123456789abcdef";
-    const enabled = { ...env, KIT_ROUTE_ADMIN_QUEUE_REDISPATCH: "true" };
     const loadCandidate = vi.fn(async () => replayCandidate);
     const dispatch = vi.fn(async () => true);
     const store = createMemorySessionStore();
     const bindings = {
-      ...enabled,
+      ...env,
       SESSION_STORE: store,
       THROTTLE_STORE: throttleStore,
       REDISPATCH_DEPS: { loadCandidate, dispatch },
@@ -142,13 +140,8 @@ describe("staging one-row guarded re-dispatch admission", () => {
       fetchKitQueueRedispatch(request, bindings, requestId),
     );
 
-    async function throughHook(
-      pathname: string,
-      configuration: Env,
-      method = "POST",
-      origin = configuration.APP_URL,
-    ) {
-      const url = new URL(pathname, configuration.APP_URL);
+    async function throughHook(pathname: string, method = "POST", origin = env.APP_URL) {
+      const url = new URL(pathname, env.APP_URL);
       const input = new Request(url, {
         method,
         headers: { accept: "application/json", origin, cookie: bearer, "cf-ray": requestId },
@@ -156,33 +149,32 @@ describe("staging one-row guarded re-dispatch admission", () => {
       return dispatchHookRequest(
         { request: input, url, route: { id: routeId }, locals: {} },
         {
-          appUrl: configuration.APP_URL,
-          apiFamilies: [kitQueueRedispatchFamily(configuration)],
-          honoFetch: async () => new Response(null, { status: 204 }),
+          appUrl: env.APP_URL,
+          apiFamilies: [kitQueueRedispatchFamily(env)],
+          resolveUnmatched: async () => new Response(null, { status: 204 }),
           resolve,
         },
       );
     }
 
-    for (const [pathname, configuration, method] of [
-      [path, { ...env, KIT_ROUTE_ADMIN_QUEUE_REDISPATCH: "false" }, "POST"],
-      [path, enabled, "GET"],
-      [path.replace("/7/", "/%37/"), enabled, "POST"],
-      [path.replace("/7/", "/7.1/"), enabled, "POST"],
-      [path.replace("/redispatch", "/preview"), enabled, "POST"],
+    for (const [pathname, method] of [
+      [path, "GET"],
+      [path.replace("/7/", "/%37/"), "POST"],
+      [path.replace("/7/", "/7.1/"), "POST"],
+      [path.replace("/redispatch", "/preview"), "POST"],
     ] as const) {
-      const fallback = await throughHook(pathname, configuration, method);
+      const fallback = await throughHook(pathname, method);
       expect(fallback.status).toBe(204);
       expect(fallback.headers.get("x-two-renderer")).toBeNull();
     }
-    const crossOrigin = await throughHook(path, enabled, "POST", "https://outside.invalid");
+    const crossOrigin = await throughHook(path, "POST", "https://outside.invalid");
     expect(crossOrigin.status).toBe(403);
     expect(await crossOrigin.json()).toEqual({ error: "cross_origin", request_id: requestId });
     expect(resolve).not.toHaveBeenCalled();
     expect(loadCandidate).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
 
-    const admitted = await throughHook(path, env);
+    const admitted = await throughHook(path);
     expect(admitted.status).toBe(200);
     expect(admitted.headers.get("x-two-renderer")).toBe("kit");
     expect(admitted.headers.get("x-request-id")).toBe(requestId);
@@ -350,7 +342,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
     },
   );
   it("an absent Origin cannot borrow Fetch Metadata or a QA token", async () => {
-    const app = new Hono().route("/admin", adminApp(createMemorySessionStore()));
+    const app = operatorApp(createMemorySessionStore());
     const res = await app.request(
       `${STAGING_APP_URL}/admin/queue/failed/7/redispatch`,
       {

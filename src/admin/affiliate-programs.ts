@@ -176,11 +176,7 @@ export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
   return bufferedMemberJson(c, { programs });
 }
 
-export async function admitPatch(
-  c: Context<AffiliateVars>,
-  next: Next,
-  key = c.req.param?.("store"),
-) {
+export async function admitPatch(c: Context<AffiliateVars>, next: Next, key: string | undefined) {
   const store = key && key.length <= 32 && STORE_KEY.test(key) ? key : null;
   if (!store) return jsonRefusal(c, "not_found", 404);
   if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")

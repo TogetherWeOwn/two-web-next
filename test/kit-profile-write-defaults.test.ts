@@ -5,7 +5,7 @@ import { createMemberDataFixture } from "./helpers/member-data-db";
 import site from "./helpers/site-app";
 
 it.skipIf(!process.env.DATABASE_URL)(
-  "keeps native drafts and saved profile changes across a rollback",
+  "keeps native drafts and saves profile changes on canonical and encoded paths",
   async () => {
     const fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     try {
@@ -20,13 +20,7 @@ it.skipIf(!process.env.DATABASE_URL)(
         return row!.bio;
       };
       let last = await saved();
-      for (const [path, flag] of [
-        [canonical, undefined],
-        [canonical, "false"],
-        [canonical, "true"],
-        [canonical.replace("members/1", "mem%62ers/%31"), undefined],
-        [canonical.replace("members/1", "mem%62ers/%31"), "false"],
-      ] as const) {
+      for (const path of [canonical, canonical.replace("members/1", "mem%62ers/%31")]) {
         const write = async (
           method: "PATCH" | "POST",
           bio: string,
@@ -55,9 +49,9 @@ it.skipIf(!process.env.DATABASE_URL)(
                 ? new URLSearchParams({ _method: "PATCH", ...data })
                 : JSON.stringify(data),
             },
-            { ...env, SESSION_STORE: store, ADMIN_DB: fixture.db, KIT_ROUTE_PROFILE_WRITES: flag },
+            { ...env, SESSION_STORE: store, ADMIN_DB: fixture.db },
           );
-          expect(response.headers.get("x-two-renderer")).toBe(flag === "false" ? null : "kit");
+          expect(response.headers.get("x-two-renderer")).toBe("kit");
           return response;
         };
         const rejected = await write("POST", "Unpublished edit", "Bad/Zone");
@@ -65,11 +59,11 @@ it.skipIf(!process.env.DATABASE_URL)(
         expect(await rejected.text()).toContain("Unpublished edit");
         expect((await write("PATCH", "Other user", "UTC", moderator)).status).toBe(403);
         expect(await saved()).toBe(last);
-        const accepted = await write("POST", "Native save " + flag);
+        const accepted = await write("POST", "Native save " + path);
         expect(accepted.status).toBe(303);
         expect(accepted.headers.get("location")).toBe(canonical);
-        expect(await saved()).toBe("Native save " + flag);
-        last = "JSON save " + flag;
+        expect(await saved()).toBe("Native save " + path);
+        last = "JSON save " + path;
         const patch = await write("PATCH", last);
         expect(patch.status).toBe(200);
         expect(await patch.json()).toMatchObject({ saved: true });

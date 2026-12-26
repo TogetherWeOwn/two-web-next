@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAdminPage } from "./helpers/admin-pages";
 import { occurrences, parseRecurrenceForm } from "../src/admin/recurrence";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { mergePatchInput } from "../src/admin/store-event-writes";
 import { parseEventForm, parseHumanEventForm, utcToWall } from "../src/admin/validation";
 import { events } from "../src/db/admin-schema";

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
@@ -10,7 +10,6 @@ import { resolveKitProfile } from "../src/profiles/kit";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import { JOIN_RESULT_COOKIE, type JoinResult } from "../src/return-journey";
 import {
-  decideRoute,
   dispatchHookRequest,
   ROUTE_MANIFEST,
   type HookDispatchDeps,
@@ -84,7 +83,7 @@ function harness({ viewer, sink, contentType = "text/html" }: HarnessOptions) {
   const store = createMemoryProfileStore(seedMembers());
   const deps: HookDispatchDeps = {
     appUrl: APP_URL,
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     manifest: TEST_MANIFEST,
     sessionFor: sessionFor(viewer),
     accessSink: async () =>

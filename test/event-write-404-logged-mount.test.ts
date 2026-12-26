@@ -1,16 +1,14 @@
 // route-inventory: PATCH /events/:key
 // route-inventory: POST /events/:key/publish
 // route-inventory: POST /events/:key/duplicate
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { NotFoundError, duplicateEvent, patchEvent, transitionEvent } from "../src/admin/store";
 import { dispatchWriteBack } from "../src/admin/writeback";
 import type { Db } from "../src/db/index";
-import type { Env, Session } from "../src/env";
+import type { Session } from "../src/env";
 import { getPublicEvent, withGoingCount } from "../src/events/reads";
-import { registerWriteRoutes } from "../src/events/routes-writes";
-import { requestLog } from "../src/request-log";
+import { eventWrites } from "./helpers/events-app";
 
 vi.mock("../src/admin/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/store")>()),
@@ -53,11 +51,7 @@ const moderator: Session = {
   moderator: true,
 };
 
-const inner = new Hono<{ Bindings: Env }>();
-registerWriteRoutes(inner, async () => moderator);
-const app = new Hono<{ Bindings: Env }>();
-app.use("*", requestLog);
-app.route("/", inner);
+const app = eventWrites(async () => moderator, true);
 
 beforeEach(() => {
   vi.clearAllMocks();

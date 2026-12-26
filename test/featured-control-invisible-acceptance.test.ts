@@ -3,7 +3,7 @@
 //   They are validator-only pins: URL-encoding replaces a lone surrogate with
 //   U+FFFD before the server sees it, so no route test can deliver one.
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminApp } from "./helpers/admin-app";
 import {
@@ -340,7 +340,7 @@ describe("Kit featured forms submit raw text to the shared validator (no client 
     });
   }
 
-  it("both Kit save destinations are the Hono featured controllers under test", () => {
+  it("both Kit save destinations are the featured controllers under test", () => {
     expect(KIT_NEW_ACTION).toBe("/admin/featured");
     expect(kitEditAction(7)).toBe("/admin/featured/7");
   });
@@ -459,7 +459,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await db.select().from(activityLog)).toEqual([]);
     }
 
-    describe("Hono create path (POST /featured)", () => {
+    describe("Native create form (POST /admin/featured)", () => {
       for (const { label, char } of routeControls) {
         it(`422s a ${label} in the title with the event copy, no row and no audit`, async () => {
           await expectCreateRefused(
@@ -500,7 +500,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
     });
 
-    describe("Hono edit path (POST /featured/:id)", () => {
+    describe("Native edit form (POST /admin/featured/:id)", () => {
       for (const { label, char } of routeControls) {
         it(`422s a ${label} in the title and leaves the row unchanged, with no audit`, async () => {
           const [seeded] = await seed();
@@ -574,7 +574,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       }
     });
 
-    describe("Kit paths enforce identically to Hono", () => {
+    describe("Rendered form actions enforce the same limits", () => {
       for (const { label, char } of routeControls) {
         it(`Kit new refuses a ${label} in the title with the oracle 422 and persists nothing`, async () => {
           await expectCreateRefused(

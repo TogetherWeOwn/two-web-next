@@ -1,23 +1,31 @@
 import { renderFeatured } from "./helpers/admin-pages";
 import { describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { FeaturedRow } from "../src/admin/store";
 import { createMemorySessionStore } from "../src/sessions";
-import { isThrottleMiddleware } from "../src/throttle";
+import { WRITE_THROTTLE_PER_MINUTE, type EnvWithThrottle } from "../src/throttle";
+import type { Sql } from "../src/sessions";
+import { cookieFor, env, MODERATOR } from "./helpers/member-data";
+import { withThrottleTx } from "./helpers/throttle-tx-double";
 
-describe("unpublish route registration", () => {
-  it("registers POST /featured/:id/unpublish behind the shared throttle middleware, like the sibling delete", () => {
-    const app = adminApp({ sessionStore: createMemorySessionStore() });
-    const hits = app.routes.filter(
-      (r) => r.method === "POST" && r.path === "/featured/:id/unpublish",
-    );
-    expect(hits.length).toBeGreaterThan(0);
-    expect(hits.some((r) => isThrottleMiddleware(r.handler))).toBe(true);
-    const sibling = app.routes.filter(
-      (r) => r.method === "POST" && r.path === "/featured/:id/delete",
-    );
-    expect(sibling.some((r) => isThrottleMiddleware(r.handler))).toBe(true);
-  });
+it.each(["unpublish", "delete"])("throttles POST /admin/featured/:id/%s", async (action) => {
+  const sessions = createMemorySessionStore();
+  const cookie = await cookieFor(sessions, MODERATOR);
+  const sql = async (statement: TemplateStringsArray) =>
+    statement.join("?").includes("SELECT count(*)")
+      ? [{ n: WRITE_THROTTLE_PER_MINUTE, wait: 30 }]
+      : [];
+  const bindings: EnvWithThrottle = {
+    ...env,
+    THROTTLE_STORE: async () => withThrottleTx(sql as unknown as Sql),
+  };
+  const res = await adminApp(sessions).request(
+    `/admin/featured/7/${action}`,
+    { method: "POST", headers: { cookie, origin: env.APP_URL } },
+    bindings,
+  );
+  expect(res.status).toBe(429);
+  expect(res.headers.get("retry-after")).toBe("30");
 });
 
 describe("featured list exposes unpublish only on published rows", () => {

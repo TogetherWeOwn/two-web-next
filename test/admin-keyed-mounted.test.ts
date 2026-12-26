@@ -1,8 +1,11 @@
 import { eq, sql } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
+import { adminGuard } from "../src/admin/guard";
+import type { QueuePreviewVars } from "../src/admin/queue-preview";
+import { requestContext } from "../src/http/context";
 import * as reads from "../src/admin/reads";
 import * as store from "../src/admin/store-featured";
 import { featuredContents, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
@@ -360,27 +363,52 @@ describe.skipIf(!process.env.DATABASE_URL)(
     );
 
     it.each(["/featured-contents/invalid/edit", "/featured-contents/1/edit"])(
-      "refuses a stream replacement on a missing legacy bookmark %s before producer pull",
+      "%s renders the missing bookmark without exposing member data",
       async (path) => {
-        let pulls = 0;
-        vi.spyOn(memberReads, "bufferedMemberHtml").mockImplementationOnce(async (c) => {
-          c.res = new Response(
-            new ReadableStream(
-              {
-                pull(controller) {
-                  pulls++;
-                  controller.enqueue(new TextEncoder().encode(PERSONAL_STRINGS[1]));
-                },
-              },
-              { highWaterMark: 0 },
-            ),
-          );
-          return c.res;
-        });
-        await denial(await request(path));
-        expect(pulls).toBe(0);
+        const response = await request(path);
+        expect(response.status).toBe(404);
+        const html = await response.text();
+        expect(html).toContain("Featured content not found");
+        for (const token of PERSONAL_STRINGS) expect(html).not.toContain(token);
+        expect(await logs()).toHaveLength(0);
       },
     );
+
+    // Kit renders bookmarks through memberReadResponse. Queue misses still
+    // use the context guard, where only the approved response may escape.
+    async function replacedMiss(replacement: Response) {
+      const path = "/admin/queue/missing";
+      const c = requestContext<QueuePreviewVars>(
+        new Request(new URL(path, env.APP_URL), { headers: { cookie } }),
+        { env },
+      );
+      let approved: Response | undefined;
+      const denied = await adminGuard({ sessionStore: sessions, db: fixture.db }, path)(
+        c,
+        async () => {
+          approved = await notFoundResponse(c);
+          c.res = replacement;
+        },
+      );
+      expect(approved?.status).toBe(404);
+      return denied ?? c.res;
+    }
+
+    it("refuses a stream replacement on an admin miss before producer pull", async () => {
+      let pulls = 0;
+      const stream = new ReadableStream(
+        {
+          pull(controller) {
+            pulls++;
+            controller.enqueue(new TextEncoder().encode(PERSONAL_STRINGS[1]));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      await denial(await replacedMiss(new Response(stream)));
+      expect(pulls).toBe(0);
+    });
 
     it("a controlled not-found shell cannot erase a prior unwrapped sensitive read", async () => {
       let sabotage: unknown;
@@ -394,19 +422,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
         return rows;
       });
-      vi.spyOn(memberReads, "bufferedMemberHtml").mockImplementationOnce(async (c) =>
-        notFoundResponse(c),
-      );
       await denial(await request("/featured-contents/1/edit"));
       await assertDenialThrows(Promise.reject(sabotage));
     });
 
     it("an arbitrary 404 replacement cannot inherit buffered approval", async () => {
-      vi.spyOn(memberReads, "bufferedMemberHtml").mockImplementationOnce(async (c) => {
-        c.res = new Response(PERSONAL_STRINGS[1], { status: 404 });
-        return c.res;
-      });
-      await denial(await request("/featured-contents/1/edit"));
+      await denial(await replacedMiss(new Response(PERSONAL_STRINGS[1], { status: 404 })));
     });
 
     it("a REAL failed roster audit INSERT still refuses contents with enforcement flag off", async () => {

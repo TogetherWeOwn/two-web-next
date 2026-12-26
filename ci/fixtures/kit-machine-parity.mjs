@@ -43,7 +43,6 @@ async function checkAgentCreate(post, path, owner) {
     agentCreate,
     { authorization: `Bearer ${agentCredential}` },
     {
-      KIT_ROUTE_AGENT_EVENTS: owner ? undefined : "false",
       AGENT_EVENT_SQL: db.sql,
       AGENT_EVENTS_ENABLED: "true",
       AGENT_EVENTS_CALLER_AGENT_ID: agentCaller,
@@ -356,7 +355,7 @@ async function checkMarkdownErrors(read, expectedOwner) {
   }
 }
 
-export function machineParityWorker(inner, probePath, kit) {
+export function machineParityWorker(inner, probePath) {
   return {
     async fetch(request, env, ctx) {
       if (new URL(request.url).pathname !== probePath) return inner.fetch(request, env, ctx);
@@ -382,36 +381,20 @@ export function machineParityWorker(inner, probePath, kit) {
           fixture,
         );
       const read = (path, method, fixture) => {
-        const bindings = { APP_URL, KIT_ROUTE_EVENT_MARKDOWN: String(kit), ...fixture };
+        const bindings = { APP_URL, ...fixture };
         const input = new Request(new URL(path, APP_URL), {
           method,
           headers: { accept: "application/json", "if-none-match": "*" },
         });
         return withEnv(bindings, () => inner.fetch(input, bindings, ctx));
       };
-      const owner = kit ? "kit" : null;
+      const owner = "kit";
       await checkAgentCreate(post, "/api/agent-events", owner);
       await checkAgentCreate(post, "/api/agent%2Devents", owner);
-      const mcpPost = (path, body, headers, fixture) =>
-        post(path, body, headers, { ...fixture, KIT_ROUTE_MCP: String(kit) });
-      await checkMcpAdmission(
-        (path, init, fixture) => send(path, init, { ...fixture, KIT_ROUTE_MCP: String(kit) }),
-        owner,
-        APP_URL,
-      );
-      await checkMcpStream(mcpPost, owner, false);
-      await checkMcpStream(mcpPost, owner, true);
-      if (kit) {
-        await checkMcpStream(post, "kit", false);
-        for (const flag of ["false", "TRUE"]) {
-          const off = await send("/mcp", { method: "OPTIONS" }, { KIT_ROUTE_MCP: flag });
-          assert.equal(off.status, 200);
-          assert.equal(off.headers.get("access-control-allow-origin"), "*");
-          assert.equal(off.headers.get(renderer), null);
-          await off.text();
-        }
-      }
-      await checkMarkdownErrors(read, kit ? "kit" : null);
+      await checkMcpAdmission(send, owner, APP_URL);
+      await checkMcpStream(post, owner, false);
+      await checkMcpStream(post, owner, true);
+      await checkMarkdownErrors(read, owner);
       return Response.json({
         agentCreate: 201,
         mcpAdmission: "verified",
@@ -427,7 +410,7 @@ export function machineParityWorker(inner, probePath, kit) {
 export function machineDisconnectWorker(inner, probePath) {
   const events = [];
   return {
-    async fetch(request, env, ctx) {
+    async fetch(request, _env, ctx) {
       const url = new URL(request.url);
       assert.equal(url.hostname, "127.0.0.1");
       if (request.method === "GET" && url.pathname === probePath) return Response.json(events);
@@ -457,10 +440,9 @@ export function machineDisconnectWorker(inner, probePath) {
         );
         return read;
       });
-      const flag = env.KIT_ROUTE_MCP;
-      const bindings = { APP_URL: url.origin, ADMIN_DB: adminDb, KIT_ROUTE_MCP: flag };
+      const bindings = { APP_URL: url.origin, ADMIN_DB: adminDb };
       const response = await withEnv(bindings, () => inner.fetch(request, bindings, ctx));
-      checkMcpHeaders(response, flag === "false" ? null : "kit");
+      checkMcpHeaders(response, "kit");
       return response;
     },
   };

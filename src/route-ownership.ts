@@ -44,7 +44,7 @@ import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 import { type MemberRead, memberReadResponse } from "./member-reads";
 import { JOIN_RESULT_COOKIE } from "./return-journey";
 import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS } from "./http/same-origin";
-import { isTrustedHost } from "./http/trust-hosts";
+import { isTrustedHost, isTrustedRequest } from "./http/trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_DUPLICATE_FORM_PATH,
@@ -71,7 +71,7 @@ import { PLANNER_PATH } from "./timezone-planner";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
 
-export type RouteOwner = "kit" | "hono";
+export type RouteOwner = "kit" | "unmatched";
 
 export type RouteReads = "public" | MemberRead;
 
@@ -294,7 +294,7 @@ function normalizePath(path: string, stripData = true): string | null {
   // so /events/past/%5F%5Fdata.json follows its page like the literal form.
   const base =
     stripData && decoded.endsWith(DATA_SUFFIX) ? decoded.slice(0, -DATA_SUFFIX.length) : decoded;
-  // Hono treats non-root trailing-slash variants as distinct paths.
+  // Treat non-root trailing-slash variants as distinct paths.
   if (base.length > 1 && base.endsWith("/")) return null;
   return base || "/";
 }
@@ -373,7 +373,7 @@ export function resolveRouteOwner(
   manifest: OwnedRoute[] = ROUTE_MANIFEST,
   reservedReleases?: readonly RouteDecision[],
 ): RouteOwner {
-  return enabledRouteFor(decision, manifest, { reservedReleases }) ? "kit" : "hono";
+  return enabledRouteFor(decision, manifest, { reservedReleases }) ? "kit" : "unmatched";
 }
 
 export function decideRoute(request: Request, manifest: OwnedRoute[] = ROUTE_MANIFEST, url?: URL) {
@@ -387,7 +387,7 @@ export function decideRoute(request: Request, manifest: OwnedRoute[] = ROUTE_MAN
 }
 
 export function decideOwner(request: Request, manifest: OwnedRoute[] = ROUTE_MANIFEST): RouteOwner {
-  return decideRoute(request, manifest) ? "kit" : "hono";
+  return decideRoute(request, manifest) ? "kit" : "unmatched";
 }
 
 function viewerOf(locals: unknown): string | null {
@@ -399,8 +399,6 @@ function kitRequestId(locals: unknown): string | undefined {
   const id = (locals as { requestId?: unknown } | undefined)?.requestId;
   return typeof id === "string" ? id : undefined;
 }
-
-export const HONO_FALLBACK_ROUTE_ID = "/[...path]";
 
 export interface HookEventLike {
   request: Request;
@@ -424,7 +422,7 @@ export interface HookDispatchDeps {
   publicEnv?: Env;
   notFoundPage?: (path: string) => Promise<string>;
   featuredImageHosts?: string;
-  honoFetch: (request: Request) => Promise<Response>;
+  resolveUnmatched?: (request: Request) => Promise<Response>;
   resolve: (event: HookEventLike, opts?: KitResolveOptions) => Promise<Response>;
   manifest?: OwnedRoute[];
   recoveryPage?: (request: Request, render: RecoveryRender, requestId: string) => Promise<Response>;
@@ -480,7 +478,7 @@ function decorateKitResponse(
     response.headers.set(name, value);
   }
   const contentType = response.headers.get("content-type") ?? "";
-  // Kit sends a bare `text/html`; Hono's c.html() names the charset.
+  // Keep the explicit charset on HTML documents.
   if (contentType === "text/html") response.headers.set("Content-Type", "text/html; charset=UTF-8");
   if (contentType.includes("text/html")) {
     const tag = robotsTagFor(appUrl, event.url.hostname);
@@ -658,7 +656,7 @@ async function dispatchOwnedRequest(
   event: HookEventLike,
   deps: HookDispatchDeps,
 ): Promise<Response> {
-  if (!isTrustedHost(deps.appUrl, [event.request.headers.get("host"), event.url.host])) {
+  if (!isTrustedRequest(deps.appUrl, event.request, event.url)) {
     return dispatchPublicFallback(event, deps, false);
   }
   const path = new URL(event.request.url).pathname;
@@ -713,7 +711,6 @@ async function dispatchOwnedRequest(
   const admin = deps.admin;
   if (admin && admitsKitAdmin(event.request, event.url, event.isDataRequest, deps.appUrl)) {
     const queuePreview =
-      (admin.env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW ?? "true") === "true" &&
       event.route?.id === KIT_QUEUE_PREVIEW_ID &&
       decideRoute(event.request, [KIT_QUEUE_PREVIEW_ROUTE], event.url);
     const featuredLegacy = familyRouteFor(event, ROUTE_MANIFEST, [
@@ -870,11 +867,13 @@ async function dispatchPublicFallback(
 ): Promise<Response> {
   const { request } = event;
   const { publicEnv, notFoundPage } = deps;
-  if (!publicEnv || !notFoundPage) return deps.honoFetch(request);
+  if (!publicEnv || !notFoundPage) {
+    if (deps.resolveUnmatched) return deps.resolveUnmatched(request);
+    throw new Error("Missing unmatched request handler");
+  }
   const started = performance.now();
   const id = requestReference(request);
   const result = await fetchPublicFallback(request, publicEnv, id, trusted, notFoundPage);
-  if (!result) return deps.honoFetch(request);
   setObservedRoute(request, result.path);
   // An auth data miss is not the callback. Apply credential and referrer
   // rules to the address the browser actually requested, including its query.
@@ -896,7 +895,7 @@ async function dispatchUnmatched(event: HookEventLike, deps: HookDispatchDeps): 
   const family = deps.apiFamilies?.find((f) => f.eventWrites?.kind === target.kind);
   const { notFoundPage } = deps;
   if (!family?.eventWrites || family.flag !== "true" || !notFoundPage)
-    return deps.honoFetch(request);
+    return dispatchPublicFallback(event, deps, true);
 
   const { env } = family.eventWrites;
   const route: KitApiRoute = target.route ?? {
@@ -1057,7 +1056,7 @@ async function dispatchKitRequest(
       });
     }
   };
-  // Native archive and list reads share the Hono guard and anonymous cache.
+  // Native archive and list reads share the admission guard and anonymous cache.
   // The route id owns the branch (SvelteKit sets it before handle runs); the
   // manifest owns the Kit half above, so an unowned path never reaches either
   // wrapper.
@@ -1102,7 +1101,6 @@ async function dispatchKitRequest(
   } else {
     response = await deps.resolve(event);
   }
-  if (event.route?.id === HONO_FALLBACK_ROUTE_ID) return response;
   const locals = event.locals as Partial<KitLocals> | undefined;
   const renewHome =
     route.path === "/" &&
@@ -1292,7 +1290,7 @@ async function dispatchLegacySuffixRead(
   const { pathname } = new URL(request.url);
   const decoded = normalizePath(pathname, false);
   // Kit can call the hook with no route ID after a decoding failure. A
-  // suffix registration still has to match Hono's original request path.
+  // suffix registration still has to match the original request path.
   const path = decoded ?? decodeRoutePath(pathname);
   if (isReservedPath(path) || path.endsWith(DATA_SUFFIX) || isInNamespace(path, KIT_ASSET_ROOT)) {
     return;

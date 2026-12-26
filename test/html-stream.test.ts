@@ -135,7 +135,7 @@ describe("Kit dispatch HTML wire shape", () => {
     const body = "<main><h1>Events</h1></main>";
     const res = await dispatchHookRequest(kitEventFor("/events", "/events"), {
       appUrl: KIT_APP_URL,
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve: vi.fn(
         async () =>
           new Response(body, {
@@ -158,9 +158,9 @@ describe("Kit dispatch HTML wire shape", () => {
     const resolve = vi.fn(async () => new Response("kit"));
     const res = await dispatchHookRequest(kitEventFor("/", "/"), {
       appUrl: KIT_APP_URL,
-      honoFetch: vi.fn(
+      resolveUnmatched: vi.fn(
         async () =>
-          new Response("hono", {
+          new Response("unmatched", {
             status: 200,
             headers: { "content-type": "text/html", "content-length": "4" },
           }),
@@ -170,6 +170,6 @@ describe("Kit dispatch HTML wire shape", () => {
     });
     expect(resolve).not.toHaveBeenCalled();
     expect(res.headers.get("content-length")).toBe("4");
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
   });
 });

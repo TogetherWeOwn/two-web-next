@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -1542,7 +1542,7 @@ describe("Kit catalog anonymous payloads", () => {
             {
               appUrl: origin,
               catalog: { games: "true" },
-              honoFetch: () => {
+              resolveUnmatched: () => {
                 throw new Error("Expected the Kit game route");
               },
               resolve: async (event) => {
@@ -1998,7 +1998,7 @@ describe("Kit catalog anonymous payloads", () => {
             {
               appUrl,
               catalog: { deals: "true" },
-              honoFetch: vi.fn(),
+              resolveUnmatched: vi.fn(),
               resolve: async () => {
                 try {
                   await loads.dealsLoad({ ...guestArgs(url.href), request });
@@ -2239,7 +2239,7 @@ describe("Kit catalog anonymous payloads", () => {
           loads.dispatchHookRequest(event, {
             appUrl: storeOrigin,
             catalog: { deals: "true" },
-            honoFetch: async () => {
+            resolveUnmatched: async () => {
               throw new Error("expected the Kit Deals loader");
             },
             resolve: async () => Response.json(await loads.dealsLoad(event)),
@@ -2920,7 +2920,7 @@ describe("Kit catalog anonymous payloads", () => {
           {
             appUrl,
             catalog: { games: "true", deals: "true" },
-            honoFetch: async () => {
+            resolveUnmatched: async () => {
               throw new Error("Expected the Kit route");
             },
             resolve: async ({ request, locals }) => {

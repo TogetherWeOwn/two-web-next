@@ -1,6 +1,6 @@
+import { requestContext } from "../src/http/context";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import testApp from "./app";
@@ -11,7 +11,7 @@ import type { Db } from "../src/db/index";
 import { migrateRoster, upsertRosterUser } from "../src/db/roster";
 import type { Env } from "../src/env";
 import { listPast } from "../src/events/reads";
-import { storeForEnv } from "../src/index";
+import { storeForEnv } from "../src/http/session";
 import { checkJoinThrottle, migrateJoin } from "../src/join/service";
 import {
   createMemorySessionStore,
@@ -188,6 +188,11 @@ describe("per-request cancellation classification (offline)", () => {
   );
 });
 
+async function probeThrottle(env: Env) {
+  const c = requestContext(new Request("https://example.test/probe"), { env });
+  return (await throttleGuard(c, "probe", 10)) ?? c.text("allow");
+}
+
 describe("per-request honest outage shape (offline, fake stores)", () => {
   it("maps a wrapped session cancellation to the branded 503 on /events", async () => {
     const cookie = await cookieFor(createMemorySessionStore(), MEMBER);
@@ -208,9 +213,7 @@ describe("per-request honest outage shape (offline, fake stores)", () => {
   });
 
   it("throttle fail-open allows when the store throws, never a 503", async () => {
-    const probe = new Hono<{ Bindings: Env }>();
-    probe.get("/probe", async (c) => (await throttleGuard(c, "probe", 10)) ?? c.text("allow"));
-    const res = await probe.request("/probe", {}, {
+    const res = await probeThrottle({
       THROTTLE_STORE: async () => {
         throw wrapped("57014", 1);
       },
@@ -622,17 +625,13 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
       "bounded_throttle_guard_sleep",
       "bounded_throttle_guard_sleep_trg",
     );
-    const probe = new Hono<{ Bindings: Env }>();
-    probe.get("/probe", async (c) => (await throttleGuard(c, "probe", 10)) ?? c.text("allow"));
     let pending: Promise<Response> | undefined;
     try {
       runtime.enabled = true;
       runtime.schema = fixture.schemaName;
       runtime.name = `${fixture.schemaName}_throttle`;
       runtime.clients = [];
-      pending = Promise.resolve(
-        probe.request("/probe", {}, { DATABASE_URL: raw } as unknown as Env),
-      );
+      pending = probeThrottle({ DATABASE_URL: raw } as unknown as Env);
       expect(await sawSleeping(), "the trigger must really enter pg_sleep").toBe(true);
       const outcome = await raceBounded(pending);
       expect(outcome.settled, "slow throttle guard must allow bounded").toBe(true);

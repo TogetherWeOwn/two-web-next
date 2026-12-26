@@ -60,8 +60,6 @@ import {
 import { postParityQaLogin } from "./parity-qa-login.mjs";
 
 const targets = parityTargets();
-const feedMarker = process.env.KIT_ROUTE_FEEDS === "false" ? null : "kit";
-const eventJsonMarker = process.env.KIT_ROUTE_EVENT_JSON === "false" ? null : "kit";
 const contexts = new Map<string, APIRequestContext>();
 
 test.beforeAll(async ({ playwright }) => {
@@ -528,7 +526,7 @@ for (const target of targets) {
       expect(post.headers()["x-two-renderer"]).toBe("kit");
       const json = await api(target).get("/events.json");
       expect(json.status()).toBe(401);
-      expect(json.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(json.headers()["x-two-renderer"] ?? null).toBe("kit");
       expect(json.headers()["cache-control"]).toBe("private, no-store");
       expect(json.headers()["set-cookie"]).toBeUndefined();
       const requestId = json.headers()["x-request-id"];
@@ -1046,13 +1044,13 @@ for (const target of targets) {
       const cookie = await memberCookie(target);
       const json = await api(target).get(`/events/${EVENT_KEY}`, { headers: { cookie } });
       expect(json.status(), `${target.name} event JSON`).toBe(200);
-      expect(json.headers()["x-two-renderer"] ?? null).toBe(eventJsonMarker);
+      expect(json.headers()["x-two-renderer"] ?? null).toBe("kit");
       expect(json.headers()["cache-control"]).toBe("private, no-cache");
       expect((await json.json()).data.event_key).toBe(EVENT_KEY);
 
       const ics = await api(target).get(`/events/${EVENT_KEY}.ics`);
       expect(ics.status(), `${target.name} event ICS`).toBe(200);
-      expect(ics.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe("kit");
       expect(ics.headers()["cache-control"]).toBe("max-age=300, private");
       expect(ics.headers()["set-cookie"]).toBeUndefined();
       expect(await ics.text()).toContain(`UID:${EVENT_KEY}@`);
@@ -1096,14 +1094,14 @@ for (const target of targets) {
       expect(rss.headers()["content-type"]).toBe("application/rss+xml; charset=utf-8");
       expect(rss.headers()["cache-control"]).toBe("max-age=300, public");
       expect(rss.headers()["set-cookie"] ?? null).toBeNull();
-      expect(rss.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(rss.headers()["x-two-renderer"] ?? null).toBe("kit");
       expect(await rss.text()).toContain('<guid isPermaLink="true">');
 
       const ics = await api(target).get("/events.ics");
       expect(ics.status()).toBe(200);
       expect(ics.headers()["content-type"]).toBe("text/calendar; charset=utf-8");
       expect(ics.headers()["set-cookie"] ?? null).toBeNull();
-      expect(ics.headers()["x-two-renderer"] ?? null).toBe(feedMarker);
+      expect(ics.headers()["x-two-renderer"] ?? null).toBe("kit");
       expect(ics.headers()["cache-control"]).toBe("max-age=300, public");
       const icsBody = await ics.text();
       expect(icsBody).toContain("BEGIN:VCALENDAR");
