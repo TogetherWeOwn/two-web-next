@@ -4,6 +4,7 @@ import { z } from "zod";
 import { readResponseJson, ResponseTooLargeError } from "../../lib/response-body.mjs";
 import type { Db } from "../db";
 import { retrySeconds } from "../steam/provider";
+import { MAX_DLC } from "./detail-constants";
 
 export type Sql = postgres.Sql;
 
@@ -22,7 +23,6 @@ const STEAM_TTL_SECONDS = 24 * 3_600;
 const STEAM_RETRY_SECONDS = 60 * 60;
 const MAX_LINES = 40;
 const MAX_LANGUAGES = 120;
-export const MAX_DLC = 200;
 
 export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
 
