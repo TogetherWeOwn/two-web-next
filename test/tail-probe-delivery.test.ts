@@ -219,6 +219,7 @@ describe("scheduled GET cleanup, content-type, transport errors, and header sett
           fetch: vi.fn(async (target: string, init?: RequestInit) => {
             if (init?.method === "POST") return new Response(null, { status: 200 });
             const path = new URL(target).pathname;
+            expect(init?.signal, path).toBeInstanceOf(AbortSignal);
             const created =
               path === "/up"
                 ? mockResponse(200, { "x-two-origin": "two-web-next" }, mode)

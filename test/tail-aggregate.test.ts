@@ -331,8 +331,19 @@ describe("build_sha provenance and zero-count preservation", () => {
       expectedSha: undefined,
     },
     {
-      name: "zero-count untagged batches never wipe SHA A",
+      name: "homogeneous bare and suffixed tags of one SHA keep SHA A",
+      batches: [errBatch(T0, 3, SHA_A), errBatch(T0 + BUCKET_MS, 2, `${SHA_A}-123-1`)],
+      expectedSha: SHA_A,
+    },
+    {
+      name: "single batch with invalid tag omits build_sha and never forwards raw tag",
+      batches: [crashBatch(T0, 5, "never-send")],
+      expectedSha: undefined,
+    },
+    {
+      name: "zero-count untagged batches in earlier and same buckets never wipe SHA A",
       batches: [
+        okBatch(T0 - 2 * BUCKET_MS, 0),
         okBatch(T0, 0),
         errBatch(T0, 3, SHA_A),
         okBatch(T0 + 1_000, 0),
@@ -355,6 +366,7 @@ describe("build_sha provenance and zero-count preservation", () => {
       expect(Object.keys(alert!)[2]).toBe("build_sha");
     } else {
       expect(alert).not.toHaveProperty("build_sha");
+      expect(JSON.stringify(alert)).not.toContain("never-send");
     }
   });
 
@@ -649,7 +661,7 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
 
   it("retains windowEndAt, legacy cooldown/pending, bucket sort order, and resetTo across snapshot/restore", () => {
     const tracker = new AggregateTracker(() => T0);
-    tracker.observe(crashBatch(T0 + 15_000, 4));
+    tracker.observe(crashBatch(T0 + 15_000, 4, SHA_A));
     tracker.observe(okBatch(T0 + 20_000, 0));
     tracker.observe(okBatch(T0 - 60_000, 0));
     expect(tracker.snapshot()[MAIN_SCRIPT]?.windowEndAt).toBe(T0 + 20_000);
@@ -658,8 +670,12 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
     const restored = new AggregateTracker(() => T0);
     restored.restore(JSON.parse(JSON.stringify(tracker.snapshot())));
     expect(restored.snapshot()).toEqual(tracker.snapshot());
-    expect(restored.observe(crashBatch(T0 - 360_000, 5))).toBeNull();
+    expect(restored.observe(crashBatch(T0 - 360_000, 5, SHA_A))).toBeNull();
     expect(restored.snapshot()).toEqual(tracker.snapshot());
+    expect(restored.observe(crashBatch(T0 + 30_000, 1, SHA_A))).toMatchObject({
+      crashes: 5,
+      build_sha: SHA_A,
+    });
 
     const emptyWithEnd = new AggregateTracker(() => T0);
     emptyWithEnd.restore({ [MAIN_SCRIPT]: { buckets: [], cooldownUntil: 0, windowEndAt: T0 } });
