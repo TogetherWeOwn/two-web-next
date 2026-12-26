@@ -138,7 +138,7 @@ const nextVoiceEvent = $derived.by(() => {
     </p>
   {:else if noticeText}
     <p class="notice" role="status" data-testid="notice">{noticeText}</p>
-    {#if notice === "signin_failed" || notice === "signin_denied" || notice === "signin_unavailable"}
+    {#if notice === "signin_failed" || notice === "signin_denied" || notice === "signin_unavailable" || notice === "signout_incomplete"}
       <p>
         <a href="/auth/discord" data-testid="notice-retry">Try signing in again</a>
       </p>
