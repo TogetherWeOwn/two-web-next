@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as delivery from "../src/games/alert-delivery";
 import type { GdaClient, GdaPrice } from "../src/games/gda";
 
-const { alertMessage, usSteamCents } = delivery;
+const { alertMessage, usSteamQuote } = delivery;
 const NOW = Date.parse("2026-12-03T12:00:00Z");
 const STOP = "https://togetherweown.com/alerts/stop?t=abc";
 const priced = (finalMinor: number, currency = "USD", checkedAt = "2026-12-03T11:00:00Z") =>
@@ -47,9 +47,12 @@ describe("price alert matching", () => {
       "7": priced(2 ** 40),
       "8": { ...priced(1499), price: { ...priced(1499).price!, exponent: 0 } } as GdaPrice,
     });
-    expect(await usSteamCents(gda, "1", NOW)).toBe(1499);
+    expect(await usSteamQuote(gda, "1", NOW)).toEqual({
+      cents: 1499,
+      checkedAt: "2026-12-03T11:00:00.000Z",
+    });
     for (const app of ["2", "3", "4", "5", "6", "7", "8"])
-      expect(await usSteamCents(gda, app, NOW)).toBeNull();
+      expect(await usSteamQuote(gda, app, NOW)).toBeNull();
     expect(gda.steamPrices).toHaveBeenCalledWith("1", "us");
   });
 
