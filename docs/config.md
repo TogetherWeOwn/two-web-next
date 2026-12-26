@@ -237,7 +237,8 @@ suspected leak.
   An ID works for one upload and for 24 hours.
 - **Limits on values:** `SESSION_SECRET` and `ALERT_STOP_SECRET` need at least 32 characters.
   A run that sets `GDA_API_KEY`, or sets `GDA_ENABLED` to `true`, must also set `GDA_API_URL`.
-- **Any other production deploy** keeps the secrets of the upload before it. It checks only that the
+- **Any other production deploy** keeps the secrets of the upload before it, and stops if that is a
+  rotation that is not live at 100%. It checks only that the
   names in [`ci/check-production-secrets.mjs`](../ci/check-production-secrets.mjs) exist.
 - **Do not run `wrangler secret put` on this Worker:** it puts a new version live at once and
   strips the commit tag.

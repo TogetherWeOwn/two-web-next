@@ -34,7 +34,7 @@ afterEach(() => {
 // Runs the real scripts/deploy.sh. Commands that build, reach a database or reach
 // Cloudflare are replaced, and record what they were given. `npx wrangler` keeps the
 // versions and the traffic, so one test can run several deploys after each other.
-function production() {
+function production(secrets = ["SESSION_SECRET", "DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN"]) {
   const dir = mkdtempSync(join(tmpdir(), "web-secret-rotation-"));
   temporary.push(dir);
   const bin = join(dir, "bin");
@@ -42,7 +42,7 @@ function production() {
   const state = join(dir, "state.json");
   mkdirSync(bin);
   const old = { id: PREV, annotations: { "workers/tag": `${"b".repeat(40)}-41-1` } };
-  writeFileSync(state, JSON.stringify({ versions: [old], traffic: { [PREV]: 100 } }));
+  writeFileSync(state, JSON.stringify({ secrets, versions: [old], traffic: { [PREV]: 100 } }));
   const command = (name, body) => {
     writeFileSync(join(bin, name), body);
     chmodSync(join(bin, name), 0o755);
@@ -76,6 +76,8 @@ if (topic === "versions" && action === "upload") {
   console.log(JSON.stringify([{ created_on: "2026-12-25", versions: versions() }]));
 } else if (topic === "deployments" && action === "status") {
   console.log(JSON.stringify({ versions: versions() }));
+} else if (topic === "secret" && action === "list") {
+  console.log(JSON.stringify(state.secrets.map((name) => ({ name }))));
 } else if (topic === "rollback") {
   if (process.env.ROLLBACK_STATUS) process.exit(Number(process.env.ROLLBACK_STATUS));
   state.traffic = { [action]: 100 };
@@ -95,7 +97,7 @@ require("node:fs").appendFileSync(process.env.CALLS, JSON.stringify({
     "node",
     `#!/bin/sh
 case "$1" in
-  -e | ci/web-secret-updates.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
+  -e | ci/check-production-secrets.mjs | ci/web-secret-updates.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
   bin/smoke.mjs) echo "smoke $*"; exit "\${SMOKE_STATUS:-0}" ;;
 esac
 `,
@@ -179,7 +181,7 @@ describe("operation=rotate-web-secrets", () => {
     expect(run.status).not.toBe(0);
     expect(run.traffic).toEqual({ [PREV]: 100 });
     expect(run.output).toContain(`${PREV} has the old secret values`);
-    expect(run.output).toContain("The next deploy can still ship the new ones");
+    expect(run.output).toContain("Other deploys stop until a rotation succeeds");
     expect(run.output).toContain("do NOT run wrangler rollback");
     expect(run.output).not.toContain("The rollback failed");
   });
@@ -212,6 +214,36 @@ describe("operation=rotate-web-secrets", () => {
     expect(again.output).toContain("a version with this update_id exists");
     expect([again.built, again.upload, again.moves]).toEqual([false, undefined, []]);
     expect(site.deploy({ ...rotateLater, GITHUB_RUN_ID: "44" }).status).toBe(0);
+  });
+
+  it("keeps a waiting deploy from shipping the values of a failed rotation", () => {
+    const site = production();
+    expect(site.deploy({ ...rotate, SMOKE_STATUS: "1" }).traffic).toEqual({ [PREV]: 100 });
+    const waiting = site.deploy({ GITHUB_RUN_ID: "43" });
+    expect(waiting.status).not.toBe(0);
+    expect(waiting.output).toContain(`${NEW}, is a secret rotation that is not live at 100%`);
+    expect([waiting.built, waiting.upload, waiting.moves]).toEqual([false, undefined, []]);
+
+    expect(site.deploy({ ...rotateLater, GITHUB_RUN_ID: "44" }).status).toBe(0);
+    const next = site.deploy({ GITHUB_RUN_ID: "45" });
+    expect(next.status, next.output).toBe(0);
+    expect(site.deploy({ GITHUB_RUN_ID: "46" }).status).toBe(0);
+  });
+
+  it("can add a required secret that the Worker lacks, and only then deploys without it", () => {
+    const lacking = () => production(["DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN"]);
+    const added = lacking().deploy(rotate);
+    expect(added.status, added.output).toBe(0);
+    const other = {
+      WEB_SECRET_NAMES: "GDA_ENABLED",
+      WEB_SECRET_UPDATES: stored({ GDA_ENABLED: "false" }),
+    };
+    for (const env of [{}, { ...rotate, ...other }]) {
+      const run = lacking().deploy(env);
+      expect(run.status).not.toBe(0);
+      expect(run.output).toContain("Missing production Worker secret(s): SESSION_SECRET");
+      expect(run.upload).toBeUndefined();
+    }
   });
 
   it("leaves secrets alone on an ordinary deploy", () => {
@@ -319,6 +351,8 @@ describe("web secret updates", () => {
     );
     const gda = { GDA_API_URL, GDA_API_KEY: "key" };
     expect(webSecretUpdates(stored(gda), "GDA_API_KEY GDA_API_URL", ID)).toEqual(gda);
+    const ahead = updateId(-60_000);
+    expect(webSecretUpdates(stored(gda, ahead), "GDA_API_KEY GDA_API_URL", ahead)).toEqual(gda);
     const off = { GDA_ENABLED: "false" };
     expect(webSecretUpdates(stored(off), "GDA_ENABLED", ID)).toEqual(off);
   });
@@ -341,6 +375,7 @@ describe("web secret updates", () => {
 
   it.each([
     ["an ID older than a day", updateId(25 * 60 * 60 * 1000), "24 hours"],
+    ["an ID from the future", updateId(-60 * 60 * 1000), "24 hours"],
     ["an ID that is not a time", "20261399T000000Z", "must look like"],
     ["a value typed as the ID", VALUE, "must look like"],
   ])("refuses %s", (_case, id, reason) => {

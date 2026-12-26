@@ -48,6 +48,21 @@ unset WEB_SECRET_UPDATES
 if [ -n "$secret_updates" ]; then
   npx wrangler versions list --env production --name "$worker" --json |
     node ci/web-secret-updates.mjs --unused
+else
+  # An upload keeps the secrets of the upload before it, live or not. So after a failed
+  # rotation, any other deploy would ship its values. Deploys can already be waiting.
+  rotated="$(npx wrangler versions list --env production --name "$worker" --json |
+    node ci/web-secret-updates.mjs --last-upload)"
+  if [ -n "$rotated" ]; then
+    live="$(npx wrangler deployments list --env production --name "$worker" --json |
+      node ci/gradual-promote/gradual-promote.mjs --capture-rollback-target)" || live=""
+    if [ "$live" != "$rotated" ]; then
+      echo "The last upload, $rotated, is a secret rotation that is not live at 100%." >&2
+      echo "Refusing to deploy: this run would ship its secret values. Start a rotation instead." >&2
+      echo "It deploys main too. See \"Secret rotation pointer\" in docs/runbook.md." >&2
+      exit 1
+    fi
+  fi
 fi
 
 leak_warning() {
@@ -67,7 +82,7 @@ rollback() {
       echo "The rollback failed. Traffic can be split between $prev and $NEW_VERSION." >&2
     fi
     if [ -n "$secret_updates" ]; then
-      echo "$prev has the old secret values. The next deploy can still ship the new ones." >&2
+      echo "$prev has the old secret values. Other deploys stop until a rotation succeeds." >&2
       leak_warning "$VERSION_TAG"
     fi
   fi
@@ -102,7 +117,11 @@ deploy_production() {
   npm run generate:first-party
   npm run build:assets:check
   npm run build --prefix web
-  node ci/check-production-secrets.mjs
+  if [ -n "$secret_updates" ]; then
+    node ci/check-production-secrets.mjs --adding "$WEB_SECRET_NAMES"
+  else
+    node ci/check-production-secrets.mjs
+  fi
   node ci/check-jobs-secrets.mjs --env=production
   npm run check:worker-moderators-production
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null

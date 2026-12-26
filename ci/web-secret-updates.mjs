@@ -4,6 +4,7 @@
 // the run. Names alone cannot tell an old update from a new one for the same secret.
 // With `--unused`, reads `wrangler versions list --json` and refuses an ID that a listed
 // version already used. That list has only the last 10 versions, so an ID also expires.
+// With `--last-upload`, prints the ID of the last version in that list if a rotation made it.
 // Errors never quote WEB_SECRET_UPDATES: it can hold a value where a name belongs.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -25,6 +26,7 @@ const MIN_LENGTH = { SESSION_SECRET: 32, ALERT_STOP_SECRET: 32 };
 const GDA_ORIGIN = "https://game-data-api-production.5150.workers.dev";
 
 const ID_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 // A UTC time, `date -u +%Y%m%dT%H%M%SZ`. The strict form also keeps a pasted value out of
 // the public log, which shows the ID.
@@ -33,7 +35,7 @@ function assertUpdateId(id, now) {
   const [year, month, day, hour, minute, second] = part;
   const made = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
   if (Number.isNaN(made)) throw new Error("update_id must look like 20260131T235959Z");
-  if (Math.abs(now - made) > ID_LIFETIME_MS) {
+  if (now - made > ID_LIFETIME_MS || made - now > CLOCK_SKEW_MS) {
     throw new Error(
       "update_id is not from the last 24 hours. Store the update again with a new one",
     );
@@ -47,6 +49,13 @@ export function assertUnusedUpdate(versions, id) {
   if (versions.some((v) => v?.annotations?.["workers/message"] === updateMessage(id))) {
     throw new Error("a version with this update_id exists. Store the new values with a new one");
   }
+}
+
+// Wrangler lists the oldest version first.
+export function lastUploadIfRotation(versions) {
+  if (!Array.isArray(versions)) throw new Error("the list of Worker versions is not readable");
+  const last = versions.at(-1);
+  return last?.annotations?.["workers/message"]?.startsWith(updateMessage("")) ? last.id : "";
 }
 
 export function webSecretUpdates(updates, typedNames, typedId, now = Date.now()) {
@@ -98,6 +107,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const { WEB_SECRET_UPDATES, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID } = process.env;
     if (process.argv[2] === "--unused") {
       assertUnusedUpdate(JSON.parse(readFileSync(0, "utf8")), WEB_SECRET_UPDATE_ID);
+    } else if (process.argv[2] === "--last-upload") {
+      process.stdout.write(lastUploadIfRotation(JSON.parse(readFileSync(0, "utf8"))));
     } else {
       const secrets = webSecretUpdates(WEB_SECRET_UPDATES, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID);
       process.stdout.write(JSON.stringify(secrets));
