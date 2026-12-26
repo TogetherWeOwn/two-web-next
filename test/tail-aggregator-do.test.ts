@@ -395,12 +395,14 @@ describe("aggregator authoritative verdicts, stall deadline, and malformed paylo
       warnings.push(String(line));
     });
     const paths: string[] = [];
+    const healthBodies: Record<string, unknown>[] = [];
     const settledBodies: Record<string, unknown>[] = [];
     let mode: "null" | "verdict" = "null";
     const ns = makeAggregatorNamespace(async (req) => {
       const path = new URL(req.url).pathname;
       paths.push(path);
       const body = (await req.json()) as Record<string, unknown>;
+      if (path === "/health") healthBodies.push(body);
       if (path === "/spike-result" || path === "/health-result") {
         settledBodies.push(body);
         return Response.json(null);
@@ -430,6 +432,10 @@ describe("aggregator authoritative verdicts, stall deadline, and malformed paylo
     fx.advance(HEALTH_DOWN_MS + 1_000);
     await fx.worker.scheduled(fx.event, env);
     expect(paths).toEqual(["/observe", "/health", "/health"]);
+    expect(healthBodies).toEqual([
+      { ok: false, at: T0 + 60_000 },
+      { ok: false, at: T0 + 60_000 + HEALTH_DOWN_MS + 1_000 },
+    ]);
     expect(fx.health.snapshot().downSince).toBeNull();
     expect(fx.contents()).toEqual([]);
     expect(warnings).toEqual([]);
@@ -711,18 +717,38 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
     expect(restored.snapshot().downSince).toBeNull();
     expect(restored.observe(false, T0 + 30_000)).toBeNull();
     expect(restored.snapshot().downSince).toBeNull();
+
+    const cooled = new HealthTracker(() => T0);
+    expect(cooled.observe(false, T0)).toBeNull();
+    expect(cooled.observe(false, T0 + HEALTH_DOWN_MS + 1_000)).toBe(HEALTH_DOWN_MS + 1_000);
+    cooled.resolve(true, cooled.pendingAttempt());
+    const expectedCooldown = T0 + HEALTH_DOWN_MS + 1_000 + HEALTH_COOLDOWN_MS;
+    const cooledSnap = cooled.snapshot();
+    expect(cooledSnap.cooldownUntil).toBe(expectedCooldown);
+    const cooledRestored = new HealthTracker(() => T0);
+    cooledRestored.restore(structuredClone(cooledSnap));
+    expect(cooledRestored.snapshot().cooldownUntil).toBe(expectedCooldown);
+    expect(cooledRestored.observe(false, T0 + HEALTH_DOWN_MS + 61_000)).toBeNull();
+    expect(cooledRestored.observe(false, expectedCooldown + 1_000)).toBe(
+      expectedCooldown + 1_000 - T0,
+    );
   });
 
   it("aggregator-handled recovery resets local red window on both first try and in-run retry", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const agg = makeDurableAggregator();
     let aggUp = false;
     let delayNextHealth = false;
+    const forwardedHealth: Record<string, unknown>[] = [];
     const ns = makeAggregatorNamespace(async (req) => {
       if (!aggUp) return new Response(null, { status: 503 });
-      if (delayNextHealth && new URL(req.url).pathname === "/health") {
-        delayNextHealth = false;
-        await Promise.resolve();
-        await Promise.resolve();
+      if (new URL(req.url).pathname === "/health") {
+        forwardedHealth.push((await req.clone().json()) as Record<string, unknown>);
+        if (delayNextHealth) {
+          delayNextHealth = false;
+          await Promise.resolve();
+          await Promise.resolve();
+        }
       }
       return agg.current.fetch(req);
     });
@@ -747,8 +773,11 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
     aggUp = true;
     delayNextHealth = true;
     upStatuses = [200];
+    warn.mockClear();
     await fx.worker.scheduled(fx.event, env);
     expect(fx.health.snapshot().downSince).toBeNull();
+    expect(forwardedHealth).toEqual([{ ok: true, at: T0 + 60_000 }]);
+    expect(warn).not.toHaveBeenCalled();
 
     fx.advance(61_000);
     aggUp = false;
@@ -760,8 +789,14 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
     fx.advance(60_000);
     aggUp = true;
     upStatuses = [503, 200];
+    warn.mockClear();
     await fx.worker.scheduled(fx.event, env);
     expect(fx.health.snapshot().downSince).toBeNull();
+    expect(forwardedHealth).toEqual([
+      { ok: true, at: T0 + 60_000 },
+      { ok: true, at: T0 + 181_000 },
+    ]);
+    expect(warn).not.toHaveBeenCalled();
 
     fx.advance(61_000);
     aggUp = false;
