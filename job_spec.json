@@ -1,0 +1,18 @@
+{
+  "attempt": 1,
+  "environment": "github-hosted-ubuntu-24.04",
+  "job_identity": "job-probe-two-web-next-9faa39fe0-a1-94a7dcf56ef3",
+  "mode": "diagnose",
+  "model": "gpt-6.3-astra",
+  "private_work": true,
+  "reasoning_effort": "high",
+  "ref_tag": "eng-queue-job-probe-two-web-next-9faa39fe05909b-r1",
+  "repo": "TogetherWeOwn/two-web-next",
+  "require_environment_measurement": true,
+  "require_isolation_checks": false,
+  "revision": "40c0dc9988b673385256594eed4027df12c46cd6",
+  "setup": "full",
+  "start_by": 1798318933,
+  "task": "job-probe-two-web-next-9faa39fe05909b-r1",
+  "timeout_seconds": 3600
+}
