@@ -2,6 +2,7 @@ import { operatorImageHosts } from "../config-warn";
 import { gameSlugFromPath } from "../games/routes";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../leaf-critical-css";
 import { STEAM_CALLBACK_PATH } from "../steam/provider";
+import { decodeSinglePath } from "./path";
 
 export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -34,8 +35,13 @@ function carriesCredentialUrl(path: string, search: string): boolean {
   return false;
 }
 
+function canonicalEncodedPath(path: string): string {
+  const decoded = decodeSinglePath(path);
+  return decoded !== null && !decoded.includes("%") ? decoded : path;
+}
+
 export function referrerPolicyFor(path: string, search = ""): string {
-  if (path === STEAM_CALLBACK_PATH) return "no-referrer";
+  if (canonicalEncodedPath(path) === STEAM_CALLBACK_PATH) return "no-referrer";
   return carriesCredentialUrl(path, search)
     ? "strict-origin"
     : SECURITY_HEADERS["Referrer-Policy"]!;
@@ -44,7 +50,7 @@ export function referrerPolicyFor(path: string, search = ""): string {
 const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set(["/", "/about", "/faq", "/rules"]);
 
 export function isInlineCriticalCssPath(path: string): boolean {
-  return INLINE_CRITICAL_CSS_PATHS.has(path);
+  return INLINE_CRITICAL_CSS_PATHS.has(canonicalEncodedPath(path));
 }
 
 const CSP_REPORT_ENDPOINT = "/csp-reports";
@@ -54,12 +60,13 @@ export function securityHeadersFor(
   request: { path: string; method: string; search?: string },
   featuredImageHosts?: string,
 ): Array<[string, string]> {
-  const framed = request.path === "/join" && ["GET", "HEAD"].includes(request.method);
+  const canonicalPath = canonicalEncodedPath(request.path);
+  const framed = canonicalPath === "/join" && ["GET", "HEAD"].includes(request.method);
   const images = operatorImageHosts(featuredImageHosts).map((host) => `https://${host}`);
   if (["/deals", "/games"].includes(request.path) || gameSlugFromPath(request.path)) {
     images.push("https://images.igdb.com");
   }
-  const leafStyle = isInlineCriticalCssPath(request.path)
+  const leafStyle = isInlineCriticalCssPath(canonicalPath)
     ? [`'sha256-${LEAF_CRITICAL_CSS_SHA256}'`]
     : [];
   const csp = [

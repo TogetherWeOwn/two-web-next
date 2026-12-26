@@ -2,6 +2,7 @@ import { z } from "zod";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
+import { decodeRoutePath } from "../http/path";
 import {
   clearedCookieHeader,
   signedCookieHeader,
@@ -154,7 +155,7 @@ export async function handleGuestGames(
   const url = new URL(request.url);
   if (
     url.origin !== origin ||
-    url.pathname !== GUEST_GAMES_PATH ||
+    decodeRoutePath(url.pathname) !== GUEST_GAMES_PATH ||
     (url.protocol !== "https:" && !fixtureOrigin(env.APP_URL))
   )
     return reply(404);

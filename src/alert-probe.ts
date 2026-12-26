@@ -20,7 +20,6 @@ export const KIT_ALERT_PROBE_ROUTE = {
   method: "POST",
   path: "/__probe/alert",
   enabled: true,
-  allowEncoded: true,
   reads: "public",
 } as const;
 

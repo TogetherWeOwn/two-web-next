@@ -1,6 +1,7 @@
 import { dbFor } from "../admin/db";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
+import { decodeRoutePath } from "../http/path";
 import { readSession, storeForEnv } from "../http/session";
 import { signedCookiePairs, verifySignedCookie } from "../http/signed-cookie";
 import { checkWebThrottle } from "../http/throttle";
@@ -95,7 +96,7 @@ export async function respondToSteamSync(request: Request, env: Env) {
   const origin = env.APP_URL.replace(/\/$/, "");
   if (
     url.origin !== origin ||
-    url.pathname !== STEAM_SYNC_PATH ||
+    decodeRoutePath(url.pathname) !== STEAM_SYNC_PATH ||
     (url.protocol !== "https:" && !fixtureOrigin(env.APP_URL))
   )
     return reply(404);

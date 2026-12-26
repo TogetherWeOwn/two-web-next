@@ -14,6 +14,8 @@ export const KIT_EVENT_CALENDAR_ROUTE = {
   reads: "public",
   dynamic: {
     id: "/events/[key].ics",
+    encoding: "literal",
+    literalReason: "Encoded and multi-segment calendar reads dispatch through legacySuffix.",
     matches: (raw: string, decoded: string) =>
       singleCalendarPath.test(raw) && singleCalendarPath.test(decoded),
   },

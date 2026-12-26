@@ -82,7 +82,7 @@ it("keeps bearer routes independent from the moderator cookie", async () => {
   const ops = await site.request("/admin/ops-o%76errides", { headers: { cookie } }, bindings);
   expect(ops.status).toBe(401);
   expect(ops.headers.get("www-authenticate")).toBe("Bearer");
-  expect(ops.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+  expect(ops.headers.get("referrer-policy")).toBe("no-referrer");
   const head = await site.request(
     "/%61dmin/ops-overrides",
     { method: "HEAD", headers: { cookie } },

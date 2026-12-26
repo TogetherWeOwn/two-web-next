@@ -18,6 +18,7 @@ import { resolveCalendarInput } from "./events/page-models.server";
 import { searchContext, type SearchSegment } from "./events/search-context";
 import { matchQuery } from "./events/search-log";
 import { fetchPublicReadGuard as kitPublicReadGuard } from "./events/routes-shared";
+import { decodeSinglePath } from "./http/path";
 import {
   durationSince,
   observePastArchiveRead,
@@ -46,7 +47,7 @@ export async function dispatchPastArchiveRequest(
   const limited = await guard(request, env, requestId);
   if (limited) return limited;
   // Kit data requests run admission and load but cannot reuse HTML.
-  const htmlRequest = url.pathname === "/events/past";
+  const htmlRequest = decodeSinglePath(url.pathname) === "/events/past";
   const page = normalizePastPage(Number.parseInt(url.searchParams.get("page") ?? "1", 10));
   const eligible =
     !(

@@ -12,6 +12,7 @@ export const KIT_EVENT_JSON_ROUTE = {
   reads: "public",
   dynamic: {
     id: "/events/[key]",
-    matches: (raw: string) => /^\/events\/(?![^/]+\.ics$)[^/%]+$/.test(raw),
+    encoding: "decoded",
+    matches: (decoded: string) => /^\/events\/(?![^/]+\.ics$)[^/]+$/.test(decoded),
   },
 } as const;
