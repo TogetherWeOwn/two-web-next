@@ -194,6 +194,7 @@ export const EVENTS_EMPTY_COPY = {
   subscribe: "Subscribe",
   discordRsvp: "RSVP in Discord",
   signIn: "Sign in with Discord",
+  rsvp: "RSVP",
 } as const;
 
 export const EVENTS_PARTIAL_TESTID = "events-partial-source";
@@ -230,6 +231,8 @@ export const EVENT_CARD_HOST_TESTID = "event-card-host";
 export const EVENT_DRAFT_TESTID = "event-draft";
 export const EVENT_CANCELLED_TESTID = "event-cancelled";
 export const EVENT_DISCORD_RSVP_TESTID = "event-discord-rsvp";
+export const EVENT_RSVP_TESTID = "event-rsvp";
+export const EVENT_OWN_RSVP_TESTID = "event-own-rsvp";
 
 const MONTH_RE = /^(\d{1,4})-(\d{1,2})$/;
 

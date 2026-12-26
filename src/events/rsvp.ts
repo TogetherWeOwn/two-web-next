@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { events, rsvps } from "../db/admin-schema";
-import { RSVP_RATE_LIMIT, RSVP_STATUSES, type RsvpWriteStatus } from "../islands/contracts";
+import { RSVP_RATE_LIMIT, type RsvpWriteStatus } from "../islands/contracts";
 import { THROTTLE_COUNTER_RETENTION_MINUTES } from "../join/service";
 import { enqueueEventSync } from "./sync";
 import { lockWaitlist, promoteWaitlist, waitlistPosition } from "./waitlist";
@@ -9,9 +9,6 @@ import { retireAnonEventCaches } from "./anon-cache";
 import { retireHomeGuestCache } from "../home-cache";
 import type { Env } from "../env";
 import type { EventStatus } from "../admin/validation";
-
-export const isRsvpStatus = (v: unknown): v is RsvpWriteStatus =>
-  (RSVP_STATUSES as readonly unknown[]).includes(v);
 
 export type RsvpAnswer = {
   status: RsvpWriteStatus;
