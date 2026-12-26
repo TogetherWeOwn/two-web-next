@@ -1,6 +1,6 @@
 import type postgres from "postgres";
 import type { Env } from "../env";
-import type { Sql } from "../sessions";
+import type { Sql, TransactionalSql } from "../sessions";
 import { isConnectionLost, isUnexplainedLoss } from "./errors";
 
 export function databaseUrl(env: Pick<Env, "DATABASE_URL" | "DB">): string | undefined {
@@ -267,16 +267,23 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
 
 type ReserveCapableSql = Sql & { reserve: () => Promise<BoundConnection> };
 
-export function withPerRequestStatementBound(sql: Sql): Sql {
-  const store = sql as Partial<ReserveCapableSql>;
+export function withPerRequestStatementBound(sql: Sql): TransactionalSql {
+  const store = sql as Partial<ReserveCapableSql> & Pick<TransactionalSql, "begin">;
   if (typeof store.reserve !== "function") return sql;
   const reserve = store.reserve.bind(sql);
   const call = (<T>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T> =>
     runBoundStatement(reserve, strings[0] ?? "", (connection) =>
       (connection as unknown as Sql)<T>(strings, ...values),
-    )) as Sql;
+    )) as TransactionalSql;
   call.unsafe = (query: string) =>
     runBoundStatement(reserve, query, (connection) => connection.unsafe(query));
+  const begin = store.begin?.bind(sql);
+  if (begin)
+    call.begin = (run) =>
+      begin(async (tx) => {
+        await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
+        return run(tx);
+      });
   return call;
 }
 
