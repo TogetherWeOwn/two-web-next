@@ -110,8 +110,11 @@ export async function writeRsvp(
       const dbNow = await readDbClock(tx, clock, ev.id);
       const why = closedWhy(ev, dbNow);
       if (why) return { ok: false, reason: "closed", why } as const;
-      const settledStatus =
-        status === "going" && existing?.status !== "going" ? "waitlisted" : status;
+      // The page offers a seat holder no waitlist button, so a holder's `waitlisted`
+      // comes from a page loaded before their promotion. It must not cost the seat.
+      const holdsSeat = existing?.status === "going";
+      const wantsSeat = status === "going" || status === "waitlisted";
+      const settledStatus = !wantsSeat ? status : holdsSeat ? "going" : "waitlisted";
       const verdict = await chargeThrottle(tx, userId);
       if (verdict.limited)
         return { ok: false, reason: "limited", retryAfter: verdict.retryAfter } as const;
@@ -136,7 +139,7 @@ export async function writeRsvp(
           target: [rsvps.eventId, rsvps.userId],
           set: { status: settledStatus, syncedToDiscordAt: null, updatedAt: dbNow },
         });
-      const releasesSeat = existing?.status === "going" && status !== "going";
+      const releasesSeat = holdsSeat && settledStatus !== "going";
       if (releasesSeat || settledStatus === "waitlisted")
         await promoteWaitlist(tx, ev, () => dbNow);
       const [row] = await tx
