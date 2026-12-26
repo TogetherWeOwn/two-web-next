@@ -1,4 +1,8 @@
-export const SCHEDULED_FAILING_JOBS = ["events:reconcile", "model:prune"] as const;
+export const SCHEDULED_FAILING_JOBS = [
+  "events:reconcile",
+  "leaderboard:hides",
+  "model:prune",
+] as const;
 export type ScheduledFailingJob = (typeof SCHEDULED_FAILING_JOBS)[number];
 
 import { AlertProbeError } from "./alert-probe-error";

@@ -47,6 +47,7 @@ export const OPERATIONAL_HTML_READS = ["/admin/ops-overrides"];
 
 export const NON_HTML_READS = [
   "/discord",
+  "/leaderboards/discord-sync",
   "/join/discord",
   "/auth/discord",
   "/auth/discord/callback",
