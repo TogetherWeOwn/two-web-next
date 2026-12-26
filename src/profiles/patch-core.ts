@@ -40,10 +40,15 @@ type SaveOutcome =
   | Extract<Outcome, { kind: "badRequest" | "invalid" | "saved" }>
   | { kind: "saveFailed"; error: unknown };
 
+export type ProfilePatchAdmission =
+  | { kind: "guest" | "forbidden" | "unavailable" | "nonOwner" }
+  | { kind: "limited"; retryAfter: number }
+  | { kind: "owner"; id: string };
+
 export async function admitProfilePatch(
   subjectId: string,
   deps: Pick<Deps, "admitMember" | "throttle">,
-) {
+): Promise<ProfilePatchAdmission> {
   const viewer = await deps.admitMember();
   if (viewer.kind !== "member") return viewer;
 

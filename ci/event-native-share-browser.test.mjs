@@ -15,11 +15,12 @@ import {
   SHARE_QUERY,
   SHARE_TITLE,
   SHARE_VIEWS,
+  shareStylesheets,
 } from "../test/fixtures/event-native-share.ts";
 
 let browser;
 let kitCss;
-let kitSuggestionCss;
+let kitSourceCss;
 const evidence = process.env.EVENT_NATIVE_SHARE_EVIDENCE_DIR;
 const listEvidence =
   process.env.KIT_EVENT_LIST_EVIDENCE_DIR ??
@@ -41,16 +42,17 @@ before(async () => {
     kitCss = sheets.join("\n");
   }
   // The accessibility job installs Kit dependencies without a full Vite build.
-  // Compile the layout's actual theme and add its header sheet for these fixtures.
+  // Compile the layout's actual theme and add its header and event sheets for these fixtures.
   const kitSource = resolve("web/src");
   const { compile } = createRequire(resolve("web/package.json"))("@tailwindcss/node");
   const theme = await compile(await readFile(resolve(kitSource, "app.css"), "utf8"), {
     base: kitSource,
     onDependency() {},
   });
-  kitSuggestionCss = [
+  kitSourceCss = [
     theme.build(["bg-lobby-surface", "font-sans", "text-lobby-ink"]),
     await readFile(resolve(kitSource, "lib/site-header.css"), "utf8"),
+    await readFile(resolve(kitSource, "lib/event-detail.css"), "utf8"),
   ].join("\n");
 });
 after(async () => {
@@ -133,7 +135,7 @@ async function open(t, view, options = {}) {
     viewport = { width: 390, height: 844 },
   } = options;
   const fixture = await nativeShareFixture(view, options);
-  const layoutCss = view === "Kit" && (kitCss ?? (options.kitRelated?.length && kitSuggestionCss));
+  const layoutCss = view === "Kit" && (kitCss ?? kitSourceCss);
   assert.equal(fixture.status, options.missing ? 404 : options.status === "cancelled" ? 410 : 200);
   const origin = insecure ? "http://events.example.test" : SHARE_ORIGIN;
   const context = await browser.newContext({
@@ -164,6 +166,11 @@ async function open(t, view, options = {}) {
           ? fixture.html.replace("</head>", `<style>${layoutCss}</style></head>`)
           : fixture.html,
       });
+      return;
+    }
+    const stylesheet = shareStylesheets.get(url.pathname);
+    if (url.origin === origin && stylesheet !== undefined) {
+      await route.fulfill({ contentType: "text/css", body: stylesheet });
       return;
     }
     const file = resolve(ROOT, `.${url.pathname}`);
@@ -436,7 +443,7 @@ describe("Native event sharing", () => {
       await expect(f.page.getByTestId("event-copy-link")).toBeVisible();
       await expect(f.page.getByTestId("event-link-url")).toHaveAttribute("readonly", "");
       assert.equal(await f.page.getByTestId("event-link-url").inputValue(), SHARE_CANONICAL);
-      await expect(f.page.getByTestId("event-manual-copy")).toBeVisible();
+      await expect(f.page.getByTestId("event-manual-copy")).toBeHidden();
       assert.deepEqual(f.errors, []);
     });
 
@@ -457,6 +464,7 @@ describe("Native event sharing", () => {
       assert.equal(await copy.getAttribute("href"), SHARE_CANONICAL);
       assert.equal(await copy.getAttribute("data-copy-link"), SHARE_CANONICAL);
       await expect(copy).toBeHidden();
+      await expect(f.page.getByTestId("event-manual-copy")).toBeVisible();
       assert.equal(await f.page.getByRole("link", { name: /copy link/i }).count(), 0);
       assert.equal(
         await copy.evaluate((node) => {
@@ -585,6 +593,8 @@ const suggestionPages = [
   },
   {
     status: "cancelled",
+    // Long enough to start the list below an 800px viewport, so Tab has to scroll.
+    title: "Chess night with friends: casual boards, rapid rounds and a closing blitz tournament",
     name: "Other upcoming events",
     headingId: "event-cancelled-alternatives-heading",
     listSelector: "[data-testid=event-cancelled-alternatives]",
@@ -701,11 +711,11 @@ describe("Kit event suggestions expose named markerless lists and keep native li
     if (listEvidence) await mkdir(listEvidence, { recursive: true });
   });
 
-  for (const { status, name, headingId, listSelector, linkTestId } of suggestionPages) {
+  for (const { status, title, name, headingId, listSelector, linkTestId } of suggestionPages) {
     for (const viewport of suggestionViewports) {
       const label = `${status}-${viewport.width}`;
       test(label, async (t) => {
-        const options = { status, viewport, javaScriptEnabled: false };
+        const options = { status, title, viewport, javaScriptEnabled: false };
         const { page, html, blocked, errors } = await open(t, "Kit", {
           ...options,
           kitRelated: suggestionEvents,

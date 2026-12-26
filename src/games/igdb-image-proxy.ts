@@ -65,7 +65,9 @@ export async function serveIgdbImage(
     outcome: cached === null ? "error" : hit ? "hit" : "miss",
     duration_ms: durationSince(cacheStarted),
   };
-  if (cached?.body && (!hit || method === "HEAD")) waitUntil(cached.body.cancel());
+  if (cached?.body && (!hit || method === "HEAD")) {
+    waitUntil(cached.body.cancel().catch(() => undefined));
+  }
   if (hit) {
     recordIgdbImage(request, { cache: lookup });
     return new Response(method === "HEAD" ? null : cached.body, { headers });
@@ -90,7 +92,7 @@ export async function serveIgdbImage(
     },
   });
   if (!usable) {
-    if (upstream?.body) waitUntil(upstream.body.cancel());
+    if (upstream?.body) waitUntil(upstream.body.cancel().catch(() => undefined));
     return unavailableImage(image.suffix, upstream?.status === 404 ? 404 : 502);
   }
 
