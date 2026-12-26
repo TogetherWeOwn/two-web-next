@@ -1,0 +1,17 @@
+{
+  "attempt": 1,
+  "environment": "github-hosted-ubuntu-24.04",
+  "job_identity": "job-cover-six-week-month-r1-a1-3476318a1925",
+  "mode": "patch",
+  "model": "gpt-6.1-sol",
+  "private_work": true,
+  "ref_tag": "eng-queue-job-cover-six-week-month-r1",
+  "repo": "TogetherWeOwn/two-web-next",
+  "require_environment_measurement": true,
+  "require_isolation_checks": false,
+  "revision": "02a5b6baa2b7c5120aecc1c6f464cf2686b9006f",
+  "setup": "full",
+  "start_by": 1798271356,
+  "task": "job-cover-six-week-month-r1",
+  "timeout_seconds": 3600
+}
