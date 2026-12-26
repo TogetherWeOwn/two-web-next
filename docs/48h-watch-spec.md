@@ -196,8 +196,8 @@ before owner-sensitive actions. These recipes are read-only.
 6. **Lighthouse artifact.** The `lighthouse-<sha>` GitHub artifact (14 days)
    with assertion results; thresholds live in `ci/lighthouserc.cjs`.
 7. **GitHub Actions.** `ci-ok`, `gitleaks`, `e2e-ok` on
-   the exact head; the `/up` smoke in `scripts/deploy.sh production` (stable
-   `release.yml`). The `e2e-staging` journeys and the one-click rollback workflow
+   the exact head; the smoke checks in `scripts/deploy.sh`
+   (`deploy-production.yml`). The `e2e-staging` journeys and the one-click rollback workflow
    were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); production rollback is
    `npx wrangler rollback <version-id> --name two-web-next-production --yes`
    to the recorded version ID.
@@ -237,7 +237,7 @@ Full ladder and safety rules:
   Director and CISO paths, evidence rules).
 - [runbook.md](runbook.md#queue-containment-drain-and-failed-job-replay)
   (pause/resume, no purge/delete).
-- [runbook.md](runbook.md#production-one-click-workflow) (rollback to the
+- [runbook.md](runbook.md#production) (rollback to the
   recorded version ID; the 48h clock restarts after the re-flip).
 
 Short form: watcher sees warn/critical per the tables above. Warn keeps
