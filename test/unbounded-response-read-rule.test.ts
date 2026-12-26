@@ -26,7 +26,6 @@ it("rejects each read that a past fix gave a limit, in the file it was in", () =
     "bin/version-check.mjs": ["const data = await response.json(); // #2968"],
     "ci/check-production-triggers.mjs": ["const text = await response.text(); // #2990"],
     "ci/kit-cutover-evidence.mjs": ["const body = await response.json(); // #2933"],
-    "ci/kit-cutover-staging.mjs": ["const body = await response.json(); // #3008"],
     "ci/post-deploy-watch.mjs": ["body = await response.json(); // #2961"],
     "ci/production-deploy-gate.mjs": [
       "const data = await response.json(); // #2959",

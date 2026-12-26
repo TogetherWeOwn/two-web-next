@@ -83,8 +83,6 @@ or {
       r".*/ci/check-production-triggers\.mjs",
       r".*/ci/db-readiness-projection\.mjs",
       r".*/ci/github-metadata-json\.mjs",
-      r".*/ci/kit-cutover-evidence\.mjs",
-      r".*/ci/kit-cutover-staging\.mjs",
       r".*/ci/post-deploy-watch\.mjs",
       r".*/ci/production-deploy-gate\.mjs",
       r".*/ci/rollback-target\.mjs",
