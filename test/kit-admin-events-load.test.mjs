@@ -122,6 +122,7 @@ const eventRow = (i) => ({
   title: `Game night ${i}`,
   status: "published",
   startsAt: new Date("2026-11-01T18:00:00.000Z"),
+  updatedAt: new Date("2026-10-01T00:00:00.000Z"),
   endsAt: new Date("2026-11-01T21:00:00.000Z"),
   capacity: 8,
   rsvpOpen: true,
