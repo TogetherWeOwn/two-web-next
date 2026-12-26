@@ -127,7 +127,7 @@ async function drill() {
     verify(before, after, "native");
     same(after, await check("on", 3));
     console.log(
-      "PASS default off, committed removal of 1 edition, 2 wishlists and 2 alert addresses, protected rows and repeat",
+      "PASS default off, committed removal of 1 edition, 2 wishlists and 1 alert address, protected rows and repeat",
     );
     await seedBoundary(source);
     const boundary = await snapshot(db);
