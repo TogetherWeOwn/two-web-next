@@ -80,6 +80,10 @@ The guild must be the one the bot is in. Delivery asks Discord whether
 each member is still in that guild before it sends. Use the staging guild on
 staging and the production guild on production, never both.
 
+Prices come from the Game Data API. If the deals sync has checked the same
+Steam app since then, its US price is used instead, and it is read again right
+before each message.
+
 ### Email delivery
 
 The hourly email pass uses the same account flags, GDA settings and
