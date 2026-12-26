@@ -198,6 +198,13 @@ retry or draft storage across navigation. Returning to the document clears stale
 save feedback without marking your draft saved. Native forms still submit
 normally without JavaScript, but do not show this client-side feedback.
 
+If you send the same new-event or new-featured form again within 15 minutes, it
+opens the event or slot you already created instead of adding a second one. This
+works only while the saved values are unchanged and, for an event, while it is
+still a draft. If someone edited or published the event, or edited the slot, a
+second one is created, so check the list first. To make a second event on purpose,
+use **Duplicate as draft** or change a field first.
+
 ## Recover an empty event or featured list
 
 On `/admin/events` and `/admin/featured`, **Clear filters** appears when a
