@@ -303,6 +303,8 @@ section.events-page {
   background: color-mix(in srgb, var(--two-color-bg-raised) 92%, transparent);
   color: var(--two-color-text-secondary);
   font: 11px / 1.4 var(--two-font-data);
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .events-page .schedule-badge + p {
   margin-left: 8px;
@@ -396,7 +398,7 @@ section.events-page {
   overflow-x: auto;
 }
 .events-page [data-testid="events-calendar-grid"] {
-  min-width: 42rem;
+  min-width: 48rem;
   table-layout: fixed;
 }
 .events-page [data-testid="events-calendar-grid"] :is(th, td) {
@@ -440,12 +442,12 @@ section.events-page {
 .events-page [data-cal-jump] .schedule-badge {
   display: block;
   width: fit-content;
+  max-width: 100%;
   margin-top: 4px;
   padding: 1px 4px;
-  overflow-wrap: normal;
 }
 
-@container (width < 42rem) {
+@container (width < 48rem) {
   .events-page .schedule-month-hint {
     display: block;
   }
