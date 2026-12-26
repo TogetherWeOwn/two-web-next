@@ -125,6 +125,406 @@ the current production cron owner. The [production handoff](production-jobs-hand
 records how to verify ownership. Disable the retention flag to stop future
 prunes and use the rehearsed recovery if already-deleted rows need restoring.
 
+### Rolling back with stored alerts
+
+An alert is active only while `alert_added_at` equals `added_at`. When it ends,
+that copied date must be removed at once. Code from before migration 1061 does
+not know the column. It leaves the date behind when a member cancels, and its
+Jobs can send an alert the member already ended. Cleaning up later does not
+repair that, so older code may not serve while anyone can store an alert.
+
+`src/games/alert-contract.txt` holds the number of the alert storage rules a
+commit follows. A Worker version is compatible when its tag names a commit with
+the same number as the checkout you run the script from. A version without a
+commit tag is unknown and treated as incompatible. A dashboard change or
+`wrangler secret put` can create one. Deploy again to replace it with a tagged
+version. Raise the number when older code would mishandle rows that new code
+writes. From then on the scripts of older commits refuse, so run them from a
+checkout with the new number.
+
+Apply migration 1061 before the new code runs. List saves and alert delivery fail
+without it. Move a version, back or forward, only with this script:
+
+```bash
+scripts/rollback.sh <production|staging> <web|jobs> <version-id>
+```
+
+It needs the Cloudflare token and account ID and the migration database secret
+of that environment: `PRODUCTION_DATABASE_URL` with
+`PRODUCTION_MIGRATION_IDENTITY_SHA256`, or `PLANETSCALE_STAGING_DATABASE_URL`.
+`scripts/deploy.sh` checks before the migration, and again in each traffic step
+and in the Jobs deploy. The first step also decides about the
+[way back](#when-a-release-fails).
+
+Production releases with `scripts/deploy.sh`. Staging releases by hand, web first
+and then Jobs of the same commit:
+
+```bash
+npm run deploy
+npm run deploy -- jobs
+```
+
+`npm run deploy` builds the Kit app, uploads it, checks it and only then moves
+traffic. It leaves the domain and the crons alone. With `jobs` it does the same for
+Jobs, and then sets the crons and queue consumers from `wrangler.jobs.jsonc`. It takes
+`--var NAME:value` last, and needs the same secrets as the rollback script.
+
+Both releases upload Jobs as a version and move the traffic in a request of its own. A
+full `wrangler deploy` of Jobs would do both in one request, because Jobs has a Durable
+Object class (`LiveHub`), and nothing could check or record that switch. Cloudflare
+[documents](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/#durable-object-class-lifecycle-changes)
+that a version which adds, renames or deletes such a class cannot be uploaded this way.
+A production release with such a change then stops at the upload, before the migration and
+before any traffic moves. No script here releases it. Bring it to Engineering as a
+decision of its own.
+
+Every switch goes through `ci/traffic-gate.mjs`. It runs wrangler without the API
+token and passes its requests on. When wrangler asks to move traffic, the gate
+locks out other commands, checks, records the version in
+`drizzle.worker_switches`, and only then sends the request. Besides reads, it
+sends only what this needs: the traffic and log settings of web and Jobs. It
+refuses every other write, such as an upload, a cron, a domain, a DNS record or
+another Worker. So a full `wrangler deploy` stops at its first write.
+
+A raw `wrangler rollback`, `wrangler deploy`, `wrangler versions deploy` or
+dashboard rollback skips the check. Do not use them for these Workers.
+
+The release scripts also refuse to go on unless the checkout is exactly the
+commit in the tag, with no local edits or new files. They look before the build
+and again after the upload. They do not compare installed packages, so run
+`npm ci` and `npm ci --prefix web --include=dev` first.
+
+What the check allows:
+
+- **A compatible version.** Web and Jobs can move separately and in either
+  order. Delivery does not need a pause. Once members can save alerts, web must
+  keep `ACCOUNT_PRICE_ALERTS_ENABLED` on, because they cannot cancel in the
+  profile without it. The script refuses a web version without it, also while no
+  alert is stored. To stop messages, turn it off on
+  [Jobs only](#turn-delivery-off).
+- **Only the Kit app for web.** A build of the root `wrangler.jsonc` has the same
+  commit and flags, but also handles queues and crons, which belong to Jobs. From
+  before Hono was removed, it also lacks the routes that cancel an alert or stop
+  messages. The check knows Kit by the handlers Cloudflare lists for the version.
+  Kit exports only `fetch`.
+- **An older or unknown version.** Only when nothing can go wrong with it: the
+  flag is off in that version, in every web and Jobs version that served in the
+  last 15 minutes and in every version an unanswered request can bring in, no
+  row holds an alert or a copied date, and no transaction on the game lists is
+  open. Versions carry their own recorded variables, so turning the flag off
+  first does not help if the older version recorded it on. A 15-minute wait
+  covers Jobs runs that were still going.
+- **Turning alerts on.** Only when no incompatible web or Jobs version served in
+  the last 15 minutes, and no unanswered request can still bring in such a
+  version or a web version with alerts off. Release the code with alerts off
+  first. Then turn them on by moving web to the uploaded version with the
+  script, and deploy again.
+
+**When two commands overlap**, both are safe to run. The second one counts a
+version that the first may still switch to as already serving. It is refused with
+"an unanswered request may still switch to it" if the two do not fit together.
+Run it again when the first has finished. If another command is checking at that
+moment, it waits up to a minute and then stops by itself. If Cloudflare confirms both,
+the switch that it made last stays, also if its command decided first. Nothing takes
+that one back, so check what serves and move again if it is the wrong one.
+
+**When a command is killed or Cloudflare does not answer**, its switch may still
+happen, however much later. The version counts as serving until a deployment
+proves the switch: one of the same Worker, with the same versions, that starts
+its message with the claim or has the ID that Cloudflare answered. The claim
+also records the commit and the flags of the version. Cloudflare deletes a
+version after 30 days unless it is deployed or among the 100 newest, and the
+check does not need to read it again. Until there is proof:
+
+- Alerts that are off stay off if the open request is for an older version or
+  for web without alerts. Moves between compatible versions with alerts off, and
+  whole releases of them, still work. If the older version lands meanwhile,
+  nothing is stored that it could mishandle.
+- If the open request turns alerts on, older versions and web without alerts are
+  refused. Moves between compatible versions with alerts on still work.
+
+To recover:
+
+1. If the wrong version serves, move to a compatible one with the script. An
+   open request does not block that.
+2. Look for the proof. This needs the same secrets as the script and moves no
+   traffic:
+
+   ```bash
+   node ci/alert-writers.mjs resolve <production|staging>
+   ```
+
+   It reads every deployment since the oldest open request, not only the 10 that
+   wrangler lists. It ends each claim that a deployment proves and prints that
+   deployment. It fails while another claim is open, and names it. If it could not
+   read the list to the end, it says so. The claims that it names may then have
+   landed.
+3. If an older version had landed, move forward and wait 15 minutes. Then turn
+   alerts on.
+
+#### When nothing proves a switch
+
+Keep alerts off. Later releases and rollbacks between compatible versions go on. A
+release that was requested before you made a move
+[stops](#moving-web-or-jobs-while-a-release-runs).
+`resolve` prints the claim, the version, the time and Cloudflare's answer with
+its Ray ID, if there was an answer. None of these is proof that the request is
+gone:
+
+- time that has passed
+- no deployment in the list, because one can be deleted, listed without its
+  message, older than the last 1000 or so that `resolve` reads, or still come
+- the same command run again, which proves only itself
+- a deployment of the same version without the claim
+- a version that Cloudflare no longer shows
+
+What would settle it is the deployment with the claim, or Cloudflare's written
+confirmation that this one request, by Ray ID and time, was discarded and can no
+longer be carried out. No command accepts such a statement. Bring it to
+Engineering as a decision of its own. Do not delete or edit rows in
+`drizzle.worker_switches` to get past a refusal.
+
+**When the database is down**, no switch can be recorded, so the script makes
+none. Run it again when the database is back. Only a release that had already
+moved traffic can still go back.
+
+**When the script refuses**, it has changed nothing and names what is missing. If
+no compatible version exists, there is no safe rollback. Fix forward, or upload a
+compatible build with `--tag <commit>` and move to it.
+
+#### Moving web or Jobs while a release runs
+
+A move with `scripts/rollback.sh`, of web or of Jobs, stops every release that somebody
+requested before it, until that release has moved the traffic of Jobs. The request is the
+push to `main` or the start of the
+[Deploy production](../.github/workflows/deploy-production.yml) workflow. So your move also
+stops a release that still waits behind another one, one that is being set up, and a later
+re-run of an old one. The release looks for the record of your move, not at what web serves.
+So it also stops if Cloudflare did not confirm the move, does not list it yet, or already
+served that version. The release moves no more traffic, and its deploy job fails with
+"Another command has moved web since" or "Somebody moved web or Jobs by hand after this
+release was requested". Only a move that Cloudflare rejected, or that the script refused,
+changes nothing.
+
+What web serves then depends on how far the release was:
+
+- **Not yet moving web** nothing changes.
+- **Below 100%** web goes back to the version from before the release, unless your move
+  already serves.
+- **At 100%** web keeps the new version until your move serves. Going back could replace
+  your move.
+
+A move of Jobs stops the release in the same way, so below 100% web goes back then too.
+Jobs keeps the version that it serves, or your move of it.
+
+If the script says that Cloudflare did not confirm the switch:
+
+1. Run it again. A move that is confirmed settles what web serves.
+2. If your move lands later, it stays, also after more looks. It does not have to land
+   for the next release.
+3. When the `Recover production` job has ended, check what web serves. Cloudflare cannot
+   make a switch depend on what serves, so the way back of the release can replace a move
+   that lands at the same moment. That job or the next scheduled look then moves web to
+   your version again. The same can happen if a release fails that cannot reach the
+   database, while Cloudflare does not list your move yet.
+
+The automatic way back of a failed release is not a move by hand. A release that waits
+behind the failed one and its `Recover production` job goes on, unless you moved web or
+Jobs since it was requested.
+
+A stopped release does not go on, and a re-run of it stops again. **A release that is
+requested after your move is the newer decision and goes over it.** Every merge to `main`
+requests one. Cancel it if web should stay where you moved it. To release `main` after all,
+start "Deploy production" as a new run. If a release was requested less than a minute after
+your move, the clocks of GitHub and the database cannot tell which came first, and it stops
+too.
+
+The workflow asks GitHub when its run was created. If GitHub does not answer, nothing is
+released. Re-run it then. `scripts/deploy.sh` outside the workflow counts as requested when
+it starts.
+
+A move without these scripts, in the dashboard or with wrangler, leaves no record. The
+release stops at it only if Cloudflare lists it before the next step.
+
+The Jobs deploy comes after the web part, and your move stops it until Jobs gets the
+traffic, also a move that Cloudflare did not confirm. The Tail Worker comes before it and
+may already be the new one. The new Jobs version is uploaded, but it gets no traffic.
+
+After Jobs got the traffic your move serves, but the release still sets the log settings,
+crons and queue consumers of its own commit, and passes. If you move Jobs while the switch
+of the release is on its way, Cloudflare can make that one last, and Jobs then serves the
+version of the release although your move succeeded. The release takes Jobs back to your
+version and fails, before it sets crons or queue consumers. If it did not get an answer, the
+`Recover production` job or the next scheduled look does that.
+
+Cloudflare can list a deployment later than it confirmed it. So the release reads the list
+again for about a minute after its Jobs deploy. If its own switch or a move of yours is
+still missing, the release moves nothing more and fails with "Nobody can tell which version
+Jobs should serve". Jobs then serves what it served, but the stored alerts are not settled,
+and the crons and queue consumers of the release are not set. No recovery does that later.
+When Cloudflare lists the deployment, start "Deploy production" as a new run. To settle
+only the alerts, run this with the same secrets as the script:
+
+```bash
+node ci/alert-writers.mjs settle production
+```
+
+#### When a release fails
+
+A production release moves web in steps of 5%, 50% and 100%. When a step or a
+check fails, web goes back to the version before, also while the database is
+down. The first step makes that possible. It records the way back together with
+the step, and is refused if the version before could not safely return. From then
+on every other command counts that version as one that may return, and is refused
+with "a release may still go back to it" if the two do not fit together.
+
+The release uses that record once and never after another command has moved web. It
+then closes the record for good, first in its own file and then in the database, so
+the next step of the job cannot use it either. While a step of the release has no
+answer, the record stays usable, because that step may still land.
+
+The release knows its own steps by the ID that Cloudflare answered. Before each step
+the last one still has to be the newest deployment in Cloudflare's list, and nobody may
+have [moved web or Jobs with the script](#moving-web-or-jobs-while-a-release-runs) since
+the release was requested.
+
+A step can get no answer and be listed without a message:
+
+- **At 5% or 50%** web serves two versions. Only a release may do that, so the release or
+  the next look takes the split for that step and goes back. A look cannot see the shares,
+  so it also ends a split of the same two versions that somebody made in the dashboard
+  after that step.
+- **At 100%** it may be the step or a move by somebody else. The release fails, web stays
+  as it is, and looks fail until you move web with `scripts/rollback.sh`.
+
+What follows depends on what went wrong:
+
+- **The deploy job was canceled or ran out of time.** GitHub kills the script.
+  The next step of the job goes back with the same record.
+- **Cloudflare did not answer, or the machine died.** A new try needs the
+  database. The `Recover production` job makes it. It runs after a failed or
+  canceled deploy and waits up to 6 hours for the database. It ends when web no
+  longer serves the failed release and a step without an answer is 15 minutes
+  old. Later releases queue behind it. It keeps the secrets it started with, so
+  cancel it if one of them was wrong.
+- **Something happens after that job.** The database can stay away for longer, and
+  Cloudflare can still make a switch that it never answered. The
+  [Scheduled production recovery](../.github/workflows/recover-production.yml)
+  workflow looks every 15 minutes and takes web and Jobs back without a new release.
+  Every release also looks at web before it starts.
+
+To look now, start that workflow by hand, or use this with the same secrets as the
+script:
+
+```bash
+node ci/web-release.mjs recover production
+```
+
+What to know about a look:
+
+- **A switch without an answer never beats a newer decision.** If a step, a way back
+  or a rollback without an answer lands late over a newer release, web goes back to
+  that newer release. A release that did not finish never counts.
+- **A switch that Cloudflare confirmed at once stays.** If two commands moved web at
+  the same time and Cloudflare confirmed both, no look changes what landed last, also
+  if that command decided first. A release fails when it replaced another move this
+  way. `scripts/rollback.sh` does not.
+- It moves web only through the gate, with the checks above. If the version that
+  should serve is refused, web stays as it is and the look fails.
+- It leaves a release alone that made a step in the last 15 minutes, because that
+  may still be running. If you know that the release of a commit is over, add
+  `<commit> --wait`. Once a look has counted a release as failed, that is final. If the
+  release was still running, it fails at its end. If the record of its end reaches the
+  database later, that changes nothing.
+- **It fails and moves nothing when nobody can tell what should serve.** Every look
+  then fails and no release starts. Move web to the right version with
+  `scripts/rollback.sh`, which also records that decision. This happens when:
+  - a switch without an answer landed over a move that was made without these
+    scripts
+  - web serves two versions, and no step of a failed release explains it
+  - web has to go back to one of two moves that Cloudflare lists with the same time,
+    and one of them was made without these scripts
+  - a deployment is listed without a message, or with an empty one, and may be a new
+    move or an old one
+  - Cloudflare's list of deployments contradicts itself or cannot be read as far as
+    this needs, or it lacks a later switch that Cloudflare had confirmed, also one of a
+    release that failed
+  - the list does not reach back far enough. After a late switch it has to show a
+    deployment from before that switch was decided. After failed releases it has to
+    show the one before them. A look reads about 1000 deployments at most.
+- If Cloudflare does not list the move of `scripts/rollback.sh` either, web has moved,
+  but the script and every look fail until Cloudflare lists it. The gate has recorded
+  what Cloudflare answered, and `node ci/alert-writers.mjs resolve production` prints it.
+- It also fails while the database is down or Cloudflare cannot be read. The next
+  look tries again. It does not fail because an old switch without an answer cannot
+  be looked up. It says so and goes on, because that switch stays open anyway.
+- After a release died, web is right again about half an hour later, or at the first
+  look after the database returned. GitHub can start a look late or skip one. It
+  tells the person who last changed the schedule about a failed look.
+- **It then looks at Jobs.** If an older switch landed over a newer one, Jobs goes back to
+  the newest one that Cloudflare made. A move of Jobs without these scripts stays. The look
+  fails and leaves Jobs as it is if it cannot tell, because such a move and an older switch
+  both came later, a deployment has no message and may be either, or Cloudflare does not
+  list the newest one or a later way back. It reads the list again for about a minute
+  first. Move Jobs to the right version with `scripts/rollback.sh` then. A
+  release does not wait for that, because its own Jobs deploy is a newer decision.
+
+What else to know about a failed release:
+
+- The deploy job fails when a release passed every check but could not confirm that its
+  end was recorded. What web serves then depends on the database:
+  - If it answers again while the deploy script or the next step of the job still tries,
+    web goes back, and no later look returns to that release.
+  - If it answers only later and the end was not recorded, the first look takes web back.
+  - If it answers only later and the end was recorded, only the answer was lost. The
+    release counts as finished, so web keeps it and later looks return to it.
+
+  Deploy again in each case. The Jobs deploy of that release did not run.
+- Cloudflare cannot make a switch depend on what serves. If someone moves web at
+  the same moment, the later request wins. The release then fails and names the
+  deployment that it replaced.
+- If the machine died, the way back stays open, because nobody can know whether it
+  was sent. The same happens if the database stays away until the deploy job has
+  ended. That changes nothing between compatible versions. If the version before was
+  an older one, alerts stay off
+  ([When nothing proves a switch](#when-nothing-proves-a-switch)).
+
+#### What the script does after a move
+
+After the move the script settles the stored alerts. If an incompatible version
+served in the last 15 minutes while alerts were in use, it waits until that time
+has passed and open transactions have finished, then looks again. If it is
+interrupted, run the same command again.
+
+- **Ended alerts are cleared.** The member canceled, or the game changed lists
+  after the save.
+- **Alerts saved through older code send nothing at first**, because that code
+  does not copy the list date. The gate prints how many there are before it
+  moves traffic. After the wait, the script makes each one active again if it can
+  prove that every web version that served since the save removes the save time when
+  an alert ends. The deployment list alone is no proof, because one can be missing
+  from it. So the gate records which deployment each confirmed switch of web
+  replaced, and the proof reaches back only as far as these records and the list
+  agree, within the last 10 deployments.
+- **The rest stay stored and silent.** Code from before price alerts, an unknown
+  version or a deployment that is not listed may have ended them without a trace.
+  The same goes for everything saved before a move that was made without these
+  scripts, or that got no answer. The script prints how many. A member who still
+  wants one has to save it again.
+- Active alerts, second channels and alerts saved again meanwhile stay as they
+  are.
+
+The scripts cannot see a move that was made without them and that Cloudflare never
+lists. The gate then does not wait 15 minutes for that version to finish. If the move
+fell into the seconds between a command's decision and its switch, the proof above
+misses it too. So do not move web or Jobs in the dashboard or with wrangler alone. If
+someone did, keep alerts off, wait 15 minutes, and then move to the right version with
+`scripts/rollback.sh`.
+
+A revert merged to `main` is a deploy and passes the same check. A revert that
+drops migration 1061 is also refused by `ci/db-migrate.mjs`. Never revert the
+check, the rules number and the alert code together while alerts are stored.
+
 ### The shared bot token
 
 Staging and production web use one Discord application (the same
@@ -194,6 +594,12 @@ the jobs copy of the token. The new version serves later invocations; a pass
 already running keeps the token it read and may send DMs for up to its
 10-minute budget:
 `npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
+Keep the flag on for web once members can save alerts, so they can still cancel.
+
+An older Jobs switch that Cloudflare never answered can still land and turn delivery on
+again, because each version brings its own variables. No scheduled look repairs Jobs.
+If `node ci/alert-writers.mjs resolve <production|staging>` names a Jobs switch, check
+again later that Jobs still serves the version with delivery off.
 
 ## Readiness (jobs has no fetch handler)
 
@@ -293,8 +699,10 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # next step collides with the still-attached worker:two-web-next consumer.
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
-npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"
+npm run deploy
+# The release leaves crons alone. This removes them. It also confirms the domain:
+# run it in a terminal and answer no if it offers to take the domain from another Worker.
+npx --no-install wrangler triggers deploy --config web/wrangler.staging.jsonc
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the
@@ -311,7 +719,7 @@ npx --no-install wrangler queues consumer list two-internal-action
 # Both lists are empty; messages accumulate, none are lost.
 
 # 3. Attach: deploy the jobs Worker with consumers and both crons.
-npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"
+npm run deploy -- jobs
 npx --no-install wrangler queues consumer list two-sync-event
 npx --no-install wrangler queues consumer list two-internal-action
 # Each list shows exactly worker:two-web-jobs, once.
@@ -331,7 +739,7 @@ as a shortcut. Never `wrangler queues purge` here.
 
 ## Rollback (restores ownership once)
 
-`wrangler rollback` only changes which Worker version is active. Queue
+`scripts/rollback.sh` only changes which Worker version is active. Queue
 consumers are queue-side attachments and cron schedules are trigger settings
 applied outside versions, so rolling back both Workers alone leaves
 `two-web-jobs` still owning both consumers and both crons. Move them back
@@ -441,6 +849,16 @@ the rollback.
   : "${CF_ACCOUNT_ID:?staging account id}"
   : "${CLOUDFLARE_API_TOKEN:?injected, never on argv}"
 
+  # --- Preflight: stored price alerts (reads, no mutations) ---
+  # Pre-handoff versions do not remove an ended alert completely. This stops
+  # here, before delivery is paused, unless alerts are off and none is stored.
+  : "${PLANETSCALE_STAGING_DATABASE_URL:?staging migration database URL}"
+  export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
+  if [ "${FIRST_INSTALL:-0}" != "1" ]; then
+    node ci/alert-writers.mjs check staging jobs "$GOOD_JOBS_VERSION"
+  fi
+  node ci/alert-writers.mjs check staging web "$GOOD_WEB_VERSION"
+
   # --- Preflight: rollback configs (local writes, no Cloudflare mutations) ---
   # $PRE_HANDOFF_SHA is the pre-handoff main commit: the commit SHA the
   # pre-handoff Versions are tagged with (step-0 record, bin/revision-check.mjs).
@@ -525,11 +943,11 @@ the rollback.
 
   # --- Mutations in safe order ---
   if [ "${FIRST_INSTALL:-0}" != "1" ]; then
-    npx --no-install wrangler rollback "$GOOD_JOBS_VERSION" --name two-web-jobs -y
+    ./scripts/rollback.sh staging jobs "$GOOD_JOBS_VERSION"
   else
     echo "FIRST_INSTALL=1: skipping jobs version rollback (no prior jobs version)"
   fi
-  npx --no-install wrangler rollback "$GOOD_WEB_VERSION" --name two-web-next -y
+  ./scripts/rollback.sh staging web "$GOOD_WEB_VERSION"
 
   # Move consumers back state-aware: read live metadata first, fail on failed
   # reads or unexpected consumers, skip already-completed web-only queues, and
@@ -693,7 +1111,7 @@ is not the rollback. If the handoff fails before the first jobs attach:
   record over these copies. A Worker version rollback alone never restores the
   queue-side consumers or the trigger schedules; move both back explicitly with
   the same block as the standard rollback above (same `max_retries` 10,
-  batch 10, timeout 5; triggers via the pre-handoff configs), but skip the `wrangler rollback "$GOOD_JOBS_VERSION" --name two-web-jobs` line by setting `FIRST_INSTALL=1` and run only the pause, consumer, trigger and verify steps: there is no good jobs version to roll back to, and the command would default to the previous (bad or draft) version instead of failing.
+  batch 10, timeout 5; triggers via the pre-handoff configs), but skip the `scripts/rollback.sh staging jobs "$GOOD_JOBS_VERSION"` line by setting `FIRST_INSTALL=1` and run only the pause, consumer, trigger and verify steps: there is no good jobs version to roll back to, and the command would default to the previous (bad or draft) version instead of failing.
 - Partial detach/attach re-entry is state-aware: re-run the main rollback
   block, which reads live consumer metadata first (`consumer list --json`),
   fails on a failed list or an unexpected consumer, skips queues already back

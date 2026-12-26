@@ -229,7 +229,7 @@ export function pgPruneStores(
           from member_game_lists l join users u on u.id = l.member_id cross join cutoff
           where u.updated_at < cutoff.at and l.added_at < cutoff.at
             and (l.alert_set_at is null or l.alert_set_at < cutoff.at)
-            and (l.list = 'wishlist' or l.alert_set_at is not null)
+            and (l.list = 'wishlist' or coalesce(l.alert_set_at, l.alert_added_at) is not null)
             and not exists (
               select 1 from web_sessions s where s.user_id = u.id
                 and s.created_at >= cutoff.at
@@ -242,7 +242,7 @@ export function pgPruneStores(
           returning 1
         ), cleared as (
           update member_game_lists l set alert_below_cents = null, alert_set_at = null,
-            alert_email = false, alert_discord = false
+            alert_added_at = null, alert_email = false, alert_discord = false
           from expired e where l.member_id = e.member_id and l.igdb_id = e.igdb_id
             and e.list = 'ignored'
           returning 1

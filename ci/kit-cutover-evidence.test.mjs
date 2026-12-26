@@ -1172,9 +1172,9 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1037: timestamps.slice(0, 38),
   });
   const catalog = ledgerPrefixes(ledgerJournal, "catalog");
-  assert.deepEqual(catalog, { 1059: timestamps });
+  assert.deepEqual(catalog, { 1061: timestamps });
   assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -1), "catalog"), {
-    1058: timestamps.slice(0, -1),
+    1059: timestamps.slice(0, -1),
   });
   const withGenresIndex = inputs.journal.slice(
     0,
@@ -1185,10 +1185,10 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   });
   assert.deepEqual(ledgerPrefixes(withGenresIndex), ledgerPrefixes(ledgerJournal));
   const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
-  assert.equal(verifyReady(200, ready, catalog), "1059");
+  assert.equal(verifyReady(200, ready, catalog), "1061");
   assert.throws(
     () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
-    /1059/,
+    /1061/,
   );
   for (const [mode, lastTag] of [
     ["reissue", "1038_announcement-send-claims"],
@@ -1200,7 +1200,7 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   }
   const last = ledgerJournal.at(-1);
   assert.throws(
-    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1060_later", when: last.when + 1 }]),
+    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1062_later", when: last.when + 1 }]),
     /approved cutover window/,
   );
   const unorderedTail = structuredClone(ledgerJournal);

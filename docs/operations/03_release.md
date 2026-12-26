@@ -33,7 +33,7 @@ What has to be true before production changes. It depends on how the change gets
    web version back by itself. The Tail and Jobs Workers deploy after the promotion, so a
    failure there leaves the new web version live.
 2. To take a bad web version out at once, run
-   `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the version
+   `scripts/rollback.sh production web <version-id>` with the version
    [recorded before the deploy](../runbook.md#deploy-and-record-the-rollback-pointer).
    This also brings back the settings that version had.
 3. Merge a fix or a revert. It deploys all three Workers. To turn off a setting that a config
@@ -52,7 +52,7 @@ None of these undoes a migration, a data change or a sent message. See
 | Result | a `deploy / production` commit status on the merge commit |
 | Migrations | applied by the deploy, expand-only: `Check` fails a PR that drops or renames a table or column or adds a `NOT NULL` column without a default ([db-migrations](../db-migrations.md#apply-web-migrations)) |
 
-Roll back by fixing forward: merge a fix or a revert and it deploys. A failed promotion already restored the previous version, and `npx wrangler rollback <version-id> --name two-web-next-production --yes` puts one back at once.
+Roll back by fixing forward: merge a fix or a revert and it deploys. A failed promotion already restored the previous version, and `scripts/rollback.sh production web <version-id>` puts one back at once.
 
 ## Previews
 
@@ -92,7 +92,7 @@ After a stable release, open the pull request that `finalize` prints.
 
 ## Recovering
 
-- A failed deploy leaves the previous version live (the script rolls back after the first traffic change). Fix the cause and merge, or re-run the failed run.
+- A failed deploy leaves the previous version live (the script rolls back after the first traffic change). Fix the cause and merge, or re-run the failed run. If somebody used `scripts/rollback.sh` since that run was requested, a re-run stops: start "Deploy production" anew ([why](../jobs-handoff.md#moving-web-or-jobs-while-a-release-runs)).
 - A failed publisher is never cancelled by a newer run. Fix the cause and re-run the failed jobs.
 - A release stuck as a draft holds no tag. Delete it and start again.
 - If `finalize` fails, re-run the failed jobs. It picks up the branch and pull request it already made. If it reports that the branch holds other changes, delete or rename that branch first.

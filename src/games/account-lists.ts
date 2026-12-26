@@ -206,7 +206,7 @@ export function accountGameLists(db: Db) {
                 and(
                   eq(lists.memberId, memberId),
                   eq(lists.list, "wishlist"),
-                  sql`${lists.alertSetAt} > ${lists.addedAt}`,
+                  eq(lists.alertAddedAt, lists.addedAt),
                 ),
               )
               .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
@@ -290,7 +290,9 @@ export function accountGameLists(db: Db) {
                 WHEN ${lists}.list = excluded.list THEN ${lists}.alert_below_cents END,
               alert_email = ${lists}.list = excluded.list AND ${lists}.alert_email,
               alert_discord = ${lists}.list = excluded.list AND ${lists}.alert_discord,
-              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END
+              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END,
+              alert_added_at = CASE
+                WHEN ${lists}.list = excluded.list THEN ${lists}.alert_added_at END
           RETURNING 1`);
         if (rows.length === 1) return true;
         await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);
@@ -336,6 +338,7 @@ export function accountGameLists(db: Db) {
             alertEmail: alert?.email ?? false,
             alertDiscord: alert?.discord ?? false,
             alertSetAt: alert ? sql`clock_timestamp()` : null,
+            alertAddedAt: alert ? lists.addedAt : null,
           })
           .where(
             and(

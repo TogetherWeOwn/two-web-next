@@ -368,8 +368,11 @@ configuration silently drops outbound work; it is not a successful probe.
    `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`.
    Enter it through the secure prompt, never a command argument, repo file or
    issue comment. Do not create/rotate/export credentials to run this drill.
-3. Deploy the app to staging by hand with `npx wrangler deploy --config web/wrangler.staging.jsonc`
-   after deploying the Tail Worker (staging no longer deploys on its own). That
+3. Deploy the app to staging by hand with `npm run deploy` after deploying the
+   Tail Worker (staging no longer deploys on its own). Run `npm ci` and
+   `npm ci --prefix web --include=dev` first, on a clean checkout. The command
+   uses `web/wrangler.staging.jsonc` and
+   [checks before traffic moves](jobs-handoff.md#rolling-back-with-stored-alerts). That
    Kit staging config attaches `tail_consumers: [{ service:
    "two-web-next-alerts" }]`. Do not deploy the Kit preview config as
    staging. CI dry-run builds both the staging Kit config and the preview config.
@@ -514,7 +517,7 @@ source traces or receipt streams; they may contain the invocation envelope.
 ## Rollback and containment
 
 Record the previous app **and Tail Worker** version IDs before deployment.
-For a code rollback use `npx wrangler rollback <previous-id>` for the app and
+For a code rollback use `scripts/rollback.sh production web <previous-id>` for the app and
 the protected `alerts` dispatch for the Tail Worker. Use the same green main SHA, the new version as
 `cutover_undo_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
 there is no previous Tail version: roll the app back to its recorded pre-Tail

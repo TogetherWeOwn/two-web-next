@@ -199,7 +199,7 @@ before owner-sensitive actions. These recipes are read-only.
    the exact head; the `/up` smoke in `scripts/deploy.sh production` (stable
    `release.yml`). The `e2e-staging` journeys and the one-click rollback workflow
    were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); production rollback is
-   `npx wrangler rollback <version-id> --name two-web-next-production --yes`
+   `scripts/rollback.sh production web <version-id>`
    to the recorded version ID.
 8. **Version-settle telemetry (rollback proof only).** The `served_versions`
    helper in the runbook queries Worker telemetry by `$metadata.service`

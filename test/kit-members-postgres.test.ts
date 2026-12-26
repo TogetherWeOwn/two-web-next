@@ -660,17 +660,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await tx`select 1 from games where igdb_id = 1 for no key update`;
             expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
           });
-          const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
-          const failed = delivery.deliver(me, [quote(999)], async (fired) => {
-            await other`select pg_terminate_backend(${backend!.pid})`;
-            return fired;
-          });
-          await expect(failed).rejects.toThrow("Price alert store query failed");
+          const cut = async (
+            rest: (fired: Fired[], current: () => Promise<Fired[]>) => unknown,
+          ) => {
+            const [mine] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+            return delivery.deliver(me, [quote(999)], async (fired, current) => {
+              await other`select pg_terminate_backend(${mine!.pid}, 2000)`;
+              await rest(fired, current);
+              return fired;
+            });
+          };
+          // The connection dies before the message: the alert waits for the next run.
+          const unsent = cut((_fired, current) => current());
+          await expect(unsent).rejects.toThrow("Price alert store query failed");
           expect((await lists.read(me)).alerts.alpha).toEqual(discord);
-          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
+          // It dies after the message: the alert is used up all the same.
+          expect(await cut(() => {})).toBe(1);
           expect((await lists.read(me)).alerts.alpha).toBeUndefined();
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          // An alert saved again during that send is a new one.
           await lists.setAlert(me, "alpha", discord);
+          const again = () => other`update member_game_lists set alert_set_at = clock_timestamp()
+            where member_id = ${me} and igdb_id = 1`;
+          expect(await cut(again)).toBe(0);
+          expect((await lists.read(me)).alerts.alpha).toEqual(discord);
           const used = await delivery.deliver(me, quotes, async (fired, current) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
             await other`update member_game_lists set alert_below_cents = 1500,
@@ -704,6 +717,116 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await fixture.db.update(memberGameLists).set({ list, addedAt: sql`now()` }).where(mine);
         expect(await delivery.deliver(me, [quote(1)], async (f) => f)).toBe(0);
         expect(await delivery.dueGames(40)).toEqual([]);
+      });
+
+      it("keeps an alert off after list moves an older Worker queued behind its save", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const older = postgres(url.href, {
+          max: 3,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        // The list move as Workers before migration 1050 write it, without the alert columns.
+        const move = (list: string) =>
+          older.begin(async (tx) => {
+            await tx`select 1 from users where id = ${me} for no key update`;
+            await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 1, ${list})
+              on conflict (member_id, igdb_id) do update set list = excluded.list, added_at = case
+                when member_game_lists.list = excluded.list then member_game_lists.added_at
+                else now() end`;
+          });
+        const send = vi.fn(async (fired: Fired[]) => fired);
+        const deliver = () =>
+          alertDeliveryStore(fixture.db).deliver(
+            me,
+            [{ igdbId: 1, steamAppId: "440", cents: 900 }],
+            send,
+          );
+        await lists.set(me, 1, "wishlist");
+        try {
+          const queued: Promise<unknown>[] = [];
+          await older.begin(async (tx) => {
+            const writes = [
+              () => lists.setAlert(me, "alpha", alert),
+              () => move("ignored"),
+              () => move("wishlist"),
+            ];
+            await tx`select 1 from users where id = ${me} for no key update`;
+            for (const [index, write] of writes.entries()) {
+              queued.push(write());
+              await vi.waitFor(async () => {
+                const waiting = await tx`select 1 from pg_locks where not granted
+                  and (relation = 'users'::regclass or pg_backend_pid() = any(pg_blocking_pids(pid)))`;
+                expect(waiting.length).toBe(index + 1);
+              });
+            }
+          });
+          await Promise.all(queued);
+        } finally {
+          await older.end();
+        }
+        expect((await lists.read(me)).wishlist).toHaveLength(1);
+        expect((await lists.read(me)).alerts).toEqual({});
+        expect(await deliver()).toBe(0);
+        expect(send).not.toHaveBeenCalled();
+        expect(await lists.setAlert(me, "alpha", alert)).toBe(true);
+        expect(await deliver()).toBe(1);
+        expect(send).toHaveBeenCalledOnce();
+      });
+
+      it("keeps the copied list date only while an alert has a channel on", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const both = { belowCents: 1000, email: true, discord: true };
+        const email = { ...both, discord: false };
+        const discord = { ...both, email: false };
+        const deliver = (channel: "discord" | "email") =>
+          alertDeliveryStore(fixture.db, channel).deliver(
+            me,
+            [{ igdbId: 1, steamAppId: "440", cents: 900 }],
+            async (fired) => fired,
+          );
+        const ends: [string, typeof both, () => Promise<unknown>, typeof both | null][] = [
+          ["same list again", both, () => lists.set(me, 1, "wishlist"), both],
+          ["Discord sent first", both, () => deliver("discord"), email],
+          ["email sent first", both, () => deliver("email"), discord],
+          [
+            "address withdrawn",
+            both,
+            () => alertEmailStore(fixture.db).stop({ memberId: me }),
+            discord,
+          ],
+          ["list move", both, () => lists.set(me, 1, "ignored"), null],
+          ["cancelled", both, () => lists.setAlert(me, "alpha", null), null],
+          ["stop link", both, () => stopPriceAlerts(fixture.db, me), null],
+          ["last Discord sent", discord, () => deliver("discord"), null],
+          ["last email sent", email, () => deliver("email"), null],
+          [
+            "email-only address withdrawn",
+            email,
+            () => alertEmailStore(fixture.db).stop({ memberId: me }),
+            null,
+          ],
+        ];
+        for (const [name, alert, end, left] of ends) {
+          await alertEmailStore(fixture.db).stop({ memberId: me });
+          await confirmFixtureEmail(me);
+          await lists.set(me, 1, "wishlist");
+          expect(await lists.setAlert(me, "alpha", alert), name).toBe(true);
+          await end();
+          const [row] = await fixture.db
+            .select()
+            .from(memberGameLists)
+            .where(and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 1)));
+          expect(row!.alertAddedAt, name).toEqual(left && row!.addedAt);
+          expect((await lists.read(me)).alerts, name).toEqual(left ? { alpha: left } : {});
+        }
       });
 
       it("confirms a live address once, scopes withdrawal and cascades erasure", async () => {
@@ -1288,8 +1411,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alertEmail: true,
           alertDiscord: true,
           alertSetAt: old,
+          alertAddedAt: new Date(0),
         };
         const row = { igdbId: GAME, addedAt: new Date(0), list: "wishlist" as const };
+        // An older Worker ended this alert and left its copied list date.
+        const leftover = {
+          ...row,
+          igdbId: OTHER_GAME,
+          list: "ignored",
+          alertAddedAt: new Date(0),
+        } as const;
         await pool.db.update(users).set({ updatedAt: old });
         await pool.db.update(users).set({ updatedAt: edge }).where(eq(users.id, MODERATOR.userId));
         await pool.db.update(users).set({ updatedAt: now }).where(eq(users.id, SUBJECT.userId));
@@ -1305,6 +1436,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { ...row, ...alert, memberId: MODERATOR.userId },
           { ...row, ...alert, memberId: SUBJECT.userId },
           { ...row, ...alert, list: "ignored", memberId: OUTSIDER.userId },
+          { ...leftover, memberId: OUTSIDER.userId },
           { ...row, ...alert, memberId: staleRoster },
         ]);
         const edition = {
@@ -1325,7 +1457,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await pruneModelTables(pgPruneStores(pruneClient), now)).not.toHaveProperty(
           "memberGameLists",
         );
-        expect(await pool.db.$count(memberGameLists)).toBe(5);
+        expect(await pool.db.$count(memberGameLists)).toBe(6);
         expect(await pool.db.$count(memberGameEditions)).toBe(5);
         const confirmed = (memberId: string) => ({ memberId, confirmedAt: old, expiresAt: edge });
         await seedAlertEmails(pruneClient, {
@@ -1334,7 +1466,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
         const stores = pgPruneStores(pruneClient, { accountRetention: true });
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({
-          memberGameLists: 3,
+          memberGameLists: 4,
           memberAlertEmails: 2,
         });
         const editions = await pool.db.select().from(memberGameEditions);
@@ -1354,7 +1486,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           [MODERATOR.userId, SUBJECT.userId, staleRoster].sort(),
         );
         const kept = await pool.db.select().from(memberGameLists).orderBy(memberGameLists.memberId);
-        expect(kept).toHaveLength(4);
+        expect(kept).toHaveLength(5);
+        const forgotten = kept.filter((r) => r.memberId === OUTSIDER.userId);
+        expect(forgotten.map((r) => r.alertAddedAt)).toEqual([null, null]);
         expect(kept).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ memberId: MODERATOR.userId, ...alert }),

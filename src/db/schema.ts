@@ -104,6 +104,8 @@ export const memberGameLists = pgTable(
     alertEmail: boolean("alert_email").notNull().default(false),
     alertDiscord: boolean("alert_discord").notNull().default(false),
     alertSetAt: timestamp("alert_set_at", { withTimezone: true }),
+    // The added_at this alert was saved for. Every Worker version changes added_at on a list move.
+    alertAddedAt: timestamp("alert_added_at", { withTimezone: true }),
   },
   (t) => [
     primaryKey({ columns: [t.memberId, t.igdbId] }),
