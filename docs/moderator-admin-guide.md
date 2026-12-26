@@ -419,7 +419,9 @@ leave-page warning for unsaved changes (including after a rejected Save).
    trying again. Validation refusals also return to review with a specific reason.
 6. Successful publication lands on the live member detail page with **Published.
    Members can now see this event.** The editor and list still offer their direct
-   Publish actions; those keep the existing editor landing.
+   Publish actions; those keep the existing editor landing. If someone saved the
+   event after you opened that page, nothing publishes and the review opens with
+   the latest saved record.
 
 The preview adds its own chrome around the member page and does not duplicate it.
 
