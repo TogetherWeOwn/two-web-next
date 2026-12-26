@@ -4,7 +4,8 @@ import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
 import { steamSyncEnabled } from "../steam/sync";
 import { type GameListKind, isGameListKind, isPriceAlert, type PriceAlert } from "./account-lists";
-import { gameOfferHref, type OfferSelection, offerInUrl } from "./offer-selection";
+import { gameOfferHref } from "./offer-link";
+import { type OfferSelection, offerInUrl } from "./offer-selection";
 import { catalogBuildEnabled } from "./routes";
 
 export const ACCOUNT_GAME_LIST_PATH = "/account/games";

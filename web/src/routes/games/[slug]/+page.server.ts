@@ -16,13 +16,8 @@ import { readGroupFeed } from "../../../../../src/games/group-feed";
 import { groupOpening } from "../../../../../src/games/group-opening";
 import { guestGameKey } from "../../../../../src/games/guest-games";
 import { guestGames, saveResult } from "../../../../../src/games/guest-games-route";
-import {
-  gameOfferHref,
-  isSameDeal,
-  isSameOffer,
-  offerInUrl,
-  offerKey,
-} from "../../../../../src/games/offer-selection";
+import { gameOfferHref, offerKey } from "../../../../../src/games/offer-link";
+import { isSameDeal, isSameOffer, offerInUrl } from "../../../../../src/games/offer-selection";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";

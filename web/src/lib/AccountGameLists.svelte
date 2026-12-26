@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { AccountGameLists, SavedEdition } from "../../../src/games/account-lists";
-import { gameOfferHref } from "../../../src/games/offer-selection";
+import { gameOfferHref } from "../../../src/games/offer-link";
 
 let {
   lists,
