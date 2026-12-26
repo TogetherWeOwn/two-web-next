@@ -450,7 +450,27 @@ describe("aggregator authoritative verdicts, stall deadline, and malformed paylo
     expect(warnings).toEqual([]);
   });
 
-  it("enforces the exact 5000ms aggregator deadline, clears timers on fast replies, and falls back locally", async () => {
+  it("clears aggregator deadline timers on fast replies", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const agg = makeDurableAggregator();
+    const fx = makeTailFixture({
+      nowStart: T0,
+      fetch: vi.fn(async (target: string, init?: RequestInit) =>
+        healthySyntheticOrUp(target, 200, init),
+      ) as unknown as typeof fetch,
+    });
+    const env = { ...UP_ENV, ALERT_AGGREGATOR: agg.namespace };
+    const before = vi.getTimerCount();
+    await fx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, T0)),
+      env,
+    );
+    await fx.worker.scheduled(fx.event, env);
+    expect(vi.getTimerCount()).toBe(before);
+  });
+
+  it("enforces the exact 5000ms aggregator deadline across stalled headers and stalled json()", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0);
     const pendingObserve = deferred<Response>();
@@ -516,6 +536,68 @@ describe("aggregator authoritative verdicts, stall deadline, and malformed paylo
     await s2;
     expect(fx.contents().filter((c) => c.event === "uptime.down")).toHaveLength(1);
     pendingHealth.resolve(new Response(null, { status: 200 }));
+
+    let jsonStarted = 0;
+    const stalledJsonNs = makeAggregatorNamespace(
+      (req) =>
+        new Promise<Response>((resolve) => {
+          const path = new URL(req.url).pathname;
+          if (path === "/spike-result" || path === "/health-result") {
+            resolve(Response.json(null));
+            return;
+          }
+          setTimeout(() => {
+            resolve({
+              ok: true,
+              status: 200,
+              json: () => {
+                jsonStarted += 1;
+                return deferred<unknown>().promise;
+              },
+            } as unknown as Response);
+          }, 2_000);
+        }),
+    );
+    const jsonFx = makeTailFixture({
+      nowStart: T0,
+      fetch: vi.fn(async (target: string, init?: RequestInit) =>
+        healthySyntheticOrUp(target, 503, init),
+      ) as unknown as typeof fetch,
+    });
+    const jsonEnv = { ...UP_ENV, ALERT_AGGREGATOR: stalledJsonNs };
+
+    let observeDone = false;
+    const observeWork = jsonFx.worker
+      .tail(
+        Array.from({ length: 5 }, () => fetchTrace(500, T0)),
+        jsonEnv,
+      )
+      .then(() => {
+        observeDone = true;
+      });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(jsonStarted).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(observeDone).toBe(false);
+    expect(jsonFx.contents()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await observeWork;
+    expect(observeDone).toBe(true);
+    expect(jsonFx.contents().filter((c) => c.event === "error.spike")).toHaveLength(1);
+
+    let healthDone = false;
+    const healthWork = jsonFx.worker.scheduled(jsonFx.event, jsonEnv).then(() => {
+      healthDone = true;
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(jsonStarted).toBe(2);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(healthDone).toBe(false);
+    expect(jsonFx.health.snapshot().downSince).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await healthWork;
+    expect(healthDone).toBe(true);
+    expect(jsonFx.health.snapshot().downSince).toBe(T0);
   });
 
   it.each([
@@ -531,37 +613,35 @@ describe("aggregator authoritative verdicts, stall deadline, and malformed paylo
     },
     { label: "wrong shape array", res: () => Response.json([]), reason: "wrong-shape" },
     { label: "wrong shape empty object", res: () => Response.json({}), reason: "wrong-shape" },
-    {
-      label: "NaN spike requests",
-      res: () => parsedJsonResponse({ ...wellFormedSpike, requests: Number.NaN }),
+    ...(["requests", "errors", "crashes", "error_rate", "window_seconds"] as const).flatMap(
+      (field) =>
+        (
+          [
+            ["NaN", Number.NaN],
+            ["Infinity", Number.POSITIVE_INFINITY],
+            ["-Infinity", Number.NEGATIVE_INFINITY],
+            ["negative", -1],
+            ["string", "5"],
+          ] as const
+        ).map(([badLabel, badValue]) => ({
+          label: `spike ${field}=${badLabel}`,
+          res: () => parsedJsonResponse({ ...wellFormedSpike, [field]: badValue }),
+          reason: "wrong-shape",
+        })),
+    ),
+    ...(
+      [
+        ["NaN", Number.NaN],
+        ["Infinity", Number.POSITIVE_INFINITY],
+        ["-Infinity", Number.NEGATIVE_INFINITY],
+        ["negative", -5],
+        ["string", "121000"],
+      ] as const
+    ).map(([badLabel, badValue]) => ({
+      label: `health downMs=${badLabel}`,
+      res: () => parsedJsonResponse({ downMs: badValue, attemptId: "health-attempt-1" }),
       reason: "wrong-shape",
-    },
-    {
-      label: "Infinity spike errors",
-      res: () => parsedJsonResponse({ ...wellFormedSpike, errors: Number.POSITIVE_INFINITY }),
-      reason: "wrong-shape",
-    },
-    {
-      label: "negative spike requests",
-      res: () => parsedJsonResponse({ ...wellFormedSpike, requests: -1 }),
-      reason: "wrong-shape",
-    },
-    {
-      label: "NaN downMs",
-      res: () => parsedJsonResponse({ downMs: Number.NaN, attemptId: "health-attempt-1" }),
-      reason: "wrong-shape",
-    },
-    {
-      label: "Infinity downMs",
-      res: () =>
-        parsedJsonResponse({ downMs: Number.POSITIVE_INFINITY, attemptId: "health-attempt-1" }),
-      reason: "wrong-shape",
-    },
-    {
-      label: "negative downMs",
-      res: () => parsedJsonResponse({ downMs: -5, attemptId: "health-attempt-1" }),
-      reason: "wrong-shape",
-    },
+    })),
   ])("warns aggregator.fallback ($label) and falls back locally", async ({ res, reason }) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const badNs = makeAggregatorNamespace(async () => res());

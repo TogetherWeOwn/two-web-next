@@ -483,8 +483,62 @@ describe("webhook delivery settlement, redirect mode, and cleanup", () => {
     }
   });
 
-  it("enforces exact 5000ms webhook deadline, clears timer on fast delivery, frees mute, and swallows late rejections", async () => {
+  it("enforces exact 5000ms webhook deadline on ordinary and scheduled paths, clears timers, frees mute, and swallows late rejections", async () => {
     vi.useFakeTimers();
+    const stalledOrdinary = deferred<Response>();
+    const ordinaryStarted = deferred<void>();
+    let ordinaryPosts = 0;
+    const ordinaryFx = makeTailFixture({
+      nowStart: T0,
+      fetch: vi.fn((_target: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          ordinaryPosts += 1;
+          if (ordinaryPosts === 1) {
+            ordinaryStarted.resolve();
+            return stalledOrdinary.promise;
+          }
+          return Promise.resolve(new Response(null, { status: 200 }));
+        }
+        return Promise.resolve(new Response(null, { status: 200 }));
+      }) as unknown as typeof fetch,
+    });
+    const alertLine = JSON.stringify({
+      level: "critical",
+      event: "error.alert",
+      fingerprint: "StallOrdinary@/",
+      route: "/",
+    });
+    const traces = [
+      fetchTrace(500, T0, MAIN_SCRIPT, SHA_A, [
+        { level: "error", timestamp: T0, message: [alertLine] },
+      ]),
+    ];
+
+    let ordinarySettled = false;
+    const ordinaryWork = ordinaryFx.worker.tail(traces, BASE_ENV).then(() => {
+      ordinarySettled = true;
+    });
+    await ordinaryStarted.promise;
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(ordinarySettled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await ordinaryWork;
+    expect(ordinarySettled).toBe(true);
+    expect(ordinaryFx.receipts()[0]).toMatchObject({
+      event: "error.alert",
+      delivery: "ops.alert.delivery_failed",
+    });
+
+    stalledOrdinary.reject(new Error(SECRET_LEAK));
+    await Promise.resolve();
+
+    await ordinaryFx.worker.tail(traces, BASE_ENV);
+    expect(ordinaryFx.receipts()[1]).toMatchObject({
+      event: "error.alert",
+      delivery: "ops.alert.delivered",
+    });
+    expect(vi.getTimerCount()).toBe(0);
+
     const stalledPost = deferred<Response>();
     let postCount = 0;
     const fx = makeTailFixture({
