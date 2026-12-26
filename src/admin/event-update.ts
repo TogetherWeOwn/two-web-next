@@ -14,6 +14,7 @@ import {
   StaleSaveError,
 } from "./save-baseline";
 import { type EventRow, getEvent, NotFoundError, updateEvent } from "./store";
+import { dirty } from "./store-shared";
 import {
   isKnownTimezone,
   parseHumanEventForm,
@@ -48,6 +49,32 @@ export async function eventValues(row: EventRow): Promise<Record<string, unknown
   };
 }
 
+function savedTimes(row: EventRow) {
+  return {
+    startsAtUtc: Number.isFinite(row.startsAt.getTime()) ? row.startsAt.toISOString() : undefined,
+    endsAtUtc: Number.isFinite(row.endsAt.getTime()) ? row.endsAt.toISOString() : undefined,
+  };
+}
+
+/** The same save sent again after its answer was lost: the record already holds every value. */
+function alreadySaved(row: EventRow, values: Record<string, unknown>): boolean {
+  try {
+    const { startsAtUtc, endsAtUtc, ...input } = parseHumanEventForm(values, savedTimes(row));
+    const submitted = { ...input, startsAt: startsAtUtc, endsAt: endsAtUtc };
+    return Object.keys(dirty<Record<string, unknown>>(row, submitted)).length === 0;
+  } catch (err) {
+    if (err instanceof ValidationError) return false;
+    throw err;
+  }
+}
+
+function eventSaved(c: Context<QueuePreviewVars>, row: EventRow) {
+  return c.redirect(
+    `/admin/events/${row.eventKey}${row.status === "draft" ? "?saved=1" : ""}`,
+    303,
+  );
+}
+
 export async function submitEventUpdate(c: Context<QueuePreviewVars>, key: string) {
   const db = await dbFor(c);
   if (!db) return writeUnavailable(c);
@@ -61,16 +88,8 @@ export async function submitEventUpdate(c: Context<QueuePreviewVars>, key: strin
   if (baseline !== (await eventSaveBaseline(existing))) {
     return refusedEventSave(c, existing, values, 409);
   }
-  const carriers = {
-    startsAtUtc: Number.isFinite(existing.startsAt.getTime())
-      ? existing.startsAt.toISOString()
-      : undefined,
-    endsAtUtc: Number.isFinite(existing.endsAt.getTime())
-      ? existing.endsAt.toISOString()
-      : undefined,
-  };
   try {
-    const input = parseHumanEventForm(values, carriers);
+    const input = parseHumanEventForm(values, savedTimes(existing));
     const { row, writeBack, childWriteBacks } = await updateEvent(
       db,
       c.get("adminActor"),
@@ -80,10 +99,7 @@ export async function submitEventUpdate(c: Context<QueuePreviewVars>, key: strin
     );
     if (writeBack) await dispatchWriteBack(c.env, writeBack, c.get("requestId"));
     for (const wb of childWriteBacks) await dispatchWriteBack(c.env, wb, c.get("requestId"));
-    return c.redirect(
-      `/admin/events/${row.eventKey}${row.status === "draft" ? "?saved=1" : ""}`,
-      303,
-    );
+    return eventSaved(c, row);
   } catch (err) {
     if (err instanceof NotFoundError) return eventNotFound(c);
     if (err instanceof StaleSaveError) {
@@ -117,6 +133,7 @@ function refusedEventSave(
   values: Record<string, unknown>,
   status: 400 | 409,
 ) {
+  if (status === 409 && alreadySaved(row, values)) return eventSaved(c, row);
   let errors: Record<string, string> = {};
   try {
     parseHumanEventForm(values);
