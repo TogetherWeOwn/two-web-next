@@ -920,10 +920,9 @@ candidate selects the separate explicit redeploy/recovery route. Apply the
 [production release gate](operations/03_release.md#production-release-gate).
 `migrations_applied=true` does not bypass
 default ancestry admission, and neither does an empty-SHA manual dispatch.
-Ordinary mode also checks the production homepage in preflight and again under
-the production mutation lock. A Kit response or an inconclusive renderer check
-blocks the Hono upload even with an explicit SHA. Kit releases use the explicit
-staged cutover path.
+Before the SvelteKit cutover finished, ordinary mode also refused to upload Hono
+while production served Kit. Every production deploy now uploads the SvelteKit
+Worker, and no workflow runs that renderer check.
 If the ordinary recovery route still cannot read the live commit after the
 migration gate's retries, including when `/up` keeps returning 503 with a
 revision, restore the successful `/up` response or use the audited
@@ -2479,11 +2478,13 @@ hub and `/deals?store=<slug>` pages. Cache API entries are local to each
 location, keyed by URL and edge version, and live at most 60 seconds. The origin
 grants the TTL in `x-two-deals-edge-document` only to the fixed-header fill. The
 grant shrinks to one second before the soonest offer `valid_until`, or before an
-older quote that supplies a discount expires, and is withheld near expiry. So a
-cached page does not show an expired offer or discount. A page rendered
-while the price service was unavailable can stay cached for up to 60 seconds, and
-a Kit-only deploy or flag change does not clear entries before they expire. Responses carry
-`Cache-Control: private, no-store` and `x-two-deals-cache: HIT|MISS`.
+older quote that supplies a discount expires, and is withheld near expiry. Offers
+that a quote keeps off the page count too, because they return when the quote
+expires. So a cached page does not show an expired offer or discount, or miss a
+returning offer. A page rendered while the price service was unavailable can stay
+cached for up to 60 seconds, and a Kit-only deploy or flag change does not clear
+entries before they expire. Responses carry `Cache-Control: private, no-store`
+and `x-two-deals-cache: HIT|MISS`.
 
 The Worker bypasses the cache for any cookie, authorization, GPC, conditional,
 range or prefetch header, any method but GET, and any query other than one

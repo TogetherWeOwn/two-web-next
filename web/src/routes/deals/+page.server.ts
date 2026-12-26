@@ -78,8 +78,8 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const maxUsdCents = dealsBudgetCents(budgetParam);
   const invalidBudget =
     repeatBudget !== undefined || (budgetParam !== "" && maxUsdCents === undefined);
-  const deals = invalidBudget
-    ? []
+  const { deals, expiring } = invalidBudget
+    ? { deals: [], expiring: [] }
     : await readDealsHub(
         env,
         { route: "/deals", requestId: locals.requestId },
@@ -107,7 +107,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const edgeTtl =
     isDataRequest || locals.restoredWrite
       ? null
-      : dealsEdgeDocumentTtl(request, env.APP_URL, deals);
+      : dealsEdgeDocumentTtl(request, env.APP_URL, expiring);
   if (edgeTtl) setHeaders({ [DEALS_EDGE_DOCUMENT]: edgeTtl });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;

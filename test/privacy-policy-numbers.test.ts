@@ -5,10 +5,13 @@ import { parse } from "@babel/parser";
 import traverse from "@babel/traverse";
 import type { Identifier } from "@babel/types";
 import { describe, expect, it } from "vitest";
+import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import {
   JOURNEY_TTL_SECONDS as JOIN_JOURNEY_TTL_SECONDS,
   STATE_TTL_SECONDS as JOIN_STATE_TTL_SECONDS,
 } from "../src/join/route-shared";
+import { accountGameListsEnabled } from "../src/games/account-list-route";
+import { GUEST_GAMES_TTL_SECONDS } from "../src/games/guest-games-route";
 import { THROTTLE_COUNTER_RETENTION_MINUTES } from "../src/join/service";
 import { MEMBER_ACCESS_LOG_RETENTION_DAYS } from "../src/jobs/constants";
 import {
@@ -190,6 +193,7 @@ const PINNED_COOKIE_LIFETIMES = [
   "STATE_TTL_SECONDS",
   "JOURNEY_TTL_SECONDS",
   "WRITE_RECOVERY_TTL_SECONDS",
+  "GUEST_GAMES_TTL_SECONDS",
 ];
 
 function cookieCalls(text: string): string[] {
@@ -212,6 +216,7 @@ const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route-shared.ts"],
   JOURNEY_TTL_SECONDS: ["src/join/route-shared.ts", "src/return-journey.ts"],
   WRITE_RECOVERY_TTL_SECONDS: ["src/write-recovery.tsx"],
+  GUEST_GAMES_TTL_SECONDS: ["src/games/guest-games-route.ts"],
 };
 
 type ImportEntry = { local: string; imported: string; source: string };
@@ -482,6 +487,12 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(offenders, "every cookie lifetime in src must be one of the pinned constants").toEqual(
       [],
     );
+  });
+
+  it("keeps saved-edition cookies off in production until the policy states their lifetime", () => {
+    const { vars } = readWranglerConfig(read("web/wrangler.production.jsonc"));
+    const stated = mentions(POLICY_MARKDOWN, `${GUEST_GAMES_TTL_SECONDS / 86_400} days`);
+    expect(accountGameListsEnabled(vars) && !stated).toBe(false);
   });
 
   it.each([
