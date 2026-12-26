@@ -442,7 +442,9 @@ The preview adds its own chrome around the member page and does not duplicate it
   status still says `published`; the admin `past` filter need not include every
   ended event.
 - Cancelled/past event fields can still be edited, but saving does not reopen the
-  event. For the edited event itself, published/cancelled saves attempt asynchronous
+  event. A `past` event refuses a new end time in the future and says so; create a
+  new event instead. The parent of a weekly series is exempt, because saving it
+  still moves later occurrences. For the edited event itself, published/cancelled saves attempt asynchronous
   Discord write-back; draft/past saves do not. Saving a series parent can also
   shift children and enqueue their write-backs, regardless of the parent's status
   (see **Weekly series** below). Do not repeatedly save/publish to force a queue repair.
