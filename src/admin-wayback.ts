@@ -1,3 +1,5 @@
+import { decodeRoutePath } from "./http/path";
+
 export interface AdminWayBack {
   href: string;
   label: string;
@@ -9,7 +11,8 @@ export function adminWayBackForStatus(status: number, path: string): AdminWayBac
 }
 
 export function adminWayBack(path: string): AdminWayBack | null {
-  const clean = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  const decoded = decodeRoutePath(path);
+  const clean = decoded.length > 1 && decoded.endsWith("/") ? decoded.slice(0, -1) : decoded;
   if (clean !== "/admin" && !clean.startsWith("/admin/")) return null;
   if (clean === "/admin/events") {
     return { href: "/admin/events/new", label: "Back to the new event form" };

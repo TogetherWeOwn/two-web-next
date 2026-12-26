@@ -9,7 +9,8 @@ export const KIT_SOURCE_EVIDENCE_ROUTES = ["GET", ...SOURCE_EVIDENCE_REFUSED_MET
       reads: "public",
       dynamic: {
         id: "/admin/queue/source-evidence/[id]",
-        matches: (raw: string) => /^\/admin\/queue\/source-evidence\/[^/%]+$/.test(raw),
+        encoding: "decoded",
+        matches: (decoded: string) => /^\/admin\/queue\/source-evidence\/[^/]+$/.test(decoded),
       },
     }) as const,
 );

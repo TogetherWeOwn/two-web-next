@@ -2,6 +2,7 @@ import { requestContext } from "../http/context";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
+import { decodeRoutePath } from "../http/path";
 import { crossOriginRefusal } from "../same-origin";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { adminGuard } from "./guard";
@@ -25,7 +26,8 @@ const routes = [
     reads: "public",
     dynamic: {
       id: "/admin/queue/failed/[id]/redispatch",
-      matches: (raw: string, decoded: string) => raw === decoded && literalPath.test(raw),
+      encoding: "decoded",
+      matches: (decoded: string) => literalPath.test(decoded),
     },
   },
 ] as const;
@@ -43,7 +45,7 @@ export function kitQueueRedispatchFamily(env: Env) {
 }
 
 export async function fetchKitQueueRedispatch(request: Request, env: Env, requestId: string) {
-  const pathname = new URL(request.url).pathname;
+  const pathname = decodeRoutePath(new URL(request.url).pathname);
   const selector = literalPath.exec(pathname)?.[1];
   if (request.method !== "POST" || !selector) return new Response("404 Not Found", { status: 404 });
 

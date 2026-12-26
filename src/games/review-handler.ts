@@ -18,6 +18,8 @@ function route(method: string, path: string, id: string) {
     reads: "public",
     dynamic: {
       id,
+      encoding: "literal",
+      literalReason: "Catalog game review endpoints match only canonical unencoded slugs.",
       matches: (raw: string, decoded: string) => {
         const match = raw === decoded ? reviewPath.exec(raw) : null;
         return match !== null && (match[2] ?? "") === id.slice("/game-reviews/[slug]".length);
