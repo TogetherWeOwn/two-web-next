@@ -459,7 +459,7 @@ describe("non-session writes: reasons, never a recovery bounce", () => {
       headers: { cookie: dead.cookie, origin: f.env.APP_URL },
     });
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/");
+    expect(res.headers.get("location")).toBe("/?n=signout_incomplete");
     expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-two_session="))).toBe(true);
     expect(await f.sessions.get(dead.tokenHash)).toBeNull();
     void prod;

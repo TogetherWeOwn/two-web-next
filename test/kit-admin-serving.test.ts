@@ -32,8 +32,11 @@ it.each([
   ["https://togetherweown.com", operator, false, true],
   [loopback, operator, true, false],
   [loopback, operator + "/", false, false],
-  [loopback, "/admin/%6fps-overrides", false, false],
-] as const)("checks literal admin admission for %s %s data %s", (app, path, data, expected) => {
+  [loopback, "/admin/%6fps-overrides", false, true],
+  [loopback, "/admin/%256fps-overrides", false, false],
+  [loopback, "/admin%2Fops-overrides", false, false],
+  [loopback, "/admin/%ZZ", false, false],
+] as const)("checks admin admission for %s %s data %s", (app, path, data, expected) => {
   const url = new URL(path, app);
   expect(admitsKitAdmin(new Request(url), url, data, app)).toBe(expected);
 });
@@ -158,7 +161,8 @@ it.each([
   { origin: loopback, host: "untrusted.example", owned: false },
   { origin: loopback, method: "POST", owned: false },
   { origin: loopback, path: `${featuredBookmarks}/91.2/edit`, owned: false },
-  { origin: loopback, path: `${featuredBookmarks}/%39/edit`, owned: false },
+  { origin: loopback, path: `${featuredBookmarks}/%39/edit`, owned: true },
+  { origin: loopback, path: `${featuredBookmarks}/%2539/edit`, owned: false },
   { origin: loopback, path: `${featuredBookmarks}/%ZZ/edit`, owned: false },
   { origin: loopback, path: `${featuredBookmarks}/91/edit/`, owned: false },
   { origin: loopback, isDataRequest: true, owned: false },
@@ -207,7 +211,8 @@ it.each([
   { origin: STAGING_APP_URL, method: "HEAD", owned: true },
   { origin: "https://togetherweown.com", owned: true },
   { origin: loopback, requestOrigin: "http://127.0.0.1:8788", owned: false },
-  { origin: loopback, path: `${events}/%63reate`, owned: false },
+  { origin: loopback, path: `${events}/%63reate`, owned: true },
+  { origin: loopback, path: `${events}/%2563reate`, owned: false },
   { origin: loopback, path: `${events}/cre%ZZate`, owned: false },
   { origin: loopback, path: `${legacyCreate}/`, owned: false },
   { origin: loopback, path: `${legacyCreate}/__data.json`, owned: false },
@@ -427,7 +432,7 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
     request("GET"),
     request("POST", "/"),
     request("POST", "/extra"),
-    new Request(`${loopback}${path.replace("seed", "%73eed")}`, { method: "POST" }),
+    new Request(`${loopback}${path.replace("seed", "%2573eed")}`, { method: "POST" }),
   ]) {
     expect(await (await dispatchHookRequest(context(fallback), deps)).text()).toBe("fallback");
     expect(resolveUnmatched).toHaveBeenLastCalledWith(fallback);
@@ -471,7 +476,8 @@ const adminOwnershipCases = [
   { origin: STAGING_APP_URL, owned: true },
   { origin: loopback, method: "GET", owned: false },
   { origin: loopback, trailingSlash: true, owned: false },
-  { origin: loopback, encoded: true, owned: false },
+  { origin: loopback, encoded: true, owned: true },
+  { origin: loopback, doubleEncoded: true, owned: false },
   { origin: loopback, host: "untrusted.example", owned: false },
   { origin: loopback, isDataRequest: true, owned: false },
   { origin: loopback, routeId: null, owned: false },
@@ -495,13 +501,19 @@ it.each(
     route,
     trailingSlash,
     encoded,
+    doubleEncoded,
     host,
     method = "POST",
     isDataRequest = false,
     routeId = route,
     owned,
   }) => {
-    const url = new URL(encoded ? path.replace("/12/", "/%312/") : path, origin);
+    const rawPath = doubleEncoded
+      ? path.replace("/12/", "/%25312/")
+      : encoded
+        ? path.replace("/12/", "/%312/")
+        : path;
+    const url = new URL(rawPath, origin);
     if (trailingSlash) url.pathname += "/";
     const request = new Request(url, { method, headers: { origin, host: host ?? url.host } });
     const sessionFor = vi.fn(async () => ({

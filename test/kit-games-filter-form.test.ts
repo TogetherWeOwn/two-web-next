@@ -575,6 +575,15 @@ describe("Games page focus order", () => {
     expect(focusOrder(html)).toEqual(expect.arrayContaining(controls));
   });
 
+  it("loads the in-page search with the title search, and only then", () => {
+    const scripts = (html: string) =>
+      elements(parse(html)).flatMap((element) =>
+        element.tagName === "script" ? [attr(element, "src") ?? ""] : [],
+      );
+    expect(scripts(render("", {}))).toContain("/islands/games-search.js");
+    expect(scripts(render("", { titleSearch: null }))).not.toContain("/islands/games-search.js");
+  });
+
   const jumps = (html: string) =>
     mainElements(html)
       .filter((element) => element.tagName === "a" && attr(element, "href")?.startsWith("#"))

@@ -1,6 +1,6 @@
 # Release runbook
 
-How TWO web ships. **Every merge to `main` deploys production**, with no approval after the merge: `.github/workflows/deploy-production.yml` runs `scripts/deploy.sh`, which applies migrations, uploads a Worker version, promotes it 5% → 50% → 100% with smoke and error-rate checks (rolling back by itself on a failure), then deploys the alert Tail Worker and the Jobs Worker. What gates production is the required `Check` job and review before the merge. The deploy details are in [the runbook](../runbook.md#deploy-and-record-the-rollback-pointer).
+How TWO web ships. **Every merge to `main` deploys production**, with no approval after the merge: `.github/workflows/deploy-production.yml` runs `scripts/deploy.sh`, which applies migrations, uploads a Worker version, promotes it 5% → 50% → 100% with smoke and error-rate checks (on a failure it tries to restore the previous version, [which can fail too](#roll-back-a-merge)), then deploys the alert Tail Worker and the Jobs Worker. What gates production is the required `Check` job and review before the merge. The deploy details are in [the runbook](../runbook.md#deploy-and-record-the-rollback-pointer).
 
 `.github/workflows/release.yml` deploys nothing. It tags what is already live and publishes the GitHub release record.
 
@@ -29,14 +29,21 @@ What has to be true before production changes. It depends on how the change gets
 
 ### Roll back a merge
 
-1. If a smoke or error-rate check fails during the promotion, the deploy puts the previous
-   web version back by itself. The Tail and Jobs Workers deploy after the promotion, so a
-   failure there leaves the new web version live.
-2. To take a bad web version out at once, run
+1. If a smoke or error-rate check fails during the promotion, the deploy tries to put the
+   previous web version back. That can fail and leave traffic split, so make the checks in
+   step 3 before you merge anything. The Tail and Jobs Workers deploy after the promotion,
+   so a failure there leaves the new web version live.
+2. To take a bad web version out at once, first
+   [clear the production queue](../runbook.md#clear-the-production-queue-before-recovery),
+   because a deploy that is running or waiting can replace the version you restore. Then run
    `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the version
    [recorded before the deploy](../runbook.md#deploy-and-record-the-rollback-pointer).
    This also brings back the settings that version had.
-3. Merge a fix or a revert. It deploys all three Workers. To turn off a setting that a config
+   [Verify the recovery](../runbook.md#verify-the-recovery) before you allow merges again.
+3. Clear the queue as in step 2 and
+   [check the live version](../runbook.md#check-the-live-version), even without a rollback:
+   a deploy refuses to promote while traffic is split. Then merge a fix or a revert. It
+   deploys all three Workers. To turn off a setting that a config
    owns, merge `"false"`. If you delete the line, the live value stays.
 
 None of these undoes a migration, a data change or a sent message. See
@@ -52,7 +59,7 @@ None of these undoes a migration, a data change or a sent message. See
 | Result | a `deploy / production` commit status on the merge commit |
 | Migrations | applied by the deploy, expand-only: `Check` fails a PR that drops or renames a table or column or adds a `NOT NULL` column without a default ([db-migrations](../db-migrations.md#apply-web-migrations)) |
 
-Roll back by fixing forward: merge a fix or a revert and it deploys. A failed promotion already restored the previous version, and `npx wrangler rollback <version-id> --name two-web-next-production --yes` puts one back at once.
+To undo a deploy, follow [Roll back a merge](#roll-back-a-merge) before you merge a fix or a revert: a failed promotion tries to restore the previous version, but that can fail. `npx wrangler rollback <version-id> --name two-web-next-production --yes` puts a version back at once, after you [clear the production queue](../runbook.md#clear-the-production-queue-before-recovery).
 
 ## Previews
 
@@ -92,7 +99,7 @@ After a stable release, open the pull request that `finalize` prints.
 
 ## Recovering
 
-- A failed deploy leaves the previous version live (the script rolls back after the first traffic change). Fix the cause and merge, or re-run the failed run.
+- A failed deploy can leave the previous version, the new version or a split of both live. Do not re-run it. Make the checks in [Roll back a merge](#roll-back-a-merge) first. Then merge a fix, or retry as in [Retry or redeploy](../runbook.md#deploy-and-record-the-rollback-pointer).
 - A failed publisher is never cancelled by a newer run. Fix the cause and re-run the failed jobs.
 - A release stuck as a draft holds no tag. Delete it and start again.
 - If `finalize` fails, re-run the failed jobs. It picks up the branch and pull request it already made. If it reports that the branch holds other changes, delete or rename that branch first.

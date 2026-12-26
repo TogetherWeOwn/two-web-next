@@ -85,7 +85,7 @@ beforeAll(async () => {
             loader: "js",
           }));
           plugin.onLoad({ filter: /^kit$/, namespace: "game-detail-events" }, () => ({
-            contents: `export const error = (status, message) => { throw Object.assign(new Error(message), { status }); };`,
+            contents: `export const error = (status, message) => { throw Object.assign(new Error(message), { status }); }; export const redirect = (status, location) => { throw Object.assign(new Error("redirect"), { status, location }); };`,
             loader: "js",
           }));
         },

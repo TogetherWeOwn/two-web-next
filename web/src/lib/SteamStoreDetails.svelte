@@ -1,6 +1,7 @@
 <script lang="ts">
+import { MAX_DLC } from "../../../src/games/detail-constants";
 import { breakSqlVerbs } from "../../../src/games/sql-verbs";
-import { MAX_DLC, type SteamStoreExtras } from "../../../src/games/store-extras";
+import type { SteamStoreExtras } from "../../../src/games/store-extras";
 
 let { store, name }: { store: SteamStoreExtras & { appId: number }; name: string } = $props();
 const numbers = new Intl.NumberFormat("en");

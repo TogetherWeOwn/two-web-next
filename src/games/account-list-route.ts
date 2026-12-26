@@ -2,6 +2,7 @@ import { z } from "zod";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
+import { decodeRoutePath } from "../http/path";
 import { steamSyncEnabled } from "../steam/sync";
 import { type GameListKind, isGameListKind, isPriceAlert, type PriceAlert } from "./account-lists";
 import { gameOfferHref, type OfferSelection, offerInUrl } from "./offer-selection";
@@ -96,7 +97,7 @@ export async function handleAccountGameList(
   const url = new URL(request.url);
   if (
     url.origin !== origin ||
-    url.pathname !== ACCOUNT_GAME_LIST_PATH ||
+    decodeRoutePath(url.pathname) !== ACCOUNT_GAME_LIST_PATH ||
     (url.protocol !== "https:" && !fixtureOrigin(env.APP_URL))
   )
     return reply(404);

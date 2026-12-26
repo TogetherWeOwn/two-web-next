@@ -8,7 +8,7 @@ import { recordAccess } from "../src/admin/store";
 import { activityLog, boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
 import { createMemorySessionStore } from "../src/sessions";
-import { games } from "../src/db/catalog-schema";
+import { gameDeals, games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
 import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import {
@@ -31,6 +31,7 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
+import { copyGuestGames, guestGameKey } from "../src/games/guest-games";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
@@ -38,7 +39,7 @@ import { ownerGamesFor } from "../src/games/owner-games";
 import { gameReviewStore, reviewSection } from "../src/games/reviews";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
-import { pgPruneStores } from "../src/jobs/postgres";
+import { type AddressExpiryDecisions, pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
 import { seedAlertEmails } from "./helpers/alert-emails";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
@@ -401,6 +402,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     describe("account game lists", () => {
       const fetchedAt = new Date("2026-12-01T00:00:00Z");
       const staleAt = new Date("2026-12-08T00:00:00Z");
+      const checkedAt = "2026-12-03T11:00:00Z";
       const published = (igdbId: number, slug: string, steamAppId?: number) => ({
         igdbId,
         slug,
@@ -594,6 +596,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           igdbId,
           steamAppId,
           cents,
+          checkedAt,
         });
         expect(await delivery.dueMembers([quote(1001)], 50)).toEqual([]);
         expect(await delivery.dueMembers([quote(1000, 1, "570")], 50)).toEqual([]);
@@ -727,7 +730,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
         expect(await email.request(memberId, "first@example.test")).toEqual(first);
         expect(await email.status(memberId)).toBe("pending");
-        const price = [{ igdbId: 1, steamAppId: "440", cents: 100 }];
+        const price = [{ igdbId: 1, steamAppId: "440", cents: 100, checkedAt }];
         const mail = alertDeliveryStore(db, "email");
         const send = vi.fn(async (fired: Fired[]) => fired);
         expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(false);
@@ -809,8 +812,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
         const otherDb = drizzle(other) as unknown as typeof fixture.db;
         const quotes = [
-          { igdbId: 1, steamAppId: "440", cents: 999 },
-          { igdbId: 900_002, steamAppId: "730", cents: 999 },
+          { igdbId: 1, steamAppId: "440", cents: 999, checkedAt },
+          { igdbId: 900_002, steamAppId: "730", cents: 999, checkedAt },
         ];
         try {
           await setAll();
@@ -836,6 +839,61 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect((await lists.read(me)).wishlist).toHaveLength(3);
         } finally {
           await other.end();
+        }
+      });
+
+      it("keeps an alert whose quote our own newer Steam check has overtaken, even mid-send", async () => {
+        const lists = accountGameLists(fixture.db);
+        const delivery = alertDeliveryStore(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const quotes = [{ igdbId: 1, steamAppId: "440", cents: 900, checkedAt }];
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const other = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        const steamCheck = (cents: number, observedAt: string, currency = "USD") =>
+          other`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', ${currency}, ${cents},
+              'https://store.steampowered.com/app/440', ${observedAt}, '2026-12-08T00:00:00Z')
+            on conflict (store_key, offer_key, currency) do update
+            set price_minor = excluded.price_minor, observed_at = excluded.observed_at`;
+        const shown: number[][] = [];
+        const deliver = (during = async (): Promise<unknown> => null) =>
+          delivery.deliver(me, quotes, async (_fired, current) => {
+            await during();
+            const live = await current();
+            shown.push(live.map((f) => f.priceCents));
+            return live;
+          });
+        const [before, after, later] = [10, 12, 13].map((h) => `2026-12-03T${h}:00:00Z`) as [
+          string,
+          string,
+          string,
+        ];
+        await lists.set(me, 1, "wishlist");
+        await lists.setAlert(me, "alpha", alert);
+        try {
+          await steamCheck(3999, after);
+          expect(await delivery.dueMembers(quotes, 5)).toEqual([]);
+          expect(await deliver()).toBe(0);
+          await steamCheck(3999, before);
+          await steamCheck(3999, after, "EUR");
+          expect(await deliver(() => steamCheck(3999, after))).toBeNull();
+          expect(shown).toEqual([[]]);
+          expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+          await steamCheck(950, later);
+          expect(await deliver()).toBe(1);
+          expect(shown).toEqual([[], [950]]);
+          expect((await lists.read(me)).alerts).toEqual({});
+        } finally {
+          await other.end();
+          await fixture.db.delete(gameDeals);
         }
       });
 
@@ -974,6 +1032,164 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
         expect(await pending).toBe(false);
         expect((await store.read(me)).wishlist).toEqual([entry(1, "alpha")]);
+      });
+
+      it("copies only absent chosen games, even when the member chooses between read and write", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 999, email: true, discord: false };
+        await confirmFixtureEmail(me);
+        await fixture.db
+          .insert(games)
+          .values([published(900_100, "gamma"), published(900_101, "delta")]);
+        const standard = {
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          state: "missing",
+          price: null,
+          checkedAt: null,
+        } as const;
+        expect(await store.saveEdition(me, 2, standard)).toBe(true);
+        const guest = (slug: string, productId: string) => ({
+          store: "steam",
+          productId,
+          region: "us",
+          slug,
+          name: slug.toUpperCase(),
+          edition: "Deluxe",
+          platform: "PC",
+        });
+        const browser = [
+          guest("alpha", "1"),
+          guest("beta", "2"),
+          guest("gamma", "3"),
+          guest("delta", "4"),
+          guest("delta", "5"),
+        ];
+        const chosen = new Set(browser.map(guestGameKey));
+        // The member's own choices land after the copy read their lists and before it writes.
+        const account = {
+          ...store,
+          find: async (slug: string) => {
+            if (slug === "alpha") {
+              expect(await store.set(me, 1, "wishlist")).toBe(true);
+              expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+            }
+            if (slug === "beta") expect(await store.set(me, 2, "ignored")).toBe(true);
+            return store.find(slug);
+          },
+        };
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const holder = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        const rows = () =>
+          fixture.db
+            .select()
+            .from(memberGameLists)
+            .where(eq(memberGameLists.memberId, me))
+            .orderBy(memberGameLists.igdbId);
+        let pending: ReturnType<typeof copyGuestGames> | undefined;
+        try {
+          // A concurrent Ignore holds the member's lock while the copy tries to add gamma.
+          await holder.begin(async (tx) => {
+            await tx`select id from users where id = ${me} for no key update`;
+            await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 900100, 'ignored')`;
+            pending = copyGuestGames(account, me, browser, chosen);
+            pending.catch(() => {});
+            for (let i = 0; ; i++) {
+              const [row] = await tx<{ blocked: boolean }[]>`
+                select pg_backend_pid() = any(pg_blocking_pids(${backend!.pid})) as blocked`;
+              if (row?.blocked) break;
+              if (i > 200) throw new Error("the copy never waited on the member's ignore");
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+          });
+        } finally {
+          await holder.end({ timeout: 5 });
+        }
+        const result = await pending!;
+        const after = await rows();
+        expect(after.map(({ igdbId, list }) => [igdbId, list])).toEqual([
+          [1, "wishlist"],
+          [2, "ignored"],
+          [900_100, "ignored"],
+          [900_101, "wishlist"],
+        ]);
+        expect((await store.read(me)).alerts).toEqual({ alpha: alert });
+        expect(result).toEqual({ copied: ["delta"], kept: ["alpha", "beta", "gamma"], failed: [] });
+        expect(await store.readEditions(me)).toMatchObject([{ slug: "beta", productId: "41" }]);
+
+        expect(await copyGuestGames(store, me, browser, chosen)).toEqual({
+          copied: [],
+          kept: [],
+          failed: [],
+        });
+        expect(await rows()).toEqual(after);
+
+        expect(await store.set(me, 900_100, "wishlist")).toBe(true);
+        expect((await store.read(me)).wishlist.map((g) => g.slug).sort()).toEqual([
+          "alpha",
+          "delta",
+          "gamma",
+        ]);
+      });
+
+      it("refuses a copy past the account capacity and keeps every existing row", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const filler = Array.from({ length: MAX_ACCOUNT_GAME_LIST_ROWS }, (_, i) => 900_000 + i);
+        await fixture.db.insert(games).values(filler.map((id) => published(id, `filler-${id}`)));
+        await fixture.db
+          .insert(memberGameLists)
+          .values(filler.map((igdbId) => ({ memberId: me, igdbId, list: "ignored" as const })));
+        const beta = {
+          store: "steam",
+          productId: "2",
+          region: "us",
+          slug: "beta",
+          name: "BETA",
+          edition: null,
+          platform: null,
+        };
+        expect(await copyGuestGames(store, me, [beta], new Set([guestGameKey(beta)]))).toEqual({
+          copied: [],
+          kept: [],
+          failed: ["beta"],
+        });
+        expect(await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me))).toBe(
+          MAX_ACCOUNT_GAME_LIST_ROWS,
+        );
+        expect(await store.set(me, 900_000, "wishlist")).toBe(true);
+      });
+
+      it("clears delisted entries only when the copy adds a game", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        await fixture.db.insert(memberGameLists).values([
+          { memberId: me, igdbId: 5, list: "wishlist" },
+          { memberId: me, igdbId: 1, list: "ignored" },
+        ]);
+        const delisted = () =>
+          fixture.db.$count(
+            memberGameLists,
+            and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 5)),
+          );
+        expect(await store.add(me, 1)).toBe("kept");
+        expect(await store.add(me, 3)).toBe("refused");
+        expect(await delisted()).toBe(1);
+        expect(await store.add(me, 2)).toBe("added");
+        expect(await delisted()).toBe(0);
+        expect((await store.read(me)).ignored).toEqual([entry(1, "alpha")]);
       });
 
       it("cascades erasure and catalog removal", async () => {
@@ -1332,7 +1548,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
           confirmed: [confirmed(MEMBER.userId), ...protectedOwners.map(confirmed)],
           unconfirmed: [{ memberId: OUTSIDER.userId, expiresAt: edge }],
         });
-        const stores = pgPruneStores(pruneClient, { accountRetention: true });
+        const stores = pgPruneStores(pruneClient, {
+          accountRetention: true,
+          addressExpiry: async () => granted,
+        });
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({
           memberGameLists: 3,
           memberAlertEmails: 2,
@@ -1401,6 +1620,132 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.pruneOlderThan(cutoff)).toBe(1);
         expect(await pool.db.$count(memberGameEditions)).toBe(0);
         expect(await store.pruneOlderThan(cutoff)).toBe(0);
+      });
+
+      const granted: AddressExpiryDecisions = {
+        stopped: false,
+        firstRun: "granted",
+        recurringGranted: false,
+      };
+      // The prune compares expiry with the database clock, so ages are measured on it too.
+      const databaseNow = async () => {
+        const [row] = await pruneClient`
+          select floor(extract(epoch from clock_timestamp()) * 1000)::float8 as ms`;
+        return Number(row!.ms);
+      };
+
+      describe.each([true, false])("with account retention %s", (accountRetention) => {
+        it.each<[string, unknown, boolean]>([
+          ["without a decision reader", undefined, false],
+          ["before the first grant", { ...granted, firstRun: "not-granted" }, false],
+          ["under the first grant", granted, true],
+          [
+            "under a first grant with no recurring decision",
+            { stopped: false, firstRun: "granted" },
+            false,
+          ],
+          [
+            "under a first grant with a null recurring decision",
+            { ...granted, recurringGranted: null },
+            false,
+          ],
+          [
+            "under a first grant with a text recurring decision",
+            { ...granted, recurringGranted: "false" },
+            false,
+          ],
+          [
+            "under a first grant with a numeric recurring decision",
+            { ...granted, recurringGranted: 0 },
+            false,
+          ],
+          [
+            "under a first grant that also claims the recurring grant",
+            { ...granted, recurringGranted: true },
+            false,
+          ],
+          ["under a stopped first grant", { ...granted, stopped: true }, false],
+          ["after the verified first run", { ...granted, firstRun: "verified" }, false],
+          [
+            "under the recurring grant",
+            { stopped: false, firstRun: "verified", recurringGranted: true },
+            true,
+          ],
+          [
+            "under a text recurring grant",
+            { stopped: false, firstRun: "verified", recurringGranted: "true" },
+            false,
+          ],
+          [
+            "under a stopped recurring grant",
+            { stopped: true, firstRun: "verified", recurringGranted: true },
+            false,
+          ],
+          [
+            "under a recurring grant without a first run",
+            { stopped: false, firstRun: "not-granted", recurringGranted: true },
+            false,
+          ],
+        ])("expires unconfirmed addresses only when granted: %s", async (_, decisions, deletes) => {
+          const now = await databaseNow();
+          const aged = (memberId: string, hours: number) => ({
+            memberId,
+            expiresAt: new Date(now + (168 - hours) * 3_600_000),
+          });
+          await seedAlertEmails(pruneClient, {
+            confirmed: [{ ...aged(OUTSIDER.userId, 720), confirmedAt: new Date(now) }],
+            unconfirmed: [
+              aged(MEMBER.userId, 167),
+              aged(MODERATOR.userId, 168),
+              aged(SUBJECT.userId, 169),
+            ],
+          });
+          const stores = pgPruneStores(pruneClient, {
+            accountRetention,
+            ...(decisions !== undefined && {
+              addressExpiry: async () => decisions as AddressExpiryDecisions,
+            }),
+          });
+          const { memberAlertEmails: deleted = 0 } = await pruneModelTables(
+            stores,
+            new Date("2100-01-01"),
+          );
+          expect(deleted).toBe(deletes ? 2 : 0);
+          const kept = await pool.db
+            .select({ memberId: memberAlertEmails.memberId })
+            .from(memberAlertEmails);
+          expect(kept.map(({ memberId }) => memberId).sort()).toEqual(
+            [
+              MEMBER.userId,
+              OUTSIDER.userId,
+              ...(deletes ? [] : [MODERATOR.userId, SUBJECT.userId]),
+            ].sort(),
+          );
+        });
+      });
+
+      it("rereads the address decisions before every batch and keeps the rest on a stop", async () => {
+        await pruneClient`insert into users (id, username)
+          select 'backlog-' || n, 'backlog' from generate_series(0, ${PRUNE_DELETE_BATCH_SIZE}::int) n`;
+        const expiresAt = new Date(await databaseNow());
+        const backlog = (n: number) => ({ memberId: `backlog-${n}`, expiresAt });
+        await seedAlertEmails(pruneClient, {
+          confirmed: [{ memberId: MEMBER.userId, confirmedAt: expiresAt, expiresAt }],
+          unconfirmed: [
+            backlog(0),
+            ...Array.from({ length: PRUNE_DELETE_BATCH_SIZE }, (_, n) => backlog(n + 1)),
+          ],
+        });
+        let stopped = false;
+        const { memberAlertEmails: store } = pgPruneStores(pruneClient, {
+          addressExpiry: async () => ({ ...granted, stopped }),
+        });
+        if (!store) throw new Error("Missing address store");
+        expect(await store.pruneOlderThan(new Date())).toBe(PRUNE_DELETE_BATCH_SIZE);
+        stopped = true;
+        expect(await store.pruneOlderThan(new Date())).toBe(0);
+        const kept = await pool.db.select().from(memberAlertEmails);
+        expect(kept.map(({ confirmedAt }) => confirmedAt !== null).sort()).toEqual([false, true]);
       });
 
       it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {

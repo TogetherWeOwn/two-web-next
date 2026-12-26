@@ -7,6 +7,9 @@ import {
   EVENT_DISCORD_RSVP_TESTID,
   EVENT_DRAFT_TESTID,
   EVENT_ONGOING_TESTID,
+  EVENT_OWN_RSVP_TESTID,
+  EVENT_RSVP_TESTID,
+  OWN_RSVP_COPY,
   SCHEDULE_AVAILABILITY_TESTID,
   SPOTS_LEFT_TESTID,
   cardDayLabel,
@@ -38,6 +41,7 @@ const cancelled = $derived(e.kind === "event" && e.status === "cancelled");
 const draft = $derived(e.kind === "event" && e.status === "draft");
 const tz = $derived(effectiveZone(e.zone));
 const availability = $derived(e.availability);
+const rsvp = $derived(e.kind === "event" ? e.rsvp : undefined);
 const host = $derived(e.kind === "event" ? e.host.trim() : "");
 const startDay = $derived(wallDateIso(e.startsAt, tz));
 const endDay = $derived(e.endsAt ? wallDateIso(e.endsAt, tz) : null);
@@ -103,6 +107,10 @@ const full = $derived(
           <a href={member ? inviteUrl : "/join"} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
         {:else if !member && !cancelled}
           <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
+        {:else if rsvp === "open"}
+          <a href={`/e/${e.key}`} aria-label={`${EVENTS_EMPTY_COPY.rsvp}: ${e.title}`} data-testid={EVENT_RSVP_TESTID}>{EVENTS_EMPTY_COPY.rsvp}</a>
+        {:else if rsvp}
+          <span class="ember-tag" data-status={rsvp} data-testid={EVENT_OWN_RSVP_TESTID}>{OWN_RSVP_COPY[rsvp]}</span>
         {/if}
       {/if}
     </div>

@@ -20,6 +20,7 @@ import {
   NotFoundError,
   updateFeatured,
 } from "./store";
+import { dirty } from "./store-shared";
 import { parseFeaturedForm, ValidationError } from "./validation";
 
 export async function submitFeaturedCreate(c: Context<QueuePreviewVars>) {
@@ -71,12 +72,39 @@ export async function submitFeaturedUpdate(c: Context<QueuePreviewVars>, rawId: 
   }
 }
 
+/** The same save sent again after its answer was lost: the slot already holds every value. */
+function alreadySaved(
+  c: Context<QueuePreviewVars>,
+  row: FeaturedEditRow,
+  values: Record<string, unknown>,
+): boolean {
+  const utcText = (saved: string | null) => saved && `${saved.replace(" ", "T")}Z`;
+  try {
+    const {
+      startsAtUtc: _start,
+      endsAtUtc: _end,
+      ...submitted
+    } = parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
+    const saved = {
+      ...row,
+      startsAtUtcText: utcText(row.startsAtText),
+      endsAtUtcText: utcText(row.endsAtText),
+    };
+    return Object.keys(dirty<Record<string, unknown>>(saved, submitted)).length === 0;
+  } catch (err) {
+    if (err instanceof ValidationError) return false;
+    throw err;
+  }
+}
+
 function refusedFeaturedSave(
   c: Context<QueuePreviewVars>,
   row: FeaturedEditRow,
   values: Record<string, unknown>,
   status: 400 | 409,
 ) {
+  if (status === 409 && alreadySaved(c, row, values))
+    return c.redirect(`/admin/featured/${row.id}`, 303);
   let errors: Record<string, string> = {};
   try {
     parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);

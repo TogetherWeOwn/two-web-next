@@ -215,6 +215,19 @@ describe("Kit member board render", () => {
     expect(html.match(/>\s*You\s*</g)).toHaveLength(1);
   });
 
+  it.each(["overall", "relative"])("never calls a going answer attendance (%s)", (scope) => {
+    const html = withoutSvelteMarkers(renderPage(baseData({ scope })));
+    const summaries = [
+      ...html.matchAll(/<meta (?:name|property)="(?:\w+:)?description" content="([^"]*)"/g),
+    ].map(([, content]) => content);
+    expect(summaries).toHaveLength(3);
+    expect(new Set(summaries)).toEqual(
+      new Set(["Members ranked by events they answered going to."]),
+    );
+    expect(html).toContain('<th scope="col">Going</th>');
+    expect(html).not.toMatch(/attend/i);
+  });
+
   it("names the viewer and offers Sign out, never sign-in", () => {
     const html = renderPage(baseData());
     expect(html).toContain('<form method="post" action="/logout">');

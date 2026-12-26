@@ -16,6 +16,7 @@ export type KitEventListRow = {
   capacity: number | null;
   rsvpOpen: boolean;
   goingCount: number;
+  updatedAt: string;
 };
 
 export type KitEventListView = {
@@ -40,6 +41,7 @@ export function serializeEventListRow(row: EventListRow): KitEventListRow {
     capacity: row.capacity,
     rsvpOpen: row.rsvpOpen,
     goingCount: row.goingCount,
+    updatedAt: renderableIso(row.updatedAt),
   };
 }
 

@@ -576,11 +576,11 @@ describe("Kit queue preview dispatch", () => {
     ["OPTIONS", path],
     ["GET", `${path}/__data.json`],
     ["GET", `${path}/`],
-    ["GET", "/admin/queue/%66ailed/42/preview"],
-    ["GET", "/admin/queue/failed/%342/preview"],
+    ["GET", "/admin/queue/%2566ailed/42/preview"],
+    ["GET", "/admin/queue/failed/%25342/preview"],
     ["GET", "/admin/queue/failed/42%2F1/preview"],
     ["GET", "/admin/queue/failed/42/1/preview"],
-  ])("leaves %s %s outside the literal preview route", async (method, url) => {
+  ])("leaves %s %s outside the preview route", async (method, url) => {
     const { d, event } = setup(url, { method });
     const response = await dispatchHookRequest(event, d);
     expect(d.resolveUnmatched).toHaveBeenCalledExactlyOnceWith(event.request);
@@ -638,23 +638,32 @@ describe("dormant API family admission", () => {
     expect(await owner(apiEvent(url, options), { flag: "true", routes: [read] })).toBe("unmatched");
   });
 
-  it("uses the request pathname even when Kit sees the decoded path", async () => {
-    const event = apiEvent("/api/%66ixture", { routeId: path });
-    event.url.pathname = path;
-    expect(await owner(event, { flag: "true", routes: [read] })).toBe("unmatched");
-  });
-
-  it.each(["rss", "md"])("keeps encoded %s detail suffixes unmatched", async (suffix) => {
-    const family = { flag: "true", routes: [KIT_EVENT_JSON_ROUTE] };
-    const literal = `/events/missing.${suffix}`;
-    for (const method of ["GET", "HEAD"]) {
-      const options = { method, routeId: KIT_EVENT_JSON_ROUTE.dynamic.id };
-      const encoded = apiEvent(`/events/missing%2E${suffix}`, options);
-      encoded.url.pathname = literal;
-      expect(await owner(encoded, family)).toBe("unmatched");
-      expect(await owner(apiEvent(literal, options), family)).toBe("kit");
+  it("admits once-encoded request paths and refuses double-encoded or slash-encoded paths", async () => {
+    const once = apiEvent("/api/%66ixture", { routeId: path });
+    expect(await owner(once, { flag: "true", routes: [read] })).toBe("kit");
+    for (const invalid of ["/api/%2566ixture", "/api%2Ffixture", "/api/%ZZixture"]) {
+      const event = apiEvent(invalid, { routeId: path });
+      event.url.pathname = path;
+      expect(await owner(event, { flag: "true", routes: [read] }), invalid).toBe("unmatched");
     }
   });
+
+  it.each(["rss", "md"])(
+    "admits once-encoded %s detail keys and keeps double-encoded unmatched",
+    async (suffix) => {
+      const family = { flag: "true", routes: [KIT_EVENT_JSON_ROUTE] };
+      const literal = `/events/missing.${suffix}`;
+      for (const method of ["GET", "HEAD"]) {
+        const options = { method, routeId: KIT_EVENT_JSON_ROUTE.dynamic.id };
+        const encoded = apiEvent(`/events/missing%2E${suffix}`, options);
+        expect(await owner(encoded, family)).toBe("kit");
+        expect(await owner(apiEvent(literal, options), family)).toBe("kit");
+        expect(await owner(apiEvent(`/%2565vents/missing.${suffix}`, options), family)).toBe(
+          "unmatched",
+        );
+      }
+    },
+  );
 
   it("uses the existing owner policy when an enabled family claims the same pair", async () => {
     const event = apiEvent("/events/past");

@@ -30,7 +30,7 @@ import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { withErrorReference } from "./http/error-reference";
 import { brandedNotFoundFallback } from "./http/not-found";
-import { decodeRoutePath } from "./http/path";
+import { decodeRoutePath, decodeSinglePath } from "./http/path";
 import { endpointFailure, negotiatedPageRefusal, opsCrossOriginResponse } from "./error-responses";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
@@ -66,7 +66,7 @@ import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
 import { KIT_GAME_REVIEW_ADMIN_ROUTES as REVIEWS } from "./admin/kit-game-reviews";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
-import { fetchPublicFallback, PUBLIC_READ_PATHS } from "./kit-public-fallback";
+import { fetchPublicFallback, type ProtectedPageBoundary } from "./kit-public-fallback";
 import { PLANNER_PATH } from "./timezone-planner";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
@@ -274,21 +274,10 @@ const KIT_ASSET_ROOT = "/_app";
 // the underlying page, with or without CSR.
 const DATA_SUFFIX = "/__data.json";
 
-// Kit 3.0.0 routes on decode_pathname (respond.js:299): split on %25 to
-// avoid double-decoding, decodeURI each piece. Malformed paths bypass
-// normal matching and are handled against the original request.
-function decodeKitPath(path: string): string | null {
-  try {
-    return path.split("%25").map(decodeURI).join("%25");
-  } catch {
-    return null;
-  }
-}
-
 function normalizePath(path: string, stripData = true): string | null {
   const withoutData =
     stripData && path.endsWith(DATA_SUFFIX) ? path.slice(0, -DATA_SUFFIX.length) : path;
-  const decoded = decodeKitPath(withoutData);
+  const decoded = decodeSinglePath(withoutData);
   if (decoded === null) return null;
   // An encoded data suffix (%5F is "_") decodes into the suffix; strip again
   // so /events/past/%5F%5Fdata.json follows its page like the literal form.
@@ -745,7 +734,7 @@ async function dispatchOwnedRequest(
           deps.fixtureAdminAttendance &&
           event.request.method === "GET" &&
           !event.isDataRequest &&
-          new URL(event.request.url).pathname === ATTENDANCE_FIXTURE_PATH,
+          decodeSinglePath(new URL(event.request.url).pathname) === ATTENDANCE_FIXTURE_PATH,
       }) ??
       ROUTE_MANIFEST,
   );
@@ -767,10 +756,11 @@ async function dispatchKitAdminRequest(
     { flag: "true", routes: KIT_ADMIN_ENDPOINTS },
   ]);
   const routeId = event.route?.id ?? null;
-  const legacyCreate = routeId === ADMIN_EVENT_CREATE_REDIRECT && url.pathname === routeId;
+  const decoded = decodeSinglePath(url.pathname);
+  const legacyCreate = routeId === ADMIN_EVENT_CREATE_REDIRECT && decoded === routeId;
   const formPath =
-    request.method === "POST"
-      ? adminFormPath(url.pathname, legacyCreate ? "/admin/events/[key]" : routeId)
+    request.method === "POST" && decoded
+      ? adminFormPath(decoded, legacyCreate ? "/admin/events/[key]" : routeId)
       : undefined;
   const page = decideRoute(request, KIT_ADMIN_READS, url);
   const read = page && routeId === page.path.replace(/:(\w+)/g, "[$1]") ? page : undefined;
@@ -860,6 +850,34 @@ async function dispatchKitAdminRequest(
   return finish(await outcome);
 }
 
+export function memberProtectedBoundaries(
+  manifest: readonly OwnedRoute[] = ROUTE_MANIFEST,
+): ProtectedPageBoundary[] {
+  const boundaries: ProtectedPageBoundary[] = [];
+  for (const entry of manifest) {
+    if (
+      !entry.enabled ||
+      typeof entry.reads !== "object" ||
+      isInNamespace(entry.path, "/admin") ||
+      entry.reads.resource === "member"
+    )
+      continue;
+    const dynamicIndex = entry.path.indexOf("/:");
+    const wildcard = dynamicIndex !== -1;
+    const prefix = wildcard ? entry.path.slice(0, dynamicIndex) : entry.path;
+    if (!prefix) continue;
+    const existing = boundaries.find((boundary) => boundary.prefix === prefix);
+    if (existing) {
+      if (wildcard) existing.wildcard = true;
+      continue;
+    }
+    boundaries.push({ prefix, wildcard, access: entry.reads });
+  }
+  return boundaries;
+}
+
+const DEFAULT_PROTECTED_BOUNDARIES = memberProtectedBoundaries(ROUTE_MANIFEST);
+
 async function dispatchPublicFallback(
   event: HookEventLike,
   deps: HookDispatchDeps,
@@ -873,7 +891,17 @@ async function dispatchPublicFallback(
   }
   const started = performance.now();
   const id = requestReference(request);
-  const result = await fetchPublicFallback(request, publicEnv, id, trusted, notFoundPage);
+  const protectedPages = deps.manifest
+    ? memberProtectedBoundaries(deps.manifest)
+    : DEFAULT_PROTECTED_BOUNDARIES;
+  const result = await fetchPublicFallback(
+    request,
+    publicEnv,
+    id,
+    trusted,
+    notFoundPage,
+    protectedPages,
+  );
   setObservedRoute(request, result.path);
   // An auth data miss is not the callback. Apply credential and referrer
   // rules to the address the browser actually requested, including its query.
@@ -1144,11 +1172,16 @@ async function dispatchKitRequest(
       }
     }
     releasedAccountDocument = accountDocument;
-    const adminDocument = /^\/admin(?:\/|$)/.test(event.url.pathname) && locals.session?.moderator;
+    const decodedPath = decodeRoutePath(event.url.pathname);
+    const adminDocument = /^\/admin(?:\/|$)/.test(decodedPath) && locals.session?.moderator;
+    const authStatusEvent =
+      adminDocument && event.url.pathname !== decodedPath
+        ? { ...event, url: new URL(decodedPath + event.url.search, event.url.origin) }
+        : event;
     try {
       const cookie =
         accountDocument || adminDocument
-          ? await deps.authStatusCookieFor(event, accountDocument)
+          ? await deps.authStatusCookieFor(authStatusEvent, accountDocument)
           : null;
       if (cookie) response = withResponseCookies(response, cookie);
     } catch (err) {
@@ -1234,14 +1267,23 @@ interface KitApiFamily {
   };
 }
 
-interface KitApiRoute extends OwnedRoute {
-  allowEncoded?: true;
+export type KitDynamicRoute =
+  | {
+      id: string;
+      encoding: "decoded";
+      matches: (decoded: string, raw: string) => boolean;
+      releaseReserved?: true;
+    }
+  | {
+      id: string;
+      encoding: "literal";
+      literalReason: string;
+      matches: (raw: string, decoded: string) => boolean;
+    };
+
+export interface KitApiRoute extends OwnedRoute {
   reads: RouteReads;
-  dynamic?: {
-    id: string;
-    matches: (raw: string, decoded: string) => boolean;
-    releaseReservedLiteral?: true;
-  };
+  dynamic?: KitDynamicRoute;
 }
 
 export const KIT_PUBLIC_TOOLS_FAMILY: KitApiFamily = {
@@ -1253,8 +1295,6 @@ export const KIT_PUBLIC_TOOLS_FAMILY: KitApiFamily = {
     reads: "public",
   })),
 };
-
-const ENCODED_PUBLIC_READS = new Set([CROSSPLAY_PATH, PLANNER_PATH, ...PUBLIC_READ_PATHS]);
 
 export function kitCoreOpsFamily(appUrl: string): KitApiFamily {
   return {
@@ -1364,23 +1404,21 @@ function familyRouteFor(
     for (const route of family.routes) {
       if (route.method !== method && !(route.dynamic && route.method === "*")) continue;
       if (route.dynamic) {
-        if (
-          id !== route.dynamic.id ||
-          (isReservedPath(decoded) &&
-            (!route.dynamic.releaseReservedLiteral ||
-              pathname !== decoded ||
-              pathname.includes("%") ||
-              !matchPattern(route.path, pathname))) ||
-          !route.dynamic.matches(pathname, decoded)
-        )
-          continue;
+        if (id !== route.dynamic.id) continue;
+        if (route.dynamic.encoding === "decoded") {
+          if (
+            (isReservedPath(decoded) && !route.dynamic.releaseReserved) ||
+            !matchPattern(route.path, decoded) ||
+            !route.dynamic.matches(decoded, pathname)
+          )
+            continue;
+        } else {
+          if (isReservedPath(decoded) || !route.dynamic.matches(pathname, decoded)) continue;
+        }
       } else {
         if (
           id !== decoded ||
           route.path !== decoded ||
-          (pathname !== decoded &&
-            !route.allowEncoded &&
-            (method !== "GET" || route.reads !== "public" || !ENCODED_PUBLIC_READS.has(decoded))) ||
           decoded.includes("[") ||
           decoded.includes(":") ||
           decoded.includes("%")

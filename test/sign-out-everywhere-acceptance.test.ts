@@ -304,7 +304,7 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
       res.status,
       "RED fails here on the pre-change head: expired POST answers 404, not 303",
     ).toBe(303);
-    expect(res.headers.get("location")).toBe("/");
+    expect(res.headers.get("location")).toBe("/?n=signout_incomplete");
     expect(cleared(res, SESSION_COOKIE)).toBe(true);
     expect(cleared(res, STATUS_COOKIE)).toBe(true);
     expect(

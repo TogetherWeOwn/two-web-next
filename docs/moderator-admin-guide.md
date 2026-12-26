@@ -198,6 +198,13 @@ retry or draft storage across navigation. Returning to the document clears stale
 save feedback without marking your draft saved. Native forms still submit
 normally without JavaScript, but do not show this client-side feedback.
 
+If you send the same new-event or new-featured form again within 15 minutes, it
+opens the event or slot you already created instead of adding a second one. This
+works only while the saved values are unchanged and, for an event, while it is
+still a draft. If someone edited or published the event, or edited the slot, a
+second one is created, so check the list first. To make a second event on purpose,
+use **Duplicate as draft** or change a field first.
+
 ## Recover an empty event or featured list
 
 On `/admin/events` and `/admin/featured`, **Clear filters** appears when a
@@ -243,6 +250,8 @@ If another moderator saves after you open an editor, **Save** refuses with HTTP
 409 instead of replacing their work. Your submitted values and checkbox state
 remain in the form. A stale draft with validation errors still returns 409;
 correct those fields while reconciling, not by repeatedly submitting the old page.
+If the saved record already holds every value you submitted, such as when you send
+the same save again after losing the answer, the save counts as done.
 
 Choose **Open the latest version in a new tab** to keep this draft beside a fresh
 editor. Copy the changes you still want into that latest version, review the
@@ -419,7 +428,9 @@ leave-page warning for unsaved changes (including after a rejected Save).
    trying again. Validation refusals also return to review with a specific reason.
 6. Successful publication lands on the live member detail page with **Published.
    Members can now see this event.** The editor and list still offer their direct
-   Publish actions; those keep the existing editor landing.
+   Publish actions; those keep the existing editor landing. If someone saved the
+   event after you opened that page, nothing publishes and the review opens with
+   the latest saved record.
 
 The preview adds its own chrome around the member page and does not duplicate it.
 
@@ -442,7 +453,9 @@ The preview adds its own chrome around the member page and does not duplicate it
   status still says `published`; the admin `past` filter need not include every
   ended event.
 - Cancelled/past event fields can still be edited, but saving does not reopen the
-  event. For the edited event itself, published/cancelled saves attempt asynchronous
+  event. A `past` event refuses a new end time in the future and says so; create a
+  new event instead. The parent of a weekly series is exempt, because saving it
+  still moves later occurrences. For the edited event itself, published/cancelled saves attempt asynchronous
   Discord write-back; draft/past saves do not. Saving a series parent can also
   shift children and enqueue their write-backs, regardless of the parent's status
   (see **Weekly series** below). Do not repeatedly save/publish to force a queue repair.

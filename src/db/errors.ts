@@ -16,6 +16,24 @@ const TRANSPORT_CODES = new Set([
 const SERVER_UNAVAILABLE_CODES = new Set(["57P01", "57P02", "57P03", "53300", "55P03", "57014"]);
 const QUERY_CANCELLATION_CODES = new Set(["55P03", "57014"]);
 
+/** The connection is gone: the driver closed it, or the server sent an error that ends the session. */
+export function isConnectionLost(error: unknown): boolean {
+  const { code, severity } = error as { code?: unknown; severity?: unknown };
+  return (
+    severity === "FATAL" ||
+    severity === "PANIC" ||
+    (typeof code === "string" && (TRANSPORT_CODES.has(code) || /^08[0-9A-Z]{3}$/.test(code)))
+  );
+}
+
+/**
+ * The connection is gone and the server never said why. The driver then fails every
+ * unanswered statement alike, so the one it names is only the first without a reply.
+ */
+export function isUnexplainedLoss(error: unknown): boolean {
+  return isConnectionLost(error) && !(error as { severity?: unknown }).severity;
+}
+
 export function isDatabaseQueryCancellation(error: unknown): boolean {
   let current = error;
   for (let depth = 0; depth < 8; depth++) {

@@ -20,6 +20,8 @@ export const KIT_EVENT_MARKDOWN_ROUTES = [
     reads: "public",
     dynamic: {
       id: EVENT_MARKDOWN_ENDPOINT_ID,
+      encoding: "literal",
+      literalReason: "Encoded and multi-segment Markdown reads dispatch through legacySuffix.",
       matches: matchesSingleMarkdown,
     },
   },

@@ -9,7 +9,7 @@ import {
   alertMessage,
   emailAlertBody,
   type Quote,
-  usSteamCents,
+  usSteamQuote,
 } from "./alert-delivery";
 import { alertEmailEnabled, alertEmailUrl, sendAlertEmail } from "./alert-email-mail";
 import { alertStopConfigured, alertStopKey, alertStopUrl } from "./alert-stop";
@@ -159,8 +159,8 @@ export async function deliverPriceAlerts(deps: Deps) {
     const quotes: Quote[] = [];
     for (const { igdbId, steamAppId } of due) {
       if (clock() - now > ALERT_RUN_BUDGET_MS) break;
-      const cents = await usSteamCents(gda, steamAppId, clock()).catch(() => null);
-      if (cents !== null) quotes.push({ igdbId, steamAppId, cents });
+      const quote = await usSteamQuote(gda, steamAppId, clock()).catch(() => null);
+      if (quote) quotes.push({ igdbId, steamAppId, ...quote });
     }
     tally.priced = quotes.length;
     if (quotes.length === 0 || clock() - now > ALERT_RUN_BUDGET_MS) return tally;

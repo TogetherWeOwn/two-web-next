@@ -216,6 +216,22 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(calls).toEqual(["reserve", "unsafe:begin", "release"]);
   });
 
+  it("bounds a transaction too, and rejects with the error of its body", async () => {
+    const calls: string[] = [];
+    const tx = Object.assign(async () => calls.push("body"), {
+      unsafe: async (query: string) => calls.push(query),
+    });
+    const begin = (run: (sql: Sql) => Promise<unknown>) => run(tx as unknown as Sql);
+    const client = { ...reserveDouble(calls), begin };
+    const bounded = withPerRequestStatementBound(client as unknown as Sql);
+    await bounded.begin!(async (sql) => {
+      await sql`UPDATE t SET x = 1`;
+    });
+    expect(calls).toEqual([PER_REQUEST_STATEMENT_TIMEOUT_LOCAL, "body"]);
+    const error = new Error("synthetic failure");
+    await expect(bounded.begin!(() => Promise.reject(error))).rejects.toBe(error);
+  });
+
   it("leaves minimal doubles without reserve unmodified", () => {
     const bare = Object.assign(async () => [], { unsafe: async () => [] });
     expect(withPerRequestStatementBound(bare as unknown as Sql)).toBe(bare);
@@ -281,11 +297,22 @@ describe("per-request statement bound adapters (offline)", () => {
   });
 
   // One FIFO lease like a max: 1 postgres.js client: reserve and begin queue
-  // for it in call order, and release hands it to the next waiter.
-  const leaseDouble = (fail?: { index: number; error: Error }) => {
+  // for it in call order, and release hands it to the next waiter. Each loss
+  // ends one lease, in order, at BEGIN or at a batch part; the lease then
+  // answers nothing. Refused leases are counted from 1.
+  const closed = () =>
+    Object.assign(new Error("connection closed"), { code: "CONNECTION_CLOSED", index: 0 });
+  const leaseDouble = (
+    fail?: { index: number; error: Error },
+    {
+      losses = [],
+      refused = [],
+    }: { losses?: { at: "begin" | number; error: Error }[]; refused?: number[] } = {},
+  ) => {
     const calls: string[] = [];
     const { reserve: grab } = reserveDouble(calls, fail && { ...fail, once: true });
     let held = false;
+    let leases = 0;
     const queue: (() => void)[] = [];
     const take = () =>
       new Promise<void>((resolve) => {
@@ -304,8 +331,37 @@ describe("per-request statement bound adapters (offline)", () => {
       reserve: async () => {
         const waited = take();
         await waited;
+        if (refused.includes(++leases)) {
+          give();
+          throw new Error(`lease ${leases} refused`);
+        }
         const connection = await grab();
-        return { ...connection, release: () => (connection.release(), give()) };
+        const loss = losses.shift();
+        let dead = false;
+        return {
+          ...connection,
+          unsafe: (...args: Parameters<typeof connection.unsafe>) => {
+            const lazy = connection.unsafe(...args);
+            return {
+              ...lazy,
+              then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) => {
+                if (dead) reject(closed());
+                else if (loss?.at === "begin") {
+                  dead = true;
+                  reject(loss.error);
+                } else lazy.then(resolve, reject);
+              },
+            };
+          },
+          batch: async (parts: Lazy[]) => {
+            if (dead) throw closed();
+            const results = await connection.batch(parts);
+            if (typeof loss?.at !== "number") return results;
+            dead = true;
+            throw Object.assign(loss.error, { index: loss.at });
+          },
+          release: () => (connection.release(), give()),
+        };
       },
       begin: async (first: unknown, second?: unknown) => {
         const run = (typeof first === "function" ? first : second) as (
@@ -352,7 +408,9 @@ describe("per-request statement bound adapters (offline)", () => {
     ]);
     expect(rows).toEqual([[["SELECT 1"]], [["SELECT 2"]], [["SELECT 3"]]]);
     expect(batches()).toEqual([group("SELECT 1", "SELECT 2", "SELECT 3")]);
-    expect(calls.filter((call) => call === "unsafe:begin")).toHaveLength(1);
+    expect(calls.filter((call) => call.startsWith("unsafe:begin"))).toEqual([
+      "unsafe:begin read only",
+    ]);
     await expect(unsafe("SELECT 4").values()).resolves.toEqual([["SELECT 4"]]);
     expect(calls.filter((call) => call === "release")).toHaveLength(4);
   });
@@ -454,6 +512,175 @@ describe("per-request statement bound adapters (offline)", () => {
     ]);
     expect(calls).not.toContain("unsafe:rollback");
     expect(batches()).toEqual([group("SELECT 1", "SELECT 2"), one("SELECT 2")]);
+  });
+
+  const terminated = () =>
+    Object.assign(new Error("terminating connection"), { code: "57P01", severity: "FATAL" });
+  const outcomes = (settled: PromiseSettledResult<unknown>[]) =>
+    settled.map((result) =>
+      result.status === "fulfilled" ? result.value : (result.reason as Error).message,
+    );
+
+  it.each([
+    ["the server ends it", terminated, "terminating connection"],
+    // The driver names the first unanswered read here, which need not be the one that was running.
+    ["the socket closes", closed, [["SELECT 2"]]],
+  ])("keeps the other reads when %s during one of them", async (_, error, second) => {
+    const { unsafe } = leaseDouble(undefined, { losses: [{ at: 2, error: error() }] });
+    expect(
+      outcomes(
+        await Promise.allSettled([
+          unsafe("SELECT 1").values(),
+          unsafe("SELECT 2").values(),
+          unsafe("SELECT 3").values(),
+        ]),
+      ),
+    ).toEqual([[["SELECT 1"]], second, [["SELECT 3"]]]);
+  });
+
+  it("runs reads one at a time after a socket loss, so a second one costs only the read it hits", async () => {
+    const { unsafe, batches, calls } = leaseDouble(undefined, {
+      losses: [
+        { at: 1, error: closed() },
+        { at: 1, error: closed() },
+      ],
+    });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("SELECT 3").values(),
+      unsafe("UPDATE t SET a = 1").values(),
+    ]);
+    expect(outcomes(settled)).toEqual([
+      "connection closed",
+      [["SELECT 2"]],
+      [["SELECT 3"]],
+      [["UPDATE t SET a = 1"]],
+    ]);
+    expect(batches()).toEqual([
+      group("SELECT 1", "SELECT 2", "SELECT 3"),
+      one("SELECT 1"),
+      one("SELECT 2"),
+      one("SELECT 3"),
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET a = 1`,
+    ]);
+    expect(calls.filter((call) => call === "release")).toHaveLength(4);
+  });
+
+  it.each([
+    ["BEGIN", "begin"],
+    ["SET LOCAL", 0],
+    ["COMMIT", 3],
+  ] as const)("rejects no read when the connection is lost at %s", async (_, at) => {
+    for (const error of [terminated(), closed()]) {
+      const { unsafe } = leaseDouble(undefined, { losses: [{ at, error }] });
+      await expect(
+        Promise.all([unsafe("SELECT 1").values(), unsafe("SELECT 2").values()]),
+      ).resolves.toEqual([[["SELECT 1"]], [["SELECT 2"]]]);
+    }
+  });
+
+  it("runs lost reads again before a write queued after them, which runs once", async () => {
+    const { unsafe, batches } = leaseDouble(undefined, { losses: [{ at: 2, error: closed() }] });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("UPDATE t SET a = 1").values(),
+      unsafe("SELECT 3").values(),
+    ]);
+    expect(outcomes(settled)).toEqual([
+      [["SELECT 1"]],
+      [["SELECT 2"]],
+      [["UPDATE t SET a = 1"]],
+      [["SELECT 3"]],
+    ]);
+    expect(batches()).toEqual([
+      group("SELECT 1", "SELECT 2"),
+      one("SELECT 1"),
+      one("SELECT 2"),
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET a = 1`,
+      one("SELECT 3"),
+    ]);
+  });
+
+  it("answers a lost read that a queued transaction waits on", async () => {
+    const { out, unsafe } = leaseDouble(undefined, { losses: [{ at: 3, error: closed() }] });
+    const first = unsafe("SELECT 1").values();
+    const second = unsafe("SELECT 2").values();
+    const begin = out.begin as unknown as (run: () => Promise<unknown>) => Promise<unknown>;
+    await expect(Promise.all([second, begin(async () => first)])).resolves.toEqual([
+      [["SELECT 2"]],
+      [["SELECT 1"]],
+    ]);
+  });
+
+  it("rejects the reads once their own leases run out, and serves later work", async () => {
+    const { unsafe, batches } = leaseDouble(undefined, {
+      losses: [
+        { at: 3, error: closed() },
+        { at: 3, error: terminated() },
+      ],
+    });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+    ]);
+    expect(outcomes(settled)).toEqual(["terminating connection", "terminating connection"]);
+    expect(batches()).toHaveLength(2);
+    await expect(unsafe("SELECT 3").values()).resolves.toEqual([["SELECT 3"]]);
+  });
+
+  it("settles every lost read when later leases are refused", async () => {
+    const read = async (refused: number[]) => {
+      const { unsafe } = leaseDouble(undefined, { losses: [{ at: 4, error: closed() }], refused });
+      return outcomes(
+        await Promise.allSettled([
+          unsafe("SELECT 1").values(),
+          unsafe("SELECT 2").values(),
+          unsafe("SELECT 3").values(),
+        ]),
+      );
+    };
+    await expect(read([2])).resolves.toEqual([[["SELECT 1"]], "lease 2 refused", [["SELECT 3"]]]);
+    await expect(read([2, 3])).resolves.toEqual([
+      "lease 3 refused",
+      "lease 2 refused",
+      "lease 3 refused",
+    ]);
+  });
+
+  it("starts every rerun of a grouped read as read only until its leases run out", async () => {
+    const { unsafe, calls } = leaseDouble(undefined, {
+      losses: [
+        { at: 2, error: closed() },
+        { at: 1, error: closed() },
+        { at: 1, error: terminated() },
+      ],
+    });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("SELECT 3").values(),
+    ]);
+    expect(outcomes(settled)).toEqual([
+      "connection closed",
+      "terminating connection",
+      "terminating connection",
+    ]);
+    const begins = () => calls.filter((call) => call.startsWith("unsafe:begin"));
+    expect(begins()).toEqual(Array(3).fill("unsafe:begin read only"));
+    await expect(unsafe("SELECT 4").values()).resolves.toEqual([["SELECT 4"]]);
+    expect(begins().at(-1)).toBe("unsafe:begin");
+  });
+
+  it("charges an SQL error in SET LOCAL to the first read", async () => {
+    const error = new Error("invalid setting");
+    const { unsafe } = leaseDouble({ index: 0, error });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+    ]);
+    expect(outcomes(settled)).toEqual(["invalid setting", [["SELECT 2"]]]);
   });
 
   it("passes .execute() through for postgres.js begin internals", async () => {

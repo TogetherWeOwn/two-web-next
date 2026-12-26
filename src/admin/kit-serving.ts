@@ -1,6 +1,7 @@
 import { exceptionClass } from "../alerts";
 import type { Env } from "../env";
 import { endpointFailure, forbiddenPageResponse } from "../error-responses";
+import { decodeRoutePath, decodeSinglePath } from "../http/path";
 import type { KitLocals } from "../kit-session";
 import { loginBounceResponse } from "../return-journey";
 import { decideKitAdminGuard } from "./kit-guard";
@@ -80,11 +81,16 @@ export function admitsKitAdmin(
 ): boolean {
   if (isDataRequest) return false;
   const original = new URL(request.url);
+  if (
+    original.origin !== appUrl ||
+    original.pathname !== url.pathname ||
+    url.origin !== original.origin
+  ) {
+    return false;
+  }
+  const decoded = decodeSinglePath(original.pathname);
   return (
-    original.origin === appUrl &&
-    original.pathname === url.pathname &&
-    url.origin === original.origin &&
-    /^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(original.pathname)
+    decoded !== null && !decoded.includes("%") && /^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(decoded)
   );
 }
 
@@ -100,7 +106,7 @@ export async function kitAdminAdmission(
   } catch (error) {
     console.warn("kit admin session bridge unavailable", { exception: exceptionClass(error) });
   }
-  const path = new URL(request.url).pathname;
+  const path = decodeRoutePath(new URL(request.url).pathname);
   const decision = decideKitAdminGuard({ status: locals?.status, session: locals?.session }, path);
   switch (decision.kind) {
     case "pass":

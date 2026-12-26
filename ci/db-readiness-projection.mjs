@@ -9,7 +9,6 @@ import {
   migrationConnectionConfig,
   webMigrationLockKey,
 } from "./db-migrate.mjs";
-import { verifyUndoVersion } from "./kit-cutover-deploy.mjs";
 import { assertRollbackVersionId } from "./production-deploy-gate.mjs";
 import { liveVersion, rollbackEnvironment } from "./rollback-target.mjs";
 
@@ -18,6 +17,19 @@ const reviewedSqlHash = "d202ac7d38a6c932276e8e90d3fee049e4cf700b261952106f722de
 const marker = "two-web readiness projection installation v1";
 const definition = "SELECT created_at FROM drizzle.__drizzle_migrations OFFSET 0;";
 export const approvedEnds = new Set(["1033_session-roles-checked-at", "1037_waitlist-offers"]);
+const tagSuffix = /^[1-9]\d{0,14}-[1-9]\d{0,14}$/;
+
+export function verifyUndoVersion(version, pin) {
+  const tag = version?.annotations?.["workers/tag"];
+  assert.ok(
+    version?.id === pin.undo &&
+      typeof tag === "string" &&
+      tag.startsWith(`${pin.sourceSha}-`) &&
+      tagSuffix.test(tag.slice(pin.sourceSha.length + 1)) &&
+      version.annotations["workers/message"] === `two-web-cutover-undo:${pin.digest}`,
+    "live rollback version does not identify the staged Hono undo artifact",
+  );
+}
 
 function parsePlan(operation, raw, digest) {
   assert.ok(
