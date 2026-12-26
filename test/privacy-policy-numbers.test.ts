@@ -491,8 +491,15 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
 
   it("keeps saved-edition cookies off in production until the policy states their lifetime", () => {
     const { vars } = readWranglerConfig(read("web/wrangler.production.jsonc"));
+    // The file cannot show IGDB_GAMES_ENABLED: ci/production-kit-config.mjs leaves it to the live
+    // Worker. Assume it is on, or this guard never fires.
+    const enabled = (flags: Record<string, string>) =>
+      accountGameListsEnabled({ ...vars, ...flags, IGDB_GAMES_ENABLED: "true" });
+    const activation = { STEAM_LINKING_ENABLED: "true", ACCOUNT_GAME_LISTS_ENABLED: "true" };
+    expect(enabled(activation), "these two flags turn it on").toBe(true);
+
     const stated = mentions(POLICY_MARKDOWN, `${GUEST_GAMES_TTL_SECONDS / 86_400} days`);
-    expect(accountGameListsEnabled(vars) && !stated).toBe(false);
+    expect(enabled({}) && !stated, "state the 365 days in the policy first").toBe(false);
   });
 
   it.each([
