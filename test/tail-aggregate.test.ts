@@ -1,838 +1,846 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readWranglerConfig } from "../ci/wrangler-config.mjs";
+import { ALERT_WINDOW_MS, AlertRateLimit, alertRequestError } from "../src/alerts";
 import {
   AggregateTracker,
-  AlertAggregator,
-  DeliveryMute,
-  HEALTH_COOLDOWN_MS,
-  HEALTH_DOWN_MS,
-  HealthTracker,
+  BATCH_FUTURE_SLACK_MS,
+  MAX_SOURCE_SKEW_MS,
+  MUTE_MS,
   SPIKE_COOLDOWN_MS,
   SPIKE_MIN_CRASHES,
   SPIKE_MIN_ERRORS,
-  createTailWorker,
+  SPIKE_WINDOW_MS,
   shaFromVersionTag,
 } from "../tail/worker";
-import { readWranglerConfig } from "../ci/wrangler-config.mjs";
+import {
+  BASE_ENV,
+  BUCKET_MS,
+  JOBS_SCRIPT,
+  MAIN_SCRIPT,
+  SHA_A,
+  SHA_B,
+  T0,
+  crashBatch,
+  crashTrace,
+  errBatch,
+  fetchTrace,
+  killedFetchTrace,
+  makeAggregatorNamespace,
+  makeDurableAggregator,
+  makeTailFixture,
+  okBatch,
+} from "./helpers/tail-harness";
 
-const healthySynthetic = (target: string): Response | null => {
-  const path = new URL(target).pathname;
-  if (path === "/up") return null;
-  if (path === "/login") {
-    return new Response(null, { status: 302, headers: { location: "/auth/discord" } });
-  }
-  return new Response(null, { status: 200, headers: { "content-type": "text/html" } });
-};
-
-const t0 = Date.parse("2026-10-01T00:00:00Z");
-const sha = "0123456789abcdef0123456789abcdef01234567";
-const secret = "https://discord.com/api/webhooks/123456789/test-only-token";
-const env = { OPS_ALERT_WEBHOOK_URL: secret };
-
-const fetchTrace = (status: number, at = t0, scriptName = "two-web-next", tag: string = sha) => ({
-  scriptName,
-  scriptVersion: { tag },
-  outcome: "ok",
-  exceptions: [],
-  eventTimestamp: at,
-  event: {
-    request: { method: "GET", url: "https://example.test/private?token=never-send" },
-    response: { status },
-  },
-  logs: [],
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
-const crashTrace = (at = t0, scriptName = "two-web-next") => ({
-  scriptName,
-  scriptVersion: { tag: sha },
-  outcome: "exception",
-  exceptions: [{ name: "BoomError", message: "password=never-send", timestamp: at }],
-  eventTimestamp: at,
-  event: { queue: "private-queue", batchSize: 1 },
-  logs: [],
-});
-
-const killedFetchTrace = (outcome: string, at = t0) => ({
-  scriptName: "two-web-next",
-  scriptVersion: { tag: sha },
-  outcome,
-  eventTimestamp: at,
-  event: {
-    request: { method: "GET", url: "https://example.test/private?token=never-send" },
-  },
-  logs: [],
-});
-
-function fixture(nowStart = t0) {
-  let now = nowStart;
-  const send = vi.fn(async () => new Response(null, { status: 200 }));
-  const sink = vi.fn();
-  const tracker = new AggregateTracker(() => now);
-  const worker = createTailWorker({
-    fetch: send as unknown as typeof fetch,
-    sink,
-    mute: new DeliveryMute(() => now),
-    tracker,
-    now: () => now,
-    sleep: async () => {},
-  });
-  const posts = () =>
-    (send.mock.calls as unknown as [string, RequestInit][]).filter(
-      ([url]) => url === `${secret}?wait=true`,
-    );
-  const contents = () =>
-    posts().map(([, init]) => JSON.parse(JSON.parse(init.body as string).content));
-  return {
-    worker,
-    send,
-    sink,
-    tracker,
-    posts,
-    contents,
-    advance: (ms: number) => {
-      now += ms;
-    },
-    now: () => now,
-  };
-}
-
-describe("shaFromVersionTag", () => {
-  it("accepts the staging tag (a bare SHA) and the production tag (SHA-run-attempt)", () => {
-    expect(shaFromVersionTag(sha)).toBe(sha);
-    expect(shaFromVersionTag(`${sha}-123456789-2`)).toBe(sha);
+describe("shaFromVersionTag and release tagging", () => {
+  it.each([
+    [SHA_A, SHA_A],
+    [`${SHA_A}-123456789-2`, SHA_A],
+    [undefined, undefined],
+    ["", undefined],
+    ["manual-tag", undefined],
+    [SHA_A.toUpperCase(), undefined],
+    [`${SHA_A}extra`, undefined],
+    [`v1-${SHA_A}`, undefined],
+  ])("shaFromVersionTag(%j) -> %j", (input, expected) => {
+    expect(shaFromVersionTag(input)).toBe(expected);
   });
 
-  it.each([undefined, "", "manual-tag", sha.toUpperCase(), `${sha}extra`, `v1-${sha}`])(
-    "rejects a non-SHA tag %j instead of forwarding arbitrary text",
-    (tag) => {
-      expect(shaFromVersionTag(tag)).toBeUndefined();
-    },
-  );
+  it("extracts build_sha from matching release-tagged log lines when scriptVersion.tag is absent and drops invalid tags", async () => {
+    const fx = makeTailFixture();
+    const releaseLog = {
+      level: "log",
+      timestamp: T0,
+      message: [JSON.stringify({ event: "http.request", build_sha: SHA_A, release: SHA_A })],
+    };
+    await fx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, null, [releaseLog])),
+      BASE_ENV,
+    );
+    expect(fx.contents()[0]).toMatchObject({ event: "error.spike", build_sha: SHA_A });
+
+    const invalidFx = makeTailFixture();
+    const badLog = {
+      level: "log",
+      timestamp: T0,
+      message: [JSON.stringify({ build_sha: SHA_A, release: SHA_B }), "not-json"],
+    };
+    await invalidFx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, "manual-tag", [badLog])),
+      BASE_ENV,
+    );
+    expect(invalidFx.contents()[0]).not.toHaveProperty("build_sha");
+  });
+
+  it("carries validated build_sha on error.alert summaries and omits arbitrary tags", async () => {
+    const fx = makeTailFixture();
+    const alertLine = JSON.stringify({
+      level: "critical",
+      event: "error.alert",
+      fingerprint: "Boom@/",
+      route: "/",
+    });
+    await fx.worker.tail(
+      [
+        fetchTrace(500, T0, MAIN_SCRIPT, SHA_A, [
+          { level: "error", timestamp: T0, message: [alertLine] },
+        ]),
+        fetchTrace(500, T0, JOBS_SCRIPT, "not-a-sha", [
+          {
+            level: "error",
+            timestamp: T0,
+            message: [
+              JSON.stringify({
+                level: "critical",
+                event: "queue.failing",
+                job: "SyncEventToDiscord",
+                attempts: 3,
+              }),
+            ],
+          },
+        ]),
+      ],
+      BASE_ENV,
+    );
+    expect(fx.contents()[0]).toMatchObject({
+      event: "error.alert",
+      script: MAIN_SCRIPT,
+      build_sha: SHA_A,
+      logs: `Workers & Pages > ${MAIN_SCRIPT} > Observability > Logs`,
+    });
+    expect(fx.contents()[1]).not.toHaveProperty("build_sha");
+  });
 });
 
-describe("aggregate 5xx/error-rate spike alert", () => {
-  it("pages once when at least the minimum errors are at least half of requests in the window", async () => {
-    const { worker, contents, sink } = fixture();
-    await worker.tail(
-      Array.from({ length: SPIKE_MIN_ERRORS }, () => fetchTrace(500)),
-      env,
+describe("AggregateTracker spike, crash, cooldown, and script isolation", () => {
+  it("enforces exact 5-error, 50%-rate, 5-minute window, 15-minute cooldown, and script allowlist gates", async () => {
+    expect(SPIKE_WINDOW_MS).toBe(300_000);
+    expect(SPIKE_MIN_ERRORS).toBe(5);
+    expect(SPIKE_MIN_CRASHES).toBe(5);
+    expect(SPIKE_COOLDOWN_MS).toBe(900_000);
+
+    const directTracker = new AggregateTracker(() => T0);
+    expect(directTracker.observe(errBatch(T0, 5, SHA_A, "foreign-worker"))).toBeNull();
+    expect(directTracker.snapshot()).toEqual({});
+
+    const fx = makeTailFixture();
+    await fx.worker.tail(
+      [
+        ...Array.from({ length: 4 }, () => fetchTrace(500)),
+        ...Array.from({ length: 10 }, () => fetchTrace(404)),
+        ...Array.from({ length: 5 }, () => fetchTrace(500, T0, "foreign-worker")),
+      ],
+      BASE_ENV,
     );
-    expect(contents()).toEqual([
+    expect(fx.contents()).toEqual([]);
+
+    const lowRate = new AggregateTracker(() => T0);
+    expect(
+      lowRate.observe({
+        script: MAIN_SCRIPT,
+        at: T0,
+        requests: 100,
+        errors: 5,
+        crashes: 0,
+      }),
+    ).toBeNull();
+
+    const exactHalf = new AggregateTracker(() => T0);
+    expect(
+      exactHalf.observe({ script: MAIN_SCRIPT, at: T0, requests: 9, errors: 4, crashes: 0 }),
+    ).toBeNull();
+    expect(
+      exactHalf.observe({
+        script: MAIN_SCRIPT,
+        at: T0 + 30_000,
+        requests: 1,
+        errors: 1,
+        crashes: 0,
+      }),
+    ).toMatchObject({ requests: 10, errors: 5, crashes: 0, error_rate: 0.5, window_seconds: 300 });
+
+    const justBelowHalf = new AggregateTracker(() => T0);
+    expect(
+      justBelowHalf.observe({ script: MAIN_SCRIPT, at: T0, requests: 10, errors: 4, crashes: 0 }),
+    ).toBeNull();
+    expect(
+      justBelowHalf.observe({
+        script: MAIN_SCRIPT,
+        at: T0 + 30_000,
+        requests: 1,
+        errors: 1,
+        crashes: 0,
+      }),
+    ).toBeNull();
+
+    const fx2 = makeTailFixture();
+    await fx2.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500)),
+      BASE_ENV,
+    );
+    expect(fx2.contents()).toEqual([
       {
         event: "error.spike",
-        script: "two-web-next",
-        build_sha: sha,
-        logs: "Workers & Pages > two-web-next > Observability > Logs",
+        script: MAIN_SCRIPT,
+        build_sha: SHA_A,
+        logs: `Workers & Pages > ${MAIN_SCRIPT} > Observability > Logs`,
         window_seconds: 300,
-        requests: SPIKE_MIN_ERRORS,
-        errors: SPIKE_MIN_ERRORS,
+        requests: 5,
+        errors: 5,
         crashes: 0,
         error_rate: 1,
-        timestamp: "2026-10-01T00:00:00.000Z",
+        timestamp: new Date(T0).toISOString(),
       },
     ]);
-    expect(JSON.stringify(contents())).not.toMatch(/never-send|example\.test/);
-    expect(JSON.parse(sink.mock.calls.at(-1)![0])).toMatchObject({
-      event: "error.spike",
-      build_sha: sha,
-      delivery: "ops.alert.delivered",
-    });
-  });
+    expect(JSON.stringify(fx2.contents())).not.toMatch(/never-send|example\.test/);
 
-  it("takes build_sha from release-tagged log lines when traces carry no version tag", async () => {
-    // Live Cloudflare traces do not populate scriptVersion.tag: in the
-    // 2026-10-17 staging drill the active version tag was the bare deploy
-    // SHA, yet delivered summaries omitted build_sha. The app's own
-    // http.request line carries a validated build_sha instead.
-    const { worker, contents } = fixture();
-    const liveTrace = () => ({
-      scriptName: "two-web-next",
-      outcome: "ok",
-      exceptions: [],
-      eventTimestamp: t0,
-      event: {
-        request: { method: "GET", url: "https://example.test/private?token=never-send" },
-        response: { status: 500 },
-      },
-      logs: [
-        {
-          level: "info",
-          timestamp: t0,
-          message: [
-            JSON.stringify({ event: "http.request", status: 500, build_sha: sha, release: sha }),
-          ],
-        },
-      ],
-    });
-    await worker.tail(Array.from({ length: SPIKE_MIN_ERRORS }, liveTrace), env);
-    expect(contents()).toHaveLength(1);
-    expect(contents()[0]).toMatchObject({ event: "error.spike", build_sha: sha });
-    expect(JSON.stringify(contents())).not.toMatch(/never-send|example\.test/);
-  });
-
-  it("omits build_sha when log lines carry no valid 40-hex value", async () => {
-    const { worker, contents } = fixture();
-    const bogusTrace = () => ({
-      scriptName: "two-web-next",
-      outcome: "ok",
-      exceptions: [],
-      eventTimestamp: t0,
-      event: {
-        request: { method: "GET", url: "https://example.test/" },
-        response: { status: 500 },
-      },
-      logs: [
-        {
-          level: "info",
-          timestamp: t0,
-          message: [
-            JSON.stringify({ event: "http.request", build_sha: "manual-never-send" }),
-            JSON.stringify({ event: "http.request", build_sha: sha, release: "f".repeat(40) }),
-          ],
-        },
-      ],
-    });
-    await worker.tail(Array.from({ length: SPIKE_MIN_ERRORS }, bogusTrace), env);
-    expect(contents()).toHaveLength(1);
-    expect(contents()[0]).not.toHaveProperty("build_sha");
-    expect(JSON.stringify(contents())).not.toContain("manual-never-send");
-  });
-
-  it("omits build_sha when the triggering batch has no valid tag, instead of blaming the previous build", async () => {
-    const f = fixture();
-    await f.worker.tail(
-      Array.from({ length: SPIKE_MIN_ERRORS - 1 }, () => fetchTrace(500)),
-      env,
+    fx2.advance(899_000);
+    await fx2.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, fx2.now())),
+      BASE_ENV,
     );
-    await f.worker.tail([fetchTrace(500, t0, "two-web-next", "manual-tag")], env);
-    expect(f.contents()).toHaveLength(1);
-    expect(f.contents()[0]).not.toHaveProperty("build_sha");
-  });
+    expect(fx2.contents()).toHaveLength(1);
 
-  it("stays silent below the error minimum, and when errors are a small share of traffic", async () => {
-    const below = fixture();
-    await below.worker.tail(
-      Array.from({ length: SPIKE_MIN_ERRORS - 1 }, () => fetchTrace(503)),
-      env,
+    await fx2.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, fx2.now(), JOBS_SCRIPT)),
+      BASE_ENV,
     );
-    expect(below.contents()).toEqual([]);
+    expect(fx2.contents()).toHaveLength(2);
+    expect(fx2.contents()[1]).toMatchObject({ script: JOBS_SCRIPT });
 
-    const diluted = fixture();
-    await diluted.worker.tail(
-      [
-        ...Array.from({ length: SPIKE_MIN_ERRORS }, () => fetchTrace(500)),
-        ...Array.from({ length: SPIKE_MIN_ERRORS * 4 }, () => fetchTrace(200)),
-      ],
-      env,
+    fx2.advance(1_000);
+    await fx2.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, fx2.now())),
+      BASE_ENV,
     );
-    expect(diluted.contents()).toEqual([]);
+    expect(fx2.contents()).toHaveLength(3);
   });
 
-  it("4xx responses are traffic, not errors", async () => {
-    const { worker, contents } = fixture();
-    await worker.tail(
-      Array.from({ length: 10 }, () => fetchTrace(404)),
-      env,
-    );
-    expect(contents()).toEqual([]);
-  });
-
-  it("cools down after a spike, then can page again after the cooldown", async () => {
-    const f = fixture();
-    const burst = (at: number) =>
-      Array.from({ length: SPIKE_MIN_ERRORS }, () => fetchTrace(500, at));
-    await f.worker.tail(burst(t0), env);
-    f.advance(60_000);
-    await f.worker.tail(burst(t0 + 60_000), env);
-    expect(f.contents()).toHaveLength(1);
-    const later = t0 + SPIKE_COOLDOWN_MS + 60_000;
-    f.advance(later - f.now());
-    await f.worker.tail(burst(later), env);
-    expect(f.contents()).toHaveLength(2);
-    expect(f.contents()[1].timestamp).toBe(new Date(later).toISOString());
-  });
-
-  it("tracks each app script separately and ignores foreign Workers", async () => {
-    const f = fixture();
-    await f.worker.tail(
-      Array.from({ length: SPIKE_MIN_ERRORS }, () => fetchTrace(500, t0, "other-worker")),
-      env,
-    );
-    await f.worker.tail(
-      Array.from({ length: SPIKE_MIN_ERRORS - 1 }, () => fetchTrace(500, t0, "two-web-jobs")),
-      env,
-    );
-    expect(f.contents()).toEqual([]);
-    await f.worker.tail([fetchTrace(500, t0, "two-web-jobs")], env);
-    expect(f.contents()).toHaveLength(1);
-    expect(f.contents()[0].script).toBe("two-web-jobs");
-  });
-});
-
-describe("unhandled-exception / crash-loop coverage", () => {
-  it("pages on repeated exception outcomes even when no error.alert line or fetch response exists", async () => {
-    const f = fixture();
-    await f.worker.tail(
-      Array.from({ length: SPIKE_MIN_CRASHES }, () => crashTrace()),
-      env,
-    );
-    expect(f.contents()).toHaveLength(1);
-    expect(f.contents()[0]).toMatchObject({
-      event: "error.spike",
-      crashes: SPIKE_MIN_CRASHES,
-      requests: 0,
-      errors: 0,
-      error_rate: 0,
-    });
-    expect(JSON.stringify(f.contents())).not.toMatch(/never-send|BoomError|private-queue/);
-  });
-
-  it("a single crash does not page the aggregate alarm", async () => {
-    const f = fixture();
-    await f.worker.tail([crashTrace()], env);
-    expect(f.contents()).toEqual([]);
-  });
-
-  it.each(["exception", "exceededCpu", "exceededMemory", "scriptNotFound"])(
-    "pages when fetch invocations end with outcome %s and carry no exceptions entry",
-    async (outcome) => {
-      const f = fixture();
-      await f.worker.tail(
-        Array.from({ length: SPIKE_MIN_CRASHES }, () => killedFetchTrace(outcome)),
-        env,
+  it("counts crash outcomes toward crash and fetch-error gates and excludes client disconnects", async () => {
+    for (const outcome of ["exception", "exceededCpu", "exceededMemory", "scriptNotFound"]) {
+      const fx = makeTailFixture();
+      await fx.worker.tail([killedFetchTrace(outcome)], BASE_ENV);
+      expect(fx.contents()).toHaveLength(0);
+      await fx.worker.tail(
+        Array.from({ length: 4 }, () => killedFetchTrace(outcome)),
+        BASE_ENV,
       );
-      expect(f.contents()).toHaveLength(1);
-      expect(f.contents()[0]).toMatchObject({
-        event: "error.spike",
-        crashes: SPIKE_MIN_CRASHES,
-        errors: SPIKE_MIN_CRASHES,
-        requests: SPIKE_MIN_CRASHES,
+      expect(fx.contents()).toHaveLength(1);
+      expect(fx.contents()[0]).toMatchObject({
+        requests: 5,
+        errors: 5,
+        crashes: 5,
         error_rate: 1,
       });
-      expect(JSON.stringify(f.contents())).not.toMatch(/never-send|example\.test/);
+    }
+
+    for (const outcome of ["canceled", "responseStreamDisconnected"]) {
+      const fx = makeTailFixture();
+      await fx.worker.tail(
+        Array.from({ length: 7 }, () => killedFetchTrace(outcome)),
+        BASE_ENV,
+      );
+      expect(fx.contents()).toHaveLength(0);
+    }
+
+    const crashFx = makeTailFixture();
+    await crashFx.worker.tail(
+      Array.from({ length: 4 }, () => crashTrace()),
+      BASE_ENV,
+    );
+    expect(crashFx.contents()).toEqual([]);
+    await crashFx.worker.tail([crashTrace()], BASE_ENV);
+    expect(crashFx.contents()[0]).toMatchObject({
+      requests: 0,
+      errors: 0,
+      crashes: 5,
+      error_rate: 0,
+    });
+  });
+
+  it("retries failed spike delivery without consuming cooldown and ages out unresolved pending after 15 minutes", async () => {
+    let calls = 0;
+    const fx = makeTailFixture({
+      fetch: vi.fn(
+        async () => new Response(null, { status: ++calls === 1 ? 500 : 200 }),
+      ) as unknown as typeof fetch,
+    });
+    await fx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500)),
+      BASE_ENV,
+    );
+    expect(fx.receipts()[0]).toMatchObject({ delivery: "ops.alert.delivery_failed" });
+    fx.advance(30_000);
+    await fx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, fx.now())),
+      BASE_ENV,
+    );
+    expect(fx.receipts()[1]).toMatchObject({ delivery: "ops.alert.delivered" });
+
+    const tracker = new AggregateTracker(() => T0);
+    expect(tracker.observe(errBatch(T0, 5, SHA_A))).not.toBeNull();
+    expect(tracker.observe(errBatch(T0 + 899_000, 5, SHA_A))).toBeNull();
+    expect(tracker.observe(errBatch(T0 + 900_000, 5, SHA_A))).not.toBeNull();
+  });
+});
+
+describe("build_sha provenance and zero-count preservation", () => {
+  it.each([
+    {
+      name: "homogeneous same-bucket batches keep SHA A",
+      batches: [errBatch(T0, 3, SHA_A), errBatch(T0 + 5_000, 2, SHA_A)],
+      expectedSha: SHA_A,
     },
-  );
-
-  it.each(["canceled", "responseStreamDisconnected"])(
-    "never pages on the client-disconnect outcome %s",
-    async (outcome) => {
-      const f = fixture();
-      await f.worker.tail(
-        Array.from({ length: SPIKE_MIN_CRASHES * 2 }, () => killedFetchTrace(outcome)),
-        env,
-      );
-      expect(f.contents()).toEqual([]);
+    {
+      name: "homogeneous separate batches keep SHA A",
+      batches: [errBatch(T0, 3, SHA_A), errBatch(T0 + BUCKET_MS, 2, SHA_A)],
+      expectedSha: SHA_A,
     },
-  );
-});
-
-describe("release tagging on the existing summaries", () => {
-  it("error.alert summaries carry the allowlisted script, logs path and deployed SHA", async () => {
-    const f = fixture();
-    const line = JSON.stringify({
-      level: "critical",
-      event: "error.alert",
-      fingerprint: "TypeError@/join",
-      route: "/join",
-      exception: "TypeError",
-    });
-    await f.worker.tail(
-      [
-        {
-          ...fetchTrace(200, t0, "two-web-next-production", `${sha}-123456789-1`),
-          logs: [{ message: [line], timestamp: t0, level: "error" }],
-        },
+    {
+      name: "mixed A then B omits build_sha",
+      batches: [errBatch(T0, 3, SHA_A), errBatch(T0 + BUCKET_MS, 2, SHA_B)],
+      expectedSha: undefined,
+    },
+    {
+      name: "mixed B then A omits build_sha",
+      batches: [errBatch(T0, 3, SHA_B), errBatch(T0 + BUCKET_MS, 2, SHA_A)],
+      expectedSha: undefined,
+    },
+    {
+      name: "healthy other-build batch in window makes attribution mixed",
+      batches: [
+        errBatch(T0, 4, SHA_A),
+        okBatch(T0 + BUCKET_MS, 1, SHA_B),
+        errBatch(T0 + 2 * BUCKET_MS, 1, SHA_A),
       ],
-      env,
-    );
-    expect(f.contents()).toHaveLength(1);
-    expect(f.contents()[0]).toMatchObject({
-      event: "error.alert",
-      script: "two-web-next-production",
-      build_sha: sha,
-      logs: "Workers & Pages > two-web-next-production > Observability > Logs",
-      route: "/join",
-    });
-  });
-
-  it("an arbitrary version tag is omitted, never forwarded", async () => {
-    const f = fixture();
-    const line = JSON.stringify({
-      level: "critical",
-      event: "queue.failing",
-      job: "SyncEventToDiscord",
-      attempts: 3,
-      exception: "refused",
-    });
-    await f.worker.tail(
-      [
-        {
-          scriptName: "two-web-jobs",
-          scriptVersion: { tag: "manual-never-send" },
-          logs: [{ message: [line], timestamp: t0, level: "error" }],
-        },
+      expectedSha: undefined,
+    },
+    {
+      name: "unknown earlier or later or invalid tag omits build_sha",
+      batches: [errBatch(T0, 4, "never-send"), errBatch(T0 + BUCKET_MS, 1, SHA_A)],
+      expectedSha: undefined,
+    },
+    {
+      name: "same-bucket mixed builds omit build_sha",
+      batches: [errBatch(T0, 3, SHA_A), errBatch(T0 + 10_000, 2, SHA_B)],
+      expectedSha: undefined,
+    },
+    {
+      name: "homogeneous bare and suffixed tags of one SHA keep SHA A",
+      batches: [errBatch(T0, 3, SHA_A), errBatch(T0 + BUCKET_MS, 2, `${SHA_A}-123-1`)],
+      expectedSha: SHA_A,
+    },
+    {
+      name: "single batch with invalid tag omits build_sha and never forwards raw tag",
+      batches: [crashBatch(T0, 5, "never-send")],
+      expectedSha: undefined,
+    },
+    {
+      name: "zero-count untagged batches in earlier and same buckets never wipe SHA A",
+      batches: [
+        okBatch(T0 - 2 * BUCKET_MS, 0),
+        okBatch(T0, 0),
+        errBatch(T0, 3, SHA_A),
+        okBatch(T0 + 1_000, 0),
+        errBatch(T0 + BUCKET_MS, 2, SHA_A),
       ],
-      env,
-    );
-    expect(f.contents()).toHaveLength(1);
-    expect(f.contents()[0]).toMatchObject({ event: "queue.failing", script: "two-web-jobs" });
-    expect(f.contents()[0]).not.toHaveProperty("build_sha");
-    expect(JSON.stringify(f.contents())).not.toMatch(/never-send/);
-  });
-});
-
-describe("health red for more than two minutes", () => {
-  const upEnv = {
-    OPS_ALERT_WEBHOOK_URL: secret,
-    UPTIME_URL: "https://next.togetherweown.com/up",
-  };
-  const event = { cron: "* * * * *", scheduledTime: t0, noRetry() {} };
-
-  function healthFixture(probeStatus: () => Response) {
-    let now = t0;
-    const send = vi.fn(async (...args: [string, RequestInit?]) => {
-      const [target, init] = args;
-      if (init?.method === "POST") return new Response(null, { status: 200 });
-      return healthySynthetic(target) ?? probeStatus();
-    });
-    const sink = vi.fn();
-    const worker = createTailWorker({
-      fetch: send as unknown as typeof fetch,
-      sink,
-      mute: new DeliveryMute(() => now),
-      tracker: new AggregateTracker(() => now),
-      now: () => now,
-      sleep: async () => {},
-    });
-    const posts = () =>
-      (send.mock.calls as unknown as [string, RequestInit][]).filter(
-        ([, init]) => init?.method === "POST",
-      );
-    return {
-      worker,
-      sink,
-      posts,
-      advance: (ms: number) => {
-        now += ms;
-      },
-    };
-  }
-
-  it("does not page on the first red runs; pages once health has been red over two minutes", async () => {
-    const f = healthFixture(() => new Response(null, { status: 503 }));
-    await f.worker.scheduled(event, upEnv);
-    f.advance(60_000);
-    await f.worker.scheduled(event, upEnv);
-    expect(f.posts()).toHaveLength(0);
-    f.advance(HEALTH_DOWN_MS - 60_000 + 1_000);
-    await f.worker.scheduled(event, upEnv);
-    expect(f.posts()).toHaveLength(1);
-    const content = JSON.parse(JSON.parse(f.posts()[0]![1].body as string).content);
-    expect(content).toMatchObject({ event: "uptime.down", status: 503 });
-    expect(content.down_seconds).toBeGreaterThanOrEqual(120);
-    f.advance(60_000);
-    await f.worker.scheduled(event, upEnv);
-    expect(f.posts()).toHaveLength(1);
+      expectedSha: SHA_A,
+    },
+    {
+      name: "mixed crashes omit build_sha",
+      batches: [crashBatch(T0, 4, SHA_A), crashBatch(T0 + BUCKET_MS, 1, SHA_B)],
+      expectedSha: undefined,
+    },
+  ])("$name", ({ batches, expectedSha }) => {
+    const tracker = new AggregateTracker(() => T0);
+    let alert = null;
+    for (const b of batches) alert = tracker.observe(b);
+    expect(alert).not.toBeNull();
+    if (expectedSha) {
+      expect(alert?.build_sha).toBe(expectedSha);
+      expect(Object.keys(alert!)[2]).toBe("build_sha");
+    } else {
+      expect(alert).not.toHaveProperty("build_sha");
+      expect(JSON.stringify(alert)).not.toContain("never-send");
+    }
   });
 
-  it("a healthy run clears the red window, so a later blip starts over", async () => {
-    let healthy = false;
-    const f = healthFixture(() =>
-      healthy
-        ? new Response(null, { status: 200, headers: { "x-two-origin": "two-web-next" } })
-        : new Response(null, { status: 500 }),
-    );
-    await f.worker.scheduled(event, upEnv);
-    f.advance(HEALTH_DOWN_MS + 1_000);
-    healthy = true;
-    await f.worker.scheduled(event, upEnv);
-    healthy = false;
-    await f.worker.scheduled(event, upEnv);
-    expect(f.posts()).toHaveLength(0);
-  });
-});
-
-describe("durable aggregator (Durable Object)", () => {
-  function fakeState() {
-    const store = new Map<string, unknown>();
-    return {
-      store,
-      state: {
-        storage: {
-          get: async (key: string) => store.get(key),
-          put: async (key: string, value: unknown) => {
-            store.set(key, structuredClone(value));
-          },
-        },
-      },
-    };
-  }
-
-  it("keeps counts across instances through storage, so isolate churn cannot split a spike", async () => {
-    const { state, store } = fakeState();
-    const post = (aggregator: AlertAggregator, body: unknown) =>
-      aggregator.fetch(
-        new Request("https://aggregator.invalid/observe", {
-          method: "POST",
-          body: JSON.stringify(body),
-        }),
-      );
-    const batch = {
-      script: "two-web-next",
-      buildSha: sha,
-      at: t0,
-      requests: 3,
-      errors: 3,
-      crashes: 0,
-    };
-    const first = new AlertAggregator(state as never);
-    expect(await (await post(first, batch)).json()).toBeNull();
-    const revived = new AlertAggregator(state as never);
-    const alert = (await (await post(revived, { ...batch, requests: 2, errors: 2 })).json()) as {
-      event: string;
-      errors: number;
-    };
-    expect(alert).toMatchObject({ event: "error.spike", errors: SPIKE_MIN_ERRORS });
-    expect(store.size).toBeGreaterThan(0);
-  });
-
-  it("rejects unknown routes and malformed batches without recording them", async () => {
-    const { state } = fakeState();
-    const aggregator = new AlertAggregator(state as never);
-    expect((await aggregator.fetch(new Request("https://aggregator.invalid/nope"))).status).toBe(
-      404,
-    );
-    const bad = await aggregator.fetch(
-      new Request("https://aggregator.invalid/observe", { method: "POST", body: "{nope" }),
-    );
-    expect(bad.status).toBe(400);
-    const badShape = await aggregator.fetch(
-      new Request("https://aggregator.invalid/observe", {
-        method: "POST",
-        body: JSON.stringify({ script: "evil", at: t0, requests: -1, errors: 0, crashes: 0 }),
-      }),
-    );
-    expect(badShape.status).toBe(400);
+  it.each([
+    {
+      name: "5 errors from A followed by healthy B in one invocation omits build_sha",
+      traces: [
+        ...Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, SHA_A)),
+        fetchTrace(200, T0, MAIN_SCRIPT, SHA_B),
+      ],
+      expected: { requests: 6, errors: 5, error_rate: 0.833 },
+      expectedSha: undefined,
+    },
+    {
+      name: "healthy B before 5 errors from A in one invocation omits build_sha",
+      traces: [
+        fetchTrace(200, T0, MAIN_SCRIPT, SHA_B),
+        ...Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, SHA_A)),
+      ],
+      expected: { requests: 6, errors: 5 },
+      expectedSha: undefined,
+    },
+    {
+      name: "5 errors from A followed by untagged error in one invocation omits build_sha",
+      traces: [
+        ...Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, SHA_A)),
+        fetchTrace(500, T0, MAIN_SCRIPT, null),
+      ],
+      expected: { requests: 6, errors: 6, error_rate: 1 },
+      expectedSha: undefined,
+    },
+    {
+      name: "untagged error before 5 errors from A in one invocation omits build_sha",
+      traces: [
+        fetchTrace(500, T0, MAIN_SCRIPT, null),
+        ...Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, SHA_A)),
+      ],
+      expected: { requests: 6, errors: 6 },
+      expectedSha: undefined,
+    },
+    {
+      name: "bare and suffixed tags of one SHA in one invocation keep SHA A",
+      traces: [
+        ...Array.from({ length: 3 }, () => fetchTrace(500, T0, MAIN_SCRIPT, SHA_A)),
+        ...Array.from({ length: 2 }, () => fetchTrace(500, T0, MAIN_SCRIPT, `${SHA_A}-123-1`)),
+      ],
+      expected: { requests: 5, errors: 5 },
+      expectedSha: SHA_A,
+    },
+    {
+      name: "zero-count traces before and after 5 errors from A keep SHA A",
+      traces: [
+        { scriptName: MAIN_SCRIPT, outcome: "ok", eventTimestamp: T0, logs: [] },
+        ...Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, SHA_A)),
+        { scriptName: MAIN_SCRIPT, outcome: "ok", eventTimestamp: T0 + 1_000, logs: [] },
+      ],
+      expected: { requests: 5, errors: 5 },
+      expectedSha: SHA_A,
+    },
+  ])("single-invocation merge: $name", async ({ traces, expected, expectedSha }) => {
+    const fx = makeTailFixture();
+    await fx.worker.tail(traces, BASE_ENV);
+    expect(fx.contents()).toHaveLength(1);
+    expect(fx.contents()[0]).toMatchObject(expected);
+    if (expectedSha) {
+      expect(fx.contents()[0]).toMatchObject({ build_sha: expectedSha });
+    } else {
+      expect(fx.contents()[0]).not.toHaveProperty("build_sha");
+    }
   });
 
-  it("a failing aggregator binding never breaks the existing per-fingerprint paging", async () => {
-    const send = vi.fn(async () => new Response(null, { status: 200 }));
-    const sink = vi.fn();
-    const worker = createTailWorker({ fetch: send as unknown as typeof fetch, sink });
-    const line = JSON.stringify({
-      level: "critical",
-      event: "error.alert",
-      fingerprint: "TypeError@/join",
-      route: "/join",
-    });
-    const broken = {
-      OPS_ALERT_WEBHOOK_URL: secret,
-      ALERT_AGGREGATOR: {
-        idFromName: () => ({}),
-        get: () => ({
-          fetch: async () => {
-            throw new Error("aggregator down");
-          },
-        }),
-      },
-    };
-    await expect(
-      worker.tail(
-        [
-          {
-            scriptName: "two-web-next",
-            logs: [{ message: [line], timestamp: t0, level: "error" }],
-          },
+  it("provenance expires with the window and merges duplicate restored buckets safely", () => {
+    const tracker = new AggregateTracker(() => T0);
+    tracker.observe(errBatch(T0, 2, SHA_A));
+    const later = T0 + 300_000 + BUCKET_MS;
+    const alert = tracker.observe(errBatch(later, 5, SHA_B));
+    expect(alert?.build_sha).toBe(SHA_B);
+
+    const restored = new AggregateTracker(() => T0);
+    restored.restore({
+      [MAIN_SCRIPT]: {
+        buckets: [
+          { at: T0, requests: 2, errors: 2, crashes: 0 },
+          { at: T0, requests: 1, errors: 1, crashes: 0, buildSha: SHA_A },
         ],
-        broken as never,
-      ),
-    ).resolves.toBeUndefined();
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  function flappyAggregatorEnv() {
-    return {
-      OPS_ALERT_WEBHOOK_URL: secret,
-      UPTIME_URL: "https://next.togetherweown.com/up",
-      ALERT_AGGREGATOR: {
-        idFromName: () => ({}),
-        get: () => ({
-          fetch: async (url: string) =>
-            url.endsWith("/observe") || url.endsWith("/health")
-              ? new Response(null, { status: 503 })
-              : new Response("{}", { status: 200 }),
-        }),
+        cooldownUntil: 0,
       },
-    };
-  }
+    });
+    expect(restored.observe(errBatch(T0 + BUCKET_MS, 2, SHA_A))).not.toHaveProperty("build_sha");
 
-  it("a recovered spike-result call clears the local pending marker, so a failed delivery retries", async () => {
-    let now = t0;
-    let posts = 0;
-    const send = vi.fn(async () => {
-      posts += 1;
-      return new Response(null, { status: posts === 1 ? 500 : 200 });
-    });
-    const sink = vi.fn();
-    const worker = createTailWorker({
-      fetch: send as unknown as typeof fetch,
-      sink,
-      mute: new DeliveryMute(() => now),
-      tracker: new AggregateTracker(() => now),
-      now: () => now,
-      sleep: async () => {},
-    });
-    const flappy = flappyAggregatorEnv();
-    const burst = (at: number) =>
-      Array.from({ length: SPIKE_MIN_ERRORS }, () => fetchTrace(500, at));
-    await worker.tail(burst(t0), flappy as never);
-    now = t0 + 60_000;
-    await worker.tail(burst(t0 + 60_000), flappy as never);
-    const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));
-    expect(receipts).toMatchObject([
-      { event: "error.spike", delivery: "ops.alert.delivery_failed" },
-      { event: "error.spike", delivery: "ops.alert.delivered" },
-    ]);
-  });
-
-  it("a recovered health-result call clears the local pending marker, so a failed delivery retries", async () => {
-    let now = t0;
-    let posts = 0;
-    const send = vi.fn(async (...args: [string, RequestInit?]) => {
-      const [target, init] = args;
-      if (init?.method !== "POST") {
-        return healthySynthetic(target) ?? new Response(null, { status: 503 });
-      }
-      posts += 1;
-      return new Response(null, { status: posts === 1 ? 500 : 200 });
-    });
-    const sink = vi.fn();
-    const worker = createTailWorker({
-      fetch: send as unknown as typeof fetch,
-      sink,
-      mute: new DeliveryMute(() => now),
-      tracker: new AggregateTracker(() => now),
-      health: new HealthTracker(() => now),
-      now: () => now,
-      sleep: async () => {},
-    });
-    const flappy = flappyAggregatorEnv();
-    const event = { cron: "* * * * *", scheduledTime: t0, noRetry() {} };
-    await worker.scheduled(event, flappy as never);
-    now += 61_000;
-    await worker.scheduled(event, flappy as never);
-    now += 60_000;
-    await worker.scheduled(event, flappy as never);
-    now += 60_000;
-    await worker.scheduled(event, flappy as never);
-    const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));
-    expect(receipts).toMatchObject([
-      { event: "uptime.down", delivery: "ops.alert.delivery_failed" },
-      { event: "uptime.down", delivery: "ops.alert.delivered" },
-    ]);
-  });
-
-  function failingResultEnv(resultPath: string) {
-    const { state } = fakeState();
-    const aggregator = new AlertAggregator(state as never);
-    let failed = false;
-    return {
-      OPS_ALERT_WEBHOOK_URL: secret,
-      UPTIME_URL: "https://next.togetherweown.com/up",
-      ALERT_AGGREGATOR: {
-        idFromName: () => ({}),
-        get: () => ({
-          fetch: async (url: string, init?: RequestInit) => {
-            if (url.endsWith(resultPath) && !failed) {
-              failed = true;
-              return new Response(null, { status: 503 });
-            }
-            return aggregator.fetch(new Request(url, init));
-          },
-        }),
+    const restoredMixedDup = new AggregateTracker(() => T0);
+    restoredMixedDup.restore({
+      [MAIN_SCRIPT]: {
+        buckets: [
+          { at: T0, requests: 2, errors: 2, crashes: 0, buildSha: SHA_A },
+          { at: T0, requests: 1, errors: 1, crashes: 0, buildSha: SHA_B },
+        ],
+        cooldownUntil: 0,
       },
-    };
-  }
-
-  it("retries a failed spike-result call, so a failed delivery pages again on the next burst", async () => {
-    let now = t0;
-    let posts = 0;
-    const send = vi.fn(async () => {
-      posts += 1;
-      return new Response(null, { status: posts === 1 ? 500 : 200 });
     });
-    const sink = vi.fn();
-    const worker = createTailWorker({
-      fetch: send as unknown as typeof fetch,
-      sink,
-      mute: new DeliveryMute(() => now),
-      tracker: new AggregateTracker(() => now),
-      now: () => now,
-      sleep: async () => {},
-    });
-    const aggEnv = failingResultEnv("/spike-result");
-    const burst = (at: number) =>
-      Array.from({ length: SPIKE_MIN_ERRORS }, () => fetchTrace(500, at));
-    await worker.tail(burst(t0), aggEnv as never);
-    now = t0 + 60_000;
-    await worker.tail(burst(t0 + 60_000), aggEnv as never);
-    const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));
-    expect(receipts).toMatchObject([
-      { event: "error.spike", delivery: "ops.alert.delivery_failed" },
-      { event: "error.spike", delivery: "ops.alert.delivered" },
-    ]);
-  });
-
-  it("retries a failed health-result call, so a failed delivery re-pages on the next red run", async () => {
-    let now = t0;
-    let posts = 0;
-    const send = vi.fn(async (...args: [string, RequestInit?]) => {
-      const [target, init] = args;
-      if (init?.method !== "POST") {
-        return healthySynthetic(target) ?? new Response(null, { status: 503 });
-      }
-      posts += 1;
-      return new Response(null, { status: posts === 1 ? 500 : 200 });
-    });
-    const sink = vi.fn();
-    const worker = createTailWorker({
-      fetch: send as unknown as typeof fetch,
-      sink,
-      mute: new DeliveryMute(() => now),
-      tracker: new AggregateTracker(() => now),
-      health: new HealthTracker(() => now),
-      now: () => now,
-      sleep: async () => {},
-    });
-    const aggEnv = failingResultEnv("/health-result");
-    const event = { cron: "* * * * *", scheduledTime: t0, noRetry() {} };
-    await worker.scheduled(event, aggEnv as never);
-    now += 61_000;
-    await worker.scheduled(event, aggEnv as never);
-    now += 60_000;
-    await worker.scheduled(event, aggEnv as never);
-    now += 60_000;
-    await worker.scheduled(event, aggEnv as never);
-    const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));
-    expect(receipts).toMatchObject([
-      { event: "uptime.down", delivery: "ops.alert.delivery_failed" },
-      { event: "uptime.down", delivery: "ops.alert.delivered" },
-    ]);
-  });
-});
-
-describe("delivery-failure and boundary semantics", () => {
-  function failingFirstFixture() {
-    let now = t0;
-    let posts = 0;
-    const send = vi.fn(async (...args: [string, RequestInit?]) => {
-      const [target, init] = args;
-      if (init?.method !== "POST") {
-        return healthySynthetic(target) ?? new Response(null, { status: 503 });
-      }
-      posts += 1;
-      return new Response(null, { status: posts === 1 ? 500 : 200 });
-    });
-    const sink = vi.fn();
-    const worker = createTailWorker({
-      fetch: send as unknown as typeof fetch,
-      sink,
-      mute: new DeliveryMute(() => now),
-      tracker: new AggregateTracker(() => now),
-      now: () => now,
-      sleep: async () => {},
-    });
-    const receipts = () => sink.mock.calls.map(([line]) => JSON.parse(line as string));
-    return {
-      worker,
-      receipts,
-      advance: (ms: number) => {
-        now += ms;
-      },
-    };
-  }
-
-  it("a failed spike delivery does not consume the cooldown: the next burst retries", async () => {
-    const f = failingFirstFixture();
-    const burst = (at: number) =>
-      Array.from({ length: SPIKE_MIN_ERRORS }, () => fetchTrace(500, at));
-    await f.worker.tail(burst(t0), env);
-    expect(f.receipts()).toMatchObject([
-      { event: "error.spike", delivery: "ops.alert.delivery_failed" },
-    ]);
-    await f.worker.tail(burst(t0 + 60_000), env);
-    expect(f.receipts()[1]).toMatchObject({
-      event: "error.spike",
-      delivery: "ops.alert.delivered",
-    });
-  });
-
-  it("a failed uptime delivery re-pages on the next red run instead of waiting out the cooldown", async () => {
-    const f = failingFirstFixture();
-    const upEnv = {
-      OPS_ALERT_WEBHOOK_URL: secret,
-      UPTIME_URL: "https://next.togetherweown.com/up",
-    };
-    const event = { cron: "* * * * *", scheduledTime: t0, noRetry() {} };
-    await f.worker.scheduled(event, upEnv);
-    f.advance(61_000);
-    await f.worker.scheduled(event, upEnv);
-    f.advance(60_000);
-    await f.worker.scheduled(event, upEnv);
-    expect(f.receipts()).toMatchObject([
-      { event: "uptime.down", delivery: "ops.alert.delivery_failed" },
-    ]);
-    f.advance(60_000);
-    await f.worker.scheduled(event, upEnv);
-    expect(f.receipts()[1]).toMatchObject({
-      event: "uptime.down",
-      delivery: "ops.alert.delivered",
-    });
-  });
-
-  it("exactly two minutes red does not page yet (the gate is over, not at)", async () => {
-    const f = failingFirstFixture();
-    const upEnv = {
-      OPS_ALERT_WEBHOOK_URL: secret,
-      UPTIME_URL: "https://next.togetherweown.com/up",
-    };
-    const event = { cron: "* * * * *", scheduledTime: t0, noRetry() {} };
-    await f.worker.scheduled(event, upEnv);
-    f.advance(60_000);
-    await f.worker.scheduled(event, upEnv);
-    f.advance(60_000);
-    await f.worker.scheduled(event, upEnv);
-    expect(f.receipts()).toEqual([]);
-    f.advance(1_000);
-    await f.worker.scheduled(event, upEnv);
-    expect(f.receipts()[0]).toMatchObject({ event: "uptime.down", down_seconds: 121 });
-  });
-});
-
-describe("health pending age-out", () => {
-  it("an unresolved page attempt stops blocking after one cooldown, like the spike pending", () => {
-    const health = new HealthTracker(() => t0);
-    expect(health.observe(false, t0)).toBeNull();
-    const due = t0 + HEALTH_DOWN_MS + 1_000;
-    expect(health.observe(false, due)).toBe(HEALTH_DOWN_MS + 1_000);
-    expect(health.observe(false, due + 60_000)).toBeNull();
-    expect(health.observe(false, due + HEALTH_COOLDOWN_MS + 1_000)).toBe(
-      HEALTH_DOWN_MS + HEALTH_COOLDOWN_MS + 2_000,
+    expect(restoredMixedDup.observe(errBatch(T0 + BUCKET_MS, 2, SHA_A))).not.toHaveProperty(
+      "build_sha",
     );
   });
 });
 
-describe("tail wrangler wiring for the aggregate alarm", () => {
+describe("event-time buckets in one invocation (#1203) and retained window integrity", () => {
+  it("preserves per-30s event-time buckets oldest-first across local and aggregator paths", async () => {
+    const T = T0 + 360_000;
+    const forward = makeTailFixture({ nowStart: T });
+    await forward.worker.tail(
+      [...Array.from({ length: 4 }, () => crashTrace(T0)), crashTrace(T)],
+      BASE_ENV,
+    );
+    expect(forward.contents()).toEqual([]);
+    expect(forward.tracker.snapshot()[MAIN_SCRIPT]?.buckets).toEqual([
+      { at: T, requests: 0, errors: 0, crashes: 1, buildSha: SHA_A },
+    ]);
+
+    const reversed = makeTailFixture({ nowStart: T });
+    await reversed.worker.tail(
+      [crashTrace(T), ...Array.from({ length: 4 }, () => crashTrace(T0))],
+      BASE_ENV,
+    );
+    expect(reversed.contents()).toEqual([]);
+    expect(reversed.tracker.snapshot()[MAIN_SCRIPT]?.buckets).toEqual(
+      forward.tracker.snapshot()[MAIN_SCRIPT]?.buckets,
+    );
+
+    forward.setNow(T + 30_000);
+    await forward.worker.tail(
+      Array.from({ length: 4 }, () => crashTrace(T + 30_000)),
+      BASE_ENV,
+    );
+    expect(forward.contents()).toHaveLength(1);
+    expect(forward.contents()[0]).toMatchObject({
+      event: "error.spike",
+      build_sha: SHA_A,
+      crashes: 5,
+      timestamp: new Date(T + 30_000).toISOString(),
+    });
+
+    const inWindowReversed = makeTailFixture({ nowStart: T });
+    await inWindowReversed.worker.tail(
+      [
+        crashTrace(T),
+        crashTrace(T - 60_000),
+        crashTrace(T - 60_000),
+        crashTrace(T - 240_000),
+        crashTrace(T - 240_000),
+      ],
+      BASE_ENV,
+    );
+    expect(inWindowReversed.contents()).toHaveLength(1);
+    expect(inWindowReversed.contents()[0]).toMatchObject({
+      crashes: 5,
+      build_sha: SHA_A,
+      timestamp: new Date(T).toISOString(),
+    });
+
+    const expiredOtherBuild = makeTailFixture({ nowStart: T });
+    await expiredOtherBuild.worker.tail(
+      [crashTrace(T0, MAIN_SCRIPT, SHA_B), ...Array.from({ length: 5 }, () => crashTrace(T))],
+      BASE_ENV,
+    );
+    expect(expiredOtherBuild.contents()[0]).toMatchObject({ build_sha: SHA_A, crashes: 5 });
+
+    const bucketSplit = makeTailFixture({ nowStart: T + 30_000 });
+    await bucketSplit.worker.tail(
+      [crashTrace(T), crashTrace(T + 29_999), crashTrace(T + 30_000)],
+      BASE_ENV,
+    );
+    expect(bucketSplit.tracker.snapshot()[MAIN_SCRIPT]?.buckets.map((b) => b.at)).toEqual([
+      T,
+      T + 30_000,
+    ]);
+
+    vi.useFakeTimers();
+    vi.setSystemTime(T);
+    const agg = makeDurableAggregator();
+    const observed: { method: string; at: number; crashes: number }[] = [];
+    const ns = makeAggregatorNamespace(async (req) => {
+      if (new URL(req.url).pathname === "/observe") {
+        const cloned = req.clone();
+        const body = (await cloned.json()) as { at: number; crashes: number };
+        observed.push({ method: req.method, at: body.at, crashes: body.crashes });
+      }
+      return agg.current.fetch(req);
+    });
+    const aggFx = makeTailFixture({ nowStart: T });
+    const aggEnv = { ...BASE_ENV, ALERT_AGGREGATOR: ns };
+    await aggFx.worker.tail(
+      [crashTrace(T), ...Array.from({ length: 4 }, () => crashTrace(T0))],
+      aggEnv,
+    );
+    expect(aggFx.contents()).toEqual([]);
+    expect(observed).toEqual([
+      { method: "POST", at: T0, crashes: 4 },
+      { method: "POST", at: T, crashes: 1 },
+    ]);
+
+    observed.length = 0;
+    const agg2 = makeDurableAggregator();
+    const ns2 = makeAggregatorNamespace(async (req) => {
+      if (new URL(req.url).pathname === "/observe") {
+        const cloned = req.clone();
+        const body = (await cloned.json()) as { at: number; crashes: number };
+        observed.push({ method: req.method, at: body.at, crashes: body.crashes });
+      }
+      return agg2.current.fetch(req);
+    });
+    const aggFx2 = makeTailFixture({ nowStart: T });
+    await aggFx2.worker.tail(
+      [
+        crashTrace(T),
+        crashTrace(T - 60_000),
+        crashTrace(T - 60_000),
+        crashTrace(T - 240_000),
+        crashTrace(T - 240_000),
+      ],
+      { ...BASE_ENV, ALERT_AGGREGATOR: ns2 },
+    );
+    expect(observed.map((o) => o.at)).toEqual([T - 240_000, T - 60_000, T]);
+    expect(aggFx2.contents()[0]).toMatchObject({
+      crashes: 5,
+      build_sha: SHA_A,
+      timestamp: new Date(T).toISOString(),
+    });
+  });
+
+  it.each([
+    { label: "1ms before oldest overlapping bucket", age: 300_001, pages: false },
+    { label: "at oldest overlapping bucket", age: 300_000, pages: true },
+    { label: "1ms inside oldest overlapping bucket", age: 299_999, pages: true },
+  ])("preserves bucket-end boundary ($label)", ({ age, pages }) => {
+    const tracker = new AggregateTracker(() => T0);
+    expect(tracker.observe(crashBatch(T0, 4))).toBeNull();
+    const res = tracker.observe(crashBatch(T0 - age, 1));
+    if (pages) expect(res).toMatchObject({ crashes: 5 });
+    else {
+      expect(res).toBeNull();
+      expect(tracker.snapshot()[MAIN_SCRIPT]?.buckets).toEqual([
+        { at: T0, requests: 0, errors: 0, crashes: 4 },
+      ]);
+    }
+  });
+
+  it("evicts first bucket one bucket past 5 minutes and coalesces interleaved/restored buckets", () => {
+    const atEdge = new AggregateTracker(() => T0);
+    expect(atEdge.observe(crashBatch(T0, 4))).toBeNull();
+    expect(atEdge.observe(crashBatch(T0 + 300_000, 1))).toMatchObject({ crashes: 5 });
+
+    const pastEdge = new AggregateTracker(() => T0);
+    expect(pastEdge.observe(crashBatch(T0, 4))).toBeNull();
+    expect(pastEdge.observe(crashBatch(T0 + 330_000, 1))).toBeNull();
+    expect(pastEdge.snapshot()[MAIN_SCRIPT]?.buckets).toEqual([
+      { at: T0 + 330_000, requests: 0, errors: 0, crashes: 1 },
+    ]);
+
+    const interleaved = new AggregateTracker(() => T0);
+    expect(interleaved.observe(crashBatch(T0, 4))).toBeNull();
+    for (let i = 0; i < 42; i++) {
+      expect(interleaved.observe(okBatch(T0 + (i % 2 === 0 ? 30_000 : 60_000), 1))).toBeNull();
+    }
+    expect(interleaved.snapshot()[MAIN_SCRIPT]?.buckets).toHaveLength(3);
+    expect(interleaved.observe(crashBatch(T0 + 90_000, 1))).toMatchObject({
+      requests: 42,
+      crashes: 5,
+    });
+
+    const dupRestored = new AggregateTracker(() => T0);
+    dupRestored.restore({
+      [MAIN_SCRIPT]: {
+        buckets: [
+          { at: T0, requests: 0, errors: 0, crashes: 4 },
+          ...Array.from({ length: 42 }, (_, i) => ({
+            at: T0 + (i % 2 === 0 ? 30_000 : 60_000),
+            requests: 1,
+            errors: 0,
+            crashes: 0,
+          })),
+        ],
+        cooldownUntil: 0,
+      },
+    });
+    expect(dupRestored.snapshot()[MAIN_SCRIPT]?.buckets).toHaveLength(3);
+    expect(dupRestored.observe(crashBatch(T0 + 90_000, 1))).toMatchObject({
+      requests: 42,
+      crashes: 5,
+    });
+  });
+
+  it("retains windowEndAt, legacy cooldown/pending, bucket sort order, and resetTo across snapshot/restore", () => {
+    const tracker = new AggregateTracker(() => T0);
+    tracker.observe(crashBatch(T0 + 15_000, 4, SHA_A));
+    tracker.observe(okBatch(T0 + 20_000, 0));
+    tracker.observe(okBatch(T0 - 60_000, 0));
+    expect(tracker.snapshot()[MAIN_SCRIPT]?.windowEndAt).toBe(T0 + 20_000);
+    expect(tracker.snapshot()[MAIN_SCRIPT]?.buckets.map((b) => b.at)).toEqual([T0 - 60_000, T0]);
+
+    const restored = new AggregateTracker(() => T0);
+    restored.restore(JSON.parse(JSON.stringify(tracker.snapshot())));
+    expect(restored.snapshot()).toEqual(tracker.snapshot());
+    expect(restored.observe(crashBatch(T0 - 360_000, 5, SHA_A))).toBeNull();
+    expect(restored.snapshot()).toEqual(tracker.snapshot());
+    expect(restored.observe(crashBatch(T0 + 30_000, 1, SHA_A))).toMatchObject({
+      crashes: 5,
+      build_sha: SHA_A,
+    });
+
+    const emptyWithEnd = new AggregateTracker(() => T0);
+    emptyWithEnd.restore({ [MAIN_SCRIPT]: { buckets: [], cooldownUntil: 0, windowEndAt: T0 } });
+    expect(emptyWithEnd.observe(crashBatch(T0 - 360_000, 5))).toBeNull();
+    expect(emptyWithEnd.snapshot()[MAIN_SCRIPT]).toMatchObject({ buckets: [], windowEndAt: T0 });
+
+    const emptyNoEnd = new AggregateTracker(() => T0);
+    emptyNoEnd.restore({ [MAIN_SCRIPT]: { buckets: [], cooldownUntil: 0 } });
+    expect(emptyNoEnd.snapshot()[MAIN_SCRIPT]).toEqual({ buckets: [], cooldownUntil: 0 });
+
+    for (const badEnd of [undefined, null, "invalid", -1, Number.NaN, T0 - 60_000]) {
+      const safe = new AggregateTracker(() => T0);
+      safe.restore({
+        [MAIN_SCRIPT]: {
+          buckets: [
+            { at: T0, requests: 0, errors: 0, crashes: 4 },
+            { at: T0 - 360_000, requests: 100, errors: 0, crashes: 0 },
+          ],
+          cooldownUntil: 0,
+          windowEndAt: badEnd,
+        },
+      });
+      expect(safe.snapshot()[MAIN_SCRIPT]?.windowEndAt).toBe(T0);
+      expect(safe.snapshot()[MAIN_SCRIPT]?.buckets).toHaveLength(1);
+      expect(safe.observe(crashBatch(T0 - 60_000, 1))).toMatchObject({ crashes: 5, requests: 0 });
+    }
+
+    const legacyCooldown = new AggregateTracker(() => T0);
+    legacyCooldown.restore({ [MAIN_SCRIPT]: { buckets: [], cooldownUntil: T0 + 900_000 } });
+    expect(legacyCooldown.observe(crashBatch(T0 + 60_000, 5))).toBeNull();
+
+    const legacyPending = new AggregateTracker(() => T0);
+    legacyPending.restore({ [MAIN_SCRIPT]: { buckets: [], cooldownUntil: 0, pendingAt: T0 } });
+    expect(legacyPending.observe(crashBatch(T0 + 60_000, 5))).toBeNull();
+    legacyPending.resolve(MAIN_SCRIPT, false, "attempt-id-12345678");
+    expect(legacyPending.observe(crashBatch(T0 + 60_000, 5))).not.toBeNull();
+
+    const prior = structuredClone(tracker.snapshot());
+    tracker.observe(crashBatch(T0 + 360_000, 5));
+    tracker.observe(crashBatch(T0, 5, undefined, JOBS_SCRIPT));
+    tracker.resetTo(prior);
+    expect(tracker.snapshot()).toEqual(prior);
+  });
+
+  it("drops future-skewed traces without counting them, enforces exact slack boundary, and validates /observe payloads", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const fx = makeTailFixture({ nowStart: T0 });
+    const farFuture = T0 + BATCH_FUTURE_SLACK_MS + 60_000;
+    const atBoundary = T0 + BATCH_FUTURE_SLACK_MS;
+
+    await fx.worker.tail(
+      [...Array.from({ length: 4 }, () => crashTrace(T0)), crashTrace(farFuture)],
+      BASE_ENV,
+    );
+    expect(fx.contents()).toEqual([]);
+    expect(fx.receipts()).toEqual([{ event: "tail.skew_drop", dropped: 1 }]);
+
+    await fx.worker.tail(
+      [crashTrace(atBoundary), crashTrace(farFuture, "foreign-worker")],
+      BASE_ENV,
+    );
+    expect(fx.contents()).toHaveLength(1);
+    expect(fx.contents()[0]).toMatchObject({ crashes: 5 });
+    expect(fx.receipts().filter((r) => r.event === "tail.skew_drop")).toHaveLength(1);
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const agg = makeDurableAggregator();
+    expect((await agg.post("/observe", crashBatch(farFuture, 1))).status).toBe(400);
+    expect(warn.mock.calls.at(-1)?.[0]).toContain("future-skewed");
+    expect(agg.store.get("scripts")).toBeUndefined();
+
+    const malformedCases: [string, unknown][] = [
+      ["array", [MAIN_SCRIPT, T0, 1, 0, 0]],
+      ["null", null],
+      ["unknown script", { script: "foreign-worker", at: T0, requests: 1, errors: 0, crashes: 0 }],
+      [
+        "unknown script future",
+        { script: "foreign-worker", at: farFuture, requests: 1, errors: 0, crashes: 0 },
+      ],
+      [
+        "errors exceed requests+crashes",
+        { script: MAIN_SCRIPT, at: T0, requests: 1, errors: 5, crashes: 0 },
+      ],
+      [
+        "errors exceed requests+crashes future",
+        { script: MAIN_SCRIPT, at: farFuture, requests: 1, errors: 5, crashes: 0 },
+      ],
+      [
+        "negative count future",
+        { script: MAIN_SCRIPT, at: farFuture, requests: -1, errors: 0, crashes: 0 },
+      ],
+      ["missing timestamp", { script: MAIN_SCRIPT, requests: 1, errors: 0, crashes: 0 }],
+    ];
+    for (const [label, payload] of malformedCases) {
+      warn.mockClear();
+      const res = await agg.post("/observe", payload);
+      expect(res.status, label).toBe(400);
+      const logged = warn.mock.calls.map(([m]) => String(m)).join("\n");
+      expect(logged, label).toContain("malformed");
+      expect(logged, label).not.toContain("future-skewed");
+    }
+
+    warn.mockClear();
+    expect((await agg.post("/observe", "{bad json")).status).toBe(400);
+    expect(warn.mock.calls.at(-1)?.[0]).toContain("invalid body");
+
+    expect((await agg.post("/observe", crashBatch(atBoundary, 1))).status).toBe(200);
+  });
+});
+
+describe("DeliveryMute clock clamp", () => {
+  it("clamps far-future log timestamps to wall time while keeping small source-ahead skew", async () => {
+    const fx = makeTailFixture({ nowStart: T0 });
+    const line = (at: number) => [
+      fetchTrace(500, T0, MAIN_SCRIPT, SHA_A, [
+        {
+          level: "error",
+          timestamp: at,
+          message: [
+            JSON.stringify({
+              level: "critical",
+              event: "error.alert",
+              fingerprint: "Skew@/",
+              route: "/",
+            }),
+          ],
+        },
+      ]),
+    ];
+    await fx.worker.tail(line(T0 + MAX_SOURCE_SKEW_MS + 600_000), BASE_ENV);
+    expect(fx.contents()).toHaveLength(1);
+
+    fx.advance(MUTE_MS);
+    await fx.worker.tail(line(fx.now()), BASE_ENV);
+    expect(fx.contents()).toHaveLength(2);
+
+    const fx2 = makeTailFixture({ nowStart: T0 });
+    await fx2.worker.tail(line(T0 + 30_000), BASE_ENV);
+    fx2.advance(MUTE_MS);
+    await fx2.worker.tail(line(fx2.now()), BASE_ENV);
+    expect(fx2.contents()).toHaveLength(1);
+
+    const limiter = new AlertRateLimit(MUTE_MS, () => T0);
+    const captured: string[] = [];
+    expect(
+      alertRequestError(
+        new Error("boom"),
+        { method: "GET", route: "/" },
+        { limiter, sink: (s) => captured.push(s) },
+      ),
+    ).toBe(true);
+    expect(captured).toHaveLength(1);
+    expect(ALERT_WINDOW_MS).toBe(MUTE_MS);
+  });
+});
+
+describe("tail wrangler wiring", () => {
   const tail = readWranglerConfig(readFileSync("tail/wrangler.jsonc", "utf8")) as Record<
     string,
     unknown
   >;
 
-  it("probes health every minute so a two-minute outage is detected in minutes", () => {
+  it("probes every minute and binds AlertAggregator in staging and production", () => {
     expect(tail.triggers).toEqual({ crons: ["* * * * *"] });
-  });
-
-  it("binds the AlertAggregator Durable Object in staging and production with one migration tag", () => {
     const binding = [{ name: "ALERT_AGGREGATOR", class_name: "AlertAggregator" }];
     expect((tail.durable_objects as { bindings: unknown }).bindings).toEqual(binding);
     const production = (tail.env as Record<string, Record<string, unknown>>).production;
