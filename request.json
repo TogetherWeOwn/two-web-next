@@ -1,0 +1,24 @@
+{
+ "request": "b7f7f42d78974df4",
+ "start_by": 1798318943,
+ "sha": "40c0dc9988b673385256594eed4027df12c46cd6",
+ "limit": 3600,
+ "cwd": ".",
+ "argv": [
+  "bash",
+  "-c",
+  "set -uo pipefail\n[ -d /home/runner ] || { echo \"not a GitHub runner, nothing ran\"; exit 127; }\nbase=40c0dc9988b673385256594eed4027df12c46cd6; pr=$1 head=$2 tree=$3; shift 3\ntop=$(mktemp -d); cd \"$top\"\ngit clone -q https://github.com/TogetherWeOwn/two-web-next repo || exit 127\ncd repo; git config user.name recheck; git config user.email recheck@example.com\nfailed=0\nnote() { echo \"RESULT $pr $*\" | tee -a \"$top/summary\"; }\nstep() { local name=$1; shift; echo \"=== $name\"; if \"$@\" > \"$top/log\" 2>&1; then note \"$name ok\"; else note \"$name FAILED\"; failed=1; tail -150 \"$top/log\"; fi; grep -aE \"Tests |Test Files |skipped|↓\" \"$top/log\" | tail -25; }\ngit checkout -qf --detach $base && git fetch -q origin \"$head\" || exit 127\ngit merge -q --no-ff -m merge \"$head\" || { note \"merge FAILED\"; exit 1; }\n[ \"$(git rev-parse 'HEAD^{tree}')\" = \"$tree\" ] || { note \"tree differs\"; exit 1; }\nnote \"tree $tree\"\n{ npm ci --no-audit --no-fund && npm ci --prefix web --include=dev --no-audit --no-fund; } > \"$top/log\" 2>&1 || { tail -40 \"$top/log\"; exit 127; }\necho '127.0.0.1 agent-testdb' | sudo tee -a /etc/hosts > /dev/null\ndocker run -d --name pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=agent_test -e POSTGRES_DB=postgres -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 > /dev/null 2>&1 || exit 127\nfor i in $(seq 60); do docker exec pg pg_isready -q -h 127.0.0.1 -U agent_test -d postgres && break; sleep 1; done\ndocker exec -i pg psql -qX -U agent_test -d postgres -v ON_ERROR_STOP=1 < ci/disposable-runtime-role.sql || exit 127\nexport DATABASE_URL=postgres://agent_test@agent-testdb:5432/postgres\nnpm run -s db:migrate > \"$top/log\" 2>&1 || { tail -40 \"$top/log\"; exit 127; }\nvt() { npm run -s generate:first-party && npx vitest run \"$@\"; }\nstep tests vt \"$@\"\nstep lint make lint\nstep typecheck make typecheck\necho; cat \"$top/summary\"; exit $failed",
+  "recheck",
+  "3795",
+  "61d28732866f9320c605f333856c8a6e2910b0c4",
+  "458171b38982c1302bbbb6919acf2aab9f67be17",
+  "test/steam-account-switch.test.ts",
+  "test/kit-steam-settings-render.test.ts",
+  "test/steam-consent.test.ts",
+  "test/steam-linking.test.ts",
+  "test/ignored-outcomes.test.ts",
+  "test/kit-profile-load-bounce.test.mjs",
+  "test/two-guest-games-routes.test.ts",
+  "test/two-guest-games.test.ts"
+ ]
+}
