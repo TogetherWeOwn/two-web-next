@@ -197,11 +197,20 @@ const sections = $derived([
     </ul>
   {/if}
   <h3 id="account-games-owned">Owned on Steam</h3>
-  {#if lists.owned.length === 0}
-    <p>No owned catalog games yet. Owned games come from Steam library sync.</p>
+  {#if lists.owned.complete}
+    {#if lists.owned.games.length === 0}
+      <p>No owned catalog games yet. Owned games come from Steam library sync.</p>
+    {:else}
+      <ul aria-labelledby="account-games-owned">
+        {#each lists.owned.games as game (game.igdbId)}
+          <li><a href="/games/{game.slug}">{game.name}</a></li>
+        {/each}
+      </ul>
+    {/if}
   {:else}
-    <ul aria-labelledby="account-games-owned">
-      {#each lists.owned as game (game.igdbId)}
+    <p id="account-games-owned-note" class="profile-hint">Showing the first {lists.owned.shown.length} games by playtime. More owned games are not shown.</p>
+    <ul aria-labelledby="account-games-owned" aria-describedby="account-games-owned-note">
+      {#each lists.owned.shown as game (game.igdbId)}
         <li><a href="/games/{game.slug}">{game.name}</a></li>
       {/each}
     </ul>
