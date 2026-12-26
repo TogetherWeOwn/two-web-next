@@ -2282,14 +2282,19 @@ cannot remove a secret.
 
 1. Check that `main` is healthy and record the live version ID
    ([rollback pointer](#deploy-and-record-the-rollback-pointer)).
-2. Write the new values to a file with mode `0600` outside the checkout, for example
-   `{"SESSION_SECRET": "<new value>"}`. Then store it in the `production` Environment:
+2. Make a new ID for this update with `date -u +%Y%m%dT%H%M%SZ`. Write it and the new values
+   to a file with mode `0600` outside the checkout, for example
+   `{"UPDATE_ID": "20260131T235959Z", "SESSION_SECRET": "<new value>"}`. Then store it in the
+   `production` Environment:
    `gh secret set PRODUCTION_WORKER_SECRET_UPDATES --env production < <file>`.
-3. Start the run. Give the same names, never a value. Several names go in one run,
+3. Start the run. Give the same ID and names, never a value. Several names go in one run,
    separated by commas:
-   `gh workflow run deploy-production.yml --ref main -f operation=rotate-web-secrets -f secret_names=SESSION_SECRET`.
-   It waits behind queued deploys, and stops before the build if the names do not match.
-4. The run is green and its log says `changed web Worker secrets: <names>`. Check `/up` and
+   `gh workflow run deploy-production.yml --ref main -f operation=rotate-web-secrets -f update_id=<id> -f secret_names=SESSION_SECRET`.
+   It waits behind queued deploys. It stops before the build if the ID or the names differ
+   from the stored update, if the ID is more than 24 hours old, or if one of the last 10
+   versions already used it. The names alone cannot show that you forgot to store the new
+   values, so never reuse an ID, also not to retry the same values.
+4. The run is green and its log says `changed web Worker secrets: <names> (<id>)`. Check `/up` and
    the version ID as after any deploy. Then try what uses the secret, for example a Discord
    sign-in: `/up` finds a missing or weak secret, not a wrong one.
 5. Record the new version ID. After a leak it is the oldest version anyone may restore.
@@ -2301,15 +2306,60 @@ cannot remove a secret.
 A Worker version keeps the secrets it was uploaded with, so `wrangler rollback` to an older
 version also brings back that version's secrets.
 
-- **The old value leaked:** never restore a version from before the rotation. Rotate again
-  with another new value, or fix the code on `main` and let it deploy.
+- **The old value leaked:** never restore a version from before the rotation, also when
+  another section or a log says to roll back. Rotate again with another new value, or fix the
+  code on `main` and let it deploy. If the promotion failed, follow
+  [the leak recovery](#recover-a-failed-rotation-after-a-leak).
 - **The old value is safe:** rotate again with the old value. For a faster stop, roll back to
   the version from step 1 first. Rotate back anyway: an upload keeps the secrets of the
   upload before it, live or not, so the next deploy can ship the new value again.
-- **The promotion failed:** the script tries to restore the previous version, with the old
-  value. [Check which version is live](#production). After a leak the old value is then live
-  again, so fix the cause and start a new rotation at once. Otherwise rotate back before the
-  next merge, for the reason above.
+- **The promotion failed and the old value is safe:** the script tries to restore the previous
+  version, with the old value. That can fail, so
+  [check which version is live](#production) and roll back if traffic is split. Then rotate
+  back before the next merge, for the reason above.
+
+### Recover a failed rotation after a leak
+
+The script's own rollback puts the leaked value back at 100%, or fails and leaves traffic
+split. A new rotation cannot repair a split: it uploads its version and then stops with
+`refusing: latest production deployment is not a single-version 100% deployment`. Do not run
+`wrangler rollback`. Move forward to the rotated version instead.
+
+1. **Hold.** Do steps 1 to 4 of [Emergency stop](#emergency-stop), without its rollback. If the
+   provider can revoke the leaked value, revoke it now.
+2. **Find both versions.** `npx --no-install wrangler deployments status --name two-web-next-production --json`
+   shows what is live. `npx --no-install wrangler versions list --name two-web-next-production`
+   shows the rotated version: its message is `rotate-web-secrets <id>`, with the ID of this
+   rotation. Trust no other version, unless you know that it was uploaded with the new value.
+3. **Test the rotated version.** Set `share` to the percentage that the old version has now, or
+   to 95 if it has 100. Never set it higher.
+
+   ```bash
+   leaked=<live-old-version-id> share=<percentage> safe=<rotated-version-id>
+   npx --no-install wrangler versions deploy "$leaked@$share" "$safe@$((100 - share))" --env production --name two-web-next-production --yes
+   node bin/smoke.mjs https://togetherweown.com --allow-indexable --version-override "two-web-next-production=\"$safe\""
+   ```
+
+4. **If that smoke passes, give it all traffic, and verify.**
+
+   ```bash
+   npx --no-install wrangler versions deploy "$safe@100" --env production --name two-web-next-production --yes
+   npx --no-install wrangler deployments status --name two-web-next-production --json
+   node bin/smoke.mjs https://togetherweown.com --allow-indexable --expected-version-id "$safe"
+   ```
+
+   The status must show only the rotated version, at 100%. The smoke must pass: it uses ordinary
+   traffic. Try what uses the secret too. If one of these fails, do not go back. Fix it as in
+   step 5.
+5. **If the rotated version does not work,** keep the traffic as it is and fix the cause. For a
+   code problem, merge only the fix. Then start a rotation with a new ID. While traffic is
+   split, both runs upload and then stop with the message above. That is expected: go back
+   to step 2 with the version of the new ID. The leaked value stays in use until then. For
+   `SESSION_SECRET` no provider can revoke it, so whoever leads the incident decides whether to
+   do step 4 at once and accept a broken site.
+6. **End the hold** only after step 4 passed. The next deploy and its automatic rollback then
+   start from the rotated version. Finish with steps 5 and 6 of **Rotate**. The Tail and Jobs
+   Workers get the new commit with the next deploy.
 
 ### Try the rotation on a preview first
 
@@ -2333,6 +2383,10 @@ curl -s "$url/up"
    `"config":"missing"` again: the older version brought its own secrets back.
 3. Upload without `--secrets-file` and deploy that version. If `/up` has no `config`, the
    next deploy did ship the new values again after a rollback.
+
+4. Split the traffic with `npx wrangler versions deploy <first-version-id>@95 <new-version-id>@5
+   --name "$name" --yes`, then deploy `<new-version-id>@100`. `deployments status` shows only
+   that version, and `/up` has no `config`: the recovery after a leak works.
 
 Remove the label to delete the Worker, and delete `web/wrangler.preview.jsonc`.
 

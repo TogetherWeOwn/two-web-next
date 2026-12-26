@@ -15,10 +15,16 @@ import { WEB_SECRETS, webSecretUpdates } from "../ci/web-secret-updates.mjs";
 
 const COMMIT = "a".repeat(40);
 const TAG = `${COMMIT}-42-1`;
-const PREV = "11111111-1111-4111-8111-111111111111";
-const NEW = "22222222-2222-4222-8222-222222222222";
+const version = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+const PREV = version(1);
+const NEW = version(2);
 const VALUE = "synthetic-session-secret-0123456789";
-const UPDATES = JSON.stringify({ SESSION_SECRET: VALUE });
+const updateId = (msAgo = 0) =>
+  new Date(Date.now() - msAgo).toISOString().replace(/[-:]|\.\d+/g, "");
+const ID = updateId(60_000);
+const LATER_ID = updateId();
+const stored = (secrets, id = ID) => JSON.stringify({ UPDATE_ID: id, ...secrets });
+const UPDATES = stored({ SESSION_SECRET: VALUE });
 
 const temporary = [];
 afterEach(() => {
@@ -26,14 +32,17 @@ afterEach(() => {
 });
 
 // Runs the real scripts/deploy.sh. Commands that build, reach a database or reach
-// Cloudflare are replaced, and record what they were given.
-function deploy(env) {
+// Cloudflare are replaced, and record what they were given. `npx wrangler` keeps the
+// versions and the traffic, so one test can run several deploys after each other.
+function production() {
   const dir = mkdtempSync(join(tmpdir(), "web-secret-rotation-"));
   temporary.push(dir);
   const bin = join(dir, "bin");
   const calls = join(dir, "calls.jsonl");
+  const state = join(dir, "state.json");
   mkdirSync(bin);
-  writeFileSync(calls, "");
+  const old = { id: PREV, annotations: { "workers/tag": `${"b".repeat(40)}-41-1` } };
+  writeFileSync(state, JSON.stringify({ versions: [old], traffic: { [PREV]: 100 } }));
   const command = (name, body) => {
     writeFileSync(join(bin, name), body);
     chmodSync(join(bin, name), 0o755);
@@ -44,21 +53,34 @@ function deploy(env) {
     "npx",
     `#!${process.execPath}
 const fs = require("node:fs");
-const args = process.argv.slice(2);
-const at = args.indexOf("--secrets-file");
+const args = process.argv.slice(2).filter((arg) => arg !== "--no-install");
+const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const call = { command: "npx", args, leaked: "WEB_SECRET_UPDATES" in process.env };
-if (at !== -1) {
-  call.file = args[at + 1];
+const state = JSON.parse(fs.readFileSync(process.env.STATE, "utf8"));
+const [, topic, action] = args;
+if (after("--secrets-file")) {
+  call.file = after("--secrets-file");
   call.mode = (fs.statSync(call.file).mode & 0o777).toString(8);
   call.secrets = JSON.parse(fs.readFileSync(call.file, "utf8"));
 }
 fs.appendFileSync(process.env.CALLS, JSON.stringify(call) + "\\n");
-const text = args.join(" ");
-if (text.startsWith("wrangler deployments list --env")) {
-  console.log(JSON.stringify([{ created_on: "2026-12-25", versions: [{ version_id: "${PREV}", percentage: 100 }] }]));
-} else if (text.startsWith("wrangler versions list")) {
-  console.log(JSON.stringify([{ id: "${NEW}", annotations: { "workers/tag": "${TAG}" } }]));
+const versions = () => Object.entries(state.traffic).map(([version_id, percentage]) => ({ version_id, percentage }));
+if (topic === "versions" && action === "upload") {
+  const id = String(state.versions.length + 1).repeat(8) + "-1111-4111-8111-111111111111";
+  state.versions.push({ id, annotations: { "workers/tag": after("--tag"), "workers/message": after("--message") } });
+} else if (topic === "versions" && action === "list") {
+  console.log(JSON.stringify(state.versions));
+} else if (topic === "versions" && action === "deploy") {
+  state.traffic = Object.fromEntries(args.filter((arg) => arg.includes("@")).map((arg) => arg.split("@")).map(([id, share]) => [id, Number(share)]));
+} else if (topic === "deployments" && action === "list") {
+  console.log(JSON.stringify([{ created_on: "2026-12-25", versions: versions() }]));
+} else if (topic === "deployments" && action === "status") {
+  console.log(JSON.stringify({ versions: versions() }));
+} else if (topic === "rollback") {
+  if (process.env.ROLLBACK_STATUS) process.exit(Number(process.env.ROLLBACK_STATUS));
+  state.traffic = { [action]: 100 };
 }
+fs.writeFileSync(process.env.STATE, JSON.stringify(state));
 `,
   );
   command(
@@ -74,51 +96,77 @@ require("node:fs").appendFileSync(process.env.CALLS, JSON.stringify({
     `#!/bin/sh
 case "$1" in
   -e | ci/web-secret-updates.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
-  bin/smoke.mjs) exit "\${SMOKE_STATUS:-0}" ;;
+  bin/smoke.mjs) echo "smoke $*"; exit "\${SMOKE_STATUS:-0}" ;;
 esac
 `,
   );
-  const result = spawnSync("bash", ["scripts/deploy.sh", COMMIT], {
-    encoding: "utf8",
-    env: {
-      PATH: `${bin}:${process.env.PATH}`,
-      CALLS: calls,
-      CLOUDFLARE_API_TOKEN: "synthetic",
-      CLOUDFLARE_ACCOUNT_ID: "synthetic",
-      PRODUCTION_DATABASE_URL: "synthetic",
-      PRODUCTION_MIGRATION_IDENTITY_SHA256: "synthetic",
-      GITHUB_RUN_ID: "42",
-      ...env,
-    },
-  });
-  const made = readFileSync(calls, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+  const run = (args, env) => {
+    writeFileSync(calls, "");
+    const result = spawnSync("bash", args, {
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, CALLS: calls, STATE: state, ...env },
+    });
+    const made = readFileSync(calls, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+    const wrangler = made
+      .filter(({ command }) => command === "npx")
+      .map(({ args }) => args.join(" "));
+    return {
+      status: result.status,
+      output: result.stdout + result.stderr,
+      calls: made,
+      built: made.some(({ command }) => command === "npm"),
+      upload: made.find(({ args }) => args.join(" ").startsWith("wrangler versions upload")),
+      wrangler,
+      moves: wrangler.filter((line) => /versions deploy|rollback/.test(line)),
+      traffic: JSON.parse(readFileSync(state, "utf8")).traffic,
+    };
+  };
   return {
-    status: result.status,
-    output: result.stdout + result.stderr,
-    calls: made,
-    upload: made.find(({ args }) => args.join(" ").startsWith("wrangler versions upload")),
-    wrangler: made.filter(({ command }) => command === "npx").map(({ args }) => args.join(" ")),
+    shell: (script) => run(["-euo", "pipefail", "-c", script]),
+    deploy: (env) =>
+      run(["scripts/deploy.sh", COMMIT], {
+        CLOUDFLARE_API_TOKEN: "synthetic",
+        CLOUDFLARE_ACCOUNT_ID: "synthetic",
+        PRODUCTION_DATABASE_URL: "synthetic",
+        PRODUCTION_MIGRATION_IDENTITY_SHA256: "synthetic",
+        GITHUB_RUN_ID: "42",
+        ...env,
+      }),
   };
 }
+const deploy = (env) => production().deploy(env);
 
-const rotate = { ROTATE_WEB_SECRETS: "true", WEB_SECRET_NAMES: "SESSION_SECRET" };
+const rotate = {
+  ROTATE_WEB_SECRETS: "true",
+  WEB_SECRET_NAMES: "SESSION_SECRET",
+  WEB_SECRET_UPDATE_ID: ID,
+  WEB_SECRET_UPDATES: UPDATES,
+};
+const rotateLater = {
+  ...rotate,
+  GITHUB_RUN_ID: "43",
+  WEB_SECRET_UPDATE_ID: LATER_ID,
+  WEB_SECRET_UPDATES: stored({ SESSION_SECRET: `${VALUE}-later` }, LATER_ID),
+};
 
 describe("operation=rotate-web-secrets", () => {
   it("ships the new value in a version that keeps the commit tag, then promotes it", () => {
-    const run = deploy({ ...rotate, WEB_SECRET_UPDATES: UPDATES });
+    const run = deploy(rotate);
     expect(run.status, run.output).toBe(0);
     expect(run.upload.secrets).toEqual({ SESSION_SECRET: VALUE });
-    expect(run.upload.args).toEqual(expect.arrayContaining(["--tag", TAG]));
-    expect(run.wrangler.filter((line) => line.includes("versions deploy"))).toEqual([
+    expect(run.upload.args).toEqual(
+      expect.arrayContaining(["--tag", TAG, "--message", `rotate-web-secrets ${ID}`]),
+    );
+    expect(run.moves).toEqual([
       expect.stringContaining(`${PREV}@95 ${NEW}@5`),
       expect.stringContaining(`${PREV}@50 ${NEW}@50`),
       expect.stringContaining(`${NEW}@100`),
     ]);
-    expect(run.output).toContain("changed web Worker secrets: SESSION_SECRET");
+    expect(run.output).toContain(`changed web Worker secrets: SESSION_SECRET (${ID})`);
   });
 
   it("keeps the value out of the log, arguments, environment and disk", () => {
-    const run = deploy({ ...rotate, WEB_SECRET_UPDATES: UPDATES });
+    const run = deploy(rotate);
     expect(run.output).not.toContain(VALUE);
     expect(JSON.stringify(run.calls.map(({ args }) => args))).not.toContain(VALUE);
     expect(run.calls.filter(({ leaked }) => leaked)).toEqual([]);
@@ -126,18 +174,29 @@ describe("operation=rotate-web-secrets", () => {
     expect(existsSync(run.upload.file)).toBe(false);
   });
 
-  it("says after a failed promotion that the old value is live and the new one can still ship", () => {
-    const run = deploy({ ...rotate, WEB_SECRET_UPDATES: UPDATES, SMOKE_STATUS: "1" });
+  it("says after a failed promotion that the old value is live and how to go on after a leak", () => {
+    const run = deploy({ ...rotate, SMOKE_STATUS: "1" });
     expect(run.status).not.toBe(0);
-    expect(run.wrangler.at(-1)).toContain(`wrangler rollback ${PREV}`);
-    expect(run.output).toContain("That version has the old secret values");
+    expect(run.traffic).toEqual({ [PREV]: 100 });
+    expect(run.output).toContain(`${PREV} has the old secret values`);
     expect(run.output).toContain("The next deploy can still ship the new ones");
+    expect(run.output).toContain("do NOT run wrangler rollback");
+    expect(run.output).not.toContain("The rollback failed");
   });
 
   it.each([
     ["the Environment secret is not set", { WEB_SECRET_UPDATES: "" }],
-    ["an earlier update is still there", { WEB_SECRET_UPDATES: '{"STEAM_WEB_API_KEY":"old"}' }],
-    ["no name was typed", { WEB_SECRET_UPDATES: UPDATES, WEB_SECRET_NAMES: "" }],
+    [
+      "the stored update is for another secret",
+      { WEB_SECRET_UPDATES: stored({ GDA_ENABLED: "false" }) },
+    ],
+    ["the stored update for the same secret is an older one", { WEB_SECRET_UPDATE_ID: LATER_ID }],
+    [
+      "the stored update has no ID",
+      { WEB_SECRET_UPDATES: JSON.stringify({ SESSION_SECRET: VALUE }) },
+    ],
+    ["no name was typed", { WEB_SECRET_NAMES: "" }],
+    ["no ID was typed", { WEB_SECRET_UPDATE_ID: "" }],
   ])("stops before it builds or uploads when %s", (_case, env) => {
     const run = deploy({ ...rotate, ...env });
     expect(run.status).not.toBe(0);
@@ -145,17 +204,95 @@ describe("operation=rotate-web-secrets", () => {
     expect(run.calls).toEqual([]);
   });
 
+  it("does not ship the same stored update twice", () => {
+    const site = production();
+    expect(site.deploy(rotate).status).toBe(0);
+    const again = site.deploy({ ...rotate, GITHUB_RUN_ID: "43" });
+    expect(again.status).not.toBe(0);
+    expect(again.output).toContain("a version with this update_id exists");
+    expect([again.built, again.upload, again.moves]).toEqual([false, undefined, []]);
+    expect(site.deploy({ ...rotateLater, GITHUB_RUN_ID: "44" }).status).toBe(0);
+  });
+
   it("leaves secrets alone on an ordinary deploy", () => {
-    const run = deploy({ ROTATE_WEB_SECRETS: "false", WEB_SECRET_NAMES: "" });
+    const run = deploy({
+      ROTATE_WEB_SECRETS: "false",
+      WEB_SECRET_NAMES: "",
+      WEB_SECRET_UPDATE_ID: "",
+    });
     expect(run.status, run.output).toBe(0);
     expect(run.upload.args).not.toContain("--secrets-file");
+    expect(run.upload.args).not.toContain("--message");
     expect(run.upload.args).toEqual(expect.arrayContaining(["--tag", TAG]));
   });
 
-  it("refuses names typed for an ordinary deploy", () => {
-    const run = deploy({ ROTATE_WEB_SECRETS: "false", WEB_SECRET_NAMES: "SESSION_SECRET" });
-    expect(run.status).toBe(2);
-    expect(run.calls).toEqual([]);
+  it.each([{ WEB_SECRET_NAMES: "SESSION_SECRET" }, { WEB_SECRET_UPDATE_ID: ID }])(
+    "refuses rotation inputs typed for an ordinary deploy",
+    (typed) => {
+      const run = deploy({ ROTATE_WEB_SECRETS: "false", ...typed });
+      expect(run.status).toBe(2);
+      expect(run.calls).toEqual([]);
+    },
+  );
+});
+
+describe("recovery of a failed rotation after a leak", () => {
+  const section = readFileSync("docs/runbook.md", "utf8")
+    .split("### Recover a failed rotation after a leak")[1]
+    .split("\n### ")[0];
+  const [tryIt, promote] = [...section.matchAll(/```bash\n([\s\S]*?)```/g)].map(([, code]) => code);
+  const fill = (leaked, share, safe) =>
+    tryIt
+      .replace("<live-old-version-id>", leaked)
+      .replace("<percentage>", share)
+      .replace("<rotated-version-id>", safe);
+
+  // A smoke failure at 5%, and then a rollback that fails too.
+  function split() {
+    const site = production();
+    const failed = site.deploy({ ...rotate, SMOKE_STATUS: "1", ROLLBACK_STATUS: "1" });
+    expect(failed.traffic).toEqual({ [PREV]: 95, [NEW]: 5 });
+    expect(failed.output).toContain(`Traffic can be split between ${PREV} and ${NEW}`);
+    expect(failed.output).toContain("do NOT run wrangler rollback");
+    return site;
+  }
+
+  it("stops a new rotation in the split, and says where its version is", () => {
+    const run = split().deploy(rotateLater);
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain("is not a single-version 100% deployment");
+    expect(run.output).toContain("moved no traffic");
+    expect(run.output).toContain(`rotate-web-secrets ${LATER_ID}`);
+    expect(run.output).toContain("do NOT run wrangler rollback");
+    expect(run.moves).toEqual([]);
+    expect(run.traffic).toEqual({ [PREV]: 95, [NEW]: 5 });
+  });
+
+  it("puts only the rotated version live with the runbook's commands, then rotates from it", () => {
+    const site = split();
+    const tried = site.shell(fill(PREV, 95, NEW));
+    expect(tried.status, tried.output).toBe(0);
+    expect(tried.traffic).toEqual({ [PREV]: 95, [NEW]: 5 });
+    expect(tried.output).toContain(`--version-override two-web-next-production="${NEW}"`);
+    const done = site.shell(`safe=${NEW}\n${promote}`);
+    expect(done.status, done.output).toBe(0);
+    expect(done.traffic).toEqual({ [NEW]: 100 });
+    expect(done.output).toContain(`--expected-version-id ${NEW}`);
+    expect([...tried.wrangler, ...done.wrangler].join()).not.toContain("rollback");
+
+    // From here on, also an automatic rollback returns to a version without the leaked value.
+    const retry = site.deploy({ ...rotateLater, SMOKE_STATUS: "1" });
+    expect(retry.traffic).toEqual({ [NEW]: 100 });
+  });
+
+  it("can swap in a later rotated version without more traffic for the leaked one", () => {
+    const site = split();
+    site.deploy(rotateLater);
+    expect(site.shell(fill(PREV, 50, version(3))).traffic).toEqual({
+      [PREV]: 50,
+      [version(3)]: 50,
+    });
+    expect(site.shell(`safe=${version(3)}\n${promote}`).traffic).toEqual({ [version(3)]: 100 });
   });
 });
 
@@ -177,13 +314,13 @@ describe("web secret updates", () => {
 
   it("accepts pairs in any order", () => {
     const twitch = { TWITCH_CLIENT_ID: "id", TWITCH_CLIENT_SECRET: "secret" };
-    expect(
-      webSecretUpdates(JSON.stringify(twitch), "TWITCH_CLIENT_SECRET, TWITCH_CLIENT_ID"),
-    ).toEqual(twitch);
+    expect(webSecretUpdates(stored(twitch), "TWITCH_CLIENT_SECRET, TWITCH_CLIENT_ID", ID)).toEqual(
+      twitch,
+    );
     const gda = { GDA_API_URL, GDA_API_KEY: "key" };
-    expect(webSecretUpdates(JSON.stringify(gda), "GDA_API_KEY GDA_API_URL")).toEqual(gda);
+    expect(webSecretUpdates(stored(gda), "GDA_API_KEY GDA_API_URL", ID)).toEqual(gda);
     const off = { GDA_ENABLED: "false" };
-    expect(webSecretUpdates(JSON.stringify(off), "GDA_ENABLED")).toEqual(off);
+    expect(webSecretUpdates(stored(off), "GDA_ENABLED", ID)).toEqual(off);
   });
 
   it.each([
@@ -197,7 +334,20 @@ describe("web secret updates", () => {
     ["another Game Data API address", { GDA_API_KEY: "x", GDA_API_URL: `${GDA_API_URL}.example` }],
   ])("refuses %s", (_case, updates) => {
     const names = Object.keys(updates).join();
-    expect(() => webSecretUpdates(JSON.stringify(updates), names)).toThrow();
+    expect(() => webSecretUpdates(stored(updates), names, ID)).toThrow(
+      /^(?!.*update_id).*(must|cannot be changed)/i,
+    );
+  });
+
+  it.each([
+    ["an ID older than a day", updateId(25 * 60 * 60 * 1000), "24 hours"],
+    ["an ID that is not a time", "20261399T000000Z", "must look like"],
+    ["a value typed as the ID", VALUE, "must look like"],
+  ])("refuses %s", (_case, id, reason) => {
+    const attempt = () =>
+      webSecretUpdates(stored({ SESSION_SECRET: VALUE }, id), "SESSION_SECRET", id);
+    expect(attempt).toThrow(reason);
+    expect(attempt).not.toThrow(VALUE);
   });
 
   it.each([`{"SESSION_SECRET":"${VALUE}"`, `{"${VALUE}":"SESSION_SECRET"}`, `"${VALUE}"`])(
@@ -205,7 +355,7 @@ describe("web secret updates", () => {
     (updates) => {
       let message = "";
       try {
-        webSecretUpdates(updates, "SESSION_SECRET");
+        webSecretUpdates(updates, "SESSION_SECRET", ID);
       } catch (error) {
         message = String(error);
       }

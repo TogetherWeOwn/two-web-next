@@ -17,6 +17,10 @@ on:
         description: "rotate-web-secrets only: the names in PRODUCTION_WORKER_SECRET_UPDATES, separated by commas. Never a value"
         type: string
         default: ""
+      update_id:
+        description: "rotate-web-secrets only: the UPDATE_ID in PRODUCTION_WORKER_SECRET_UPDATES"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -68,6 +72,7 @@ jobs:
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
           ROTATE_WEB_SECRETS: ${{ inputs.operation == 'rotate-web-secrets' }}
           WEB_SECRET_NAMES: ${{ inputs.secret_names }}
+          WEB_SECRET_UPDATE_ID: ${{ inputs.update_id }}
           WEB_SECRET_UPDATES: ${{ inputs.operation == 'rotate-web-secrets' && secrets.PRODUCTION_WORKER_SECRET_UPDATES || '' }}
 
       - name: Smoke test production

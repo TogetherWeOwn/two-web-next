@@ -233,6 +233,8 @@ suspected leak.
   workflow or script changes those on this Worker.
 - **Add or change, never remove.** It can set an accepted name for the first time. It refuses
   an empty value. To turn Game Data API off, set `GDA_ENABLED` to `false`.
+- **One update, one ID.** The stored update has an `UPDATE_ID` that the operator also types.
+  An ID works for one upload and for 24 hours.
 - **Limits on values:** `SESSION_SECRET` and `ALERT_STOP_SECRET` need at least 32 characters.
   A run that sets `GDA_API_KEY`, or sets `GDA_ENABLED` to `true`, must also set `GDA_API_URL`.
 - **Any other production deploy** keeps the secrets of the upload before it. It checks only that the
