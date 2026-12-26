@@ -17,7 +17,7 @@ make setup
 | Command | What it runs |
 | --- | --- |
 | `make fmt` / `make fmt-check` | Biome formatting (`biome.json`) |
-| `make lint` | checks for Hono imports and dependencies, runs Biome lint and verifies script paths |
+| `make lint` | checks for Hono imports and dependencies, runs `oxlint` (missing awaits, misused promises and incomplete switches in `src`, `edge`, `tail`, `lib` and `integrations`) and Biome lint, and verifies script paths |
 | `make typecheck` | `npm run typecheck` (Worker and `ci/`), `npm run e2e:typecheck`, and `svelte-check` in `web/` |
 | `make test` | `make test-unit` (Vitest), `make test-smoke` (node:test smoke fixtures) and `make test-tier0` (tier-0 suite) |
 | `make build` | builds SvelteKit and bundles the web Worker with `wrangler deploy --dry-run` without deploying |
