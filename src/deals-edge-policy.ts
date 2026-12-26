@@ -13,7 +13,8 @@ export function isDealsEdgeRequest(request: Request, appUrl: string): boolean {
   return isEdgeDocumentViewer(request, new URL(request.url));
 }
 
-type Expiring = { validUntil: string; discountUntil?: string };
+/** A date that ends or changes something on /deals, whether or not the page shows it. */
+export type Expiring = { validUntil: string; discountUntil?: string };
 
 export function dealsEdgeTtlSeconds(deals: readonly Expiring[], now = Date.now()): number {
   let ttl = DEALS_EDGE_MAX_TTL_SECONDS;

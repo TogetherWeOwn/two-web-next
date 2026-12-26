@@ -180,8 +180,8 @@ observed sign-in.
    interruption or move the start on retry.
 
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
-independently of the send flag. Exercise it with synthetic old and recent
-accounts in staging. Include a saved edition without a wishlist entry and
+independently of the send flag. Use the [isolated retention drill](operations/retention-drill.md)
+with synthetic old and recent accounts. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Include a successful login with a blocked roster refresh. Sweep its expired
 session, then run another prune and verify the saved data survives.
