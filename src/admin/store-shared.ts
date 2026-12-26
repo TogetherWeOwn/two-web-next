@@ -1,4 +1,5 @@
-import { sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, isNull, sql, type SQL } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "../db/index";
 import { activityLog } from "../db/admin-schema";
 
@@ -9,6 +10,29 @@ const MODERATOR_WRITE_DB_TIMEOUT_MS = 2000;
 export async function boundModeratorWrite(tx: Pick<Db, "execute">): Promise<void> {
   await tx.execute(
     sql`select set_config('lock_timeout', ${`${MODERATOR_WRITE_DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${MODERATOR_WRITE_DB_TIMEOUT_MS}ms`}, true)`,
+  );
+}
+
+/**
+ * Matches the row a create form already made: the same moderator, the same
+ * values, minutes ago. A form is sent again when its first answer never arrived.
+ * The lock makes two copies in flight take turns, so the second sees the first.
+ */
+export async function justCreated(
+  tx: Pick<Db, "execute">,
+  actor: Actor,
+  table: PgTable & { createdAt: PgColumn },
+  values: Record<string, unknown>,
+): Promise<SQL | undefined> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`admin-create:${actor.id}`}, 0))`,
+  );
+  const columns = getTableColumns(table) as Record<string, PgColumn>;
+  return and(
+    gt(table.createdAt, sql`now() - interval '15 minutes'`),
+    ...Object.entries(values).map(([name, value]) =>
+      value == null ? isNull(columns[name]!) : eq(columns[name]!, value),
+    ),
   );
 }
 
