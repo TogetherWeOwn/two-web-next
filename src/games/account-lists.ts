@@ -81,10 +81,14 @@ export function isIgdbId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 2_147_483_647;
 }
 
-const pruneHidden = (memberId: string, slug?: string) => sql`
+function pruneHidden(memberId: string, slug?: string, from?: GameListKind) {
+  const onList = from ? sql` AND l.list = ${from}` : sql``;
+  const named = slug ? sql` OR (g.slug = ${slug}${onList})` : sql``;
+  return sql`
   DELETE FROM ${lists} l USING ${games} g
   WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
-    AND (NOT (g.allowlisted AND g.fetched_at IS NOT NULL)${slug ? sql` OR g.slug = ${slug}` : sql``})`;
+    AND (NOT (g.allowlisted AND g.fetched_at IS NOT NULL)${named})`;
+}
 
 export function accountGameLists(db: Db) {
   return {
@@ -351,14 +355,15 @@ export function accountGameLists(db: Db) {
       });
     },
 
-    async remove(memberId: string, slug: string): Promise<void> {
+    /** `from` is the list the member removed the game from. A game on the other list stays. */
+    async remove(memberId: string, slug: string, from?: GameListKind): Promise<void> {
       await db.transaction(async (tx) => {
         await tx
           .select({ id: users.id })
           .from(users)
           .where(eq(users.id, memberId))
           .for("no key update");
-        await tx.execute(pruneHidden(memberId, slug));
+        await tx.execute(pruneHidden(memberId, slug, from));
       });
     },
   };

@@ -119,6 +119,7 @@ const sections = $derived([
             <a href="/games/{game.slug}">{game.name}</a>
             <form method="post" action="/account/games">
               <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
+              <input type="hidden" name="from" value={section.key} />
               <button type="submit" class="btn secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
             </form>
             {#if alertsEnabled && section.key === "wishlist"}

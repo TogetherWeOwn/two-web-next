@@ -40,7 +40,7 @@ export type AccountGameListDeps = {
   principal: () => Promise<string | number | Response>;
   find: (slug: string) => Promise<number | null>;
   set: (memberId: string, igdbId: number, list: GameListKind) => Promise<boolean>;
-  remove: (memberId: string, slug: string) => Promise<void>;
+  remove: (memberId: string, slug: string, from?: GameListKind) => Promise<void>;
   saveEdition?: (memberId: string, igdbId: number, offer: Edition) => Promise<boolean>;
   removeEdition?: (memberId: string, slug: string, offer: Edition) => Promise<void>;
   setAlert: (memberId: string, slug: string, alert: PriceAlert | null) => Promise<boolean>;
@@ -155,7 +155,10 @@ export async function handleAccountGameList(
       return reply(303, saved ? SAVED : NOT_SAVED);
     }
     if (list === null) {
-      await deps.remove(memberId, slug);
+      const from = form.get("from");
+      if (from === null) await deps.remove(memberId, slug);
+      else if (isGameListKind(from)) await deps.remove(memberId, slug, from);
+      else return reply(303, NOT_SAVED);
       return reply(303, SAVED);
     }
     const igdbId = await deps.find(slug);
