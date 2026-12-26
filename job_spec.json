@@ -1,0 +1,18 @@
+{
+  "attempt": 1,
+  "environment": "github-hosted-ubuntu-24.04",
+  "job_identity": "job-gap-web-2aa3db4c29d4d4-r1-a1-1273ed636572",
+  "mode": "patch",
+  "model": "gpt-6.3-astra",
+  "private_work": true,
+  "reasoning_effort": "high",
+  "ref_tag": "eng-queue-job-gap-web-2aa3db4c29d4d4-r1",
+  "repo": "TogetherWeOwn/two-web-next",
+  "require_environment_measurement": true,
+  "require_isolation_checks": false,
+  "revision": "02a5b6baa2b7c5120aecc1c6f464cf2686b9006f",
+  "setup": "full",
+  "start_by": 1798293239,
+  "task": "job-gap-web-2aa3db4c29d4d4-r1",
+  "timeout_seconds": 3600
+}
