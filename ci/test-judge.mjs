@@ -9,7 +9,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
@@ -29,19 +28,60 @@ const SMOKE_EXCLUDED = new Set([
   "test/smoke-ordinary-traffic-identity-acceptance.test.mjs",
   "test/smoke-public-api-acceptance.test.mjs",
   "test/promotion-smoke-identity-acceptance.test.mjs",
+  "test/operator-constants-parity.mjs",
 ]);
 
 const GENERATED_PRODUCT_RE =
   /^(?:public\/|assets\/.*\.min\.|web\/src\/lib\/generated|package-lock\.json|web\/package-lock\.json|drizzle\/meta\/)/;
-const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|svelte|sql|css)$/;
+const CODE_EXT_RE = /\.(?:[cm]?[jt]sx?|svelte|sql|css|sh|py)$/;
 const PRODUCT_PREFIX_RE =
-  /^(?:src|web\/src|tail|bin|edge|lib|integrations|assets\/islands|drizzle|sql)\//;
+  /^(?:src|web\/src|tail|bin|edge|lib|integrations|assets\/islands|drizzle|sql|scripts)\//;
 const TEST_FILE_RE = /^(?:test|e2e|tier0)\/|\.(?:test|spec)\.|selftest/;
 
 const SENSITIVE_PATH_RE =
-  /(?:privacy|erasure|erase|retention|deletion|gdpr|optout|opt-out|consent|prune|purge|policy|auth|session|signin|sign-in|login|oauth|join|cookie|csrf|role|moderator|member-read|member-access|access-log|price|deal|alert|offer|gda|edition|steam|discount|wishlist|saved-game|account-list)/i;
+  /(?:privacy|erasure|erase|retention|deletion|gdpr|optout|opt-out|consent|prune|purge|policy|auth|authz|session|signin|sign-in|signout|sign-out|logout|log-out|login|oauth|join|cookie|csrf|role|moderator|guard|protected|permission|access-control|member-read|member-access|access-log|price|deal|alert|offer|gda|edition|steam|discount|wishlist|saved-game|account-list)/i;
 
 const HTTP_REFUSAL_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422, 429, 500, 503]);
+
+const ENV_ERROR_PATTERNS = [
+  /Cannot find package ['"]<sveltekit:generated>['"]/i,
+  /<sveltekit:generated>/i,
+  /Cannot find module ['"]\.\/(?:leaf|events)-critical-css['"]/i,
+  /globalSetup/i,
+  /vitest exited \d+ without report/i,
+  /malformed vitest json report/i,
+  /ERR_MODULE_NOT_FOUND.*node_modules/i,
+];
+
+const GENERATED_FILE_LINKS = [
+  ["ci/build-leaf-css.mjs", "src/leaf-critical-css.ts"],
+  ["ci/build-events-css.mjs", "src/events-critical-css.ts"],
+  ["ci/build-ember-tokens.mjs", "web/src/ember-theme.css"],
+  ["ci/build-ember-tokens.mjs", "public/theme-tokens.css"],
+  ["ci/build-ember-tokens.mjs", "public/theme.css"],
+  ["ci/build-ember-tokens.mjs", "public/styles.css"],
+  ["ci/build-ember-tokens.mjs", "src/ember-fallback-style.ts"],
+];
+
+const GLOBAL_TEST_INFRA_RE =
+  /^(?:vitest\.config\.ts|tier0\/vitest\.config\.ts|web\/vite\.config\.ts|test\/global-.*\.ts|test\/setup-.*\.ts|ci\/kit-fixture-worker\.ts)$/;
+
+const SHARED_HELPER_RE = /^(?:test\/helpers\/|test\/fixtures\/|ci\/fixtures\/|e2e\/helpers\/)/;
+
+const BROWSER_IMPORT_RE =
+  /(?:^|\n)\s*import\s+[^;]*?\s+from\s+["'](?:playwright|@playwright\/test|@axe-core\/playwright|\.\/kit-offline-browser\.mjs|\.\/kit-browser-fixture\.mjs)["']/;
+
+function isBrowserTestContent(content) {
+  return Boolean(content && BROWSER_IMPORT_RE.test(content));
+}
+
+function isBrowserTestFile(repoRoot, file) {
+  if (runnerForTestFile(file) === "playwright") return true;
+  if (runnerForTestFile(file) !== "node-test") return false;
+  const abs = join(repoRoot, file);
+  if (!existsSync(abs)) return false;
+  return isBrowserTestContent(readFileSync(abs, "utf8"));
+}
 
 export function classifySensitivity(files) {
   return files.some((file) => SENSITIVE_PATH_RE.test(file)) ? "sensitive" : "standard";
@@ -49,10 +89,10 @@ export function classifySensitivity(files) {
 
 export function runnerForTestFile(file) {
   if (SMOKE_EXCLUDED.has(file)) return "node-test";
-  if (/^test\/.*\.test\.(?:ts|mjs)$/.test(file) || file === "ci/audit-lifecycle.test.mjs") {
+  if (/^test\/.*\.test\.(?:tsx?|mjs)$/.test(file) || file === "ci/audit-lifecycle.test.mjs") {
     return "vitest";
   }
-  if (/^tier0\/.*\.test\.ts$/.test(file)) return "tier0";
+  if (/^tier0\/.*\.test\.tsx?$/.test(file)) return "tier0";
   if (
     /^ci\/.*\.(?:test|selftest)\.(?:mjs|cjs)$/.test(file) ||
     /^ci\/.*-selftest\.mjs$/.test(file) ||
@@ -91,9 +131,10 @@ export function isTestCodeFile(file) {
 }
 
 export function isProductCodeFile(file) {
-  if (!CODE_EXT_RE.test(file)) return false;
   if (TEST_FILE_RE.test(file)) return false;
   if (GENERATED_PRODUCT_RE.test(file)) return false;
+  if (file === "bin/backup/connection-helper") return true;
+  if (!CODE_EXT_RE.test(file)) return false;
   return (
     PRODUCT_PREFIX_RE.test(file) ||
     /^ci\/.*\.(?:mjs|cjs|ts)$/.test(file) ||
@@ -180,40 +221,43 @@ function resolveRelativeImport(fromFile, spec, fileSet) {
   return null;
 }
 
-const GRAPH_HUBS = new Set([
+const APP_HUBS = new Set([
   "src/index.tsx",
   "test/app.ts",
-  "web/src/hooks.server.ts",
-  "src/env.ts",
-  "src/db/index.ts",
-  "src/db/schema.ts",
-  "src/db/admin-schema.ts",
-  "src/db/connection.ts",
-  "src/sessions.ts",
-  "src/member-reads.ts",
-  "src/errors.tsx",
-  "src/seo.ts",
-  "src/jobs/types.ts",
-  "src/jobs/constants.ts",
-  "src/islands/contracts.ts",
-  "src/alerts.ts",
-  "src/qa.ts",
-  "src/request-log.ts",
   "src/route-ownership.ts",
-  "test/helpers/fetch-app.ts",
-  "test/helpers/member-data.ts",
-  "test/helpers/member-data-db.ts",
+  "web/src/hooks.server.ts",
+  "ci/kit-fixture-worker.ts",
+  "test/helpers/site-pages.ts",
 ]);
+
+function routePrefixesFor(file) {
+  if (!file.startsWith("web/src/routes/")) return [];
+  const rel = file.slice("web/src/routes/".length);
+  const dir = posix.dirname(rel);
+  if (dir === "." || dir === "") return ["/"];
+  const segments = dir
+    .split("/")
+    .filter((s) => s && !s.startsWith("(") && !s.startsWith("[") && !s.startsWith("__"));
+  if (segments.length === 0) return ["/"];
+  const prefixes = new Set();
+  prefixes.add(`/${segments.join("/")}`);
+  prefixes.add(`/${segments[0]}`);
+  return [...prefixes];
+}
 
 function domainTokensFor(file) {
   const stem = file
-    .replace(/^(?:src|web\/src\/routes|web\/src\/lib|ci|bin|assets\/islands)\//, "")
+    .replace(/^(?:src|web\/src\/routes|web\/src\/lib|ci|bin|assets\/islands|scripts)\//, "")
     .replace(/\.[a-z]+$/i, "")
     .replaceAll("/+page.server", "")
     .replaceAll("/+page", "")
-    .replaceAll("/+server", "");
-  const parts = stem
-    .split(/[/._-]+/)
+    .replaceAll("/+layout.server", "")
+    .replaceAll("/+layout", "")
+    .replaceAll("/+server", "")
+    .replaceAll("/+error", "");
+  const splitCamel = stem.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+  const parts = splitCamel
+    .split(/[/._+\[\]()-]+/)
     .map((p) => p.toLowerCase())
     .filter(
       (p) =>
@@ -227,6 +271,9 @@ function domainTokensFor(file) {
           "types",
           "store",
           "pages",
+          "page",
+          "server",
+          "layout",
           "shared",
           "utils",
           "helpers",
@@ -234,6 +281,17 @@ function domainTokensFor(file) {
         ].includes(p),
     );
   return [...new Set(parts)];
+}
+
+function componentNeedlesFor(file) {
+  const base = posix.basename(file).replace(/\.[a-z]+$/i, "");
+  if (!base || base.startsWith("+") || base === "index") return [];
+  const needles = new Set();
+  if (/[A-Z]/.test(base) && base.length >= 5) {
+    needles.add(base.toLowerCase());
+    needles.add(base.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase());
+  }
+  return [...needles];
 }
 
 function extractModuleRefs(file, content, fileSet) {
@@ -244,27 +302,77 @@ function extractModuleRefs(file, content, fileSet) {
   const urlRefRe = /new\s+URL\s*\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g;
   for (const re of [staticImportRe, dynamicImportRe, urlRefRe]) {
     for (const m of content.matchAll(re)) {
-      const target = resolveRelativeImport(file, m[1], fileSet);
+      const spec = m[1];
+      const target = resolveRelativeImport(file, spec, fileSet);
       if (target) refs.add(target);
+      if (spec.startsWith("#lib/") || spec.startsWith("$lib/")) {
+        const aliased = resolveRelativeImport(
+          "web/src/lib/placeholder.ts",
+          `./${spec.slice(5)}`,
+          fileSet,
+        );
+        if (aliased) refs.add(aliased);
+      }
+      if (spec === "cloudflare:workers" && fileSet.has("test/helpers/cloudflare-workers.ts")) {
+        refs.add("test/helpers/cloudflare-workers.ts");
+      }
     }
   }
+  const aliasImportRe = /["']([#$]lib\/[A-Za-z0-9_./[\]+()-]+)["']/g;
+  for (const m of content.matchAll(aliasImportRe)) {
+    const aliased = resolveRelativeImport(
+      "web/src/lib/placeholder.ts",
+      `./${m[1].slice(5)}`,
+      fileSet,
+    );
+    if (aliased) refs.add(aliased);
+  }
   const literalPathRe =
-    /["'`]((?:\.\.\/)*(?:src|web\/src|tail|bin|edge|lib|integrations|ci|assets\/islands|public\/islands|drizzle|sql|\.github\/scripts|test\/helpers|test\/fixtures)\/[A-Za-z0-9_./[\]-]+\.(?:ts|tsx|js|mjs|cjs|svelte|sql|css|json|jsonc))["'`]/g;
+    /["'`]((?:\.\.\/)*(?:src|web\/src|tail|bin|edge|lib|integrations|ci|scripts|assets\/islands|public\/islands|drizzle|sql|\.github\/scripts|\.github\/workflows|test\/helpers|test\/fixtures)\/[A-Za-z0-9_./[\]+()-]+(?:\.(?:ts|tsx|js|mjs|cjs|svelte|sql|css|json|jsonc|sh|py|html|yml|yaml))?)["'`]/g;
   for (const m of content.matchAll(literalPathRe)) {
     const raw = m[1];
     const resolved = raw.startsWith(".")
       ? posix.normalize(posix.join(posix.dirname(file), raw))
       : raw;
     if (fileSet.has(resolved)) refs.add(resolved);
+    for (const ext of [".ts", ".tsx", ".mjs", ".js", ".svelte"]) {
+      if (fileSet.has(`${resolved}${ext}`)) refs.add(`${resolved}${ext}`);
+    }
     if (resolved.startsWith("public/islands/")) {
       const assetPath = `assets/islands/${resolved.slice("public/islands/".length)}`;
       if (fileSet.has(assetPath)) refs.add(assetPath);
     }
+    if (resolved.startsWith("assets/islands/")) {
+      const pubPath = `public/islands/${resolved.slice("assets/islands/".length)}`;
+      if (fileSet.has(pubPath)) refs.add(pubPath);
+    }
   }
-  if (file.startsWith("web/src/")) {
-    for (const m of content.matchAll(/from\s+["']\$lib\/([^"']+)["']/g)) {
-      const target = resolveRelativeImport("web/src/lib/placeholder.ts", `./${m[1]}`, fileSet);
-      if (target) refs.add(target);
+  const subPathRe =
+    /["'`]((?:routes|lib|server|admin|events|jobs|games|profiles|auth|join|bot|hotzones)\/[A-Za-z0-9_./[\]+()-]+\.(?:ts|tsx|js|mjs|cjs|svelte))["'`]/g;
+  for (const m of content.matchAll(subPathRe)) {
+    const sub = m[1];
+    for (const prefix of ["web/src/", "web/src/lib/", "src/"]) {
+      const candidate = `${prefix}${sub}`;
+      if (fileSet.has(candidate)) refs.add(candidate);
+    }
+  }
+  const joinCallRe = /\b(?:join|resolve)\s*\(([^()\n]{1,260})\)/g;
+  for (const m of content.matchAll(joinCallRe)) {
+    const segs = [...m[1].matchAll(/["']([^"']+)["']/g)].map((s) => s[1]);
+    if (segs.length < 2) continue;
+    for (let i = 0; i < segs.length; i += 1) {
+      const joined = posix.normalize(segs.slice(i).join("/")).replace(/^\.\//, "");
+      if (fileSet.has(joined)) {
+        refs.add(joined);
+        break;
+      }
+      for (const prefix of ["web/src/", "web/src/lib/", "src/"]) {
+        const prefixed = `${prefix}${joined}`;
+        if (fileSet.has(prefixed)) {
+          refs.add(prefixed);
+          break;
+        }
+      }
     }
   }
   return refs;
@@ -273,13 +381,35 @@ function extractModuleRefs(file, content, fileSet) {
 export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
   const allFiles = listTrackedFiles(repoRoot);
   const fileSet = new Set(allFiles);
+  for (const [gen, out] of GENERATED_FILE_LINKS) {
+    if (fileSet.has(gen)) fileSet.add(out);
+  }
   const directDeps = new Map();
   const reverseDeps = new Map();
+  const fileContents = new Map();
+
+  const addEdge = (from, to) => {
+    if (from === to) return;
+    if (!directDeps.has(from)) directDeps.set(from, new Set());
+    directDeps.get(from).add(to);
+    if (!reverseDeps.has(to)) reverseDeps.set(to, new Set());
+    reverseDeps.get(to).add(from);
+  };
 
   for (const file of allFiles) {
-    if (!/\.(?:[cm]?[jt]sx?|svelte)$/.test(file)) continue;
+    if (!/\.(?:[cm]?[jt]sx?|svelte|sh|py)$/.test(file) && file !== "bin/backup/connection-helper") {
+      continue;
+    }
     const content = readFileSync(join(repoRoot, file), "utf8");
-    const refs = extractModuleRefs(file, content, fileSet);
+    fileContents.set(file, content);
+    const refs =
+      file === "ci/test-judge.test.mjs"
+        ? new Set(fileSet.has("ci/test-judge.mjs") ? ["ci/test-judge.mjs"] : [])
+        : file === "ci/test-judge.mjs"
+          ? new Set(
+              fileSet.has("ci/mutation-sessions-join.mjs") ? ["ci/mutation-sessions-join.mjs"] : [],
+            )
+          : extractModuleRefs(file, content, fileSet);
     directDeps.set(file, refs);
     for (const target of refs) {
       if (!reverseDeps.has(target)) reverseDeps.set(target, new Set());
@@ -287,16 +417,42 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
     }
   }
 
-  const runnableTests = allFiles.filter((f) => {
+  for (const [gen, out] of GENERATED_FILE_LINKS) {
+    if (fileSet.has(gen) && fileSet.has(out)) {
+      addEdge(out, gen);
+      addEdge(gen, out);
+    }
+  }
+  for (const file of allFiles) {
+    if (file.startsWith("assets/islands/") && file.endsWith(".js")) {
+      const pub = `public/islands/${file.slice("assets/islands/".length)}`;
+      if (fileSet.has(pub)) {
+        addEdge(pub, file);
+        addEdge(file, pub);
+      }
+    }
+  }
+
+  const runnableTests = [];
+  const playwrightTests = [];
+  for (const f of allFiles) {
     const r = runnerForTestFile(f);
-    return r === "vitest" || r === "node-test" || r === "tier0";
-  });
+    if (r === "playwright") {
+      playwrightTests.push(f);
+    } else if (r === "node-test" && isBrowserTestContent(fileContents.get(f))) {
+      playwrightTests.push(f);
+    } else if (r === "vitest" || r === "node-test" || r === "tier0") {
+      runnableTests.push(f);
+    }
+  }
   const runnableSet = new Set(runnableTests);
+  const playwrightSet = new Set(playwrightTests);
 
   const uniqueBasenameToFile = new Map();
   const basenameCounts = new Map();
   for (const file of allFiles) {
-    if (!isProductCodeFile(file)) continue;
+    const isFixtureOrProduct = isProductCodeFile(file) || file.startsWith("test/fixtures/");
+    if (!isFixtureOrProduct) continue;
     const base = posix.basename(file);
     if (
       base.startsWith("+") ||
@@ -311,28 +467,90 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
     basenameCounts.set(base, (basenameCounts.get(base) ?? 0) + 1);
     uniqueBasenameToFile.set(base, file);
   }
-  const dbTests = new Set();
-  const DB_TEST_RE =
-    /DATABASE_URL|createMemberDataFixture|testDatabaseUrl|ciVitestPostgres|withTestDb|AUDIT_IMPORT_TEST_DATABASE_URL|LEGACY_DATABASE_URL|agent-testdb/;
-  for (const tf of runnableTests) {
-    const content = readFileSync(join(repoRoot, tf), "utf8");
-    if (DB_TEST_RE.test(content)) dbTests.add(tf);
-    for (const [base, prodFile] of uniqueBasenameToFile.entries()) {
-      if (basenameCounts.get(base) !== 1) continue;
+
+  const uniqueEntries = [...uniqueBasenameToFile.entries()].filter(
+    ([base]) => basenameCounts.get(base) === 1,
+  );
+
+  for (const [file, content] of fileContents.entries()) {
+    if (file === "ci/test-judge.test.mjs" || file === "ci/test-judge.mjs") continue;
+    const isTestOrHelper =
+      runnableSet.has(file) ||
+      playwrightSet.has(file) ||
+      file.startsWith("test/") ||
+      file.startsWith("ci/") ||
+      file.startsWith("e2e/");
+    if (!isTestOrHelper) continue;
+    for (const [base, prodFile] of uniqueEntries) {
       if (content.includes(base)) {
-        if (!reverseDeps.has(prodFile)) reverseDeps.set(prodFile, new Set());
-        reverseDeps.get(prodFile).add(tf);
-        directDeps.get(tf)?.add(prodFile);
+        addEdge(file, prodFile);
       }
     }
   }
 
-  const productToTests = (productFiles) => {
+  if (fileSet.has("ci/kit-fixture-worker.ts")) {
+    for (const file of allFiles) {
+      if (file.startsWith("web/src/routes/") || file === "web/src/hooks.server.ts") {
+        addEdge("ci/kit-fixture-worker.ts", file);
+      }
+    }
+    for (const [file, content] of fileContents.entries()) {
+      if (file === "ci/test-judge.test.mjs" || file === "ci/test-judge.mjs") continue;
+      if (!file.startsWith("test/") && !file.startsWith("ci/") && !file.startsWith("e2e/")) {
+        continue;
+      }
+      if (
+        content.includes('inject("kitApp")') ||
+        content.includes("inject('kitApp')") ||
+        content.includes("buildKitApp") ||
+        content.includes("buildFixtureWorker") ||
+        content.includes("kit-fixture-worker") ||
+        content.includes("createKitApp")
+      ) {
+        addEdge(file, "ci/kit-fixture-worker.ts");
+      }
+    }
+  }
+
+  if (fileSet.has("test/helpers/site-pages.ts")) {
+    for (const [file, content] of fileContents.entries()) {
+      if (file === "ci/test-judge.test.mjs" || file === "ci/test-judge.mjs") continue;
+      if (!file.startsWith("test/") && !file.startsWith("ci/") && !file.startsWith("e2e/")) {
+        continue;
+      }
+      if (
+        content.includes('inject("sitePages")') ||
+        content.includes("inject('sitePages')") ||
+        content.includes("setup-site-pages") ||
+        /\brender(?:SitePage|Home|EventGone|SiteMetadata|EventDetail|PastEvents|CalendarGrid|CalendarCard|EventRsvp|EventReview|EventLeaves)\b/.test(
+          content,
+        )
+      ) {
+        addEdge(file, "test/helpers/site-pages.ts");
+      }
+    }
+  }
+
+  const dbTests = new Set();
+  const DB_TEST_RE =
+    /DATABASE_URL|createMemberDataFixture|testDatabaseUrl|ciVitestPostgres|withTestDb|AUDIT_IMPORT_TEST_DATABASE_URL|LEGACY_DATABASE_URL|agent-testdb/;
+  for (const tf of runnableTests) {
+    const content = fileContents.get(tf) ?? "";
+    if (DB_TEST_RE.test(content)) dbTests.add(tf);
+  }
+
+  const testLowerContent = new Map();
+  for (const tf of [...runnableTests, ...playwrightTests]) {
+    testLowerContent.set(tf, `${tf}\n${fileContents.get(tf) ?? ""}`.toLowerCase());
+  }
+
+  const resolveTestsForProducts = (productFiles, includePlaywright = false) => {
     const targetSet = new Set(productFiles);
     const visited = new Set();
     const queue = [...productFiles];
     const directTests = new Set();
-    let hitAppHub = false;
+    const matchedPlaywright = new Set();
+    const hitHubs = new Set();
 
     while (queue.length > 0) {
       const cur = queue.pop();
@@ -342,14 +560,12 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
         directTests.add(cur);
         continue;
       }
-      if (!targetSet.has(cur) && GRAPH_HUBS.has(cur)) {
-        if (
-          cur === "src/index.tsx" ||
-          cur === "src/route-ownership.ts" ||
-          cur === "web/src/hooks.server.ts"
-        ) {
-          hitAppHub = true;
-        }
+      if (playwrightSet.has(cur)) {
+        matchedPlaywright.add(cur);
+        continue;
+      }
+      if (!targetSet.has(cur) && APP_HUBS.has(cur)) {
+        hitHubs.add(cur);
         continue;
       }
       const callers = reverseDeps.get(cur);
@@ -359,48 +575,118 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
       }
     }
 
-    if (hitAppHub) {
+    if (hitHubs.size > 0) {
       const tokens = new Set(productFiles.flatMap(domainTokensFor));
-      if (tokens.size > 0) {
-        const appCallers = new Set();
-        const hubQueue = [
-          "src/index.tsx",
-          "test/app.ts",
-          "src/route-ownership.ts",
-          "web/src/hooks.server.ts",
-        ];
-        const hubSeen = new Set();
-        while (hubQueue.length > 0) {
-          const cur = hubQueue.pop();
-          if (hubSeen.has(cur)) continue;
-          hubSeen.add(cur);
+      const componentNeedles = new Set(productFiles.flatMap(componentNeedlesFor));
+      const routePrefixes = new Set(productFiles.flatMap(routePrefixesFor));
+      const hubCallers = new Set();
+      const hubPlaywright = new Set();
+      const collectHubCallers = (seeds) => {
+        const callers = new Set();
+        const pw = new Set();
+        const q = [...seeds];
+        const seen = new Set();
+        while (q.length > 0) {
+          const cur = q.pop();
+          if (seen.has(cur)) continue;
+          seen.add(cur);
           if (runnableSet.has(cur)) {
-            appCallers.add(cur);
+            callers.add(cur);
+            continue;
+          }
+          if (playwrightSet.has(cur)) {
+            pw.add(cur);
             continue;
           }
           for (const caller of reverseDeps.get(cur) ?? []) {
             if (
-              !hubSeen.has(caller) &&
-              (runnableSet.has(caller) || caller.startsWith("test/helpers/"))
+              !seen.has(caller) &&
+              (runnableSet.has(caller) ||
+                playwrightSet.has(caller) ||
+                APP_HUBS.has(caller) ||
+                caller.startsWith("test/helpers/") ||
+                caller.startsWith("test/fixtures/"))
             ) {
-              hubQueue.push(caller);
+              q.push(caller);
             }
           }
         }
-        for (const testFile of appCallers) {
-          const lower = testFile.toLowerCase();
-          for (const tok of tokens) {
-            if (lower.includes(tok)) {
-              directTests.add(testFile);
-              break;
-            }
-          }
+        return { callers, pw };
+      };
+
+      const hubSeeds = [...hitHubs];
+      if (hitHubs.has("src/index.tsx") && fileSet.has("test/app.ts")) {
+        hubSeeds.push("test/app.ts");
+      }
+      if (hitHubs.has("web/src/hooks.server.ts") && fileSet.has("ci/kit-fixture-worker.ts")) {
+        hubSeeds.push("ci/kit-fixture-worker.ts");
+      }
+      const collected = collectHubCallers(hubSeeds);
+      for (const tf of collected.callers) hubCallers.add(tf);
+      for (const pf of collected.pw) hubPlaywright.add(pf);
+
+      const matchesProduct = (tf) => {
+        const lowerFile = tf.toLowerCase();
+        for (const tok of tokens) {
+          if (lowerFile.includes(tok)) return true;
         }
+        const hay = testLowerContent.get(tf) ?? lowerFile;
+        for (const needle of componentNeedles) {
+          if (hay.includes(needle)) return true;
+        }
+        for (const prefix of routePrefixes) {
+          if (prefix !== "/" && hay.includes(prefix.toLowerCase())) return true;
+        }
+        for (const pf of productFiles) {
+          if (hay.includes(pf.toLowerCase())) return true;
+        }
+        return false;
+      };
+
+      const hooksDirectImports = hitHubs.has("web/src/hooks.server.ts")
+        ? productFiles.some((pf) => directDeps.get("web/src/hooks.server.ts")?.has(pf))
+        : false;
+      if (hooksDirectImports && fileSet.has("ci/kit-fixture-worker.ts")) {
+        const kitCallers = collectHubCallers(["ci/kit-fixture-worker.ts"]);
+        for (const tf of kitCallers.callers) directTests.add(tf);
+        for (const pf of kitCallers.pw) matchedPlaywright.add(pf);
+      }
+
+      let matchedHubCount = 0;
+      for (const tf of hubCallers) {
+        if (tokens.size === 0 && routePrefixes.size === 0 && componentNeedles.size === 0) {
+          directTests.add(tf);
+          matchedHubCount += 1;
+        } else if (matchesProduct(tf)) {
+          directTests.add(tf);
+          matchedHubCount += 1;
+        }
+      }
+      if (matchedHubCount === 0 && directTests.size === 0) {
+        if (hitHubs.has("web/src/hooks.server.ts") && fileSet.has("ci/kit-fixture-worker.ts")) {
+          const kitCallers = collectHubCallers(["ci/kit-fixture-worker.ts"]);
+          for (const tf of kitCallers.callers) directTests.add(tf);
+        } else if (hitHubs.has("test/helpers/site-pages.ts")) {
+          const siteCallers = collectHubCallers(["test/helpers/site-pages.ts"]);
+          for (const tf of siteCallers.callers) directTests.add(tf);
+        }
+      }
+      for (const pf of hubPlaywright) {
+        if (matchesProduct(pf)) matchedPlaywright.add(pf);
       }
     }
 
+    if (includePlaywright) {
+      return {
+        runnable: [...directTests].sort(),
+        playwright: [...matchedPlaywright].sort(),
+      };
+    }
     return [...directTests].sort();
   };
+
+  const productToTests = (productFiles) => resolveTestsForProducts(productFiles, false);
+  const productToAllCandidates = (productFiles) => resolveTestsForProducts(productFiles, true);
 
   const testToProducts = (testFiles) => {
     const visited = new Set();
@@ -420,7 +706,16 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
     return [...products].sort();
   };
 
-  return { directDeps, reverseDeps, runnableTests, dbTests, productToTests, testToProducts };
+  return {
+    directDeps,
+    reverseDeps,
+    runnableTests,
+    playwrightTests,
+    dbTests,
+    productToTests,
+    productToAllCandidates,
+    testToProducts,
+  };
 }
 
 function splitPatchByHunk(patch) {
@@ -439,14 +734,26 @@ function checkGitApply(repoRoot, patch) {
   return res.status === 0;
 }
 
-export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100) {
-  const logLines = gitLines(repoRoot, [
+export function extractHistoricalFixes(
+  repoRoot = DEFAULT_ROOT,
+  limit = 100,
+  graph = null,
+  productFiles = null,
+) {
+  const depGraph = graph ?? buildDependencyGraph(repoRoot);
+  const logArgs = [
     "log",
     "--first-parent",
+    "--grep=^fix",
+    "--extended-regexp",
     "-n",
-    String(limit * 8),
+    String(limit * 4),
     "--format=%H\t%s",
-  ]);
+  ];
+  if (productFiles && productFiles.length > 0) {
+    logArgs.push("--", ...productFiles);
+  }
+  const logLines = gitLines(repoRoot, logArgs);
   const fixes = [];
   for (const line of logLines) {
     const tab = line.indexOf("\t");
@@ -462,29 +769,40 @@ export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100) {
   const specimens = [];
   const unapplicable = [];
 
-  for (let i = 0; i < fixes.length; i += 1) {
-    const { sha, subject } = fixes[i];
+  for (const { sha, subject } of fixes) {
     const prMatch = subject.match(/\(#(\d+)\)\s*$/);
     const pr = prMatch ? Number(prMatch[1]) : null;
-    const id = `FIX-${String(i + 1).padStart(3, "0")}-${pr ?? sha.slice(0, 7)}`;
+    const id = pr ? `FIX-pr${pr}-${sha.slice(0, 9)}` : `FIX-${sha.slice(0, 9)}`;
 
     const touched = gitLines(repoRoot, ["diff-tree", "--no-commit-id", "--name-only", "-r", sha]);
-    const prodFiles = touched.filter(
+    const prodCandidates = touched.filter(
       (f) =>
-        /\.(?:[cm]?[jt]sx?|svelte|sql|css|json|jsonc)$/.test(f) &&
+        (/\.(?:[cm]?[jt]sx?|svelte|sql|css|json|jsonc|sh|py)$/.test(f) ||
+          f === "bin/backup/connection-helper") &&
         !TEST_FILE_RE.test(f) &&
         !f.startsWith("docs/") &&
-        !GENERATED_PRODUCT_RE.test(f) &&
-        existsSync(join(repoRoot, f)),
+        !GENERATED_PRODUCT_RE.test(f),
     );
+    const prodFiles = prodCandidates.filter((f) => existsSync(join(repoRoot, f)));
 
-    if (prodFiles.length === 0) {
+    if (prodCandidates.length === 0) {
       unapplicable.push({ id, commit: sha.slice(0, 9), pr, subject, reason: "test-or-docs-only" });
       continue;
     }
+    if (prodFiles.length === 0) {
+      unapplicable.push({
+        id,
+        commit: sha.slice(0, 9),
+        pr,
+        subject,
+        files: prodCandidates,
+        reason: "files-deleted-or-renamed",
+      });
+      continue;
+    }
 
-    const appliedPatches = [];
-    const appliedFiles = [];
+    const appliedEntries = [];
+    let droppedHunks = 0;
 
     for (const file of prodFiles) {
       let patch = "";
@@ -495,16 +813,18 @@ export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100) {
           maxBuffer: 16 * 1024 * 1024,
         });
       } catch {
+        droppedHunks += 1;
         continue;
       }
       if (!patch.trim()) continue;
+      const isDeletion = patch.includes("\n+++ /dev/null\n");
       if (checkGitApply(repoRoot, patch)) {
-        appliedPatches.push(patch);
-        appliedFiles.push(file);
+        appliedEntries.push({ file, patch, isDeletion, hadDroppedHunks: false });
         continue;
       }
+      const allHunks = splitPatchByHunk(patch);
       const cleanHunks = [];
-      for (const hunkPatch of splitPatchByHunk(patch)) {
+      for (const hunkPatch of allHunks) {
         if (checkGitApply(repoRoot, hunkPatch)) cleanHunks.push(hunkPatch);
       }
       if (cleanHunks.length > 0) {
@@ -517,14 +837,52 @@ export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100) {
                 .map((h) => h.slice(h.indexOf("@@ ")))
                 .join("");
         if (checkGitApply(repoRoot, combined)) {
-          appliedPatches.push(combined);
-          appliedFiles.push(file);
+          appliedEntries.push({
+            file,
+            patch: combined,
+            isDeletion: false,
+            hadDroppedHunks: cleanHunks.length < allHunks.length,
+          });
+          droppedHunks += allHunks.length - cleanHunks.length;
         } else {
-          appliedPatches.push(cleanHunks[0]);
-          appliedFiles.push(file);
+          appliedEntries.push({
+            file,
+            patch: cleanHunks[0],
+            isDeletion: false,
+            hadDroppedHunks: allHunks.length > 1,
+          });
+          droppedHunks += allHunks.length - 1;
         }
+      } else {
+        droppedHunks += Math.max(1, allHunks.length);
       }
     }
+
+    let keptEntries = appliedEntries;
+    let prunedDeletion = false;
+    while (true) {
+      const keptByFile = new Map(keptEntries.map((e) => [e.file, e]));
+      const nextEntries = keptEntries.filter((entry) => {
+        if (!entry.isDeletion) return true;
+        const importers = depGraph.reverseDeps.get(entry.file);
+        if (!importers || importers.size === 0) return true;
+        for (const imp of importers) {
+          if (TEST_FILE_RE.test(imp)) continue;
+          const impEntry = keptByFile.get(imp);
+          if (!impEntry || impEntry.hadDroppedHunks) {
+            prunedDeletion = true;
+            droppedHunks += 1;
+            return false;
+          }
+        }
+        return true;
+      });
+      if (nextEntries.length === keptEntries.length) break;
+      keptEntries = nextEntries;
+    }
+
+    const appliedPatches = keptEntries.map((e) => e.patch);
+    const appliedFiles = keptEntries.map((e) => e.file);
 
     if (appliedPatches.length === 0) {
       unapplicable.push({
@@ -533,7 +891,7 @@ export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100) {
         pr,
         subject,
         files: prodFiles,
-        reason: "superseded-conflict",
+        reason: prunedDeletion ? "partial-revert-deletes-imported-file" : "superseded-conflict",
       });
       continue;
     }
@@ -554,21 +912,35 @@ export function extractHistoricalFixes(repoRoot = DEFAULT_ROOT, limit = 100) {
       description: subject,
       patch: appliedPatches.join("\n"),
       commitTests,
-      partial: appliedFiles.length < prodFiles.length,
+      partial: appliedFiles.length < prodCandidates.length || droppedHunks > 0,
+      droppedHunks,
     });
   }
 
   return { totalFixesChecked: fixes.length, specimens, unapplicable };
 }
 
-export function extractCuratedMutants(repoRoot = DEFAULT_ROOT) {
+export function extractCuratedMutants(repoRoot = DEFAULT_ROOT, productFiles = null) {
+  const filterSet = productFiles && productFiles.length > 0 ? new Set(productFiles) : null;
   const specimens = [];
+  const unapplicable = [];
   for (const mutant of CURATED_MUTANTS) {
+    if (filterSet && !filterSet.has(mutant.file)) continue;
     const abs = join(repoRoot, mutant.file);
-    if (!existsSync(abs)) continue;
+    if (!existsSync(abs)) {
+      unapplicable.push({ id: `CUR-${mutant.id}`, file: mutant.file, reason: "missing-file" });
+      continue;
+    }
     const source = readFileSync(abs, "utf8");
     const idx = source.indexOf(mutant.find);
-    if (idx === -1 || source.indexOf(mutant.find, idx + 1) !== -1) continue;
+    if (idx === -1) {
+      unapplicable.push({ id: `CUR-${mutant.id}`, file: mutant.file, reason: "anchor-not-found" });
+      continue;
+    }
+    if (source.indexOf(mutant.find, idx + 1) !== -1) {
+      unapplicable.push({ id: `CUR-${mutant.id}`, file: mutant.file, reason: "anchor-ambiguous" });
+      continue;
+    }
     const line = source.slice(0, idx).split("\n").length;
     specimens.push({
       id: `CUR-${mutant.id}`,
@@ -589,7 +961,7 @@ export function extractCuratedMutants(repoRoot = DEFAULT_ROOT) {
       ],
     });
   }
-  return specimens;
+  return { specimens, unapplicable };
 }
 
 function isAsciiWhitespace(ch) {
@@ -617,10 +989,10 @@ function findTagEnd(source, start) {
   return -1;
 }
 
-function findScriptClose(source, lower, from) {
+function findScriptClose(source, from) {
   let pos = from;
   while (pos < source.length) {
-    const closeStart = lower.indexOf("</script", pos);
+    const closeStart = source.indexOf("</script", pos);
     if (closeStart === -1) return null;
     let cursor = closeStart + "</script".length;
     if (cursor >= source.length) return null;
@@ -649,42 +1021,52 @@ export function extractScriptBlocks(file, source) {
     ];
   }
   const blocks = [];
-  const lower = source.toLowerCase();
   let pos = 0;
   while (pos < source.length) {
-    const openStart = lower.indexOf("<script", pos);
-    if (openStart === -1) break;
-    const commentStart = source.indexOf("<!--", pos);
-    if (commentStart !== -1 && commentStart < openStart) {
-      const commentEnd = source.indexOf("-->", commentStart + 4);
+    const lt = source.indexOf("<", pos);
+    if (lt === -1) break;
+    if (source.startsWith("<!--", lt)) {
+      const commentEnd = source.indexOf("-->", lt + 4);
       if (commentEnd === -1) break;
       pos = commentEnd + 3;
       continue;
     }
-    const afterName = openStart + "<script".length;
-    if (!isTagNameDelimiter(source[afterName])) {
-      pos = afterName;
-      continue;
+    if (source.startsWith("<script", lt)) {
+      const afterName = lt + "<script".length;
+      if (isTagNameDelimiter(source[afterName])) {
+        const tagEnd = findTagEnd(source, afterName);
+        if (tagEnd === -1) break;
+        let prev = tagEnd - 1;
+        while (prev >= afterName && isAsciiWhitespace(source[prev])) prev -= 1;
+        if (source[prev] === "/") {
+          pos = tagEnd + 1;
+          continue;
+        }
+        const offset = tagEnd + 1;
+        const close = findScriptClose(source, offset);
+        if (!close) break;
+        const code = source.slice(offset, close.closeStart);
+        if (code.trim().length > 0) {
+          const lineOffset = source.slice(0, offset).split("\n").length - 1;
+          blocks.push({
+            code,
+            offset,
+            lineOffset,
+            plugins: ["typescript"],
+          });
+        }
+        pos = close.closeEnd;
+        continue;
+      }
     }
-    const tagEnd = findTagEnd(source, afterName);
-    if (tagEnd === -1) break;
-    let prev = tagEnd - 1;
-    while (prev >= afterName && isAsciiWhitespace(source[prev])) prev -= 1;
-    if (source[prev] === "/") {
+    const nextCh = source[lt + 1];
+    if (nextCh && /[A-Za-z!/]/.test(nextCh)) {
+      const tagEnd = findTagEnd(source, lt + 1);
+      if (tagEnd === -1) break;
       pos = tagEnd + 1;
       continue;
     }
-    const offset = tagEnd + 1;
-    const close = findScriptClose(source, lower, offset);
-    if (!close) break;
-    const lineOffset = source.slice(0, offset).split("\n").length - 1;
-    blocks.push({
-      code: source.slice(offset, close.closeStart),
-      offset,
-      lineOffset,
-      plugins: ["typescript"],
-    });
-    pos = close.closeEnd;
+    pos = lt + 1;
   }
   return blocks;
 }
@@ -700,7 +1082,92 @@ const BINARY_FLIPS = {
   ">=": "<",
 };
 
+const BINARY_BOUNDARY = {
+  "<": "<=",
+  "<=": "<",
+  ">": ">=",
+  ">=": ">",
+};
+
+const LOOP_TYPES = new Set([
+  "WhileStatement",
+  "DoWhileStatement",
+  "ForStatement",
+  "ForInStatement",
+  "ForOfStatement",
+]);
+
+function containsLoopExit(node) {
+  if (!node) return false;
+  if (
+    node.type === "BreakStatement" ||
+    node.type === "ReturnStatement" ||
+    node.type === "ContinueStatement"
+  ) {
+    return true;
+  }
+  if (node.type === "BlockStatement") {
+    return (node.body ?? []).some(containsLoopExit);
+  }
+  return false;
+}
+
+function isInsideLoop(path) {
+  let p = path.parentPath;
+  while (p) {
+    const t = p.node?.type;
+    if (
+      t === "FunctionDeclaration" ||
+      t === "FunctionExpression" ||
+      t === "ArrowFunctionExpression" ||
+      t === "ObjectMethod" ||
+      t === "ClassMethod"
+    ) {
+      return false;
+    }
+    if (LOOP_TYPES.has(t)) return true;
+    p = p.parentPath;
+  }
+  return false;
+}
+
+function isInLoopControl(path) {
+  let p = path;
+  while (p?.parentPath) {
+    const parent = p.parentPath.node;
+    const key = p.key;
+    if (parent?.type === "ForStatement" && (key === "init" || key === "test" || key === "update")) {
+      return true;
+    }
+    if (
+      (parent?.type === "WhileStatement" || parent?.type === "DoWhileStatement") &&
+      key === "test"
+    ) {
+      return true;
+    }
+    if (
+      parent?.type === "FunctionDeclaration" ||
+      parent?.type === "FunctionExpression" ||
+      parent?.type === "ArrowFunctionExpression"
+    ) {
+      return false;
+    }
+    p = p.parentPath;
+  }
+  return false;
+}
+
+export function resolveMaxPerFile(source, maxPerFile = "auto") {
+  if (typeof maxPerFile === "number") return maxPerFile;
+  const nonEmptyLines = source.split("\n").filter((l) => l.trim().length > 0).length;
+  if (maxPerFile === "area") {
+    return Math.max(30, Math.min(120, Math.ceil(nonEmptyLines / 14)));
+  }
+  return Math.max(2, Math.min(60, Math.ceil(nonEmptyLines / 30)));
+}
+
 export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
+  const limit = resolveMaxPerFile(source, maxPerFile);
   const blocks = extractScriptBlocks(file, source);
   const candidates = [];
 
@@ -763,15 +1230,30 @@ export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
         if (!test || test.start == null || test.end == null) return;
         const raw = block.code.slice(test.start, test.end);
         if (raw.length > 140) return;
+        const loopExit =
+          isInsideLoop(path) &&
+          (containsLoopExit(path.node.consequent) || containsLoopExit(path.node.alternate));
+        if (loopExit) return;
         if (test.type === "UnaryExpression" && test.operator === "!") {
           const inner = block.code.slice(test.argument.start, test.argument.end);
           add(test, `(${inner})`, "if-unnegate");
         } else {
           add(test, `!(${raw})`, "if-negate");
         }
+        add(test, "true", "if-true");
+        add(test, "false", "if-false");
+      },
+      ConditionalExpression(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const { consequent, alternate } = path.node;
+        if (consequent.start == null || alternate.end == null) return;
+        const cRaw = block.code.slice(consequent.start, consequent.end);
+        const aRaw = block.code.slice(alternate.start, alternate.end);
+        if (cRaw.length <= 100) add(path.node, `(${cRaw})`, "ternary-then");
+        if (aRaw.length <= 100) add(path.node, `(${aRaw})`, "ternary-else");
       },
       LogicalExpression(path) {
-        if (inIgnoredContext(path)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
         const { operator, left, right } = path.node;
         if (operator === "&&" || operator === "||") {
           const leftRaw = block.code.slice(left.start, left.end);
@@ -784,49 +1266,186 @@ export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
           );
         } else if (operator === "??") {
           const leftRaw = block.code.slice(left.start, left.end);
-          if (leftRaw.length > 100) return;
-          add(path.node, `(${leftRaw})`, "nullish-drop");
+          const rightRaw = block.code.slice(right.start, right.end);
+          if (leftRaw.length <= 100) add(path.node, `(${leftRaw})`, "nullish-drop");
+          if (rightRaw.length <= 100) add(path.node, `(${rightRaw})`, "nullish-rhs");
         }
       },
       BinaryExpression(path) {
-        if (inIgnoredContext(path)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
         const { operator, left, right } = path.node;
         if (operator in BINARY_FLIPS) {
           const leftRaw = block.code.slice(left.start, left.end);
           const rightRaw = block.code.slice(right.start, right.end);
           if (leftRaw.length + rightRaw.length > 140) return;
+          if (operator in BINARY_BOUNDARY) {
+            add(path.node, `(${leftRaw} ${BINARY_BOUNDARY[operator]} ${rightRaw})`, "cmp-boundary");
+          }
           add(path.node, `(${leftRaw} ${BINARY_FLIPS[operator]} ${rightRaw})`, "cmp-flip");
-        } else if (
-          (operator === "+" || operator === "-") &&
-          right.type === "NumericLiteral" &&
-          right.value === 1
-        ) {
+        } else if (operator === "+" || operator === "-" || operator === "*" || operator === "/") {
+          if (
+            operator === "+" &&
+            (left.type === "StringLiteral" ||
+              right.type === "StringLiteral" ||
+              left.type === "TemplateLiteral" ||
+              right.type === "TemplateLiteral")
+          ) {
+            return;
+          }
           const leftRaw = block.code.slice(left.start, left.end);
-          if (leftRaw.length > 80) return;
-          add(path.node, `(${leftRaw} ${operator === "+" ? "-" : "+"} 1)`, "arith-boundary");
+          const rightRaw = block.code.slice(right.start, right.end);
+          if (leftRaw.length + rightRaw.length > 120) return;
+          const flipped =
+            operator === "+" ? "-" : operator === "-" ? "+" : operator === "*" ? "/" : "*";
+          add(
+            path.node,
+            `(${leftRaw} ${flipped} ${rightRaw})`,
+            right.type === "NumericLiteral" && right.value === 1 ? "arith-boundary" : "arith-flip",
+          );
         }
       },
+      AssignmentExpression(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const { operator, left, right } = path.node;
+        if (operator === "+=" || operator === "-=") {
+          const leftRaw = block.code.slice(left.start, left.end);
+          const rightRaw = block.code.slice(right.start, right.end);
+          if (leftRaw.length + rightRaw.length > 120) return;
+          add(
+            path.node,
+            `(${leftRaw} ${operator === "+=" ? "-=" : "+="} ${rightRaw})`,
+            "arith-assign-flip",
+          );
+        }
+      },
+      CallExpression(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const callee = path.node.callee;
+        if (
+          callee?.type === "MemberExpression" &&
+          callee.object?.type === "Identifier" &&
+          callee.object.name === "Math" &&
+          callee.property?.type === "Identifier" &&
+          (callee.property.name === "max" || callee.property.name === "min")
+        ) {
+          add(callee.property, callee.property.name === "max" ? "min" : "max", "math-minmax-flip");
+        }
+      },
+      AwaitExpression(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const arg = path.node.argument;
+        if (!arg || arg.start == null || arg.end == null) return;
+        const raw = block.code.slice(arg.start, arg.end);
+        if (raw.length > 120) return;
+        add(path.node, `(${raw})`, "await-drop");
+      },
+      UnaryExpression(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        if (path.node.operator !== "!") return;
+        if (path.parent?.type === "IfStatement" && path.key === "test") return;
+        const arg = path.node.argument;
+        if (!arg || arg.start == null || arg.end == null) return;
+        const raw = block.code.slice(arg.start, arg.end);
+        if (raw.length > 100) return;
+        add(path.node, `(${raw})`, "unary-drop");
+      },
+      ReturnStatement(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const arg = path.node.argument;
+        if (!arg || arg.start == null || arg.end == null) return;
+        if (
+          arg.type === "NullLiteral" ||
+          arg.type === "BooleanLiteral" ||
+          (arg.type === "Identifier" && arg.name === "undefined")
+        ) {
+          return;
+        }
+        const raw = block.code.slice(arg.start, arg.end);
+        if (raw.length > 120) return;
+        add(arg, "undefined", "return-empty");
+      },
+      ExpressionStatement(path) {
+        if (inIgnoredContext(path) || isInsideLoop(path)) return;
+        const expr = path.node.expression;
+        if (!expr) return;
+        if (expr.type !== "CallExpression" && expr.type !== "AssignmentExpression") return;
+        const raw = block.code.slice(path.node.start, path.node.end);
+        if (raw.length > 140) return;
+        if (expr.type === "CallExpression") {
+          const callee = expr.callee;
+          if (
+            callee?.type === "MemberExpression" &&
+            callee.object?.type === "Identifier" &&
+            callee.object.name === "console"
+          ) {
+            return;
+          }
+        }
+        add(path.node, "void 0;", "stmt-drop");
+      },
       NumericLiteral(path) {
-        if (inIgnoredContext(path)) return;
-        if (!HTTP_REFUSAL_STATUSES.has(path.node.value)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const val = path.node.value;
         const parentType = path.parent?.type;
+        if (HTTP_REFUSAL_STATUSES.has(val)) {
+          if (
+            parentType === "CallExpression" ||
+            parentType === "ObjectProperty" ||
+            parentType === "ReturnStatement"
+          ) {
+            add(path.node, "200", "http-status-flip");
+            return;
+          }
+        }
+        if (parentType === "MemberExpression" && path.key === "property") return;
         if (
           parentType === "CallExpression" ||
           parentType === "ObjectProperty" ||
-          parentType === "ReturnStatement"
+          parentType === "ReturnStatement" ||
+          parentType === "VariableDeclarator" ||
+          parentType === "BinaryExpression" ||
+          parentType === "AssignmentExpression"
         ) {
-          add(path.node, "200", "http-status-flip");
+          const next = val === 0 ? "1" : val === 1 ? "0" : String(val + 1);
+          add(path.node, next, "num-boundary");
         }
       },
       BooleanLiteral(path) {
-        if (inIgnoredContext(path)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
         const parentType = path.parent?.type;
         if (
           parentType === "ReturnStatement" ||
           parentType === "ObjectProperty" ||
-          parentType === "ConditionalExpression"
+          parentType === "ConditionalExpression" ||
+          parentType === "VariableDeclarator" ||
+          parentType === "AssignmentExpression" ||
+          parentType === "CallExpression" ||
+          parentType === "BinaryExpression"
         ) {
           add(path.node, path.node.value ? "false" : "true", "bool-flip");
+        }
+      },
+      StringLiteral(path) {
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
+        const val = path.node.value;
+        if (!val || val.length > 64) return;
+        const parent = path.parent;
+        const parentType = parent?.type;
+        if (parentType === "ObjectProperty" && path.key === "key") return;
+        if (
+          parentType === "BinaryExpression" &&
+          parent.left?.type === "UnaryExpression" &&
+          parent.left.operator === "typeof"
+        ) {
+          return;
+        }
+        if (
+          parentType === "ObjectProperty" ||
+          parentType === "ReturnStatement" ||
+          (parentType === "BinaryExpression" &&
+            (parent.operator === "===" || parent.operator === "!=="))
+        ) {
+          add(path.node, '"__judge_mutated__"', "str-mutate");
         }
       },
     });
@@ -834,52 +1453,114 @@ export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
 
   if (candidates.length === 0) return [];
 
-  const byLine = new Map();
   const priority = {
     "http-status-flip": 0,
     "if-negate": 1,
     "if-unnegate": 1,
-    "cmp-flip": 2,
-    "logic-flip": 3,
-    "bool-flip": 4,
-    "nullish-drop": 5,
-    "arith-boundary": 6,
+    "cmp-boundary": 2,
+    "cmp-flip": 3,
+    "logic-flip": 4,
+    "await-drop": 5,
+    "bool-flip": 6,
+    "math-minmax-flip": 6,
+    "arith-assign-flip": 7,
+    "arith-boundary": 7,
+    "arith-flip": 8,
+    "nullish-drop": 8,
+    "nullish-rhs": 9,
+    "num-boundary": 9,
+    "stmt-drop": 10,
+    "return-empty": 10,
+    "unary-drop": 11,
+    "ternary-then": 11,
+    "ternary-else": 12,
+    "if-true": 13,
+    "if-false": 14,
+    "str-mutate": 15,
   };
+
+  const deduped = new Map();
   for (const c of candidates) {
-    const existing = byLine.get(c.line);
-    if (!existing || (priority[c.op] ?? 9) < (priority[existing.op] ?? 9)) {
-      byLine.set(c.line, c);
+    const key = `${c.start}:${c.end}:${c.replacement}`;
+    const existing = deduped.get(key);
+    if (!existing || (priority[c.op] ?? 99) < (priority[existing.op] ?? 99)) {
+      deduped.set(key, c);
     }
   }
-  const unique = [...byLine.values()].sort((a, b) => a.line - b.line);
-  if (unique.length <= maxPerFile) return unique;
+  const allUnique = [...deduped.values()].sort(
+    (a, b) =>
+      a.line - b.line || a.start - b.start || (priority[a.op] ?? 99) - (priority[b.op] ?? 99),
+  );
+  if (limit === 0 || allUnique.length <= limit) return allUnique;
 
-  const picked = [];
-  for (let i = 0; i < maxPerFile; i += 1) {
-    const idx = Math.floor((i * (unique.length - 1)) / Math.max(1, maxPerFile - 1));
-    picked.push(unique[idx]);
+  const byLine = new Map();
+  for (const c of allUnique) {
+    if (!byLine.has(c.line)) byLine.set(c.line, []);
+    byLine.get(c.line).push(c);
   }
-  return picked;
+  const primaryPerLine = [...byLine.values()].map(
+    (list) => [...list].sort((a, b) => (priority[a.op] ?? 99) - (priority[b.op] ?? 99))[0],
+  );
+  if (primaryPerLine.length >= limit) {
+    const picked = [];
+    for (let i = 0; i < limit; i += 1) {
+      const idx = Math.floor((i * (primaryPerLine.length - 1)) / Math.max(1, limit - 1));
+      picked.push(primaryPerLine[idx]);
+    }
+    return picked;
+  }
+
+  const pickedSet = new Set(primaryPerLine);
+  const extras = allUnique.filter((c) => !pickedSet.has(c));
+  const extraNeed = limit - primaryPerLine.length;
+  for (let i = 0; i < extraNeed && i < extras.length; i += 1) {
+    const idx = Math.floor((i * (extras.length - 1)) / Math.max(1, extraNeed - 1));
+    pickedSet.add(extras[idx]);
+  }
+  return [...pickedSet].sort((a, b) => a.line - b.line || a.start - b.start);
 }
 
 export function buildSpecimens(repoRoot = DEFAULT_ROOT, opts = {}) {
-  const maxPerFile = opts.maxPerFile ?? 2;
+  const maxPerFile = opts.maxPerFile !== undefined ? opts.maxPerFile : "auto";
   const targetProducts = opts.productFiles ?? null;
   const includeHistorical = opts.includeHistorical !== false;
   const includeCurated = opts.includeCurated !== false;
 
   const graph = buildDependencyGraph(repoRoot);
   const historical = includeHistorical
-    ? extractHistoricalFixes(repoRoot, opts.fixLimit ?? 100)
+    ? extractHistoricalFixes(repoRoot, opts.fixLimit ?? 100, graph, targetProducts)
     : { totalFixesChecked: 0, specimens: [], unapplicable: [] };
-  const curated = includeCurated ? extractCuratedMutants(repoRoot) : [];
+  const curated = includeCurated
+    ? extractCuratedMutants(repoRoot, targetProducts)
+    : { specimens: [], unapplicable: [] };
 
+  const nonAstProductFiles = [];
+  const allProductFiles = listTrackedFiles(repoRoot).filter((f) => {
+    if (!isProductCodeFile(f)) return false;
+    if (
+      f.startsWith("drizzle/") ||
+      f.startsWith("sql/") ||
+      f.endsWith(".css") ||
+      f.endsWith(".sh") ||
+      f.endsWith(".py") ||
+      f === "bin/backup/connection-helper"
+    ) {
+      nonAstProductFiles.push(f);
+      return false;
+    }
+    return true;
+  });
+
+  const uncoveredProducts = [];
   const productList =
     targetProducts ??
-    listTrackedFiles(repoRoot).filter((f) => {
-      if (!isProductCodeFile(f)) return false;
-      if (f.startsWith("drizzle/") || f.startsWith("sql/") || f.endsWith(".css")) return false;
-      return graph.productToTests([f]).length > 0;
+    allProductFiles.filter((f) => {
+      const cands = graph.productToTests([f]);
+      if (cands.length === 0) {
+        uncoveredProducts.push(f);
+        return false;
+      }
+      return true;
     });
 
   const astSpecimens = [];
@@ -888,9 +1569,14 @@ export function buildSpecimens(repoRoot = DEFAULT_ROOT, opts = {}) {
     const source = readFileSync(join(repoRoot, file), "utf8");
     const edits = generateAstMutantsForFile(file, source, maxPerFile);
     const slug = file.replace(/[^A-Za-z0-9]+/g, "_");
+    const seenBaseIds = new Map();
     for (const edit of edits) {
+      const baseId = `AST-${slug}-L${edit.line}-${edit.op}`;
+      const count = (seenBaseIds.get(baseId) ?? 0) + 1;
+      seenBaseIds.set(baseId, count);
+      const id = count === 1 ? baseId : `${baseId}-${count}`;
       astSpecimens.push({
-        id: `AST-${slug}-L${edit.line}-${edit.op}`,
+        id,
         kind: "ast-mutant",
         sensitivity: classifySensitivity([file]),
         files: [file],
@@ -907,16 +1593,24 @@ export function buildSpecimens(repoRoot = DEFAULT_ROOT, opts = {}) {
       encoding: "utf8",
     }).trim(),
     createdAt: new Date().toISOString(),
+    options: { maxPerFile, fixLimit: opts.fixLimit ?? 100 },
     summary: {
       historicalChecked: historical.totalFixesChecked,
       historicalApplicable: historical.specimens.length,
       historicalUnapplicable: historical.unapplicable.length,
-      curatedCount: curated.length,
+      curatedCount: curated.specimens.length,
+      curatedUnapplicable: curated.unapplicable.length,
       astCount: astSpecimens.length,
-      totalSpecimens: historical.specimens.length + curated.length + astSpecimens.length,
+      uncoveredProductFiles: uncoveredProducts.length,
+      nonAstProductFiles: nonAstProductFiles.length,
+      playwrightSpecFiles: graph.playwrightTests.length,
+      totalSpecimens: historical.specimens.length + curated.specimens.length + astSpecimens.length,
     },
     unapplicableFixes: historical.unapplicable,
-    specimens: [...historical.specimens, ...curated, ...astSpecimens],
+    unapplicableCurated: curated.unapplicable,
+    uncoveredProducts,
+    nonAstProductFiles,
+    specimens: [...historical.specimens, ...curated.specimens, ...astSpecimens],
   };
 }
 
@@ -939,37 +1633,104 @@ function ensureGeneratedAssets(repoRoot) {
   }
 }
 
-function createHardlinkWorker(repoRoot, workerDir) {
+function copyHardlinkDir(src, dst, skipNames = new Set()) {
+  if (skipNames.size === 0) {
+    const res = spawnSync("cp", ["-al", src, dst], { encoding: "utf8" });
+    if (res.status === 0) return;
+    cpSync(src, dst, { recursive: true, verbatimSymlinks: true });
+    return;
+  }
+  mkdirSync(dst, { recursive: true });
+  for (const name of readdirSync(src)) {
+    if (skipNames.has(name)) continue;
+    const s = join(src, name);
+    const d = join(dst, name);
+    const res = spawnSync("cp", ["-al", s, d], { encoding: "utf8" });
+    if (res.status !== 0) {
+      cpSync(s, d, { recursive: true, verbatimSymlinks: true });
+    }
+  }
+}
+
+export function createHardlinkWorker(repoRoot, workerDir) {
+  if (existsSync(join(repoRoot, "package.json")) && !existsSync(join(repoRoot, "node_modules"))) {
+    throw new Error(`node_modules missing in ${repoRoot}; run make deps before running judge`);
+  }
+  if (
+    existsSync(join(repoRoot, "web/package.json")) &&
+    !existsSync(join(repoRoot, "web/node_modules"))
+  ) {
+    throw new Error(`web/node_modules missing in ${repoRoot}; run make deps before running judge`);
+  }
   rmSync(workerDir, { recursive: true, force: true });
   mkdirSync(workerDir, { recursive: true });
+  const skipRoot = new Set([".git", "artifacts", "dist", "coverage"]);
+  const skipNodeModules = new Set([".vitest-cache", ".vite", ".cache"]);
   for (const entry of readdirSync(repoRoot)) {
-    if (entry === ".git" || entry === "artifacts" || entry === "dist" || entry === "coverage") {
-      continue;
-    }
+    if (skipRoot.has(entry)) continue;
     const src = join(repoRoot, entry);
     const dst = join(workerDir, entry);
     if (entry === "node_modules") {
-      symlinkSync(src, dst);
+      copyHardlinkDir(src, dst, skipNodeModules);
       continue;
     }
     if (entry === "web") {
       mkdirSync(dst, { recursive: true });
       for (const we of readdirSync(src)) {
+        if (we === ".wrangler") continue;
         const wsrc = join(src, we);
         const wdst = join(dst, we);
-        if (we === "node_modules" || we === ".svelte-kit") {
-          symlinkSync(wsrc, wdst);
+        if (we === "node_modules") {
+          copyHardlinkDir(wsrc, wdst, skipNodeModules);
         } else {
-          cpSync(wsrc, wdst, { recursive: true, verbatimSymlinks: true });
+          copyHardlinkDir(wsrc, wdst);
         }
       }
       continue;
     }
-    const res = spawnSync("cp", ["-al", src, dst], { encoding: "utf8" });
-    if (res.status !== 0) {
-      cpSync(src, dst, { recursive: true, verbatimSymlinks: true });
-    }
+    copyHardlinkDir(src, dst);
   }
+  initIsolatedWorkerGit(repoRoot, workerDir);
+}
+
+function initIsolatedWorkerGit(repoRoot, workerDir) {
+  if (!existsSync(join(repoRoot, ".git"))) return;
+  try {
+    const commonDir = resolve(
+      repoRoot,
+      execFileSync("git", ["rev-parse", "--git-common-dir"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }).trim(),
+    );
+    const indexPath = resolve(
+      repoRoot,
+      execFileSync("git", ["rev-parse", "--git-path", "index"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }).trim(),
+    );
+    const headPath = resolve(
+      repoRoot,
+      execFileSync("git", ["rev-parse", "--git-path", "HEAD"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }).trim(),
+    );
+    execFileSync("git", ["init", "-q"], { cwd: workerDir });
+    const workerGit = join(workerDir, ".git");
+    mkdirSync(join(workerGit, "objects", "info"), { recursive: true });
+    writeFileSync(
+      join(workerGit, "objects", "info", "alternates"),
+      `${join(commonDir, "objects")}\n`,
+    );
+    if (existsSync(indexPath)) cpSync(indexPath, join(workerGit, "index"));
+    if (existsSync(headPath)) cpSync(headPath, join(workerGit, "HEAD"));
+    const packedRefs = join(commonDir, "packed-refs");
+    if (existsSync(packedRefs)) cpSync(packedRefs, join(workerGit, "packed-refs"));
+    const refsDir = join(commonDir, "refs");
+    if (existsSync(refsDir)) cpSync(refsDir, join(workerGit, "refs"), { recursive: true });
+  } catch {}
 }
 
 function restoreWorkerFiles(repoRoot, workerDir, files) {
@@ -1039,20 +1800,28 @@ export function applySpecimenInDir(repoRoot, workerDir, specimen) {
   return { ok: true };
 }
 
-function spawnAsync(cmd, args, opts) {
+function isEnvironmentError(message) {
+  if (!message) return false;
+  return ENV_ERROR_PATTERNS.some((re) => re.test(message));
+}
+
+function spawnAsync(cmd, args, opts, activeChildren = null) {
   return new Promise((resolvePromise) => {
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
       env: opts.env,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    activeChildren?.add(child);
     let stdout = "";
     let stderr = "";
     let timedOut = false;
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
-          child.kill("SIGKILL");
+          try {
+            child.kill("SIGKILL");
+          } catch {}
         }, opts.timeoutMs)
       : null;
     child.stdout.on("data", (d) => {
@@ -1061,13 +1830,16 @@ function spawnAsync(cmd, args, opts) {
     child.stderr.on("data", (d) => {
       if (stderr.length < 256_000) stderr += d.toString("utf8");
     });
-    child.on("close", (code, signal) => {
+    const finish = (payload) => {
       if (timer) clearTimeout(timer);
-      resolvePromise({ code, signal, timedOut, stdout, stderr });
+      activeChildren?.delete(child);
+      resolvePromise(payload);
+    };
+    child.on("close", (code, signal) => {
+      finish({ code, signal, timedOut, stdout, stderr });
     });
     child.on("error", (err) => {
-      if (timer) clearTimeout(timer);
-      resolvePromise({ code: null, signal: null, timedOut, stdout, stderr: err.message });
+      finish({ code: null, signal: null, timedOut, stdout, stderr: err.message });
     });
   });
 }
@@ -1079,6 +1851,7 @@ async function runVitestChunk(
   reportFile,
   configArgs = [],
   timeoutMs = 120_000,
+  activeChildren = null,
 ) {
   rmSync(reportFile, { force: true });
   const vitestBin = join(workerDir, "node_modules", ".bin", "vitest");
@@ -1090,54 +1863,413 @@ async function runVitestChunk(
       "--fsModuleCache=false",
       ...configArgs,
       "--bail=0",
+      "--reporter=default",
       "--reporter=json",
-      `--outputFile=${reportFile}`,
+      `--outputFile.json=${reportFile}`,
       ...files,
     ],
     { cwd: workerDir, env, timeoutMs },
+    activeChildren,
   );
   const catchingTests = {};
+  const passedFiles = new Set();
+  const suiteLoadErrors = {};
+  const timeoutOnlyFiles = new Set();
+  const combinedOut = `${res.stderr}\n${res.stdout}`;
+  const errorDiag = (res.stderr.trim() || res.stdout.trim())
+    .split("\n")
+    .filter(
+      (l) =>
+        l.trim() &&
+        !l.includes("JSON report written to") &&
+        !l.includes('Cannot find base config file "$app/tsconfig"') &&
+        !/^\s*(?:web\/tsconfig\.json|\d+\s*│\s*"extends"|╵\s*~+)/.test(l),
+    )
+    .slice(0, 6)
+    .join(" | ")
+    .slice(0, 240);
   if (existsSync(reportFile)) {
     try {
       const report = JSON.parse(readFileSync(reportFile, "utf8"));
       for (const fileResult of report.testResults ?? []) {
-        if (fileResult.status !== "failed") continue;
         const rel = relative(workerDir, fileResult.name).replaceAll("\\", "/");
-        const failedNames = (fileResult.assertionResults ?? [])
-          .filter((a) => a.status === "failed")
-          .map((a) => a.fullName || a.title);
-        catchingTests[rel] =
-          failedNames.length > 0
-            ? failedNames
-            : [
-                `[suite-load-error] ${(fileResult.message || "failed").split("\n")[0].slice(0, 120)}`,
-              ];
+        if (fileResult.status === "passed") {
+          passedFiles.add(rel);
+          continue;
+        }
+        if (fileResult.status !== "failed") continue;
+        const failedAssertions = (fileResult.assertionResults ?? []).filter(
+          (a) => a.status === "failed",
+        );
+        const failedNames = failedAssertions.map((a) => a.fullName || a.title);
+        if (failedNames.length > 0) {
+          catchingTests[rel] = failedNames;
+          const allTimeouts = failedAssertions.every(
+            (a) =>
+              (a.failureMessages ?? []).length > 0 &&
+              (a.failureMessages ?? []).every((m) => /timed out in \d+ms/i.test(m)),
+          );
+          if (allTimeouts) timeoutOnlyFiles.add(rel);
+        } else {
+          const msg = (fileResult.message || "failed").split("\n")[0].slice(0, 160);
+          suiteLoadErrors[rel] = msg;
+          catchingTests[rel] = [`[suite-load-error] ${msg}`];
+        }
+      }
+      if (
+        Object.keys(catchingTests).length === 0 &&
+        res.code !== 0 &&
+        (report.numPassedTests ?? 0) > 0 &&
+        !isEnvironmentError(combinedOut)
+      ) {
+        const origins = new Set(
+          [...combinedOut.matchAll(/This error originated in "([^"]+)" test file\./g)].map((m) =>
+            m[1].replaceAll("\\", "/"),
+          ),
+        );
+        if (
+          origins.size === 0 &&
+          files.length === 1 &&
+          /Unhandled Rejection|Unhandled Error|Vitest caught \d+ unhandled/i.test(combinedOut)
+        ) {
+          origins.add(files[0]);
+        }
+        if (origins.size > 0) {
+          const errLine =
+            combinedOut
+              .split("\n")
+              .find((l) => /(?:Error|SyntaxError|TypeError|Unhandled Rejection):?/.test(l))
+              ?.trim()
+              .slice(0, 160) || "unhandled async rejection";
+          for (const rel of origins) {
+            passedFiles.delete(rel);
+            catchingTests[rel] = [`[unhandled-error] ${errLine}`];
+          }
+        }
+      }
+      if (Object.keys(catchingTests).length === 0 && (res.code !== 0 || report.success === false)) {
+        return {
+          error: `vitest failed without test failure entries: ${errorDiag || `exit ${res.code}`}`,
+          isEnvError: true,
+          catchingTests,
+          passedFiles,
+          suiteLoadErrors,
+          timeoutOnlyFiles,
+        };
       }
     } catch {
-      return { error: "malformed vitest json report", catchingTests };
+      return {
+        error: "malformed vitest json report",
+        isEnvError: true,
+        catchingTests,
+        passedFiles,
+        suiteLoadErrors,
+        timeoutOnlyFiles,
+      };
     }
   } else if (res.timedOut) {
-    return { error: "timeout", catchingTests };
+    return {
+      error: "timeout",
+      isEnvError: false,
+      catchingTests,
+      passedFiles,
+      suiteLoadErrors,
+      timeoutOnlyFiles,
+    };
   } else if (res.code !== 0) {
-    return { error: `vitest exited ${res.code} without report`, catchingTests };
+    return {
+      error: `vitest exited ${res.code} without report: ${errorDiag}`,
+      isEnvError: true,
+      catchingTests,
+      passedFiles,
+      suiteLoadErrors,
+      timeoutOnlyFiles,
+    };
   }
-  return { error: null, catchingTests };
+  return {
+    error: null,
+    isEnvError: false,
+    catchingTests,
+    passedFiles,
+    suiteLoadErrors,
+    timeoutOnlyFiles,
+  };
 }
 
-async function runNodeTestFile(workerDir, file, env, timeoutMs = 45_000) {
-  const res = await spawnAsync(process.execPath, ["--test", file], {
-    cwd: workerDir,
-    env,
-    timeoutMs,
-  });
-  if (res.timedOut) return { failed: true, tests: ["[timeout]"] };
-  if (res.code === 0) return { failed: false, tests: [] };
-  const failing = [];
-  for (const line of `${res.stdout}\n${res.stderr}`.split("\n")) {
+async function runNodeTestFile(workerDir, file, env, timeoutMs = 45_000, activeChildren = null) {
+  const childEnv = { ...env };
+  delete childEnv.NODE_TEST_CONTEXT;
+  delete childEnv.NODE_TEST_WORKER_ID;
+  const res = await spawnAsync(
+    process.execPath,
+    ["--test", file],
+    { cwd: workerDir, env: childEnv, timeoutMs },
+    activeChildren,
+  );
+  if (res.timedOut) return { failed: true, timedOut: true, tests: ["[timeout]"], output: "" };
+  if (res.code === 0) return { failed: false, timedOut: false, tests: [], output: "" };
+  const combined = `${res.stdout}\n${res.stderr}`;
+  const failing = new Set();
+  for (const line of combined.split("\n")) {
     const m = line.match(/(?:✖|not ok \d+ -)\s+(.+)/);
-    if (m) failing.push(m[1].trim());
+    if (m) {
+      const label = m[1].trim();
+      if (label && label !== "failing tests:") failing.add(label);
+    }
   }
-  return { failed: true, tests: failing.length > 0 ? failing : [`[exit ${res.code}]`] };
+  const failingList = [...failing];
+  return {
+    failed: true,
+    timedOut: false,
+    tests: failingList.length > 0 ? failingList : [`[exit ${res.code}]`],
+    output: combined.slice(0, 400),
+  };
+}
+
+async function checkSingleTestClean(workerDir, testFile, workerEnv, dbTests, opts, activeChildren) {
+  const started = Date.now();
+  const runner = runnerForTestFile(testFile);
+  const reportFile = join(workerDir, ".judge-clean-report.json");
+  const noDbEnv = { ...workerEnv };
+  delete noDbEnv.DATABASE_URL;
+  delete noDbEnv.AUDIT_IMPORT_TEST_DATABASE_URL;
+  delete noDbEnv.LEGACY_DATABASE_URL;
+
+  if (runner === "vitest") {
+    const useEnv = dbTests.has(testFile) ? workerEnv : noDbEnv;
+    const timeoutArgs =
+      !dbTests.has(testFile) && opts.testTimeoutMs ? [`--testTimeout=${opts.testTimeoutMs}`] : [];
+    const r = await runVitestChunk(
+      workerDir,
+      [testFile],
+      useEnv,
+      reportFile,
+      timeoutArgs,
+      opts.timeoutMs ?? 120_000,
+      activeChildren,
+    );
+    if (r.error) {
+      return {
+        ok: false,
+        reason: r.error,
+        isEnvError: r.isEnvError || isEnvironmentError(r.error),
+        durationMs: Date.now() - started,
+      };
+    }
+    const failures = r.catchingTests[testFile] ?? [];
+    if (failures.length > 0) {
+      const joined = failures.join("; ");
+      return {
+        ok: false,
+        reason: joined.slice(0, 200),
+        isEnvError: isEnvironmentError(joined),
+        durationMs: Date.now() - started,
+      };
+    }
+    return { ok: true, reason: null, isEnvError: false, durationMs: Date.now() - started };
+  }
+
+  if (runner === "tier0") {
+    const r = await runVitestChunk(
+      workerDir,
+      [testFile],
+      workerEnv,
+      reportFile,
+      ["--config", "tier0/vitest.config.ts"],
+      opts.timeoutMs ?? 90_000,
+      activeChildren,
+    );
+    if (r.error) {
+      return {
+        ok: false,
+        reason: r.error,
+        isEnvError: r.isEnvError || isEnvironmentError(r.error),
+        durationMs: Date.now() - started,
+      };
+    }
+    const failures = r.catchingTests[testFile] ?? [];
+    if (failures.length > 0) {
+      const joined = failures.join("; ");
+      return {
+        ok: false,
+        reason: joined.slice(0, 200),
+        isEnvError: isEnvironmentError(joined),
+        durationMs: Date.now() - started,
+      };
+    }
+    return { ok: true, reason: null, isEnvError: false, durationMs: Date.now() - started };
+  }
+
+  if (runner === "node-test") {
+    const r = await runNodeTestFile(
+      workerDir,
+      testFile,
+      workerEnv,
+      opts.nodeTimeoutMs ?? 45_000,
+      activeChildren,
+    );
+    if (r.failed) {
+      const reason = r.tests.join("; ").slice(0, 200);
+      return {
+        ok: false,
+        reason,
+        isEnvError: isEnvironmentError(`${reason}\n${r.output}`),
+        durationMs: Date.now() - started,
+      };
+    }
+    return { ok: true, reason: null, isEnvError: false, durationMs: Date.now() - started };
+  }
+
+  return { ok: false, reason: `unsupported runner: ${runner}`, isEnvError: true, durationMs: 0 };
+}
+
+async function checkTestsCleanBatch(
+  workerDir,
+  testFiles,
+  workerEnv,
+  dbTests,
+  opts,
+  activeChildren,
+) {
+  const results = new Map();
+  if (testFiles.length === 0) return results;
+  if (testFiles.length === 1) {
+    const tf = testFiles[0];
+    results.set(
+      tf,
+      await checkSingleTestClean(workerDir, tf, workerEnv, dbTests, opts, activeChildren),
+    );
+    return results;
+  }
+
+  const reportFile = join(workerDir, ".judge-clean-report.json");
+  const noDbEnv = { ...workerEnv };
+  delete noDbEnv.DATABASE_URL;
+  delete noDbEnv.AUDIT_IMPORT_TEST_DATABASE_URL;
+  delete noDbEnv.LEGACY_DATABASE_URL;
+
+  const nonDbVitest = [];
+  const dbVitest = [];
+  const tier0Files = [];
+  const nodeFiles = [];
+  for (const tf of testFiles) {
+    const r = runnerForTestFile(tf);
+    if (r === "vitest") {
+      if (dbTests.has(tf)) dbVitest.push(tf);
+      else nonDbVitest.push(tf);
+    } else if (r === "tier0") {
+      tier0Files.push(tf);
+    } else if (r === "node-test") {
+      nodeFiles.push(tf);
+    } else {
+      results.set(tf, {
+        ok: false,
+        reason: `unsupported runner: ${r}`,
+        isEnvError: true,
+        durationMs: 0,
+      });
+    }
+  }
+
+  const recordVitestBatch = (files, r, started) => {
+    const dur = Date.now() - started;
+    if (r.error) {
+      for (const tf of files) {
+        results.set(tf, {
+          ok: false,
+          reason: r.error,
+          isEnvError: r.isEnvError || isEnvironmentError(r.error),
+          durationMs: dur,
+        });
+      }
+      return;
+    }
+    for (const tf of files) {
+      const fails = r.catchingTests[tf] ?? [];
+      if (fails.length > 0) {
+        const joined = fails.join("; ");
+        results.set(tf, {
+          ok: false,
+          reason: joined.slice(0, 200),
+          isEnvError: isEnvironmentError(joined),
+          durationMs: dur,
+        });
+      } else if (r.passedFiles.has(tf)) {
+        results.set(tf, { ok: true, reason: null, isEnvError: false, durationMs: dur });
+      } else {
+        results.set(tf, {
+          ok: false,
+          reason: "missing-from-clean-report",
+          isEnvError: true,
+          durationMs: dur,
+        });
+      }
+    }
+  };
+
+  const chunkSize = opts.chunkSize ?? 60;
+  if (nonDbVitest.length > 0) {
+    const timeoutArgs = opts.testTimeoutMs ? [`--testTimeout=${opts.testTimeoutMs}`] : [];
+    for (let i = 0; i < nonDbVitest.length; i += chunkSize) {
+      const chunk = nonDbVitest.slice(i, i + chunkSize);
+      const started = Date.now();
+      const parallelArgs =
+        chunk.length >= 4
+          ? ["--fileParallelism", "--maxWorkers=3", ...timeoutArgs]
+          : [...timeoutArgs];
+      const r = await runVitestChunk(
+        workerDir,
+        chunk,
+        noDbEnv,
+        reportFile,
+        parallelArgs,
+        opts.timeoutMs ?? 120_000,
+        activeChildren,
+      );
+      recordVitestBatch(chunk, r, started);
+    }
+  }
+
+  const dbChunkSize = opts.dbChunkSize ?? Math.min(chunkSize, 15);
+  if (dbVitest.length > 0) {
+    for (let i = 0; i < dbVitest.length; i += dbChunkSize) {
+      const chunk = dbVitest.slice(i, i + dbChunkSize);
+      const started = Date.now();
+      const r = await runVitestChunk(
+        workerDir,
+        chunk,
+        workerEnv,
+        reportFile,
+        [],
+        opts.timeoutMs ?? 180_000,
+        activeChildren,
+      );
+      recordVitestBatch(chunk, r, started);
+    }
+  }
+
+  if (tier0Files.length > 0) {
+    const started = Date.now();
+    const r = await runVitestChunk(
+      workerDir,
+      tier0Files,
+      workerEnv,
+      reportFile,
+      ["--config", "tier0/vitest.config.ts"],
+      opts.timeoutMs ?? 90_000,
+      activeChildren,
+    );
+    recordVitestBatch(tier0Files, r, started);
+  }
+
+  for (const tf of nodeFiles) {
+    results.set(
+      tf,
+      await checkSingleTestClean(workerDir, tf, workerEnv, dbTests, opts, activeChildren),
+    );
+  }
+
+  return results;
 }
 
 async function evaluateSpecimenInWorker(
@@ -1145,11 +2277,22 @@ async function evaluateSpecimenInWorker(
   workerDir,
   specimen,
   candidateFiles,
+  playwrightCandidates,
+  droppedCandidatesCount,
   workerEnv,
   dbTests,
+  cleanControlCache,
+  activeChildren,
   opts,
 ) {
   const started = Date.now();
+  const targetRequired = specimen.sensitivity === "sensitive" ? 2 : 1;
+  const targetStop = opts.stopAfterCatch
+    ? specimen.sensitivity === "sensitive"
+      ? Math.max(2, opts.stopAfterCatch)
+      : opts.stopAfterCatch
+    : 0;
+
   if (candidateFiles.length === 0) {
     return {
       id: specimen.id,
@@ -1160,55 +2303,176 @@ async function evaluateSpecimenInWorker(
       status: "uncaught",
       reason: "no-candidate-tests",
       candidateFiles: 0,
+      droppedCandidatesCount,
+      unrunPlaywrightCandidates: playwrightCandidates,
       catchingFiles: [],
       catchingTests: {},
+      falseCatches: {},
+      skippedDbFiles: [],
       durationMs: Date.now() - started,
     };
   }
 
-  const applied = applySpecimenInDir(repoRoot, workerDir, specimen);
-  if (!applied.ok) {
-    restoreWorkerFiles(repoRoot, workerDir, specimen.files);
-    return {
-      id: specimen.id,
-      kind: specimen.kind,
-      sensitivity: specimen.sensitivity,
-      files: specimen.files,
-      description: specimen.description,
-      status: "unapplicable",
-      reason: applied.reason,
-      candidateFiles: candidateFiles.length,
-      catchingFiles: [],
-      catchingTests: {},
-      durationMs: Date.now() - started,
-    };
-  }
-
-  const catchingTests = {};
+  const rawCatchingTests = {};
+  const rawTimeoutOnly = new Set();
+  const falseCatches = {};
+  const verifiedCatchingTests = {};
+  const verifiedPendingClean = new Set();
+  const skippedDbFiles = [];
   let error = null;
+  let workerEnvError = null;
+  let appliedCleanly = false;
+
+  const verifyPendingCatchersClean = async () => {
+    const toVerify = Object.keys(rawCatchingTests).filter(
+      (f) => !(f in verifiedCatchingTests) && !(f in falseCatches),
+    );
+    if (toVerify.length === 0) return;
+
+    const uncached = toVerify.filter((f) => !cleanControlCache.has(f));
+    if (uncached.length > 0) {
+      restoreWorkerFiles(repoRoot, workerDir, specimen.files);
+      const checked = await checkTestsCleanBatch(
+        workerDir,
+        uncached,
+        workerEnv,
+        dbTests,
+        opts,
+        activeChildren,
+      );
+      for (const [tf, cleanRes] of checked.entries()) {
+        cleanControlCache.set(tf, cleanRes);
+      }
+    }
+
+    for (const tf of toVerify) {
+      const cleanRes = cleanControlCache.get(tf);
+      if (!cleanRes || !cleanRes.ok) {
+        falseCatches[tf] = {
+          mutatedFailure: rawCatchingTests[tf],
+          cleanFailure: cleanRes?.reason ?? "failed on unmutated code",
+          isEnvError: Boolean(cleanRes?.isEnvError),
+        };
+        if (cleanRes?.isEnvError && !workerEnvError) {
+          workerEnvError = `clean control failed in worker (${tf}): ${cleanRes.reason}`;
+        }
+      } else {
+        const fails = rawCatchingTests[tf];
+        const timeoutOnly =
+          rawTimeoutOnly.has(tf) || (fails.length === 1 && fails[0] === "[timeout]");
+        if (timeoutOnly) {
+          verifiedPendingClean.add(tf);
+        } else {
+          verifiedCatchingTests[tf] = fails;
+        }
+      }
+    }
+  };
+
+  const reapplyForContinuation = () => {
+    const reapplied = applySpecimenInDir(repoRoot, workerDir, specimen);
+    if (!reapplied.ok) {
+      error = reapplied.reason;
+      return false;
+    }
+    return true;
+  };
+
   try {
-    const vitestFiles = candidateFiles.filter((f) => runnerForTestFile(f) === "vitest");
+    const applied = applySpecimenInDir(repoRoot, workerDir, specimen);
+    if (!applied.ok) {
+      restoreWorkerFiles(repoRoot, workerDir, specimen.files);
+      return {
+        id: specimen.id,
+        kind: specimen.kind,
+        sensitivity: specimen.sensitivity,
+        files: specimen.files,
+        description: specimen.description,
+        status: "unapplicable",
+        reason: applied.reason,
+        candidateFiles: candidateFiles.length,
+        droppedCandidatesCount,
+        unrunPlaywrightCandidates: playwrightCandidates,
+        catchingFiles: [],
+        catchingTests: {},
+        falseCatches: {},
+        skippedDbFiles: [],
+        durationMs: Date.now() - started,
+      };
+    }
+    appliedCleanly = true;
+
+    const filterKnownBroken = (list) => {
+      const kept = [];
+      for (const f of list) {
+        const cached = cleanControlCache.get(f);
+        if (cached && !cached.ok) {
+          falseCatches[f] = {
+            mutatedFailure: ["[skipped-known-clean-failure]"],
+            cleanFailure: cached.reason,
+            isEnvError: cached.isEnvError,
+          };
+          if (cached.isEnvError && !workerEnvError) {
+            workerEnvError = `clean control failed in worker (${f}): ${cached.reason}`;
+          }
+          continue;
+        }
+        kept.push(f);
+      }
+      return kept;
+    };
+
+    const vitestFiles = filterKnownBroken(
+      candidateFiles.filter((f) => runnerForTestFile(f) === "vitest"),
+    );
     const nonDbVitest = vitestFiles.filter((f) => !dbTests.has(f));
     const dbVitest = vitestFiles.filter((f) => dbTests.has(f));
-    const tier0Files = candidateFiles.filter((f) => runnerForTestFile(f) === "tier0");
-    const nodeFiles = candidateFiles.filter((f) => runnerForTestFile(f) === "node-test");
+    const tier0Files = filterKnownBroken(
+      candidateFiles.filter((f) => runnerForTestFile(f) === "tier0"),
+    );
+    const nodeFiles = filterKnownBroken(
+      candidateFiles.filter((f) => runnerForTestFile(f) === "node-test"),
+    );
 
     const chunkSize = opts.chunkSize ?? 60;
+    const dbChunkSize = opts.dbChunkSize ?? Math.min(chunkSize, 15);
     const reportFile = join(workerDir, ".judge-vitest-report.json");
     const noDbEnv = { ...workerEnv };
     delete noDbEnv.DATABASE_URL;
     delete noDbEnv.AUDIT_IMPORT_TEST_DATABASE_URL;
     delete noDbEnv.LEGACY_DATABASE_URL;
 
-    const targetStop = opts.stopAfterCatch
-      ? specimen.sensitivity === "sensitive"
-        ? Math.max(2, opts.stopAfterCatch)
-        : opts.stopAfterCatch
-      : 0;
+    const reachedStop = async () => {
+      if (!targetStop) return false;
+      if (Object.keys(rawCatchingTests).length < targetStop) return false;
+      const hadUncached = Object.keys(rawCatchingTests).some(
+        (f) => !(f in verifiedCatchingTests) && !(f in falseCatches) && !cleanControlCache.has(f),
+      );
+      await verifyPendingCatchersClean();
+      if (Object.keys(verifiedCatchingTests).length >= targetStop) return true;
+      if (hadUncached && !reapplyForContinuation()) return true;
+      return false;
+    };
+
+    const nextChunks = (list, size = chunkSize) => {
+      if (list.length === 0) return [];
+      if (!targetStop || list.length <= 16) {
+        const out = [];
+        for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+        return out;
+      }
+      const firstSize = Math.min(size, 16);
+      const out = [list.slice(0, firstSize)];
+      for (let i = firstSize; i < list.length; i += size) {
+        out.push(list.slice(i, i + size));
+      }
+      return out;
+    };
 
     const nonDbTimeoutArgs = opts.testTimeoutMs ? [`--testTimeout=${opts.testTimeoutMs}`] : [];
-    for (let i = 0; i < nonDbVitest.length; i += chunkSize) {
-      const chunk = nonDbVitest.slice(i, i + chunkSize);
+    for (const chunk of nextChunks(nonDbVitest)) {
+      if (workerEnvError || error) break;
+      if (await reachedStop()) break;
       const parallelArgs =
         chunk.length >= 4
           ? ["--fileParallelism", "--maxWorkers=3", ...nonDbTimeoutArgs]
@@ -1220,28 +2484,43 @@ async function evaluateSpecimenInWorker(
         reportFile,
         parallelArgs,
         opts.timeoutMs ?? 120_000,
+        activeChildren,
       );
-      Object.assign(catchingTests, r.catchingTests);
-      if (r.error && !error) error = r.error;
-      if (targetStop && Object.keys(catchingTests).length >= targetStop) break;
+      Object.assign(rawCatchingTests, r.catchingTests);
+      for (const tf of r.timeoutOnlyFiles ?? []) rawTimeoutOnly.add(tf);
+      if (r.error && !error) {
+        error = r.error;
+        if (r.isEnvError && !workerEnvError) workerEnvError = r.error;
+      }
     }
 
-    for (let i = 0; i < dbVitest.length; i += chunkSize) {
-      if (targetStop && Object.keys(catchingTests).length >= targetStop) break;
-      const chunk = dbVitest.slice(i, i + chunkSize);
-      const r = await runVitestChunk(
-        workerDir,
-        chunk,
-        workerEnv,
-        reportFile,
-        [],
-        opts.timeoutMs ?? 180_000,
-      );
-      Object.assign(catchingTests, r.catchingTests);
-      if (r.error && !error) error = r.error;
+    if (dbVitest.length > 0 && !workerEnvError && !error && !(await reachedStop())) {
+      if (!workerEnv.DATABASE_URL) {
+        skippedDbFiles.push(...dbVitest);
+      } else {
+        for (const chunk of nextChunks(dbVitest, dbChunkSize)) {
+          if (workerEnvError || error) break;
+          if (await reachedStop()) break;
+          const r = await runVitestChunk(
+            workerDir,
+            chunk,
+            workerEnv,
+            reportFile,
+            [],
+            opts.timeoutMs ?? 180_000,
+            activeChildren,
+          );
+          Object.assign(rawCatchingTests, r.catchingTests);
+          for (const tf of r.timeoutOnlyFiles ?? []) rawTimeoutOnly.add(tf);
+          if (r.error && !error) {
+            error = r.error;
+            if (r.isEnvError && !workerEnvError) workerEnvError = r.error;
+          }
+        }
+      }
     }
 
-    if (tier0Files.length > 0 && !(targetStop && Object.keys(catchingTests).length >= targetStop)) {
+    if (tier0Files.length > 0 && !workerEnvError && !error && !(await reachedStop())) {
       const r = await runVitestChunk(
         workerDir,
         tier0Files,
@@ -1249,22 +2528,87 @@ async function evaluateSpecimenInWorker(
         reportFile,
         ["--config", "tier0/vitest.config.ts"],
         opts.timeoutMs ?? 90_000,
+        activeChildren,
       );
-      Object.assign(catchingTests, r.catchingTests);
-      if (r.error && !error) error = r.error;
+      Object.assign(rawCatchingTests, r.catchingTests);
+      for (const tf of r.timeoutOnlyFiles ?? []) rawTimeoutOnly.add(tf);
+      if (r.error && !error) {
+        error = r.error;
+        if (r.isEnvError && !workerEnvError) workerEnvError = r.error;
+      }
     }
 
     for (const nf of nodeFiles) {
-      if (targetStop && Object.keys(catchingTests).length >= targetStop) break;
-      const r = await runNodeTestFile(workerDir, nf, workerEnv, opts.nodeTimeoutMs ?? 45_000);
-      if (r.failed) catchingTests[nf] = r.tests;
+      if (workerEnvError || error) break;
+      if (await reachedStop()) break;
+      const r = await runNodeTestFile(
+        workerDir,
+        nf,
+        workerEnv,
+        opts.nodeTimeoutMs ?? 45_000,
+        activeChildren,
+      );
+      if (r.failed) {
+        rawCatchingTests[nf] = r.tests;
+        if (r.timedOut) rawTimeoutOnly.add(nf);
+      }
+    }
+
+    await verifyPendingCatchersClean();
+
+    if (verifiedPendingClean.size > 0 && !workerEnvError && !error) {
+      if (reapplyForContinuation()) {
+        for (const tf of verifiedPendingClean) {
+          const retry = await checkSingleTestClean(
+            workerDir,
+            tf,
+            workerEnv,
+            dbTests,
+            opts,
+            activeChildren,
+          );
+          if (!retry.ok) {
+            verifiedCatchingTests[tf] = rawCatchingTests[tf];
+          } else {
+            falseCatches[tf] = {
+              mutatedFailure: rawCatchingTests[tf],
+              cleanFailure: "non-deterministic timeout (passed on mutated retry)",
+              isEnvError: false,
+            };
+          }
+        }
+      }
     }
   } finally {
-    restoreWorkerFiles(repoRoot, workerDir, specimen.files);
+    if (appliedCleanly) {
+      restoreWorkerFiles(repoRoot, workerDir, specimen.files);
+    }
   }
 
-  const catchingFiles = Object.keys(catchingTests).sort();
-  const status = catchingFiles.length > 0 ? "caught" : error ? "error" : "uncaught";
+  const catchingFiles = Object.keys(verifiedCatchingTests).sort();
+  const dbMissingBlocking =
+    skippedDbFiles.length > 0 && !opts.allowNoDb && catchingFiles.length < targetRequired;
+  const truncatedBlocking = droppedCandidatesCount > 0 && catchingFiles.length < targetRequired;
+
+  let status;
+  let reason = error ?? undefined;
+  if (workerEnvError) {
+    status = "error";
+    reason = workerEnvError;
+  } else if (error) {
+    status = "error";
+  } else if (dbMissingBlocking) {
+    status = "error";
+    reason = `db-required-without-db-template (${skippedDbFiles.length} DB candidate files skipped)`;
+  } else if (truncatedBlocking) {
+    status = "error";
+    reason = `candidates-truncated-without-catch (${droppedCandidatesCount} candidates dropped)`;
+  } else if (catchingFiles.length > 0) {
+    status = "caught";
+  } else {
+    status = "uncaught";
+  }
+
   return {
     id: specimen.id,
     kind: specimen.kind,
@@ -1272,10 +2616,14 @@ async function evaluateSpecimenInWorker(
     files: specimen.files,
     description: specimen.description,
     status,
-    reason: error ?? undefined,
+    reason,
     candidateFiles: candidateFiles.length,
+    droppedCandidatesCount,
+    unrunPlaywrightCandidates: playwrightCandidates,
     catchingFiles,
-    catchingTests,
+    catchingTests: verifiedCatchingTests,
+    falseCatches,
+    skippedDbFiles,
     durationMs: Date.now() - started,
   };
 }
@@ -1286,7 +2634,8 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
   const dbTemplate = opts.dbTemplate ?? process.env.JUDGE_DB_TEMPLATE ?? "";
   const allowedTests = opts.allowedTests ? new Set(opts.allowedTests) : null;
   const excludedTests = opts.excludedTests ? new Set(opts.excludedTests) : null;
-  const maxCandidates = opts.maxCandidates ?? 180;
+  const maxCandidates = opts.maxCandidates ?? 0;
+  const priorityBySpecimen = opts.priorityBySpecimen ?? new Map();
 
   ensureGeneratedAssets(repoRoot);
   const graph = buildDependencyGraph(repoRoot);
@@ -1294,19 +2643,30 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
     ? catalog.specimens.filter((s) => opts.onlyIds.has(s.id))
     : catalog.specimens;
 
+  const activeChildren = new Set();
   mkdirSync(workBase, { recursive: true });
   const workerDirs = [];
-  const cleanup = () => {
-    rmSync(workBase, { recursive: true, force: true });
+  const killChildrenAndCleanup = () => {
+    for (const child of activeChildren) {
+      try {
+        child.kill("SIGKILL");
+      } catch {}
+    }
+    activeChildren.clear();
+    try {
+      rmSync(workBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {}
   };
-  process.once("SIGINT", () => {
-    cleanup();
+  const onSigint = () => {
+    killChildrenAndCleanup();
     process.exit(130);
-  });
-  process.once("SIGTERM", () => {
-    cleanup();
+  };
+  const onSigterm = () => {
+    killChildrenAndCleanup();
     process.exit(143);
-  });
+  };
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
 
   try {
     const actualWorkers = Math.min(workers, Math.max(1, specimens.length));
@@ -1316,6 +2676,7 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
       workerDirs.push(dir);
     }
 
+    const cleanControlCache = new Map();
     const results = new Array(specimens.length);
     let nextIdx = 0;
     let doneCount = 0;
@@ -1323,6 +2684,11 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
     const workerLoop = async (workerSlot) => {
       const dir = workerDirs[workerSlot];
       const workerEnv = { ...process.env };
+      delete workerEnv.NODE_TEST_CONTEXT;
+      delete workerEnv.NODE_TEST_WORKER_ID;
+      delete workerEnv.VITEST;
+      delete workerEnv.VITEST_WORKER_ID;
+      delete workerEnv.VITEST_POOL_ID;
       if (dbTemplate) {
         const dbUrl = dbTemplate.replaceAll("{n}", String(workerSlot + 1));
         workerEnv.DATABASE_URL = dbUrl;
@@ -1338,40 +2704,56 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
         nextIdx += 1;
         if (idx >= specimens.length) break;
         const specimen = specimens[idx];
-        const graphCandidates = opts.candidatesForSpecimen
-          ? opts.candidatesForSpecimen(specimen, graph)
-          : graph.productToTests(specimen.files);
+        const allCands = opts.candidatesForSpecimen
+          ? { runnable: opts.candidatesForSpecimen(specimen, graph), playwright: [] }
+          : graph.productToAllCandidates(specimen.files);
         const commitExisting = (specimen.commitTests ?? []).filter((f) =>
           existsSync(join(repoRoot, f)),
         );
-        let candidates = [...new Set([...commitExisting, ...graphCandidates])];
+        const baselinePriority = (priorityBySpecimen.get(specimen.id) ?? []).filter((f) =>
+          existsSync(join(repoRoot, f)),
+        );
+        let candidates = [
+          ...new Set([...baselinePriority, ...commitExisting, ...allCands.runnable]),
+        ];
         if (allowedTests) {
           candidates = candidates.filter((f) => allowedTests.has(f));
         }
         if (excludedTests) {
           candidates = candidates.filter((f) => !excludedTests.has(f));
         }
-        if (candidates.length > maxCandidates) {
-          const priority = new Set(commitExisting);
-          for (const f of specimen.files) {
-            for (const caller of graph.reverseDeps.get(f) ?? []) {
-              if (runnerForTestFile(caller) !== "other") priority.add(caller);
-            }
+
+        const priority = new Set([...baselinePriority, ...commitExisting]);
+        for (const f of specimen.files) {
+          for (const caller of graph.reverseDeps.get(f) ?? []) {
+            if (runnerForTestFile(caller) !== "other") priority.add(caller);
           }
-          const score = (c) =>
-            (commitExisting.includes(c) ? 0 : priority.has(c) ? 1 : 2) * 2 +
-            (graph.dbTests.has(c) ? 1 : 0);
-          candidates = [...candidates]
-            .sort((a, b) => score(a) - score(b) || a.localeCompare(b))
-            .slice(0, maxCandidates);
         }
+        const score = (c) => {
+          if (baselinePriority.includes(c)) return 0;
+          if (commitExisting.includes(c)) return 1;
+          if (priority.has(c)) return 2;
+          return 3;
+        };
+        candidates = [...candidates].sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+
+        let droppedCandidatesCount = 0;
+        if (maxCandidates > 0 && candidates.length > maxCandidates) {
+          droppedCandidatesCount = candidates.length - maxCandidates;
+          candidates = candidates.slice(0, maxCandidates);
+        }
+
         results[idx] = await evaluateSpecimenInWorker(
           repoRoot,
           dir,
           specimen,
           candidates,
+          allCands.playwright,
+          droppedCandidatesCount,
           workerEnv,
           graph.dbTests,
+          cleanControlCache,
+          activeChildren,
           opts,
         );
         doneCount += 1;
@@ -1386,6 +2768,22 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
     const uncaught = results.filter((r) => r.status === "uncaught").length;
     const errors = results.filter((r) => r.status === "error").length;
     const unapplicable = results.filter((r) => r.status === "unapplicable").length;
+    const skippedDbSpecimens = results.filter((r) => (r.skippedDbFiles?.length ?? 0) > 0).length;
+    const truncatedSpecimens = results.filter((r) => (r.droppedCandidatesCount ?? 0) > 0).length;
+
+    const cleanControlFailures = [...cleanControlCache.entries()]
+      .filter(([, v]) => !v.ok)
+      .map(([file, v]) => ({ file, reason: v.reason, isEnvError: v.isEnvError }))
+      .sort((a, b) => a.file.localeCompare(b.file));
+
+    const incompleteReasons = [];
+    if (results.length === 0) incompleteReasons.push("zero-specimens-evaluated");
+    if (errors > 0) incompleteReasons.push(`specimen-errors:${errors}`);
+    if (unapplicable > 0) incompleteReasons.push(`unapplicable-specimens:${unapplicable}`);
+    if (cleanControlFailures.some((f) => f.isEnvError)) {
+      incompleteReasons.push("worker-environment-error");
+    }
+    const complete = incompleteReasons.length === 0;
 
     return {
       head: execFileSync("git", ["rev-parse", "HEAD"], {
@@ -1393,22 +2791,133 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
         encoding: "utf8",
       }).trim(),
       finishedAt: new Date().toISOString(),
-      summary: { total: results.length, caught, uncaught, errors, unapplicable },
+      complete,
+      incompleteReasons,
+      summary: {
+        total: results.length,
+        caught,
+        uncaught,
+        errors,
+        unapplicable,
+        skippedDbSpecimens,
+        truncatedSpecimens,
+        cleanControlBrokenTests: cleanControlFailures.length,
+      },
+      omissions: {
+        playwrightNotExecuted: true,
+        playwrightSpecFiles: graph.playwrightTests.length,
+        dbTemplateProvided: Boolean(dbTemplate),
+        allowNoDb: Boolean(opts.allowNoDb),
+        maxCandidates,
+        stopAfterCatch: opts.stopAfterCatch ?? 0,
+        cleanControlFailures,
+      },
       results,
     };
   } finally {
-    cleanup();
+    process.off("SIGINT", onSigint);
+    process.off("SIGTERM", onSigterm);
+    killChildrenAndCleanup();
   }
 }
 
 export function verifyResults(baseline, current) {
-  const currentById = new Map(current.results.map((r) => [r.id, r]));
+  const baselineResults = baseline?.results ?? [];
+  const currentResults = current?.results ?? [];
+  const currentById = new Map(currentResults.map((r) => [r.id, r]));
   const regressions = [];
+  const incompleteReasons = [];
 
-  for (const base of baseline.results) {
+  const baselineCaught = baselineResults.filter((r) => r.status === "caught").length;
+  const baselineErrors = baselineResults.filter((r) => r.status === "error").length;
+  const currentErrors = currentResults.filter((r) => r.status === "error").length;
+  const currentUnapplicable = currentResults.filter((r) => r.status === "unapplicable").length;
+
+  if (baselineCaught === 0) {
+    incompleteReasons.push("EMPTY_BASELINE_CATCHES");
+    regressions.push({
+      id: "*",
+      kind: "baseline",
+      sensitivity: "standard",
+      files: [],
+      rule: "EMPTY_BASELINE_CATCHES",
+      beforeFiles: [],
+      afterFiles: [],
+      description: "Baseline contains zero caught specimens; refusing to pass an empty check.",
+    });
+  }
+  if (baseline?.complete === false || baselineErrors > 0) {
+    incompleteReasons.push("INCOMPLETE_BASELINE");
+    regressions.push({
+      id: "*",
+      kind: "baseline",
+      sensitivity: "standard",
+      files: [],
+      rule: "INCOMPLETE_BASELINE",
+      beforeFiles: [],
+      afterFiles: [],
+      description: `Baseline run was incomplete (errors=${baselineErrors}, reasons=${(baseline?.incompleteReasons ?? []).join(",") || "unknown"}).`,
+    });
+  }
+  if (current?.complete === false || currentErrors > 0 || currentUnapplicable > 0) {
+    incompleteReasons.push("INCOMPLETE_CURRENT");
+    regressions.push({
+      id: "*",
+      kind: "current",
+      sensitivity: "standard",
+      files: [],
+      rule: "INCOMPLETE_CURRENT",
+      beforeFiles: [],
+      afterFiles: [],
+      description: `Current run was incomplete (errors=${currentErrors}, unapplicable=${currentUnapplicable}, reasons=${(current?.incompleteReasons ?? []).join(",") || "unknown"}).`,
+    });
+  }
+
+  for (const base of baselineResults) {
     if (base.status !== "caught") continue;
     const cur = currentById.get(base.id);
-    if (!cur || cur.status !== "caught" || cur.catchingFiles.length === 0) {
+    if (!cur) {
+      regressions.push({
+        id: base.id,
+        kind: base.kind,
+        sensitivity: base.sensitivity,
+        files: base.files,
+        rule: "MISSING_SPECIMEN",
+        beforeFiles: base.catchingFiles,
+        afterFiles: [],
+        description: base.description,
+      });
+      continue;
+    }
+    if (cur.status === "error") {
+      regressions.push({
+        id: base.id,
+        kind: base.kind,
+        sensitivity: base.sensitivity,
+        files: base.files,
+        rule: "SPECIMEN_ERROR",
+        beforeFiles: base.catchingFiles,
+        afterFiles: cur.catchingFiles ?? [],
+        reason: cur.reason,
+        description: base.description,
+      });
+      continue;
+    }
+    if (cur.status === "unapplicable") {
+      regressions.push({
+        id: base.id,
+        kind: base.kind,
+        sensitivity: base.sensitivity,
+        files: base.files,
+        rule: "SPECIMEN_UNAPPLICABLE",
+        beforeFiles: base.catchingFiles,
+        afterFiles: [],
+        reason: cur.reason,
+        description: base.description,
+      });
+      continue;
+    }
+    if (cur.status !== "caught" || (cur.catchingFiles?.length ?? 0) === 0) {
       regressions.push({
         id: base.id,
         kind: base.kind,
@@ -1416,7 +2925,7 @@ export function verifyResults(baseline, current) {
         files: base.files,
         rule: "LOST_CATCH",
         beforeFiles: base.catchingFiles,
-        afterFiles: cur?.catchingFiles ?? [],
+        afterFiles: cur.catchingFiles ?? [],
         description: base.description,
       });
       continue;
@@ -1424,8 +2933,14 @@ export function verifyResults(baseline, current) {
     if (base.sensitivity === "sensitive") {
       const baseFilesCount = base.catchingFiles.length;
       const curFilesCount = cur.catchingFiles.length;
-      const baseTestsCount = Object.values(base.catchingTests).reduce((a, b) => a + b.length, 0);
-      const curTestsCount = Object.values(cur.catchingTests).reduce((a, b) => a + b.length, 0);
+      const baseTestsCount = Object.values(base.catchingTests ?? {}).reduce(
+        (a, b) => a + b.length,
+        0,
+      );
+      const curTestsCount = Object.values(cur.catchingTests ?? {}).reduce(
+        (a, b) => a + b.length,
+        0,
+      );
       if (baseFilesCount >= 2 && curFilesCount < 2) {
         regressions.push({
           id: base.id,
@@ -1454,8 +2969,9 @@ export function verifyResults(baseline, current) {
 
   return {
     ok: regressions.length === 0,
-    baselineCaught: baseline.results.filter((r) => r.status === "caught").length,
-    currentCaught: current.results.filter((r) => r.status === "caught").length,
+    baselineCaught,
+    currentCaught: currentResults.filter((r) => r.status === "caught").length,
+    incompleteReasons,
     regressions,
   };
 }
@@ -1485,7 +3001,8 @@ export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFi
   const requiredCoverage = (spec) =>
     spec.sensitivity === "sensitive" && spec.catchingFiles.length >= 2 ? 2 : 1;
 
-  const kept = new Set(areaTestFiles.filter((f) => lockedFiles.has(f)));
+  const browserProtected = new Set(areaTestFiles.filter((f) => isBrowserTestFile(repoRoot, f)));
+  const kept = new Set(areaTestFiles.filter((f) => lockedFiles.has(f) || browserProtected.has(f)));
   const coverCount = new Map();
   for (const spec of caughtSpecimens) {
     let count = 0;
@@ -1528,10 +3045,15 @@ export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFi
   const zeroCatch = [];
   const strictlyRedundant = [];
   const keptDetails = [];
+  const notExecutedByJudge = [];
 
   for (const f of areaTestFiles) {
     const lines = lineCounts.get(f) ?? 0;
     const kills = [...(killsByFile.get(f) ?? [])];
+    if (browserProtected.has(f)) {
+      notExecutedByJudge.push({ file: f, lines, reason: "browser-test-not-executed-by-judge" });
+      continue;
+    }
     if (lockedFiles.has(f)) {
       keptDetails.push({ file: f, lines, catches: kills.length, reason: "locked-by-open-pr" });
       continue;
@@ -1571,9 +3093,159 @@ export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFi
     zeroCatch: zeroCatch.sort((a, b) => b.lines - a.lines),
     strictlyRedundant: strictlyRedundant.sort((a, b) => b.lines - a.lines),
     kept: keptDetails.sort((a, b) => (a.uniqueCount ?? 999) - (b.uniqueCount ?? 999)),
+    notExecutedByJudge,
     reducibleLinesZeroPlusRedundant:
       zeroCatch.reduce((a, b) => a + b.lines, 0) +
       strictlyRedundant.reduce((a, b) => a + b.lines, 0),
+  };
+}
+
+export async function runVerifyBatch(repoRoot, baseline, catalog, opts = {}) {
+  const catalogById = new Map((catalog?.specimens ?? []).map((s) => [s.id, s]));
+  const baselineResults = baseline?.results ?? [];
+  const baselineCaught = baselineResults.filter((r) => r.status === "caught");
+
+  const baselineHasErrors = baselineResults.some((r) => r.status === "error");
+  if (baselineCaught.length === 0 || baseline?.complete === false || baselineHasErrors) {
+    const verdict = verifyResults(baseline, {
+      head: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim(),
+      finishedAt: new Date().toISOString(),
+      complete: false,
+      incompleteReasons: ["invalid-baseline"],
+      results: [],
+    });
+    return { affectedRerun: 0, missingFromCatalog: [], ...verdict };
+  }
+
+  const missingFromCatalog = baselineCaught
+    .filter((r) => !catalogById.has(r.id))
+    .map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      sensitivity: r.sensitivity,
+      files: r.files,
+      rule: "MISSING_SPECIMEN_IN_CATALOG",
+      beforeFiles: r.catchingFiles,
+      afterFiles: [],
+      description: `Baseline specimen ${r.id} is absent from the current catalog; rebuild the baseline on current HEAD.`,
+    }));
+
+  if (missingFromCatalog.length > 0) {
+    return {
+      ok: false,
+      affectedRerun: 0,
+      baselineCaught: baselineCaught.length,
+      currentCaught: 0,
+      incompleteReasons: [`missing-from-catalog:${missingFromCatalog.length}`],
+      missingFromCatalog: missingFromCatalog.map((m) => m.id),
+      regressions: missingFromCatalog,
+    };
+  }
+
+  const baseRef = opts.baseRef ?? baseline.head;
+  let changed;
+  try {
+    changed = new Set(
+      gitLines(repoRoot, ["diff", "--name-only", baseRef]).concat(
+        gitLines(repoRoot, ["ls-files", "--others", "--exclude-standard"]),
+      ),
+    );
+  } catch (err) {
+    return {
+      ok: false,
+      affectedRerun: 0,
+      baselineCaught: baselineCaught.length,
+      currentCaught: 0,
+      incompleteReasons: [`invalid-base-ref:${baseRef}`],
+      missingFromCatalog: [],
+      regressions: [
+        {
+          id: "*",
+          kind: "baseline",
+          sensitivity: "standard",
+          files: [],
+          rule: "INVALID_BASE_REF",
+          beforeFiles: [],
+          afterFiles: [],
+          description: `Unable to diff against baseRef ${baseRef}: ${err.message}`,
+        },
+      ],
+    };
+  }
+  const excludedSet = opts.excludedTests ? new Set(opts.excludedTests) : null;
+  const allowedSet = opts.allowedTests ? new Set(opts.allowedTests) : null;
+  const globalInfraChanged = [...changed].some((f) => GLOBAL_TEST_INFRA_RE.test(f));
+
+  const affectedIds = new Set();
+  if (globalInfraChanged) {
+    for (const r of baselineCaught) affectedIds.add(r.id);
+  } else {
+    for (const r of baselineCaught) {
+      if (
+        r.catchingFiles.some((f) => changed.has(f)) ||
+        r.files.some((f) => changed.has(f)) ||
+        (excludedSet && r.catchingFiles.some((f) => excludedSet.has(f))) ||
+        (allowedSet && r.catchingFiles.some((f) => !allowedSet.has(f)))
+      ) {
+        affectedIds.add(r.id);
+      }
+    }
+    const changedHelpers = [...changed].filter((f) => SHARED_HELPER_RE.test(f));
+    if (changedHelpers.length > 0) {
+      const graph = buildDependencyGraph(repoRoot);
+      const helperUsers = new Set(graph.productToTests(changedHelpers));
+      for (const r of baselineCaught) {
+        if (r.catchingFiles.some((f) => helperUsers.has(f))) {
+          affectedIds.add(r.id);
+        }
+      }
+    }
+  }
+
+  const priorityBySpecimen = new Map();
+  for (const r of baselineCaught) {
+    priorityBySpecimen.set(r.id, r.catchingFiles);
+  }
+
+  let mergedResults = baselineResults;
+  let rerunComplete = true;
+  let rerunIncompleteReasons = [];
+  if (affectedIds.size > 0) {
+    const rerun = await runJudge(repoRoot, catalog, {
+      ...opts,
+      onlyIds: affectedIds,
+      priorityBySpecimen,
+    });
+    rerunComplete = rerun.complete;
+    rerunIncompleteReasons = rerun.incompleteReasons ?? [];
+    const byId = new Map(rerun.results.map((r) => [r.id, r]));
+    mergedResults = baselineResults.map((r) => {
+      if (!affectedIds.has(r.id)) return r;
+      return (
+        byId.get(r.id) ?? {
+          ...r,
+          status: "error",
+          reason: "affected-specimen-missing-from-rerun",
+          catchingFiles: [],
+          catchingTests: {},
+        }
+      );
+    });
+  }
+
+  const current = {
+    head: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim(),
+    finishedAt: new Date().toISOString(),
+    complete: rerunComplete,
+    incompleteReasons: rerunIncompleteReasons,
+    results: mergedResults,
+  };
+  const verdict = verifyResults(baseline, current);
+  return {
+    affectedRerun: affectedIds.size,
+    missingFromCatalog: [],
+    current,
+    ...verdict,
   };
 }
 
@@ -1645,67 +3317,85 @@ export function checkAccess(member: boolean, count: number) {
     }
   });
 
-  check("verifyResults rejects any lost catch and any sensitive drop below two catches", () => {
-    const baseline = {
-      results: [
-        {
-          id: "STD-1",
-          kind: "ast-mutant",
-          sensitivity: "standard",
-          files: ["src/events/keys.ts"],
-          status: "caught",
-          catchingFiles: ["test/a.test.ts", "test/b.test.ts"],
-          catchingTests: { "test/a.test.ts": ["t1"], "test/b.test.ts": ["t2"] },
-        },
-        {
-          id: "SENS-1",
-          kind: "ast-mutant",
-          sensitivity: "sensitive",
-          files: ["src/sessions.ts"],
-          status: "caught",
-          catchingFiles: ["test/s1.test.ts", "test/s2.test.ts"],
-          catchingTests: { "test/s1.test.ts": ["t1"], "test/s2.test.ts": ["t2"] },
-        },
-      ],
-    };
-    const okCurrent = {
-      results: [
-        {
-          ...baseline.results[0],
-          catchingFiles: ["test/b.test.ts"],
-          catchingTests: { "test/b.test.ts": ["t2"] },
-        },
-        baseline.results[1],
-      ],
-    };
-    assert.equal(verifyResults(baseline, okCurrent).ok, true);
+  check(
+    "verifyResults fails closed on empty/incomplete runs, lost catches, and sensitive drops",
+    () => {
+      const empty = verifyResults({ results: [] }, { results: [] });
+      assert.equal(empty.ok, false);
+      assert.equal(empty.regressions[0].rule, "EMPTY_BASELINE_CATCHES");
 
-    const droppedStd = {
-      results: [
-        { ...baseline.results[0], status: "uncaught", catchingFiles: [], catchingTests: {} },
-        baseline.results[1],
-      ],
-    };
-    const v1 = verifyResults(baseline, droppedStd);
-    assert.equal(v1.ok, false);
-    assert.equal(v1.regressions[0].rule, "LOST_CATCH");
+      const baseline = {
+        complete: true,
+        results: [
+          {
+            id: "STD-1",
+            kind: "ast-mutant",
+            sensitivity: "standard",
+            files: ["src/events/keys.ts"],
+            status: "caught",
+            catchingFiles: ["test/a.test.ts", "test/b.test.ts"],
+            catchingTests: { "test/a.test.ts": ["t1"], "test/b.test.ts": ["t2"] },
+          },
+          {
+            id: "SENS-1",
+            kind: "ast-mutant",
+            sensitivity: "sensitive",
+            files: ["src/sessions.ts"],
+            status: "caught",
+            catchingFiles: ["test/s1.test.ts", "test/s2.test.ts"],
+            catchingTests: { "test/s1.test.ts": ["t1"], "test/s2.test.ts": ["t2"] },
+          },
+        ],
+      };
+      const okCurrent = {
+        complete: true,
+        results: [
+          {
+            ...baseline.results[0],
+            catchingFiles: ["test/b.test.ts"],
+            catchingTests: { "test/b.test.ts": ["t2"] },
+          },
+          baseline.results[1],
+        ],
+      };
+      assert.equal(verifyResults(baseline, okCurrent).ok, true);
 
-    const droppedSensitiveSecond = {
-      results: [
-        okCurrent.results[0],
-        {
-          ...baseline.results[1],
-          catchingFiles: ["test/s1.test.ts"],
-          catchingTests: { "test/s1.test.ts": ["t1"] },
-        },
-      ],
-    };
-    const v2 = verifyResults(baseline, droppedSensitiveSecond);
-    assert.equal(v2.ok, false);
-    assert.equal(v2.regressions[0].rule, "SENSITIVE_NEEDS_TWO_INDEPENDENT_CATCHES");
-  });
+      const incompleteCurrent = {
+        ...okCurrent,
+        complete: false,
+        incompleteReasons: ["specimen-errors:1"],
+      };
+      assert.equal(verifyResults(baseline, incompleteCurrent).ok, false);
 
-  check("analyzeRedundancy respects dual-catch rule for sensitive specimens", () => {
+      const droppedStd = {
+        complete: true,
+        results: [
+          { ...baseline.results[0], status: "uncaught", catchingFiles: [], catchingTests: {} },
+          baseline.results[1],
+        ],
+      };
+      const v1 = verifyResults(baseline, droppedStd);
+      assert.equal(v1.ok, false);
+      assert.equal(v1.regressions[0].rule, "LOST_CATCH");
+
+      const droppedSensitiveSecond = {
+        complete: true,
+        results: [
+          okCurrent.results[0],
+          {
+            ...baseline.results[1],
+            catchingFiles: ["test/s1.test.ts"],
+            catchingTests: { "test/s1.test.ts": ["t1"] },
+          },
+        ],
+      };
+      const v2 = verifyResults(baseline, droppedSensitiveSecond);
+      assert.equal(v2.ok, false);
+      assert.equal(v2.regressions[0].rule, "SENSITIVE_NEEDS_TWO_INDEPENDENT_CATCHES");
+    },
+  );
+
+  check("analyzeRedundancy respects dual-catch rule and protects Playwright specs", () => {
     const mockJudge = {
       results: [
         {
@@ -1724,11 +3414,13 @@ export function checkAccess(member: boolean, count: number) {
     };
     const analysis = analyzeRedundancy(
       DEFAULT_ROOT,
-      ["test/a.test.ts", "test/b.test.ts"],
+      ["test/a.test.ts", "test/b.test.ts", "e2e/sample.spec.ts"],
       mockJudge,
     );
     assert.equal(analysis.strictlyRedundant.length, 0);
     assert.equal(analysis.kept.length, 2);
+    assert.equal(analysis.zeroCatch.length, 0);
+    assert.equal(analysis.notExecutedByJudge.length, 1);
   });
 
   console.log(`test-judge selftest: ${cases} cases passed.`);
@@ -1749,7 +3441,7 @@ async function main() {
   }
 
   if (cmd === "build-specimens") {
-    const maxPerFile = flags["max-per-file"] ? Number(flags["max-per-file"]) : 2;
+    const maxPerFile = flags["max-per-file"] !== undefined ? Number(flags["max-per-file"]) : "auto";
     const fixLimit = flags["fix-limit"] ? Number(flags["fix-limit"]) : 100;
     const productFiles = flags.products ? String(flags.products).split(",").filter(Boolean) : null;
     const catalog = buildSpecimens(DEFAULT_ROOT, {
@@ -1779,9 +3471,10 @@ async function main() {
       onlyIds,
       allowedTests: flags["allowed-tests"] ? readListFlag(flags["allowed-tests"]) : undefined,
       excludedTests: flags["exclude-tests"] ? readListFlag(flags["exclude-tests"]) : undefined,
-      maxCandidates: flags["max-candidates"] ? Number(flags["max-candidates"]) : 180,
+      maxCandidates: flags["max-candidates"] ? Number(flags["max-candidates"]) : 0,
       stopAfterCatch: flags["stop-after-catch"] ? Number(flags["stop-after-catch"]) : 0,
       testTimeoutMs: flags["test-timeout"] ? Number(flags["test-timeout"]) : 12_000,
+      allowNoDb: Boolean(flags["allow-no-db"]),
       onProgress: (done, total, last) => {
         console.error(
           `[judge] ${done}/${total} ${last.id}: ${last.status} (${last.catchingFiles.length} files, ${last.durationMs}ms)`,
@@ -1792,7 +3485,14 @@ async function main() {
       mkdirSync(dirname(resolve(flags.out)), { recursive: true });
       writeFileSync(resolve(flags.out), `${JSON.stringify(out, null, 2)}\n`);
     }
-    console.log(JSON.stringify(out.summary, null, 2));
+    console.log(
+      JSON.stringify(
+        { complete: out.complete, incompleteReasons: out.incompleteReasons, ...out.summary },
+        null,
+        2,
+      ),
+    );
+    if (!out.complete && !flags["allow-incomplete"]) process.exitCode = 1;
     return;
   }
 
@@ -1810,75 +3510,30 @@ async function main() {
     assert.ok(flags.baseline && flags.specimens, "--baseline and --specimens are required");
     const baseline = JSON.parse(readFileSync(resolve(flags.baseline), "utf8"));
     const catalog = JSON.parse(readFileSync(resolve(flags.specimens), "utf8"));
-    const workers = flags.workers ? Number(flags.workers) : 6;
-    const baseRef = flags["base-ref"] ? String(flags["base-ref"]) : baseline.head;
-
-    const changed = new Set(
-      gitLines(DEFAULT_ROOT, ["diff", "--name-only", baseRef]).concat(
-        gitLines(DEFAULT_ROOT, ["ls-files", "--others", "--exclude-standard"]),
-      ),
-    );
-    const affectedIds = new Set();
-    for (const r of baseline.results) {
-      if (r.status !== "caught") continue;
-      if (r.catchingFiles.some((f) => changed.has(f)) || r.files.some((f) => changed.has(f))) {
-        affectedIds.add(r.id);
-      }
-    }
-    const helperChanged = [...changed].some(
-      (f) => f.startsWith("test/helpers/") || f.startsWith("test/fixtures/"),
-    );
-    if (helperChanged) {
-      const graph = buildDependencyGraph(DEFAULT_ROOT);
-      const changedHelpers = [...changed].filter(
-        (f) => f.startsWith("test/helpers/") || f.startsWith("test/fixtures/"),
-      );
-      const helperUsers = new Set(graph.productToTests(changedHelpers));
-      for (const r of baseline.results) {
-        if (r.status === "caught" && r.catchingFiles.some((f) => helperUsers.has(f))) {
-          affectedIds.add(r.id);
-        }
-      }
-    }
-
-    console.error(
-      `[verify-batch] ${changed.size} changed files -> re-running ${affectedIds.size} affected caught specimens`,
-    );
-    let mergedResults = baseline.results;
-    if (affectedIds.size > 0) {
-      const rerun = await runJudge(DEFAULT_ROOT, catalog, {
-        workers,
-        workDir: flags["work-dir"] ? resolve(flags["work-dir"]) : undefined,
-        dbTemplate: flags["db-template"] ? String(flags["db-template"]) : undefined,
-        onlyIds: affectedIds,
-        maxCandidates: flags["max-candidates"] ? Number(flags["max-candidates"]) : 120,
-        testTimeoutMs: flags["test-timeout"] ? Number(flags["test-timeout"]) : 10_000,
-        stopAfterCatch: flags["stop-after-catch"] ? Number(flags["stop-after-catch"]) : 0,
-        onProgress: (done, total, last) => {
-          console.error(
-            `[verify-batch] ${done}/${total} ${last.id}: ${last.status} (${last.catchingFiles.length} files)`,
-          );
-        },
-      });
-      const byId = new Map(rerun.results.map((r) => [r.id, r]));
-      mergedResults = baseline.results.map((r) => byId.get(r.id) ?? r);
-    }
-
-    const current = {
-      head: execFileSync("git", ["rev-parse", "HEAD"], {
-        cwd: DEFAULT_ROOT,
-        encoding: "utf8",
-      }).trim(),
-      finishedAt: new Date().toISOString(),
-      results: mergedResults,
-    };
-    if (flags.out) {
+    const res = await runVerifyBatch(DEFAULT_ROOT, baseline, catalog, {
+      workers: flags.workers ? Number(flags.workers) : 6,
+      baseRef: flags["base-ref"] ? String(flags["base-ref"]) : baseline.head,
+      workDir: flags["work-dir"] ? resolve(flags["work-dir"]) : undefined,
+      dbTemplate: flags["db-template"] ? String(flags["db-template"]) : undefined,
+      allowedTests: flags["allowed-tests"] ? readListFlag(flags["allowed-tests"]) : undefined,
+      excludedTests: flags["exclude-tests"] ? readListFlag(flags["exclude-tests"]) : undefined,
+      maxCandidates: flags["max-candidates"] ? Number(flags["max-candidates"]) : 0,
+      testTimeoutMs: flags["test-timeout"] ? Number(flags["test-timeout"]) : 10_000,
+      stopAfterCatch: flags["stop-after-catch"] ? Number(flags["stop-after-catch"]) : 0,
+      allowNoDb: Boolean(flags["allow-no-db"]),
+      onProgress: (done, total, last) => {
+        console.error(
+          `[verify-batch] ${done}/${total} ${last.id}: ${last.status} (${last.catchingFiles.length} files)`,
+        );
+      },
+    });
+    if (flags.out && res.current) {
       mkdirSync(dirname(resolve(flags.out)), { recursive: true });
-      writeFileSync(resolve(flags.out), `${JSON.stringify(current, null, 2)}\n`);
+      writeFileSync(resolve(flags.out), `${JSON.stringify(res.current, null, 2)}\n`);
     }
-    const verdict = verifyResults(baseline, current);
-    console.log(JSON.stringify({ affectedRerun: affectedIds.size, ...verdict }, null, 2));
-    if (!verdict.ok) process.exitCode = 1;
+    const { current: _ignored, ...printed } = res;
+    console.log(JSON.stringify(printed, null, 2));
+    if (!res.ok) process.exitCode = 1;
     return;
   }
 
@@ -1895,41 +3550,32 @@ async function main() {
       : new Set();
 
     const graph = buildDependencyGraph(DEFAULT_ROOT);
-    const directProducts = new Set();
-    for (const tf of areaTests) {
-      const deps = graph.directDeps.get(tf) ?? new Set();
-      for (const d of deps) {
-        if (isProductCodeFile(d)) directProducts.add(d);
-      }
-    }
     const productList = flags.products
       ? String(flags.products).split(",").filter(Boolean)
-      : [...directProducts].sort();
+      : graph.testToProducts(areaTests);
 
     const catalog = buildSpecimens(DEFAULT_ROOT, {
       productFiles: productList,
-      maxPerFile: flags["max-per-file"] ? Number(flags["max-per-file"]) : 10,
-      includeHistorical: false,
-      includeCurated: false,
+      maxPerFile: flags["max-per-file"] !== undefined ? Number(flags["max-per-file"]) : "area",
+      fixLimit: flags["fix-limit"] ? Number(flags["fix-limit"]) : 100,
+      includeHistorical: !flags["no-historical"],
+      includeCurated: !flags["no-curated"],
     });
     console.error(
-      `[audit-area] ${areaTests.length} test files -> ${productList.length} directly imported product files -> ${catalog.specimens.length} AST specimens`,
+      `[audit-area] ${areaTests.length} test files -> ${productList.length} transitive product files -> ${catalog.specimens.length} specimens (${catalog.summary.historicalApplicable} historical, ${catalog.summary.curatedCount} curated, ${catalog.summary.astCount} AST)`,
     );
 
-    const scopedAllowed = new Set(areaTests);
-    for (const prod of productList) {
-      for (const caller of graph.reverseDeps.get(prod) ?? []) {
-        if (runnerForTestFile(caller) !== "other") scopedAllowed.add(caller);
-      }
-    }
+    const scopedAllowed = new Set([...areaTests, ...graph.productToTests(productList)]);
 
     const judgeOut = await runJudge(DEFAULT_ROOT, catalog, {
       workers: flags.workers ? Number(flags.workers) : 6,
       workDir: flags["work-dir"] ? resolve(flags["work-dir"]) : undefined,
       dbTemplate: flags["db-template"] ? String(flags["db-template"]) : undefined,
       allowedTests: flags.wide ? undefined : [...scopedAllowed],
-      maxCandidates: flags["max-candidates"] ? Number(flags["max-candidates"]) : 120,
+      excludedTests: flags["exclude-tests"] ? readListFlag(flags["exclude-tests"]) : undefined,
+      maxCandidates: flags["max-candidates"] ? Number(flags["max-candidates"]) : 0,
       testTimeoutMs: flags["test-timeout"] ? Number(flags["test-timeout"]) : 10_000,
+      allowNoDb: Boolean(flags["allow-no-db"]),
       onProgress: (done, total, last) => {
         console.error(
           `[audit-area] ${done}/${total} ${last.id}: ${last.status} (${last.catchingFiles.length} files)`,
@@ -1939,10 +3585,16 @@ async function main() {
 
     const analysis = analyzeRedundancy(DEFAULT_ROOT, areaTests, judgeOut, locked);
     const report = {
+      head: judgeOut.head,
       areaTests,
       productList,
+      complete: judgeOut.complete,
+      incompleteReasons: judgeOut.incompleteReasons,
+      catalogSummary: catalog.summary,
       judgeSummary: judgeOut.summary,
+      omissions: judgeOut.omissions,
       analysis,
+      specimens: catalog.specimens,
       results: judgeOut.results,
     };
     if (flags.out) {
@@ -1952,18 +3604,22 @@ async function main() {
     console.log(
       JSON.stringify(
         {
+          complete: judgeOut.complete,
+          incompleteReasons: judgeOut.incompleteReasons,
           totalAreaFiles: analysis.totalAreaFiles,
           totalAreaLines: analysis.totalAreaLines,
           specimensRun: judgeOut.summary.total,
           caughtSpecimens: analysis.caughtSpecimens,
           zeroCatchCount: analysis.zeroCatch.length,
           strictlyRedundantCount: analysis.strictlyRedundant.length,
+          notExecutedByJudgeCount: analysis.notExecutedByJudge.length,
           reducibleLinesZeroPlusRedundant: analysis.reducibleLinesZeroPlusRedundant,
         },
         null,
         2,
       ),
     );
+    if (!judgeOut.complete && !flags["allow-incomplete"]) process.exitCode = 1;
     return;
   }
 
