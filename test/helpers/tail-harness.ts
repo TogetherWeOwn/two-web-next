@@ -95,11 +95,11 @@ export const fetchTrace = (
   status: number,
   at = T0,
   scriptName = MAIN_SCRIPT,
-  tag: string | undefined = SHA_A,
+  tag: string | null = SHA_A,
   logs: { level: string; message: unknown[]; timestamp: number }[] = [],
 ) => ({
   scriptName,
-  ...(tag !== undefined ? { scriptVersion: { tag } } : {}),
+  ...(tag !== null ? { scriptVersion: { tag } } : {}),
   outcome: "ok",
   exceptions: [],
   eventTimestamp: at,
