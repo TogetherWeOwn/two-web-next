@@ -223,6 +223,7 @@ export type JoinResult =
   | "joined"
   | "already_member"
   | "rate_limited"
+  | "unauthorized"
   | "forbidden"
   | "provider_outage"
   | "transport_failure"
@@ -230,8 +231,9 @@ export type JoinResult =
 
 // PUT /guilds/{guild}/members/{user}: 201 = added, 204 = already a member.
 // Failures are classified by status alone so callers can distinguish them
-// without reading the provider body: 429 = rate_limited, 403 = forbidden
-// (Missing Access / Missing Permissions class), 5xx = provider_outage, a
+// without reading the provider body: 429 = rate_limited, 401 = unauthorized
+// (Discord rejected our bot token, so it says nothing about the member),
+// 403 = forbidden (Missing Access / Missing Permissions class), 5xx = provider_outage, a
 // transport throw = transport_failure, anything else = failed. The body is
 // never read and never logged here, so no token or body byte can leak through
 // the return value; every value is a fixed string. A transport throw is
@@ -278,6 +280,7 @@ export async function addGuildMemberDetailed(
       ? { result: "rate_limited" }
       : { result: "rate_limited", retryAfter };
   }
+  if (res.status === 401) return { result: "unauthorized" };
   if (res.status === 403) return { result: "forbidden" };
   if (res.status >= 500 && res.status <= 599) return { result: "provider_outage" };
   return { result: "failed" };
