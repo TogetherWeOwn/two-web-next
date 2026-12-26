@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import type { Env } from "../env";
 import type { Sql } from "../sessions";
+import { isConnectionLost, isUnexplainedLoss } from "./errors";
 
 export function databaseUrl(env: Pick<Env, "DATABASE_URL" | "DB">): string | undefined {
   return env.DATABASE_URL || env.DB?.connectionString;
@@ -90,19 +91,25 @@ async function runBoundStatement<T>(
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
 ): Promise<T> {
-  return runReservedStatement(await reserve(), text, statement);
+  const connection = await reserve();
+  try {
+    return await runReservedStatement(connection, text, statement);
+  } finally {
+    connection.release();
+  }
 }
 
 async function runReservedStatement<T>(
   connection: BoundConnection,
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
+  begin = "begin",
 ): Promise<T> {
   const pipelined = pipelinableRead(text);
   let open = false;
   let committing = false;
   try {
-    await connection.unsafe("begin");
+    await connection.unsafe(begin);
     open = true;
     const parts = [
       connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
@@ -122,19 +129,30 @@ async function runReservedStatement<T>(
       } catch {}
     }
     throw error;
-  } finally {
-    connection.release();
   }
 }
 
 type QueuedRead = {
   text: string;
+  /** Read only from the first shared transaction on, so a rerun cannot write either. */
+  begin?: "begin read only";
   statement: (connection: BoundConnection) => PromiseLike<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
-  fence: number;
-  served: boolean;
-  refused?: { error: unknown };
+};
+
+/**
+ * The reads issued with no write or `begin` between them, and how many of the
+ * leases they requested are still queued. Each lease answers every waiting
+ * read, so a read put back after a lost connection runs ahead of later writes.
+ * Once a loss names no read, `alone` makes the rest of the queue run one
+ * transaction per read: a second loss then costs only the read it interrupts.
+ */
+type ReadQueue = {
+  waiting: QueuedRead[];
+  leases: number;
+  alone?: boolean;
+  refusal?: unknown;
 };
 
 // A SELECT can still change its transaction or the database: set_config,
@@ -150,13 +168,35 @@ const groupableRead = (text: string) =>
   );
 
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
-  let waiting: QueuedRead[] = [];
-  let fence = 0;
-  const runGroup = async (connection: BoundConnection, group: QueuedRead[]) => {
+  let current: ReadQueue = { waiting: [], leases: 0 };
+  // A new lease would queue behind later writes and `begin`, so without one left the reads reject.
+  const rejectStranded = (queue: ReadQueue, error: unknown) => {
+    if (queue.leases > 0) return;
+    for (const read of queue.waiting.splice(0)) read.reject(queue.refusal ?? error);
+  };
+  // A read runs here once: only reads not yet started go back when the connection is lost.
+  const runAlone = async (connection: BoundConnection, reads: QueuedRead[], queue: ReadQueue) => {
+    for (const [i, read] of reads.entries()) {
+      try {
+        read.resolve(await runReservedStatement(connection, read.text, read.statement, read.begin));
+      } catch (error) {
+        read.reject(error);
+        if (isConnectionLost(error)) {
+          queue.waiting.unshift(...reads.slice(i + 1));
+          rejectStranded(queue, error);
+          break;
+        }
+      }
+    }
+    connection.release();
+  };
+  const runGroup = async (connection: BoundConnection, group: QueuedRead[], queue: ReadQueue) => {
     let open = false;
     let retry: QueuedRead | undefined;
     try {
-      await connection.unsafe("begin");
+      // Read only: after a lost COMMIT reply these reads can run again, so none may write.
+      for (const read of group) read.begin = "begin read only";
+      await connection.unsafe("begin read only");
       open = true;
       const results = await connection.batch([
         connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
@@ -168,65 +208,57 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
       group.forEach((read, i) => read.resolve(results[i + 1]));
     } catch (error) {
       const at = (error as { index?: number }).index;
-      if (open && at !== group.length + 1) {
+      let lost = isConnectionLost(error);
+      if (open && !lost && at !== group.length + 1) {
         try {
           await connection.unsafe("rollback");
-        } catch {}
+        } catch {
+          lost = true;
+        }
       }
       const [leader] = group;
-      const culprit = (at !== undefined && group[at - 1]) || leader;
+      if (isUnexplainedLoss(error)) queue.alone = true;
+      const named = at === undefined || queue.alone ? undefined : group[at - 1];
+      // A connection lost outside a read is no read's fault.
+      const culprit = named ?? (lost ? undefined : leader);
       culprit?.reject(error);
-      if (leader !== culprit) retry = leader;
-      const rest = group.filter((read) => read !== culprit && read !== leader);
-      for (const read of rest) {
-        if (read.refused) read.reject(read.refused.error);
-        else read.served = false;
-      }
-      waiting.unshift(...rest.filter((read) => !read.served));
+      if (!lost && leader !== culprit) retry = leader;
+      queue.waiting.unshift(...group.filter((read) => read !== culprit && read !== retry));
+      rejectStranded(queue, error);
     }
-    if (retry) {
-      await runReservedStatement(connection, retry.text, retry.statement).then(
-        retry.resolve,
-        retry.reject,
-      );
-    } else connection.release();
+    await runAlone(connection, retry ? [retry] : [], queue);
   };
   return {
     fence: () => {
-      fence++;
+      current = { waiting: [], leases: 0 };
     },
     read: <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) =>
       new Promise<T>((resolve, reject) => {
+        const queue = current;
         const self: QueuedRead = {
           text,
           statement,
           resolve: resolve as (value: unknown) => void,
           reject,
-          fence,
-          served: false,
         };
-        waiting.push(self);
+        queue.waiting.push(self);
+        queue.leases++;
         reserve().then(
           (connection) => {
-            if (self.served) {
-              connection.release();
-              return;
-            }
-            const group = waiting.filter((read) => read.fence === self.fence);
-            for (const read of group) read.served = true;
-            waiting = waiting.filter((read) => !read.served);
-            if (group.length === 1) {
-              void runReservedStatement(connection, text, statement).then(resolve, reject);
-            } else {
-              void runGroup(connection, group);
-            }
+            queue.leases--;
+            const group = queue.waiting.splice(0);
+            if (group.length > 1 && !queue.alone) void runGroup(connection, group, queue);
+            else void runAlone(connection, group, queue);
           },
           (error: unknown) => {
-            self.refused = { error };
-            if (self.served) return;
-            self.served = true;
-            waiting = waiting.filter((read) => read !== self);
-            reject(error);
+            queue.leases--;
+            queue.refusal = error;
+            const at = queue.waiting.indexOf(self);
+            if (at !== -1) {
+              queue.waiting.splice(at, 1);
+              reject(error);
+            }
+            rejectStranded(queue, error);
           },
         );
       }),
