@@ -1,0 +1,18 @@
+{
+  "attempt": 1,
+  "environment": "github-hosted-ubuntu-24.04",
+  "job_identity": "job-fix-web-af19e01cf57f5f-r2-a1-e519049126ec",
+  "mode": "patch",
+  "model": "gpt-6.3-astra",
+  "private_work": true,
+  "reasoning_effort": "high",
+  "ref_tag": "eng-queue-job-fix-web-af19e01cf57f5f-r2",
+  "repo": "TogetherWeOwn/two-web-next",
+  "require_environment_measurement": true,
+  "require_isolation_checks": false,
+  "revision": "02a5b6baa2b7c5120aecc1c6f464cf2686b9006f",
+  "setup": "full",
+  "start_by": 1798298705,
+  "task": "job-fix-web-af19e01cf57f5f-r2",
+  "timeout_seconds": 3600
+}
