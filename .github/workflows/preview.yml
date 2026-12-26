@@ -2,6 +2,7 @@ name: Deploy preview
 
 # Labeling a same-repository PR `preview` deploys it as the Worker
 # ts-two-web-next-pr<n> on workers.dev, and every later push redeploys it.
+# Other labels do nothing.
 # This job runs the PR's own code with the staging credentials, so it is limited to
 # same-repository PRs (people with write access) and never runs for forks. Teardown is in preview-cleanup.yml and
 # never runs PR code.
@@ -13,16 +14,22 @@ permissions:
   contents: read
   pull-requests: read
 
+# Shared with the teardown and scheduled retry in preview-cleanup.yml. By default a new
+# waiting run cancels the one already waiting, even if its own job is then skipped, which
+# would drop a teardown. queue: max keeps every run, and each one rechecks the PR once it
+# holds the lock.
 concurrency:
   group: preview-${{ github.event.pull_request.number }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy_preview:
     name: Deploy preview
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(github.event.pull_request.labels.*.name, 'preview')
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'preview')
     runs-on: ${{ vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
@@ -31,15 +38,18 @@ jobs:
     environment:
       name: staging
     steps:
-      - name: Confirm the PR is still open and labeled
+      # The head is checked too, because waiting runs may get the lock out of order and an
+      # older push must not replace a newer one.
+      - name: Confirm the PR is still open and labeled at this commit
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          state=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,labels \
-            --jq 'if .state == "OPEN" and any(.labels[]; .name == "preview") then "ok" else "stale" end')
-          if [ "$state" != "ok" ]; then
-            echo "PR #$PR_NUMBER is no longer open with preview; not deploying." >&2
+          state=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,labels,headRefOid \
+            --jq 'if .state == "OPEN" and any(.labels[]; .name == "preview") then .headRefOid else "stale" end')
+          if [ "$state" != "$HEAD_SHA" ]; then
+            echo "PR #$PR_NUMBER is no longer open with preview at $HEAD_SHA; not deploying." >&2
             exit 1
           fi
 
