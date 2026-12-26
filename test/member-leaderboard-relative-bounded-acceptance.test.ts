@@ -6,6 +6,7 @@ import { parse } from "parse5";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
+import { noHiddenMembers } from "./helpers/bot-reads";
 import { events, rsvps } from "../src/db/admin-schema";
 import { adminSchema, schema } from "../src/db/index";
 import { memberReadDb } from "../src/db/member-reads";
@@ -126,7 +127,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     async function kitBoard(actor: Actor) {
       fetchedRows = 0;
       const data = await loadMembersBoardData({
-        env,
+        env: { ...env, BOT_READS: noHiddenMembers() },
         session: { status: "authenticated", userId: actor.userId, member: true },
         seasonParam: "2026-09",
         scopeParam: "relative",
@@ -267,6 +268,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           return observedDb;
         },
         SESSION_STORE: store,
+        BOT_READS: noHiddenMembers(),
         DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       } as unknown as Env;
     }, 120_000);

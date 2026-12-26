@@ -1072,7 +1072,6 @@ export default {
     "/events/",
     "/events/past/",
     "/events/past/?page=2",
-    "/members",
     "/members/",
     "/members/?q=a&q=b",
     "/up",
@@ -1087,7 +1086,7 @@ export default {
   }
   console.log("PASS generated Worker GET/HEAD slash parity with root build");
 
-  for (const path of ["/members", "/members/", "/__browser_fixture__?state=server-contract"]) {
+  for (const path of ["/members/", "/__browser_fixture__?state=server-contract"]) {
     const result = await assertParity(`retired or fixture-only ${path}`, path);
     assert.equal(result.status, 404, `${path} must remain unavailable`);
     assert.doesNotMatch(result.body, /Listed Server Fixture|Hidden Server Fixture/);

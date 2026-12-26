@@ -936,7 +936,7 @@ test("Ember cutover smoke requires Kit documents, readiness and operation refusa
   const good = await stub(t, render, {
     ...cutoverFixtures,
     [authPath]: [302, null, "", "/auth/discord"],
-    "/members": [404, null, ""],
+    "/members": [302, null, "", "/auth/discord"],
     "/members/": [404, null, ""],
   });
   const override = 'two-web-next-production="22345678-1234-1234-1234-123456789abc"';

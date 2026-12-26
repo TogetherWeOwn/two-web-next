@@ -81,7 +81,6 @@ const MATRIX: Case[] = [
   { method: "GET", route: "/auth/discord/callback", status: 302, location: "/?n=signin_failed" },
   { method: "GET", route: "/auth/status", status: 200, format: "json" },
   { method: "GET", route: "/auth/recover", status: 200, format: "html" },
-  { method: "GET", route: "/members", status: 404, format: "html" },
   { method: "GET", route: "/members/", status: 404, format: "html" },
   { method: "GET", route: "/join/discord", status: 503, format: "html" },
   { method: "GET", route: "/join/callback", status: 503, format: "html" },
@@ -132,6 +131,7 @@ const MATRIX: Case[] = [
     format: "json",
   },
   { method: "GET", route: "/api/public/community", status: 200, format: "json" },
+  { method: "GET", route: "/leaderboards/discord-sync", status: 503, format: "json" },
   { method: "GET", route: "/api/public/join", status: 200, format: "json" },
   { method: "GET", route: "/openapi.json", status: 200, format: "json" },
   { method: "POST", route: "/mcp", status: 403, format: "json", body: "{}" },
@@ -196,7 +196,7 @@ const MATRIX: Case[] = [
     format: "html",
   },
   { method: "GET", route: "/leaderboards/members", status: 503, actor: "member", format: "html" },
-  ...["/profile", "/members/:user"].map((route) => ({
+  ...["/profile", "/members", "/members/:user"].map((route) => ({
     method: "GET",
     route,
     status: 503,
@@ -421,6 +421,7 @@ afterEach(async () => {
 const outageEnv = (): Env => ({
   ...env,
   DB: { connectionString: OUTAGE_URL },
+  BOT_DB: { connectionString: OUTAGE_URL },
   AGENT_DB: { connectionString: OUTAGE_URL },
 });
 const concretePath = (row: Case) =>

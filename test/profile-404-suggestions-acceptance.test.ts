@@ -121,7 +121,7 @@ describe("public member directory and private profile 404s", () => {
       }
     }
     expect(transaction).not.toHaveBeenCalled();
-    for (const path of ["/members", "/members/"]) {
+    for (const path of ["/lost/link", "/members/"]) {
       const html = await public404(envWithDb, path);
       expect(suggested(html)).toEqual(["game-night"]);
       expect(html).not.toContain('data-testid="error-events-empty"');
@@ -134,36 +134,30 @@ describe("public member directory and private profile 404s", () => {
     expect(suggested(await public404(envWithDb, "/lost/link"))).toEqual(["before"]);
     state.rows = [row("after")];
     vi.setSystemTime(T0 + NOT_FOUND_SUGGESTIONS_TTL_MS - 1);
-    expect(suggested(await public404(envWithDb, "/members"))).toEqual(["before"]);
+    expect(suggested(await public404(envWithDb, "/members/"))).toEqual(["before"]);
     expect(transaction).toHaveBeenCalledOnce();
     vi.setSystemTime(T0 + NOT_FOUND_SUGGESTIONS_TTL_MS);
     expect(suggested(await public404(envWithDb, "/members/"))).toEqual(["after"]);
-    expect(suggested(await public404(envWithDb, "/members"))).toEqual(["after"]);
+    expect(suggested(await public404(envWithDb, "/lost/link"))).toEqual(["after"]);
     expect(transaction).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["/members", "/members/"])(
-    "%s renders the empty-calendar fallback when no events exist",
-    async (path) => {
-      const { envWithDb } = harness([]);
-      const html = await public404(envWithDb, path);
-      expect(suggested(html)).toEqual([]);
-      expect(html).toContain('data-testid="error-events-empty"');
-      expect(html).toContain("Nothing is on the calendar right now — check back soon.");
-    },
-  );
+  it("/members/ renders the empty-calendar fallback when no events exist", async () => {
+    const { envWithDb } = harness([]);
+    const html = await public404(envWithDb, "/members/");
+    expect(suggested(html)).toEqual([]);
+    expect(html).toContain('data-testid="error-events-empty"');
+    expect(html).toContain("Nothing is on the calendar right now — check back soon.");
+  });
 
-  it.each(["/members", "/members/"])(
-    "%s keeps a 404 with event search and no private details when the snapshot fill fails",
-    async (path) => {
-      const { envWithDb, transaction } = harness([row("game-night")]);
-      transaction.mockRejectedValueOnce(new Error("private database failure"));
-      const html = await public404(envWithDb, path);
-      expect(suggested(html)).toEqual([]);
-      expect(html).toContain('data-testid="error-events-empty"');
-      expect(html).not.toContain("private database failure");
-    },
-  );
+  it("/members/ keeps a 404 with event search and no private details when the snapshot fill fails", async () => {
+    const { envWithDb, transaction } = harness([row("game-night")]);
+    transaction.mockRejectedValueOnce(new Error("private database failure"));
+    const html = await public404(envWithDb, "/members/");
+    expect(suggested(html)).toEqual([]);
+    expect(html).toContain('data-testid="error-events-empty"');
+    expect(html).not.toContain("private database failure");
+  });
 
   it("live profiles still render 200 with no error shell", async () => {
     const { app, sessions, envWithDb } = harness([row("game-night")]);

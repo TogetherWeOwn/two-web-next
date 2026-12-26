@@ -44,6 +44,7 @@ type WindowRow = AggregateRow & { rank: number | string };
 
 async function loadRelativeWindow(
   db: Db,
+  hiddenFilter: ReturnType<typeof sql>,
   dateFilter: ReturnType<typeof sql>,
   gameFilter: ReturnType<typeof sql>,
   viewerId: string,
@@ -65,6 +66,7 @@ async function loadRelativeWindow(
             and events.status in ('published', 'past')
             and users.member = true
             and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false)
+            ${hiddenFilter}
             ${dateFilter}
             ${gameFilter}
           group by rsvps.user_id
@@ -91,6 +93,7 @@ async function loadRelativeWindow(
             and events.status in ('published', 'past')
             and users.member = true
             and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false)
+            ${hiddenFilter}
             ${dateFilter}
             ${gameFilter}
           group by rsvps.user_id, users.username
@@ -110,8 +113,10 @@ async function loadRelativeWindow(
   });
 }
 
+/** `hidden` lists members the bot hides; the website's own flag is applied here. */
 export async function loadMemberRanking(
   db: Db | null,
+  hidden: readonly string[],
   window: SeasonWindow,
   game: string | null,
   scope: MemberScope = "overall",
@@ -128,10 +133,11 @@ export async function loadMemberRanking(
     window.kind === "window"
       ? sql`and events.starts_at >= ${pgSeasonBound(window.start).toISOString()} and events.starts_at < ${pgSeasonBound(window.end).toISOString()}`
       : sql``;
+  const hiddenFilter = sql`and rsvps.user_id <> all(string_to_array(${hidden.join(",")}, ','))`;
   const gameFilter = game === null ? sql`` : sql`and lower(trim(events.game)) = ${game}`;
   if (scope === "relative") {
     if (!viewerId) throw new Error("loadMemberRanking: the relative scope needs a viewer id");
-    return loadRelativeWindow(db, dateFilter, gameFilter, viewerId);
+    return loadRelativeWindow(db, hiddenFilter, dateFilter, gameFilter, viewerId);
   }
   const limitClause = sql.raw(`limit ${OVERALL_CAP}`);
   const rows = (await keyedMemberRead(() =>
@@ -145,6 +151,7 @@ export async function loadMemberRanking(
         and events.status in ('published', 'past')
         and users.member = true
         and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false)
+        ${hiddenFilter}
         ${dateFilter}
         ${gameFilter}
       group by rsvps.user_id, users.username

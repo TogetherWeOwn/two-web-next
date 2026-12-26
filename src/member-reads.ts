@@ -20,8 +20,10 @@ export type NonSensitiveRead =
   | "activity-log"
   | "affiliate-programs"
   | "join-funnel"
+  | "leaderboard-hides"
   | "going-counts"
   | "roster-count"
+  | "directory-count"
   | "search-widget"
   | "timeouts";
 type ReadPermit = {

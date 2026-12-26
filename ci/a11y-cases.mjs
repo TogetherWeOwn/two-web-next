@@ -39,6 +39,7 @@ export const coverage = {
   "/.well-known/security.txt": skip("Plain-text RFC 9116 security policy"),
   "/up": skip("JSON queue health response"),
   "/version": skip("JSON deploy commit response"),
+  "/leaderboards/discord-sync": skip("JSON answer for the bot"),
   "/admin/affiliate-programs": skip("Moderator affiliate settings JSON"),
   "/admin/ops-overrides": {
     cases: [
@@ -159,7 +160,10 @@ export const coverage = {
     ],
   },
   "/members": {
-    cases: [{ path: "/members", status: 404 }],
+    cases: [
+      { path: "/members", identity: "member" },
+      { path: "/members?q=zz-no-matches", identity: "member", state: "no-rows" },
+    ],
   },
   "/members/": {
     cases: [{ path: "/members/", status: 404 }],

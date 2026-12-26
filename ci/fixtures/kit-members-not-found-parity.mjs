@@ -111,7 +111,7 @@ export async function assertMembersNotFoundParity({ root, kit, databaseUrl, secr
       active.map(({ token_hash }) => token_hash),
       sessions.map(({ hash }) => hash),
     );
-    const reference = await read(root, "/members");
+    const reference = await read(root, "/members/");
     assert.equal(reference.status, 404);
     assert.equal(reference.renderer, "kit");
     assert.equal(reference.headers["cache-control"], "no-store, private");
@@ -121,7 +121,7 @@ export async function assertMembersNotFoundParity({ root, kit, databaseUrl, secr
     assert.match(reference.body, /data-testid="error-join"/);
     assert.doesNotMatch(reference.body, privateContent);
     const cookies = [undefined, "__Host-two_session=malformed", ...sessions.map((s) => s.cookie)];
-    for (const path of ["/members", "/members/", `/members${query}`, `/members/${query}`]) {
+    for (const path of ["/members/", `/members/${query}`]) {
       for (const method of ["GET", "HEAD"]) {
         const expected = { ...reference, body: method === "HEAD" ? "" : reference.body };
         for (const cookie of cookies) {
@@ -137,7 +137,7 @@ export async function assertMembersNotFoundParity({ root, kit, databaseUrl, secr
       [profilePath, "GET", 302, "/auth/discord"],
       [`${profilePath}/__data.json`, "GET", 302, "/auth/discord"],
       ["/members/__data.json", "GET", 302, "/auth/discord"],
-      ["/%6dembers", "GET", 404, null],
+      ["/%6dembers", "GET", 302, "/auth/discord"],
       ["/members/", "POST", 401, null],
       [`/__browser_fixture__${query}`, "GET", 404, null],
     ]) {

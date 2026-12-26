@@ -311,6 +311,11 @@
   },
   {
     "method": "GET",
+    "path": "/leaderboards/discord-sync",
+    "auth": "public"
+  },
+  {
+    "method": "GET",
     "path": "/leaderboards/members",
     "auth": "member"
   },
@@ -327,7 +332,7 @@
   {
     "method": "GET",
     "path": "/members",
-    "auth": "public"
+    "auth": "member"
   },
   {
     "method": "GET",

@@ -252,7 +252,6 @@ describe("Kit pages", () => {
     ["EventMissing", { model: { suggestions: [] } }],
     ["HomeGuestIntro", {}],
     ["SelectedOffer", { name: "Game", slug: "game", offer: null }],
-    ["MembersDirectoryHeader", { counts: { members: 1, attendedThisMonth: 1 }, guest: true }],
     ["LiveSentence", { ...voiceViews.guest }],
     [
       "Recovery",

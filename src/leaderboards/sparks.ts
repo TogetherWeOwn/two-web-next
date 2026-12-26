@@ -13,6 +13,7 @@ import { profiles, users } from "../db/schema";
 import type { Env } from "../env";
 import { keyedMemberRead } from "../member-reads";
 import { OVERALL_CAP } from "./captions";
+import { readHiddenMembers } from "./hidden";
 import type { RankedMember } from "./members";
 
 const CANDIDATE_CAP = 1000;
@@ -20,8 +21,10 @@ const CANDIDATE_CAP = 1000;
 export async function readSparksRanking(
   web: Db,
   bot: Pick<Db, "execute">,
+  guildId: string,
 ): Promise<RankedMember[]> {
-  // The guild-scoped bot view applies Discord privacy controls.
+  // The board view applies these hides. This refuses when they are not known.
+  await readHiddenMembers(bot, guildId);
   const candidates = await keyedMemberRead(() =>
     bot.execute<{ member_id: string; count: string }>(sql`
       select board.member_id, board.rooms_sparked as count
@@ -68,7 +71,11 @@ export async function loadSparksRanking(env: Env, web: Db | null): Promise<Ranke
   if (!url || !web) return null;
   const client = installPerRequestStatementBound(postgres(url, databaseOptions));
   try {
-    return await readSparksRanking(web, memberReadDb(drizzle(client) as unknown as Db));
+    return await readSparksRanking(
+      web,
+      memberReadDb(drizzle(client) as unknown as Db),
+      env.DISCORD_GUILD_ID,
+    );
   } finally {
     await closeClientOrThrow(client, 0);
   }

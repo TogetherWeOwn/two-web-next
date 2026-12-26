@@ -24,6 +24,7 @@ import {
   profileJoinedMonth,
 } from "../../../src/islands/contracts";
 import {
+  LEADERBOARD_HINT,
   PROFILE_ERROR_IDS,
   PROFILE_FIELD_IDS,
   PROFILE_SHARE_DESCRIPTION,
@@ -416,7 +417,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
         <section class="profile-privacy" aria-labelledby="profile-privacy-heading">
           <h3 id="profile-privacy-heading">Privacy</h3>
           <label class="profile-field profile-switch">
-            <span>Hide me from the member leaderboard</span>
+            <span>Hide me from the leaderboard and member list</span>
             <input
               id={PROFILE_FIELD_IDS.leaderboard_opt_out}
               name="leaderboard_opt_out"
@@ -435,8 +436,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             </p>
           {/if}
           <p id={PRIVACY_HELP_ID} class="profile-hint">
-            After you save, hiding removes you from every member leaderboard and its counts.
-            Untick and save to show again.
+            {LEADERBOARD_HINT}
           </p>
         </section>
         <div aria-hidden="true" class="sr-only">

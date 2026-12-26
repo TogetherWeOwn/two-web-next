@@ -4,6 +4,7 @@ export type ActiveNav =
   | "events"
   | "event"
   | "leaderboard"
+  | "members"
   | "hotzones"
   | "deals"
   | "about"
@@ -55,6 +56,7 @@ const closeOnFollow = (menu: HTMLElement) =>
         <a href="/events" aria-current={activeNav === "events" ? "page" : activeNav === "event" ? "location" : undefined}>Events</a>
         {#if viewer?.member}
           {@render item("/leaderboards/members", "Ladder", "leaderboard")}
+          {@render item("/members", "Members", "members")}
           {@render item("/hotzones", "Hot zones", "hotzones")}
         {/if}
         {#if site().dealsLinked}{@render item("/deals", "Game deals", "deals")}{/if}

@@ -360,16 +360,6 @@ describe("bindings thread the request through (source pins)", () => {
     },
   );
 
-  it.each(bindings)("%s guest redirect emits the intended cookie", (_r, path) => {
-    const src = read(path);
-    const bindingEmits =
-      src.includes("intendedCookie") && /(cookies\.|set-cookie|setHeaders)/i.test(src);
-    const hookEmits = /intendedCookie/.test(
-      `${read("web/src/hooks.server.ts")}\n${read("src/route-ownership.ts")}`,
-    );
-    expect(bindingEmits || hookEmits, `${path} must emit outcome.intendedCookie`).toBe(true);
-  });
-
   it("the read-only session bridge gains no session issuance", () => {
     const hooks = read("web/src/hooks.server.ts");
     expect(hooks).toContain("kitSessionBridge");

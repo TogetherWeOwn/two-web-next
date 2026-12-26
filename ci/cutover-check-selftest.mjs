@@ -83,9 +83,7 @@ function fixture(url, phase) {
   );
   assert.ok(row, `unrecognised fixture URL ${url}`);
   const response = {
-    status: ["/health", "/healthz", "/db-ping", "/members", "/members/"].includes(path)
-      ? 404
-      : row.status,
+    status: ["/health", "/healthz", "/db-ping", "/members/"].includes(path) ? 404 : row.status,
     headers,
     body: "",
   };
@@ -499,7 +497,7 @@ test("all no-store gates require a complete directive outside quoted values in b
 
 test("retired paths reject soft-404s and redirects in both phases", async () => {
   for (const phase of ["before", "after"]) {
-    for (const path of ["/health", "/healthz", "/db-ping", "/members", "/members/"]) {
+    for (const path of ["/health", "/healthz", "/db-ping", "/members/"]) {
       for (const status of [200, 302]) {
         const result = await runChecks(options(phase), {
           freeze,

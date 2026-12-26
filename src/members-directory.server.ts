@@ -1,91 +1,116 @@
-import type { AccessSink } from "./access-log";
-import type { KitRequestSession } from "./kit-session";
-import { declareMemberResult, memberReadResponse, refuseMemberRead } from "./member-reads";
-import { SNOWFLAKE } from "./profiles/routes-shared";
+import { and, asc, count, desc, eq, gte, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import type { Db } from "./db/index";
+import { memberReadDb } from "./db/member-reads";
+import { profiles, users } from "./db/schema";
+import { escapeLikeTerm, profileAvatarSrcset, profileJoinedMonth } from "./islands/contracts";
+import { keyedMemberRead, nonSensitiveRead } from "./member-reads";
 
-export const DIRECTORY_ROW_LIMIT = 20;
-export const DIRECTORY_READ_TIMEOUT_MS = 500;
-const DISPLAY_NAME_LIMIT = 128;
-const AUDIT_ROUTE = "members.directory";
+export const DIRECTORY_PAGE_SIZE = 20;
+export const DIRECTORY_SEARCH_LIMIT = 80;
+const NEWCOMER_LIMIT = 6;
+const GAMES_SHOWN = 3;
+const DAY_MS = 86_400_000;
 
-export type DirectoryCandidate = {
-  id: string;
-  name: string;
-  currentMember: boolean;
-  visibility: "listed" | "hidden";
-};
+export type DirectorySelection = { q: string; page: number };
 
-export type DirectoryRow = Pick<DirectoryCandidate, "name"> & { profileHref: string };
-
-export type DirectorySource = (options: {
-  viewerId: string;
-  limit: number;
-  signal: AbortSignal;
-}) => Promise<readonly DirectoryCandidate[]>;
-
-async function readDirectory(source: DirectorySource, viewerId: string) {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error("Member directory read timed out."));
-      controller.abort();
-    }, DIRECTORY_READ_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([
-      source({ viewerId, limit: DIRECTORY_ROW_LIMIT, signal: controller.signal }),
-      deadline,
-    ]);
-  } catch {
-    refuseMemberRead();
-  } finally {
-    clearTimeout(timer);
-  }
+export function parseDirectorySelection(params: URLSearchParams): DirectorySelection {
+  const page = params.get("page") ?? "";
+  const q = (params.get("q") ?? "")
+    .normalize("NFKC")
+    .replace(/\p{Cc}/gu, "")
+    .trim();
+  return {
+    q: [...q].slice(0, DIRECTORY_SEARCH_LIMIT).join("").trimEnd(),
+    page: /^[1-9]\d{0,3}$/.test(page) ? Number(page) : 1,
+  };
 }
 
-/** Dormant member-only page boundary. Only the Kit session bridge supplies the viewer. */
-export async function memberDirectoryResponse({
-  session,
-  source,
-  writeAudit,
-  render,
-}: {
-  session: KitRequestSession;
-  source?: DirectorySource;
-  writeAudit?: AccessSink;
-  render: (rows: DirectoryRow[]) => Response | Promise<Response>;
-}): Promise<Response> {
-  const refuse = (status: number) =>
-    new Response(null, { status, headers: { "cache-control": "private, no-store" } });
-  if (session.status === "unknown") return refuse(503);
-  if (session.status !== "authenticated" || !session.session) return refuse(401);
-  const { userId, member } = session.session;
-  if (member !== true) return refuse(403);
-  if (typeof userId !== "string" || !SNOWFLAKE.test(userId) || !source || !writeAudit)
-    return refuse(503);
+const fields = {
+  id: users.id,
+  name: users.username,
+  avatar: users.avatar,
+  joinedAt: users.createdAt,
+  profileUserId: profiles.userId,
+  games: profiles.games,
+};
 
-  return memberReadResponse(
-    { method: "GET", route: AUDIT_ROUTE },
-    { viewer: userId, resource: "member-directory", action: "list", route: AUDIT_ROUTE },
-    writeAudit,
-    async () => {
-      const candidates = await readDirectory(source, userId);
-      if (!Array.isArray(candidates) || candidates.length > DIRECTORY_ROW_LIMIT) refuseMemberRead();
-      const subjects = new Set<string>();
-      const rows: DirectoryRow[] = [];
-      for (const candidate of candidates) {
-        const id = candidate?.id;
-        if (typeof id !== "string" || !SNOWFLAKE.test(id) || subjects.has(id)) refuseMemberRead();
-        subjects.add(id);
-        if (candidate.currentMember !== true || candidate.visibility !== "listed") continue;
-        const { name } = candidate;
-        if (typeof name !== "string" || name.length > DISPLAY_NAME_LIMIT || !name.trim())
-          refuseMemberRead();
-        rows.push({ name, profileHref: `/members/${id}` });
-      }
-      declareMemberResult([...subjects]);
-      return render(rows);
-    },
+/**
+ * The member leaderboard's rule: current members nobody hides. `hidden` lists the members
+ * the bot hides; the website's own flag is applied here. Both filter the query, so a hidden
+ * member is on no page, in no search and not in the access log.
+ */
+const listed = (hidden: readonly string[], match?: SQL) =>
+  and(
+    eq(users.member, true),
+    ne(users.username, ""),
+    or(isNull(profiles.leaderboardOptOut), eq(profiles.leaderboardOptOut, false)),
+    sql`${users.id} <> all(string_to_array(${hidden.join(",")}, ','))`,
+    match,
   );
+
+function dayText(joinedAt: Date, now: Date): string {
+  const days = Math.floor(+now / DAY_MS) - Math.floor(+joinedAt / DAY_MS);
+  if (days <= 0) return "Today";
+  return days === 1 ? "Yesterday" : `${days} days ago`;
+}
+
+export async function readMembersDirectory(
+  connection: Db,
+  hidden: readonly string[],
+  { q, page }: DirectorySelection,
+  now = new Date(),
+) {
+  const db = memberReadDb(connection);
+  const weekAgo = new Date(+now - 7 * DAY_MS);
+  const select = () =>
+    db.select(fields).from(users).leftJoin(profiles, eq(profiles.userId, users.id));
+  // The search text is NFKC already, so a name in stylized letters matches as pasted or typed.
+  const matching = listed(
+    hidden,
+    q ? ilike(sql`normalize(${users.username}, nfkc)`, `%${escapeLikeTerm(q)}%`) : undefined,
+  );
+  const [rows, [total], recent] = await Promise.all([
+    keyedMemberRead(() =>
+      select()
+        .where(matching)
+        .orderBy(sql`lower(${users.username})`, asc(users.id))
+        .limit(DIRECTORY_PAGE_SIZE)
+        .offset((page - 1) * DIRECTORY_PAGE_SIZE),
+    ),
+    // A count finds the next page. Reading one more row would log a person nobody was shown.
+    nonSensitiveRead("directory-count", () =>
+      db
+        .select({ people: count() })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.userId, users.id))
+        .where(matching),
+    ),
+    q || page > 1
+      ? []
+      : keyedMemberRead(() =>
+          select()
+            .where(listed(hidden, gte(users.createdAt, weekAgo)))
+            .orderBy(desc(users.createdAt), asc(users.id))
+            .limit(NEWCOMER_LIMIT),
+        ),
+  ]);
+  return {
+    q,
+    page,
+    hasNext: (total?.people ?? 0) > page * DIRECTORY_PAGE_SIZE,
+    members: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      avatar: profileAvatarSrcset(row.id, row.avatar),
+      games: (row.games ?? []).slice(0, GAMES_SHOWN),
+      joined: profileJoinedMonth(row.joinedAt),
+      isNew: row.joinedAt >= weekAgo,
+    })),
+    newcomers: recent.map((row) => ({
+      id: row.id,
+      name: row.name,
+      avatar: profileAvatarSrcset(row.id, row.avatar),
+      day: dayText(row.joinedAt, now),
+    })),
+  };
 }

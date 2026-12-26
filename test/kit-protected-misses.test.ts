@@ -76,7 +76,7 @@ it.each(["/admin/nope/__data.json", "/members/__data.json"])(
   },
 );
 
-it.each(["/members", "/members/", "/%6dembers/"])(
+it.each(["/members/", "/%6dembers/"])(
   "keeps retired %s public without touching a session",
   async (path) => {
     const store = createMemorySessionStore();

@@ -161,7 +161,7 @@ to an error page, on the Next candidate in both phases.
 |---|---|
 | `/about-us/` | 404 |
 | `/news/` | 404 |
-| `/members`, `/members/` | 404 (distinct from member-gated `/members/{user}`) |
+| `/members/` | 404 (distinct from member-gated `/members` and `/members/{user}`) |
 | `/gamipress/points/` | 404 |
 | `/events/month/2024-01/` | 404 |
 | `/this-url-never-existed-abc123xyz/` | 404 (never existed) |
@@ -262,9 +262,10 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /join/callback` | oauth-state | join: one-click callback |
 | `GET /join/discord` | public | join: OAuth start |
 | `GET /join.md` | public | ai-friendly-md: Discord-handoff Markdown alternate, static TTL, staging noindex |
+| `GET /leaderboards/discord-sync` | public | leaderboards: tells the bot whether its copy of the saved hides is current; no-store, no input, no member data |
 | `GET /leaderboards/members` | member | leaderboards: seasonal member board; guest 302 → OAuth, non-member 403, `?season=`/`?scope=overall\|relative`/`?activity=` else 400 |
 | `GET /llms.txt` | public | ai-friendly-md: assistant index of every Markdown alternate, static TTL, staging noindex |
-| `GET /members` | public | profiles: retired bare path, frozen 404 for every role |
+| `GET /members` | member | profiles: member list; guest 302 → OAuth, non-member 403. HEAD follows GET. The same page route answers encoded spellings such as `/%6dembers`, with the same access check and access log |
 | `GET /members/` | public | profiles: retired trailing-slash path, frozen 404 for every role |
 | `GET /members/:user` | member | profiles: legacy `/members/{user}` |
 | `GET /openapi.json` | public | public-data: OpenAPI 3.1 for the public read API, static |

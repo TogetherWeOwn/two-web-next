@@ -30,14 +30,14 @@ const registrationKeys = new Set(inventory.map(routeKey));
 const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 const families = [
-  ["ops", "API-3", 24],
+  ["ops", "API-3", 25],
   ["assets", null, 0],
   ["feeds", "API-4", 5],
   ["public-api", "API-4", 5],
   ["admin", "API-5", 22],
   ["auth", "API-6", 9],
   ["event-writes", "API-7", 10],
-  ["member-writes", "API-8", 4],
+  ["member-writes", "API-8", 3],
   ["machine", "API-9", 3],
 ];
 const fallbackKeys = [

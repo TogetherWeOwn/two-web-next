@@ -2,6 +2,7 @@ import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "./signed-cookie.mjs";
 import app from "../app";
+import { noHiddenMembers } from "./bot-reads";
 import { events, featuredContents } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
 import { joinAttempts } from "../../src/db/schema";
@@ -30,6 +31,7 @@ export const HTML_READS = [
   "/leaderboards/members",
   "/e/:key",
   "/profile",
+  "/members",
   "/members/:user",
   "/admin",
   "/admin/activity-log",
@@ -47,6 +49,7 @@ export const OPERATIONAL_HTML_READS = ["/admin/ops-overrides"];
 
 export const NON_HTML_READS = [
   "/discord",
+  "/leaderboards/discord-sync",
   "/join/discord",
   "/auth/discord",
   "/auth/discord/callback",
@@ -68,7 +71,6 @@ export const NON_HTML_READS = [
   "/up",
   "/version",
   "/auth/status",
-  "/members",
   "/members/",
   "/events.json",
   "/events/:key",
@@ -271,6 +273,7 @@ export function pageShellFixture(status = "published") {
     SESSION_SECRET: "fixture-session-secret-at-least-32-bytes-long",
     SESSION_STORE: sessions,
     ADMIN_DB: db as unknown as Db,
+    BOT_READS: noHiddenMembers("fixture-guild"),
     DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
   } as Env;
   const cookie = async () => {

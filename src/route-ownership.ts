@@ -70,6 +70,7 @@ import { fetchPublicFallback, PUBLIC_READ_PATHS } from "./kit-public-fallback";
 import { PLANNER_PATH } from "./timezone-planner";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
+import { KIT_DISCORD_SYNC_ROUTE } from "./leaderboards/discord-sync";
 
 export type RouteOwner = "kit" | "unmatched";
 
@@ -184,6 +185,12 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     path: "/profile",
     enabled: true,
     reads: { resource: "profile", action: "view", route: "profile" },
+  },
+  {
+    method: "GET",
+    path: "/members",
+    enabled: true,
+    reads: { resource: "member-directory", action: "list", route: "members.directory" },
   },
   {
     method: "GET",
@@ -698,7 +705,7 @@ async function dispatchOwnedRequest(
   ) {
     const url = new URL(event.request.url);
     const path = url.pathname;
-    if ((path === "/members" || path === "/members/") && isTrustedHost(deps.appUrl, [url.host])) {
+    if (path === "/members/" && isTrustedHost(deps.appUrl, [url.host])) {
       const started = performance.now();
       const requestId = requestReference(event.request);
       setReleaseMetadata(deps.versionMetadata);
@@ -1124,7 +1131,9 @@ async function dispatchKitRequest(
       renewHome ||
       (response === releasedMemberResponse &&
         !isBackgroundRefresh(event.request) &&
-        ["/e/:key", "/leaderboards/members", "/profile", "/members/:user"].includes(route.path))
+        ["/e/:key", "/leaderboards/members", "/profile", "/members", "/members/:user"].includes(
+          route.path,
+        ))
     ) {
       const html = await response.clone().text();
       accountDocument =
@@ -1263,6 +1272,7 @@ export function kitCoreOpsFamily(appUrl: string): KitApiFamily {
     routes: [
       KIT_UP_ROUTE,
       KIT_VERSION_ROUTE,
+      KIT_DISCORD_SYNC_ROUTE,
       KIT_CSP_REPORTS_ROUTE,
       KIT_ALERT_PROBE_ROUTE,
       ...KIT_STAGING_VOICE_ROUTES,

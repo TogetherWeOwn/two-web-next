@@ -634,6 +634,12 @@ describe("decideRoute", () => {
       },
       {
         method: "GET",
+        path: "/members",
+        enabled: true,
+        reads: { resource: "member-directory", action: "list", route: "members.directory" },
+      },
+      {
+        method: "GET",
         path: "/members/:user",
         enabled: true,
         reads: { resource: "profile", action: "view", route: "profiles.show" },

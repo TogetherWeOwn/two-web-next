@@ -12,6 +12,7 @@ import { EVENT_MARKDOWN_PATH } from "../../src/ai-friendly/kit-event-markdown-ro
 import { EVENT_CALENDAR_ROUTE } from "../../src/events/kit-event-calendar-route";
 import { KIT_EVENT_WRITE_ROUTES } from "../../src/events/kit-event-write-routes";
 import { KIT_EVENT_JSON_ROUTE } from "../../src/events/kit-json-routes";
+import { KIT_DISCORD_SYNC_ROUTE } from "../../src/leaderboards/discord-sync";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
 import { PUBLIC_READ_PATHS } from "../../src/kit-public-fallback";
 import { KIT_PROFILE_WRITE_ROUTES } from "../../src/profiles/kit-write-route";
@@ -48,7 +49,8 @@ export function routeInventory(routes: readonly Route[]): RouteInventoryEntry[] 
     else if (path === "/profile" && registrations.has("ALL /profile")) auth = "member";
     else if (path === "/leaderboards/members" && registrations.has("ALL /leaderboards/members"))
       auth = "member";
-    else if (method === "GET" && (path === "/members" || path === "/members/")) auth = "public";
+    else if (method === "GET" && path === "/members/") auth = "public";
+    else if (path === "/members" && registrations.has("ALL /members/*")) auth = "member";
     else if (path.startsWith("/members/") && registrations.has("ALL /members/*")) {
       auth = method === "PATCH" || method === "POST" ? "member-owner" : "member";
     } else if (path === "/events.json" || (method === "GET" && path === "/events/:key"))
@@ -166,7 +168,7 @@ export const hookGates = [
   "/members/*",
   "/profile",
 ];
-export const retiredMembers = ["/members", "/members/"];
+export const retiredMembers = ["/members/"];
 
 export function siteRoutes(): Route[] {
   const pages = [
@@ -206,6 +208,7 @@ export function siteRoutes(): Route[] {
       ...retiredMembers,
     ].map((path) => ({ method: "GET", path })),
     KIT_EVENT_JSON_ROUTE,
+    KIT_DISCORD_SYNC_ROUTE,
     ...KIT_EVENT_WRITE_ROUTES.flatMap(({ method, path }) =>
       (method === "*" ? ["PUT", "DELETE", "ALL"] : [method]).map((method) => ({ method, path })),
     ),

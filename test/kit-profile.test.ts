@@ -299,21 +299,19 @@ describe("Kit profile routes: ownership stays Hono until edit parity", () => {
     expect(manifest).toMatch(/path:\s*"\/members\/:user"[^}]*route:\s*"profiles\.show"/);
   });
 
-  it("owns both documents and leaves the retired directory and sibling writes out", () => {
+  it("owns the member documents and leaves the retired slash form and sibling writes out", () => {
     const app = "https://next.example.test";
     const get = (path: string, method = "GET") =>
       decideRoute(new Request(new URL(path, app).href, { method }));
     expect(get("/profile")?.path).toBe("/profile");
     expect(get(`/members/${ALICE}`)?.path).toBe("/members/:user");
-    expect(get("/members")).toBeUndefined();
+    expect(get("/members")?.path).toBe("/members");
     expect(get("/members/")).toBeUndefined();
     expect(get(`/members/${ALICE}`, "POST")).toBeUndefined();
     expect(get(`/members/${ALICE}`, "PATCH")).toBeUndefined();
   });
 
-  it("introduces no member directory route or public profile metadata", () => {
-    expect(() => read(join(root, "web/src/routes/members/+page.svelte"))).toThrow();
-    expect(() => read(join(root, "web/src/routes/members/+page.server.ts"))).toThrow();
+  it("keeps the member list out of the profile servers and profiles out of search engines", () => {
     const servers = [profileServer(), memberServer()];
     for (const server of servers) {
       expect(server).not.toMatch(/list|directory|search/i);

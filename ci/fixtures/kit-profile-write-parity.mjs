@@ -471,18 +471,16 @@ export async function assertKitProfileWriteParity({ kit, steam, root, databaseUr
     assert.equal(disabled.status, 400);
     await disabled.body.cancel();
 
-    for (const path of ["/members", "/members/"]) {
-      for (const method of ["GET", "HEAD"]) {
-        const results = await Promise.all(
-          [kit, root].map((origin) => send(origin, path, { method, cookie })),
-        );
-        for (const response of results) {
-          assert.equal(response.status, 404);
-          assert.equal(response.headers.get("x-two-renderer"), "kit");
-          assert.equal(response.headers.getSetCookie().length, 0);
-        }
-        assert.deepEqual(await envelope(results[0]), await envelope(results[1]));
+    for (const method of ["GET", "HEAD"]) {
+      const results = await Promise.all(
+        [kit, root].map((origin) => send(origin, "/members/", { method, cookie })),
+      );
+      for (const response of results) {
+        assert.equal(response.status, 404);
+        assert.equal(response.headers.get("x-two-renderer"), "kit");
+        assert.equal(response.headers.getSetCookie().length, 0);
       }
+      assert.deepEqual(await envelope(results[0]), await envelope(results[1]));
     }
 
     await nativeForm({ kit, root, cookie, moderatorCookie, readProfile, hasLiveOwnerSession });
