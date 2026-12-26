@@ -66,6 +66,32 @@ describe("private wishlist recommendations", () => {
     });
   });
 
+  it("keeps one member's lists out of the next member's answer from the same catalog", () => {
+    const firstMatches = [
+      { igdbId: 9, sharedGenres: ["Arcade", "Racing"] },
+      { igdbId: 8, sharedGenres: ["Racing"] },
+    ];
+    // Games 3 to 6 are on the first member's lists, so a missing one would give those lists away.
+    const next = { ...second, wishlist: [game(9, "copper-trail")] };
+    const nextMatches = [
+      { igdbId: 3, sharedGenres: ["Racing", "Arcade"] },
+      { igdbId: 4, sharedGenres: ["Racing"] },
+      { igdbId: 5, sharedGenres: ["Racing"] },
+      { igdbId: 6, sharedGenres: ["Arcade"] },
+      { igdbId: 8, sharedGenres: ["Racing"] },
+    ];
+    const unknown = { ...second, memberId: "sample-c", wishlist: [] };
+
+    expect(recommendGames(first.memberId, first, catalog)?.matches).toStrictEqual(firstMatches);
+    expect(recommendGames(null, first, catalog)).toBeNull();
+    expect(recommendGames(next.memberId, next, catalog)?.matches).toStrictEqual(nextMatches);
+    expect(recommendGames(unknown.memberId, unknown, catalog)).toStrictEqual({
+      evidence: "unknown",
+      matches: [],
+    });
+    expect(recommendGames(first.memberId, first, catalog)?.matches).toStrictEqual(firstMatches);
+  });
+
   it("distinguishes known nonmatches from missing preferences or undated evidence", () => {
     const genres = new Map([
       [3, ["Racing"]],
