@@ -143,6 +143,15 @@ describe("QA attempt budget", () => {
     expect(takeQaAttempt(client, T0 + 1_000)).toBe(false);
   });
 
+  it("admits exactly one attempt at one second after repeated refusals", () => {
+    const client = "attempt-repeated-refusals";
+    for (let i = 0; i < QA_ATTEMPT_CAPACITY; i++) expect(takeQaAttempt(client, T0)).toBe(true);
+    expect(takeQaAttempt(client, T0 + 300)).toBe(false);
+    expect(takeQaAttempt(client, T0 + 900)).toBe(false);
+    expect(takeQaAttempt(client, T0 + 1_000)).toBe(true);
+    expect(takeQaAttempt(client, T0 + 1_000)).toBe(false);
+  });
+
   it("a refund returns the spent attempt", () => {
     const client = "attempt-refund";
     for (let i = 0; i < QA_ATTEMPT_CAPACITY; i++) expect(takeQaAttempt(client, T0)).toBe(true);
