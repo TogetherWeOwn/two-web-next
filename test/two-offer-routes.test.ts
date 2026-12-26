@@ -497,6 +497,60 @@ describe("/deals carries a Steam offer to the game page", () => {
     ]);
   });
 
+  describe("how long the edge may keep a page a quote changes without showing it", () => {
+    const inSeconds = (seconds: number) => new Date(NOON.getTime() + seconds * 1000).toISOString();
+    const QUOTE_LIFE = 72 * 3600;
+    const row = (over: object = {}) => ({
+      ...dealRows[0]!,
+      observed_at: inSeconds(-96 * 3600),
+      valid_until: inSeconds(86_400),
+      ...over,
+    });
+    const quoted = (checked: number, initialMinor: number, finalMinor: number) => {
+      const quote = { ...alertUpdate.quote, initialMinor, finalMinor };
+      alertUpdate = { ...alertUpdate, observedAt: inSeconds(checked), quote };
+    };
+    /** The lifetime granted to the edge fill for /deals, and the offers on it. */
+    const fill = async () => {
+      const url = new URL("/deals", WEB);
+      let granted: string | undefined;
+      const { deals } = await loadDeals({
+        request: new Request(url, { headers: { "x-two-deals-edge-fill": "1" } }),
+        url,
+        isDataRequest: false,
+        locals: {},
+        setHeaders: (headers: Record<string, string>) => {
+          granted = headers["x-two-deals-edge-document"] ?? granted;
+        },
+      });
+      return [granted, (deals as { price: string }[]).map(({ price }) => text(price))];
+    };
+
+    it("ends when an ended-sale quote expires, because the store offer comes back", async () => {
+      listedDeals = [row()];
+      quoted(3600 - QUOTE_LIFE, 2400, 2400);
+      expect(await fill()).toEqual(["60", []]);
+      quoted(6.5 - QUOTE_LIFE, 2400, 2400);
+      expect(await fill()).toEqual(["5", []]);
+      quoted(0 - QUOTE_LIFE, 2400, 2400);
+      expect(await fill()).toEqual(["60", ["USD 24.00"]]);
+    });
+
+    it("ends when an unpriced offer expires, because the next offer takes its place", async () => {
+      unpriced = "no_price";
+      listedDeals = [row({ valid_until: inSeconds(6.5) })];
+      expect(await fill()).toEqual(["5", []]);
+    });
+
+    it("ends when a quote dated ahead of our clock starts to count", async () => {
+      listedDeals = [row()];
+      quoted(6.5, 2400, 2400);
+      expect(await fill()).toEqual(["5", ["USD 24.00"]]);
+      quoted(6.5 - QUOTE_LIFE, 4800, 3000);
+      expect(await fill()).toEqual(["5", ["USD 30.00"]]);
+    });
+  });
+
   describe("when the stored Kestrel Run deal outlives its quote", () => {
     const offerLink = "/games/kestrel-run?offer=steam%3A9900001&region=us";
 

@@ -1,0 +1,49 @@
+name: Saved edition retention drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Reviewed full main commit SHA
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: two-web-retention-drill
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    # Engineering arms exactly one SHA. A skipped job is never drill evidence.
+    if: >-
+      github.repository == 'TogetherWeOwn/two-web-next' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      inputs.candidate == github.sha && github.workflow_sha == github.sha &&
+      vars.RETENTION_DRILL_SHA == github.sha
+    environment: retention-staging
+    runs-on:
+      group: retention-staging
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Install locked drill dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify the hosted candidate and rehearse recovery
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          REVIEWED_SHA: ${{ vars.RETENTION_DRILL_SHA }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          RETENTION_SUBDOMAIN: ${{ vars.RETENTION_SUBDOMAIN }}
+          RETENTION_VERSION: ${{ vars.RETENTION_VERSION }}
+          RETENTION_TOKEN: ${{ secrets.RETENTION_TOKEN }}
+        run: node ci/retention/drill.mjs --hosted

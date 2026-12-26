@@ -1,4 +1,4 @@
-import { error } from "@sveltejs/kit";
+import { error, redirect } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
@@ -14,7 +14,15 @@ import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
 import { readGroupFeed } from "../../../../../src/games/group-feed";
 import { groupOpening } from "../../../../../src/games/group-opening";
-import { isSameDeal, isSameOffer, offerInUrl } from "../../../../../src/games/offer-selection";
+import { guestGameKey } from "../../../../../src/games/guest-games";
+import { guestGames, saveResult } from "../../../../../src/games/guest-games-route";
+import {
+  gameOfferHref,
+  isSameDeal,
+  isSameOffer,
+  offerInUrl,
+  offerKey,
+} from "../../../../../src/games/offer-selection";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
@@ -36,6 +44,15 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const slug = gameSlugFromPath(url.pathname);
   if (!slug || params.slug !== slug || env.IGDB_GAMES_ENABLED !== "true")
     error(404, "Game not found");
+  const asked = offerInUrl(url);
+  const guest =
+    accountGameListsEnabled(env) && (await guestGames(request, env.SESSION_SECRET)).games;
+  const guestKeys = new Set(guest ? guest.map(guestGameKey) : []);
+  const saved = !!asked && guestKeys.has(guestGameKey(asked));
+  // The save arrived, so the address to reload or share carries no result.
+  if (saved && url.searchParams.has("saved"))
+    redirect(303, `${gameOfferHref(slug, asked)}#saved-games`);
+  const failed = asked && saveResult(request, url);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
   const isGet = request.method === "GET";
   const membersVisible = steamLinkingOrigin(env) === url.origin;
@@ -83,7 +100,6 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const gda = isGet && gdaReadClient(env);
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
   const includeGlobalRank = !!ranks && env.GDA_GLOBAL_RANK_ENABLED === "true";
-  const asked = offerInUrl(url);
   const [{ game, prices, blended, offer, gameId }, upcomingEvents] = await Promise.all([
     gda
       ? measureGameDetailPhase(request, "game_data", () =>
@@ -132,6 +148,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const community = membersVisible ? game.community : null;
   if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
   const indexEnabled = env.GAMES_INDEX_ENABLED === "true";
+  const savable = asked && offer && gameId && offer.state !== "not_listed";
   const withSortHref = <Rank extends { key: string }>(rank: Rank) => ({
     ...rank,
     sortHref: indexEnabled ? rankSortHrefs.get(rank.key) : undefined,
@@ -184,6 +201,25 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     catalogTitle: local.name,
     prices: listedPrices,
     ...(asked && { selectedOffer: { offer, withheld, group } }),
+    ...(guest && {
+      guest: {
+        games: guest,
+        persisted: !failed,
+        full: failed === "full",
+        returnTo: asked ? gameOfferHref(slug, asked) : `/games/${slug}`,
+        saved,
+        save:
+          savable && !saved
+            ? {
+                offer: offerKey(asked),
+                region: asked.region,
+                name,
+                edition: offer.edition ?? "",
+                platform: offer.platform ?? "",
+              }
+            : null,
+      },
+    }),
     reviews: gameReviewsEnabled(env)
       ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
       : null,
