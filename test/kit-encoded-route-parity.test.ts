@@ -829,6 +829,17 @@ const PARITY_CASES: readonly ParityCase[] = [
     expectedStatus: 200,
   },
   {
+    id: "/saved-games",
+    method: "POST",
+    plain: "/saved-games",
+    encoded: "/saved%2dgames",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "intent=save&game=alpha&offer=xbox%3A9NALPHA&region=us&name=Alpha&edition=&platform=",
+    expectedStatus: 303,
+    flags: STEAM_FLAGS,
+    checkCrossOrigin: true,
+  },
+  {
     id: "/sitemap.xml",
     method: "GET",
     plain: "/sitemap.xml",
@@ -1100,6 +1111,9 @@ describe("percent-encoded route parity across the whole Kit route list", () => {
       "/account/%ZZ",
       "/account/%E0%A4%A",
       "/account/games/__data.json",
+      "/saved%252dgames",
+      "/saved%2Fgames",
+      "/saved-games/__data.json",
     ];
     for (const path of refusedPosts) {
       const response = await site.request(
