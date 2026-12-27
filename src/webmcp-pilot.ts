@@ -1,3 +1,5 @@
+import { decodeSinglePath } from "./http/path";
+
 export const WEBMCP_PILOT_SCRIPT = '<script src="/islands/model-context.js" defer></script>';
 
 export function webmcpPilotEnabled(env: { WEBMCP_PILOT_ENABLED?: string }): boolean {
@@ -21,12 +23,15 @@ export function isWebmcpPilotPath(path: string): boolean {
 }
 
 export async function withWebmcpPilot(request: Request, response: Response): Promise<Response> {
+  const decoded = decodeSinglePath(new URL(request.url).pathname);
   if (
     request.method !== "GET" ||
     request.headers.has("x-two-island") ||
     response.status !== 200 ||
     !response.headers.get("content-type")?.includes("text/html") ||
-    !isWebmcpPilotPath(new URL(request.url).pathname)
+    !decoded ||
+    decoded.includes("%") ||
+    !isWebmcpPilotPath(decoded)
   )
     return response;
 

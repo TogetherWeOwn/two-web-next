@@ -159,7 +159,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
 
     for (const [pathname, method] of [
       [path, "GET"],
-      [path.replace("/7/", "/%37/"), "POST"],
+      [path.replace("/7/", "/%2537/"), "POST"],
       [path.replace("/7/", "/7.1/"), "POST"],
       [path.replace("/redispatch", "/preview"), "POST"],
     ] as const) {
@@ -170,6 +170,16 @@ describe("staging one-row guarded re-dispatch admission", () => {
     const crossOrigin = await throughHook(path, "POST", "https://outside.invalid");
     expect(crossOrigin.status).toBe(403);
     expect(await crossOrigin.json()).toEqual({ error: "cross_origin", request_id: requestId });
+    const encodedCrossOrigin = await throughHook(
+      path.replace("/7/", "/%37/"),
+      "POST",
+      "https://outside.invalid",
+    );
+    expect(encodedCrossOrigin.status).toBe(403);
+    expect(await encodedCrossOrigin.json()).toEqual({
+      error: "cross_origin",
+      request_id: requestId,
+    });
     expect(resolve).not.toHaveBeenCalled();
     expect(loadCandidate).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
@@ -183,6 +193,15 @@ describe("staging one-row guarded re-dispatch admission", () => {
     expect(loadCandidate).toHaveBeenCalledExactlyOnceWith(bindings, 7);
     expect(dispatch).toHaveBeenCalledExactlyOnceWith(replayCandidate.eventKey, expect.any(String));
     expect(mocks.audit).toHaveBeenCalledTimes(1);
+
+    const encodedAdmitted = await throughHook(path.replace("/7/", "/%37/"));
+    expect(encodedAdmitted.status).toBe(200);
+    expect(encodedAdmitted.headers.get("x-two-renderer")).toBe("kit");
+    expect(await encodedAdmitted.json()).toEqual({
+      redispatched: true,
+      ...replayCandidate.preview,
+    });
+    expect(resolve).toHaveBeenCalledTimes(2);
   });
 
   it("correlates an unexpected Kit adapter failure without loading or dispatching the row", async () => {
@@ -230,7 +249,7 @@ describe("staging one-row guarded re-dispatch admission", () => {
     };
     for (const [method, suffix] of [
       ["GET", "7/redispatch"],
-      ["POST", "%37/redispatch"],
+      ["POST", "%2537/redispatch"],
       ["POST", "7/extra/redispatch"],
       ["POST", "7/redispatch/"],
     ]) {
