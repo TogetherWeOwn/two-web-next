@@ -18,7 +18,7 @@ import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
 import { safeRequestId } from "../request-log";
 
 import { loginIntendedCookie, takeLoginReturn } from "../return-journey";
-import { parseModeratorRoleIds, recomputeModerator } from "../roles";
+import { checkModerator, parseModeratorRoleIds } from "../roles";
 import { hashToken, type SessionStore } from "../sessions";
 import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle } from "../throttle";
 
@@ -165,24 +165,27 @@ export async function completeDiscordLogin(
       kind: join,
     });
 
-  const moderator = botBlank
-    ? false
-    : await recomputeModerator({
+  const modCheck = botBlank
+    ? { moderator: false, membership: "unknown" as const }
+    : await checkModerator({
         guildId: env.DISCORD_GUILD_ID,
         userId: user.id,
         botToken: env.DISCORD_BOT_TOKEN,
         moderatorRoleIds: parseModeratorRoleIds(env.DISCORD_MODERATOR_ROLE_IDS),
       });
+  const moderator = modCheck.moderator;
 
   const member = join === "joined" || join === "already_member";
   // Without an answer about this person, the session gets no member access, but the saved
   // membership stays: price alerts, Steam sync and the leaderboard depend on it.
+  // A definitive Unknown Member (404 code 10007) from the follow-up lookup proves they left.
   const unanswered =
-    botBlank ||
-    join === "rate_limited" ||
-    join === "unauthorized" ||
-    join === "provider_outage" ||
-    join === "transport_failure";
+    modCheck.membership !== "not_member" &&
+    (botBlank ||
+      join === "rate_limited" ||
+      join === "unauthorized" ||
+      join === "provider_outage" ||
+      join === "transport_failure");
   await issueLoginSession(
     { request, env, requestId, appendCookie },
     store,
