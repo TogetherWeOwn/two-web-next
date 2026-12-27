@@ -104,6 +104,7 @@ async function runBoundStatement<T>(
 type StatementOutcome<T> =
   | { kind: "ok"; value: T }
   | { kind: "failed"; error: unknown }
+  | { kind: "begin-lost"; error: unknown }
   | { kind: "connection-lost"; error: unknown; loss: unknown };
 
 async function runReservedStatement<T>(
@@ -131,9 +132,13 @@ async function runReservedStatement<T>(
     return { kind: "ok", value: results[1] as T };
   } catch (error) {
     if (isConnectionLost(error)) {
+      if (!open) return { kind: "begin-lost", error };
       return { kind: "connection-lost", error, loss: error };
     }
-    if (open && !committing && (error as { index?: number }).index !== 2) {
+    // A cancelled COMMIT can leave PostgreSQL in a failed transaction. A grouped
+    // retry must clear it before the next sibling can use this same reservation.
+    const commitFailed = committing || (error as { index?: number }).index === 2;
+    if (open && (!commitFailed || begin === "begin read only")) {
       try {
         await connection.unsafe("rollback");
       } catch (rollbackError) {
@@ -210,6 +215,13 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
         case "failed":
           read.reject(outcome.error);
           break;
+        case "begin-lost":
+          // No batch was sent. Keep this read first on the next already queued lease.
+          queue.alone = true;
+          queue.waiting.unshift(...reads.slice(i));
+          rejectStranded(queue, outcome.error);
+          connection.release();
+          return;
         case "connection-lost":
           read.reject(outcome.error);
           queue.waiting.unshift(...reads.slice(i + 1));

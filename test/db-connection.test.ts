@@ -774,7 +774,7 @@ describe("per-request statement bound adapters (offline)", () => {
   it.each([
     ["backend termination", terminated],
     ["socket cut", closed],
-  ] as const)("keeps both survivors after %s at the first BEGIN after rollback", async (_, loss) => {
+  ] as const)("keeps both reads after %s at BEGIN following rollback", async (_, loss) => {
     const error = Object.assign(new Error("division by zero"), { code: "22012" });
     const { unsafe, calls, batches, reserves } = leaseDouble(
       { index: 1, error },
@@ -794,7 +794,8 @@ describe("per-request statement bound adapters (offline)", () => {
       [["UPDATE t SET a = 1"]],
       [["SELECT a FROM t"]],
     ]);
-    expect(calls).toContain("unsafe:rollback");
+    expect(calls.indexOf("unsafe:rollback")).toBeGreaterThan(0);
+    expect(calls[calls.indexOf("unsafe:rollback") + 1]).toBe("release");
     expect(batches()).toEqual([
       group("SELECT 1 / 0", "SELECT 2", "SELECT 3"),
       one("SELECT 2"),
@@ -810,13 +811,19 @@ describe("per-request statement bound adapters (offline)", () => {
     const error = Object.assign(new Error("cancelled"), { code: "57014" });
     const { unsafe, calls, reserves } = leaseDouble(
       { index: 2, error, statement: "unsafe:SELECT 2" },
-      { losses: [{ at: "begin", error: closed() }, { at: "begin", error: closed() }] },
+      {
+        losses: [
+          { at: "begin", error: closed() },
+          { at: "begin", error: closed() },
+        ],
+      },
     );
     const settled = await Promise.allSettled([
       unsafe("SELECT 1").values(),
       unsafe("SELECT 2").values(),
       unsafe("SELECT 3").values(),
     ]);
+    expect(settled[0]).toEqual({ status: "fulfilled", value: [["SELECT 1"]] });
     expect(settled[1]).toEqual({ status: "rejected", reason: error });
     expect(settled[2]).toEqual({ status: "fulfilled", value: [["SELECT 3"]] });
     expect(calls.slice(calls.indexOf(one("SELECT 2")))).toEqual([
