@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import {
   KIT_EVENT_COLLECTION_ROUTE,
@@ -80,12 +80,10 @@ export async function assertEventReadsParity({ root, installed, databaseUrl }) {
     sessions.push(hash);
     await sql`insert into web_sessions (token_hash, status_hash, user_id, username, member, moderator, expires_at)
       values (${hash}, ${hash}, ${userId}, 'Synthetic API Reader', true, ${moderator}, now() + interval '15 minutes')`;
-    const signed = await generateSignedCookie(
-      SESSION_COOKIE,
-      token,
-      FIXTURE_SECRETS.SESSION_SECRET,
-      { path: "/", secure: true },
-    );
+    const signed = await serializeSigned(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
+      path: "/",
+      secure: true,
+    });
     return signed.split(";", 1)[0];
   }
 

@@ -1,17 +1,13 @@
-import { Hono } from "hono";
+import { formFields, requestContext, type Context } from "../src/http/context";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import {
-  BODY_LIMIT_BYTES,
-  bodyLimitClass,
-  requestBodyLimit,
-  type BodyClass,
-} from "../src/body-limit";
-import rawApp from "../src/index";
+import { BODY_LIMIT_BYTES, requestBodyLimit, type BodyClass } from "../src/body-limit";
+import { siteRouteInventory } from "./helpers/route-inventory";
+import { sharedWriteCaps } from "./helpers/write-caps";
 import app from "./app";
-import { cspReportsRoute, MAX_CSP_REPORT_BYTES } from "../src/csp-reports";
+import { MAX_CSP_REPORT_BYTES } from "../src/csp-reports";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { QA_HEADER } from "../src/qa";
 
 const ERROR = {
@@ -21,73 +17,34 @@ const ERROR = {
 const encoder = new TextEncoder();
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const writeRoutes = new Map<string, BodyClass | undefined>();
-for (const route of rawApp.routes.filter((r) => MUTATING.has(r.method))) {
-  const key = `${route.method} ${route.path}`;
-  writeRoutes.set(key, bodyLimitClass(route.handler) ?? writeRoutes.get(key));
+const writeRoutes = new Map<string, BodyClass>([
+  ...Object.entries(sharedWriteCaps),
+  ["POST /__probe/voice-move/session", "action"],
+  ["POST /api/agent-events", "agent"],
+  ["POST /mcp", "mcp"],
+  ["PATCH /members/:user", "form"],
+  ["POST /members/:user", "form"],
+  ["POST /e/:key/rsvp", "action"],
+  ["PUT /events/:key/rsvp", "action"],
+  ["DELETE /events/:key/rsvp", "action"],
+]);
+for (const method of MUTATING) {
+  writeRoutes.set(`${method} /admin/ops-overrides`, "action");
+  writeRoutes.set(`${method} /admin/queue/source-evidence/:id`, "action");
 }
 
-const CSP_ROUTE = "POST /csp-reports";
-
 describe("every registered write route is body-limited", () => {
-  it("recognizes the actual limiter through nested Hono error-handler mounts", async () => {
-    const child = new Hono<{ Bindings: Env }>();
-    child.onError((_error, c) => c.text("Child failure", 500));
-    child.post("/x", requestBodyLimit("action"), (c) => c.body(null, 204));
-    const middle = new Hono<{ Bindings: Env }>();
-    middle.onError((_error, c) => c.text("Middle failure", 500));
-    middle.route("/child", child);
-    const parent = new Hono<{ Bindings: Env }>();
-    parent.route("/mount", middle);
-    expect(parent.routes.map((route) => bodyLimitClass(route.handler))).toEqual([
-      "action",
-      undefined,
-    ]);
-    const response = await parent.request("/mount/child/x", {
-      method: "POST",
-      body: "x".repeat(BODY_LIMIT_BYTES.action + 1),
-    });
-    expect(response.status).toBe(413);
-    expect(await response.text()).toContain("That request is too large");
-    const cyclic = () => {};
-    Reflect.set(cyclic, "__COMPOSED_HANDLER", cyclic);
-    expect(bodyLimitClass(cyclic)).toBeUndefined();
-    expect(bodyLimitClass(null)).toBeUndefined();
-  });
-
-  it("has a route limiter everywhere except the already-capped CSP sink", () => {
-    expect(writeRoutes.size).toBeGreaterThan(10);
-    expect([...writeRoutes].filter(([key, kind]) => !kind && key !== CSP_ROUTE)).toEqual([]);
-    expect(
-      rawApp.routes.some(
-        (r) => `${r.method} ${r.path}` === CSP_ROUTE && r.handler === cspReportsRoute,
-      ),
-    ).toBe(true);
+  it("exercises every write cap including the separate CSP sink", () => {
+    const writes = siteRouteInventory()
+      .filter((r) => MUTATING.has(r.method))
+      .map((r) => `${r.method} ${r.path}`);
+    expect(writes.sort()).toEqual([...writeRoutes.keys(), "POST /csp-reports"].sort());
     expect(MAX_CSP_REPORT_BYTES).toBe(8192);
-    const allPaths = [
-      ...new Set(rawApp.routes.filter((r) => r.method === "ALL").map((r) => r.path)),
-    ];
-    expect(allPaths.sort()).toEqual(
-      [
-        "/*",
-        "/admin/*",
-        "/admin/queue/*",
-        "/events/:key/rsvp",
-        "/leaderboards/members",
-        "/members/*",
-        "/profile",
-      ].sort(),
-    );
   });
 
   it.each(["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])(
     "%s operator override refusal uses the action cap before its 405",
     async (method) => {
-      const handlers = rawApp.routes.filter(
-        (route) => route.method === method && route.path === "/admin/ops-overrides",
-      );
-      expect(handlers.length).toBeGreaterThan(0);
-      expect(handlers.some((route) => bodyLimitClass(route.handler) === "action")).toBe(true);
       const remote = vi
         .spyOn(globalThis, "fetch")
         .mockRejectedValue(new Error("unexpected upstream"));
@@ -114,91 +71,89 @@ describe("every registered write route is body-limited", () => {
     },
   );
 
-  it.each(
-    [...writeRoutes].filter(
-      (entry): entry is [string, BodyClass] =>
-        entry[1] !== undefined && entry[0] !== "POST /api/agent-events",
-    ),
-  )("%s accepts its cap and refuses cap+1 before parsing or writing", async (key, kind) => {
-    const [method, pattern] = key.split(" ");
-    const path = pattern!
-      .replace(":identity", "qa-member")
-      .replace(":key", "test-event")
-      .replace(":user", "111111111111111111")
-      .replace(":id", "1");
-    const max = BODY_LIMIT_BYTES[kind];
-    for (const bytes of [max, max + 1]) {
-      const store = createMemorySessionStore();
-      const token = newSessionToken();
-      await store.create({
-        tokenHash: await hashToken(token),
-        userId: "111111111111111111",
-        username: "mod",
-        avatar: null,
-        member: true,
-        moderator: true,
-        expiresAt: new Date(Date.now() + 3600_000),
-      });
-      const env = {
-        APP_URL: "https://next.togetherweown.com",
-        QA_AUTH_TOKEN: "test-only-qa-token-with-32-plus-chars",
-        STAGING_VOICE_MOVE_ENABLED: "true",
-        SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
-        SESSION_STORE: store,
-        ...(key === "POST /admin/queue/failed/:id/redispatch"
-          ? {
-              QUEUE_RECONCILE_PREVIEW_ENABLED: "true",
-              QUEUE_RECONCILE_OPERATOR_ID: "111111111111111111",
-            }
-          : {}),
-      } as unknown as Env;
-      const cookie = (
-        await serializeSigned("__Host-two_session", token, env.SESSION_SECRET, {
-          path: "/",
-          secure: true,
-        })
-      ).split(";")[0]!;
-      const response = await app.request(
-        path,
-        {
-          method,
-          body: "x".repeat(bytes),
-          headers: {
-            cookie,
-            origin: env.APP_URL,
-            accept: "application/json",
-            "content-type": "application/json",
-            ...(path === "/__probe/alert" ? { [QA_HEADER]: env.QA_AUTH_TOKEN! } : {}),
-            ...(path.startsWith("/auth/qa/") ? { [QA_HEADER]: env.QA_AUTH_TOKEN! } : {}),
-          },
-        },
-        env,
-      );
-      if (bytes === max) expect(response.status).not.toBe(413);
-      else if (key === "POST /mcp") {
-        expect(response.status).toBe(413);
-        expect(await response.json()).toEqual({
-          jsonrpc: "2.0",
-          id: null,
-          error: {
-            code: -32600,
-            message: ERROR.message,
-            data: { next: expect.any(String), request_id: expect.any(String) },
-          },
+  it.each([...writeRoutes].filter(([key]) => key !== "POST /api/agent-events"))(
+    "%s accepts its cap and refuses cap+1 before parsing or writing",
+    async (key, kind) => {
+      const [method, pattern] = key.split(" ");
+      const path = pattern!
+        .replace(":identity", "qa-member")
+        .replace(":key", "test-event")
+        .replace(":user", "111111111111111111")
+        .replace(":store", "humble-bundle")
+        .replace(":id", "1");
+      const max = BODY_LIMIT_BYTES[kind];
+      for (const bytes of [max, max + 1]) {
+        const store = createMemorySessionStore();
+        const token = newSessionToken();
+        await store.create({
+          tokenHash: await hashToken(token),
+          userId: "111111111111111111",
+          username: "mod",
+          avatar: null,
+          member: true,
+          moderator: true,
+          expiresAt: new Date(Date.now() + 3600_000),
         });
-      } else {
-        expect(response.status).toBe(413);
-        expect(await response.json()).toMatchObject(ERROR);
+        const env = {
+          APP_URL: "https://next.togetherweown.com",
+          QA_AUTH_TOKEN: "test-only-qa-token-with-32-plus-chars",
+          STAGING_VOICE_MOVE_ENABLED: "true",
+          SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
+          SESSION_STORE: store,
+          ...(key === "POST /admin/queue/failed/:id/redispatch"
+            ? {
+                QUEUE_RECONCILE_PREVIEW_ENABLED: "true",
+                QUEUE_RECONCILE_OPERATOR_ID: "111111111111111111",
+              }
+            : {}),
+        } as unknown as Env;
+        const cookie = (
+          await serializeSigned("__Host-two_session", token, env.SESSION_SECRET, {
+            path: "/",
+            secure: true,
+          })
+        ).split(";")[0]!;
+        const response = await app.request(
+          path,
+          {
+            method,
+            body: "x".repeat(bytes),
+            headers: {
+              cookie,
+              origin: env.APP_URL,
+              accept: "application/json",
+              "content-type": "application/json",
+              ...(path === "/__probe/alert" ? { [QA_HEADER]: env.QA_AUTH_TOKEN! } : {}),
+              ...(path.startsWith("/auth/qa/") ? { [QA_HEADER]: env.QA_AUTH_TOKEN! } : {}),
+            },
+          },
+          env,
+        );
+        if (bytes === max) expect(response.status).not.toBe(413);
+        else if (key === "POST /mcp") {
+          expect(response.status).toBe(413);
+          expect(await response.json()).toEqual({
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32600,
+              message: ERROR.message,
+              data: { next: expect.any(String), request_id: expect.any(String) },
+            },
+          });
+        } else {
+          expect(response.status).toBe(413);
+          expect(await response.json()).toMatchObject(ERROR);
+        }
       }
-    }
-  });
+    },
+  );
 });
 
 describe("parser and error compatibility", () => {
   it("preserves raw JSON bytes and advertised length after counting", async () => {
-    const api = new Hono<{ Bindings: Env }>();
-    api.post("/x", requestBodyLimit("agent"), async (c) =>
-      c.json({ text: await c.req.text(), length: c.req.header("content-length") }),
+    const api = fixture("agent", async (c) =>
+      c.json({ text: await c.req.raw.text(), length: c.req.header("content-length") }),
     );
     const body = '{ "description": "Unicode 😀", "op": "create" }';
     const length = String(encoder.encode(body).byteLength);
@@ -213,10 +168,7 @@ describe("parser and error compatibility", () => {
   it.each([false, true])(
     "keeps form parsing and duplicate trap values intact (multipart: %s)",
     async (multipart) => {
-      const form = new Hono<{ Bindings: Env }>();
-      form.post("/x", requestBodyLimit("form"), async (c) =>
-        c.json(await c.req.parseBody({ all: true })),
-      );
+      const form = fixture("form", async (c) => c.json(await formFields(c.req.raw, true)));
       const body = multipart ? new FormData() : new URLSearchParams();
       body.append("bio", "😀 bio");
       body.append("website", "");
@@ -227,8 +179,7 @@ describe("parser and error compatibility", () => {
   );
 
   it("uses the static branded error for browsers and JSON for API paths", async () => {
-    const api = new Hono<{ Bindings: Env }>();
-    api.post("/api/x", requestBodyLimit("action"), (c) => c.body(null, 204));
+    const api = fixture("action");
     const body = "private-request-marker".repeat(300);
     const json = await api.request("/api/x", { method: "POST", body });
     expect(json.status).toBe(413);
@@ -262,12 +213,18 @@ describe("parser and error compatibility", () => {
   });
 });
 
-function fixture(kind: keyof typeof BODY_LIMIT_BYTES) {
-  const app = new Hono<{ Bindings: Env }>();
-  app.post("/x", requestBodyLimit(kind), async (c) =>
-    c.json({ bytes: (await c.req.arrayBuffer()).byteLength }),
-  );
-  return app;
+function fixture(
+  kind: BodyClass,
+  handle = async (c: Context) => c.json({ bytes: (await c.req.raw.arrayBuffer()).byteLength }),
+) {
+  return {
+    async request(input: string | Request, init?: RequestInit) {
+      const req =
+        typeof input === "string" ? new Request(new URL(input, "https://two.test"), init) : input;
+      const c = requestContext(req, { env: {} as Env });
+      return (await requestBodyLimit(kind)(c, async () => {})) ?? handle(c);
+    },
+  };
 }
 
 for (const kind of Object.keys(BODY_LIMIT_BYTES) as (keyof typeof BODY_LIMIT_BYTES)[]) {

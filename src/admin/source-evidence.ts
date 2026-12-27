@@ -165,10 +165,6 @@ export function sourceEvidenceMethodRefused<E extends { Bindings: Env }>(c: Cont
   return c.json({ error: "method_not_allowed" }, 405);
 }
 
-export function sourceEvidenceHandler<E extends { Bindings: Env }>(c: Context<E>) {
-  return sourceEvidenceResponse(c, () => c.req.param?.("id"));
-}
-
 function sourceEvidenceContext(request: Request, env: Env, requestId?: string) {
   const c = requestContext<{ Bindings: Env }>(request, {
     env,

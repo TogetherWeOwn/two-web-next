@@ -1,59 +1,42 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import app from "../src/index";
+import app from "./app";
+import { siteRouteInventory } from "./helpers/route-inventory";
+import { isSameOriginAllowed as allowHook } from "../src/route-ownership";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env as memberEnv, MODERATOR } from "./helpers/member-data";
-import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "../src/same-origin";
-import { isSameOriginAllowed } from "../src/http/same-origin";
+import { crossOriginRefusal } from "../src/same-origin";
+import {
+  isSameOriginAllowed,
+  SAME_ORIGIN_EXEMPTIONS,
+  UNSAFE_METHODS,
+} from "../src/http/same-origin";
 import { fetchApp } from "./helpers/fetch-app";
 
 const env: Env = { ...memberEnv, APP_URL: "https://two.test/" };
 const forbidden = { error: "cross_origin", request_id: expect.any(String) };
 
 function fixture() {
-  const app = new Hono<{ Bindings: Env }>();
   const effect = vi.fn();
-  app.use("*", sameOrigin);
-  app.all("*", (c) => {
+  const fetch = async (request: Request, env: Env) => {
+    const c = requestContext(request, { env });
+    if (!allowHook(request, env.APP_URL)) return crossOriginRefusal(c);
     effect();
     return c.json({ ok: true });
-  });
-  return { app, effect };
-}
-
-// Hono records middleware and handlers together. Audit registration order,
-// including ALL handlers (such as RSVP's 405 fallback), without deduplicating
-// away a newly added unguarded handler or a duplicate guard.
-function assertGuarded(router: typeof app) {
-  const guards = router.routes.filter((r) => r.handler === sameOrigin);
-  expect(guards).toHaveLength(1);
-  expect(guards[0]).toMatchObject({ method: "ALL", path: "/*" });
-  const guardIndex = router.routes.indexOf(guards[0]!);
-  expect(guardIndex).toBe(3);
-  expect(router.routes[0]).toMatchObject({ method: "ALL", path: "/*" });
-  expect(router.routes[1]).toMatchObject({ method: "ALL", path: "/*" });
-  expect(router.routes[2]).toMatchObject({ method: "ALL", path: "/*" });
-  const unsafe = router.routes.filter((r) => UNSAFE_METHODS.some((m) => m === r.method));
-  expect(unsafe.length).toBeGreaterThan(0);
-  for (const exemption of SAME_ORIGIN_EXEMPTIONS) {
-    expect(unsafe.some((r) => r.method === exemption.method && r.path === exemption.path)).toBe(
-      true,
-    );
-  }
-  for (const [index, route] of router.routes.entries()) {
-    if (route.handler === sameOrigin || (route.method === "ALL" && route.path === "/*")) continue;
-    if (route.method === "ALL" || UNSAFE_METHODS.some((m) => m === route.method)) {
-      expect(index, `${route.method} ${route.path} must follow the global guard`).toBeGreaterThan(
-        guardIndex,
-      );
-    }
-  }
+  };
+  return {
+    app: {
+      fetch,
+      request: (url: string, init: RequestInit, env: Env) => fetch(new Request(url, init), env),
+    },
+    effect,
+  };
 }
 
 const writes = [
   ...new Map(
-    app.routes.flatMap((r) => {
+    siteRouteInventory().flatMap((r) => {
       const methods = r.method === "ALL" && !r.path.includes("*") ? UNSAFE_METHODS : [r.method];
       return methods
         .filter((method) => UNSAFE_METHODS.some((m) => m === method))
@@ -67,7 +50,7 @@ const guarded = writes.filter(
 
 describe("mounted route same-origin audit", () => {
   it("covers every unsafe registration and only the documented machine exemptions", () => {
-    assertGuarded(app);
+    for (const exemption of SAME_ORIGIN_EXEMPTIONS) expect(writes).toContainEqual(exemption);
     expect(SAME_ORIGIN_EXEMPTIONS).toEqual([
       { method: "POST", path: "/api/agent-events" },
       { method: "POST", path: "/csp-reports" },
@@ -75,20 +58,6 @@ describe("mounted route same-origin audit", () => {
     ]);
     expect(guarded.length).toBeGreaterThan(0);
     expect(guarded).toContainEqual({ method: "POST", path: "/__probe/alert" });
-  });
-
-  it("detects an unsafe handler registered before the guard", () => {
-    const unguarded = new Hono<{ Bindings: Env }>();
-    unguarded.post("/bypass", (c) => c.text("unsafe"));
-    unguarded.route("/", app);
-    expect(() => assertGuarded(unguarded)).toThrow();
-  });
-
-  it("detects an extra ALL wildcard registered before the guard", () => {
-    const unguarded = new Hono<{ Bindings: Env }>();
-    unguarded.all("*", (c) => c.text("unsafe"));
-    unguarded.route("/", app);
-    expect(() => assertGuarded(unguarded)).toThrow();
   });
 
   it.each(guarded)(
@@ -192,7 +161,7 @@ describe("framework-neutral same-origin decision", () => {
   });
 });
 
-describe("same-origin middleware", () => {
+describe("same-origin guard", () => {
   it.each(UNSAFE_METHODS)("refuses untrusted %s before any downstream effect", async (method) => {
     const { app, effect } = fixture();
     const cases: HeadersInit[] = [

@@ -87,7 +87,7 @@ Legacy-only aliases ([TOG-11156](/TOG/issues/TOG-11156)); request proof:
 `test/legacy-redirects.test.ts`. Post-cutover vanity aliases; request proof:
 `test/vanity-redirects.test.ts`. GET and automatic HEAD share this behavior.
 
-| Legacy method + Hono pattern | Status | Location | Query policy |
+| Legacy method + path pattern | Status | Location | Query policy |
 |---|---|---|---|
 | `GET /admin/events/create` | 301 | `/admin/events/new` | Drop all |
 | `GET /admin/events/:key/edit` | 301 | `/admin/events/:key` | Drop all |
@@ -187,19 +187,15 @@ to an error page, on the Next candidate in both phases.
 
 ## Current mounted registration inventory
 
-Guard: `test/route-inventory.test.ts`; snapshot: `test/fixtures/route-inventory.json`.
-This table records the current Worker, not an assertion that every legacy parity
-feature is finished. It includes `ALL` middleware and the RSVP 405 fallback.
-Stacked handlers at the same method/path are one entry; the exposure and throttle
-audits separately pin middleware multiplicity. Hono does not register automatic
-HEAD handling or static-asset bindings as separate routes here.
+The guard in `test/route-inventory.test.ts` checks the frozen method and path
+pairs in `test/fixtures/route-inventory.json` against the Kit manifest, endpoint
+families and form actions. The table keeps the established path notation and
+`ALL` labels for hook gates and the RSVP method refusal. Automatic HEAD and
+static asset bindings have no separate rows.
 
-Auth classes are **reviewed policy labels** in `test/helpers/route-inventory.ts`,
-not proof inferred from handler bodies. Removing every `ALL` registration at a
-scoped member/admin gate changes the mounted classification. Removing just one
-stacked handler (for example, the member gate but not the access logger) is not
-detected here; the exposure inventory pins multiplicity, and the existing
-role/owner/bearer/QA behavioral tests prove authorization. `public-draft-moderator` means
+The auth labels in `test/helpers/route-inventory.ts` describe reviewed policy.
+Role, owner, bearer, QA and audit tests check whether the handlers enforce it.
+`public-draft-moderator` means
 public records are public, drafts require a moderator; `member-decoy` means genuine
 RSVP writes require membership but honeypot decoys intentionally bypass auth.
 `oauth-state` is an OAuth callback's signed state, not an existing login session.
@@ -211,7 +207,7 @@ the existing control bearer admits it, never a moderator session. It is dark
 without separately provisioned runtime configuration; no dashboard write ships.
 Public routes may read optional sessions; this does not promise zero DB queries.
 
-| Registered method + Hono pattern | Auth class | Test reference / mapping |
+| Method and route pattern | Auth class | Test reference / mapping |
 |---|---|---|
 | `ALL /*` | middleware | member-exposure: global security headers |
 | `ALL /admin/*` | moderator | member-exposure: mounted admin gate |
@@ -332,12 +328,12 @@ production/staging-host configurations; no live database or network is used.
 
 ### Updating the inventory
 
-1. Review the added/removed method, exact Hono pattern and auth policy. Keep
-   scoped `ALL` registrations and the RSVP fallback; do not hide them by filtering.
+1. Review the added/removed method, exact route pattern and auth policy. Keep
+   scoped `ALL` labels and the RSVP fallback; do not hide them by filtering.
 2. Update the snapshot and the auth classifier if the reviewed policy changes.
 3. Add `// route-inventory: METHOD /pattern` to the existing owning `.test.ts`
    file. Use the canonical mounted path even when a test requests a concrete key
-   or a child router. The guard excludes its own test files and JSON fixtures;
+   or an encoded alias. The guard excludes its own test files and JSON fixtures;
    arbitrary URL substrings, method mismatches and prose are not references.
 4. Add an exact backticked method/pattern row here or in `docs/parity.md` with
    its mapping or intentional divergence. Remove obsolete test-reference comments

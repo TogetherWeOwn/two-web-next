@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
 import { withFixtureCleanup } from "./kit-worker-lifecycle.mjs";
@@ -120,7 +120,7 @@ export async function assertEventMarkdownParity({
     await sql`insert into web_sessions (token_hash, status_hash, user_id, username, member, moderator, expires_at)
       values (${sessionHash}, ${sessionHash}, '900000000000009136', 'Synthetic Markdown Moderator', true, true, now() + interval '15 minutes')`;
     const moderator = (
-      await generateSignedCookie(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
+      await serializeSigned(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
         path: "/",
         secure: true,
       })

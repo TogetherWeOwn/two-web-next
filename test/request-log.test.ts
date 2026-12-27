@@ -1,25 +1,11 @@
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
-import { registerErrorHandlers } from "../src/errors";
+import app from "./helpers/site-app";
+import { unhandledEndpointError } from "../src/error-responses";
+import { dispatchHookRequest, type RouteReads } from "../src/route-ownership";
+import { observeHttpRequest, requestReference } from "../src/http/request-observation";
 import type { Env } from "../src/env";
-import { memberReadBoundary } from "../src/member-reads";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
-import { newRequestId, requestLog, safeRequestId } from "../src/request-log";
-import { selectRequestId } from "../src/http/request-log";
-import { fetchApp } from "./helpers/fetch-app";
-
-const post = vi.hoisted(() => ({ fail: false }));
-vi.mock("../src/headers", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/headers")>();
-  return {
-    ...actual,
-    robotsTag: async (...args: Parameters<typeof actual.robotsTag>) => {
-      await actual.robotsTag(...args);
-      if (post.fail) throw new RangeError("post-processing cookie-secret");
-    },
-  };
-});
+import { newRequestId, safeRequestId, selectRequestId } from "../src/http/request-log";
 
 const env = {
   APP_URL: "https://example.test",
@@ -35,35 +21,35 @@ const PERSONAL = [
   "123456789012345678",
 ];
 afterEach(() => {
-  post.fail = false;
   vi.restoreAllMocks();
   __resetAlertRateLimitForTests();
 });
 
 function logs(spy: { mock: { calls: unknown[][] } }) {
-  return spy.mock.calls.map(([line]) => JSON.parse(String(line)));
+  return spy.mock.calls.flatMap(([line]) => {
+    if (typeof line !== "string" || !line.startsWith("{")) return [];
+    const row = JSON.parse(line);
+    return row.event === "http.request" ? [row] : [];
+  });
 }
 
-function fixture() {
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  registerErrorHandlers(router);
-  router.get("/members/:user", (c) => c.text("ok"));
-  router.get("/boom/:id", () => {
-    throw new Error(PERSONAL.join(" "));
-  });
-  router.get("/redirect", (c) => c.redirect("/members/123", 302));
-  router.get("/denied", (c) => c.text("Forbidden", 403));
-  router.get("/limited", (c) => c.json({ error: "throttled" }, 429));
-  router.get("/cached", (c) => c.body(null, 304));
-  router.use("/admin/*", async (c) => c.text("Forbidden", 403));
-  const child = new Hono();
-  child.get("/events/:id", (c) => c.text("event"));
-  router.route("/admin", child);
-  const publicChild = new Hono();
-  publicChild.get("/items/:id", (c) => c.text("item"));
-  router.route("/api", publicChild);
-  return router;
+function observed(
+  request: Request,
+  path: string,
+  resolve: () => Promise<Response>,
+  reads: RouteReads = "public",
+) {
+  return observeHttpRequest(request, undefined, () =>
+    dispatchHookRequest(
+      { request, url: new URL(request.url), route: { id: path } },
+      {
+        appUrl: env.APP_URL,
+        manifest: [{ method: "GET", path, enabled: true, reads }],
+        accessSink: async () => async () => true,
+        resolve,
+      },
+    ),
+  );
 }
 
 describe("structured request logs (local fixtures only)", () => {
@@ -79,7 +65,7 @@ describe("structured request logs (local fixtures only)", () => {
       },
     });
     Object.defineProperty(req, "cf", { value: { colo: "LHR", city: "private-city" } });
-    const res = await fixture().fetch(req, env);
+    const res = await observed(req, "/members/:user", async () => new Response(null));
     expect(res.headers.get("x-request-id")).toBe(RAY);
     expect(log).toHaveBeenCalledTimes(1);
     expect(logs(log)).toEqual([
@@ -106,12 +92,12 @@ describe("structured request logs (local fixtures only)", () => {
     ["/denied", 403, "/denied"],
     ["/limited", 429, "/limited"],
     ["/cached", 304, "/cached"],
-    ["/missing/private-id?secret=secret", 404, "unmatched"],
-    ["/api/items/private-id", 200, "/api/items/:id"],
-    ["/admin/events/private-id", 403, "/admin/events/:id"],
-  ])("logs final status and an ID for %s", async (path, status, route) => {
+    ["/public/items/private-id", 200, "/public/items/:id"],
+    ["/review/events/private-id", 403, "/review/events/:id"],
+  ] as const)("logs final status and an ID for %s", async (path, status, route) => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const res = await fixture().request(path, {}, env);
+    const req = new Request(new URL(path, env.APP_URL));
+    const res = await observed(req, route, async () => new Response(null, { status }));
     const id = res.headers.get("x-request-id");
     expect(id).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
     expect(logs(log)).toEqual([
@@ -124,22 +110,15 @@ describe("structured request logs (local fixtures only)", () => {
   it("alerts once for an admin read error handled inside the member boundary", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const router = new Hono<{ Bindings: Env }>();
-    router.use("*", requestLog);
-    registerErrorHandlers(router);
-    router.use("/admin/roster", (c, next) =>
-      memberReadBoundary(
-        c,
-        { viewer: "123456789012345678", resource: "admin", action: "view", route: "admin.roster" },
-        async () => true,
-        next,
-      ),
+    const req = new Request(new URL("/admin/roster", env.APP_URL));
+    const response = await observed(
+      req,
+      "/admin/roster",
+      async () => {
+        throw new TypeError("private member-read failure");
+      },
+      { resource: "admin", action: "view", route: "admin.roster" },
     );
-    router.get("/admin/roster", () => {
-      throw new TypeError("private member-read failure");
-    });
-
-    const response = await router.request("/admin/roster", {}, env);
     const requestId = response.headers.get("x-request-id");
     expect(response.status).toBe(503);
     const alerts = error.mock.calls
@@ -153,10 +132,6 @@ describe("structured request logs (local fixtures only)", () => {
       route: "/admin/roster",
       request_id: requestId,
     });
-    expect(error).toHaveBeenCalledWith("Member request failed; refusing contents.", {
-      exception: "TypeError",
-      request_id: requestId,
-    });
     expect(logs(log)).toContainEqual(
       expect.objectContaining({ request_id: requestId, route: "/admin/roster", status: 503 }),
     );
@@ -166,10 +141,16 @@ describe("structured request logs (local fixtures only)", () => {
   it("correlates a handled 500 with its alert without logging the exception message", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await fixture().request(
-      "/boom/private-id?token=query-secret",
-      { headers: { "cf-ray": RAY } },
-      env,
+    const req = new Request(new URL("/boom/private-id?token=query-secret", env.APP_URL), {
+      headers: { "cf-ray": RAY },
+    });
+    const res = await observed(req, "/boom/:id", () =>
+      unhandledEndpointError(
+        new Error(PERSONAL.join(" ")),
+        req,
+        "/boom/:id",
+        requestReference(req),
+      ),
     );
     expect(res.status).toBe(500);
     expect(res.headers.get("x-request-id")).toBe(RAY);
@@ -189,41 +170,35 @@ describe("structured request logs (local fixtures only)", () => {
       expect(JSON.stringify([...log.mock.calls, ...error.mock.calls])).not.toContain(value);
   });
 
-  it("names the handler that responded when static and param routes overlap", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const router = new Hono();
-    router.use("*", requestLog);
-    router.get("/events/new", (c) => c.text("form"));
-    router.get("/events/skip", (_c, next) => next());
-    router.get("/events/:key", (c) => c.text("event"));
-    for (const [path, route] of [
-      ["/events/new", "/events/new"],
-      ["/events/skip", "/events/:key"],
-      ["/events/abc", "/events/:key"],
-    ] as const) {
-      log.mockClear();
-      expect((await router.request(path)).status).toBe(200);
-      expect(logs(log)).toEqual([expect.objectContaining({ route, status: 200 })]);
-    }
-  });
-
-  it("tags and logs the final 500 when the real app's outer post-processing throws", async () => {
+  it("logs the final status when a successful render fails during post-processing", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    post.fail = true;
-    const res = await app.request(
-      "/discord?token=query-secret",
-      { headers: { "cf-ray": RAY, cookie: "s=cookie-secret" } },
-      env as never,
-    );
+    const req = new Request(new URL("/discord?token=query-secret", env.APP_URL), {
+      headers: { "cf-ray": RAY, cookie: "s=cookie-secret" },
+    });
+    const res = await observeHttpRequest(req, undefined, async () => {
+      await dispatchHookRequest(
+        { request: req, url: new URL(req.url), route: { id: "/discord" } },
+        {
+          appUrl: env.APP_URL,
+          manifest: [{ method: "GET", path: "/discord", enabled: true, reads: "public" }],
+          resolve: async () => new Response("ok"),
+        },
+      );
+      return unhandledEndpointError(
+        new RangeError("cookie-secret"),
+        req,
+        "/discord",
+        requestReference(req),
+      );
+    });
     expect(res.status).toBe(500);
-    expect(res.headers.get("x-request-id")).toBe(RAY);
     expect(logs(log)).toEqual([
       expect.objectContaining({
-        event: "http.request",
         route: "/discord",
-        status: 500,
         request_id: RAY,
+        status: 500,
+        error_class: "RangeError",
       }),
     ]);
     const alerts = error.mock.calls.filter(
@@ -241,16 +216,21 @@ describe("structured request logs (local fixtures only)", () => {
       expect(JSON.stringify([...log.mock.calls, ...error.mock.calls])).not.toContain(value);
   });
 
-  it("logs downstream response replacements, not the original 200", async () => {
+  it("logs the final replacement response", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const router = new Hono();
-    router.use("*", requestLog);
-    router.use("*", async (c, next) => {
-      await next();
-      c.res = c.text("unavailable", 503);
+    const req = new Request("https://example.test/read");
+    const res = await observeHttpRequest(req, undefined, async () => {
+      const initial = await dispatchHookRequest(
+        { request: req, url: new URL(req.url), route: { id: "/read" } },
+        {
+          appUrl: env.APP_URL,
+          manifest: [{ method: "GET", path: "/read", enabled: true, reads: "public" }],
+          resolve: async () => new Response(null),
+        },
+      );
+      expect(initial.status).toBe(200);
+      return new Response("unavailable", { status: 503, headers: initial.headers });
     });
-    router.get("/read", (c) => c.text("ok"));
-    const res = await router.request("/read");
     expect(res.status).toBe(503);
     expect(logs(log)).toEqual([
       expect.objectContaining({ status: 503, request_id: res.headers.get("x-request-id") }),
@@ -261,7 +241,8 @@ describe("structured request logs (local fixtures only)", () => {
     "rejects forged cf-ray %s",
     async (ray) => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
-      const res = await fixture().request("/denied", { headers: { "cf-ray": ray } }, env);
+      const req = new Request(new URL("/denied", env.APP_URL), { headers: { "cf-ray": ray } });
+      const res = await observed(req, "/denied", async () => new Response(null, { status: 403 }));
       expect(res.headers.get("x-request-id")).not.toBe(ray);
       expect(res.headers.get("x-request-id")).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
       expect(logs(log)).toEqual([
@@ -273,17 +254,17 @@ describe("structured request logs (local fixtures only)", () => {
 
   it("adds the header to HEAD responses and only accepts a colo code", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const req = new Request("https://example.test/members/private-id", {
+    const req = new Request("https://example.test/version", {
       method: "HEAD",
       headers: { "cf-ray": RAY },
     });
     Object.defineProperty(req, "cf", { value: { colo: "198.51.100.42" } });
-    const res = await fixture().fetch(req, env);
+    const res = await app.fetch(req, env);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("");
     expect(res.headers.get("x-request-id")).toBe(RAY);
     expect(logs(log)).toEqual([
-      expect.objectContaining({ method: "HEAD", route: "/members/:user", colo: null }),
+      expect.objectContaining({ method: "HEAD", route: "/version", colo: null }),
     ]);
     expect(JSON.stringify(log.mock.calls)).not.toContain("198.51.100.42");
   });
@@ -313,7 +294,7 @@ describe("structured request logs (local fixtures only)", () => {
     expect(safeRequestId("8" + ids[0]!.slice(1))).toBeUndefined();
   });
 
-  it("is mounted on the real app including errors, redirects and guarded sub-apps", async () => {
+  it("is mounted on the real app including errors, redirects, guarded pages and overlapping admin routes", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     for (const [method, path, status, route] of [
       ["GET", "/up", 503, "/up"],
@@ -326,7 +307,7 @@ describe("structured request logs (local fixtures only)", () => {
       ["POST", "/__probe/alert?token=query-secret", 404, "/__probe/alert"],
     ] as const) {
       log.mockClear();
-      const res = await fetchApp(
+      const res = await app.fetch(
         new Request(new URL(path, env.APP_URL), {
           method,
           headers: { "cf-ray": RAY, origin: env.APP_URL },

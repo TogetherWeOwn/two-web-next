@@ -47,3 +47,8 @@ export function isTrustedHost(appUrl: string, hosts: Array<string | null | undef
   }
   return seen;
 }
+
+// Forwarding headers are deliberately ignored. Only the direct authorities count.
+export function isTrustedRequest(appUrl: string, request: Request, url: URL): boolean {
+  return isTrustedHost(appUrl, [request.headers.get("host"), url.host]);
+}

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Db } from "../src/db/index";

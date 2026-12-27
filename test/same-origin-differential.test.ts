@@ -1,42 +1,15 @@
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import type { Env } from "../src/env";
 import { isSameOriginAllowed } from "../src/route-ownership";
-import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "../src/same-origin";
+import {
+  SAME_ORIGIN_EXEMPTIONS,
+  UNSAFE_METHODS,
+  isSameOriginAllowed as allowFallback,
+} from "../src/http/same-origin";
+import { decodeRoutePath } from "../src/http/path";
 
 const APP_URL = "https://two.test";
 const GUARDED_PATH = "/write";
 const guardedUrl = (host = "two.test", path = GUARDED_PATH) => `https://${host}${path}`;
-
-function guardApp() {
-  const app = new Hono<{ Bindings: Env }>();
-  app.use("*", sameOrigin);
-  app.all("*", (c) => c.json({ ok: true }));
-  return app;
-}
-
-const app = guardApp();
-
-async function honoAllows(
-  url: string,
-  method: string,
-  headers: HeadersInit,
-  appUrl: string,
-): Promise<boolean> {
-  const res = await app.request(url, { method, headers }, { APP_URL: appUrl } as unknown as Env);
-  if (res.status === 200) {
-    if (method !== "HEAD") expect(await res.json()).toEqual({ ok: true });
-    return true;
-  }
-  expect(res.status).toBe(403);
-  expect(await res.json()).toEqual({ error: "cross_origin" });
-  expect(res.headers.get("cache-control")).toBe("no-store, private");
-  return false;
-}
-
-function twinAllows(url: string, method: string, headers: HeadersInit, appUrl: string): boolean {
-  return isSameOriginAllowed(new Request(url, { method, headers }), appUrl);
-}
 
 async function expectSameVerdict(
   url: string,
@@ -46,14 +19,21 @@ async function expectSameVerdict(
   expected: boolean,
   label: string,
 ): Promise<void> {
-  const hono = await honoAllows(url, method, headers, appUrl);
-  const twin = twinAllows(url, method, headers, appUrl);
-  expect(hono, `Hono ${label}`).toBe(expected);
-  expect(twin, `Kit twin ${label}`).toBe(expected);
-  expect(twin, `differential ${label}`).toBe(hono);
+  const request = new Request(url, { method, headers });
+  const fallback = allowFallback({
+    method: request.method,
+    path: decodeRoutePath(new URL(request.url).pathname),
+    requestUrl: request.url,
+    appUrl,
+    origin: request.headers.get("origin") ?? undefined,
+    fetchSite: request.headers.get("sec-fetch-site") ?? undefined,
+  });
+  const hook = isSameOriginAllowed(request, appUrl);
+  expect(fallback, `fallback ${label}`).toBe(expected);
+  expect(hook, `hook ${label}`).toBe(expected);
 }
 
-describe("same-origin differential (Hono guard vs Kit twin)", () => {
+describe("same-origin decisions for installed and unmatched Kit requests", () => {
   it("refuses explicit null and malformed Origins on both halves", async () => {
     const origins = [
       "null",
@@ -299,16 +279,13 @@ describe("same-origin differential (Hono guard vs Kit twin)", () => {
         );
       }
     }
-    // Adversarial decode spellings: the twin replicates Hono getPath exactly
-    // (decodeURI with a %25 pre-escape, valid-runs-only fallback), so
-    // reserved, double-encoded, malformed and invalid-UTF-8 escapes agree too.
     const adversarial: Array<[string, boolean]> = [
       ["/%6d%63%70", true],
       ["/%6D%63%70", true],
       ["/%2fmcp", false],
       ["/mcp%2f", false],
       ["/api%2Fagent-events", false],
-      // %25 survives Hono's pre-escape on both: still encoded, still guarded.
+      // A literal percent in a double escape must stay encoded.
       ["/%256dcp", false],
       // Malformed escapes and invalid UTF-8 decode only valid runs on both.
       ["/%zz", false],

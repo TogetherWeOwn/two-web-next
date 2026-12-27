@@ -517,7 +517,7 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).not.toContain("resolveRequestSession");
     expect(source).not.toContain("readReturnJourney");
     expect(source).not.toContain("storeForEnv");
-    expect(source).toContain("sessionSecret: env.SESSION_SECRET");
+    expect(source).toMatch(/get sessionSecret\(\)\s*\{\s*return env\.SESSION_SECRET;\s*\}/);
     expect(source.match(/env\.SESSION_SECRET/g)?.length).toBe(1);
     expect(source).not.toContain("Promise.all");
     expect(source).not.toContain("/events/past");

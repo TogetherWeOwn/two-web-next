@@ -1,5 +1,4 @@
 import { type Context } from "./http/context";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bufferedMemberHtml } from "./member-reads";
 
 export type HtmlOutcomeBody = string | Promise<string> | unknown;
@@ -15,7 +14,7 @@ export type HtmlOutcomeRenderer<TModel> =
 export interface HtmlOutcome<TModel> {
   model: TModel;
   renderer: HtmlOutcomeRenderer<TModel>;
-  status?: ContentfulStatusCode;
+  status?: number;
   headers?: Record<string, string>;
 }
 

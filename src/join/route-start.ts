@@ -1,4 +1,3 @@
-import type { Hono } from "hono";
 import { authorizeUrl } from "../discord";
 import type { Env } from "../env";
 import { publicRateLimitResponse } from "../error-responses";
@@ -15,14 +14,7 @@ import {
   joinRedirectUri,
   joinThrottleVerdict,
   STATE_TTL_SECONDS,
-  type JoinSessionHooks,
 } from "./route-shared";
-
-export function registerJoinStartRoutes(app: Hono<{ Bindings: Env }>, hooks: JoinSessionHooks) {
-  app.get("/join/discord", (c) =>
-    startDiscordJoin(c.req.raw, c.env, () => hooks.storeFor(c), c.get("requestId")),
-  );
-}
 
 function redirect(location: string, cacheControl: string, cookies: string[] = []): Response {
   const headers = new Headers({ "cache-control": cacheControl, location });

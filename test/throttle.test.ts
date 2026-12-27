@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import rawApp from "../src/index";
+import { siteRouteInventory } from "./helpers/route-inventory";
+import { sharedWriteCaps } from "./helpers/write-caps";
 import app from "./app";
 import type { Env } from "../src/env";
 import { QA_HEADER } from "../src/qa";
-import { isThrottleMiddleware, throttle, type EnvWithThrottle } from "../src/throttle";
-import { Hono } from "hono";
+import { throttleGuard, type EnvWithThrottle } from "../src/throttle";
+import { requestContext } from "../src/http/context";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -41,24 +42,24 @@ const EXEMPT: Record<string, string> = {
 };
 
 describe("every mutating route is throttled", () => {
-  const routes = rawApp.routes.filter((r) => MUTATING.has(r.method));
-  const keys = new Map<string, boolean>();
-  for (const r of routes) {
-    const k = `${r.method} ${r.path}`;
-    keys.set(k, (keys.get(k) ?? false) || isThrottleMiddleware(r.handler));
-  }
-
+  const keys = new Set(
+    siteRouteInventory()
+      .filter((r) => MUTATING.has(r.method))
+      .map((r) => `${r.method} ${r.path}`),
+  );
   it("finds mutating routes at all", () => expect(keys.size).toBeGreaterThan(10));
 
   it("has no unthrottled mutating route outside the exemption list", () => {
-    const bare = [...keys].filter(([k, t]) => !t && !(k in EXEMPT)).map(([k]) => k);
+    // Every route listed in sharedWriteCaps runs through the exhausted-bucket test.
+    const bare = [...keys].filter((k) => !(k in sharedWriteCaps) && !(k in EXEMPT));
+    for (const k of Object.keys(sharedWriteCaps)) expect(keys.has(k), k).toBe(true);
     expect(bare).toEqual([]);
   });
 
   it("registers throttled pause/reopen actions in both route families", () => {
     for (const prefix of ["/events", "/admin/events"]) {
       for (const action of ["rsvp-pause", "rsvp-reopen"]) {
-        expect(keys.get(`POST ${prefix}/:key/${action}`)).toBe(true);
+        expect(`POST ${prefix}/:key/${action}` in sharedWriteCaps).toBe(true);
       }
     }
   });
@@ -88,42 +89,41 @@ function fakeStore() {
   return { sql, hits };
 }
 
-describe("throttle middleware", () => {
-  const mk = (max: number) => {
-    const a = new Hono<{ Bindings: Env }>();
-    a.post("/x", throttle("t", max), (c) => c.body(null, 204));
+describe("throttle guard", () => {
+  function probe(max: number, env: Env) {
+    return async (accept?: string) => {
+      const c = requestContext(
+        new Request("https://two.test/x", { method: "POST", headers: accept ? { accept } : {} }),
+        { env },
+      );
+      return (await throttleGuard(c, "t", max)) ?? c.body(null, 204);
+    };
+  }
+  function stored(max: number) {
     const { sql } = fakeStore();
-    const e = { THROTTLE_STORE: async () => sql } as unknown as EnvWithThrottle;
-    return { a, e };
-  };
+    return probe(max, { THROTTLE_STORE: async () => sql } as unknown as EnvWithThrottle);
+  }
 
   it("allows the budget then refuses with the one JSON 429 envelope", async () => {
-    const { a, e } = mk(3);
-    for (let i = 0; i < 3; i++)
-      expect((await a.request("/x", { method: "POST" }, e)).status).toBe(204);
-    const res = await a.request(
-      "/x",
-      { method: "POST", headers: { accept: "application/json" } },
-      e,
-    );
+    const post = stored(3);
+    for (let i = 0; i < 3; i++) expect((await post()).status).toBe(204);
+    const res = await post("application/json");
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("30");
     expect(await res.json()).toMatchObject({ reason: "rate_limited", retry_after: 30 });
   });
 
   it("renders the branded page for browsers", async () => {
-    const { a, e } = mk(1);
-    await a.request("/x", { method: "POST" }, e);
-    const res = await a.request("/x", { method: "POST", headers: { accept: "text/html" } }, e);
+    const post = stored(1);
+    await post();
+    const res = await post("text/html");
     expect(res.status).toBe(429);
     expect(res.headers.get("content-type")).toContain("text/html");
   });
 
   it("allows when no store is configured", async () => {
-    const a = new Hono<{ Bindings: Env }>();
-    a.post("/x", throttle("t", 1), (c) => c.body(null, 204));
-    for (let i = 0; i < 3; i++)
-      expect((await a.request("/x", { method: "POST" }, {} as Env)).status).toBe(204);
+    const post = probe(1, {} as Env);
+    for (let i = 0; i < 3; i++) expect((await post()).status).toBe(204);
   });
 });
 

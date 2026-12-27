@@ -1,6 +1,7 @@
 <script lang="ts">
 import ProfileView from "#lib/ProfileView.svelte";
 import AccountGameLists from "#lib/AccountGameLists.svelte";
+import GuestGameList from "#lib/GuestGameList.svelte";
 import SteamSettings from "#lib/SteamSettings.svelte";
 import type { PageProps } from "./$types";
 
@@ -20,10 +21,13 @@ let { data }: PageProps = $props();
 >
   {#snippet ownerSettings()}
     {#if data.steam}
-      <SteamSettings {...data.steam} />
+      <SteamSettings memberId={data.member.id} {...data.steam} />
     {/if}
     {#if data.games}
       <AccountGameLists {...data.games} />
+    {/if}
+    {#if data.guest}
+      <GuestGameList games={data.guest.games} persisted={true} member={data.guest.offer} />
     {/if}
   {/snippet}
 </ProfileView>

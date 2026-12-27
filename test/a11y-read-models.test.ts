@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { PgDialect, type PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { bufferedMemberText, keyedMemberRead, memberReadBoundary } from "../src/member-reads";
 import { memberReadDb } from "../src/db/member-reads";
 import { describe, expect, it, vi } from "vitest";
@@ -99,8 +99,7 @@ describe("isolated accessibility bot read models", () => {
   it("retains both synthetic owner projections inside the actual read boundary", async () => {
     const { db, execute, prepareQuery } = fixture();
     const sink = vi.fn().mockResolvedValue(true);
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/", async (c) => {
+    const app = errorFixture(async (c) => {
       await memberReadBoundary(
         c,
         { viewer: other, resource: "profile", action: "view", route: "profiles.show" },
@@ -130,9 +129,8 @@ describe("isolated accessibility bot read models", () => {
   it("refuses an unknown bot-view query inside the boundary before borrowing any adapter", async () => {
     const { db, execute, prepareQuery } = fixture();
     const isolated = memberReadDb(auditReadDatabase(db, "populated"));
-    const app = new Hono<{ Bindings: Env }>();
     const sink = vi.fn().mockResolvedValue(true);
-    app.get("/", async (c) => {
+    const app = errorFixture(async (c) => {
       await memberReadBoundary(
         c,
         { viewer: other, resource: "profile", action: "view", route: "profiles.show" },

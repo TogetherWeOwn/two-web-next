@@ -62,8 +62,8 @@ describe("static content server chunking", () => {
   it("does not capture request handlers, loaders, admin or nested paths", () => {
     const pattern = groupPattern("content");
     for (const module of [
-      "src/index.tsx",
-      "src/admin/routes.tsx",
+      "src/worker.ts",
+      "src/admin/kit-serving.ts",
       "web/src/routes/about/+page.server.ts",
       "web/src/routes/privacy/nested/+page.svelte",
       "web/src/routes/join/+server.ts",
@@ -140,12 +140,11 @@ describe("native admin error server chunking", () => {
     expect(groupPattern("admin").test("/checkout/src/admin/reads.ts")).toBe(true);
   });
 
-  it("groups the Hono application entry with admin without capturing Kit hooks or loaders", () => {
+  it("groups admin handlers without capturing Kit hooks or loaders", () => {
     const pattern = groupPattern("admin");
-    expect(pattern.test("/checkout/src/index.tsx")).toBe(true);
-    expect(pattern.test("/checkout/src/admin/routes.tsx")).toBe(true);
+    expect(pattern.test("/checkout/src/admin/kit-serving.ts")).toBe(true);
     for (const module of [
-      "src/index.tsx.backup",
+      "src/admin.ts",
       "web/src/hooks.server.ts",
       "web/src/routes/admin/+page.server.ts",
       "web/src/routes/admin/+server.ts",

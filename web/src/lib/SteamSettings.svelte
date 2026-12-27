@@ -1,11 +1,13 @@
 <script lang="ts">
 let {
+  memberId,
   link,
   communityOptOut,
   canSync,
   notice,
   communityNotice = null,
 }: {
+  memberId: string;
   link: {
     syncOptIn: boolean;
     lastSyncedAt: string | null;
@@ -17,6 +19,8 @@ let {
 } = $props();
 </script>
 
+{#snippet shownMember()}<input type="hidden" name="member" value={memberId} />{/snippet}
+
 <section id="steam" class="card profile-panel" aria-labelledby="steam-heading">
   <h2 id="steam-heading">Steam</h2>
   {#if notice}
@@ -26,6 +30,7 @@ let {
   {/if}
   {#if link}
     <form method="post" action="/auth/steam/consent" aria-labelledby="steam-sync-label">
+      {@render shownMember()}
       <input type="hidden" name="preference" value="steam" />
       <label class="profile-field profile-switch">
         <span id="steam-sync-label">Allow Steam library and playtime sync</span>
@@ -40,6 +45,7 @@ let {
       {/if}
       {#if canSync}
         <form method="post" action="/auth/steam/sync?from=profile" aria-labelledby="steam-sync-now">
+          {@render shownMember()}
           <button id="steam-sync-now" type="submit" class="btn">Sync now</button>
         </form>
       {:else}
@@ -47,6 +53,7 @@ let {
       {/if}
     {/if}
     <form method="post" action="/auth/steam/unlink" aria-labelledby="steam-unlink" aria-describedby="steam-unlink-help">
+      {@render shownMember()}
       <p id="steam-unlink-help" class="profile-hint">Unlinking removes the connection and any imported Steam data.</p>
       <button id="steam-unlink" type="submit" class="btn secondary">Unlink Steam</button>
     </form>
@@ -62,6 +69,7 @@ let {
     <p role="status" class="notice">{communityNotice}</p>
   {/if}
   <form method="post" action="/auth/steam/consent" aria-labelledby="steam-community-label">
+    {@render shownMember()}
     <input type="hidden" name="preference" value="community-snapshots" />
     <label class="profile-field profile-switch">
       <span id="steam-community-label">Exclude my games from Community counts</span>

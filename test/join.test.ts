@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import postgres from "postgres";
-import app from "./app";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
 import {
   JOIN_THROTTLE_BUCKET,
@@ -19,7 +19,7 @@ import {
   safeNext,
   sanitizeSource,
 } from "../src/join/service";
-import type { EnvWithJoin, JoinRouteDeps } from "../src/join/route";
+import type { JoinRouteDeps } from "../src/join/route-shared";
 import {
   createMemorySessionStore,
   createPostgresSessionStore,

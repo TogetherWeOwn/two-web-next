@@ -1,10 +1,8 @@
-import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAdminPage } from "./helpers/admin-pages";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { parseEventForm } from "../src/admin/validation";
 import type { Db } from "../src/db/index";
-import { sameOrigin } from "../src/same-origin";
 import { createMemorySessionStore } from "../src/sessions";
 import { control, fields, nativeForm, values } from "./helpers/admin-create-content-form";
 import { eventEditorBrowser } from "./helpers/admin-event-editor";
@@ -34,9 +32,7 @@ beforeEach(() => vi.clearAllMocks());
 async function mounted(actor: typeof MEMBER | null = MODERATOR) {
   const sessions = createMemorySessionStore();
   const cookie = actor ? await cookieFor(sessions, actor) : "";
-  const app = new Hono()
-    .use("*", sameOrigin)
-    .route("/admin", adminApp({ sessionStore: sessions, db }));
+  const app = adminApp({ sessionStore: sessions, db });
   return { app, cookie, bindings: { ...env, ADMIN_DB: db } };
 }
 async function post(
@@ -135,7 +131,10 @@ describe("new event draft preservation", () => {
     const form = nativeForm(renderNew({ ...values, title: "" }));
     const response = await post(form.body);
     refusedWithoutEffects(response);
-    const echoed = nativeForm(await response.text()).body;
+    const html = await response.text();
+    const editor = /<form\b[^>]*\bdata-event-editor\b/.exec(html);
+    expect(editor).not.toBeNull();
+    const echoed = nativeForm(html.slice(editor!.index)).body;
     for (const field of fields)
       expect(echoed.get(field.name)).toBe(field.value.replace(/\n/g, "\r\n"));
   });

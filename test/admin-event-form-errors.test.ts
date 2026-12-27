@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import { parse } from "parse5";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "./helpers/admin-app";
 import { mergePatchInput, type PatchBase } from "../src/admin/store";
@@ -9,12 +8,11 @@ import { ValidationError, wallToUtc } from "../src/admin/validation";
 import * as writeback from "../src/admin/writeback";
 import { activityLog, events } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
-import { sameOrigin } from "../src/same-origin";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { renderSitePage } from "../src/site-page";
 import { eventRow } from "./helpers/admin-validation-correction";
-import { attr, controlNamed, elements, submittedFields, textOf } from "./helpers/kit-edit-controls";
+import { attr, elements, submittedFields, textOf } from "./helpers/kit-edit-controls";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const APP_URL = "https://next.example.test";
@@ -42,11 +40,15 @@ function expectFormErrors(
   expect(html).toContain("Check the highlighted fields and try again.");
   const visible = [...html.matchAll(/data-testid="error-([^"]+)"/g)].map((m) => m[1]);
   expect(visible.sort()).toEqual(Object.keys(errors).sort());
-  const submitted = submittedFields(html);
-  const nodes = elements(parse(html));
+  const form = elements(parse(html)).find(
+    (el) => el.tagName === "form" && attr(el, "data-event-editor") !== undefined,
+  );
+  expect(form).toBeDefined();
+  const submitted = submittedFields(form!);
+  const nodes = elements(form!);
   for (const name of ["title", "starts_at", "ends_at", "timezone"]) {
     const id = `f-${name.replaceAll("_", "-")}`;
-    const input = controlNamed(html, name);
+    const input = nodes.find((el) => attr(el, "name") === name);
     expect(input?.tagName, name).toBe("input");
     expect(attr(input!, "id")).toBe(id);
     expect(html).toContain(`<label for="${id}">`);
@@ -145,7 +147,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin event field errors (isolated t
   let fixture: MemberDataFixture;
   let cookie: string;
   let env: Env;
-  let app: Hono<{ Bindings: Env }>;
+  let app: ReturnType<typeof adminApp>;
 
   beforeAll(async () => {
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
@@ -183,9 +185,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin event field errors (isolated t
         sameSite: "Lax",
       })
     ).split(";")[0]!;
-    app = new Hono<{ Bindings: Env }>()
-      .use("*", sameOrigin)
-      .route("/admin", adminApp({ sessionStore: store, db: fixture.db }));
+    app = adminApp({ sessionStore: store, db: fixture.db });
     await fixture.reset();
     await fixture.db.insert(events).values({
       eventKey: KEY,

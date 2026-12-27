@@ -318,6 +318,39 @@ describe("resolved partial reconcile failure stays silent when it should (accept
 });
 
 describe("resolved partial reconcile failure Tail paging (acceptance)", () => {
+  it.each([
+    { order: "oldest first", minutes: [0, 10, 0] },
+    { order: "newest first", minutes: [10, 0, 10] },
+  ])("pages each pass once when traces arrive $order with a duplicate", async ({ minutes }) => {
+    state.reconcile.mockResolvedValueOnce({
+      closed: 0,
+      materialized: 0,
+      resynced: 1,
+      absorbed: 0,
+      failed: 1,
+    });
+    await handleScheduled(controller(RECONCILE_CRON), envFor());
+    const { raw } = scheduledLines()[0]!;
+    const traces = minutes.map((minute) => ({
+      scriptName: "two-web-jobs",
+      logs: [{ message: [raw], timestamp: TIMESTAMP + minute * 60_000, level: "error" }],
+    }));
+    const delivered: string[] = [];
+    const worker = createTailWorker({
+      now: () => TIMESTAMP + 10 * 60_000,
+      sink: vi.fn(),
+      fetch: async (_url, init) => {
+        const payload = JSON.parse(init?.body as string);
+        delivered.push(JSON.parse(payload.content).timestamp);
+        return new Response(null, { status: 200 });
+      },
+    });
+
+    await worker.tail(traces, { OPS_ALERT_WEBHOOK_URL: WEBHOOK });
+
+    expect(delivered.sort()).toEqual(["2026-10-01T00:00:00.000Z", "2026-10-01T00:10:00.000Z"]);
+  });
+
   it("one captured partial-failure line pages exactly once through the real Tail delivery", async () => {
     state.reconcile.mockResolvedValueOnce({
       closed: 0,

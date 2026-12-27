@@ -1,6 +1,6 @@
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { renderEvents } from "./helpers/admin-pages";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";
 import { adminApp } from "./helpers/admin-app";
