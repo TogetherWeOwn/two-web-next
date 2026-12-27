@@ -2,9 +2,8 @@
 
 `e2e/kit-parity/journey-timers.spec.ts` runs in every `browser-smoke` job, in
 the Kit journey parity step, against the adapter-built Kit Worker on the seeded
-disposable Postgres. The fixture renders `/e/:key` with Kit; production still
-renders it with Hono until that route moves to Kit. It uses no
-AI and makes no network calls beyond the loopback fixture. Ceilings live in
+disposable Postgres. SvelteKit renders every page it opens, as in production.
+It uses no AI and makes no network calls beyond the loopback fixture. Ceilings live in
 `ci/journey-budget.json`, and they only go down.
 
 | Measure | How | Ceiling | Target |

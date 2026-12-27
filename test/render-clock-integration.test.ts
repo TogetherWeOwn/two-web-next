@@ -1,14 +1,15 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
+import { createKitWorkerFacade } from "../src/kit-worker-facade";
+import siteApp from "./helpers/site-app";
 
-let app: typeof import("../src/index").default;
+const worker = createKitWorkerFacade(siteApp);
 let clock: typeof import("../src/render-clock");
 let archive: typeof import("../src/kit-past-events");
 let cache: typeof import("../src/events/anon-cache");
 beforeAll(async () => {
   vi.stubGlobal("__TWO_LOCAL_CAPTURE__", true);
   clock = await import("../src/render-clock");
-  app = (await import("../src/index")).default;
   archive = await import("../src/kit-past-events");
   cache = await import("../src/events/anon-cache");
 });
@@ -22,20 +23,10 @@ const env = { APP_URL, SSR_CAPTURE_FIXTURE: "true" } as Env;
 const request = (path: string) => new Request(APP_URL + path);
 
 describe("local capture request integration", () => {
-  it("registers the extra capture middleware only in the opted-in build", () => {
-    expect(
-      app.routes.filter((route) => route.method === "ALL" && route.path === "/*"),
-    ).toHaveLength(9);
-  });
-
-  it("certifies real Hono static HTML and refuses uncovered document rows", async () => {
+  it("certifies real Kit static HTML and refuses uncovered document rows", async () => {
     const responses = await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
-        app.request(
-          request("/faq"),
-          undefined,
-          i % 2 ? env : { ...env, SSR_CAPTURE_FIXTURE: "false" },
-        ),
+        worker.fetch(request("/faq"), i % 2 ? env : { ...env, SSR_CAPTURE_FIXTURE: "false" }),
       ),
     );
     for (const [i, response] of responses.entries()) {
@@ -45,11 +36,11 @@ describe("local capture request integration", () => {
       );
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     }
-    const refusal = await app.request(request("/profile"), undefined, env);
+    const refusal = await worker.fetch(request("/profile"), env);
     expect(refusal.status).toBe(412);
     expect(refusal.headers.has(clock.SSR_CAPTURE_HEADER)).toBe(false);
     expect(refusal.headers.get("x-content-type-options")).toBe("nosniff");
-    const asset = await app.request(request("/islands/example.js"), undefined, env);
+    const asset = await worker.fetch(request("/islands/example.js"), env);
     expect(asset.status).not.toBe(412);
     expect(asset.headers.has(clock.SSR_CAPTURE_HEADER)).toBe(false);
   });
@@ -61,7 +52,7 @@ describe("local capture request integration", () => {
         for (const method of ["GET", "HEAD"]) {
           const input = new Request(`${APP_URL}/e/fixture?${query}`, { method });
           expect(clock.captureRefusal(input, env)?.status).toBe(412);
-          const response = await app.request(input, undefined, env);
+          const response = await worker.fetch(input, env);
           expect(response.status).toBe(412);
           expect(response.headers.has(clock.SSR_CAPTURE_HEADER)).toBe(false);
           expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -82,14 +73,14 @@ describe("local capture request integration", () => {
     }
   });
 
-  it("preserves the Hono host guard despite a fixture flag and spoofed request header", async () => {
-    const response = await app.request(
+  it("preserves the Kit host guard despite a fixture flag and spoofed request header", async () => {
+    const response = await worker.fetch(
       new Request("https://example.test/faq", {
         headers: { host: "127.0.0.1:8788", origin: APP_URL, "x-forwarded-host": "127.0.0.1:8788" },
       }),
-      undefined,
       env,
     );
+    expect(response.status).toBe(404);
     expect(response.headers.has(clock.SSR_CAPTURE_HEADER)).toBe(false);
   });
 

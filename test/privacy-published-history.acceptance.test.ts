@@ -51,32 +51,24 @@ const stripHtmlComments = (html: string): string => {
   return out;
 };
 
-for (const twin of ["Hono", "Kit"] as const) {
-  describe(`${twin} privacy page: executed route and HTML`, () => {
-    it("PH-C01 CONTROL preserves the current legal body, no JS, cache and zero state reads even with a cookie", async () => {
-      const anonymous = await renderPrivacyHistory(fixture, twin);
-      const signed = await renderPrivacyHistory(
-        fixture,
-        twin,
-        "__Host-two_session=fixture.invalid",
-      );
-      expect(anonymous.status).toBe(200);
-      expect(signed.html).toBe(anonymous.html);
-      expect(signed.touches).toEqual([]);
-      expect(signed.headers["cache-control"]).toBe("public, max-age=3600");
-      expect(signed.headers["set-cookie"]).toBeUndefined();
-      expect(signed.html).not.toMatch(/<script\b|data-island=/i);
-      const body = signed.html.match(
-        /<article\b[^>]*data-testid="privacy-policy"[^>]*>([\s\S]*?)<\/article>/,
-      )?.[1];
-      expect(body === undefined ? body : stripHtmlComments(body)).toBe(
-        renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
-      );
-      expect(fetches).toBe(0);
-      if (twin === "Kit") expect(fixture.csr).toBe(false);
-    });
+describe("Kit privacy page", () => {
+  it("preserves the current legal body, no JS, public load cache and zero state reads", async () => {
+    const signed = await renderPrivacyHistory(fixture);
+    expect(signed.status).toBe(200);
+    expect(signed.touches).toEqual([]);
+    expect(signed.headers["cache-control"]).toBe("public, max-age=3600");
+    expect(signed.headers["set-cookie"]).toBeUndefined();
+    expect(signed.html).not.toMatch(/<script\b|data-island=/i);
+    const body = signed.html.match(
+      /<article\b[^>]*data-testid="privacy-policy"[^>]*>([\s\S]*?)<\/article>/,
+    )?.[1];
+    expect(body === undefined ? body : stripHtmlComments(body)).toBe(
+      renderPolicyPage(POLICY_MARKDOWN, "privacy-heading"),
+    );
+    expect(fetches).toBe(0);
+    expect(fixture.csr).toBe(false);
   });
-}
+});
 
 describe("privacy page: machine alternate and valid controls", () => {
   it("PH-C04 CONTROL the verified v5 source pin is present and byte-correct without historical Git objects", () => {
@@ -95,7 +87,7 @@ describe("privacy page: machine alternate and valid controls", () => {
     expect(fetches).toBe(0);
   });
 
-  it("PH-C02 CONTROL full Hono endpoints retain public caching, Markdown revalidation and no session side effects", async () => {
+  it("PH-C02 CONTROL public responses retain caching, Markdown revalidation and no session side effects", async () => {
     const { env, touches } = guardedPrivacyEnv();
     for (const path of ["/privacy", "/privacy.md"]) {
       const plain = await app.request(path, {}, env);
@@ -107,7 +99,10 @@ describe("privacy page: machine alternate and valid controls", () => {
       expect(plain.status).toBe(200);
       expect(cookie.status).toBe(200);
       expect(cookie.headers.getSetCookie()).toEqual([]);
-      expect(cookie.headers.get("cache-control")).toBe("public, max-age=3600");
+      expect(plain.headers.get("cache-control")).toBe("public, max-age=3600");
+      expect(cookie.headers.get("cache-control")).toBe(
+        path.endsWith(".md") ? "public, max-age=3600" : "private, no-store",
+      );
       expect(await cookie.text()).toBe(await plain.text());
       if (path.endsWith(".md")) {
         expect(plain.headers.get("content-type")).toContain("text/markdown");

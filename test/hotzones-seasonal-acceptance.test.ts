@@ -170,12 +170,12 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-zone grids (agent-testdb)", () =
     expect(all).not.toBe(jan);
   });
 
-  it.each(["voice", "games"])("labels %s cells as estimates", async (signal) => {
+  it.each(["voice", "games"])("shows no numbers for %s without a source", async (signal) => {
     await fixture.reset();
     await seedJoins();
     const res = await app.request(`/hotzones/${signal}?season=2026-09`, {}, live);
     expect(res.status).toBe(200);
-    expect(await res.text()).toMatch(/estimat/i);
+    expect(await res.text()).not.toContain("<td>");
   });
 
   it("keeps voice/games grids aggregate-only too", async () => {

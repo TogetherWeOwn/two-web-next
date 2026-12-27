@@ -1,7 +1,7 @@
 <script lang="ts">
 import Chip from "#lib/Chip.svelte";
 import SegmentedControl from "#lib/SegmentedControl.svelte";
-import Shell from "#lib/Shell.svelte";
+import EmberShell from "#lib/EmberShell.svelte";
 import { parseSeasonParam, utcPeriodShortcuts } from "../../../src/hotzones/season";
 import { boardCaption } from "../../../src/leaderboards/captions";
 import { canonicalUrl } from "../../../src/seo";
@@ -99,15 +99,7 @@ const destination = (
 };
 </script>
 
-{#snippet memberChrome()}
-  <form method="post" action="/logout">
-    <span class="account-caption">Signed in</span>
-    <span class="who">{viewerUsername}</span>
-    <button type="submit" class="link">Sign out</button>
-  </form>
-{/snippet}
-
-<Shell
+<EmberShell
   restoredWrite={signups?.restoredWrite}
   {title}
   canonical={canonicalUrl(appUrl, "/leaderboards/members")}
@@ -117,8 +109,6 @@ const destination = (
   activeNav="leaderboard"
   mainClass="events-page"
   loginReturnTo={destination(scope)}
-  authenticated={true}
-  accountChrome={memberChrome}
 >
   <div class="board-heading">
     <p class="board-mono">{season === "all" ? "All time" : `Season ${season}`} · Members only</p>
@@ -222,7 +212,7 @@ const destination = (
       <p>Read the <a href="/privacy">privacy policy</a> for more about leaderboard visibility.</p>
     </aside>
   </div>
-</Shell>
+</EmberShell>
 
 <style>
   .board-heading { padding-block: var(--two-space-9) var(--two-space-8); }

@@ -156,7 +156,7 @@ remain separate; this guide adds no moderator repair powers.
 
 - [Shared RSVP copy](../src/islands/contracts-rsvp-button.ts): the exact saved,
   unknown, expiry, waitlist, paused and throttle sentences.
-- [RSVP page rendering](../src/events/rsvp-button.tsx): Going/Waitlisted and
+- [RSVP page rendering](../web/src/lib/EventRsvp.svelte): Going/Waitlisted and
   mirror stamps, paused withdrawals and closed pages.
 - [Browser RSVP handling](../assets/islands/rsvp-button.js): unknown-outcome
   write lockout and refresh link, session expiry, throttle and stale-page reload.
@@ -169,5 +169,5 @@ remain separate; this guide adds no moderator repair powers.
   unreadable response, expired, throttled, paused, ended and cancelled fixtures.
   These execute the shipped browser code with synthetic responses; they are not
   live writes, database race verification or proof of notification delivery.
-- [Shared FAQ acceptance](../test/faq-rsvp-recovery-acceptance.test.ts): Hono,
+- [Shared FAQ acceptance](../test/faq-rsvp-recovery-acceptance.test.ts):
   compiled Kit and Markdown guidance, guide links and bounded support decisions.

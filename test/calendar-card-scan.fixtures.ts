@@ -1,5 +1,3 @@
-import { CalCard } from "../src/events/pages-calendar-card";
-import type { CalRow } from "../src/events/pages-calendar-row";
 import type { PublicEvent } from "../src/events/reads";
 import { gathering } from "./helpers/calendar-multiday-acceptance";
 
@@ -22,19 +20,6 @@ export function scanEvent(overrides: Partial<PublicEvent> = {}): PublicEvent {
     goingOccupancy: 3,
     ...overrides,
   });
-}
-
-export function cardHtml(e: CalRow, member = false, zone = "UTC"): string {
-  return String(
-    CalCard({
-      e,
-      zone,
-      member,
-      isPast: false,
-      inviteUrl: "https://discord.com/invite/example",
-      loginReturnTo: "/events?view=list&month=2030-06",
-    }),
-  );
 }
 
 export const cardRanges = [

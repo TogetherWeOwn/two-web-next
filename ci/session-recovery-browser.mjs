@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:https";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import {
+  buildSessionFixture,
+  serveSessionAsset,
+  sessionStyles,
+} from "./session-recovery-fixture.mjs";
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 import {
@@ -14,23 +17,25 @@ import {
   SESSION_RECOVERY_CHECK_IDS,
 } from "./auth-evidence-schema.mjs";
 
+async function checkAccessibility(page) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  assert.deepEqual(
+    violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) })),
+    [],
+  );
+}
+
 const directory = await mkdtemp(join(tmpdir(), "auth-browser-"));
 const originalFetch = globalThis.fetch;
 let browser;
 let server;
 let release;
 try {
-  await symlink(resolve("node_modules"), join(directory, "node_modules"), "dir");
-  const output = join(directory, "fixture.mjs");
-  await build({
-    entryPoints: ["test/fixtures/session-recovery.ts"],
-    outfile: output,
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    packages: "external",
-  });
-  const { recoveryFixture, fixtureDiscord, MEMBER } = await import(pathToFileURL(output).href);
+  const { recoveryFixture, fixtureDiscord, MEMBER } = await buildSessionFixture(
+    directory,
+    "test/fixtures/session-recovery.ts",
+  );
+  const styles = await sessionStyles();
   const f = recoveryFixture();
   globalThis.fetch = fixtureDiscord;
   let holdHome = false;
@@ -67,13 +72,7 @@ try {
     async (req, res) => {
       try {
         const path = new URL(req.url, f.env.APP_URL).pathname;
-        if (/^\/islands\/[a-z-]+\.js$/.test(path) || /^\/[a-z.-]+\.css$/.test(path)) {
-          const body = await readFile(resolve("public", path.slice(1)));
-          res.writeHead(200, {
-            "content-type": path.endsWith(".js") ? "text/javascript" : "text/css",
-          });
-          return res.end(body);
-        }
+        if (await serveSessionAsset(path, res, styles)) return;
         if (path === "/auth/status") statusCalls++;
         if (req.method === "PATCH") patchCalls++;
         const chunks = [];
@@ -248,7 +247,7 @@ try {
       return original.call(this, message);
     };
   });
-  const logoutForm = a.getByTestId("profile-signout");
+  const logoutForm = a.locator('form[action="/logout"]');
   const logoutButton = logoutForm.getByRole("button", { name: "Sign out", exact: true });
   let refusedLogoutPosts = 0;
   for (const width of [360, 1280]) {
@@ -275,6 +274,9 @@ try {
         await a.getByRole("textbox", { name: /^Games\b/ }).fill("Go\nChess");
         await a.getByLabel("Timezone", { exact: true }).fill("UTC");
         const before = refusedLogoutPosts;
+        if (!(await logoutButton.isVisible())) {
+          await a.getByRole("button", { name: "Menu", exact: true }).click();
+        }
         await logoutButton.click();
         await requested;
         assert.equal(await logoutButton.isDisabled(), true);
@@ -305,7 +307,7 @@ try {
           await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
           true,
         );
-        assert.equal((await new AxeBuilder({ page: a }).analyze()).violations.length, 0);
+        await checkAccessibility(a);
         await mkdir(resolve("artifacts/session-recovery"), { recursive: true });
         await a.screenshot({
           path: `artifacts/session-recovery/logout-${failure}-${width}.png`,
@@ -368,17 +370,15 @@ try {
     return page;
   }
   const submitLogout = (page) =>
-    page.evaluate(() =>
-      document.querySelector('[data-testid="profile-signout"] [type="submit"]').click(),
-    );
+    page.evaluate(() => document.querySelector('form[action="/logout"] [type="submit"]').click());
   const duplicateLogout = (page) =>
     page.evaluate(() => {
-      const form = document.querySelector('[data-testid="profile-signout"]');
+      const form = document.querySelector('form[action="/logout"]');
       for (let i = 0; i < 3; i++) form.requestSubmit();
     });
   const logoutState = (page) =>
     page.evaluate(() => {
-      const form = document.querySelector('[data-testid="profile-signout"]');
+      const form = document.querySelector('form[action="/logout"]');
       const count = (id) => document.querySelectorAll(`[data-testid="${id}"]`).length;
       return {
         busy: form.getAttribute("aria-busy"),
@@ -430,7 +430,7 @@ try {
   assert.match(await hungNotice.innerText(), /not confirmed/i);
   await assertDraft(hung, "Hung logout draft");
   await hung.clock.resume();
-  assert.equal((await new AxeBuilder({ page: hung }).analyze()).violations.length, 0);
+  await checkAccessibility(hung);
   releaseHung();
   await pause(300);
   snapshot = await logoutState(hung);
@@ -574,7 +574,7 @@ try {
   assert.equal(await link.evaluate((el) => el === document.activeElement), true);
   await a.keyboard.press("Enter");
   await a.waitForURL(url("/auth/recover?next=%2Fprofile%3Fedit%3D1"));
-  assert.equal((await new AxeBuilder({ page: a }).analyze()).violations.length, 0);
+  await checkAccessibility(a);
   const retry = a.getByTestId("recovery-retry");
   await retry.focus();
   await a.keyboard.press("Enter");

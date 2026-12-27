@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import {
   EVENTS_CALENDAR_GRID_TESTID,
   EVENTS_CALENDAR_TESTID,
@@ -35,7 +35,7 @@ const headers = {
 };
 
 describe("Kit events list HTML render", () => {
-  it("renders the Hono calendar screen for a never-ran model", async () => {
+  it("renders the calendar screen for a never-ran model", async () => {
     const rendered = await renderEventsHtml(
       { ...baseData(), emptyState: "never" } as never,
       headers,
@@ -84,7 +84,7 @@ describe("Kit events list HTML render", () => {
     const data = { ...baseData(), emptyState: "never", joinResult: "added" } as never;
     const shown = await renderEventsHtml(data, headers, true);
     expect(shown.body).toMatch(
-      /<main\b[^>]*><div role="status" tabindex="-1" data-testid="auth-error">/,
+      /<main\b[^>]*>(?:\s|<!--[^>]*-->)*<div role="status" tabindex="-1" data-testid="auth-error">/,
     );
     expect(shown.body.match(/data-testid="auth-error"/g)).toHaveLength(1);
     expect(shown.body.indexOf('data-testid="auth-error"')).toBeLessThan(

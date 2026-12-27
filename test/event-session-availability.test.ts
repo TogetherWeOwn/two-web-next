@@ -1,9 +1,9 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import {
   getEventNeighbors,
-  getPublicEvent,
+  getPublicEventRow,
   listGoingAttendees,
   listRelatedEvents,
   type PublicEvent,
@@ -19,7 +19,8 @@ const { connect, ddl, query, throttleStore } = vi.hoisted(() => ({
 vi.mock("postgres", () => ({ default: connect }));
 vi.mock("../src/events/reads", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/reads")>()),
-  getPublicEvent: vi.fn(),
+  getPublicEventRow: vi.fn(),
+  withGoingCount: vi.fn(async (_db: unknown, row: PublicEvent) => row),
   getEventNeighbors: vi.fn(),
   listRelatedEvents: vi.fn(),
   listGoingAttendees: vi.fn(),
@@ -84,7 +85,7 @@ beforeEach(() => {
   ddl.mockRejectedValue(new Error("session DDL unavailable"));
   query.mockRejectedValue(new Error("session storage unavailable"));
   connect.mockReturnValue(Object.assign(query, { unsafe: ddl }));
-  vi.mocked(getPublicEvent).mockResolvedValue(event);
+  vi.mocked(getPublicEventRow).mockResolvedValue(event);
   vi.mocked(getEventNeighbors).mockResolvedValue({ previous: null, next: null });
   vi.mocked(listRelatedEvents).mockResolvedValue([]);
   vi.mocked(listGoingAttendees).mockResolvedValue([{ id: SUBJECT.userId, name: SUBJECT.username }]);
@@ -108,21 +109,21 @@ describe("guest event pages with unavailable session storage", () => {
       const html = await res.text();
       expect(html).toContain("Friday night games");
       expect(html).toContain("1 going");
-      for (const value of [SUBJECT.username, SUBJECT.userId, "event-attendees", "Who's going"])
+      for (const value of [SUBJECT.username, SUBJECT.userId, "event-attendees", "Who's going ("])
         expect(html).not.toContain(value);
       expect(html).toContain('data-testid="event-join-pitch"');
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(res.headers.get("vary")).toBe("Cookie");
       expect(res.headers.get("set-cookie")).toBeNull();
 
-      vi.mocked(getPublicEvent).mockResolvedValue({ ...event, status: "draft" });
+      vi.mocked(getPublicEventRow).mockResolvedValue({ ...event, status: "draft" });
       const draft = await request(cookie);
       expect(draft.status).toBe(403);
       const draftBody = await draft.text();
       expect(draftBody).toContain("You do not have access to this");
       expect(draftBody).toContain('data-testid="error-home"');
       expect(listGoingAttendees).not.toHaveBeenCalled();
-      expect(connect).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalled();
       expect(ddl).not.toHaveBeenCalled();
       expect(throttleStore).toHaveBeenCalledTimes(2);
     },

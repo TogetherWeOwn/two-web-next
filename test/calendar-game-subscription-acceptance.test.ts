@@ -5,7 +5,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   GAME_CALENDAR_ORIGIN as ORIGIN,
   HOSTILE_GAME,
-  type CalendarRenderer,
   gameSubscriptionFixture,
 } from "./helpers/calendar-game-subscription";
 
@@ -126,8 +125,8 @@ describe.skipIf(process.env.CALENDAR_GAME_SUBSCRIPTION_BROWSER_TESTS !== "true")
       await browser?.close();
     });
 
-    async function mount(renderer: CalendarRenderer, entry = "/events", javaScriptEnabled = true) {
-      const fixture = gameSubscriptionFixture(renderer);
+    async function mount(entry = "/events", javaScriptEnabled = true) {
+      const fixture = gameSubscriptionFixture();
       const context = await browser.newContext({ javaScriptEnabled });
       contexts.push(context);
       const page = await context.newPage();
@@ -209,117 +208,114 @@ describe.skipIf(process.env.CALENDAR_GAME_SUBSCRIPTION_BROWSER_TESTS !== "true")
       return { page, requested, respond, unexpected };
     }
 
-    for (const renderer of ["hono", "kit"] as const) {
-      describe(`${renderer}: game subscription is the committed schedule, not a search draft`, () => {
-        it("CONTROL: all-events schedule keeps unscoped links despite a free-text search", async () => {
-          const h = await mount(renderer, "/events?q=Raid");
-          await assertScope(h.page, null);
+    describe(`Kit: game subscription is the committed schedule, not a search draft`, () => {
+      it("CONTROL: all-events schedule keeps unscoped links despite a free-text search", async () => {
+        const h = await mount("/events?q=Raid");
+        await assertScope(h.page, null);
+        expect(h.unexpected).toEqual([]);
+      });
+
+      for (const javaScriptEnabled of [false, true]) {
+        it(`renders the reserved/Unicode game safely with JS=${javaScriptEnabled}`, async () => {
+          const h = await mount(
+            `/events?${new URLSearchParams({ game: HOSTILE_GAME, q: "Raid", page: "2" })}`,
+            javaScriptEnabled,
+          );
+          expect(await h.page.locator(GAME).inputValue()).toBe(HOSTILE_GAME);
+          await assertScope(h.page, HOSTILE_GAME);
+          expect(await h.page.locator("tag").count()).toBe(0);
+          if (javaScriptEnabled) {
+            const copied = await copyWithKeyboard(h.page);
+            expect(new URL(copied).searchParams.get("game")).toBe(HOSTILE_GAME);
+          }
           expect(h.unexpected).toEqual([]);
         });
+      }
 
-        for (const javaScriptEnabled of [false, true]) {
-          it(`renders the reserved/Unicode game safely with JS=${javaScriptEnabled}`, async () => {
-            const h = await mount(
-              renderer,
-              `/events?${new URLSearchParams({ game: HOSTILE_GAME, q: "Raid", page: "2" })}`,
-              javaScriptEnabled,
-            );
-            expect(await h.page.locator(GAME).inputValue()).toBe(HOSTILE_GAME);
-            await assertScope(h.page, HOSTILE_GAME);
-            expect(await h.page.locator("tag").count()).toBe(0);
-            if (javaScriptEnabled) {
-              const copied = await copyWithKeyboard(h.page);
-              expect(new URL(copied).searchParams.get("game")).toBe(HOSTILE_GAME);
-            }
-            expect(h.unexpected).toEqual([]);
-          });
-        }
+      it("no-JS keyboard GET submit carries the game, and All games removes feed scope", async () => {
+        const h = await mount("/events", false);
+        await h.page.locator(GAME).focus();
+        await h.page.keyboard.press("Home");
+        await h.page.keyboard.press("ArrowDown");
+        await h.page.keyboard.press("Enter");
+        expect(await h.page.locator(GAME).inputValue()).toBe("Factorio");
+        await h.page.getByRole("button", { name: "Search", exact: true }).focus();
+        await Promise.all([
+          h.page.waitForURL((url) => url.searchParams.get("game") === "Factorio"),
+          h.page.keyboard.press("Enter"),
+        ]);
+        await assertScope(h.page, "Factorio");
+        await h.page.locator(GAME).focus();
+        await h.page.keyboard.press("Home");
+        await h.page.keyboard.press("Enter");
+        await h.page.getByRole("button", { name: "Search", exact: true }).focus();
+        await Promise.all([
+          h.page.waitForURL((url) => !url.searchParams.get("game")),
+          h.page.keyboard.press("Enter"),
+        ]);
+        await assertScope(h.page, null);
+        expect(h.unexpected).toEqual([]);
+      });
 
-        it("no-JS keyboard GET submit carries the game, and All games removes feed scope", async () => {
-          const h = await mount(renderer, "/events", false);
-          await h.page.locator(GAME).focus();
-          await h.page.keyboard.press("Home");
-          await h.page.keyboard.press("ArrowDown");
-          await h.page.keyboard.press("Enter");
-          expect(await h.page.locator(GAME).inputValue()).toBe("Factorio");
-          await h.page.getByRole("button", { name: "Search", exact: true }).focus();
-          await Promise.all([
-            h.page.waitForURL((url) => url.searchParams.get("game") === "Factorio"),
-            h.page.keyboard.press("Enter"),
-          ]);
-          await assertScope(h.page, "Factorio");
-          await h.page.locator(GAME).focus();
-          await h.page.keyboard.press("Home");
-          await h.page.keyboard.press("Enter");
-          await h.page.getByRole("button", { name: "Search", exact: true }).focus();
-          await Promise.all([
-            h.page.waitForURL((url) => !url.searchParams.get("game")),
-            h.page.keyboard.press("Enter"),
-          ]);
-          await assertScope(h.page, null);
-          expect(h.unexpected).toEqual([]);
-        });
+      it("successful fragments update Subscribe/download/manual URL and the live copy action together", async () => {
+        const h = await mount();
+        await h.page.locator(GAME).selectOption("Factorio");
+        await h.page.locator(SEARCH).press("Enter");
+        const path = await h.requested(1);
+        expect(new URL(path, ORIGIN).searchParams.get("game")).toBe("Factorio");
+        await assertScope(h.page, null);
+        await h.respond(0);
+        await assertScope(h.page, "Factorio");
+        expect(new URL(await copyWithKeyboard(h.page)).searchParams.get("game")).toBe("Factorio");
+        await h.page.locator(GAME).selectOption("");
+        await h.page.locator(SEARCH).press("Enter");
+        await h.requested(2);
+        await h.respond(1);
+        await assertScope(h.page, null);
+        expect(new URL(await copyWithKeyboard(h.page)).searchParams.get("game")).toBeNull();
+        expect(h.unexpected).toEqual([]);
+      });
 
-        it("successful fragments update Subscribe/download/manual URL and the live copy action together", async () => {
-          const h = await mount(renderer);
+      it("CONTROL: a failed fragment leaves the previous links/help/copy action intact", async () => {
+        const h = await mount("/events?game=Factorio");
+        const before = await targets(h.page);
+        await h.page.locator(GAME).selectOption("Helldivers 2");
+        await h.page.locator(SEARCH).press("Enter");
+        await h.requested(1);
+        expect(await targets(h.page)).toEqual(before);
+        await h.respond(0, false);
+        expect(await targets(h.page)).toEqual(before);
+        expect(await copyWithKeyboard(h.page)).toBe(before.manual);
+        expect(h.unexpected).toEqual([]);
+      });
+
+      for (const order of ["old-first", "new-first"]) {
+        it(`superseded scope never publishes stale help or clipboard bytes (${order})`, async () => {
+          const h = await mount();
+          const before = await targets(h.page);
           await h.page.locator(GAME).selectOption("Factorio");
           await h.page.locator(SEARCH).press("Enter");
-          const path = await h.requested(1);
-          expect(new URL(path, ORIGIN).searchParams.get("game")).toBe("Factorio");
-          await assertScope(h.page, null);
-          await h.respond(0);
-          await assertScope(h.page, "Factorio");
-          expect(new URL(await copyWithKeyboard(h.page)).searchParams.get("game")).toBe("Factorio");
-          await h.page.locator(GAME).selectOption("");
-          await h.page.locator(SEARCH).press("Enter");
-          await h.requested(2);
-          await h.respond(1);
-          await assertScope(h.page, null);
-          expect(new URL(await copyWithKeyboard(h.page)).searchParams.get("game")).toBeNull();
-          expect(h.unexpected).toEqual([]);
-        });
-
-        it("CONTROL: a failed fragment leaves the previous links/help/copy action intact", async () => {
-          const h = await mount(renderer, "/events?game=Factorio");
-          const before = await targets(h.page);
+          await h.requested(1);
           await h.page.locator(GAME).selectOption("Helldivers 2");
           await h.page.locator(SEARCH).press("Enter");
-          await h.requested(1);
-          expect(await targets(h.page)).toEqual(before);
-          await h.respond(0, false);
-          expect(await targets(h.page)).toEqual(before);
-          expect(await copyWithKeyboard(h.page)).toBe(before.manual);
+          await h.requested(2);
+          if (order === "old-first") {
+            await h.respond(0);
+            expect(await targets(h.page)).toEqual(before);
+            await h.respond(1);
+          } else {
+            await h.respond(1);
+            const committed = await targets(h.page);
+            await h.respond(0);
+            expect(await targets(h.page)).toEqual(committed);
+          }
+          await assertScope(h.page, "Helldivers 2");
+          expect(new URL(await copyWithKeyboard(h.page)).searchParams.get("game")).toBe(
+            "Helldivers 2",
+          );
           expect(h.unexpected).toEqual([]);
         });
-
-        for (const order of ["old-first", "new-first"]) {
-          it(`superseded scope never publishes stale help or clipboard bytes (${order})`, async () => {
-            const h = await mount(renderer);
-            const before = await targets(h.page);
-            await h.page.locator(GAME).selectOption("Factorio");
-            await h.page.locator(SEARCH).press("Enter");
-            await h.requested(1);
-            await h.page.locator(GAME).selectOption("Helldivers 2");
-            await h.page.locator(SEARCH).press("Enter");
-            await h.requested(2);
-            if (order === "old-first") {
-              await h.respond(0);
-              expect(await targets(h.page)).toEqual(before);
-              await h.respond(1);
-            } else {
-              await h.respond(1);
-              const committed = await targets(h.page);
-              await h.respond(0);
-              expect(await targets(h.page)).toEqual(committed);
-            }
-            await assertScope(h.page, "Helldivers 2");
-            expect(new URL(await copyWithKeyboard(h.page)).searchParams.get("game")).toBe(
-              "Helldivers 2",
-            );
-            expect(h.unexpected).toEqual([]);
-          });
-        }
-      });
-    }
+      }
+    });
   },
 );

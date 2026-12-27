@@ -1,21 +1,17 @@
 <script lang="ts">
 import EmberShell from "../../web/src/lib/EmberShell.svelte";
+import IgdbAttribution from "../../web/src/lib/IgdbAttribution.svelte";
+import Layout from "../../web/src/routes/+layout.svelte";
 
-export let data: {
-  activeNav?: "home" | "events" | "event" | "leaderboard";
-  member?: boolean;
-  loginReturnTo?: string | null;
-  authenticated?: boolean;
-  hideAccount?: boolean;
-  menuFallbackOnly?: boolean;
-  customAccount?: boolean;
-};
+// `data` is the root layout data and `shell` the page's own shell props.
+// Biome cannot see template use, hence the underscore names.
+let { data: _data, shell: _shell = {} } = $props();
 </script>
 
-{#snippet accountChrome()}
-  <a href="/profile">Your profile</a>
-{/snippet}
+{#snippet credit()}<IgdbAttribution />{/snippet}
 
-<EmberShell {...data} accountChrome={data.customAccount ? accountChrome : undefined}>
-  <h1>Shell content</h1>
-</EmberShell>
+<Layout data={_data}>
+  <EmberShell title="Fixture" theme="home" {..._shell} footerCredit={_shell.credited ? credit : undefined}>
+    <h1>Shell content</h1>
+  </EmberShell>
+</Layout>

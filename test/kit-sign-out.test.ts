@@ -1,5 +1,7 @@
 // route-inventory: POST /logout
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeOuter } from "parse5";
+import { parseRenderedPage, renderedElements } from "../ci/rendered-page.mjs";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
@@ -31,8 +33,8 @@ async function signed(name: string, value: string) {
 }
 
 const responders = {
-  Hono: (f: Fixture, init: RequestInit) => app.request(PATH, init, f.env),
-  Kit: (f: Fixture, init: RequestInit) =>
+  installed: (f: Fixture, init: RequestInit) => app.request(PATH, init, f.env),
+  endpoint: (f: Fixture, init: RequestInit) =>
     fetchKitSignOut(new Request(new URL(PATH, f.env.APP_URL), init), f.env, REQUEST_ID),
 };
 
@@ -67,7 +69,7 @@ async function expectFrozenResponse(
   if (golden.body === vectors.HEAD.response.body) expect(await response.text()).toBe("");
 }
 
-describe("detached sign-out parity", () => {
+describe("sign-out through the hook and endpoint", () => {
   it("leaves route admission to the dispatcher and shares body and throttle refusals", async () => {
     const f = recoveryFixture();
     const live = await f.login();
@@ -83,12 +85,12 @@ describe("detached sign-out parity", () => {
     for (const method of ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"] as const) {
       const init = { ...post(f, live.cookie, "*/*"), method };
       const request = new Request(new URL(PATH, f.env.APP_URL), init);
-      expect(decideOwner(request)).toBe("hono");
+      expect(decideOwner(request)).toBe("unmatched");
       expect(await fetchKitSignOut(request, f.env)).toBeNull();
-      await expectFrozenResponse(await responders.Hono(f, init), vectors[method]);
+      await expectFrozenResponse(await responders.installed(f, init), vectors[method]);
     }
     expect(decideOwner(new Request(new URL(PATH, f.env.APP_URL), post(f, live.cookie)))).toBe(
-      "hono",
+      "unmatched",
     );
     for (const path of ["/profile", "/logout/everywhere"]) {
       const unsupported = new Request(new URL(path, f.env.APP_URL), post(f, live.cookie));
@@ -102,7 +104,7 @@ describe("detached sign-out parity", () => {
       const headers = new Headers(init.headers);
       if (origin) headers.set("origin", origin);
       else headers.delete("origin");
-      await expectFrozenResponse(await responders.Hono(f, { ...init, headers }), vector);
+      await expectFrozenResponse(await responders.installed(f, { ...init, headers }), vector);
     }
     const init = post(f, live.cookie, "*/*");
     const headers = new Headers(init.headers);
@@ -184,11 +186,10 @@ describe("detached sign-out parity", () => {
       const pending = await signed(EXPIRED_WRITE_COOKIE, "pending|/profile?edit=1");
       const mutate = vi.spyOn(f.sessions, "revoke").mockRejectedValue(new Error(PRIVATE));
       const init = post(f, `${live.cookie}; ${pending}`, accept);
-      const hono = await responders.Hono(f, init);
-      const kit = await responders.Kit(f, init);
-      if (!kit) throw new Error("Missing Kit refusal");
-      const body = await hono.text();
-      for (const res of [hono, kit]) {
+      const installed = await responders.installed(f, init);
+      const endpoint = await responders.endpoint(f, init);
+      if (!endpoint) throw new Error("Missing Kit refusal");
+      for (const res of [installed, endpoint]) {
         expect(res.status).toBe(503);
         expect(res.headers.getSetCookie()).toEqual([]);
         expect(res.headers.get("location")).toBeNull();
@@ -198,10 +199,21 @@ describe("detached sign-out parity", () => {
         expect(res.headers.get("content-type")).toBe(contentType);
         expect(res.headers.get("retry-after")).toBe(accept === "*/*" ? null : "60");
       }
-      expect(await kit.text()).toBe(body);
-      expect(body).toContain(message);
-      expect(body).not.toContain(PRIVATE);
-      if (accept !== "*/*") expect(body).toContain(REQUEST_ID);
+      const body = await installed.text();
+      const direct = await endpoint.text();
+      for (const text of [body, direct]) {
+        expect(text).toContain(message);
+        expect(text).not.toContain(PRIVATE);
+        if (accept !== "*/*") expect(text).toContain(REQUEST_ID);
+      }
+      if (accept === "text/html") {
+        const main = (text: string) => {
+          const [content] = renderedElements(parseRenderedPage(text), { tag: "main" });
+          if (!content) throw new Error("Missing sign-out recovery content");
+          return serializeOuter(content);
+        };
+        expect(main(body)).toBe(main(direct));
+      } else expect(body).toBe(direct);
       expect(mutate).toHaveBeenCalledTimes(2);
       expect(await f.sessions.get(live.tokenHash)).toBeTruthy();
       expect(console.error).toHaveBeenCalledWith("logout revocation failed", {

@@ -66,9 +66,9 @@ const title = $derived(
         The request could not be completed. Try again shortly.
       {/if}
     </p>
-    <nav aria-label="Error recovery">
+    <nav class="actions" aria-label="Error recovery">
       {#if retryHref}
-        <a href={retryHref}>{resolutionError ? "Review the record" : "Retry loading"}</a>
+        <a class="btn" href={retryHref}>{resolutionError ? "Review the record" : "Retry loading"}</a>
       {/if}
       {#if eventFamily}
         <a href="/admin/events">Back to events</a>
@@ -86,58 +86,3 @@ const title = $derived(
     {/if}
   </section>
 </AdminShell>
-
-<style>
-  section {
-    max-inline-size: 40rem;
-    padding: clamp(1rem, 3vw, 1.5rem);
-    border: 1px solid var(--color-lobby-line);
-    border-radius: var(--radius-m);
-    background: var(--color-lobby-raised);
-    color: var(--color-lobby-ink);
-  }
-
-  h1 {
-    margin: 0;
-    font-size: var(--text-h3);
-    line-height: var(--leading-heading);
-  }
-
-  p {
-    color: var(--color-lobby-muted);
-  }
-
-  nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-5);
-  }
-
-  a {
-    padding-block: var(--space-1);
-    color: var(--color-lobby-accent);
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-
-  a:first-child {
-    font-weight: var(--font-weight-semibold);
-  }
-
-  a:focus-visible {
-    outline: var(--focus-width) solid var(--color-lobby-focus);
-    outline-offset: var(--focus-offset);
-  }
-
-  .support-reference {
-    margin-block-end: 0;
-  }
-
-  code {
-    display: block;
-    inline-size: fit-content;
-    color: var(--color-lobby-ink);
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
-</style>

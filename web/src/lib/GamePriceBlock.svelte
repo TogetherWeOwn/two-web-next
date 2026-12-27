@@ -31,7 +31,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
 });
 </script>
 
-<section class="price-block" aria-labelledby="game-prices">
+<section class="price-block card" aria-labelledby="game-prices">
   <h2 id="game-prices">Official store offers</h2>
   <table aria-labelledby="game-prices">
     <thead><tr><th scope="col">Store</th><th scope="col">Price</th></tr></thead>
@@ -71,10 +71,10 @@ const checkedTime = new Intl.DateTimeFormat("en", {
 </section>
 
 {#if block?.chart || hasLows}
-  <section class="price-block" aria-labelledby="game-price-history">
+  <section class="price-block card" aria-labelledby="game-price-history">
     <h2 id="game-price-history">Price history</h2>
     {#if hasLows}
-      <dl>
+      <dl class="fact-list">
         {#each lowRows as [label, low] (label)}
           {#if low}
             <div>
@@ -107,26 +107,17 @@ const checkedTime = new Intl.DateTimeFormat("en", {
 {/if}
 
 <style>
-  .price-block {
-    border: 1px solid var(--color-lobby-line);
-    border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
-    padding: 1rem;
-    overflow-wrap: anywhere;
-    margin-block-end: 1rem;
-  }
-  #game-prices { scroll-margin-block-start: 2rem; }
-  h2, p, dl, figure, table { margin: 0 0 0.75rem; }
+  .price-block { margin-block-end: 1rem; overflow-wrap: anywhere; }
+  #game-prices { scroll-margin-block-start: 6rem; }
+  p, dl, figure, table { margin: 0 0 0.75rem; }
   p:last-child, dl:last-child, figure:last-child { margin-block-end: 0; }
-  .price-block table { width: 100%; min-width: 0; border-collapse: collapse; }
-  .price-block table td { height: auto; }
-  th, td { padding: 0.55rem 0.4rem; border-block-end: 1px solid var(--color-lobby-line); text-align: start; vertical-align: top; }
+  table { border: 0; background: none; }
+  th, td { padding: 0.7rem 0; border-width: 0 0 1px; vertical-align: top; }
+  tbody th { font-weight: var(--font-weight-medium); }
+  :is(th, td):last-child { text-align: end; }
   td .muted { display: block; }
-  dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
-  strong { font-size: 1.25rem; }
-  dt { font-weight: 700; }
-  dd { margin: 0; }
-  .muted, figcaption { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  strong { font-size: 1.125rem; }
+  figcaption { color: var(--t3); font-size: var(--text-small); }
   svg { display: block; width: 100%; height: 5rem; overflow: visible; }
-  path { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  path { fill: none; stroke: var(--ember); stroke-width: 2; vector-effect: non-scaling-stroke; }
 </style>

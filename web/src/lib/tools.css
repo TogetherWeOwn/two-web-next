@@ -1,0 +1,240 @@
+/* Game picker, crossplay checker and timezone planner */
+.tool .picker-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 20px;
+  margin-top: 28px;
+}
+.tool .picker-panels > :only-child {
+  max-width: 560px;
+}
+.ember-shell.join-theme .tool .card {
+  min-width: 0;
+  padding: 20px 22px;
+  overflow-wrap: anywhere;
+}
+.tool .card h2 {
+  margin: 0 0 14px;
+  font-size: 22px;
+  scroll-margin-top: 84px;
+}
+.tool .card p {
+  margin: 0 0 12px;
+  color: var(--two-color-text-secondary);
+}
+.tool .card > :last-child {
+  margin-bottom: 0;
+}
+.tool .actions {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-top: 20px;
+}
+.tool .actions + p {
+  margin-top: 16px;
+}
+.tool .picker-options {
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.tool .picker-options legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+.tool .picker-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-s);
+  cursor: pointer;
+}
+.tool .picker-options label + label {
+  margin-top: 8px;
+}
+.tool .picker-options label:hover {
+  border-color: var(--two-color-line-control);
+}
+.tool .picker-options label:has(:checked) {
+  border-color: var(--two-color-ember);
+  background: var(--two-color-bg-raised);
+}
+.crossplay-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0 16px;
+}
+.ember-shell .crossplay > section {
+  padding: 28px 0 0;
+  border: 0;
+}
+.crossplay-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crossplay-results p {
+  font-size: var(--two-font-size-ui);
+}
+.ember-shell .crossplay > .crossplay-cta {
+  margin-top: 28px;
+  padding: 20px 22px;
+  border: 1px solid var(--ember-hair-2);
+}
+
+/* Planner */
+.timezone-planner {
+  display: grid;
+  gap: 20px;
+}
+.timezone-planner [hidden] {
+  display: none;
+}
+.timezone-planner h1 {
+  max-width: 24ch;
+}
+.planner-intro p {
+  max-width: 62ch;
+  margin: 0 0 8px;
+  color: var(--two-color-text-secondary);
+  font-size: 17px;
+}
+.planner-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 20px;
+}
+.ember-shell .planner-panel {
+  min-width: 0;
+  margin: 0;
+  padding: 20px 22px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-l);
+  background: var(--ember-card);
+  box-shadow: var(--ember-card-shadow);
+}
+.planner-panel :is(h2, legend) {
+  margin: 0 0 14px;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+/* A floated legend sits inside the card instead of on its border. */
+.planner-panel legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  line-height: 1.2;
+}
+.planner-panel legend + * {
+  clear: both;
+}
+.planner-panel p {
+  margin: 0 0 14px;
+  color: var(--two-color-text-secondary);
+}
+.planner-regions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 0 16px;
+}
+.timezone-planner label {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.timezone-planner label small {
+  color: var(--two-color-text-tertiary);
+  font-weight: var(--two-font-weight-regular);
+}
+.ember-shell .planner-window {
+  padding: 12px 16px;
+  border-radius: var(--two-radius-m);
+  background: var(--two-color-bg-raised);
+  box-shadow: inset 3px 0 0 var(--two-color-ember);
+  color: var(--two-color-text-primary);
+  font-weight: var(--two-font-weight-semibold);
+}
+.planner-local-times,
+.planner-timestamps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.planner-local-times > div,
+.planner-timestamps > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 11px 0;
+  border-top: 1px solid var(--ember-hair-1);
+}
+.planner-local-times dd {
+  margin: 0 0 0 auto;
+  font-family: var(--two-font-data);
+  font-size: var(--two-font-size-small);
+}
+.planner-timestamps > li > span {
+  min-width: 11rem;
+}
+.planner-timestamps code {
+  color: var(--two-color-ember);
+  overflow-wrap: anywhere;
+}
+.timezone-planner button:not(.btn) {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgba(255, 236, 220, 0.18);
+  border-radius: var(--two-radius-pill);
+  background: color-mix(in srgb, var(--two-color-bg-raised) 92%, transparent);
+  color: var(--two-color-text-primary);
+  font: var(--two-font-weight-semibold) var(--two-font-size-small) / 1.2 var(--two-font-ui);
+  cursor: pointer;
+}
+.timezone-planner button:not(.btn):hover {
+  background: var(--two-color-bg-overlay);
+}
+.planner-timestamps button {
+  margin-left: auto;
+}
+.timezone-planner :user-invalid {
+  border-color: var(--danger);
+}
+.timezone-planner [data-copy-status] {
+  margin-bottom: 0;
+}
+.planner-lobby,
+.planner-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.planner-lobby {
+  justify-content: space-between;
+}
+.planner-lobby p {
+  margin-bottom: 4px;
+}
+.timezone-planner :is(.planner-links a, [data-example]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+@media (forced-colors: active) {
+  .timezone-planner :user-invalid {
+    border-style: dashed;
+  }
+  .timezone-planner button:not(.btn) {
+    border-color: ButtonText;
+  }
+}

@@ -20,7 +20,6 @@ export const EMBER_CUTOVER_VARS = Object.freeze({
   KIT_ROUTE_FEEDS: "false",
   KIT_ROUTE_SEO: "false",
   KIT_ROUTE_SECURITY_TXT: "false",
-  DISCORD_LIVE_SOCKET_ENABLED: "false",
 });
 export const CATALOG_CUTOVER_VARS = Object.freeze({
   KIT_ROUTE_SEO: "true",

@@ -4,8 +4,13 @@ import { __resetAlertRateLimitForTests } from "../src/alerts";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { observeHttpRequest } from "../src/http/request-observation";
+import { dispatchHotzonesRequest, loadHotzonesIndexData } from "../src/kit-hotzones";
 import { safeRequestId } from "../src/request-log";
-import { dispatchHookRequest, KIT_RENDERER_HEADER } from "../src/route-ownership";
+import {
+  dispatchHookRequest,
+  type HookEventLike,
+  KIT_RENDERER_HEADER,
+} from "../src/route-ownership";
 import app from "./app";
 
 const BOARD_WARNING = "Board view unavailable for logging; serving results without recording.";
@@ -117,7 +122,7 @@ describe.each(PATHS)("%s board warning joins to http.request", (path) => {
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
       request_id: requestId,
-      route: path === "/hotzones" ? "/hotzones" : "/hotzones/:signal",
+      route: path,
       status: 200,
     });
     if (path !== "/hotzones") expect(requests[0]).not.toHaveProperty("hotzones_read");
@@ -125,7 +130,7 @@ describe.each(PATHS)("%s board warning joins to http.request", (path) => {
 });
 
 it.each(["none", "read", "write"] as const)(
-  "correlates production fallback timings with the response when fixture failure is %s",
+  "correlates the Kit read timings with the response when fixture failure is %s",
   async (failure) => {
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -139,30 +144,48 @@ it.each(["none", "read", "write"] as const)(
     });
     const url = new URL("/hotzones?season=2026&fixture=private-value", appUrl);
     const request = new Request(url, { headers: { accept: "text/html", "cf-ray": RAY } });
-    const resolve = vi.fn(async () => new Response("unexpected Kit route"));
+    const resolveUnmatched = vi.fn(async () => new Response("unexpected Hono route"));
+    const resolve = async ({ locals }: HookEventLike) => {
+      const headers = new Headers({ "content-type": "text/html" });
+      try {
+        const { requestId } = locals as { requestId: string };
+        await loadHotzonesIndexData({
+          env,
+          seasonParam: url.searchParams.get("season"),
+          setHeaders: (values) => {
+            for (const [name, value] of Object.entries(values)) headers.set(name, value);
+          },
+          dbForFn: async ({ env }) => (env as unknown as { ADMIN_DB: Db }).ADMIN_DB,
+          requestId,
+        });
+        return new Response("grid", { headers });
+      } catch (error) {
+        return new Response(null, { status: (error as { status: number }).status, headers });
+      }
+    };
     const response = await observeHttpRequest(request, undefined, () =>
       dispatchHookRequest(
         { request, url, route: { id: "/hotzones" } },
         {
           appUrl,
-          kitRouteEmberPages: "true",
           resolve,
-          honoFetch: async (req) => app.request(req, undefined, env),
+          resolveUnmatched,
+          hotzones: (request, render, id) =>
+            dispatchHotzonesRequest(request, env, render, async () => null, id),
         },
       ),
     );
 
     const failed = failure === "read";
     const status = failed ? 503 : 200;
-    expect(resolve).not.toHaveBeenCalled();
-    expect(response.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
+    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe("kit");
     expect(response.status).toBe(status);
     expect(response.headers.get("x-request-id")).toBe(RAY);
     expect(response.headers.get("cache-control")).toBe(
-      failed ? "no-store, private" : "public, max-age=300",
+      failed ? "private, no-store" : "public, max-age=300",
     );
-    expect(response.headers.get("vary")).toContain(failed ? "Accept" : "Cookie");
-    if (failed) expect(await response.text()).toContain(RAY);
+    if (!failed) expect(response.headers.get("vary")).toContain("Cookie");
     expect(reads).toEqual(failed ? ["joins"] : ["joins", "events"]);
     expect(inserts).toHaveLength(failed ? 0 : 1);
     if (!failed) expect(inserts[0]).toEqual(expect.arrayContaining(["hotzones", "2026", 5]));

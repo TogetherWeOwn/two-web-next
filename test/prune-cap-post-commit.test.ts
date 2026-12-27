@@ -39,6 +39,7 @@ const state = vi.hoisted(() => {
   };
 });
 
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 vi.mock("postgres", () => {
   const makeClient = () => {
     const isFlight = state.clients.length === 0;

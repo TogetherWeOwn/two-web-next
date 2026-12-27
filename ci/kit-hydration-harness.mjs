@@ -21,6 +21,7 @@ export async function compileKitFixture({ fixture, props, ssrOnly = false }) {
       conditions: generate === "client" ? ["browser"] : [],
       nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
       alias: { "#lib": join(root, "web/src/lib") },
+      loader: { ".css": "empty" },
       plugins: [
         {
           name: `fixture-${generate}`,

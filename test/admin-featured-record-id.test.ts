@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { parseRecordId } from "../src/admin/record-id";
 import {
   deleteFeatured,
@@ -17,9 +17,13 @@ import type { EnvWithThrottle } from "../src/throttle";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 
+vi.mock("../src/admin/store-featured", async (original) => ({
+  ...(await original<typeof import("../src/admin/store-featured")>()),
+  getFeatured: vi.fn(),
+}));
+
 vi.mock("../src/admin/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/store")>()),
-  getFeatured: vi.fn(),
   updateFeatured: vi.fn(),
   deleteFeatured: vi.fn(),
   recordAccess: vi.fn(),

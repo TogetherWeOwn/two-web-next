@@ -1,18 +1,14 @@
 import { build } from "esbuild";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { Hono } from "hono";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adminApp } from "../../src/admin/routes";
 import type { Db } from "../../src/db/index";
-import { createMemorySessionStore } from "../../src/sessions";
-import { cookieFor, env, MEMBER, MODERATOR } from "./member-data";
+import { MODERATOR } from "./member-data";
 
 export type Inventory = "events" | "featured";
-export type Renderer = "Hono" | "Kit";
 export const origin = "https://inventory.example.test";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const binding = "__inventoryRecoveryAcceptanceBinding";
@@ -147,6 +143,7 @@ export function compileInventoryKit(): Promise<KitRuntime> {
       platform: "node",
       format: "esm",
       write: false,
+      loader: { ".css": "empty" },
       logLevel: "warning",
       tsconfigRaw: { compilerOptions: {} },
       nodePaths: [resolve(root, "web/node_modules"), resolve(root, "node_modules")],
@@ -205,7 +202,6 @@ export function compileInventoryKit(): Promise<KitRuntime> {
 }
 
 export async function renderInventory(
-  renderer: Renderer,
   inventory: Inventory,
   search = "",
   rows: unknown[] = [],
@@ -213,26 +209,6 @@ export async function renderInventory(
 ) {
   const probe = inventoryDb(inventory, rows);
   const url = new URL(`/admin/${inventory}${search}`, origin);
-  if (renderer === "Hono") {
-    const store = createMemorySessionStore();
-    const cookie =
-      admission === "guest"
-        ? ""
-        : await cookieFor(store, admission === "member" ? MEMBER : MODERATOR);
-    const app = new Hono().route("/admin", adminApp({ sessionStore: store, db: probe.db }));
-    const response = await app.request(
-      url.href,
-      { headers: { cookie } },
-      { ...env, APP_URL: origin, ADMIN_DB: probe.db },
-    );
-    return {
-      html: await response.text(),
-      status: response.status,
-      headers: response.headers,
-      probe,
-      bindingCalls: 0,
-    };
-  }
   const runtime = await compileInventoryKit();
   const context = { db: probe.db, calls: 0 };
   Reflect.set(globalThis, binding, context);

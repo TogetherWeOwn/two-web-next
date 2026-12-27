@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -19,7 +19,6 @@ import {
   type KitEventDetailModel,
   type KitEventDetailStore,
 } from "../src/events/kit-detail";
-import { withEventDetailHtml } from "../src/events/detail-leaves";
 import type {
   EventAttendee,
   EventLink,
@@ -28,7 +27,7 @@ import type {
   ViewerRsvp,
 } from "../src/events/reads";
 import type { SuggestedEvent } from "../src/events/suggestions";
-import app from "./app";
+import app from "./helpers/site-app";
 
 interface KitEventHostJoinFields {
   organizerName: string | null;
@@ -51,7 +50,7 @@ const JOIN_INSTRUCTIONS = "Use the public lobby; doors open at seven.";
 const HOSTILE_ORGANIZER = 'Riley <img src=x onerror="alert(1)"> & friends';
 const HOSTILE_INSTRUCTIONS = "Lobby <b>rules</b> & rota";
 
-function honoFixture(over: Record<string, unknown> = {}) {
+function servedFixture(over: Record<string, unknown> = {}) {
   const values: Record<string, unknown> = {
     id: 1,
     icsSequence: 1n,
@@ -255,7 +254,7 @@ function withHostJoin(
   fields: KitEventHostJoinFields,
 ): Record<string, unknown> {
   const next = { ...model, ...fields } as unknown as KitEventDetailModel;
-  return withEventDetailHtml(next) as unknown as Record<string, unknown>;
+  return next as unknown as Record<string, unknown>;
 }
 
 function decodeHtml(value: string): string {
@@ -348,17 +347,17 @@ beforeAll(async () => {
   renderDetail = (await buildKitEventDetailBundle()).renderDetail;
 }, 60000);
 
-describe("H4 host/join acceptance: Hono rendering contract", () => {
+describe("H4 host/join acceptance: served event page", () => {
   it("published detail renders the host and joining sections", async () => {
     const html = await (
-      await honoFixture({
+      await servedFixture({
         organizer_name: ORGANIZER,
         join_url: JOIN_URL,
         join_instructions: JOIN_INSTRUCTIONS,
       }).request()
     ).text();
-    expect(html).toContain("Hosted by");
-    expect(html).toContain(`data-testid="event-organizer">${ORGANIZER}`);
+    expect(html).toContain(">Host</dt>");
+    expect(html).toMatch(new RegExp(`data-testid="event-organizer"[^>]*>${ORGANIZER}`));
     expect(html).toContain('data-testid="event-join-details"');
     expect(html).toContain('<h2 id="event-join-details-heading">How to join</h2>');
     expect(html).toContain('data-testid="event-public-join-link"');
@@ -368,7 +367,7 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
   });
 
   it("detail without host/join fields renders no host or joining sections", async () => {
-    const html = await (await honoFixture().request()).text();
+    const html = await (await servedFixture().request()).text();
     expect(html).toContain('data-testid="event-venue">The lobby');
     expect(html).not.toContain('data-testid="event-organizer"');
     expect(html).not.toContain('data-testid="event-join-details"');
@@ -377,7 +376,7 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
   });
 
   it("draft shows the organizer and instructions but no public link to moderators", async () => {
-    const source = honoFixture({
+    const source = servedFixture({
       status: "draft",
       organizer_name: "Draft organizer",
       join_url: "https://meet.example.test/draft-room",
@@ -388,7 +387,7 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
     const html = await response.text();
     expect(response.status).toBe(200);
     expect(html).toContain('data-testid="event-draft">Draft');
-    expect(html).toContain('data-testid="event-organizer">Draft organizer');
+    expect(html).toMatch(/data-testid="event-organizer"[^>]*>Draft organizer/);
     expect(html).toContain('data-testid="event-join-details"');
     expect(html).toContain("Public joining link: https://meet.example.test/draft-room");
     expect(html).not.toContain('data-testid="event-public-join-link"');
@@ -397,14 +396,14 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
 
   it("past detail keeps the organizer but drops the join section", async () => {
     const html = await (
-      await honoFixture({
+      await servedFixture({
         status: "past",
         organizer_name: "Past organizer",
         join_url: "https://meet.example.test/past-room",
         join_instructions: "Past instructions",
       }).request()
     ).text();
-    expect(html).toContain('data-testid="event-organizer">Past organizer');
+    expect(html).toMatch(/data-testid="event-organizer"[^>]*>Past organizer/);
     expect(html).not.toContain('data-testid="event-join-details"');
     expect(html).not.toContain('data-testid="event-public-join-link"');
     expect(html).not.toContain('data-testid="event-join-instructions"');
@@ -412,7 +411,7 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
 
   it("escapes hostile host and joining text", async () => {
     const html = await (
-      await honoFixture({
+      await servedFixture({
         organizer_name: HOSTILE_ORGANIZER,
         join_url: JOIN_URL,
         join_instructions: HOSTILE_INSTRUCTIONS,
@@ -430,7 +429,7 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
     const longOrganizer = "O".repeat(501);
     const longInstructions = "I".repeat(5001);
     const html = await (
-      await honoFixture({
+      await servedFixture({
         organizer_name: longOrganizer,
         join_url: "https://",
         join_instructions: longInstructions,
@@ -446,7 +445,7 @@ describe("H4 host/join acceptance: Hono rendering contract", () => {
 
   it("attribute-escapes a hostile joining link", async () => {
     const html = await (
-      await honoFixture({
+      await servedFixture({
         organizer_name: ORGANIZER,
         join_url: 'https://meet.example.test/"onmouseover="alert(1)',
         join_instructions: null,
@@ -576,7 +575,7 @@ describe("H4 host/join acceptance: Kit presentation legs (RED at base)", () => {
     expect(html).toContain("&amp; friends");
   });
 
-  it("renders overlong and malformed joining values with the Hono structure", async () => {
+  it("renders overlong and malformed joining values as on the served page", async () => {
     const longOrganizer = "O".repeat(501);
     const longInstructions = "I".repeat(5001);
     const model = withHostJoin((await resolveOk({})) as unknown as Record<string, unknown>, {
@@ -606,42 +605,6 @@ describe("H4 host/join acceptance: Kit presentation legs (RED at base)", () => {
   });
 });
 
-describe("H4 host/join acceptance: cross-renderer parity (RED at base)", () => {
-  it("published host/join fixtures share testids and copy across both renderers", async () => {
-    const honoHtml = await (
-      await honoFixture({
-        organizer_name: ORGANIZER,
-        join_url: JOIN_URL,
-        join_instructions: JOIN_INSTRUCTIONS,
-      }).request()
-    ).text();
-    const kitHtml = renderDetail(
-      withHostJoin((await resolveOk({})) as unknown as Record<string, unknown>, {
-        organizerName: ORGANIZER,
-        joinUrl: JOIN_URL,
-        joinInstructions: JOIN_INSTRUCTIONS,
-      }),
-    );
-    expect(honoHtml).toContain("Hosted by");
-    expect(kitHtml).toMatch(/<dt\b[^>]*>Host<\/dt>/);
-    const pins = [
-      'data-testid="event-organizer"',
-      ORGANIZER,
-      'data-testid="event-join-details"',
-      "How to join",
-      'data-testid="event-public-join-link"',
-      "Open the public joining link",
-      JOIN_URL,
-      'data-testid="event-join-instructions"',
-      JOIN_INSTRUCTIONS,
-    ];
-    for (const pin of pins) {
-      expect(honoHtml, pin).toContain(pin);
-      expect(kitHtml, pin).toContain(pin);
-    }
-  });
-});
-
 describe("stored joining URL policy at both render boundaries", () => {
   it.each([
     ["javascript:alert(1)", false],
@@ -660,8 +623,8 @@ describe("stored joining URL policy at both render boundaries", () => {
     ["HTTPS://meet.example.test/room", true],
     ["https://meet.example.test/é", true],
   ])("stored %j is clickable only when public HTTP(S): %s", async (joinUrl, clickable) => {
-    const honoHtml = await (
-      await honoFixture({
+    const servedHtml = await (
+      await servedFixture({
         join_url: joinUrl,
         join_instructions: JOIN_INSTRUCTIONS,
       }).request()
@@ -673,7 +636,7 @@ describe("stored joining URL policy at both render boundaries", () => {
     });
     expect((kitModel as ModelWithHostJoin).joinUrl).toBe(joinUrl);
     const kitHtml = renderDetail(kitModel as unknown as Record<string, unknown>);
-    for (const html of [honoHtml, kitHtml]) {
+    for (const html of [servedHtml, kitHtml]) {
       expect(html).toContain('data-testid="event-join-details"');
       expect(html).toContain(JOIN_INSTRUCTIONS);
       if (clickable) {

@@ -3,23 +3,17 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { getTableColumns } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
 import { events } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../../src/events/kit-detail";
 import type { KitRequestSession } from "../../src/kit-session";
-import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
-import app from "../app";
 import { scheduleNow, type ScheduleCase } from "../fixtures/event-scheduled-range";
 
 export const scheduleOrigin = "https://schedule.example.test";
 export const schedulePath = "/e/01ARZ3NDEKTSV4RRFFQ69G5FAV";
 export type Viewer = "guest" | "member" | "moderator";
-export type Twin = "Hono" | "Kit";
 type EventRow = typeof events.$inferSelect;
 type Rendered = { head: string; body: string };
 export type KitRenderer = {
@@ -61,54 +55,6 @@ export function scheduledEvent(fixture: ScheduleCase, over: Partial<EventRow> = 
     updatedAt: scheduleNow,
     ...over,
   };
-}
-
-async function honoPage(row: EventRow, viewer: Viewer, search: string) {
-  const columns = Object.keys(getTableColumns(events)) as (keyof EventRow)[];
-  const db = drizzle(async (sql) => {
-    if (sql.includes('from "rsvps"')) {
-      return sql.includes("count(*)") ? { rows: [[row.id, 0]] } : { rows: [] };
-    }
-    if (sql.includes('"event_key" =')) {
-      return {
-        rows: [
-          columns.map((key) => (row[key] instanceof Date ? row[key].toISOString() : row[key])),
-        ],
-      };
-    }
-    return { rows: [] };
-  });
-  const sessions = createMemorySessionStore();
-  const secret = "test-session-secret-at-least-32-bytes-long";
-  const env = {
-    APP_URL: scheduleOrigin,
-    SESSION_SECRET: secret,
-    SESSION_STORE: sessions,
-    ADMIN_DB: db as unknown as Db,
-  } as unknown as Env;
-  const headers: Record<string, string> = {};
-  if (viewer !== "guest") {
-    const token = newSessionToken();
-    await sessions.create({
-      tokenHash: await hashToken(token),
-      userId: "100000000000000001",
-      username: "member",
-      avatar: null,
-      member: true,
-      moderator: viewer === "moderator",
-      expiresAt: new Date(Date.now() + 3600_000),
-    });
-    headers.cookie = (
-      await serializeSigned("__Host-two_session", token, secret, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-      })
-    ).split(";")[0]!;
-  }
-  const response = await app.request(schedulePath + search, { headers }, env);
-  return { status: response.status, html: await response.text() };
 }
 
 async function kitPage(row: EventRow, viewer: Viewer, renderer: KitRenderer, search: string) {
@@ -158,7 +104,6 @@ async function kitPage(row: EventRow, viewer: Viewer, renderer: KitRenderer, sea
 }
 
 export async function renderScheduledPage(
-  twin: Twin,
   row: EventRow,
   viewer: Viewer,
   renderer: KitRenderer,
@@ -182,10 +127,7 @@ export async function renderScheduledPage(
     throw new Error("Schedule acceptance fixtures forbid network access");
   };
   try {
-    const result =
-      twin === "Hono"
-        ? await honoPage(row, viewer, search)
-        : await kitPage(row, viewer, renderer, search);
+    const result = await kitPage(row, viewer, renderer, search);
     if (fetches) throw new Error(`Fixture attempted ${fetches} external fetches`);
     return result;
   } finally {

@@ -22,11 +22,12 @@ describe("Kit hot-zone load outage and telemetry parity", () => {
       setHeaders,
       dbForFn: async () => db,
       loadJoinsGridFn: async () => grid(),
+      readVoiceHoursFn: async () => ({ state: "counting" }),
       recordBoardViewFn,
     });
     expect(data.season).toBe("all");
     expect(data.joins.total).toBe(3);
-    expect(data.voice.cells).toHaveLength(7);
+    expect(data.voice).toEqual({ state: "counting" });
     expect(recordBoardViewFn).toHaveBeenCalledWith(
       db,
       {
@@ -65,7 +66,7 @@ describe("Kit hot-zone load outage and telemetry parity", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
   });
 
-  it("joins signal records its board view; a prior signal records without any aggregate read", async () => {
+  it("joins signal records its board view; voice records without reading joins", async () => {
     const db = {} as never;
     const recordBoardViewFn = vi.fn(async () => {});
     const loadJoinsGridFn = vi.fn(async () => grid());
@@ -78,7 +79,7 @@ describe("Kit hot-zone load outage and telemetry parity", () => {
       loadJoinsGridFn,
       recordBoardViewFn,
     });
-    expect(joins).toMatchObject({ signal: "joins", total: 3, estimated: false });
+    expect(joins).toMatchObject({ signal: "joins", total: 3 });
     expect(recordBoardViewFn).toHaveBeenCalledWith(
       db,
       {
@@ -99,9 +100,10 @@ describe("Kit hot-zone load outage and telemetry parity", () => {
       setHeaders: headers(),
       dbForFn: async () => db,
       loadJoinsGridFn,
+      readVoiceHoursFn: async () => ({ state: "counting" }),
       recordBoardViewFn,
     });
-    expect(voice).toMatchObject({ signal: "voice", estimated: true });
+    expect(voice).toMatchObject({ signal: "voice", voice: { state: "counting" } });
     expect(loadJoinsGridFn).toHaveBeenCalledTimes(1);
     expect(recordBoardViewFn).toHaveBeenCalledWith(
       db,

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { parseSigned } from "hono/utils/cookie";
+import { parseSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import * as fixtureDb from "./helpers/member-data-db";
 import {
@@ -11,7 +11,6 @@ import {
   SESSION_TTL_SECONDS,
 } from "../src/sessions";
 import { SESSION_COOKIE } from "../src/session-cookie";
-import { priorGrid } from "../src/hotzones/aggregates";
 import { URL } from "node:url";
 import {
   CAPTURE_IDENTITIES,
@@ -205,16 +204,11 @@ describe("ember frozen data and matrix", () => {
     expect(() => assertCaptureData(drift)).toThrow();
   });
 
-  it("canonicalizes key order, reuses shipped priors and excludes session material", () => {
+  it("canonicalizes key order, and excludes session material", () => {
     expect(canonicalJson({ b: 2, a: new Date(CAPTURE_INSTANT) })).toBe(
       canonicalJson({ a: CAPTURE_INSTANT, b: 2 }),
     );
     expect(captureHash([1, 2])).not.toBe(captureHash([2, 1]));
-    for (const signal of ["voice", "games"] as const) {
-      expect(captureManifest().aggregates[signal].hash).toBe(captureHash(priorGrid(signal)));
-      expect(priorGrid(signal).cells).toHaveLength(7);
-      expect(priorGrid(signal).cells.every((row) => row.length === 24)).toBe(true);
-    }
     const manifest = JSON.stringify(captureManifest());
     for (const forbidden of [
       secret,

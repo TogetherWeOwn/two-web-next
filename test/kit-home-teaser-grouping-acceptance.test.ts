@@ -374,11 +374,12 @@ describe("Kit teaser grouping acceptance: grouped render", () => {
 });
 
 describe("Kit teaser grouping acceptance: unchanged behavior controls", () => {
-  it("names the empty schedule and keeps the join entry point", () => {
+  it("names the empty schedule and asks guests to join once", () => {
     const html = renderPage(baseData());
     expect(html).toContain('data-testid="home-events-empty"');
     expect(html).toContain("Nothing scheduled yet.");
-    expect(html).toContain('data-testid="home-events-join"');
+    expect(html).toContain('data-testid="home-events-empty-link"');
+    expect(html).not.toContain('data-testid="home-events-join"');
     expect(html).not.toContain('data-testid="home-events-list"');
     for (const key of Object.keys(GROUP_TESTIDS) as TeaserGroupKey[]) {
       expect(html).not.toContain(`data-testid="${GROUP_TESTIDS[key]}"`);

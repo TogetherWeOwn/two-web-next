@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { resolveCalendarInput } from "../src/events/page-models.server";
 import {
   CALENDAR_DAY_TESTID,
@@ -342,7 +342,12 @@ describe("Kit calendar fragment auth lineage", () => {
       setHeaders,
       deleteJoinCookie,
       dbForFn: async () => ({}) as never,
-      sessionForFn: async () => ({ username: "parity-member", member: true, moderator: false }),
+      sessionForFn: async () => ({
+        userId: "100000000000000101",
+        username: "parity-member",
+        member: true,
+        moderator: false,
+      }),
       journeyForFn,
       modelForFn,
       discordForFn: () => ({ upcoming: async () => [], lastReadFailed: () => false }) as never,

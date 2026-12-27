@@ -27,8 +27,8 @@ const STALE_NEXT = "next=%2Fevents";
 
 type Harness = Awaited<ReturnType<typeof mount>>;
 
-async function mount(page: Page, entry = INITIAL, renderer: "hono" | "kit" = "hono") {
-  const fixture = calendarAuthFixture(renderer);
+async function mount(page: Page, entry = INITIAL) {
+  const fixture = calendarAuthFixture();
   const native = async (path: string, fragment = false) => {
     const response = await fixture.request(path, fragment);
     expect(response.status).toBe(200);
@@ -166,85 +166,81 @@ async function navigate(page: Page, h: Harness, path: string, index = 0) {
   expect(await h.requested(index + 1)).toBe(path);
 }
 
-for (const renderer of ["hono", "kit"] as const) {
-  test.describe(`${renderer}: calendar auth admission refuses poisoned fragments`, () => {
-    test("healthy fragment commits native destinations (control)", async ({ page }) => {
-      const h = await mount(page, INITIAL, renderer);
-      await navigate(page, h, TARGET);
-      const path = await page.evaluate(() => window.calendarAuthRequests[0]!.path);
-      const body = await h.native(path, true);
-      await page.evaluate((text) => {
-        window.calendarAuthRequests[0]!.resolve({ ok: true, text: async () => text });
-      }, body);
-      await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 0)));
-      await expect(page).toHaveURL(ORIGIN + TARGET);
-      await expectNative(page, h, TARGET);
-      expect((await destinations(page)).cards.length).toBeGreaterThan(0);
-    });
-
-    test("auth hrefs returning to the previous view cannot commit", async ({ page }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await navigate(page, h, TARGET);
-      await h.respond(0, (html) => html.replaceAll(TARGET_NEXT, STALE_NEXT));
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-      expect(h.unexpected).toEqual([]);
-    });
-
-    test("a duplicated next cannot commit", async ({ page }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await navigate(page, h, TARGET);
-      await h.respond(0, (html) =>
-        html.replace(
-          `href="/auth/discord?${TARGET_NEXT}"`,
-          `href="/auth/discord?${TARGET_NEXT}&${STALE_NEXT}"`,
-        ),
-      );
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-      expect(h.unexpected).toEqual([]);
-    });
-
-    test("a missing next cannot commit", async ({ page }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await navigate(page, h, TARGET);
-      await h.respond(0, (html) =>
-        html.replace(`href="/auth/discord?${TARGET_NEXT}"`, 'href="/auth/discord?source=calendar"'),
-      );
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-      expect(h.unexpected).toEqual([]);
-    });
-
-    test("a header href on the wrong rooted endpoint cannot commit", async ({ page }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await navigate(page, h, TARGET);
-      await h.respond(0, (html) =>
-        html.replace('href="/auth/discord?next=', 'href="/join/discord?next='),
-      );
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-      expect(h.unexpected).toEqual([]);
-    });
-
-    test("a missing header source anchor cannot commit or clear the live link", async ({
-      page,
-    }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await navigate(page, h, TARGET);
-      await h.respond(0, (html) =>
-        html.replace(/<header\b[^>]*>[\s\S]*?<\/header>/, (header) =>
-          header.replace(/<a\b[^>]*\sdata-testid="signin"[^>]*>[^<]*<\/a>/, ""),
-        ),
-      );
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-      expect(h.unexpected).toEqual([]);
-    });
+test.describe(`Kit: calendar auth admission refuses poisoned fragments`, () => {
+  test("healthy fragment commits native destinations (control)", async ({ page }) => {
+    const h = await mount(page);
+    await navigate(page, h, TARGET);
+    const path = await page.evaluate(() => window.calendarAuthRequests[0]!.path);
+    const body = await h.native(path, true);
+    await page.evaluate((text) => {
+      window.calendarAuthRequests[0]!.resolve({ ok: true, text: async () => text });
+    }, body);
+    await page.evaluate(() => new Promise<void>((r) => setTimeout(r, 0)));
+    await expect(page).toHaveURL(ORIGIN + TARGET);
+    await expectNative(page, h, TARGET);
+    expect((await destinations(page)).cards.length).toBeGreaterThan(0);
   });
-}
+
+  test("auth hrefs returning to the previous view cannot commit", async ({ page }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await navigate(page, h, TARGET);
+    await h.respond(0, (html) => html.replaceAll(TARGET_NEXT, STALE_NEXT));
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+    expect(h.unexpected).toEqual([]);
+  });
+
+  test("a duplicated next cannot commit", async ({ page }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await navigate(page, h, TARGET);
+    await h.respond(0, (html) =>
+      html.replace(
+        `href="/auth/discord?${TARGET_NEXT}"`,
+        `href="/auth/discord?${TARGET_NEXT}&${STALE_NEXT}"`,
+      ),
+    );
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+    expect(h.unexpected).toEqual([]);
+  });
+
+  test("a missing next cannot commit", async ({ page }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await navigate(page, h, TARGET);
+    await h.respond(0, (html) =>
+      html.replace(`href="/auth/discord?${TARGET_NEXT}"`, 'href="/auth/discord?source=calendar"'),
+    );
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+    expect(h.unexpected).toEqual([]);
+  });
+
+  test("a header href on the wrong rooted endpoint cannot commit", async ({ page }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await navigate(page, h, TARGET);
+    await h.respond(0, (html) =>
+      html.replace('href="/auth/discord?next=', 'href="/join/discord?next='),
+    );
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+    expect(h.unexpected).toEqual([]);
+  });
+
+  test("a missing header source anchor cannot commit or clear the live link", async ({ page }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await navigate(page, h, TARGET);
+    await h.respond(0, (html) =>
+      html.replace(/<header\b[^>]*>[\s\S]*?<\/header>/, (header) =>
+        header.replace(/<a\b[^>]*\sdata-testid="signin"[^>]*>[^<]*<\/a>/, ""),
+      ),
+    );
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+    expect(h.unexpected).toEqual([]);
+  });
+});

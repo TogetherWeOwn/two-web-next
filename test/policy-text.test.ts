@@ -183,9 +183,8 @@ describe.each(documents)("$path", (document) => {
 
   it("uses the shared site header and footer", async () => {
     const { page } = await open();
-    const classes = page.map((element) => attr(element, "class") ?? "");
-    expect(classes).toContain("bar site-header ember-header");
-    expect(classes).toContain("ember-footer");
+    expect(attr(page.find(({ tagName }) => tagName === "header")!, "class")).toBe("ember-top");
+    expect(attr(page.find(({ tagName }) => tagName === "footer")!, "class")).toBe("ember-foot");
     expect(page.map((element) => attr(element, "href"))).toContain("/policy.css");
   });
 });

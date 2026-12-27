@@ -4,6 +4,7 @@ import { dbFor, type EnvWithAdminDb } from "../../../../src/admin/db";
 import { dashboardJoinFunnel, FUNNEL_READ_DEADLINE_MS } from "../../../../src/admin/join-funnel";
 import { resolveDashboardWidgets } from "../../../../src/admin/kit-dashboard";
 import { JOIN_RETENTION_DAYS } from "../../../../src/admin/reads";
+import { alertRequestError } from "../../../../src/alerts";
 import { databaseUrl } from "../../../../src/db/connection";
 import { topZeroResultSearches } from "../../../../src/events/search-log";
 import { safeRequestId } from "../../../../src/request-log";
@@ -46,7 +47,10 @@ export const load: PageServerLoad = async ({ parent, request, locals }) => {
     topZeroResultSearches(db, 10, FUNNEL_READ_DEADLINE_MS),
   ]);
   const widgets = resolveDashboardWidgets(funnelSettled, zeroSettled);
-  if (widgets.outage) error(503, "Admin temporarily unavailable");
+  if (widgets.outage) {
+    alertRequestError(widgets.reason, { method: "GET", route: "/admin" });
+    error(503, "Admin temporarily unavailable");
+  }
   const requestId =
     safeRequestId((request as Request | undefined)?.headers?.get("cf-ray")) ??
     safeRequestId((request as Request | undefined)?.headers?.get("x-request-id")) ??

@@ -14,7 +14,7 @@ let {
   theme,
   scheduleStyles = true,
   homeFont = false,
-  leafCss,
+  shellCss,
 }: {
   title: string;
   canonical?: string;
@@ -29,7 +29,8 @@ let {
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule" | "policy";
   scheduleStyles?: boolean;
   homeFont?: boolean;
-  leafCss?: string;
+  /** Loads last, so EmberShell wins ties with theme.css. */
+  shellCss?: string;
 } = $props();
 
 const fullTitle = $derived(exactTitle ?? `${title} — ${SITE_NAME}`);
@@ -37,13 +38,7 @@ const share = $derived(shareTitle ?? fullTitle);
 const imageUrl = $derived(canonical && (shareImage?.url ?? shareImageUrl(canonical)));
 const imageAlt = $derived(shareImage?.alt ?? "Together We Own community logo");
 const themeStylesheet = $derived(
-  theme === "schedule" && scheduleStyles
-    ? "/schedule-theme.css"
-    : theme === "event"
-      ? "/event-theme.css"
-      : theme === "profile"
-        ? "/profile-theme.css"
-        : null,
+  theme === "schedule" && scheduleStyles ? "/schedule-theme.css" : null,
 );
 </script>
 
@@ -67,12 +62,9 @@ const themeStylesheet = $derived(
     {#if description}<meta name="twitter:description" content={description} />{/if}
   {/if}
   <link rel="alternate" type="application/rss+xml" title="Together We Own Events" href="/events.rss" />
-  {#if theme === "content"}
-    {@html leafCss ? `<style>${leafCss}</style>` : ""}
-  {:else}
-    <link rel="stylesheet" href="/styles.css" />
-    <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
-    <link rel="stylesheet" href="/theme.css" />
-  {/if}
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
+  <link rel="stylesheet" href="/theme.css" />
   {#if themeStylesheet}<link rel="stylesheet" href={themeStylesheet} />{/if}
+  {#if shellCss}<link rel="stylesheet" href={shellCss} />{/if}
 </svelte:head>

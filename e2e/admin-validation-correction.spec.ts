@@ -6,6 +6,7 @@ import {
   eventValues,
   featuredValues,
   formFixtures,
+  formNames,
   globalError,
   rejectedHtml,
   root,
@@ -23,15 +24,6 @@ test.beforeAll(async () => {
 test.afterAll(() => compiler?.dispose());
 
 const origin = "http://127.0.0.1:18783";
-const rejectedNames = [
-  "Hono event new",
-  "Kit event new",
-  "Hono featured new",
-  "Hono event edit",
-  "Kit event edit",
-  "Hono featured edit",
-];
-const cleanNames = [...rejectedNames, "Kit featured new", "Kit featured edit"];
 
 type Post = { path: string; values: Record<string, string> };
 async function mount(context: BrowserContext, fixture: FormFixture) {
@@ -48,7 +40,7 @@ async function mount(context: BrowserContext, fixture: FormFixture) {
       return route.fulfill({
         status: 422,
         contentType: "text/html",
-        body: await rejectedHtml(fixture.kind, fixture.mode, values),
+        body: rejectedHtml(compiler, fixture.kind, fixture.mode, values),
       });
     }
     const asset = resolve(root, "public", url.pathname.slice(1));
@@ -64,7 +56,7 @@ async function mount(context: BrowserContext, fixture: FormFixture) {
     }
     if (url.pathname === fixture.path)
       return route.fulfill({
-        status: fixture.kit || !Object.keys(fixture.errors).length ? 200 : 422,
+        status: !Object.keys(fixture.errors).length ? 200 : 422,
         contentType: "text/html",
         body: fixture.html,
       });
@@ -93,7 +85,7 @@ async function tabToLink(page: Page, href: string) {
   throw new Error(`Keyboard Tab could not reach ${href}`);
 }
 
-for (const name of rejectedNames) {
+for (const name of formNames) {
   test(`${name}: a rejected document announces and focuses a visible correction starting point`, async ({
     browser,
   }) => {
@@ -160,7 +152,7 @@ for (const name of rejectedNames) {
   }
 }
 
-for (const name of cleanNames) {
+for (const name of formNames) {
   test(`${name}: ordinary GET does not steal focus or mark the saved form dirty`, async ({
     browser,
   }) => {
@@ -186,7 +178,7 @@ for (const name of cleanNames) {
     }
   });
   for (const javaScriptEnabled of [false, true]) {
-    test(`${name}: native POST retains the draft in the shared Hono 422, JS=${javaScriptEnabled}`, async ({
+    test(`${name}: native POST retains the draft in the 422 response, JS=${javaScriptEnabled}`, async ({
       browser,
     }) => {
       const context = await browser.newContext({ javaScriptEnabled });

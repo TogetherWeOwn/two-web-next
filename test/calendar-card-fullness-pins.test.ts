@@ -1,6 +1,7 @@
+import { renderCalCard } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
 import { events } from "../src/db/admin-schema";
-import { CalCard } from "../src/events/pages-calendar-card";
+
 import type { PublicEvent } from "../src/events/reads";
 
 type EventRow = typeof events.$inferSelect;
@@ -46,7 +47,7 @@ function cardRow(
 }
 
 const render = (e: PublicEvent): string =>
-  CalCard({
+  renderCalCard({
     e,
     zone: "Europe/London",
     now: new Date(Date.UTC(2030, 0, 1)),
@@ -54,26 +55,24 @@ const render = (e: PublicEvent): string =>
     member: true,
     inviteUrl: "https://discord.gg/invite",
     loginReturnTo: null,
-  })!.toString() as string;
+  });
 
 describe("calendar card fullness pins", () => {
   it("keeps legacy callers without a model instant safe for elapsed events", () => {
-    const html = String(
-      CalCard({
-        e: cardRow({
-          goingCount: 1,
-          goingOccupancy: 1,
-          capacity: 4,
-          startsAt: new Date("2000-01-01T19:00:00Z"),
-          endsAt: new Date("2000-01-01T21:00:00Z"),
-        }),
-        zone: "UTC",
-        isPast: false,
-        member: true,
-        inviteUrl: "https://discord.gg/invite",
-        loginReturnTo: null,
+    const html = renderCalCard({
+      e: cardRow({
+        goingCount: 1,
+        goingOccupancy: 1,
+        capacity: 4,
+        startsAt: new Date("2000-01-01T19:00:00Z"),
+        endsAt: new Date("2000-01-01T21:00:00Z"),
       }),
-    );
+      zone: "UTC",
+      isPast: false,
+      member: true,
+      inviteUrl: "https://discord.gg/invite",
+      loginReturnTo: null,
+    });
     expect(html).toContain(">Ended<");
     expect(html).not.toContain("3 seats left");
   });
@@ -88,24 +87,22 @@ describe("calendar card fullness pins", () => {
   });
 
   it("keeps past draft cards unmarked even with retained responses at capacity", () => {
-    const html = String(
-      CalCard({
-        e: cardRow({
-          status: "draft",
-          goingCount: 3,
-          goingOccupancy: 10,
-          capacity: 10,
-          startsAt: new Date("2029-12-30T19:00:00Z"),
-          endsAt: new Date("2029-12-30T21:00:00Z"),
-        }),
-        zone: "UTC",
-        now: new Date("2030-01-01T12:00:00Z"),
-        isPast: true,
-        member: true,
-        inviteUrl: "https://discord.gg/invite",
-        loginReturnTo: null,
+    const html = renderCalCard({
+      e: cardRow({
+        status: "draft",
+        goingCount: 3,
+        goingOccupancy: 10,
+        capacity: 10,
+        startsAt: new Date("2029-12-30T19:00:00Z"),
+        endsAt: new Date("2029-12-30T21:00:00Z"),
       }),
-    );
+      zone: "UTC",
+      now: new Date("2030-01-01T12:00:00Z"),
+      isPast: true,
+      member: true,
+      inviteUrl: "https://discord.gg/invite",
+      loginReturnTo: null,
+    });
     expect(html).toContain(">Draft<");
     expect(html).toContain("3 of 10 going");
     expect(html).not.toContain('data-testid="event-spots-left"');

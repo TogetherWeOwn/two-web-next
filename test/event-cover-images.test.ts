@@ -1,12 +1,17 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { eventGoneModel } from "../src/kit-event-states";
 import { describe, expect, it } from "vitest";
-import app from "./app";
-import { FeaturedFormPage } from "../src/admin/pages";
+import app from "./helpers/site-app";
+import { renderAdminPage } from "./helpers/admin-pages";
 import type { Env } from "../src/env";
 import { featuredImageAllowed, featuredImageSrc } from "../src/featured-image";
 import { imageHosts, isFeaturedImageUrl } from "../src/image-policy";
 import type { FeaturedRow } from "../src/admin/store";
-import { EventGonePage, EventPage, EventsCalendarPage, PastEventsPage } from "../src/events/pages";
+import {
+  renderEventGone,
+  renderEventPage,
+  renderCalendarPage,
+  renderPastEvents,
+} from "./helpers/event-pages";
 import type { PublicEvent } from "../src/events/reads";
 import type { CalendarEmptyState, CalendarState } from "../src/islands/contracts";
 
@@ -104,47 +109,41 @@ const calendarProps = (state: CalendarState) => ({
 
 describe("event cover-image layout boxes (TOG-7331 tripwires)", () => {
   it("calendar list and month grid carry no dimensionless images", async () => {
-    const list = await jsx(EventsCalendarPage, calendarProps(listState)).toString();
+    const list = await renderCalendarPage(calendarProps(listState));
     expect(list).toContain('data-testid="event-card"');
     expectBoxed(list, "GET /events (list)");
 
-    const grid = await jsx(
-      EventsCalendarPage,
-      calendarProps({ ...listState, view: "calendar" }),
-    ).toString();
+    const grid = await renderCalendarPage(calendarProps({ ...listState, view: "calendar" }));
     expect(grid).toContain('data-testid="events-calendar-grid"');
     expectBoxed(grid, "GET /events (calendar)");
   });
 
   it("event detail carries no dimensionless images", async () => {
-    const html = await jsx(EventPage, {
+    const html = await renderEventPage({
+      now: NOW,
       e: event(),
       neighbors: { previous: null, next: null },
       related: [],
       appUrl: APP_URL,
-      jsonLd: "{}",
-    }).toString();
+    });
     expect(html).toContain("Friday night Helldivers");
     expectBoxed(html, "GET /e/{event_key}");
   });
 
   it("gone page carries no dimensionless images", async () => {
-    const html = await jsx(EventGonePage, {
-      e: event({ status: "cancelled" }),
-      jsonLd: "{}",
-    }).toString();
+    const html = renderEventGone(eventGoneModel(event({ status: "cancelled" }), [], APP_URL));
     expect(html).toContain('data-testid="event-cancelled"');
     expectBoxed(html, "GET /e/{event_key} (410)");
   });
 
   it("past archive carries no dimensionless images", async () => {
-    const html = await jsx(PastEventsPage, {
+    const html = renderPastEvents({
       rows: [event({ status: "past" })],
       page: 1,
       hasMore: false,
       totalPages: 1,
       appUrl: APP_URL,
-    }).toString();
+    });
     expect(html).toContain('data-testid="past-events-list"');
     expectBoxed(html, "GET /events/past");
   });
@@ -170,14 +169,13 @@ const previewRow: FeaturedRow = {
   updatedAt: previewBefore,
 };
 const previewHtml = (row: FeaturedRow) =>
-  jsx(FeaturedFormPage, {
-    mode: "edit",
-    row,
+  renderAdminPage({
+    kind: "featured-form",
+    row: { ...row, startsAtText: null, endsAtText: null },
     values: {},
     errors: {},
-    now: previewNow,
     appUrl: APP_URL,
-  }).toString();
+  });
 
 describe("featured admin preview image box", () => {
   it("reserves an explicit-dimension 16:9 box on the preview image", async () => {

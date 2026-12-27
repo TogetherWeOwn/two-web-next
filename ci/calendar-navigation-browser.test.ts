@@ -7,7 +7,6 @@ import {
   GAME_ORIGIN,
   gameRecoveryFixture,
   gameRow,
-  type GameTwin,
   kitCalendarStyles,
 } from "../test/helpers/calendar-game-recovery";
 import {
@@ -34,7 +33,6 @@ const publicRoot = resolve("public");
 const entry = "/events?game=Chess&past=1&page=2";
 
 async function open(
-  twin: GameTwin,
   path = entry,
   width = 390,
   javaScriptEnabled = true,
@@ -65,14 +63,14 @@ async function open(
         fail = false;
         return route.fulfill({ status: 503, contentType: "text/html", body: "Unavailable" });
       }
-      const response = await (render ?? fixture.request)(twin, url.pathname + url.search, fragment);
+      const response = await (render ?? fixture.request)(url.pathname + url.search, fragment);
       return route.fulfill({
         status: response.status,
         headers: Object.fromEntries(response.headers),
         body: await response.text(),
       });
     }
-    const style = twin === "Kit" ? kitCalendarStyles.get(url.pathname) : undefined;
+    const style = kitCalendarStyles.get(url.pathname);
     if (style !== undefined) return route.fulfill({ contentType: "text/css", body: style });
     const file = resolve(publicRoot, `.${url.pathname}`);
     if (!file.startsWith(`${publicRoot}/`) || !existsSync(file))
@@ -162,7 +160,7 @@ async function listItemKeys(list: Locator) {
 describe("Kit: Calendar list semantics in Chromium", () => {
   for (const width of [1280, 390]) {
     it(`${width}: named event lists preserve keyboard navigation and omit empty lists`, async () => {
-      const journey = await open("Kit", "/events?game=Chess&page=2", width);
+      const journey = await open("/events?game=Chess&page=2", width);
       const { page } = journey;
       const upcoming = page.getByTestId("events-list");
       const firstDay = upcoming.getByRole("list", { name: /1 May/ });
@@ -276,293 +274,286 @@ describe("Kit: Calendar list semantics in Chromium", () => {
   }
 });
 
-for (const twin of ["Hono", "Kit"] as const) {
-  describe(`${twin}: shipped schedule navigation in Chromium`, () => {
-    for (const width of [1280, 390]) {
-      it(`${width}: calendar status badges keep whole words within their cells`, async () => {
-        const fixture = gameRecoveryFixture({
-          upcomingRows: [
-            {
-              ...gameRow(1, "Chess"),
-              title: "Cooperative expedition",
-              startsAt: new Date("2099-05-05T20:00:00Z"),
-              endsAt: new Date("2099-05-05T22:00:00Z"),
-            },
-            {
-              ...gameRow(2, "Chess"),
-              title: "Chess tournament",
-              startsAt: new Date("2099-05-05T22:00:00Z"),
-              endsAt: new Date("2099-05-05T23:00:00Z"),
-              status: "cancelled",
-            },
-          ],
-        });
-        const path = "/events?view=calendar&month=2099-05";
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(new Date("2099-05-05T21:00:00Z"));
-        const response = await fixture.render(twin, path).finally(() => vi.useRealTimers());
-        const journey = await open(twin, path, width, true, async () => response.clone());
-        const { page } = journey;
-        const badges = page.locator("[data-cal-jump] .schedule-badge");
-        expect(await badges.allTextContents()).toEqual(["Happening now", "Cancelled"]);
-        await page.evaluate(async () => {
-          await document.fonts.ready;
-        });
-        const lines = await badges.evaluateAll((nodes) =>
-          nodes.map((badge) => {
-            const text = Array.from(badge.childNodes).find(
-              (node): node is Text => node instanceof Text && node.data.trim() !== "",
-            );
-            if (!text) throw new Error("Missing calendar badge text");
-            const box = badge.getBoundingClientRect();
-            const cell = badge.closest("td")?.getBoundingClientRect();
-            if (!cell || box.left < cell.left || box.right > cell.right)
-              throw new Error("Badge overflows its calendar cell");
-            return Array.from(text.data.matchAll(/\S+/g), (word) => {
-              const range = document.createRange();
-              range.setStart(text, word.index);
-              range.setEnd(text, word.index + word[0].length);
-              return Array.from(range.getClientRects(), ({ left, right }) =>
-                left >= box.left && right <= box.right ? word[0] : "overflow",
-              );
-            });
-          }),
-        );
-        expect(lines).toEqual([[["Happening"], ["now"]], [["Cancelled"]]]);
-        clean(journey);
-        if (process.env.GITHUB_ACTIONS === "true") {
-          const dir = "artifacts/a11y/calendar-badge-wrap";
-          mkdirSync(dir, { recursive: true });
-          const name = `${twin.toLowerCase()}-${width}x${width === 390 ? 844 : 800}`;
-          const cell = page.locator('td[data-date="2099-05-05"]');
-          const scrollToCell = () =>
-            cell.evaluate((node) => node.scrollIntoView({ block: "center", inline: "nearest" }));
-          await scrollToCell();
-          await page.screenshot({ path: resolve(dir, `${name}-after.png`) });
-          await badges.evaluateAll((nodes) => {
-            for (const badge of nodes as HTMLElement[]) {
-              badge.style.overflowWrap = "inherit";
-              badge.style.maxInlineSize = "none";
-              badge.style.fontSize = "inherit";
-              badge.style.paddingInline = ".5rem";
-            }
-          });
-          await scrollToCell();
-          await page.screenshot({ path: resolve(dir, `${name}-before.png`) });
-        }
+describe(`Kit: shipped schedule navigation in Chromium`, () => {
+  for (const width of [1280, 390]) {
+    it(`${width}: calendar status badges keep whole words within their cells`, async () => {
+      const fixture = gameRecoveryFixture({
+        upcomingRows: [
+          {
+            ...gameRow(1, "Chess"),
+            title: "Cooperative expedition",
+            startsAt: new Date("2099-05-05T20:00:00Z"),
+            endsAt: new Date("2099-05-05T22:00:00Z"),
+          },
+          {
+            ...gameRow(2, "Chess"),
+            title: "Chess tournament",
+            startsAt: new Date("2099-05-05T22:00:00Z"),
+            endsAt: new Date("2099-05-05T23:00:00Z"),
+            status: "cancelled",
+          },
+        ],
       });
-
-      it(`${width}: CONTROL: a closed preview stays absent until a native Show turn opens it`, async () => {
-        const journey = await open(twin, "/events?game=Chess&page=2", width);
-        const { page } = journey;
-        expect(await pastVisible(page)).toBe(false);
-        expect(await page.getByRole("link", { name: hidePastName }).count()).toBe(0);
-        await capture(page, `${twin}-${width}-closed-control`);
-        await page.getByRole("link", { name: /show past events/i }).click();
-        await expect.poll(() => pastVisible(page)).toBe(true);
-        expect(new URL(page.url()).searchParams.get("page")).toBe("2");
-        expect(new URL(page.url()).searchParams.get("game")).toBe("Chess");
-        clean(journey);
-      });
-
-      it(`${width}: keyboard Hide commits closed state and Back/Forward restores it without detached focus`, async () => {
-        const journey = await open(twin, entry, width);
-        const { page } = journey;
-        expect(await pastVisible(page)).toBe(true);
-        await capture(page, `${twin}-${width}-manual-open`);
-        const hide = page.getByRole("link", { name: hidePastName });
-        expect(await hide.count()).toBe(1);
-        await hide.focus();
-        await hide.press("Enter");
-        await expect.poll(() => new URL(page.url()).searchParams.has("past")).toBe(false);
-        expect(await pastVisible(page)).toBe(false);
-        expect(await keys(page)).toEqual(
-          Array.from({ length: 20 }, (_, i) => `navigation-${i + 21}`),
-        );
-        expect(new URL(page.url()).searchParams.get("game")).toBe("Chess");
-        expect(await page.locator('form input[name="past"]').count()).toBe(0);
-        await usableFocus(page);
-        await capture(page, `${twin}-${width}-manual-closed`);
-        await page.goBack();
-        await expect.poll(() => pastVisible(page)).toBe(true);
-        expect(new URL(page.url()).searchParams.get("past")).toBe("1");
-        await page.goForward();
-        await expect.poll(() => pastVisible(page)).toBe(false);
-        expect(await page.evaluate("window.__navigationDocument")).toBe(true);
-        clean(journey);
-      });
-
-      it(`${width}: first/last keyboard turns preserve scope and do not reload the document`, async () => {
-        const journey = await open(twin, "/events?q=Navigation&game=Chess&past=1&page=2", width);
-        const { page } = journey;
-        await capture(page, `${twin}-${width}-search-middle`);
-        const last = page.getByRole("link", { name: lastPageName });
-        expect(await last.count()).toBe(1);
-        await last.focus();
-        await last.press("Enter");
-        await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("3");
-        expect(await keys(page)).toEqual([
-          "navigation-41",
-          "navigation-42",
-          "navigation-43",
-          "navigation-44",
-          "navigation-45",
-        ]);
-        expect(await page.getByRole("link", { name: lastPageName }).count()).toBe(0);
-        await usableFocus(page);
-        const first = page.getByRole("link", { name: firstPageName });
-        expect(await first.count()).toBe(1);
-        await first.focus();
-        await first.press("Enter");
-        await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
-        expect((await keys(page))[0]).toBe("navigation-1");
-        expect(await page.getByRole("link", { name: firstPageName }).count()).toBe(0);
-        expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
-          q: "Navigation",
-          game: "Chess",
-          past: "1",
-        });
-        await page.goBack();
-        await expect.poll(async () => (await keys(page))[0]).toBe("navigation-41");
-        expect(new URL(page.url()).searchParams.get("page")).toBe("3");
-        await page.goForward();
-        await expect.poll(async () => (await keys(page))[0]).toBe("navigation-1");
-        expect(new URL(page.url()).searchParams.has("page")).toBe(false);
-        expect(await page.evaluate("window.__navigationDocument")).toBe(true);
-        clean(journey);
-      });
-
-      it(`${width}: far out-of-range recovery reaches page one directly`, async () => {
-        const journey = await open(twin, "/events?game=Chess&past=1&page=999", width);
-        const { page } = journey;
-        expect(await keys(page)).toEqual([]);
-        await capture(page, `${twin}-${width}-out-of-range`);
-        expect(await page.getByTestId("events-out-of-range").textContent()).toContain("Page 999");
-        const first = page.getByRole("link", { name: firstPageName });
-        expect(await first.count()).toBe(1);
-        await first.focus();
-        await first.press("Enter");
-        await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
-        expect((await keys(page))[0]).toBe("navigation-1");
-        expect(await page.getByTestId("events-out-of-range").count()).toBe(0);
-        await usableFocus(page);
-        expect(journey.requests.filter((r) => r.fragment)).toHaveLength(1);
-        clean(journey);
-      });
-    }
-
-    it("CONTROL: existing next/history and search-forced preview work in this real transport", async () => {
-      const journey = await open(twin, "/events?game=Chess&page=2");
+      const path = "/events?view=calendar&month=2099-05";
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2099-05-05T21:00:00Z"));
+      const response = await fixture.render(path).finally(() => vi.useRealTimers());
+      const journey = await open(path, width, true, async () => response.clone());
       const { page } = journey;
-      await page.getByTestId("events-pager-next").click();
-      await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("3");
-      expect(await keys(page)).toHaveLength(5);
-      await page.goBack();
-      await expect.poll(async () => (await keys(page)).length).toBe(20);
-      expect(new URL(page.url()).searchParams.get("page")).toBe("2");
-      await page.getByTestId("events-search").fill("Navigation");
-      await page.getByTestId("events-search").press("Enter");
-      await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Navigation");
-      expect(await pastVisible(page)).toBe(true);
+      const badges = page.locator("[data-cal-jump] .schedule-badge");
+      expect(await badges.allTextContents()).toEqual(["Happening now", "Cancelled"]);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const lines = await badges.evaluateAll((nodes) =>
+        nodes.map((badge) => {
+          const text = Array.from(badge.childNodes).find(
+            (node): node is Text => node instanceof Text && node.data.trim() !== "",
+          );
+          if (!text) throw new Error("Missing calendar badge text");
+          const box = badge.getBoundingClientRect();
+          const cell = badge.closest("td")?.getBoundingClientRect();
+          if (!cell || box.left < cell.left || box.right > cell.right)
+            throw new Error("Badge overflows its calendar cell");
+          return Array.from(text.data.matchAll(/\S+/g), (word) => {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            return Array.from(range.getClientRects(), ({ left, right }) =>
+              left >= box.left && right <= box.right ? word[0] : "overflow",
+            );
+          });
+        }),
+      );
+      expect(lines).toEqual([[["Happening"], ["now"]], [["Cancelled"]]]);
+      clean(journey);
+      if (process.env.GITHUB_ACTIONS === "true") {
+        const dir = "artifacts/a11y/calendar-badge-wrap";
+        mkdirSync(dir, { recursive: true });
+        const name = `kit-${width}x${width === 390 ? 844 : 800}`;
+        const cell = page.locator('td[data-date="2099-05-05"]');
+        const scrollToCell = () =>
+          cell.evaluate((node) => node.scrollIntoView({ block: "center", inline: "nearest" }));
+        await scrollToCell();
+        await page.screenshot({ path: resolve(dir, `${name}-after.png`) });
+        await badges.evaluateAll((nodes) => {
+          for (const badge of nodes as HTMLElement[]) {
+            badge.style.overflowWrap = "inherit";
+            badge.style.maxInlineSize = "none";
+            badge.style.fontSize = "inherit";
+            badge.style.paddingInline = ".5rem";
+          }
+        });
+        await scrollToCell();
+        await page.screenshot({ path: resolve(dir, `${name}-before.png`) });
+      }
+    });
+
+    it(`${width}: CONTROL: a closed preview stays absent until a native Show turn opens it`, async () => {
+      const journey = await open("/events?game=Chess&page=2", width);
+      const { page } = journey;
+      expect(await pastVisible(page)).toBe(false);
       expect(await page.getByRole("link", { name: hidePastName }).count()).toBe(0);
-      expect(
-        await page.getByRole("link", { name: /continue search in past events/i }).count(),
-      ).toBe(1);
+      await capture(page, `Kit-${width}-closed-control`);
+      await page.getByRole("link", { name: /show past events/i }).click();
+      await expect.poll(() => pastVisible(page)).toBe(true);
+      expect(new URL(page.url()).searchParams.get("page")).toBe("2");
+      expect(new URL(page.url()).searchParams.get("game")).toBe("Chess");
       clean(journey);
     });
 
-    it("native/no-JS Hide and boundary recovery agree with enhanced URLs", async () => {
-      const journey = await open(twin, entry, 390, false);
+    it(`${width}: keyboard Hide commits closed state and Back/Forward restores it without detached focus`, async () => {
+      const journey = await open(entry, width);
       const { page } = journey;
+      expect(await pastVisible(page)).toBe(true);
+      await capture(page, `Kit-${width}-manual-open`);
       const hide = page.getByRole("link", { name: hidePastName });
       expect(await hide.count()).toBe(1);
       await hide.focus();
       await hide.press("Enter");
-      await page.waitForURL((url) => !url.searchParams.has("past"));
+      await expect.poll(() => new URL(page.url()).searchParams.has("past")).toBe(false);
       expect(await pastVisible(page)).toBe(false);
-      const last = page.getByRole("link", { name: lastPageName });
-      expect(await last.count()).toBe(1);
-      await last.click();
-      await page.waitForURL((url) => url.searchParams.get("page") === "3");
-      expect(await keys(page)).toHaveLength(5);
-      await page.getByRole("link", { name: firstPageName }).click();
-      await page.waitForURL((url) => !url.searchParams.has("page"));
-      expect((await keys(page))[0]).toBe("navigation-1");
-      expect(journey.requests.some((r) => r.fragment)).toBe(false);
-      clean(journey, 4);
+      expect(await keys(page)).toEqual(
+        Array.from({ length: 20 }, (_, i) => `navigation-${i + 21}`),
+      );
+      expect(new URL(page.url()).searchParams.get("game")).toBe("Chess");
+      expect(await page.locator('form input[name="past"]').count()).toBe(0);
+      await usableFocus(page);
+      await capture(page, `Kit-${width}-manual-closed`);
+      await page.goBack();
+      await expect.poll(() => pastVisible(page)).toBe(true);
+      expect(new URL(page.url()).searchParams.get("past")).toBe("1");
+      await page.goForward();
+      await expect.poll(() => pastVisible(page)).toBe(false);
+      expect(await page.evaluate("window.__navigationDocument")).toBe(true);
+      clean(journey);
     });
 
-    it("native/no-JS: an unavailable search page recovers directly without discarding its scope", async () => {
-      const journey = await open(
-        twin,
-        "/events?q=Navigation&game=Chess&past=1&page=999",
-        390,
-        false,
-      );
+    it(`${width}: first/last keyboard turns preserve scope and do not reload the document`, async () => {
+      const journey = await open("/events?q=Navigation&game=Chess&past=1&page=2", width);
       const { page } = journey;
+      await capture(page, `Kit-${width}-search-middle`);
+      const last = page.getByRole("link", { name: lastPageName });
+      expect(await last.count()).toBe(1);
+      await last.focus();
+      await last.press("Enter");
+      await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("3");
+      expect(await keys(page)).toEqual([
+        "navigation-41",
+        "navigation-42",
+        "navigation-43",
+        "navigation-44",
+        "navigation-45",
+      ]);
+      expect(await page.getByRole("link", { name: lastPageName }).count()).toBe(0);
+      await usableFocus(page);
       const first = page.getByRole("link", { name: firstPageName });
       expect(await first.count()).toBe(1);
       await first.focus();
       await first.press("Enter");
-      await page.waitForURL((url) => !url.searchParams.has("page"));
+      await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
+      expect((await keys(page))[0]).toBe("navigation-1");
+      expect(await page.getByRole("link", { name: firstPageName }).count()).toBe(0);
       expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
         q: "Navigation",
         game: "Chess",
         past: "1",
       });
-      expect((await keys(page))[0]).toBe("navigation-1");
-      expect(await pastVisible(page)).toBe(true);
-      clean(journey, 2);
-    });
-
-    it("CONTROL: a refused existing Next turn retains the committed screen and supports explicit retry", async () => {
-      const journey = await open(twin);
-      const { page } = journey;
-      const before = await snapshot(page);
-      journey.failNext();
-      await page.getByTestId("events-pager-next").click();
-      await expect.poll(() => page.getByTestId("events-read-retry").isVisible()).toBe(true);
-      expect(await snapshot(page)).toEqual(before);
-      await page.getByTestId("events-read-retry").click();
-      await expect.poll(async () => (await keys(page)).length).toBe(5);
+      await page.goBack();
+      await expect.poll(async () => (await keys(page))[0]).toBe("navigation-41");
       expect(new URL(page.url()).searchParams.get("page")).toBe("3");
+      await page.goForward();
+      await expect.poll(async () => (await keys(page))[0]).toBe("navigation-1");
+      expect(new URL(page.url()).searchParams.has("page")).toBe(false);
+      expect(await page.evaluate("window.__navigationDocument")).toBe(true);
       clean(journey);
     });
 
-    for (const action of ["hide", "last", "recover"] as const) {
-      it(`${action}: a failed turn retains committed content/URL/history and retries the same destination`, async () => {
-        const journey = await open(
-          twin,
-          action === "recover" ? "/events?game=Chess&past=1&page=999" : entry,
-        );
-        const { page } = journey;
-        const before = await snapshot(page);
-        const name =
-          action === "hide" ? hidePastName : action === "last" ? lastPageName : firstPageName;
-        const link = page.getByRole("link", { name });
-        expect(await link.count()).toBe(1);
-        const destination = await link.getAttribute("href");
-        journey.failNext();
-        await link.focus();
-        await link.press("Enter");
-        await expect.poll(() => page.getByTestId("events-read-retry").isVisible()).toBe(true);
-        expect(await snapshot(page)).toEqual(before);
-        await usableFocus(page);
-        await page.getByTestId("events-read-retry").click();
-        await expect.poll(() => page.url()).toBe(new URL(destination!, GAME_ORIGIN).href);
-        const turns = journey.requests.filter((r) => r.fragment);
-        expect(turns).toHaveLength(2);
-        expect(turns[0]!.path).toBe(turns[1]!.path);
-        clean(journey);
-      });
-    }
-
-    it("a superseded Hide body cannot close the newer committed search preview", async () => {
-      const journey = await open(twin);
+    it(`${width}: far out-of-range recovery reaches page one directly`, async () => {
+      const journey = await open("/events?game=Chess&past=1&page=999", width);
       const { page } = journey;
-      const hide = page.getByRole("link", { name: hidePastName });
-      expect(await hide.count()).toBe(1);
-      await page.evaluate(`(() => {
+      expect(await keys(page)).toEqual([]);
+      await capture(page, `Kit-${width}-out-of-range`);
+      expect(await page.getByTestId("events-out-of-range").textContent()).toContain("Page 999");
+      const first = page.getByRole("link", { name: firstPageName });
+      expect(await first.count()).toBe(1);
+      await first.focus();
+      await first.press("Enter");
+      await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
+      expect((await keys(page))[0]).toBe("navigation-1");
+      expect(await page.getByTestId("events-out-of-range").count()).toBe(0);
+      await usableFocus(page);
+      expect(journey.requests.filter((r) => r.fragment)).toHaveLength(1);
+      clean(journey);
+    });
+  }
+
+  it("CONTROL: existing next/history and search-forced preview work in this real transport", async () => {
+    const journey = await open("/events?game=Chess&page=2");
+    const { page } = journey;
+    await page.getByTestId("events-pager-next").click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("3");
+    expect(await keys(page)).toHaveLength(5);
+    await page.goBack();
+    await expect.poll(async () => (await keys(page)).length).toBe(20);
+    expect(new URL(page.url()).searchParams.get("page")).toBe("2");
+    await page.getByTestId("events-search").fill("Navigation");
+    await page.getByTestId("events-search").press("Enter");
+    await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Navigation");
+    expect(await pastVisible(page)).toBe(true);
+    expect(await page.getByRole("link", { name: hidePastName }).count()).toBe(0);
+    expect(await page.getByRole("link", { name: /continue search in past events/i }).count()).toBe(
+      1,
+    );
+    clean(journey);
+  });
+
+  it("native/no-JS Hide and boundary recovery agree with enhanced URLs", async () => {
+    const journey = await open(entry, 390, false);
+    const { page } = journey;
+    const hide = page.getByRole("link", { name: hidePastName });
+    expect(await hide.count()).toBe(1);
+    await hide.focus();
+    await hide.press("Enter");
+    await page.waitForURL((url) => !url.searchParams.has("past"));
+    expect(await pastVisible(page)).toBe(false);
+    const last = page.getByRole("link", { name: lastPageName });
+    expect(await last.count()).toBe(1);
+    await last.click();
+    await page.waitForURL((url) => url.searchParams.get("page") === "3");
+    expect(await keys(page)).toHaveLength(5);
+    await page.getByRole("link", { name: firstPageName }).click();
+    await page.waitForURL((url) => !url.searchParams.has("page"));
+    expect((await keys(page))[0]).toBe("navigation-1");
+    expect(journey.requests.some((r) => r.fragment)).toBe(false);
+    clean(journey, 4);
+  });
+
+  it("native/no-JS: an unavailable search page recovers directly without discarding its scope", async () => {
+    const journey = await open("/events?q=Navigation&game=Chess&past=1&page=999", 390, false);
+    const { page } = journey;
+    const first = page.getByRole("link", { name: firstPageName });
+    expect(await first.count()).toBe(1);
+    await first.focus();
+    await first.press("Enter");
+    await page.waitForURL((url) => !url.searchParams.has("page"));
+    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+      q: "Navigation",
+      game: "Chess",
+      past: "1",
+    });
+    expect((await keys(page))[0]).toBe("navigation-1");
+    expect(await pastVisible(page)).toBe(true);
+    clean(journey, 2);
+  });
+
+  it("CONTROL: a refused existing Next turn retains the committed screen and supports explicit retry", async () => {
+    const journey = await open();
+    const { page } = journey;
+    const before = await snapshot(page);
+    journey.failNext();
+    await page.getByTestId("events-pager-next").click();
+    await expect.poll(() => page.getByTestId("events-read-retry").isVisible()).toBe(true);
+    expect(await snapshot(page)).toEqual(before);
+    await page.getByTestId("events-read-retry").click();
+    await expect.poll(async () => (await keys(page)).length).toBe(5);
+    expect(new URL(page.url()).searchParams.get("page")).toBe("3");
+    clean(journey);
+  });
+
+  for (const action of ["hide", "last", "recover"] as const) {
+    it(`${action}: a failed turn retains committed content/URL/history and retries the same destination`, async () => {
+      const journey = await open(
+        action === "recover" ? "/events?game=Chess&past=1&page=999" : entry,
+      );
+      const { page } = journey;
+      const before = await snapshot(page);
+      const name =
+        action === "hide" ? hidePastName : action === "last" ? lastPageName : firstPageName;
+      const link = page.getByRole("link", { name });
+      expect(await link.count()).toBe(1);
+      const destination = await link.getAttribute("href");
+      journey.failNext();
+      await link.focus();
+      await link.press("Enter");
+      await expect.poll(() => page.getByTestId("events-read-retry").isVisible()).toBe(true);
+      expect(await snapshot(page)).toEqual(before);
+      await usableFocus(page);
+      await page.getByTestId("events-read-retry").click();
+      await expect.poll(() => page.url()).toBe(new URL(destination!, GAME_ORIGIN).href);
+      const turns = journey.requests.filter((r) => r.fragment);
+      expect(turns).toHaveLength(2);
+      expect(turns[0]!.path).toBe(turns[1]!.path);
+      clean(journey);
+    });
+  }
+
+  it("a superseded Hide body cannot close the newer committed search preview", async () => {
+    const journey = await open();
+    const { page } = journey;
+    const hide = page.getByRole("link", { name: hidePastName });
+    expect(await hide.count()).toBe(1);
+    await page.evaluate(`(() => {
         const original = window.fetch.bind(window); let held = false;
         window.fetch = async (url, init) => {
           const target = new URL(typeof url === 'string' ? url : url.url, location.href);
@@ -576,21 +567,20 @@ for (const twin of ["Hono", "Kit"] as const) {
           return response;
         };
       })()`);
-      await hide.click();
-      await page.waitForFunction("window.__navigationHeld === true");
-      await page.getByTestId("events-search").fill("Navigation");
-      await page.getByTestId("events-search").press("Enter");
-      await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Navigation");
-      const committed = await snapshot(page);
-      await page.evaluate("window.__releaseNavigation()");
-      await page.waitForFunction("window.__navigationReleased === true");
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-      );
-      expect(await snapshot(page)).toEqual(committed);
-      expect(await pastVisible(page)).toBe(true);
-      expect(await page.getByRole("link", { name: hidePastName }).count()).toBe(0);
-      clean(journey);
-    });
+    await hide.click();
+    await page.waitForFunction("window.__navigationHeld === true");
+    await page.getByTestId("events-search").fill("Navigation");
+    await page.getByTestId("events-search").press("Enter");
+    await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Navigation");
+    const committed = await snapshot(page);
+    await page.evaluate("window.__releaseNavigation()");
+    await page.waitForFunction("window.__navigationReleased === true");
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    expect(await snapshot(page)).toEqual(committed);
+    expect(await pastVisible(page)).toBe(true);
+    expect(await page.getByRole("link", { name: hidePastName }).count()).toBe(0);
+    clean(journey);
   });
-}
+});

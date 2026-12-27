@@ -1,6 +1,6 @@
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -152,7 +152,7 @@ const VARIANTS: {
     mode: "no-call",
     admitted: true,
     status: 200,
-    title: "Join didn&#39;t complete",
+    title: "Join didn't complete",
     message: "complete the approval. Try again",
   },
   {
@@ -184,7 +184,7 @@ const VARIANTS: {
     mode: "bot-refuses",
     admitted: true,
     status: 200,
-    title: "We couldn&#39;t add you automatically",
+    title: "We couldn't add you automatically",
     message: "use the invite link below",
   },
 ];

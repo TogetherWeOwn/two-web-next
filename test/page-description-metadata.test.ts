@@ -1,16 +1,15 @@
-import { jsx } from "hono/jsx";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EventPage } from "../src/events/pages";
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import type { PublicEvent } from "../src/events/reads";
-import { Layout } from "../src/pages";
+import { renderEventPage } from "./helpers/event-pages";
 import { buildOrganization } from "../src/seo-json-ld";
-import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+
+const { renderSiteMetadata } = await import(/* @vite-ignore */ inject("sitePages"));
 
 const APP_URL = "https://next.example.test";
 const DEFAULT_DESCRIPTION = "Together We Own: a close-knit adult gaming community.";
 const EVENT_DESCRIPTION = 'Bring <b>your board</b> & "friends". Don\'t miss it!';
 const ESCAPED_DESCRIPTION =
-  "Bring &lt;b&gt;your board&lt;/b&gt; &amp; &quot;friends&quot;. Don&#39;t miss it!";
+  "Bring &lt;b>your board&lt;/b> &amp; &quot;friends&quot;. Don't miss it!";
 
 function event(overrides: Partial<PublicEvent> = {}): PublicEvent {
   const start = new Date("2030-01-10T20:00:00Z");
@@ -51,13 +50,19 @@ function event(overrides: Partial<PublicEvent> = {}): PublicEvent {
 }
 
 async function eventHead(overrides: Partial<PublicEvent> = {}) {
-  const html = await jsx(EventPage, {
+  const html = await renderEventPage({
     e: event(overrides),
     neighbors: { previous: null, next: null },
     related: [],
     appUrl: APP_URL,
-    jsonLd: "{}",
-  }).toString();
+    session: {
+      id: "100000000000000042",
+      moderator: true,
+      member: true,
+      username: "Fixture",
+      avatar: null,
+    },
+  });
   return head(html);
 }
 
@@ -68,9 +73,8 @@ function head(html: string) {
 }
 
 function expectDescriptions(html: string, description: string) {
-  expect(html.match(/<meta name="description"[^>]*>/g)).toEqual([
-    `<meta name="description" content="${description}"/>`,
-  ]);
+  expect(html.match(/<meta name="description"/g)).toHaveLength(1);
+  expect(html).toContain(`<meta name="description" content="${description}"/>`);
 }
 
 beforeEach(() => {
@@ -88,18 +92,17 @@ afterEach(() => {
 
 describe("page description metadata (hermetic renderers)", () => {
   it("uses the same community description for Kit's fallback and organization metadata", async () => {
-    const renderer = await createKitSsrRenderer("web/src/lib/SiteMetadata.svelte");
-    try {
-      for (const description of [undefined, null, ""]) {
+    for (const description of [undefined, null, ""]) {
+      for (const canonical of [undefined, APP_URL]) {
         const html = head(
-          renderer.renderPage({}, { title: "Default page", theme: "event", description }),
+          renderSiteMetadata({ title: "Default page", theme: "event", description, canonical }),
         );
         expectDescriptions(html, DEFAULT_DESCRIPTION);
+        expect(html).not.toContain('property="og:description"');
+        expect(html).not.toContain('name="twitter:description"');
       }
-      expect(buildOrganization(APP_URL).description).toBe(DEFAULT_DESCRIPTION);
-    } finally {
-      renderer.cleanup();
     }
+    expect(buildOrganization(APP_URL).description).toBe(DEFAULT_DESCRIPTION);
   });
 
   it("uses the event description once, escaped identically to the existing social tags", async () => {
@@ -112,26 +115,8 @@ describe("page description metadata (hermetic renderers)", () => {
     expect(html).not.toContain('<meta name="robots"');
   });
 
-  it.each([undefined, null, ""])(
-    "retains the default when Layout receives %s",
-    async (shareDescription) => {
-      const html = head(
-        await jsx(Layout, {
-          title: "Default page",
-          canonical: APP_URL,
-          shareDescription,
-        }).toString(),
-      );
-      expectDescriptions(html, DEFAULT_DESCRIPTION);
-      expect(html).not.toContain('property="og:description"');
-      expect(html).not.toContain('name="twitter:description"');
-    },
-  );
-
   it("uses a supplied description even without a canonical/social block", async () => {
-    const html = head(
-      await jsx(Layout, { title: "Local page", shareDescription: EVENT_DESCRIPTION }).toString(),
-    );
+    const html = head(renderSiteMetadata({ title: "Local page", description: EVENT_DESCRIPTION }));
     expectDescriptions(html, ESCAPED_DESCRIPTION);
     expect(html).not.toContain('property="og:description"');
     expect(html).not.toContain('name="twitter:description"');

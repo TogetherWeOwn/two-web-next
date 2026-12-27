@@ -33,6 +33,15 @@ export const RSVP_STATUSES = ["going", "maybe", "not_going", "waitlisted"] as co
 
 export type RsvpWriteStatus = (typeof RSVP_STATUSES)[number];
 
+export const isRsvpStatus = (v: unknown): v is RsvpWriteStatus =>
+  (RSVP_STATUSES as readonly unknown[]).includes(v);
+
+/** The answers a schedule row marks as the member's own. */
+export const OWN_RSVP_COPY = { going: "Going", waitlisted: "Waitlisted" } as const;
+export type OwnRsvpStatus = keyof typeof OWN_RSVP_COPY;
+export const isOwnRsvpStatus = (status: string | undefined): status is OwnRsvpStatus =>
+  status === "going" || status === "waitlisted";
+
 export interface RsvpWriteRequest {
   method: "PUT";
   url: string;

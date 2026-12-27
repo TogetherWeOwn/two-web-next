@@ -1,5 +1,6 @@
 // route-inventory: GET /events/past
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { siteApp } from "./helpers/site-app";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import * as contracts from "../src/islands/contracts";
 import {
@@ -14,12 +15,9 @@ import {
   ARCHIVE_ORIGIN,
   ARCHIVE_QUERY,
   archiveReadFixture,
-  archiveTwins,
-  compileArchiveKit,
   eventKeys,
   firstMatchKeys,
   linksIn,
-  requestArchive,
 } from "./helpers/past-archive-search-acceptance";
 
 vi.mock("../src/events/search-log", async (original) => ({
@@ -27,11 +25,6 @@ vi.mock("../src/events/search-log", async (original) => ({
   recordSearch: vi.fn(async () => {}),
 }));
 
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-beforeAll(async () => {
-  kit = await compileArchiveKit();
-}, 60_000);
-afterAll(() => kit?.dispose());
 beforeEach(() => {
   __resetAnonEventCacheForTests();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -108,10 +101,10 @@ describe("past archive edge-link contract", () => {
   });
 });
 
-describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
+describe("Kit past-archive edge links", () => {
   it("links the header upcoming schedule to /events", async () => {
     const source = archiveReadFixture();
-    const body = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
+    const body = await (await siteApp.request("/events/past", {}, source.env)).text();
     const heading = headingOf(body);
 
     expect(textOf(heading)).toBe(
@@ -124,9 +117,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
 
   it("links the out-of-range notice back into range", async () => {
     const source = archiveReadFixture();
-    const body = await (
-      await requestArchive(twin, "/events/past?page=999", source.env, kit)
-    ).text();
+    const body = await (await siteApp.request("/events/past?page=999", {}, source.env)).text();
 
     expect(body).toContain('data-page="999"');
     expect(body).toContain('data-total-pages="3"');
@@ -146,7 +137,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
   it("preserves the search query on the out-of-range recovery link", async () => {
     const source = archiveReadFixture();
     const path = `/events/past?${new URLSearchParams({ q: ARCHIVE_QUERY, page: "999" })}`;
-    const body = await (await requestArchive(twin, path, source.env, kit)).text();
+    const body = await (await siteApp.request(path, {}, source.env)).text();
 
     expect(body).toContain('data-total-pages="2"');
     const recovery = anchorsIn(noticeOf(body));
@@ -162,7 +153,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
 
   it("pins both pager directions with testids on a middle page", async () => {
     const source = archiveReadFixture();
-    const body = await (await requestArchive(twin, "/events/past?page=2", source.env, kit)).text();
+    const body = await (await siteApp.request("/events/past?page=2", {}, source.env)).text();
 
     expect(body).toContain('data-page="2"');
     expect(body).toContain('data-total-pages="3"');
@@ -188,7 +179,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
 
   it("pins the single pager direction at the archive ends", async () => {
     const source = archiveReadFixture();
-    const first = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
+    const first = await (await siteApp.request("/events/past", {}, source.env)).text();
     const firstPager = anchorsIn(navOf(first).inner);
     expect(firstPager).toHaveLength(1);
     expect(firstPager[0]).toMatchObject({
@@ -198,7 +189,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
       pager: true,
     });
 
-    const last = await (await requestArchive(twin, "/events/past?page=3", source.env, kit)).text();
+    const last = await (await siteApp.request("/events/past?page=3", {}, source.env)).text();
     const lastPager = anchorsIn(navOf(last).inner);
     expect(lastPager).toHaveLength(1);
     expect(lastPager[0]).toMatchObject({
@@ -212,7 +203,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
   it("pins the back link to the upcoming schedule", async () => {
     const source = archiveReadFixture();
     for (const path of ["/events/past", "/events/past?page=999"]) {
-      const body = await (await requestArchive(twin, path, source.env, kit)).text();
+      const body = await (await siteApp.request(path, {}, source.env)).text();
       const back = anchorsIn(body).filter((link) => link.label === "Back to upcoming events");
       expect(back).toHaveLength(1);
       expect(back[0]!.href).toBe("/events");
@@ -224,7 +215,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
   it("keeps filtered search results, status copy and clear-search recovery", async () => {
     const source = archiveReadFixture();
     const path = `/events/past?${new URLSearchParams({ q: ARCHIVE_QUERY, page: "1" })}`;
-    const response = await requestArchive(twin, path, source.env, kit);
+    const response = await siteApp.request(path, {}, source.env);
     const body = await response.text();
 
     expect(response.status).toBe(200);
@@ -240,7 +231,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
         pageNumber(link.url) === 1,
     );
     expect(clear).toBeDefined();
-    const cleared = await requestArchive(twin, clear!.url.href, source.env, kit);
+    const cleared = await siteApp.request(clear!.url.href, {}, source.env);
     expect(eventKeys(await cleared.text())).toHaveLength(20);
     expect(cleared.headers.get("cache-control")).toContain("public");
   });
@@ -248,7 +239,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
   it("rejects an oversized query with 422 before any read", async () => {
     const source = archiveReadFixture();
     const path = `/events/past?${new URLSearchParams({ q: "x".repeat(256) })}`;
-    const response = await requestArchive(twin, path, source.env, kit);
+    const response = await siteApp.request(path, {}, source.env);
 
     expect(response.status).toBe(422);
     expect(source.statements).toEqual([]);
@@ -258,7 +249,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
   it("admits a 255-code-point query with the failed-search copy", async () => {
     const source = archiveReadFixture();
     const path = `/events/past?${new URLSearchParams({ q: "x".repeat(255) })}`;
-    const response = await requestArchive(twin, path, source.env, kit);
+    const response = await siteApp.request(path, {}, source.env);
     const body = await response.text();
 
     expect(response.status).toBe(200);
@@ -269,7 +260,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
   it("keeps zero-match failed search distinct from out-of-range", async () => {
     const source = archiveReadFixture();
     const path = `/events/past?${new URLSearchParams({ q: "no such meeting" })}`;
-    const body = await (await requestArchive(twin, path, source.env, kit)).text();
+    const body = await (await siteApp.request(path, {}, source.env)).text();
 
     expect(eventKeys(body)).toEqual([]);
     expect(body).toContain("No past events match “no such meeting”.");
@@ -281,7 +272,7 @@ describe.each(archiveTwins)("%s past-archive edge links", (twin) => {
   it("carries the query on pager turns without unrelated URL state", async () => {
     const source = archiveReadFixture();
     const path = `/events/past?${new URLSearchParams({ q: ARCHIVE_QUERY, page: "1" })}&month=2030-01`;
-    const body = await (await requestArchive(twin, path, source.env, kit)).text();
+    const body = await (await siteApp.request(path, {}, source.env)).text();
     const pager = linksIn(body).filter((link) => link.pager);
 
     expect(pager).toHaveLength(1);

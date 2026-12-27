@@ -1,12 +1,15 @@
-import { Hono } from "hono";
+import { siteApp } from "./helpers/site-app";
+import { cookieFor, env, MEMBER } from "./helpers/member-data";
+import { createMemorySessionStore } from "../src/sessions";
+import { loadCalendarPageModel, resolveCalendarInput } from "../src/events/page-models.server";
+import * as alerts from "../src/alerts";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import * as adminDb from "../src/admin/db";
 import type { Db } from "../src/db/index";
-import type { Env, Session } from "../src/env";
+import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import type { DiscordEventsSource } from "../src/events/discord-transients";
 import * as reads from "../src/events/reads";
-import { registerCalendarRoutes } from "../src/events/routes-calendar";
 import * as shared from "../src/events/routes-shared";
 import * as requestLogging from "../src/request-log";
 import { __resetReleaseForTests } from "../src/release-tag";
@@ -206,17 +209,7 @@ const STAGING = "https://next.togetherweown.com";
 const RELEASE = "0123456789abcdef0123456789abcdef01234567";
 const RAY_A = "0123456789abcdef-DFW";
 const RAY_B = "fedcba9876543210-DFW";
-const BASE_ENV: Env = {
-  APP_URL: STAGING,
-  DISCORD_CLIENT_ID: "fixture",
-  DISCORD_CLIENT_SECRET: "fixture",
-  DISCORD_GUILD_ID: "fixture",
-  DISCORD_BOT_TOKEN: "fixture",
-  DISCORD_INVITE_URL: "https://discord.gg/fixture",
-  SESSION_SECRET: "fixture-only-session-secret-longer-than-32-bytes",
-  CF_VERSION_METADATA: { tag: RELEASE },
-};
-type Step = "guard" | "games" | "upcoming" | "past" | "discord" | "dedupe" | "render" | "settle";
+type Step = "guard" | "games" | "upcoming" | "past" | "discord" | "dedupe" | "settle";
 function gate() {
   const entered = deferred<void>();
   const released = deferred<void>();
@@ -230,15 +223,10 @@ type Scenario = {
   holds: Partial<Record<Step, ReturnType<typeof gate>>>;
   rejection?: { at: Step; error: Error };
   limited: boolean;
-  session: Session | null;
-  clones: number;
-  bodyReads: number;
 };
 let now = 0;
 let scenarios: Map<Db, Scenario>;
-let router: Hono<{ Bindings: Env }>;
 let log: MockInstance<typeof console.log>;
-let capturedErrors: Error[];
 let requests: Promise<Response>[];
 
 async function step(s: Scenario, name: Step) {
@@ -265,11 +253,14 @@ function scenario(appUrl = STAGING): Scenario {
     steps: [],
     holds: {},
     limited: false,
-    session: null,
-    clones: 0,
-    bodyReads: 0,
   };
-  s.bindings = { ...BASE_ENV, APP_URL: appUrl, ADMIN_DB: db, DISCORD_EVENTS: s.source };
+  s.bindings = {
+    ...env,
+    APP_URL: appUrl,
+    CF_VERSION_METADATA: { tag: RELEASE },
+    ADMIN_DB: db,
+    DISCORD_EVENTS: s.source,
+  };
   scenarios.set(db, s);
   return s;
 }
@@ -287,15 +278,13 @@ function forEnv(env: Env): Scenario {
   return forDb((env as Scenario["bindings"]).ADMIN_DB);
 }
 function get(s: Scenario, path = "/events", ray = RAY_A, init: RequestInit = {}) {
-  const pending = Promise.resolve(
-    router.request(
-      `https://calendar.example.test${path}`,
-      {
-        ...init,
-        headers: { "cf-ray": ray, ...init.headers },
-      },
-      s.bindings,
-    ),
+  const pending = siteApp.request(
+    path,
+    {
+      ...init,
+      headers: { "cf-ray": ray, ...init.headers },
+    },
+    s.bindings,
   );
   requests.push(pending);
   return pending;
@@ -310,7 +299,7 @@ function requestEntry(ray = RAY_A) {
   expect(matching).toHaveLength(1);
   return matching[0]!;
 }
-function finalEntry(ray: string, duration: number, times: Times, status = 200) {
+function finalEntry(ray: string, duration: number, status = 200) {
   const entry = requestEntry(ray);
   expect(entry).toEqual({
     event: "http.request",
@@ -323,15 +312,12 @@ function finalEntry(ray: string, duration: number, times: Times, status = 200) {
     error_class: status >= 400 ? `HTTP_${status}` : null,
     build_sha: RELEASE,
     release: RELEASE,
-    calendar_phase_ms: times,
   });
-  bounded(entry.calendar_phase_ms);
 }
 
 beforeEach(() => {
   now = 0;
   scenarios = new Map();
-  capturedErrors = [];
   requests = [];
   __resetAnonEventCacheForTests();
   __resetReleaseForTests();
@@ -348,13 +334,16 @@ beforeEach(() => {
     s.steps.push("db");
     return s.db;
   });
-  vi.spyOn(shared, "publicReadGuard").mockImplementation(async (c) => {
-    const s = forEnv(c.env);
+  vi.spyOn(shared, "fetchPublicReadGuard").mockImplementation(async (_request, bindings) => {
+    const s = forEnv(bindings);
     await step(s, "guard");
     return s.limited
-      ? c.text("fixture throttled", 429, {
-          "cache-control": "no-store, private",
-          "retry-after": "60",
+      ? new Response("fixture throttled", {
+          status: 429,
+          headers: {
+            "cache-control": "no-store, private",
+            "retry-after": "60",
+          },
         })
       : null;
   });
@@ -382,42 +371,6 @@ beforeEach(() => {
     forDb(db).steps.push("archive");
     return { rows: [], totalPages: 1, hasMore: false };
   });
-  router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLogging.requestLog);
-  router.onError((error, c) => {
-    capturedErrors.push(error);
-    return c.text("fixture original refusal", 503, { "cache-control": "no-store" });
-  });
-  router.use("*", async (c, next) => {
-    const s = forEnv(c.env);
-    const html = c.html.bind(c);
-    c.html = ((...args: Parameters<typeof html>) =>
-      (async () => {
-        await step(s, "render");
-        const response = await html(...args);
-        const clone = response.clone.bind(response);
-        response.clone = () => {
-          s.clones++;
-          const copy = clone();
-          const text = copy.text.bind(copy);
-          copy.text = async () => {
-            s.bodyReads++;
-            await step(s, "settle");
-            return text();
-          };
-          return copy;
-        };
-        return response;
-      })()) as typeof c.html;
-    await next();
-  });
-  const readSession: shared.SessionReader = async (c) => {
-    const s = forEnv(c.env);
-    s.steps.push("session");
-    return s.session;
-  };
-  registerCalendarRoutes(router, readSession, readSession);
-  router.get("/other", (c) => c.text("unchanged"));
 });
 afterEach(async () => {
   for (const s of scenarios.values()) for (const g of Object.values(s.holds)) g.released.resolve();
@@ -430,39 +383,98 @@ afterEach(async () => {
   __resetReleaseForTests();
 });
 
-describe("real calendar route to final request-log acceptance", () => {
-  it("awaits admission, overlaps branches, includes dedupe and render/cache settlement on the same final event", async () => {
+describe("calendar model phase timing", () => {
+  function load(s: Scenario, phases: Recorder) {
+    return loadCalendarPageModel({
+      db: s.db,
+      discord: s.source,
+      input: resolveCalendarInput({}),
+      includeDrafts: false,
+      phases,
+    });
+  }
+
+  it("measures overlapping canonical and Discord reads, then Discord deduplication", async () => {
     const s = scenario();
-    const clones = vi.spyOn(Response.prototype, "clone");
-    const bodyReads = vi.spyOn(Response.prototype, "text");
-    const guard = hold(s, "guard");
+    const phases = recorder(() => now);
     const games = hold(s, "games");
     const upcoming = hold(s, "upcoming");
     const past = hold(s, "past");
     const discord = hold(s, "discord");
     const dedupe = hold(s, "dedupe");
-    const render = hold(s, "render");
+    const pending = load(s, phases);
+    await Promise.all([games, upcoming, past, discord].map((gate) => gate.entered.promise));
+    expect(s.steps).toEqual(["games", "upcoming", "past", "discord"]);
+    now = 5;
+    games.released.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(phases.snapshot()).toEqual({});
+    now = 15;
+    upcoming.released.resolve();
+    past.released.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(phases.snapshot()).toEqual({ canonical_read: 15 });
+    expect(s.steps).not.toContain("dedupe");
+    now = 25;
+    discord.released.resolve();
+    await dedupe.entered.promise;
+    now = 30;
+    dedupe.released.resolve();
+    await pending;
+    expect(phases.snapshot()).toEqual({
+      canonical_read: 15,
+      discord_snapshot: 25,
+      discord_dedupe: 5,
+    });
+  });
+
+  it("records the failed canonical read without waiting on Discord or losing the original error", async () => {
+    const s = scenario();
+    const phases = recorder(() => now);
+    const original = new TypeError("private-canonical-failure");
+    s.rejection = { at: "upcoming", error: original };
+    const upcoming = hold(s, "upcoming");
+    const discord = hold(s, "discord");
+    const pending = load(s, phases);
+    await Promise.all([upcoming.entered.promise, discord.entered.promise]);
+    now = 13;
+    upcoming.released.resolve();
+    await expect(pending).rejects.toBe(original);
+    expect(phases.snapshot()).toEqual({ canonical_read: 13 });
+    now = 17;
+    discord.released.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(phases.snapshot()).toEqual({ canonical_read: 13, discord_snapshot: 17 });
+    expect(s.steps).not.toContain("dedupe");
+  });
+});
+
+describe("Kit calendar final request log", () => {
+  it("awaits admission, database and Discord reads, and cache settlement before logging", async () => {
+    const s = scenario();
+    const guard = hold(s, "guard");
+    const upcoming = hold(s, "upcoming");
+    const discord = hold(s, "discord");
+    const dedupe = hold(s, "dedupe");
     const settle = hold(s, "settle");
+    const clones = vi.spyOn(Response.prototype, "clone");
+    const text = Response.prototype.text;
+    const bodyReads = vi.spyOn(Response.prototype, "text").mockImplementationOnce(async function (
+      this: Response,
+    ) {
+      await step(s, "settle");
+      return text.call(this);
+    });
     const pending = get(s);
     await guard.entered.promise;
     expect(s.steps).toEqual(["guard"]);
     expect(entries()).toEqual([]);
     now = 5;
     guard.released.resolve();
-    await Promise.all([
-      games.entered.promise,
-      upcoming.entered.promise,
-      past.entered.promise,
-      discord.entered.promise,
-    ]);
-    expect(s.steps).toEqual(["guard", "db", "session", "games", "upcoming", "past", "discord"]);
-    now = 10;
-    games.released.resolve();
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(s.steps).toEqual(["guard", "db", "session", "games", "upcoming", "past", "discord"]);
+    await Promise.all([upcoming.entered.promise, discord.entered.promise]);
+    expect(s.steps).toEqual(["guard", "db", "games", "upcoming", "past", "discord"]);
     now = 20;
     upcoming.released.resolve();
-    past.released.resolve();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(s.steps).not.toContain("dedupe");
     expect(entries()).toEqual([]);
@@ -471,9 +483,6 @@ describe("real calendar route to final request-log acceptance", () => {
     await dedupe.entered.promise;
     now = 35;
     dedupe.released.resolve();
-    await render.entered.promise;
-    now = 38;
-    render.released.resolve();
     await settle.entered.promise;
     expect(entries()).toEqual([]);
     now = 42;
@@ -482,83 +491,43 @@ describe("real calendar route to final request-log acceptance", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("x-request-id")).toBe(RAY_A);
     expect(response.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(response.headers.get("content-type")).toBe("text/html; charset=UTF-8");
     expect(response.headers.get("vary")).toBe("Cookie, X-Two-Island");
-    expect([...response.headers.keys()].sort()).toEqual([
-      "cache-control",
-      "content-type",
-      "vary",
-      "x-request-id",
-    ]);
+    expect(response.headers.get("x-two-renderer")).toBe("kit");
+    expect(response.headers.has("server-timing")).toBe(false);
+    expect(response.headers.has("calendar_phase_ms")).toBe(false);
     expect(response.bodyUsed).toBe(false);
-    expect(clones).toHaveBeenCalledTimes(1);
-    expect(bodyReads).toHaveBeenCalledTimes(1);
+    expect(clones).toHaveBeenCalledOnce();
+    expect(bodyReads).toHaveBeenCalledOnce();
     expect(await response.text()).toContain('data-island="events-calendar"');
     expect(s.steps).toEqual([
       "guard",
       "db",
-      "session",
       "games",
       "upcoming",
       "past",
       "discord",
       "dedupe",
-      "render",
       "settle",
     ]);
-    expect([s.clones, s.bodyReads]).toEqual([1, 1]);
     expect(entries()).toHaveLength(1);
-    finalEntry(RAY_A, 42, {
-      public_read_guard: 5,
-      calendar_model: 30,
-      canonical_read: 15,
-      discord_snapshot: 25,
-      discord_dedupe: 5,
-      render_cache: 7,
-    });
+    finalEntry(RAY_A, 42);
   });
 
-  it("retains anonymous cache hits without rerunning model reads or inventing skipped zeroes", async () => {
+  it("bypasses shared cache for an anonymous request carrying a stray cookie", async () => {
     const s = scenario();
-    const first = await get(s);
-    const body = await first.text();
-    s.steps = [];
-    s.clones = 0;
-    s.bodyReads = 0;
-    log.mockClear();
-    const response = await get(s, "/events", RAY_B);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe(body);
-    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
-    expect(response.headers.get("vary")).toBe("Cookie, X-Two-Island");
-    expect(s.steps).toEqual(["guard", "db", "session", "render"]);
-    expect([s.clones, s.bodyReads]).toEqual([0, 0]);
-    const times = requestEntry(RAY_B).calendar_phase_ms;
-    bounded(times);
-    expect(times).toMatchObject({ public_read_guard: 0 });
-    for (const phase of ["calendar_model", "canonical_read", "discord_snapshot", "discord_dedupe"])
-      expect(times).not.toHaveProperty(phase);
-  });
-
-  it("does not force cache eligibility for an anonymous request carrying a stray cookie", async () => {
-    const s = scenario();
+    const clones = vi.spyOn(Response.prototype, "clone");
+    const bodyReads = vi.spyOn(Response.prototype, "text");
     for (const ray of [RAY_A, RAY_B]) {
       s.steps = [];
       const response = await get(s, "/events", ray, { headers: { cookie: "stray=fixture" } });
       expect(response.status).toBe(200);
-      expect(s.steps).toEqual([
-        "guard",
-        "db",
-        "session",
-        "games",
-        "upcoming",
-        "past",
-        "discord",
-        "dedupe",
-        "render",
-      ]);
-      expect([s.clones, s.bodyReads]).toEqual([0, 0]);
+      expect(s.steps).toEqual(["guard", "db", "games", "upcoming", "past", "discord", "dedupe"]);
       expect(response.bodyUsed).toBe(false);
+      finalEntry(ray, 0);
     }
+    expect(clones).not.toHaveBeenCalled();
+    expect(bodyReads).not.toHaveBeenCalled();
   });
 
   it("logs only admission for an early 429 and never acquires the model/session", async () => {
@@ -575,20 +544,20 @@ describe("real calendar route to final request-log acceptance", () => {
     expect(response.headers.get("retry-after")).toBe("60");
     expect(response.headers.get("cache-control")).toBe("no-store, private");
     expect(s.steps).toEqual(["guard"]);
-    finalEntry(RAY_A, 9, { public_read_guard: 9 }, 429);
+    finalEntry(RAY_A, 9, 429);
   });
 
   it("does not populate phases on validation rejection before admission", async () => {
     const s = scenario();
     const response = await get(s, `/events?q=${"x".repeat(256)}`);
     expect(response.status).toBe(422);
-    expect(s.steps).toEqual(["render"]);
-    const times = requestEntry().calendar_phase_ms;
-    expect(times ?? {}).toEqual({});
+    expect(s.steps).toEqual([]);
+    finalEntry(RAY_A, 0, 422);
   });
 
   it("preserves the rejecting guard's error identity/status and bounded final logging", async () => {
     const s = scenario();
+    const report = vi.spyOn(alerts, "alertRequestError");
     const original = new RangeError("private-SQL-and-session-detail");
     s.rejection = { at: "guard", error: original };
     const guard = hold(s, "guard");
@@ -597,17 +566,24 @@ describe("real calendar route to final request-log acceptance", () => {
     now = 11;
     guard.released.resolve();
     const response = await pending;
-    expect(response.status).toBe(503);
-    expect(await response.text()).toBe("fixture original refusal");
-    expect(capturedErrors).toEqual([original]);
+    expect(response.status).toBe(500);
+    expect(report.mock.calls[0]?.[0]).toBe(original);
+    expect(await response.text()).not.toContain(original.message);
     expect(s.steps).toEqual(["guard"]);
-    finalEntry(RAY_A, 11, { public_read_guard: 11 }, 503);
+    expect(requestEntry()).toMatchObject({
+      status: 500,
+      duration_ms: 11,
+      error_class: "RangeError",
+      route: "/events",
+      release: RELEASE,
+    });
     expect(JSON.stringify(entries())).not.toContain(original.message);
   });
 
   it("does not await an unrelated pending Discord branch after canonical rejects", async () => {
     const s = scenario();
     const original = new TypeError("private-canonical-failure");
+    const report = vi.spyOn(alerts, "alertRequestError");
     s.rejection = { at: "upcoming", error: original };
     const upcoming = hold(s, "upcoming");
     const discord = hold(s, "discord");
@@ -618,17 +594,24 @@ describe("real calendar route to final request-log acceptance", () => {
     try {
       const response = await pending;
       expect(response.status).toBe(503);
-      expect(capturedErrors).toEqual([original]);
+      expect(report.mock.calls[0]?.[0]).toBe(original);
       expect(s.steps).not.toContain("dedupe");
-      expect(s.steps).not.toContain("render");
-      finalEntry(RAY_A, 13, { public_read_guard: 0, canonical_read: 13, calendar_model: 13 }, 503);
+      expect(await response.text()).not.toContain(original.message);
+      expect(requestEntry()).toMatchObject({
+        status: 503,
+        duration_ms: 13,
+        error_class: "TypeError",
+        route: "/events",
+        release: RELEASE,
+      });
+      expect(JSON.stringify(entries())).not.toContain(original.message);
     } finally {
       discord.released.resolve();
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   });
 
-  it("keeps interleaved request phases attached to their own existing request_id and release", async () => {
+  it("keeps interleaved request durations attached to their own existing request_id and release", async () => {
     const a = scenario();
     const b = scenario();
     const guardA = hold(a, "guard");
@@ -642,25 +625,11 @@ describe("real calendar route to final request-log acceptance", () => {
     now = 8;
     upcomingB.released.resolve();
     expect((await pendingB).status).toBe(200);
-    finalEntry(RAY_B, 5, {
-      public_read_guard: 0,
-      calendar_model: 5,
-      canonical_read: 5,
-      discord_snapshot: 0,
-      discord_dedupe: 0,
-      render_cache: 0,
-    });
+    finalEntry(RAY_B, 5);
     now = 10;
     guardA.released.resolve();
     expect((await pendingA).status).toBe(200);
-    finalEntry(RAY_A, 10, {
-      public_read_guard: 10,
-      calendar_model: 0,
-      canonical_read: 0,
-      discord_snapshot: 0,
-      discord_dedupe: 0,
-      render_cache: 0,
-    });
+    finalEntry(RAY_A, 10);
     expect(entries()).toHaveLength(2);
   });
 
@@ -670,43 +639,42 @@ describe("real calendar route to final request-log acceptance", () => {
     "http://localhost:8787",
     `${STAGING}/`,
     "",
-  ])(
-    "keeps the existing log shape outside exact staging APP_URL %s, regardless of request host",
-    async (appUrl) => {
-      const s = scenario(appUrl);
-      const response = await router.request(
-        `${STAGING}/events`,
-        { headers: { "cf-ray": RAY_A } },
-        s.bindings,
-      );
-      expect(response.status).toBe(200);
-      expect(requestEntry()).not.toHaveProperty("calendar_phase_ms");
-      expect(Object.keys(requestEntry()).sort()).toEqual([
-        "build_sha",
-        "colo",
-        "duration_ms",
-        "error_class",
-        "event",
-        "method",
-        "release",
-        "request_id",
-        "route",
-        "status",
-      ]);
-    },
-  );
+  ])("keeps the existing request log shape for APP_URL %s", async (appUrl) => {
+    const s = scenario(appUrl);
+    const response = await siteApp.request(
+      new URL("/events", appUrl || STAGING),
+      { headers: { "cf-ray": RAY_A } },
+      s.bindings,
+    );
+    expect(response.status).toBe(appUrl ? 200 : 404);
+    expect(requestEntry()).not.toHaveProperty("calendar_phase_ms");
+    expect(Object.keys(requestEntry()).sort()).toEqual([
+      "build_sha",
+      "colo",
+      "duration_ms",
+      "error_class",
+      "event",
+      "method",
+      "release",
+      "request_id",
+      "route",
+      "status",
+    ]);
+  });
 
-  it.each(["/events/past", "/other", "/missing", "/events/unknown"])(
-    "keeps phase attribution off other route %s",
-    async (path) => {
-      const s = scenario();
-      const response = await get(s, path);
-      expect(response.status).toBe(path === "/events/past" || path === "/other" ? 200 : 404);
-      expect(requestEntry()).not.toHaveProperty("calendar_phase_ms");
-    },
-  );
+  it.each([
+    ["/events/past", 200],
+    ["/other", 404],
+    ["/missing", 404],
+    ["/events/unknown", 401],
+  ] as const)("keeps phase attribution off other route %s", async (path, status) => {
+    const s = scenario();
+    const response = await get(s, path);
+    expect(response.status).toBe(status);
+    expect(requestEntry()).not.toHaveProperty("calendar_phase_ms");
+  });
 
-  it("does not add phase attribution for HEAD even though Hono resolves the GET handler", async () => {
+  it("does not add phase attribution for HEAD on the Kit route", async () => {
     const s = scenario();
     const response = await get(s, "/events", RAY_A, { method: "HEAD" });
     expect(response.status).toBe(200);
@@ -716,20 +684,24 @@ describe("real calendar route to final request-log acceptance", () => {
 
   it("keeps member responses private and outside anonymous attribution", async () => {
     const s = scenario();
-    s.session = {
-      id: "private-member",
+    const sessions = createMemorySessionStore();
+    const cookie = await cookieFor(sessions, {
+      ...MEMBER,
+      userId: "private-member",
       username: "private-user",
-      avatar: null,
-      member: true,
-      moderator: false,
-    };
+    });
+    Object.assign(s.bindings, { SESSION_STORE: sessions });
+    const clones = vi.spyOn(Response.prototype, "clone");
+    const bodyReads = vi.spyOn(Response.prototype, "text");
     const response = await get(s, "/events", RAY_A, {
-      headers: { cookie: "s=private-session-marker" },
+      headers: { cookie: cookie + "; s=private-session-marker" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect([s.clones, s.bodyReads]).toEqual([0, 0]);
+    expect(clones).not.toHaveBeenCalled();
+    expect(bodyReads).not.toHaveBeenCalled();
     expect(requestEntry()).not.toHaveProperty("calendar_phase_ms");
+    expect(JSON.stringify(entries())).not.toContain(cookie);
     expect(JSON.stringify(entries())).not.toMatch(
       /private-member|private-user|private-session-marker/,
     );
@@ -749,7 +721,7 @@ describe("real calendar route to final request-log acceptance", () => {
       },
     );
     expect(response.status).toBe(200);
-    bounded(requestEntry().calendar_phase_ms);
+    finalEntry(RAY_A, 0);
     expect(JSON.stringify(entries())).not.toMatch(
       /private-game-marker|private-input-marker|private-header-marker|private-label-marker/,
     );

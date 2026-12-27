@@ -1,7 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
-import type { RenderTransitionRefusal } from "../src/admin/error-pages";
-import type { RenderEventEditorRefusal } from "../src/admin/event-editor-refusal";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { KitLocals } from "../src/kit-session";
@@ -25,13 +23,12 @@ afterEach(() => vi.restoreAllMocks());
 function createManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events/new");
   if (!shipped) throw new Error("shipped GET /admin/events/new manifest entry missing");
-  expect(shipped.enabled).toBe(false);
   expect(shipped.reads).toEqual({
     resource: "events",
     action: "view",
     route: "admin.events.create",
   });
-  return [{ ...shipped, enabled: true }];
+  return [shipped];
 }
 
 const localsFor = (status: KitLocals["status"], userId?: string): KitLocals => ({
@@ -68,7 +65,7 @@ const createResolve = () => async () =>
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: createResolve(),
   manifest: createManifest(),
   sessionFor: vi.fn(async () => localsFor("authenticated", MOD_ID)),
@@ -92,21 +89,6 @@ describe("Kit admin event-create dispatch: privileged boundary releases and rout
     expect(sink).not.toHaveBeenCalled();
   });
 
-  it("the shipped disabled entry stays Hono-served with no Kit marker", async () => {
-    const honoFetch = vi.fn(async () => new Response("hono"));
-    const resolve = vi.fn(async () => new Response("kit"));
-    const res = await dispatchHookRequest(eventFor(), {
-      ...depsFor(),
-      manifest: ROUTE_MANIFEST,
-      honoFetch,
-      resolve,
-    });
-    expect(honoFetch).toHaveBeenCalledOnce();
-    expect(resolve).not.toHaveBeenCalled();
-    expect(await res.text()).toBe("hono");
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
-  });
-
   it("falls back to Hono when POST /admin/events has the wrong Kit route ID", async () => {
     const request = new Request(`${STAGING_APP_URL}/admin/events`, {
       method: "POST",
@@ -116,28 +98,29 @@ describe("Kit admin event-create dispatch: privileged boundary releases and rout
       depsFor({
         appUrl: STAGING_APP_URL,
         admin: {
-          env: { ...baseEnv, APP_URL: STAGING_APP_URL, KIT_ROUTE_ADMIN: "true" },
+          env: { ...baseEnv, APP_URL: STAGING_APP_URL },
           completeForm: () => {
             throw new Error("Unexpected form action");
           },
         },
       }),
     );
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 
-  it("GET /admin/events/create legacy alias stays Hono-owned", async () => {
+  it("gates the old create bookmark even when the route ID is for the new form", async () => {
     const request = new Request(`${APP_URL}/admin/events/create`, {
       method: "GET",
       headers: { host: "next.example.test" },
     });
     const res = await dispatchHookRequest(
       { request, url: new URL(request.url), route: { id: "/admin/events/new" } },
-      depsFor(),
+      depsFor({ publicEnv: baseEnv, notFoundPage: async () => "not found" }),
     );
-    expect(await res.text()).toBe("hono");
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/auth/discord");
+    expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   });
 });
 
@@ -145,54 +128,35 @@ describe("Kit admin event submissions", () => {
   const loopback = "http://127.0.0.1:8787";
   const path = "/admin/events";
 
-  it.each([
-    { appUrl: loopback, flag: "true", owned: true },
-    { appUrl: STAGING_APP_URL, flag: "true", owned: true },
-    { appUrl: STAGING_APP_URL, flag: undefined, owned: false },
-    { appUrl: STAGING_APP_URL, flag: "True", owned: false },
-    { appUrl: "https://togetherweown.com", flag: "true", owned: false },
-    { appUrl: "https://togetherweown.com", flag: "true", ember: "true", owned: true },
-    {
-      appUrl: "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
-      flag: "true",
-      ember: "true",
-      owned: true,
-    },
-    { appUrl: "https://foreign.invalid", flag: "true", ember: "true", owned: false },
-  ])("applies the Admin gate on $appUrl with Admin=$flag and Ember=$ember", async (row) => {
-    const request = new Request(row.appUrl + path, {
-      method: "POST",
-      headers: { origin: row.appUrl },
-    });
-    const hono = new Response(null, { status: 418 });
-    const honoFetch = vi.fn(async () => hono);
-    const sessionFor = vi.fn(async () => localsFor("authenticated", "100000000000000222"));
-    const response = await dispatchHookRequest(
-      { request, url: new URL(request.url), route: { id: path } },
-      depsFor({
-        appUrl: row.appUrl,
-        kitRouteEmberPages: row.ember,
-        admin: {
-          env: { ...baseEnv, APP_URL: row.appUrl, KIT_ROUTE_ADMIN: row.flag },
-          completeForm: () => {
-            throw new Error("A non-moderator reached the form");
+  it.each([loopback, STAGING_APP_URL, "https://togetherweown.com"])(
+    "refuses a non-moderator on %s before the form",
+    async (appUrl) => {
+      const request = new Request(appUrl + path, {
+        method: "POST",
+        headers: { origin: appUrl },
+      });
+      const resolveUnmatched = vi.fn(async () => new Response(null, { status: 418 }));
+      const sessionFor = vi.fn(async () => localsFor("authenticated", "100000000000000222"));
+      const response = await dispatchHookRequest(
+        { request, url: new URL(request.url), route: { id: path } },
+        depsFor({
+          appUrl,
+          admin: {
+            env: { ...baseEnv, APP_URL: appUrl },
+            completeForm: () => {
+              throw new Error("A non-moderator reached the form");
+            },
           },
-        },
-        honoFetch,
-        sessionFor,
-      }),
-    );
-    if (row.owned) {
+          resolveUnmatched,
+          sessionFor,
+        }),
+      );
       expect(response.status).toBe(403);
       expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
-      expect(honoFetch).not.toHaveBeenCalled();
+      expect(resolveUnmatched).not.toHaveBeenCalled();
       expect(sessionFor).toHaveBeenCalledOnce();
-    } else {
-      expect(response).toBe(hono);
-      expect(honoFetch).toHaveBeenCalledExactlyOnceWith(request);
-      expect(sessionFor).not.toHaveBeenCalled();
-    }
-  });
+    },
+  );
 
   it.each([
     { path, id: path, binding: "action", cap: BODY_LIMIT_BYTES.form },
@@ -232,7 +196,6 @@ describe("Kit admin event submissions", () => {
     const env = {
       ...baseEnv,
       APP_URL: loopback,
-      KIT_ROUTE_ADMIN: "true",
       THROTTLE_STORE: throttleStore,
     };
     const requestId = "0123456789abcdef";
@@ -256,20 +219,21 @@ describe("Kit admin event submissions", () => {
     const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
       const { runAdminForm, runAdminEventEditorAction, runAdminCancel } = locals as {
         runAdminForm: () => Promise<never>;
-        runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
-        runAdminCancel: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
+        runAdminEventEditorAction: () => Promise<Response>;
+        runAdminCancel: () => Promise<Response>;
       };
-      if (binding === "endpoint") {
-        const run = id.endsWith("/cancel") ? runAdminCancel : runAdminEventEditorAction;
-        return run(async () => {
-          throw new Error("An oversized or unavailable submission reached transition validation");
-        });
-      }
+      if (binding === "endpoint")
+        return id.endsWith("/cancel") ? runAdminCancel() : runAdminEventEditorAction();
       await expect(runAdminForm()).rejects.toThrow("Kit action completed");
       return new Response(null, { status: 303 });
     });
-    const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
-    const deps = depsFor({ appUrl: loopback, admin: { env, completeForm }, honoFetch, resolve });
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 418 }));
+    const deps = depsFor({
+      appUrl: loopback,
+      admin: { env, completeForm },
+      resolveUnmatched,
+      resolve,
+    });
     const submit = (request: Request) =>
       dispatchHookRequest({ request, url: new URL(request.url), route: { id } }, deps);
 
@@ -298,6 +262,6 @@ describe("Kit admin event submissions", () => {
     expect(resolve).toHaveBeenCalledTimes(binding === "endpoint" ? 3 : actionCalls);
     expect(completeForm).toHaveBeenCalledTimes(actionCalls);
     expect(throttleStore).toHaveBeenCalledTimes(3);
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
   });
 });

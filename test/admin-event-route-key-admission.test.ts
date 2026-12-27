@@ -15,7 +15,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import {
@@ -23,7 +23,7 @@ import {
   type KitEventEditDeps,
   type KitEventEditRow,
 } from "../src/admin/kit-event-edit";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { STAGING_APP_URL } from "../src/qa";
@@ -120,7 +120,7 @@ function harness(appUrl: string = PROD_APP_URL) {
   return { app, env, query, seen, get, head, post };
 }
 
-// Path segments as they arrive on the wire; Hono decodes the :key param, so
+// Path segments as they arrive on the wire; the router decodes the :key param, so
 // %00 reaches the handler as a real NUL and %2F as a slash inside the key.
 const MALFORMED = [
   { label: "embedded NUL", segment: "AB%00CD" },
@@ -141,7 +141,7 @@ const MALFORMED = [
 
 const SUBSET = [MALFORMED[0]!, MALFORMED[5]!, MALFORMED[9]!, MALFORMED[10]!];
 
-describe("Hono admin event edit read refuses malformed keys before the store", () => {
+describe("Kit admin event edit read refuses malformed keys before the store", () => {
   it.each(MALFORMED)("GET $label: private 404 with zero statements", async ({ segment }) => {
     const h = harness();
     const res = await h.get(`/events/${segment}`);
@@ -159,7 +159,7 @@ describe("Hono admin event edit read refuses malformed keys before the store", (
   });
 });
 
-describe("Hono admin event writes refuse malformed keys before the store", () => {
+describe("Kit admin event writes refuse malformed keys before the store", () => {
   it.each(SUBSET)("POST edit $label: private 404 with zero statements", async ({ segment }) => {
     const h = harness();
     const res = await h.post(`/events/${segment}`);
@@ -182,7 +182,7 @@ describe("Hono admin event writes refuse malformed keys before the store", () =>
   }
 });
 
-describe("seed demo keys keep their exact staging/local allowance on Hono reads", () => {
+describe("seed demo keys keep their exact staging/local allowance on Kit reads", () => {
   it("seed key on a production APP_URL refuses with zero statements", async () => {
     const h = harness(PROD_APP_URL);
     const res = await h.get("/events/seed-calendar-01");

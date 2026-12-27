@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { build } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
@@ -17,8 +17,8 @@ import type { Env } from "../src/env";
 import type { EventLink, PublicEvent } from "../src/events/reads";
 import type { SuggestedEvent } from "../src/events/suggestions";
 import { resolveEventState, type EventStateStore } from "../src/kit-event-states";
-import { ROUTE_MANIFEST, resolveRouteOwner } from "../src/route-ownership";
-import app from "./app";
+import app from "./helpers/site-app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -136,18 +136,6 @@ async function resolve(
   });
   return { outcome, seen };
 }
-
-describe("event-state route ownership", () => {
-  it("keeps the /e/:key family on Hono: the detail entry stays disabled", () => {
-    const entry = ROUTE_MANIFEST.find(
-      (candidate) => candidate.method === "GET" && candidate.path === "/e/:key",
-    );
-    expect(entry).toMatchObject({ enabled: false });
-    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY}` })).toBe("hono");
-    expect(resolveRouteOwner({ method: "HEAD", path: `/e/${KEY}` })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: `/e/${KEY.toLowerCase()}` })).toBe("hono");
-  });
-});
 
 describe("event-state canonical redirect", () => {
   it("301s a lowercase ULID to the canonical key before any read, keeping the query", async () => {
@@ -288,7 +276,7 @@ describe("event-state safety rails", () => {
   });
 });
 
-function honoFixture(queryError?: Error) {
+function servedFixture(queryError?: Error) {
   const row = cancelledRow();
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof row)[];
   const db = drizzle(async (sql, params) => {
@@ -308,14 +296,14 @@ function honoFixture(queryError?: Error) {
     return { rows: [] };
   });
   const sessionStore = createMemorySessionStore();
-  const honoEnv = {
+  const servedEnv = {
     APP_URL: `${APP_URL}/`,
     SESSION_SECRET: SECRET,
     SESSION_STORE: sessionStore,
     ADMIN_DB: db as unknown as Db,
   } as unknown as Env;
   return {
-    honoEnv,
+    servedEnv,
     async memberCookie() {
       const token = newSessionToken();
       await sessionStore.create({
@@ -337,43 +325,50 @@ function honoFixture(queryError?: Error) {
       ).split(";")[0]!;
     },
     request(cookie?: string, path = `/e/${KEY}`) {
-      return app.request(path, cookie ? { headers: { cookie } } : {}, honoEnv);
+      return app.request(path, cookie ? { headers: { cookie } } : {}, servedEnv);
     },
   };
 }
 
-describe("served Hono /e/:key contract under port", () => {
+describe("Kit /e/:key response contract", () => {
   it("answers cancelled 410 to guests and session-cookie members alike, without RSVP", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const guest = await source.request();
     const member = await source.request(await source.memberCookie());
     expect(guest.status).toBe(410);
     expect(member.status).toBe(410);
     const guestHtml = await guest.text();
     const memberHtml = await member.text();
-    expect(memberHtml).toBe(guestHtml);
-    expect(guest.headers.get("cache-control")).toBe("private, no-store");
-    expect(guest.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-    expect(guestHtml).toContain('data-testid="event-cancelled">Cancelled');
-    expect(guestHtml).toContain("https://schema.org/EventCancelled");
-    expect(guestHtml).not.toMatch(/rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link/);
+    expect(guestHtml).not.toContain('action="/logout"');
+    expect(memberHtml).toContain('action="/logout"');
+    for (const response of [guest, member]) {
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    }
+    for (const html of [guestHtml, memberHtml]) {
+      expect(html).toContain('data-testid="event-cancelled">Cancelled');
+      expect(html).toContain("https://schema.org/EventCancelled");
+      expect(html).not.toMatch(
+        /rel="canonical"|og:|twitter:|event-join-pitch|event-copy-link|data-island="rsvp-button"/,
+      );
+    }
   });
 
   it("301s a lowercase ULID key and preserves the query string", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const res = await source.request(undefined, `/e/${KEY.toLowerCase()}?tab=about`);
     expect(res.status).toBe(301);
     expect(res.headers.get("location")).toBe(`/e/${KEY}?tab=about`);
   });
 
   it("answers an outage 503 for the detail read", async () => {
-    const source = honoFixture(new Error("connection refused"));
+    const source = servedFixture(new Error("connection refused"));
     const res = await source.request();
     expect(res.status).toBe(503);
   });
 
   it("lets a cancelled event's calendar entry download", async () => {
-    const source = honoFixture();
+    const source = servedFixture();
     const res = await source.request(undefined, `/events/${KEY}.ics`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/calendar");
@@ -455,15 +450,7 @@ export function renderMissing(model) {
 function heroSectionOf(html: string): string {
   const match = html.match(/<section[^>]*aria-label="Cancelled event"[\s\S]*?<\/section>/);
   if (!match) throw new Error("cancelled hero section is missing");
-  return normalizeSection(match[0].replace(/<!---->/g, ""));
-}
-
-function suggestionsSectionOf(html: string): string {
-  const match = html.match(
-    /<section[^>]*aria-labelledby="error-events-heading"[\s\S]*?<\/section>/,
-  );
-  if (!match) throw new Error("suggestions section is missing");
-  return normalizeSection(match[0].replace(/<!---->/g, ""));
+  return normalizeSection(withoutSvelteMarkers(match[0]));
 }
 
 describe("Kit cancelled presentation", () => {
@@ -490,7 +477,7 @@ describe("Kit cancelled presentation", () => {
     const { renderGone } = await buildKitEventStatesBundle();
     const html = renderGone(outcome.model as unknown as Record<string, unknown>);
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
-    expect(html).toContain("<h1>Chess night</h1>");
+    expect(withoutSvelteMarkers(html)).toContain("<h1>Chess night</h1>");
     expect(html).toContain(`href="/events/${KEY}.ics"`);
     expect(html).toContain('data-testid="event-cancelled-ics"');
     expect(html).toContain("Chess finals");
@@ -503,9 +490,9 @@ describe("Kit cancelled presentation", () => {
   });
 
   it("drops the account area on both renderers: the sessionless page offers no sign-in", async () => {
-    const source = honoFixture();
-    const honoHtml = await (await source.request()).text();
-    expect(honoHtml).not.toContain("header-account");
+    const source = servedFixture();
+    const servedHtml = await (await source.request()).text();
+    expect(servedHtml).not.toContain("header-account");
     const { store } = fakeStore();
     const { outcome } = await resolve(KEY, store);
     if (outcome.kind !== "gone") throw new Error("unreachable");
@@ -515,25 +502,20 @@ describe("Kit cancelled presentation", () => {
     expect(kitHtml).not.toContain('data-testid="signin"');
   });
 
-  it("keeps the served Hono hero core and the upcoming recovery link", async () => {
-    const source = honoFixture();
-    const honoHtml = await (await source.request()).text();
+  it("keeps the cancelled hero and upcoming recovery link", async () => {
     const { store } = fakeStore();
     const { outcome } = await resolve(KEY, store);
     if (outcome.kind !== "gone") throw new Error("unreachable");
     const { renderGone } = await buildKitEventStatesBundle();
     const kitHtml = renderGone(outcome.model as unknown as Record<string, unknown>);
-    const honoHero = heroSectionOf(honoHtml);
     const kitHero = heroSectionOf(kitHtml);
     for (const core of [
       '<p class="event-kicker">Chess</p>',
       'data-testid="event-cancelled">Cancelled',
       "<h1>Chess night</h1>",
     ]) {
-      expect(honoHero).toContain(core);
       expect(kitHero).toContain(core);
     }
-    expect(honoHero).toContain(">See upcoming events</a>");
     expect(kitHtml).toContain(">See upcoming events</a>");
   });
 });
@@ -562,19 +544,6 @@ describe("Kit missing presentation", () => {
     const html = renderMissing(outcome.model as unknown as Record<string, unknown>);
     expect(html).toContain('data-testid="error-events-empty"');
     expect(html).not.toContain('data-testid="error-event-suggestion"');
-  });
-
-  it("matches the served Hono suggestions section through the framework-tolerant treatment", async () => {
-    const source = honoFixture();
-    const missing = await source.request(undefined, "/e/01ARZ3NDEKTSV4RRFFQ69G5FA9");
-    expect(missing.status).toBe(404);
-    const honoHtml = await missing.text();
-    const { store } = fakeStore({ event: null, suggestions: [] });
-    const { outcome } = await resolve(KEY, store);
-    if (outcome.kind !== "missing") throw new Error("unreachable");
-    const { renderMissing } = await buildKitEventStatesBundle();
-    const kitHtml = renderMissing(outcome.model as unknown as Record<string, unknown>);
-    expect(suggestionsSectionOf(kitHtml)).toBe(suggestionsSectionOf(honoHtml));
   });
 });
 

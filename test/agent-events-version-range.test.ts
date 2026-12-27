@@ -126,6 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(response.headers.get("cache-control")).toBe("no-store");
         return {
           status: response.status,
+          requestReference: response.headers.get("x-request-id"),
           body: (await response.json()) as Record<string, unknown>,
         };
       } finally {
@@ -152,10 +153,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
       eventKey: string | null,
     ) {
       expect(result.status).toBe(status);
+      expect(result.requestReference).toBeTruthy();
       expect(result.body).toMatchObject({
         reason,
         message: expect.any(String),
         request_id: expect.any(String),
+        request_reference: result.requestReference,
       });
       expect(result.body).not.toHaveProperty("replayed");
       const rows =
@@ -183,6 +186,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           "next",
           "reason",
           "request_id",
+          "request_reference",
         ]);
         expect(await sql`SELECT * FROM events`).toEqual(before);
         expect(await sql`SELECT key FROM agent_event_idempotency_keys`).toHaveLength(1);

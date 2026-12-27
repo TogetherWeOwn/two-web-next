@@ -11,7 +11,7 @@ const utc = new Intl.DateTimeFormat("en", {
 const at = (iso: string) => `${utc.format(new Date(iso))} UTC`;
 </script>
 
-<section class="group-opening" aria-labelledby="group-opening">
+<section class="group-opening card" aria-labelledby="group-opening">
   <h2 id="group-opening">Players for {name}</h2>
   {#if group.state === "open"}
     <p>
@@ -35,14 +35,7 @@ const at = (iso: string) => `${utc.format(new Date(iso))} UTC`;
 </section>
 
 <style>
-  .group-opening {
-    border: 1px solid var(--color-lobby-line);
-    border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
-    padding: 1rem;
-    overflow-wrap: anywhere;
-    margin-block-end: 1rem;
-  }
-  h2, p { margin: 0 0 0.75rem; }
+  section { margin-block-end: 1rem; overflow-wrap: anywhere; }
+  p { margin: 0 0 0.75rem; }
   p:last-child { margin-block-end: 0; }
 </style>

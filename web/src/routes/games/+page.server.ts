@@ -22,7 +22,7 @@ import {
 import {
   catalogDb,
   listPublishedGameThemes,
-  loadCatalogDeals,
+  loadDiscoveryOffers,
 } from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
@@ -88,9 +88,7 @@ async function gamesDiscovery(deals: boolean) {
     client
       ? readDiscoverySection(
           "offers",
-          loadCatalogDeals(db, undefined, "steam").then((local) =>
-            discoveryDealCards(client, local),
-          ),
+          loadDiscoveryOffers(db).then((local) => discoveryDealCards(client, local)),
         )
       : [],
   ]);

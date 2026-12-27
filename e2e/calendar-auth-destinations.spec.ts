@@ -29,8 +29,8 @@ const INITIAL = "/events";
 
 type Harness = Awaited<ReturnType<typeof mount>>;
 
-async function mount(page: Page, entry = INITIAL, renderer: "hono" | "kit" = "hono") {
-  const fixture = calendarAuthFixture(renderer);
+async function mount(page: Page, entry = INITIAL) {
+  const fixture = calendarAuthFixture();
   const native = async (path: string, fragment = false) => {
     const response = await fixture.request(path, fragment);
     expect(response.status).toBe(200);
@@ -189,265 +189,257 @@ async function navigate(page: Page, h: Harness, path: string, index = 0) {
   expect(await h.requested(index + 1)).toBe(path);
 }
 
-for (const renderer of ["hono", "kit"] as const) {
-  test.describe(`${renderer}: calendar authentication follows the committed document`, () => {
-    test("native guest links retain three distinct entry points (healthy control)", async ({
-      page,
-    }) => {
-      const h = await mount(page, INITIAL, renderer);
-      await expectNative(page, h, INITIAL);
-      expect((await destinations(page)).cards.length).toBeGreaterThan(0);
-    });
+test.describe(`Kit: calendar authentication follows the committed document`, () => {
+  test("native guest links retain three distinct entry points (healthy control)", async ({
+    page,
+  }) => {
+    const h = await mount(page);
+    await expectNative(page, h, INITIAL);
+    expect((await destinations(page)).cards.length).toBeGreaterThan(0);
+  });
 
-    test("search commits reserved and Unicode text, not a later unsent draft", async ({ page }) => {
-      const h = await mount(page, INITIAL, renderer);
-      await page.locator(SEARCH).fill(QUERY);
-      await page.locator(SEARCH).press("Enter");
-      const path = await h.requested(1);
-      expect(new URL(path, ORIGIN).searchParams.get("q")).toBe(QUERY);
+  test("search commits reserved and Unicode text, not a later unsent draft", async ({ page }) => {
+    const h = await mount(page);
+    await page.locator(SEARCH).fill(QUERY);
+    await page.locator(SEARCH).press("Enter");
+    const path = await h.requested(1);
+    expect(new URL(path, ORIGIN).searchParams.get("q")).toBe(QUERY);
+    await h.respond(0);
+    await expect(page).toHaveURL(ORIGIN + path);
+    await expectNative(page, h, path);
+    expect((await destinations(page)).cards.length).toBeGreaterThan(0);
+    await page.locator(SEARCH).fill("unsent draft");
+    await expectNative(page, h, path);
+    expect(
+      await page.evaluate(
+        () =>
+          document.activeElement === window.calendarAuthInput &&
+          document.querySelector('[data-testid="events-search"]') === window.calendarAuthInput,
+      ),
+    ).toBe(true);
+  });
+
+  for (const { name, entry, target } of [
+    {
+      name: "month",
+      entry: "/events?view=calendar&month=2029-12",
+      target: "/events?view=calendar&month=2030-01",
+    },
+    { name: "page", entry: INITIAL, target: "/events?page=2" },
+    { name: "past drawer", entry: INITIAL, target: "/events?past=1" },
+    { name: "list view", entry: "/events?view=calendar&month=2030-01", target: INITIAL },
+  ]) {
+    test(`${name} commits all destinations with its displayed zones`, async ({ page }) => {
+      const h = await mount(page, entry);
+      await navigate(page, h, target);
       await h.respond(0);
-      await expect(page).toHaveURL(ORIGIN + path);
-      await expectNative(page, h, path);
-      expect((await destinations(page)).cards.length).toBeGreaterThan(0);
-      await page.locator(SEARCH).fill("unsent draft");
-      await expectNative(page, h, path);
+      await expect(page).toHaveURL(ORIGIN + target);
+      await expectNative(page, h, target);
+      if (name !== "month") expect((await destinations(page)).cards.length).toBeGreaterThan(0);
       expect(
         await page.evaluate(
           () =>
-            document.activeElement === window.calendarAuthInput &&
             document.querySelector('[data-testid="events-search"]') === window.calendarAuthInput,
         ),
       ).toBe(true);
     });
+  }
 
-    for (const { name, entry, target } of [
-      {
-        name: "month",
-        entry: "/events?view=calendar&month=2029-12",
-        target: "/events?view=calendar&month=2030-01",
-      },
-      { name: "page", entry: INITIAL, target: "/events?page=2" },
-      { name: "past drawer", entry: INITIAL, target: "/events?past=1" },
-      { name: "list view", entry: "/events?view=calendar&month=2030-01", target: INITIAL },
-    ]) {
-      test(`${name} commits all destinations with its displayed zones`, async ({ page }) => {
-        const h = await mount(page, entry, renderer);
-        await navigate(page, h, target);
-        await h.respond(0);
-        await expect(page).toHaveURL(ORIGIN + target);
-        await expectNative(page, h, target);
-        if (name !== "month") expect((await destinations(page)).cards.length).toBeGreaterThan(0);
-        expect(
-          await page.evaluate(
-            () =>
-              document.querySelector('[data-testid="events-search"]') === window.calendarAuthInput,
-          ),
-        ).toBe(true);
-      });
-    }
-
-    test("Back and Forward restore the links without creating history entries", async ({
-      page,
-    }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const target = "/events?past=1";
-      await navigate(page, h, target);
-      await h.respond(0);
-      const historyLength = await page.evaluate(() => history.length);
-      await page.evaluate(() => history.back());
-      await h.requested(2);
-      await h.respond(1);
-      await expectNative(page, h, INITIAL);
-      await page.evaluate(() => history.forward());
-      await h.requested(3);
-      await h.respond(2);
-      await expectNative(page, h, target);
-      expect(await page.evaluate(() => history.length)).toBe(historyLength);
-    });
-
-    test("a failed fragment leaves links and zones unchanged and supports keyboard retry", async ({
-      page,
-    }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await navigate(page, h, "/events?past=1");
-      await page.evaluate(() =>
-        window.calendarAuthRequests[0]!.resolve({ ok: false, text: async () => "unavailable" }),
-      );
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-      await page.locator(SEARCH).focus();
-      await page.keyboard.press("Enter");
-      await h.requested(2);
-      await h.respond(1);
-      await expectNative(page, h, INITIAL);
-      await expect(page.locator(SEARCH)).toBeFocused();
-    });
-
-    for (const order of ["old first", "new first"]) {
-      test(`superseded fragments cannot publish destinations (${order})`, async ({ page }) => {
-        const h = await mount(page, INITIAL, renderer);
-        await navigate(page, h, "/events?page=2");
-        await page.locator(SEARCH).fill(QUERY);
-        await page.locator(SEARCH).press("Enter");
-        const target = await h.requested(2);
-        expect(await page.evaluate(() => window.calendarAuthRequests[0]!.signal!.aborted)).toBe(
-          true,
-        );
-        if (order === "old first") {
-          const before = await destinations(page);
-          await h.respond(0);
-          expect(await destinations(page)).toEqual(before);
-          await h.respond(1);
-        } else {
-          await h.respond(1);
-          const committed = await snapshot(page);
-          await h.respond(0);
-          expect(await snapshot(page)).toEqual(committed);
-        }
-        await expectNative(page, h, target);
-      });
-    }
-
-    test("new typing invalidates an active search before its debounce fires", async ({ page }) => {
-      const h = await mount(page, INITIAL, renderer);
-      await page.locator(SEARCH).fill("Raid");
-      await page.locator(SEARCH).press("Enter");
-      await h.requested(1);
-      const before = await snapshot(page);
-      await page.locator(SEARCH).fill("new unsent draft");
-      await h.respond(0);
-      expect(await snapshot(page)).toEqual(before);
-      await expectNative(page, h, INITIAL);
-      await expect(page.locator(SEARCH)).toHaveValue("new unsent draft");
-    });
-
-    for (const bad of [
-      "https://evil.example/events",
-      "//evil.example/events",
-      "/\\evil.example/events",
-    ]) {
-      test(`a non-local canonical cannot taint committed destinations: ${bad}`, async ({
-        page,
-      }) => {
-        const h = await mount(page, INITIAL, renderer);
-        const before = await snapshot(page);
-        await navigate(page, h, "/events?past=1");
-        await h.respond(0, (html) =>
-          html.replace(/(<link\b[^>]*rel="canonical"[^>]*href=")[^"]*/, `$1${bad}`),
-        );
-        const after = await snapshot(page);
-        if (after.address === before.address) expect(after).toEqual(before);
-        else await expectNative(page, h, "/events?past=1");
-      });
-    }
-
-    test("an unimportable final zone cannot partially install outer destinations", async ({
-      page,
-    }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await page.evaluate(() => {
-        const original = document.importNode.bind(document);
-        document.importNode = (node, deep) => {
-          if (node.parentElement?.getAttribute("data-cal-zone") === "content")
-            throw new Error("Fixture final-zone import refused");
-          return original(node, deep);
-        };
-      });
-      await navigate(page, h, "/events?past=1");
-      await h.respond(0);
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-      await expectNative(page, h, INITIAL);
-    });
-
-    test("a newer draft survives a page commit but is not installed as the auth return", async ({
-      page,
-    }) => {
-      const h = await mount(page, INITIAL, renderer);
-      await navigate(page, h, "/events?page=2");
-      await page.locator(SEARCH).fill("draft while page is loading");
-      await h.respond(0);
-      await expectNative(page, h, "/events?page=2");
-      await expect(page.locator(SEARCH)).toHaveValue("draft while page is loading");
-      await expect(page.locator(SEARCH)).toBeFocused();
-    });
-
-    test("duplicate zone admission refuses all outer and inner destination changes", async ({
-      page,
-    }) => {
-      const h = await mount(page, INITIAL, renderer);
-      const before = await snapshot(page);
-      await navigate(page, h, "/events?past=1");
-      await h.respond(0, (html) => html.replace('data-cal-zone="content"', 'data-cal-zone="head"'));
-      await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
-      expect(await snapshot(page)).toEqual(before);
-    });
-
-    for (const endpoint of ["/auth/discord", "/join", "/join/discord"]) {
-      test(`untrusted ${endpoint} replacement cannot create an open redirect or partial commit`, async ({
-        page,
-      }) => {
-        const h = await mount(page, INITIAL, renderer);
-        const before = await snapshot(page);
-        await navigate(page, h, "/events?past=1");
-        await h.respond(0, (html) =>
-          html.replaceAll(`href="${endpoint}?`, `href="https://evil.example${endpoint}?`),
-        );
-        const after = await snapshot(page);
-        if (after.address === before.address) expect(after).toEqual(before);
-        else await expectNative(page, h, "/events?past=1");
-        const links = await destinations(page);
-        for (const href of [...links.header, ...links.hero, ...links.cards]) {
-          const url = new URL(href!, ORIGIN);
-          expect(url.origin).toBe(ORIGIN);
-          expect(new URL(url.searchParams.get("next")!, ORIGIN).origin).toBe(ORIGIN);
-        }
-      });
-    }
-
-    for (const viewport of [
-      { width: 1280, height: 800 },
-      { width: 390, height: 844 },
-    ]) {
-      test(`captures native and committed CTA states at ${viewport.width}px`, async ({
-        page,
-      }, info) => {
-        await page.setViewportSize(viewport);
-        const h = await mount(page, INITIAL, renderer);
-        await page.screenshot({
-          path: info.outputPath(`${renderer}-${viewport.width}-native.png`),
-        });
-        await page.getByTestId("events-past-toggle").click();
-        await h.requested(1);
-        await h.respond(0);
-        await page.evaluate(() => window.scrollTo(0, 0));
-        await page.screenshot({
-          path: info.outputPath(`${renderer}-${viewport.width}-committed.png`),
-        });
-        await expectNative(page, h, "/events?past=1");
-      });
-    }
-
-    for (const selector of [HEADER, HERO]) {
-      test(`clicks the actual outer CTA after a commit without contacting Discord: ${selector}`, async ({
-        page,
-      }) => {
-        const h = await mount(page, INITIAL, renderer);
-        await page.getByTestId("events-past-toggle").click();
-        const path = await h.requested(1);
-        const nativeLinks = await destinations(page, await h.native(path));
-        const want = selector === HEADER ? nativeLinks.header[0]! : nativeLinks.hero[0]!;
-        await h.respond(0);
-        await expect(page).toHaveURL(ORIGIN + path);
-        await page.locator(selector).click();
-        await expect(
-          page.getByRole("heading", { name: "Local auth destination sentinel" }),
-        ).toBeVisible();
-        expect(h.authClicks).toEqual([want]);
-        expect(h.unexpected).toEqual([]);
-      });
-    }
+  test("Back and Forward restore the links without creating history entries", async ({ page }) => {
+    const h = await mount(page);
+    const target = "/events?past=1";
+    await navigate(page, h, target);
+    await h.respond(0);
+    const historyLength = await page.evaluate(() => history.length);
+    await page.evaluate(() => history.back());
+    await h.requested(2);
+    await h.respond(1);
+    await expectNative(page, h, INITIAL);
+    await page.evaluate(() => history.forward());
+    await h.requested(3);
+    await h.respond(2);
+    await expectNative(page, h, target);
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
   });
-}
+
+  test("a failed fragment leaves links and zones unchanged and supports keyboard retry", async ({
+    page,
+  }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await navigate(page, h, "/events?past=1");
+    await page.evaluate(() =>
+      window.calendarAuthRequests[0]!.resolve({ ok: false, text: async () => "unavailable" }),
+    );
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+    await page.locator(SEARCH).focus();
+    await page.keyboard.press("Enter");
+    await h.requested(2);
+    await h.respond(1);
+    await expectNative(page, h, INITIAL);
+    await expect(page.locator(SEARCH)).toBeFocused();
+  });
+
+  for (const order of ["old first", "new first"]) {
+    test(`superseded fragments cannot publish destinations (${order})`, async ({ page }) => {
+      const h = await mount(page);
+      await navigate(page, h, "/events?page=2");
+      await page.locator(SEARCH).fill(QUERY);
+      await page.locator(SEARCH).press("Enter");
+      const target = await h.requested(2);
+      expect(await page.evaluate(() => window.calendarAuthRequests[0]!.signal!.aborted)).toBe(true);
+      if (order === "old first") {
+        const before = await destinations(page);
+        await h.respond(0);
+        expect(await destinations(page)).toEqual(before);
+        await h.respond(1);
+      } else {
+        await h.respond(1);
+        const committed = await snapshot(page);
+        await h.respond(0);
+        expect(await snapshot(page)).toEqual(committed);
+      }
+      await expectNative(page, h, target);
+    });
+  }
+
+  test("new typing invalidates an active search before its debounce fires", async ({ page }) => {
+    const h = await mount(page);
+    await page.locator(SEARCH).fill("Raid");
+    await page.locator(SEARCH).press("Enter");
+    await h.requested(1);
+    const before = await snapshot(page);
+    await page.locator(SEARCH).fill("new unsent draft");
+    await h.respond(0);
+    expect(await snapshot(page)).toEqual(before);
+    await expectNative(page, h, INITIAL);
+    await expect(page.locator(SEARCH)).toHaveValue("new unsent draft");
+  });
+
+  for (const bad of [
+    "https://evil.example/events",
+    "//evil.example/events",
+    "/\\evil.example/events",
+  ]) {
+    test(`a non-local canonical cannot taint committed destinations: ${bad}`, async ({ page }) => {
+      const h = await mount(page);
+      const before = await snapshot(page);
+      await navigate(page, h, "/events?past=1");
+      await h.respond(0, (html) =>
+        html.replace(/(<link\b[^>]*rel="canonical"[^>]*href=")[^"]*/, `$1${bad}`),
+      );
+      const after = await snapshot(page);
+      if (after.address === before.address) expect(after).toEqual(before);
+      else await expectNative(page, h, "/events?past=1");
+    });
+  }
+
+  test("an unimportable final zone cannot partially install outer destinations", async ({
+    page,
+  }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await page.evaluate(() => {
+      const original = document.importNode.bind(document);
+      document.importNode = (node, deep) => {
+        if (node.parentElement?.getAttribute("data-cal-zone") === "content")
+          throw new Error("Fixture final-zone import refused");
+        return original(node, deep);
+      };
+    });
+    await navigate(page, h, "/events?past=1");
+    await h.respond(0);
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+    await expectNative(page, h, INITIAL);
+  });
+
+  test("a newer draft survives a page commit but is not installed as the auth return", async ({
+    page,
+  }) => {
+    const h = await mount(page);
+    await navigate(page, h, "/events?page=2");
+    await page.locator(SEARCH).fill("draft while page is loading");
+    await h.respond(0);
+    await expectNative(page, h, "/events?page=2");
+    await expect(page.locator(SEARCH)).toHaveValue("draft while page is loading");
+    await expect(page.locator(SEARCH)).toBeFocused();
+  });
+
+  test("duplicate zone admission refuses all outer and inner destination changes", async ({
+    page,
+  }) => {
+    const h = await mount(page);
+    const before = await snapshot(page);
+    await navigate(page, h, "/events?past=1");
+    await h.respond(0, (html) => html.replace('data-cal-zone="content"', 'data-cal-zone="head"'));
+    await expect(page.locator("[data-cal-feedback]")).not.toHaveText("");
+    expect(await snapshot(page)).toEqual(before);
+  });
+
+  for (const endpoint of ["/auth/discord", "/join", "/join/discord"]) {
+    test(`untrusted ${endpoint} replacement cannot create an open redirect or partial commit`, async ({
+      page,
+    }) => {
+      const h = await mount(page);
+      const before = await snapshot(page);
+      await navigate(page, h, "/events?past=1");
+      await h.respond(0, (html) =>
+        html.replaceAll(`href="${endpoint}?`, `href="https://evil.example${endpoint}?`),
+      );
+      const after = await snapshot(page);
+      if (after.address === before.address) expect(after).toEqual(before);
+      else await expectNative(page, h, "/events?past=1");
+      const links = await destinations(page);
+      for (const href of [...links.header, ...links.hero, ...links.cards]) {
+        const url = new URL(href!, ORIGIN);
+        expect(url.origin).toBe(ORIGIN);
+        expect(new URL(url.searchParams.get("next")!, ORIGIN).origin).toBe(ORIGIN);
+      }
+    });
+  }
+
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`captures native and committed CTA states at ${viewport.width}px`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize(viewport);
+      const h = await mount(page);
+      await page.screenshot({
+        path: info.outputPath(`Kit-${viewport.width}-native.png`),
+      });
+      await page.getByTestId("events-past-toggle").click();
+      await h.requested(1);
+      await h.respond(0);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: info.outputPath(`Kit-${viewport.width}-committed.png`),
+      });
+      await expectNative(page, h, "/events?past=1");
+    });
+  }
+
+  for (const selector of [HEADER, HERO]) {
+    test(`clicks the actual outer CTA after a commit without contacting Discord: ${selector}`, async ({
+      page,
+    }) => {
+      const h = await mount(page);
+      await page.getByTestId("events-past-toggle").click();
+      const path = await h.requested(1);
+      const nativeLinks = await destinations(page, await h.native(path));
+      const want = selector === HEADER ? nativeLinks.header[0]! : nativeLinks.hero[0]!;
+      await h.respond(0);
+      await expect(page).toHaveURL(ORIGIN + path);
+      await page.locator(selector).click();
+      await expect(
+        page.getByRole("heading", { name: "Local auth destination sentinel" }),
+      ).toBeVisible();
+      expect(h.authClicks).toEqual([want]);
+      expect(h.unexpected).toEqual([]);
+    });
+  }
+});

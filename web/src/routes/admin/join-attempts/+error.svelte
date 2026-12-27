@@ -33,7 +33,7 @@ const title = $derived(
 
 <AdminShell {title}>
 <section aria-labelledby="join-attempts-error-heading">
-  <p>
+  <p class="admin-back">
     <a href="/admin/join-attempts">Back to join attempts</a>
     {" · "}
     <a href="/admin">Back to the dashboard</a>

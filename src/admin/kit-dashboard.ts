@@ -1,6 +1,6 @@
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
 
-export type DashboardWidgetOutage = { outage: true };
+export type DashboardWidgetOutage = { outage: true; reason: unknown };
 export type DashboardWidgetValues<F, Z> = {
   outage: false;
   funnel: F | undefined;
@@ -17,7 +17,7 @@ export function resolveDashboardWidgets<F, Z>(
       isDatabaseUnavailable(settled.reason) &&
       !isDatabaseQueryCancellation(settled.reason)
     ) {
-      return { outage: true };
+      return { outage: true, reason: settled.reason };
     }
   }
   return {

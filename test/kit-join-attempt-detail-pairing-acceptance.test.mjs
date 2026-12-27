@@ -28,6 +28,7 @@ beforeAll(async () => {
     platform: "node",
     format: "esm",
     write: false,
+    loader: { ".css": "empty" },
     tsconfigRaw: { compilerOptions: {} },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },

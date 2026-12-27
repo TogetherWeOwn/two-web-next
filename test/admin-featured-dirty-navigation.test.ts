@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FeaturedFormPage } from "../src/admin/pages";
+import { renderAdminPage } from "./helpers/admin-pages";
 import type { FeaturedRow } from "../src/admin/store";
 import { eventEditorBrowser } from "./helpers/admin-event-editor";
 
@@ -34,22 +34,28 @@ const DRAFT = {
 };
 
 const renderNew = (values: Record<string, unknown> = {}, errors: Record<string, string> = {}) =>
-  String(FeaturedFormPage({ mode: "new", values, errors, now, appUrl }));
+  renderAdminPage({ kind: "featured-form", values, errors, appUrl });
 const renderEdit = (values: Record<string, unknown> = {}, errors: Record<string, string> = {}) =>
-  String(FeaturedFormPage({ mode: "edit", row: saved, values, errors, now, appUrl }));
+  renderAdminPage({
+    kind: "featured-form",
+    row: { ...saved, startsAtText: null, endsAtText: null },
+    values,
+    errors,
+    appUrl,
+  });
 
 describe("admin featured dirty navigation", () => {
   it("mounts the guard and island on the clean new form, without a draft marker", () => {
     const html = renderNew();
     expect(html).toContain('data-event-editor=""');
-    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
     expect(html).not.toContain("data-event-draft");
   });
 
   it("mounts the guard and island on the clean edit form, without a draft marker", () => {
     const html = renderEdit();
     expect(html).toContain('data-event-editor=""');
-    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
     expect(html).not.toContain("data-event-draft");
     expect(html).toContain('data-testid="featured-preview"');
   });
@@ -96,7 +102,7 @@ describe("admin featured dirty navigation", () => {
     const values = { ...DRAFT, title: "Rejected headline" };
     const html = renderNew(values, { image_url: "HTTPS on an approved public host." });
     expect(html).toContain('data-event-editor="" data-event-draft=""');
-    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
     expect(html).toContain('value="Rejected headline"');
     const b = eventEditorBrowser({ draft: html.includes('data-event-draft=""'), initial: values });
     const departure = b.navigate("sort");
@@ -110,7 +116,7 @@ describe("admin featured dirty navigation", () => {
     const values = { ...DRAFT, body: "Rejected body" };
     const html = renderEdit(values, { image_url: "HTTPS on an approved public host." });
     expect(html).toContain('data-event-editor="" data-event-draft=""');
-    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
     expect(html).toContain("Rejected body");
     expect(html).toContain('data-testid="featured-preview"');
     const b = eventEditorBrowser({ draft: html.includes('data-event-draft=""'), initial: values });
@@ -134,7 +140,7 @@ describe("admin featured dirty navigation", () => {
     "cancels a repeated %s featured Save, so a double click publishes one slot",
     (mode) => {
       const html = mode === "new" ? renderNew(DRAFT) : renderEdit(DRAFT);
-      expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+      expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
       const b = eventEditorBrowser({ initial: DRAFT });
       const submits = [b.submit(), b.submit(), b.submit()];
       expect(submits.filter((s) => !s.defaultPrevented)).toHaveLength(1);

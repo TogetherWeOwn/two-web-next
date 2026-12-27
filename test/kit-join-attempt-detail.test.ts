@@ -29,7 +29,6 @@ describe("Kit join-attempt detail manifest: Kit-owned since the enablement revie
     const gates = read("docs/kit-parity-gates.md");
     expect(gates).toContain("GET /admin/join-attempts/:id");
     expect(gates).toContain("admin.join-attempts.show");
-    expect(gates).toContain("`enabled: true`");
   });
 });
 

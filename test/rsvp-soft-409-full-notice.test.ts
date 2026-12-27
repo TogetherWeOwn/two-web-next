@@ -1,8 +1,9 @@
+import { renderRsvpButton } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import type { PublicEvent, ViewerRsvp } from "../src/events/reads";
 
 const binder = readFileSync(
@@ -160,7 +161,7 @@ function hydrate(answer: ViewerRsvp | null) {
     syncRevision: 1,
     syncedRevision: 0,
   };
-  const html = String(RsvpButton({ e, member: true, answer, returnTo: PATH }));
+  const html = renderRsvpButton({ e, member: true, answer, returnTo: PATH });
   const page = parse(html);
   const root = page.querySelector('[data-island="rsvp-button"]')!;
   const requests: { url: string; init: RequestInit; resolve: (r: Response) => void }[] = [];

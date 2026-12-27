@@ -15,7 +15,7 @@ const snapshot = {
   fetchedAt: 0,
 } satisfies DiscordWidgetSnapshot;
 
-describe("Kit GET /join cache contract (Hono joinPage parity)", () => {
+describe("Kit GET /join cache contract", () => {
   it("a consumed flash answers private, no-store even with a snapshot", () => {
     expect(joinPageCacheControl("added", snapshot)).toBe("private, no-store");
     expect(joinPageCacheControl("already_member", snapshot)).toBe("private, no-store");
@@ -33,11 +33,12 @@ describe("Kit GET /join cache contract (Hono joinPage parity)", () => {
 
   it("the static page without presence or flash keeps 3600 s", () => {
     expect(joinPageCacheControl(null, null)).toBe("public, max-age=3600");
+    expect(joinPageCacheControl(null, null, true)).toBe("no-store");
     expect(joinPageCacheControl(null, undefined)).toBe("public, max-age=3600");
   });
 });
 
-describe("Kit GET /join notice allowlist (Hono route-page parity)", () => {
+describe("Kit GET /join notice allowlist", () => {
   it("accepts exactly start-failed", () => {
     expect(parseJoinNotice("start-failed")).toBe("start-failed");
   });
@@ -58,7 +59,7 @@ describe("Kit GET /join notice allowlist (Hono route-page parity)", () => {
   });
 });
 
-describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
+describe("Kit GET /join markup contract", () => {
   const page = readFileSync(
     new NodeURL("../web/src/routes/join/+page.svelte", import.meta.url),
     "utf8",
@@ -80,8 +81,7 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
       'data-testid="join-widget-invite"',
       'data-testid="join-result"',
       'data-testid="reinvite-link"',
-      'data-testid="signin"',
-      "href={signInHref}",
+      "loginReturnTo={returnTo}",
       "/discord",
       "/join.md",
       "data-join-widget",
@@ -94,15 +94,9 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
   });
 
   it("uses the Ember shell while retaining metadata and the restored-write notice", () => {
-    expect(page).toContain("<EmberShell {accountChrome} menuFallbackOnly>");
-    expect(page).toContain("<SiteMetadata");
+    expect(page).toContain("<EmberShell\n");
     expect(page).toContain('canonical={canonicalUrl(appUrl, "/join")}');
-    expect(page).toContain("{#if data.restoredWrite}");
-    expect(page).toContain('data-testid="auth-error"');
-    expect(page).toContain(
-      "You signed in again. Your earlier changes were not saved. Review and submit them again.",
-    );
-    expect(page.indexOf("{#if data.restoredWrite}")).toBeLessThan(page.indexOf("{#if joinResult}"));
+    expect(page).toContain("restoredWrite={data.restoredWrite}");
   });
 
   it("defers the widget to a click: no-referrer facade link and island, no iframe", () => {
@@ -111,7 +105,7 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
     expect(page).not.toContain("<iframe");
   });
 
-  it("renders the one-shot flash banner from the shared Hono copy", () => {
+  it("renders the one-shot flash banner from the shared home copy", () => {
     expect(page).toContain("HOME_JOIN_RESULT_COPY.added");
     expect(page).toContain("HOME_JOIN_RESULT_COPY.alreadyInServer");
     expect(page).toContain("HOME_JOIN_RESULT_COPY.reinvite");

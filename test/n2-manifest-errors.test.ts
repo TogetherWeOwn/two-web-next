@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import {
@@ -80,21 +80,22 @@ describe("shell head", () => {
   });
 });
 
-describe("branded error handlers on a scratch app", () => {
+describe("branded error handlers", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   function scratch() {
-    const scratchApp = new Hono();
-    scratchApp.notFound((c) => notFoundHandler(c));
-    scratchApp.onError((err, c) => internalErrorHandler(err, c));
-    scratchApp.get("/throttled", (c) =>
-      rateLimitExceeded(c, Number(c.req.query("retry_after") ?? 60)),
-    );
-    scratchApp.get("/down", maintenanceHandler());
-    scratchApp.get("/boom", () => {
-      throw new Error("kaboom with secret internals");
+    return errorFixture((c) => {
+      switch (c.req.path) {
+        case "/throttled":
+          return rateLimitExceeded(c, Number(c.req.queries("retry_after")?.[0] ?? 60));
+        case "/down":
+          return maintenanceHandler()(c);
+        case "/boom":
+          return internalErrorHandler(new Error("kaboom with secret internals"), c);
+        default:
+          return notFoundHandler(c);
+      }
     });
-    return scratchApp;
   }
 
   it("404: branded copy, join CTA + home link, event search recovery", async () => {
@@ -102,7 +103,7 @@ describe("branded error handlers on a scratch app", () => {
     expect(res.status).toBe(404);
     const html = await res.text();
     expect(html).toContain("We cannot find that page");
-    expect(html).toContain("come in and say hello");
+    expect(html).toContain("The link may be old or mistyped");
     expect(html).toContain('href="/auth/discord"');
     expect(html).toContain("Back to the homepage");
     expect(html).toContain('name="robots" content="noindex, nofollow"');
@@ -131,7 +132,7 @@ describe("branded error handlers on a scratch app", () => {
     expect(res.headers.get("Retry-After")).toBe("42");
     const html = await res.text();
     expect(html).toContain("Slow down a little");
-    expect(html).toContain("the lobby is not going anywhere");
+    expect(html).toContain("Wait a moment and try again");
   });
 
   it("429: JSON callers get the rate_limited envelope with Retry-After", async () => {

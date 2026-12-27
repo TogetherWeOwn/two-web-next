@@ -48,9 +48,7 @@ import { createPrivacyEntrypoint } from ${sourcePath("privacy-edge-entrypoint.ts
 const worker = createKitWorkerFacade(adapter);
 export const PrivacyEdge = createPrivacyEntrypoint(worker);
 export default Object.assign(worker, { queue: jobs.queue, scheduled: jobs.scheduled });`
-    : `import { handleLiveRequest } from ${sourcePath("live/socket-route.ts")};
-export { LiveGuildHub } from ${sourcePath("live/guild-hub.ts")};
-const worker = createKitWorkerFacade(adapter, undefined, handleLiveRequest);
+    : `const worker = createKitWorkerFacade(adapter);
 export default worker;`;
   const result = await build({
     stdin: {

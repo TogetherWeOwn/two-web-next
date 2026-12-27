@@ -1,8 +1,9 @@
+import { renderCalendarPage } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { EventsCalendarPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import {
   CALENDAR_NEXT_LABEL,
@@ -67,7 +68,7 @@ function eventRow(): PublicEvent {
 }
 
 async function render(view: "list" | "calendar"): Promise<string> {
-  const html = await EventsCalendarPage({
+  const html = await renderCalendarPage({
     state: { view, month: MONTH, q: "", game: "", past: false, page: 1 },
     upcoming: [eventRow()],
     past: [],
@@ -81,7 +82,7 @@ async function render(view: "list" | "calendar"): Promise<string> {
     member: false,
     inviteUrl: INVITE,
     appUrl: APP_URL,
-  })!.toString();
+  });
   return html;
 }
 

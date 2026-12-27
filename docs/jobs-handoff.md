@@ -112,8 +112,8 @@ log entries contain only the documented fields. For error logs, also search
 the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
-independently of the send flag. Exercise it with synthetic old and recent
-accounts in staging. Include a saved edition without a wishlist entry and
+independently of the send flag. Use the [isolated retention drill](operations/retention-drill.md)
+with synthetic old and recent accounts. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Production activation requires the published v13 alert retention text,
 [member-data release evidence](config.md#member-data-release-evidence) in the
@@ -294,9 +294,7 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
 npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA" \
-  --var "KIT_ROUTE_ARCHIVE:false" --var "KIT_ROUTE_STATIC:false" --var "KIT_ROUTE_EVENTS:false" \
-  --var "KIT_ROUTE_HOME:false" --var "KIT_ROUTE_JOIN:false"
+npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the

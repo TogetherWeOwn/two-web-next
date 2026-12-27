@@ -18,29 +18,16 @@ const LEGS = [
   },
 ] as const;
 
-describe("Kit admin list legs alert before they rethrow (source pins)", () => {
-  it.each(LEGS)("$route: a code bug alerts with the stable route before the rethrow", (leg) => {
+describe("Kit admin list legs alert on every failed read (source pins)", () => {
+  it.each(LEGS)("$route: a failed read alerts before it answers 503 or rethrows", (leg) => {
     const source = read(leg.load);
     expect(source).toContain('} from "../../../../../src/alerts"');
-    const call = `alertRequestError(err, { method: "GET", route: "${leg.route}" })`;
-    expect(source).toContain(call);
-    expect(call).not.toMatch(/request_id|requestId|subject|cookie/);
-    const outageAt = source.indexOf("isDatabaseUnavailable(err)");
-    const alertAt = source.indexOf(call);
-    const rethrowAt = source.indexOf("throw err;");
-    expect(outageAt).toBeGreaterThan(-1);
-    expect(alertAt).toBeGreaterThan(outageAt);
-    expect(rethrowAt).toBeGreaterThan(alertAt);
-  });
-
-  it.each(LEGS)("$route: an outage or null database maps to 503 ahead of the alert", (leg) => {
-    const source = read(leg.load);
-    expect(source).toContain("if (isDatabaseUnavailable(err)) error(503");
     expect(source).toContain("if (!db) error(503");
-    const alertAt = source.indexOf("alertRequestError(err,");
+    const call = `alertRequestError(err, { method: "GET", route: "${leg.route}" })`;
+    const alertAt = source.indexOf(call);
     expect(alertAt).toBeGreaterThan(-1);
-    expect(source.indexOf("if (isDatabaseUnavailable(err)) error(503")).toBeLessThan(alertAt);
-    expect(source.indexOf("if (!db) error(503")).toBeLessThan(alertAt);
+    expect(source.indexOf("if (isDatabaseUnavailable(err)) error(503")).toBeGreaterThan(alertAt);
+    expect(source.indexOf("throw err;")).toBeGreaterThan(alertAt);
   });
 
   it("both list routes are allowlisted so the tail forwards their diagnostics", () => {
@@ -51,18 +38,11 @@ describe("Kit admin list legs alert before they rethrow (source pins)", () => {
 
   it("the runbook carries one row per new line", () => {
     const runbook = read("docs/runbook-logs.md");
-    expect(runbook).toContain("Seven `error.alert` diagnostics, one per Kit admin read leg.");
+    expect(runbook).toContain("Eight `error.alert` diagnostics, one per Kit admin read leg.");
     for (const leg of LEGS) {
       expect(runbook).toContain(`\`route\` \`${leg.route}\``);
       expect(runbook).toContain(`"route":"${leg.route}"`);
       expect(runbook).toContain(`<Class>@${leg.route}`);
     }
-  });
-
-  it("the join-attempts list comment names the branded-500 release, not a refusal", () => {
-    const source = read("web/src/routes/admin/join-attempts/+page.server.ts");
-    expect(source).not.toMatch(/boundary refuses it/);
-    expect(source).toContain("branded 500 shell, which the hook's");
-    expect(source).toContain("member-read boundary releases only after its audit decision");
   });
 });

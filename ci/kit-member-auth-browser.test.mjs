@@ -4,32 +4,38 @@ import { createHash, X509Certificate } from "node:crypto";
 import { mkdtemp, readFile, rm, mkdir } from "node:fs/promises";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { before, after, describe, test } from "node:test";
 import { chromium } from "playwright";
 import {
+  buildSessionFixture,
+  serveSessionAsset,
+  sessionStyles,
+} from "./session-recovery-fixture.mjs";
+
+const scratch = await mkdtemp(
+  join(
+    process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? process.env.PAPERCLIP_SCRATCH_DIR ?? tmpdir(),
+    "kit-member-browser-",
+  ),
+);
+const {
   BOARD,
   SELF,
   OTHER_PROFILE,
   kitMemberAuthFixture,
   memberAuthRenderers,
   restoredWriteCookie,
-} from "../test/fixtures/kit-member-auth.ts";
+} = await buildSessionFixture(scratch, "test/fixtures/kit-member-auth.ts");
 
 let browser;
 let render;
-let scratch;
+let styles;
 const evidence =
   process.env.KIT_MEMBER_AUTH_EVIDENCE_DIR ??
   (process.env.CI ? "artifacts/a11y/restored-write" : undefined);
 const T0 = Date.UTC(2030, 0, 1);
 before(async () => {
-  scratch = await mkdtemp(
-    join(
-      process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? process.env.PAPERCLIP_SCRATCH_DIR ?? tmpdir(),
-      "kit-member-browser-",
-    ),
-  );
   execFileSync(
     "openssl",
     [
@@ -51,6 +57,7 @@ before(async () => {
     ],
     { stdio: "ignore" },
   );
+  styles = await sessionStyles();
   render = await memberAuthRenderers();
   const cert = new X509Certificate(await readFile(join(scratch, "cert.pem")));
   const spki = createHash("sha256")
@@ -119,24 +126,7 @@ async function fixture(t, mode = "kit", storage = false, httpCache = false) {
     async (req, res) => {
       try {
         const url = new URL(req.url, f.env.APP_URL);
-        if (
-          /^\/islands\/[a-z-]+\.js$/.test(url.pathname) ||
-          /^\/[a-z.-]+\.css$/.test(url.pathname) ||
-          /^\/fonts\/[a-z0-9-]+\.woff2$/.test(url.pathname) ||
-          url.pathname === "/logo.svg"
-        ) {
-          const body = await readFile(resolve("public", url.pathname.slice(1)));
-          res.writeHead(200, {
-            "content-type": url.pathname.endsWith(".js")
-              ? "text/javascript"
-              : url.pathname.endsWith(".woff2")
-                ? "font/woff2"
-                : url.pathname === "/logo.svg"
-                  ? "image/svg+xml"
-                  : "text/css",
-          });
-          return res.end(body);
-        }
+        if (await serveSessionAsset(url.pathname, res, styles)) return;
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const body = Buffer.concat(chunks).toString();
@@ -236,7 +226,8 @@ async function fixture(t, mode = "kit", storage = false, httpCache = false) {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.clock.install({ time: T0 });
     await page.goto(f.env.APP_URL + path);
-    await page.clock.pauseAt(T0 + 1000);
+    // Leave room for navigation under CI load before advancing the browser clock.
+    await page.clock.pauseAt(T0 + 60_000);
     return page;
   }
   return { ...f, context, page, requests, lineage, mode };

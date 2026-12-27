@@ -2,14 +2,17 @@ import type { LiveVoiceEvent, NextVoiceEvent, VoiceView } from "../../web/src/li
 
 const nextEvent = { title: "Friday Raid", timeLabel: "21:00 BST" };
 const liveEvent = { title: "Thursday Co-op", key: "thursday-co-op" };
+const room = { occupiedSince: "2026-10-20T11:00:00Z", seats: null };
 const rooms = [
   {
+    ...room,
+    channelId: "11",
     name: "Raid 1",
     count: 4,
     occupants: [{ name: "Mika" }, { name: "Robin" }],
     eventKey: liveEvent.key,
   },
-  { name: "Squad 2", count: 2, occupants: [{ name: "Ari" }] },
+  { ...room, channelId: "12", name: "Squad 2", count: 2, occupants: [{ name: "Ari" }] },
 ];
 
 type Fixture = { view: VoiceView; nextEvent?: NextVoiceEvent; liveEvent?: LiveVoiceEvent };
@@ -20,7 +23,7 @@ export const voiceViews = {
       snapshot: {
         freshness: "fresh",
         ageMs: 12_000,
-        rooms: [{ name: "Raid 1", count: 0, occupants: [] }],
+        rooms: [{ ...room, channelId: "11", name: "Raid 1", count: 0, occupants: [] }],
       },
     },
     nextEvent,
@@ -31,7 +34,10 @@ export const voiceViews = {
     liveEvent,
   },
   guest: {
-    view: { audience: "guest", snapshot: { freshness: "fresh", ageMs: 12_000, count: 5 } },
+    view: {
+      audience: "guest",
+      snapshot: { freshness: "fresh", ageMs: 12_000, count: 5, rooms: ["Raid 1"] },
+    },
     nextEvent,
     liveEvent,
   },

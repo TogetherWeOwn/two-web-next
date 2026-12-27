@@ -1,6 +1,6 @@
 <script lang="ts">
+import ContentLeaf from "#lib/ContentLeaf.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
-import SiteMetadata from "#lib/SiteMetadata.svelte";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 
@@ -14,15 +14,14 @@ const { html, version, appUrl } = $derived(data);
   <link rel="stylesheet" href="/policy.css" />
 </svelte:head>
 
-<SiteMetadata
+<EmberShell
+  restoredWrite={data.restoredWrite}
   title="Privacy Policy"
   canonical={canonicalUrl(appUrl, "/privacy")}
   description={PAGE_DESCRIPTIONS.privacy}
   theme="policy"
-/>
-<EmberShell menuFallbackOnly>
-  {#if data.restoredWrite}
-    <div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>
-  {/if}
-  <article class="policy" aria-labelledby="privacy-heading" data-testid="privacy-policy">{@html html}</article>
+>
+  <ContentLeaf navCurrent="privacy" headingId="privacy-heading">
+    <article class="policy" aria-labelledby="privacy-heading" data-testid="privacy-policy">{@html html}</article>
+  </ContentLeaf>
 </EmberShell>

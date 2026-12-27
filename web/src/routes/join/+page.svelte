@@ -1,7 +1,8 @@
 <script lang="ts">
+import AccentFont from "#lib/AccentFont.svelte";
 import EmberShell from "#lib/EmberShell.svelte";
 import JoinNotice from "#lib/JoinNotice.svelte";
-import SiteMetadata from "#lib/SiteMetadata.svelte";
+import LiveFeed from "#lib/LiveFeed.svelte";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 
@@ -13,7 +14,7 @@ const {
   widgetSnapshot,
   widgetStale,
   oneClickHref,
-  signInHref,
+  returnTo,
   appUrl,
   joinResult,
   notice,
@@ -26,23 +27,17 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
   <link rel="alternate" type="text/markdown" title="Markdown version" href="/join.md" />
 </svelte:head>
 
-{#snippet accountChrome()}
-  <div>
-    <a class="ember-header-action" href={signInHref} aria-label="Sign in with Discord" data-testid="signin">Sign in</a>
-  </div>
-{/snippet}
-
-<SiteMetadata
+<AccentFont />
+<EmberShell
+  restoredWrite={data.restoredWrite}
   title="Join Together We Own"
   exactTitle="Join Together We Own"
   canonical={canonicalUrl(appUrl, "/join")}
   description={JOIN_INTRO}
   theme="join"
-/>
-<EmberShell {accountChrome} menuFallbackOnly>
-  {#if data.restoredWrite}
-    <div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>
-  {/if}
+  activeNav="join"
+  loginReturnTo={returnTo}
+>
   {#if joinResult}
     <p class="notice" role="status" data-testid="join-result">
       {#if joinResult === "added"}
@@ -72,8 +67,55 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
       <p>Already in our server? The same button signs you in.</p>
       <a href={inviteUrl} data-testid="join-invite">Join with an invite link instead</a>
       <div class="join-privacy">
-        <p><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>We never post as you or read your messages.</p>
-        <p><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>Leave any time. Ask a moderator and we delete your data. <a href="/privacy">How deletion works</a></p>
+        <p><strong>We never post as you</strong> or read your messages.</p>
+        <p><strong>Leave any time.</strong> Ask a moderator and we delete your data. <a href="/privacy">How deletion works</a></p>
+      </div>
+      <div class="join-preview">
+        {#if widgetSnapshot}
+          <section aria-labelledby="discord-presence-heading" data-testid="join-widget-presence" data-live="join-presence">
+            <h2 id="discord-presence-heading">
+              In {widgetSnapshot.name} {widgetStale ? "as of the last update" : "now"}
+            </h2>
+            <p data-testid="join-widget-online">
+              <strong>{widgetSnapshot.presenceCount}</strong>{" "}
+              {widgetSnapshot.presenceCount === 1 ? "member online" : "members online"}
+            </p>
+            {#if widgetSnapshot.channels.length > 0}
+              <h3>Voice and stage channels</h3>
+              <ul data-testid="join-widget-channels">
+                {#each widgetSnapshot.channels as channel (channel.id)}<li>{channel.name}</li>{/each}
+              </ul>
+            {:else}
+              <p>
+                No voice channels open {widgetStale ? "as of the last update." : "right now."}
+              </p>
+            {/if}
+            <p>
+              <a href={widgetSnapshot.inviteUrl ?? inviteUrl} data-testid="join-widget-invite">
+                Join with an invite link
+              </a>
+            </p>
+          </section>
+        {/if}
+        {#if widgetUrl}
+          <div class="strap">
+            <p>Discord's live server preview loads only when you ask for it.</p>
+            <a
+              class="btn secondary"
+              href={widgetUrl}
+              referrerpolicy="no-referrer"
+              data-join-widget
+              data-testid="join-widget-load"
+            >
+              Show live server preview
+            </a>
+            {@html island}
+          </div>
+        {:else if !widgetSnapshot}
+          <p class="strap" data-testid="join-widget-fallback">
+            Live server preview is unavailable — the join button above still works.
+          </p>
+        {/if}
       </div>
     </aside>
     <section class="join-steps" aria-labelledby="join-steps-heading">
@@ -92,104 +134,54 @@ const island = '<script src="/islands/join-widget.js" defer></' + "script>";
         <li>You must be 18 or older. <a href="/rules">Read the full rules</a></li>
       </ul>
     </section>
-    <div class="join-preview">
-      {#if widgetSnapshot}
-        <section aria-labelledby="discord-presence-heading" data-testid="join-widget-presence">
-          <h2 id="discord-presence-heading">
-            In {widgetSnapshot.name} {widgetStale ? "as of the last update" : "now"}
-          </h2>
-          <p data-testid="join-widget-online">
-            <strong>{widgetSnapshot.presenceCount}</strong>{" "}
-            {widgetSnapshot.presenceCount === 1 ? "member online" : "members online"}
-          </p>
-          <p>
-            <a href={widgetSnapshot.inviteUrl ?? inviteUrl} data-testid="join-widget-invite">
-              Join with an invite link
-            </a>
-          </p>
-          {#if widgetSnapshot.channels.length > 0}
-            <h3>Voice and stage channels</h3>
-            <ul data-testid="join-widget-channels">
-              {#each widgetSnapshot.channels as channel (channel.id)}<li>{channel.name}</li>{/each}
-            </ul>
-          {:else}
-            <p>
-              No voice channels open {widgetStale ? "as of the last update." : "right now."}
-            </p>
-          {/if}
-        </section>
-        {#if widgetUrl}
-          <div class="strap">
-            <p>Discord's live server preview loads only when you ask for it.</p>
-            <a
-              class="btn"
-              href={widgetUrl}
-              referrerpolicy="no-referrer"
-              data-join-widget
-              data-testid="join-widget-load"
-            >
-              Show live server preview
-            </a>
-            {@html island}
-          </div>
-        {/if}
-      {:else if widgetUrl}
-        <div class="strap">
-          <p>Discord's live server preview loads only when you ask for it.</p>
-          <a
-            class="btn"
-            href={widgetUrl}
-            referrerpolicy="no-referrer"
-            data-join-widget
-            data-testid="join-widget-load"
-          >
-            Show live server preview
-          </a>
-          {@html island}
-        </div>
-      {:else}
-        <p class="strap" data-testid="join-widget-fallback">
-          Live server preview is unavailable — the join button above still works.
-        </p>
-      {/if}
-    </div>
   </div>
 </EmberShell>
+<LiveFeed live={data.live} />
 
 <style>
   .ember-join {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 420px;
-    column-gap: var(--space-8);
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(380px, 42%));
+    grid-template-rows: repeat(4, auto) 1fr;
+    column-gap: 36px;
     align-items: start;
-    margin-block: var(--space-8);
   }
   .ember-join > :not(.join-card) { grid-column: 1; min-width: 0; }
-  .ember-join :is(h1, h2, h3) { text-transform: none; }
-  .join-steps, .join-norms { padding: 0; }
-  .join-identity { display: flex; align-items: center; gap: var(--space-3); }
-  .join-identity img { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-s); }
-  .join-identity p { margin: 0; font: var(--text-label) / var(--leading-label) var(--font-data); color: var(--t3); }
-  .ember-join h1 { margin: var(--space-6) 0; font: var(--font-weight-display) var(--text-hero) / var(--leading-display) var(--font-display); letter-spacing: var(--tracking-display); }
-  .ember-join h1 em { font-family: var(--font-accent); font-weight: var(--font-weight-regular); }
-  .join-lede { font-size: var(--text-lede); color: var(--t2); }
-  .join-card { grid-column: 2; grid-row: 1 / span 6; position: sticky; top: var(--space-11); padding: var(--space-inset-card-lg); background: var(--g1) linear-gradient(var(--g2), var(--g1)); border: 1px solid var(--color-hair2); border-radius: var(--radius-l); }
-  .join-card h2 { margin-top: 0; }
-  .join-primary { display: flex; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; text-align: center; }
-  .join-primary svg, .join-privacy svg { width: 1em; height: 1em; flex: none; }
-  .join-privacy { border-top: 1px solid var(--color-hair2); margin-top: var(--space-6); padding-top: var(--space-4); }
-  .join-privacy svg { fill: none; stroke: currentColor; stroke-width: 1.8; vertical-align: -0.1em; margin-right: var(--space-2); }
-  .join-card p, .join-steps p { color: var(--t2); }
-  .join-steps, .join-norms, .join-preview { margin-top: var(--space-7); }
-  .join-steps ol, .join-norms ul { list-style: none; padding: 0; }
-  .join-steps li { display: flex; gap: var(--space-4); margin-bottom: var(--space-5); }
-  .join-steps li > span { color: var(--t3); font-family: var(--font-data); }
-  .join-steps h3, .join-steps p { margin: 0; }
-  .join-norms li { margin-bottom: var(--space-3); }
-  .join-norms li::before { content: '✓'; color: var(--ok); margin-right: var(--space-2); }
+  .ember-join :global(strong) { color: var(--two-color-text-primary); }
+  .join-identity { display: flex; align-items: center; gap: 12px; }
+  .join-identity img { width: 42px; height: 42px; border-radius: 8px; }
+  .join-identity strong { font-size: var(--two-font-size-ui); }
+  .join-identity p { margin: 0; color: var(--two-color-text-tertiary); font: var(--two-font-size-label) / 1.55 var(--two-font-data); }
+  .ember-join h1 { margin: 20px 0 14px; font-size: clamp(36px, 4.8vw, 62px); letter-spacing: -0.04em; line-height: 0.99; }
+  .ember-join h1 em { color: var(--two-color-ember); font-family: var(--two-font-accent); font-weight: var(--two-font-weight-regular); }
+  .join-lede { max-width: 52ch; margin: 0; color: var(--two-color-text-secondary); font-size: 18px; }
+  .join-steps { margin-top: 28px; padding: 0; border: 0; }
+  .join-norms { margin-top: 12px; padding: 0; border: 0; }
+  .join-steps ol, .join-norms ul { margin: 0; padding: 0; list-style: none; }
+  .join-steps li { display: flex; gap: 16px; margin-bottom: 18px; }
+  .join-steps li > span { color: var(--two-color-ember); font: 13px / 1.9 var(--two-font-data); }
+  .join-steps h3 { margin: 0 0 3px; font-size: 17px; }
+  .join-steps p { margin: 0; color: var(--two-color-text-secondary); font-size: var(--two-font-size-ui); }
+  .ember-join :is(.join-norms, .join-card) > h2 { margin: 0 0 14px; font-size: 20px; }
+  .join-norms li { margin-bottom: 8px; color: var(--two-color-text-secondary); }
+  .join-norms li::before { content: "✓"; margin-right: 10px; color: var(--two-color-state-ok); font-weight: 700; }
+  .join-card { grid-column: 2; grid-row: 1 / -1; padding: 24px; border: 1px solid var(--ember-hair-2); border-radius: var(--two-radius-l); background: var(--ember-card); box-shadow: var(--ember-card-shadow); color: var(--two-color-text-secondary); font-size: var(--two-font-size-small); }
+  .join-card p { margin: 10px 0; }
+  .join-primary { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+  .join-primary svg { width: 1em; height: 1em; flex: none; }
+  .join-privacy, .join-preview { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--ember-hair-1); }
+  .join-preview section { padding: 0; border: 0; }
+  .join-preview h2 { display: flex; align-items: center; gap: 8px; margin: 10px 0; color: var(--two-color-text-tertiary); font: var(--two-font-size-label) / 1.55 var(--two-font-data); letter-spacing: var(--two-tracking-label); text-transform: uppercase; }
+  .join-preview h2::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--two-color-state-ok); box-shadow: 0 0 10px var(--two-color-state-ok); }
+  .join-preview h3 { margin: 0 0 8px; font-size: var(--two-font-size-small); }
+  .join-preview ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .join-preview li { padding: 5px 12px; border: 1px solid var(--ember-hair-2); border-radius: var(--two-radius-pill); color: var(--two-color-text-primary); font: var(--two-font-size-label) / 1.55 var(--two-font-data); }
+  .join-preview :global(.strap) { display: block; width: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: normal; text-transform: none; }
+  .join-preview :global(.strap[hidden]) { display: none; }
+  .join-preview :global(iframe) { display: block; max-width: 100%; margin-top: 10px; border: 0; }
   .join-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   @media (max-width: 820px) {
     .ember-join { display: block; }
-    .join-card { position: static; padding: var(--space-inset-card); margin-top: var(--space-7); }
+    .join-card { margin-top: 24px; }
   }
 </style>

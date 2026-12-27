@@ -1930,7 +1930,6 @@ test("Ember cutover configuration opts in only the Ember documents", () => {
     KIT_ROUTE_FEEDS: "false",
     KIT_ROUTE_SEO: "false",
     KIT_ROUTE_SECURITY_TXT: "false",
-    DISCORD_LIVE_SOCKET_ENABLED: "false",
   };
   assert.deepEqual(productionUploadConfig("kit", inputs, "ember"), { ...allOff, vars });
   assert.throws(() => productionUploadConfig("hono", inputs, "ember"), /requires the Kit artifact/);

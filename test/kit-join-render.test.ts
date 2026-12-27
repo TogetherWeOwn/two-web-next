@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseDiscordWidgetJson, toPublicWidgetSnapshot } from "../src/discord-widget";
 import { HOME_JOIN_RESULT_COPY, JOIN_INTRO } from "../src/home-copy";
@@ -15,7 +15,7 @@ function joinData(overrides: Record<string, unknown> = {}): Record<string, unkno
     widgetUrl: null,
     widgetSnapshot: null,
     oneClickHref: "/join/discord?next=%2Fevents&source=web-homepage",
-    signInHref: "/auth/discord?next=%2Fevents",
+    returnTo: "/events",
     appUrl: "https://example.test",
     joinResult: null,
     notice: null,

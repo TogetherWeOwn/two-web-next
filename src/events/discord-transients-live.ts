@@ -52,6 +52,16 @@ function toTransient(row: AdmittedScheduledEvent): DiscordTransient | null {
   }
 }
 
+/** The scheduled and active events within the horizon, from Discord's own objects. */
+export function shownTransients(rows: unknown[], now: Date): DiscordTransient[] {
+  const horizon = now.getTime() + HORIZON_MS;
+  return rows
+    .map(admitScheduledEvent)
+    .filter((r): r is AdmittedScheduledEvent => r !== null && LIVE_STATUSES.has(r.status ?? 1))
+    .map(toTransient)
+    .filter((t): t is DiscordTransient => t !== null && t.startsAt.getTime() <= horizon);
+}
+
 /**
  * Bounded `retry-after` seconds from a 429; anything else is not worth
  * logging. Thin `Response` adapter over the one shared parser in
@@ -153,14 +163,7 @@ export function liveDiscordEventsSource(env: Env): DiscordEventsSource {
         const rows: unknown = await Promise.race([read(), deadline]);
         if (!Array.isArray(rows) || rows.length > DISCORD_SNAPSHOT_MAX_ROWS)
           throw new DiscordReadError({ reason: "invalid_payload" });
-        const horizon = now.getTime() + HORIZON_MS;
-        return rows
-          .map(admitScheduledEvent)
-          .filter(
-            (r): r is AdmittedScheduledEvent => r !== null && LIVE_STATUSES.has(r.status ?? 1),
-          )
-          .map(toTransient)
-          .filter((t): t is DiscordTransient => t !== null && t.startsAt.getTime() <= horizon);
+        return shownTransients(rows, now);
       } catch (err) {
         controller.abort();
         // Cleanup must not extend the deadline if the stream's cancel hook hangs.

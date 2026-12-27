@@ -1,23 +1,11 @@
-type Freshness = { freshness: "fresh" | "aging" | "frozen"; ageMs: number };
-type Room = {
-  name: string;
-  count: number;
-  eventKey?: string | undefined;
-  occupants: readonly { name: string; avatarUrl?: string }[];
-};
+import type { VoiceView } from "../../../src/discord-live/view";
 
-export type VoiceView =
-  | { audience: "guest"; snapshot: (Freshness & { count: number }) | null }
-  | { audience: "member"; snapshot: (Freshness & { rooms: readonly Room[] }) | null };
+export type { VoiceView };
+
+type Room = { count: number };
 
 export type NextVoiceEvent = { title: string; timeLabel: string };
 export type LiveVoiceEvent = { key: string; title: string };
-
-export function freshnessLabel({ freshness, ageMs }: Freshness) {
-  const seconds = Math.floor(ageMs / 1000);
-  const age = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
-  return `${freshness === "frozen" ? "Last synced" : "Updated"} ${age} ago`;
-}
 
 export function visibleCount(rooms: readonly Room[]) {
   return rooms.reduce((sum, room) => sum + room.count, 0);
@@ -50,7 +38,7 @@ export function liveSentence(view: VoiceView, next?: NextVoiceEvent | null, live
     const count =
       view.audience === "member"
         ? visibleCount(view.snapshot.rooms.filter((room) => room.eventKey === live.key))
-        : view.snapshot.count;
+        : (view.snapshot.count ?? 0);
     const accent =
       count < 3
         ? ""
@@ -62,7 +50,7 @@ export function liveSentence(view: VoiceView, next?: NextVoiceEvent | null, live
   let lead = next ? "Next up." : "What's on.";
   if (view.snapshot && (view.audience === "guest" || view.snapshot.rooms.length > 0)) {
     const count =
-      view.audience === "guest" ? view.snapshot.count : visibleCount(view.snapshot.rooms);
+      view.audience === "guest" ? (view.snapshot.count ?? 0) : visibleCount(view.snapshot.rooms);
     if (count >= 3) {
       lead =
         view.audience === "guest"

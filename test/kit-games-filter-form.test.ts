@@ -203,6 +203,20 @@ describe("Kit games filter form round trip", () => {
     expect(cleared.query?.filters.when).toBeUndefined();
   });
 
+  it.each([
+    ["", false],
+    ["q=valheim", false],
+    ["preset=free", false],
+    ["genre=Role-playing+%28RPG%29", true],
+    ["age=12", true],
+    ["critic=80", true],
+    ["q=valheim&platform=Mac", true],
+  ])("opens the panel for %j: %s", (search, open) => {
+    const html = renderForm(load(search));
+    expect(/<details[^>]* open/.test(html)).toBe(open);
+    if (open) expect(html).toContain("Clear filters");
+  });
+
   it("submits native genre and age choices and clears both with Any", () => {
     const html = renderForm(load("", false));
     expect(html).toMatch(/<form\b[^>]*\bmethod="get"\s+action="\/games"/);
@@ -559,6 +573,15 @@ describe("Games page focus order", () => {
     expect(html.split(message)).toHaveLength(2);
     expect(html.indexOf(message)).toBeLessThan(html.indexOf("Sort games"));
     expect(focusOrder(html)).toEqual(expect.arrayContaining(controls));
+  });
+
+  it("loads the in-page search with the title search, and only then", () => {
+    const scripts = (html: string) =>
+      elements(parse(html)).flatMap((element) =>
+        element.tagName === "script" ? [attr(element, "src") ?? ""] : [],
+      );
+    expect(scripts(render("", {}))).toContain("/islands/games-search.js");
+    expect(scripts(render("", { titleSearch: null }))).not.toContain("/islands/games-search.js");
   });
 
   const jumps = (html: string) =>

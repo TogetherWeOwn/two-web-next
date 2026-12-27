@@ -97,7 +97,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-type Detail = { eventKey?: string; viewerState?: string };
+type Detail = { eventKey?: string; viewerState?: string; row?: Record<string, unknown> };
 type PendingRead = ReturnType<typeof deferred<ReadResponse>>;
 
 function browser(...badges: Badge[]) {
@@ -209,6 +209,21 @@ async function fail(b: ReturnType<typeof browser>, index: number, failure: strin
 const failures = ["network", "http", "json", "missing row"];
 
 describe("GoingCount distributed binder refresh ownership", () => {
+  it("shows the counts that come with a visitor's page and asks for nothing", async () => {
+    const badge = new Badge("a", "10", true);
+    const b = browser(badge);
+    const row = { event_key: "a", going_count: 7, going_occupancy: 8, capacity: 10 };
+    b.broadcast({ eventKey: "a", row });
+    await settle();
+    expect(b.requests).toHaveLength(0);
+    expect(badge.count.textContent).toBe("7 of 10 going");
+    expect(badge.spots!.textContent).toBe("2 of 10 spots left");
+    expect(b.timers.size).toBe(0);
+
+    b.broadcast({ eventKey: "a" });
+    expect(b.requests).toHaveLength(1);
+  });
+
   it("mounts silently and ignores unmatched or keyless broadcasts", () => {
     const badge = new Badge("a");
     const b = browser(badge);

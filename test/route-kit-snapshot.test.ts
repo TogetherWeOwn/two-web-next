@@ -2,15 +2,13 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { URL } from "node:url";
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { selectRouteLabel } from "../src/http/route-labels";
-import app from "../src/index";
 import { assertTargetArtifacts } from "./helpers/route-kit-artifacts";
 import { assertCompletionDeclarations } from "./helpers/route-kit-completion";
 import {
   assertRouteInventory,
   routeInventory,
+  siteRouteInventory,
   type RouteInventoryEntry,
 } from "./helpers/route-inventory";
 
@@ -58,17 +56,7 @@ function assertMapCoverage(actual: RouteInventoryEntry[], map: unknown) {
 
 describe("proposed Kit route snapshot", () => {
   it("matches mounted registration methods, paths and reviewed auth labels", () => {
-    assertMapCoverage(routeInventory(app), snapshot);
-  });
-
-  it("preserves label selection for every mounted registration pattern", () => {
-    for (const { method, path } of routeInventory(app)) {
-      const patterns = ["/*", path];
-      const expected = path.endsWith("*") ? "unmatched" : path;
-      expect(selectRouteLabel(patterns, 1), `${method} ${path}: responder`).toBe(expected);
-      expect(selectRouteLabel(patterns, 0), `${method} ${path}: fallback`).toBe(expected);
-    }
-    expect(selectRouteLabel([], -1)).toBe("unmatched");
+    assertMapCoverage(siteRouteInventory(), snapshot);
   });
 
   it("accepts reviewed auth labels with numeric segments", () => {
@@ -77,19 +65,14 @@ describe("proposed Kit route snapshot", () => {
   });
 
   it("rejects a newly mounted registration absent from the map", () => {
-    const router = new Hono();
-    const child = new Hono();
-    child.get("/fake-mounted-route", (c) => c.text("fixture"));
-    router.route("/fixture", child);
-    expect(() =>
-      assertMapCoverage(routeInventory(router), { ...snapshotObject(), rows: [] }),
-    ).toThrow("Added route: GET /fixture/fake-mounted-route");
+    const actual = routeInventory([{ method: "GET", path: "/fixture/fake-mounted-route" }]);
+    expect(() => assertMapCoverage(actual, { ...snapshotObject(), rows: [] })).toThrow(
+      "Added route: GET /fixture/fake-mounted-route",
+    );
   });
 
   it("rejects stale, duplicate, invalid and auth-mismatched rows", () => {
-    const router = new Hono();
-    router.get("/fixture", (c) => c.text("fixture"));
-    const actual = routeInventory(router);
+    const actual = routeInventory([{ method: "GET", path: "/fixture" }]);
     const row = { method: "GET", path: "/fixture", auth: "public" };
     const check = (rows: unknown[]) => () =>
       assertMapCoverage(actual, { ...snapshotObject(), rows });
@@ -107,7 +90,7 @@ describe("proposed Kit route snapshot", () => {
 
 describe("completion declarations", () => {
   it("keeps the planning map free of completion claims", () => {
-    assertMapCoverage(routeInventory(app), snapshot);
+    assertMapCoverage(siteRouteInventory(), snapshot);
     if (
       !snapshot ||
       typeof snapshot !== "object" ||
@@ -164,7 +147,7 @@ describe("completion declarations", () => {
       for (const sourceName of [
         source,
         "src/index.tsx admin middleware chain; API-0b",
-        "docs/adr/0001-sveltekit-page-renderer.md#page-families-move-to-kit-before-m0",
+        "docs/adr/0001-sveltekit-page-renderer.md#page-families",
       ]) {
         expect(() =>
           assertCompletionDeclarations(

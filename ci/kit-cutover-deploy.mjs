@@ -204,10 +204,7 @@ export function verifyAuthVersion(
     }
   }
   for (const { name } of version.resources.bindings) {
-    if (
-      (name.startsWith("KIT_ROUTE_") && !active.has(name)) ||
-      name === "DISCORD_LIVE_SOCKET_ENABLED"
-    ) {
+    if (name.startsWith("KIT_ROUTE_") && !active.has(name)) {
       assert.equal(lookup(name), "false", `unexpected active rollout binding ${name}`);
     }
   }

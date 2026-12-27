@@ -1,7 +1,7 @@
 <script lang="ts">
 import Button from "./Button.svelte";
+import VoiceAge from "./VoiceAge.svelte";
 import {
-  freshnessLabel,
   liveSentence,
   type LiveVoiceEvent,
   type NextVoiceEvent,
@@ -27,9 +27,8 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
 
 <div class="sentence">
   {#if view.snapshot}
-    <p class="freshness" class:frozen>
-      <span aria-hidden="true"></span>From our Discord · {freshnessLabel(view.snapshot)}
-    </p>
+    <!-- Both classes are flex boxes, so the sentence needs one element to wrap as text. -->
+    <p class={view.audience === "member" ? "strap" : "freshness"} class:frozen><span>From our Discord · <VoiceAge snapshot={view.snapshot} /></span></p>
   {/if}
   <h1 id={headingId}>{sentence.lead}{#if sentence.accent}{" "}<em>{sentence.accent}</em>{/if}</h1>
   {#if showActions}
@@ -49,8 +48,8 @@ let frozen = $derived(view.snapshot?.freshness === "frozen");
 <style>
   .sentence { min-inline-size: 0; }
   .freshness { display: flex; align-items: center; gap: var(--two-space-2); color: var(--two-color-text-secondary); font: var(--two-font-size-label)/var(--two-line-height-label) var(--two-font-data); }
-  .freshness span { flex: none; inline-size: var(--two-size-live-dot); block-size: var(--two-size-live-dot); border-radius: var(--two-radius-pill); background: var(--two-color-state-ok); }
-  .frozen span { background: var(--two-color-state-warn); }
+  .freshness::before { content: ""; flex: none; inline-size: var(--two-size-live-dot); block-size: var(--two-size-live-dot); border-radius: var(--two-radius-pill); background: var(--two-color-state-ok); }
+  .freshness.frozen::before { background: var(--two-color-state-warn); }
   h1 {
     margin: var(--two-space-3) 0 var(--two-space-6);
     color: var(--two-color-text-primary);

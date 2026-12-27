@@ -8,6 +8,7 @@ import jobsWorker from "../src/jobs-worker";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
 import { handleScheduled } from "../src/jobs/worker";
 
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 vi.mock("postgres", () => ({ default: vi.fn() }));
 vi.mock(import("../src/games/deal-feeds"), () => ({ fetchStorePrices: vi.fn() }));
 vi.mock(import("../src/games/deal-prices"), async (original) => ({

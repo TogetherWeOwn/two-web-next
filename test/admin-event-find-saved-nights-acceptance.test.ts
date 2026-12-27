@@ -11,8 +11,7 @@ import {
   serializeEventListRow,
   type KitEventListView,
 } from "../src/admin/kit-events";
-import { EventsPage } from "../src/admin/pages";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { listEvents } from "../src/admin/store-event-reads";
 import { rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
@@ -400,7 +399,7 @@ describe.skipIf(!process.env.DATABASE_URL)("saved-nights store search (live disp
 });
 
 describe.skipIf(!process.env.DATABASE_URL)(
-  "saved-nights live inventory pages (Hono route + Kit loader)",
+  "saved-nights live inventory pages (Kit page and loader)",
   () => {
     let fixture: MemberDataFixture;
     const store = createMemorySessionStore();
@@ -481,77 +480,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
   },
 );
-
-describe("saved-nights Hono inventory render (executed EventsPage, no DB)", () => {
-  const render = (
-    rows: Parameters<typeof EventsPage>[0]["rows"],
-    params: Parameters<typeof parseEventListQuery>[0],
-    hasNext = false,
-  ) => String(EventsPage({ rows, query: parseEventListQuery(params), hasNext }));
-
-  it("RED: shows a nonblank saved game as secondary text in the Title cell", () => {
-    const html = render(
-      [savedNightRow("hono-game", { title: "Friday social", game: "Terraforming Mars" })],
-      { q: "terraforming" },
-    );
-    const cell = titleCellFor(html, "hono-game");
-    expect(cell).toContain('href="/admin/events/hono-game"');
-    expect(cell).toContain("Friday social");
-    expect(cell).toContain("Terraforming Mars");
-  });
-
-  it("RED: clarifies the Search field as a title-or-game search", () => {
-    const html = render([savedNightRow("hono-label", { game: "Go" })], { q: "" });
-    expect(searchFieldText(html).toLowerCase()).toContain("game");
-  });
-
-  it("RED: escapes an HTML-shaped game in the Title cell", () => {
-    const html = render(
-      [savedNightRow("hono-escape", { title: "Friday social", game: "<img src=x>" })],
-      {},
-    );
-    const cell = titleCellFor(html, "hono-escape");
-    expect(cell).toContain("&lt;img");
-    expect(cell).not.toContain("<img");
-  });
-
-  it.each([
-    ["null", null],
-    ["empty", ""],
-    ["blank", "   "],
-  ] as const)(
-    "CONTROL: a %s game adds no secondary text or placeholder to the Title cell",
-    (_label, game) => {
-      const html = render([savedNightRow("hono-blank", { title: "Friday social", game })], {});
-      expect(strippedText(titleCellFor(html, "hono-blank"))).toBe("Friday social");
-    },
-  );
-
-  it("CONTROL: search stays a native GET form with no page field, keyboard/no-JS intact", () => {
-    const html = render([savedNightRow("hono-native")], { q: "go", page: "2" });
-    const form = searchFormTag(html);
-    expect(form).toContain('method="get"');
-    expect(form).toContain('action="/admin/events"');
-    const input = searchInputTag(html);
-    expect(input).toContain('name="q"');
-    expect(input).toContain('type="search"');
-    expect(input).toContain('value="go"');
-    const field = html.match(/<form[\s\S]*?name="q"[\s\S]*?<\/form>/)?.[0] ?? "";
-    expect(field).not.toContain('name="page"');
-  });
-
-  it("CONTROL: sort links preserve q and reset to page one; paging links preserve q", () => {
-    const html = render([savedNightRow("hono-links")], { q: "go", page: "2" }, true);
-    const titleSort = new URL(sortHref(html, "title"), env.APP_URL);
-    expect(titleSort.searchParams.get("q")).toBe("go");
-    expect(titleSort.searchParams.has("page")).toBe(false);
-    const prev = new URL(pageHref(html, "prev")!, env.APP_URL);
-    expect(prev.searchParams.get("q")).toBe("go");
-    const next = new URL(pageHref(html, "next")!, env.APP_URL);
-    expect(next.searchParams.get("q")).toBe("go");
-    expect(next.searchParams.get("page")).toBe("3");
-  });
-});
 
 describe("saved-nights Kit inventory (executed view model + compiled SSR, no DB)", () => {
   const viewFor = (

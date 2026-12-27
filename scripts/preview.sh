@@ -23,7 +23,13 @@ case "$action" in
     npm run generate:first-party
     npm run build --prefix web
     node ci/preview-config.mjs web/wrangler.staging.jsonc web/wrangler.preview.jsonc "$name" "$url"
-    npx wrangler deploy --config web/wrangler.preview.jsonc
+    # Without the staging bot's key the live hub refuses every post, and pages say
+    # that voice numbers are unavailable.
+    secrets="$(mktemp)"
+    trap 'rm -f "$secrets"' EXIT
+    node -e 'const value = process.env.LIVE_FEED_SECRET;
+      process.stdout.write(JSON.stringify(value ? { BOT_SHARED_SECRET: value } : {}))' >"$secrets"
+    npx wrangler deploy --config web/wrangler.preview.jsonc --secrets-file "$secrets"
     rm -f web/wrangler.preview.jsonc
     curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors --output /dev/null "$url/"
     echo "url=$url" >>"${GITHUB_OUTPUT:-/dev/null}"

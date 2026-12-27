@@ -1,16 +1,15 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
 import { safeNext } from "../src/join/service";
 import { readReturnJourney } from "../src/kit-session";
 import {
-  bounceToLogin,
-  consumeLoginReturn,
+  loginBounceResponse,
+  takeLoginReturn,
   LOGIN_INTENDED_COOKIE,
   LOGIN_NEXT_COOKIE,
-  rememberLoginNext,
+  loginNextCookie,
 } from "../src/return-journey";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -67,29 +66,17 @@ const signedPair = async (name: string, value: string) =>
 const signedJarValue = async (name: string, value: string) =>
   (await signedPair(name, value)).slice(name.length + 1);
 
-function journey() {
-  const fixture = new Hono<{ Bindings: Env }>();
-  fixture.get("/remember", async (c) => {
-    await rememberLoginNext(c, c.req.query("next"));
-    return c.text("ok");
-  });
-  fixture.get("/consume", async (c) => {
-    const dest = await consumeLoginReturn(c);
-    return c.text(dest ?? "default");
-  });
-  fixture.get("/bounce", (c) => bounceToLogin(c));
-  return fixture;
-}
-const fixtureApp = journey();
 const remember = async (next: string, jar: Jar = {}) => {
-  const res = await fixtureApp.request(
-    `/remember?next=${encodeURIComponent(next)}`,
-    withJar(jar),
-    env,
-  );
-  return { res, jar: jarFrom(res) };
+  const cookie = await loginNextCookie(next, SESSION_SECRET);
+  const res = new Response(null, { headers: { "set-cookie": cookie } });
+  return { res, jar: jarFrom(res, { ...jar }) };
 };
-const consume = (jar: Jar) => fixtureApp.request("/consume", withJar(jar), env);
+const consume = (jar: Jar) =>
+  takeLoginReturn(new Request(env.APP_URL, withJar(jar)), SESSION_SECRET);
+const loginBounce = (path: string, init?: RequestInit) => {
+  const request = new Request(new URL(path, env.APP_URL), init);
+  return loginBounceResponse(request, new URL(request.url).pathname, env);
+};
 
 describe("safeNext length bound (check time, shared guard)", () => {
   it("accepts a safe destination at exactly 512 chars", () => {
@@ -119,7 +106,7 @@ describe("safeNext length bound (check time, shared guard)", () => {
   });
 });
 
-describe("rememberLoginNext write-time bound (explicit ?next=)", () => {
+describe("loginNextCookie write-time bound (explicit ?next=)", () => {
   it.each([
     ["513 chars (just over)", JUST_OVER],
     ["8192 chars (multi-KB)", MULTI_KB],
@@ -127,7 +114,7 @@ describe("rememberLoginNext write-time bound (explicit ?next=)", () => {
     const start = await remember(next);
     expect(start.jar[LOGIN_NEXT_COOKIE]).toBeUndefined();
     const cb = await consume(start.jar);
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 
   it("an oversized next also forgets a stale explicit cookie from an earlier login", async () => {
@@ -143,18 +130,18 @@ describe("rememberLoginNext write-time bound (explicit ?next=)", () => {
     const start = await remember(AT_BOUND);
     expect(start.jar[LOGIN_NEXT_COOKIE]).toBeTruthy();
     const cb = await consume(start.jar);
-    expect(await cb.text()).toBe(AT_BOUND);
+    expect(cb.returnTo).toBe(AT_BOUND);
   });
 
   it("a normal short destination still rides and consumes", async () => {
     const start = await remember("/e/sunday-squad-01");
     expect(start.jar[LOGIN_NEXT_COOKIE]).toBeTruthy();
     const cb = await consume(start.jar);
-    expect(await cb.text()).toBe("/e/sunday-squad-01");
+    expect(cb.returnTo).toBe("/e/sunday-squad-01");
   });
 });
 
-describe("bounceToLogin write-time bound (gate-recorded intended)", () => {
+describe("loginBounceResponse write-time bound (gate-recorded intended)", () => {
   const bouncePathOfTotalLen = (total: number) => `/bounce?x=${"a".repeat(total - 10)}`;
 
   it.each([
@@ -163,54 +150,54 @@ describe("bounceToLogin write-time bound (gate-recorded intended)", () => {
   ])(
     "an intended page of %s still bounces to OAuth but records no live cookie",
     async (_label, total) => {
-      const bounce = await fixtureApp.request(bouncePathOfTotalLen(total), {}, env);
+      const bounce = await loginBounce(bouncePathOfTotalLen(total));
       expect(bounce.status).toBe(302);
       expect(bounce.headers.get("location")).toBe("/auth/discord");
       expect(jarFrom(bounce)[LOGIN_INTENDED_COOKIE]).toBeUndefined();
       const cb = await consume(jarFrom(bounce));
-      expect(await cb.text()).toBe("default");
+      expect(cb.returnTo).toBeNull();
     },
   );
 
   it("an intended page at exactly 512 chars is still recorded and consumed", async () => {
     const path = bouncePathOfTotalLen(BOUND);
-    const bounce = await fixtureApp.request(path, {}, env);
+    const bounce = await loginBounce(path);
     expect(jarFrom(bounce)[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const cb = await consume(jarFrom(bounce));
-    expect(await cb.text()).toBe(path);
+    expect(cb.returnTo).toBe(path);
   });
 
   it("a normal intended page is still recorded and consumed", async () => {
-    const bounce = await fixtureApp.request("/bounce?from=card", {}, env);
+    const bounce = await loginBounce("/bounce?from=card");
     expect(jarFrom(bounce)[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const cb = await consume(jarFrom(bounce));
-    expect(await cb.text()).toBe("/bounce?from=card");
+    expect(cb.returnTo).toBe("/bounce?from=card");
   });
 });
 
-describe("consumeLoginReturn check-time bound (signed but oversized)", () => {
+describe("takeLoginReturn check-time bound (signed but oversized)", () => {
   it("a signed oversized explicit next falls back to the recorded intended page", async () => {
-    const bounce = await fixtureApp.request("/bounce?from=card", {}, env);
+    const bounce = await loginBounce("/bounce?from=card");
     const jar = jarFrom(bounce);
     const cb = await consume({
       ...jar,
       [LOGIN_NEXT_COOKIE]: await signedJarValue(LOGIN_NEXT_COOKIE, MULTI_KB),
     });
-    expect(await cb.text()).toBe("/bounce?from=card");
+    expect(cb.returnTo).toBe("/bounce?from=card");
   });
 
   it("a signed oversized explicit next with no intended falls back to the default", async () => {
     const cb = await consume({
       [LOGIN_NEXT_COOKIE]: await signedJarValue(LOGIN_NEXT_COOKIE, JUST_OVER),
     });
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 
   it("a signed oversized intended page falls back to the default", async () => {
     const cb = await consume({
       [LOGIN_INTENDED_COOKIE]: await signedJarValue(LOGIN_INTENDED_COOKIE, MULTI_KB),
     });
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 
   it("oversized cookies are still cleared on consume (both layers)", async () => {
@@ -218,8 +205,8 @@ describe("consumeLoginReturn check-time bound (signed but oversized)", () => {
       [LOGIN_NEXT_COOKIE]: await signedJarValue(LOGIN_NEXT_COOKIE, MULTI_KB),
       [LOGIN_INTENDED_COOKIE]: await signedJarValue(LOGIN_INTENDED_COOKIE, MULTI_KB),
     });
-    expect(await cb.text()).toBe("default");
-    const cleared = setCookies(cb);
+    expect(cb.returnTo).toBeNull();
+    const cleared = cb.cookies.join("\n");
     expect(cleared).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
     expect(cleared).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
   });
@@ -228,7 +215,7 @@ describe("consumeLoginReturn check-time bound (signed but oversized)", () => {
     const cb = await consume({
       [LOGIN_NEXT_COOKIE]: await signedJarValue(LOGIN_NEXT_COOKIE, AT_BOUND),
     });
-    expect(await cb.text()).toBe(AT_BOUND);
+    expect(cb.returnTo).toBe(AT_BOUND);
   });
 });
 

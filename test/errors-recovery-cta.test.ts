@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internalErrorHandler, maintenanceHandler, rateLimitExceeded } from "../src/errors";
 import type { Env } from "../src/env";
@@ -29,11 +29,11 @@ afterEach(() => {
 });
 
 function errors() {
-  const fixture = new Hono();
-  fixture.get("/429", (c) => rateLimitExceeded(c));
-  fixture.get("/500", (c) => internalErrorHandler(new Error("private fixture details"), c));
-  fixture.get("/503", maintenanceHandler());
-  return fixture;
+  return errorFixture((c) => {
+    if (c.req.path === "/429") return rateLimitExceeded(c);
+    if (c.req.path === "/503") return maintenanceHandler()(c);
+    return internalErrorHandler(new Error("private fixture details"), c);
+  });
 }
 
 function assertInviteCta(html: string) {

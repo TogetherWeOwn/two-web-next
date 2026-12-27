@@ -7,7 +7,6 @@
 // viewers, cookie-bearing guests and moderator sessions — that is the cache
 // isolation, and test/api-public-events.test.ts pins it. The session-gated
 // /events.json contract is untouched.
-import type { Hono } from "hono";
 import { dbFor } from "../admin/db";
 import { containsControlCharacters } from "../admin/validation-shared";
 import { alertRequestError } from "../alerts";
@@ -17,7 +16,7 @@ import type { Env } from "../env";
 import { varyAccept } from "../errors";
 import { robotsTagFor } from "../http/robots";
 import { getPublicApiEvent, listPublicApiEvents, type PublicApiEvent } from "../events/reads";
-import { honoReadWire, type EventReadWire } from "../events/read-request";
+import { type EventReadWire } from "../events/read-request";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import {
   exceedsCodePointLimit,
@@ -27,7 +26,7 @@ import {
 import { inviteDestination } from "../invite";
 import { wallDateIso, wallTimeHm } from "../islands/contracts";
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION } from "../mcp/identity";
-import { JOIN_INTRO } from "../screens/join";
+import { JOIN_INTRO } from "../home-copy";
 import {
   API_PUBLIC_BOUNDS,
   PUBLIC_API_GAME_MAX_LENGTH,
@@ -77,9 +76,7 @@ function unavailable(c: EventReadWire): Response {
  * values pass through, absurd ones cap at 86400, absent/unparseable values
  * fall back to 60), or null when the request is admitted. Stamps the
  * validated value on the context header too, not just the per-response one:
- * the guard chain already set a context-level Retry-After to the RAW upstream
- * value, and on routes with middleware Hono merges those stale context
- * headers over the returned response.
+ * overwrite any raw upstream Retry-After before sending the refusal.
  */
 export async function admissionRetryAfter(c: EventReadWire): Promise<number | null> {
   const limited = await c.admit();
@@ -395,7 +392,7 @@ export const publicApiHandlers = {
     const raw = readKey();
     if (!parsePublicEventId(raw))
       return apiError(c, "invalid_request", "That event key is not valid.", 422);
-    const key = apiPublicCacheKey("GET", c.req.path, "");
+    const key = apiPublicCacheKey("GET", `${PUBLIC_API_PATHS.events}/${raw}`, "");
     const hit = readApiPublicCache(key);
     if (hit) return cachedEntry(c, hit);
     const generation = apiPublicCacheGeneration();
@@ -455,16 +452,3 @@ export const publicApiHandlers = {
     return c.body(body, 200, { "content-type": "application/json" });
   },
 };
-
-export function registerPublicApiRoutes(app: Hono<{ Bindings: Env }>): void {
-  app.get(PUBLIC_API_PATHS.events, (c) => publicApiHandlers.events(honoReadWire(c)));
-  app.get(PUBLIC_API_PATHS.event, (c) =>
-    publicApiHandlers.event(honoReadWire(c), () => c.req.param("key")),
-  );
-
-  app.get(PUBLIC_API_PATHS.community, (c) => publicApiHandlers.community(honoReadWire(c)));
-
-  app.get(PUBLIC_API_PATHS.join, (c) => publicApiHandlers.join(honoReadWire(c)));
-
-  app.get(PUBLIC_API_PATHS.openApi, (c) => publicApiHandlers.openApi(honoReadWire(c)));
-}

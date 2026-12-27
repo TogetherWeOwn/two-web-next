@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { FALLBACK_INVITE } from "../src/invite";
 import type { DiscordEventsSource } from "../src/events/discord-transients";
 import { cookieFor, env, MEMBER } from "./helpers/member-data";

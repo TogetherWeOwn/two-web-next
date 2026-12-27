@@ -1,13 +1,13 @@
+import { renderKitEvents } from "../test/helpers/calendar-game-recovery";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import {
   MISSING_DISCORD,
-  PARTIAL_INVITE,
   PARTIAL_ORIGIN,
   PARTIAL_PATH,
   partialEvent,
-  partialHtml,
+  partialData,
   partialModel,
   RETRY_NAME,
 } from "../test/helpers/calendar-discord-partial";
@@ -71,12 +71,13 @@ async function fixture(context: BrowserContext, css = "") {
     traffic.push({ path: url.pathname + url.search, island: fragment });
     const q = url.searchParams.get("q") ?? "";
     ++tick;
-    let body = await partialHtml(
+    const data = partialData(
       partialModel({
         state: {
           view: !q && url.searchParams.get("view") === "calendar" ? "calendar" : "list",
           month: url.searchParams.get("month") ?? "2099-05",
           q,
+          game: "",
           past: url.searchParams.get("past") === "1",
           page: Number(url.searchParams.get("page") ?? 1),
         },
@@ -87,9 +88,9 @@ async function fixture(context: BrowserContext, css = "") {
       }),
       PARTIAL_ORIGIN,
       url.pathname + url.search,
-      undefined,
       new Date(Date.UTC(2099, 4, 1, 12, 0, 0, tick)),
     );
+    let { body } = await renderKitEvents(data, {}, false, fragment);
     if (fragment && state.badFragment)
       body = "<html><main>Malformed fixture response</main></html>";
     const pending = fragment ? held.shift() : undefined;
@@ -184,7 +185,7 @@ for (const { view, path } of [
       await expect(retry).toHaveCount(1);
       const href = await retry.getAttribute("href");
       expectSameState(href!, path);
-      await expect(root(page).locator(`a[href="${PARTIAL_INVITE}"]`)).toBeVisible();
+      await expect(notice(page).locator('a[href="/join"]')).toBeVisible();
       f.state.failed = false;
       await retry.focus();
       await Promise.all([page.waitForEvent("domcontentloaded"), retry.press("Enter")]);
@@ -407,7 +408,7 @@ test("partial calendar keeps retry before invite and shows grid scroll cues only
   const actions = notice(page).locator(".schedule-recovery-actions");
   await expect(actions.locator("a")).toHaveCount(2);
   await expect(actions.locator("a").first()).toHaveAccessibleName(RETRY_NAME);
-  await expect(actions.locator("a").last()).toHaveAttribute("href", PARTIAL_INVITE);
+  await expect(actions.locator("a").last()).toHaveAttribute("href", "/join");
 
   const hint = page.locator(".schedule-month-frame .schedule-month-hint");
   const scroll = page.getByTestId("events-calendar-scroll");

@@ -1,4 +1,5 @@
-import { Context } from "hono";
+import { type Context, requestContext } from "../http/context";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
@@ -6,7 +7,7 @@ import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import { writeUnavailable } from "./error-pages";
 import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
-import { adminFormPath, kitFeaturedAction } from "./kit-serving";
+import { adminWritePath, kitFeaturedAction } from "./kit-serving";
 import { featuredNotFound } from "./legacy-bookmarks";
 import type { QueuePreviewVars } from "./queue-preview";
 import { parseRecordId } from "./record-id";
@@ -41,11 +42,12 @@ export async function fetchKitFeaturedAction(
   actor: Actor,
   requestId: string,
 ): Promise<Response> {
-  const pathname = new URL(request.url).pathname;
-  const form = kitFeaturedAction(adminFormPath(pathname));
+  const raw = new URL(request.url).pathname;
+  const pathname = decodeRoutePath(raw);
+  const form = kitFeaturedAction(adminWritePath(pathname));
   if (request.method !== "POST" || !form) return new Response(null, { status: 404 });
 
-  const c = new Context<QueuePreviewVars>(request, { env, path: pathname });
+  const c = requestContext<QueuePreviewVars>(request, { env, path: pathname });
   c.set("requestId", requestId);
   c.set("adminActor", actor);
   try {
@@ -54,9 +56,9 @@ export async function fetchKitFeaturedAction(
     if (overCap) return overCap;
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
-    if (form.action === "create") return await submitFeaturedCreate(c, "ember");
-    const rawId = pathname.split("/")[3] ?? "";
-    if (form.action === "update") return await submitFeaturedUpdate(c, rawId, "ember");
+    if (form.action === "create") return await submitFeaturedCreate(c);
+    const rawId = decodeRouteParameter(raw.split("/")[3] ?? "");
+    if (form.action === "update") return await submitFeaturedUpdate(c, rawId);
     return await submitFeaturedAction(c, rawId, form.action);
   } catch (error) {
     if (!(error instanceof Error)) throw error;

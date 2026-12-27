@@ -1,9 +1,6 @@
-import type { Context, Next } from "hono";
-import { matchedRoutes } from "hono/route";
-import { observeHttpRequest, requestReference, setObservedRoute } from "./http/request-observation";
-import { selectRouteLabel } from "./http/route-labels";
-import { currentReleaseFields, setReleaseMetadata, type VersionMetadata } from "./release-tag";
-import { STAGING_APP_URL } from "./qa";
+import { requestReference, setObservedRoute } from "./http/request-observation";
+
+import { currentReleaseFields } from "./release-tag";
 
 export { newRequestId, safeRequestId } from "./http/request-log";
 export { requestReference, setObservedRoute } from "./http/request-observation";
@@ -48,61 +45,6 @@ export function createCalendarPhaseRecorder(now: () => number): CalendarPhaseRec
     },
     snapshot: () => ({ ...times }),
   };
-}
-
-declare module "hono" {
-  interface ContextVariableMap {
-    requestId: string;
-    calendarPhaseRecorder: CalendarPhaseRecorder | undefined;
-  }
-}
-
-export function requestRoute(c: Context): string {
-  return selectRouteLabel(
-    matchedRoutes(c).map((route) => route.path),
-    c.req.routeIndex,
-  );
-}
-
-export async function requestLog(c: Context, next: Next): Promise<void> {
-  const metadata = (c.env as { CF_VERSION_METADATA?: VersionMetadata } | undefined)
-    ?.CF_VERSION_METADATA;
-  await observeHttpRequest(c.req.raw, metadata, () => logHono(c, next));
-}
-
-async function logHono(c: Context, next: Next): Promise<Response> {
-  const started = performance.now();
-  // Hono may replace c.req.raw while buffering an upload.
-  const originalRequest = c.req.raw;
-  const requestId = requestReference(originalRequest);
-  c.set("requestId", requestId);
-  if (
-    (c.env as { APP_URL?: unknown } | undefined)?.APP_URL === STAGING_APP_URL &&
-    c.req.method === "GET" &&
-    c.req.path === "/events"
-  ) {
-    c.set(
-      "calendarPhaseRecorder",
-      createCalendarPhaseRecorder(() => performance.now()),
-    );
-  }
-  setReleaseMetadata(
-    (c.env as { CF_VERSION_METADATA?: { tag?: unknown } } | undefined)?.CF_VERSION_METADATA,
-  );
-  // Hono handles downstream exceptions before next resolves. Run this wrapper
-  // outermost so downstream response replacements are included in the status.
-  // Source: https://hono.dev/docs/guides/middleware#execution-order
-  await next();
-  c.header("x-request-id", requestId);
-  writeHttpRequestLog(
-    originalRequest,
-    requestId,
-    requestRoute(c),
-    c.res.status,
-    started,
-    c.get("calendarPhaseRecorder"),
-  );
-  return c.res;
 }
 
 export function writeHttpRequestLog(

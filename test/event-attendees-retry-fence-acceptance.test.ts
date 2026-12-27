@@ -1,8 +1,9 @@
+import { eventPageModel, renderEventDetail } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 
 type Listener = (event: FakeEvent) => void;
@@ -341,20 +342,19 @@ const baseEvent: PublicEvent = {
 
 type Attendee = { id: string; name: string };
 
+const baseModel = await eventPageModel({
+  e: baseEvent,
+  member: true,
+  appUrl: "https://next.example.test",
+});
 function renderPage(attendees: Attendee[], viewerGoing: boolean): string {
-  return String(
-    EventPage({
-      e: { ...baseEvent, goingCount: attendees.length },
-      member: true,
-      answer: viewerGoing ? { status: "going", syncedToDiscordAt: null } : null,
-      returnTo: `/e/${EVENT_KEY}`,
-      neighbors: { previous: null, next: null },
-      related: [],
-      attendees,
-      appUrl: "https://next.example.test",
-      jsonLd: "{}",
-    }),
-  );
+  return renderEventDetail({
+    ...baseModel,
+    goingCount: attendees.length,
+    goingOccupancy: attendees.length,
+    answer: viewerGoing ? { status: "going", syncedToDiscordAt: null } : null,
+    attendees,
+  });
 }
 
 interface PendingRequest {

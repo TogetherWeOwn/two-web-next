@@ -5,13 +5,12 @@ import {
   isHotzoneSignal,
   joinsRetentionNote,
   loadJoinsGrid,
-  priorGrid,
   type HeatGrid,
-  type HotzoneSignal,
 } from "./hotzones/aggregates";
 import { recordBoardView } from "./hotzones/board-log";
 import { observeHotzonesRead } from "./hotzones/read-observation";
 import { parseSeasonParam, type SeasonWindow } from "./hotzones/season";
+import { readVoiceHours, type VoiceHours } from "./hotzones/voice";
 import { kitPublicReadGuard, type KitPublicReadGuard } from "./kit-past-events";
 
 export type HotzonesGrid = { cells: HeatGrid; total: number; eventCount: number };
@@ -29,6 +28,7 @@ export interface HotzonesLoadArgs {
   setHeaders: (headers: Record<string, string>) => void;
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   loadJoinsGridFn?: LoadJoinsGrid;
+  readVoiceHoursFn?: typeof readVoiceHours;
   recordBoardViewFn?: RecordBoardView;
   requestId?: string | null;
 }
@@ -38,6 +38,7 @@ function branded(message: string, status: number): Error & { status: number } {
 }
 
 const NO_STORE = "private, no-store";
+const PUBLIC_HEADERS = { "cache-control": "public, max-age=300", vary: "Cookie" };
 
 function noStoreHeaders(): Record<string, string> {
   return { "cache-control": NO_STORE };
@@ -114,17 +115,17 @@ async function record(
 export async function loadHotzonesIndexData(args: HotzonesLoadArgs): Promise<{
   season: string;
   joins: HotzonesGrid;
-  voice: { cells: HeatGrid; total: number };
-  games: { cells: HeatGrid; total: number };
+  voice: VoiceHours;
   retentionNote: string | null;
   appUrl: string;
 }> {
   const { window, label } = seasonOrThrow(args.seasonParam, args.setHeaders);
-  const joins = await observeHotzonesRead(async (measure) => {
+  const { joins, voice } = await observeHotzonesRead(async (measure) => {
     const { db } = await measure("db_handle", () => dbOrUnavailable(args, "/hotzones"));
-    const joins = await measure("joins_grid", () =>
-      joinsOrUnavailable(args, db, window, "/hotzones"),
-    );
+    const [joins, voice] = await Promise.all([
+      measure("joins_grid", () => joinsOrUnavailable(args, db, window, "/hotzones")),
+      (args.readVoiceHoursFn ?? readVoiceHours)(args.env),
+    ]);
     await measure("board_view", () =>
       record(args, db, {
         boardKey: "hotzones",
@@ -133,31 +134,27 @@ export async function loadHotzonesIndexData(args: HotzonesLoadArgs): Promise<{
         resultCount: joins.total,
       }),
     );
-    return joins;
+    return { joins, voice };
   });
-  args.setHeaders({ "cache-control": "public, max-age=300", vary: "Cookie" });
+  args.setHeaders(PUBLIC_HEADERS);
   return {
     season: label,
     joins,
-    voice: priorGrid("voice"),
-    games: priorGrid("games"),
+    voice,
     retentionNote: joinsRetentionNote(window),
     appUrl: args.env.APP_URL,
   };
 }
 
+export type HotzoneSignalData = { season: string; appUrl: string } & (
+  | ({ signal: "joins"; retentionNote: string | null } & HotzonesGrid)
+  | { signal: "voice"; voice: VoiceHours }
+  | { signal: "games" }
+);
+
 export async function loadHotzoneSignalData(
   args: HotzonesLoadArgs & { signalParam: string },
-): Promise<{
-  signal: HotzoneSignal;
-  season: string;
-  cells: HeatGrid;
-  total: number;
-  eventCount: number;
-  retentionNote: string | null;
-  estimated: boolean;
-  appUrl: string;
-}> {
+): Promise<HotzoneSignalData> {
   const { window, label } = seasonOrThrow(args.seasonParam, args.setHeaders);
   const signal = args.signalParam;
   if (!isHotzoneSignal(signal)) {
@@ -165,44 +162,25 @@ export async function loadHotzoneSignalData(
     throw hotzoneSignalNotFound();
   }
   const { db } = await dbOrUnavailable(args, "/hotzones/:signal");
-  if (signal === "joins") {
-    const joins = await joinsOrUnavailable(args, db, window, "/hotzones/:signal");
-    await record(args, db, {
-      boardKey: "hotzones/joins",
+  const page = { season: label, appUrl: args.env.APP_URL };
+  const viewed = (resultCount: number) =>
+    record(args, db, {
+      boardKey: `hotzones/${signal}`,
       scope: "overall",
       season: label,
-      resultCount: joins.total,
+      resultCount,
     });
-    args.setHeaders({ "cache-control": "public, max-age=300", vary: "Cookie" });
-    return {
-      signal,
-      season: label,
-      cells: joins.cells,
-      total: joins.total,
-      eventCount: joins.eventCount,
-      retentionNote: joinsRetentionNote(window),
-      estimated: false,
-      appUrl: args.env.APP_URL,
-    };
+  if (signal === "joins") {
+    const joins = await joinsOrUnavailable(args, db, window, "/hotzones/:signal");
+    await viewed(joins.total);
+    args.setHeaders(PUBLIC_HEADERS);
+    return { ...page, signal, ...joins, retentionNote: joinsRetentionNote(window) };
   }
-  const prior = priorGrid(signal);
-  await record(args, db, {
-    boardKey: `hotzones/${signal}`,
-    scope: "overall",
-    season: label,
-    resultCount: prior.total,
-  });
-  args.setHeaders({ "cache-control": "public, max-age=300", vary: "Cookie" });
-  return {
-    signal,
-    season: label,
-    cells: prior.cells,
-    total: prior.total,
-    eventCount: 0,
-    retentionNote: null,
-    estimated: true,
-    appUrl: args.env.APP_URL,
-  };
+  const voice =
+    signal === "voice" ? await (args.readVoiceHoursFn ?? readVoiceHours)(args.env) : null;
+  await viewed(0);
+  args.setHeaders(PUBLIC_HEADERS);
+  return voice ? { ...page, signal: "voice", voice } : { ...page, signal: "games" };
 }
 
 export async function dispatchHotzonesRequest(

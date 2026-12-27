@@ -1,15 +1,15 @@
-import { Hono } from "hono";
+import { renderEventsPage } from "./helpers/kit-events-html";
+import app from "./app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { loadCalendarPageModel, resolveCalendarInput } from "../src/events/page-models.server";
 import { listCalendarPast, listUpcoming, listUpcomingForMonth } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
 import {
   MISSING_DISCORD,
   partialEvent,
-  partialHtml,
+  partialData,
   partialModel,
 } from "./helpers/calendar-discord-partial";
 import { renderKitEvents } from "./helpers/calendar-game-recovery";
@@ -33,13 +33,6 @@ const env = {
   ADMIN_DB: db,
   DISCORD_EVENTS: discord,
 } as unknown as Env;
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => null,
-  async () => null,
-);
-
 function notices(html: string): string[] {
   return [
     ...html.matchAll(
@@ -57,16 +50,15 @@ beforeEach(() => {
 });
 
 describe("partial-source empty month", () => {
-  it.each(["Hono", "Kit"] as const)(
+  it.each(["document", "compiled page"] as const)(
     "%s announces both an unreadable page and the missing Discord source",
     async (adapter) => {
       const model = partialModel({ upcoming: [], past: [] });
-      const html = await partialHtml(
-        model,
-        undefined,
-        undefined,
-        adapter === "Kit" ? renderKitEvents : undefined,
-      );
+      const data = partialData(model);
+      const html =
+        adapter === "compiled page"
+          ? (await renderKitEvents(data, {})).body
+          : await renderEventsPage(data);
       const status = html.match(/data-testid="events-search-status">([\s\S]*?)<\/p>/)?.[1] ?? "";
       expect(html).toContain('data-testid="events-page-unreadable"');
       expect(status).toContain("Events on page 2 can");
@@ -109,7 +101,7 @@ describe("partial-source empty month", () => {
 });
 
 describe("failed-empty notice precedence", () => {
-  for (const adapter of ["Hono", "Kit"] as const) {
+  for (const adapter of ["document", "compiled page"] as const) {
     it.each(["empty calendar", "past-only search"] as const)(
       `${adapter} renders only the full error for a failed %s`,
       async (scenario) => {
@@ -135,7 +127,7 @@ describe("failed-empty notice precedence", () => {
         }
 
         let html: string;
-        if (adapter === "Kit") {
+        if (adapter === "compiled page") {
           const model = await loadCalendarPageModel({
             db,
             input: resolveCalendarInput(input),
@@ -143,7 +135,7 @@ describe("failed-empty notice precedence", () => {
             discord,
             now: new Date("2099-05-01T12:00:00Z"),
           });
-          html = await partialHtml(model, undefined, undefined, renderKitEvents);
+          html = (await renderKitEvents(partialData(model), {})).body;
         } else {
           const response = await app.request(
             `/events?${new URLSearchParams(input)}`,

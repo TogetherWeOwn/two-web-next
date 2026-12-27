@@ -1,6 +1,6 @@
-import { parseSigned } from "hono/utils/cookie";
+import { parseSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { resolveRouteOwner } from "../src/route-ownership";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -168,7 +168,7 @@ describe("released Kit member documents: real ownership, bridge, audit and SSR",
     );
   });
 
-  it("keeps public documents session-free and profile twins held on the shipped dispatcher", async () => {
+  it("keeps public documents session-free and profile writes with their endpoint", async () => {
     const f = kitMemberAuthFixture(render);
     const response = await f.request("/hotzones");
     expect(response.status).toBe(200);
@@ -176,9 +176,9 @@ describe("released Kit member documents: real ownership, bridge, audit and SSR",
     expect(controllers(await response.text())).toHaveLength(0);
     expect(f.state.sessionReads).toBe(0);
     expect(resolveRouteOwner({ method: "GET", path: BOARD })).toBe("kit");
-    expect(resolveRouteOwner({ method: "GET", path: "/profile" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: OTHER_PROFILE })).toBe("hono");
-    expect(resolveRouteOwner({ method: "PATCH", path: OTHER_PROFILE })).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/profile" })).toBe("kit");
+    expect(resolveRouteOwner({ method: "GET", path: OTHER_PROFILE })).toBe("kit");
+    expect(resolveRouteOwner({ method: "PATCH", path: OTHER_PROFILE })).toBe("unmatched");
   });
 });
 

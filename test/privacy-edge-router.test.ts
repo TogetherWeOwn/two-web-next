@@ -1,7 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { renderPrivacyAtEdge } from "../src/privacy-edge-render";
 import router from "../src/privacy-edge-router";
-import { dispatchHookRequest } from "../src/route-ownership";
 
 const origin = "https://togetherweown.com";
 const url = `${origin}/privacy`;
@@ -40,21 +38,6 @@ it("routes clean anonymous navigation to Kit and forwards bypasses unchanged", a
   }
   expect(originFetch).toHaveBeenCalledTimes(5);
   expect(edgeFetch).toHaveBeenCalledTimes(1);
-});
-
-it("uses the Kit document only while the request is marked for edge rendering", async () => {
-  const request = new Request(url);
-  const event = { request, url: new URL(url), route: { id: "/privacy" } };
-  const deps = {
-    appUrl: origin,
-    honoFetch: async () => new Response("ordinary privacy"),
-    resolve: async () => new Response("Kit privacy"),
-  };
-  const dispatch = () => dispatchHookRequest(event, deps);
-
-  expect(await (await dispatch()).text()).toBe("ordinary privacy");
-  expect(await (await renderPrivacyAtEdge(request, dispatch)).text()).toBe("Kit privacy");
-  expect(await (await dispatch()).text()).toBe("ordinary privacy");
 });
 
 it("forwards HEAD without asking the document cache", async () => {

@@ -1,5 +1,7 @@
 // route-inventory: GET /rules
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { htmlText as text } from "./helpers/html-text";
+import app from "./helpers/site-app";
 import { mdRules } from "../src/ai-friendly/md";
 import * as rulesContent from "../src/rules-content";
 import { RULES } from "../src/rules-content";
@@ -11,48 +13,6 @@ import {
   RULE_ORIGIN,
 } from "./helpers/rules-anchor-fixture";
 
-const text = (html: string) => {
-  let stripped = "";
-  let i = 0;
-  while (i < html.length) {
-    if (html.startsWith("<!--", i)) {
-      const end = html.indexOf("-->", i + 4);
-      if (end !== -1) {
-        i = end + 3;
-        continue;
-      }
-    }
-    if (html[i] === "<") {
-      const close = html.indexOf(">", i + 1);
-      if (close !== -1) {
-        i = close + 1;
-        continue;
-      }
-      stripped += "<";
-      i += 1;
-      continue;
-    }
-    const next = html.indexOf("<", i);
-    if (next === -1) {
-      stripped += html.slice(i);
-      break;
-    }
-    stripped += html.slice(i, next);
-    i = next;
-  }
-  let decoded = "";
-  let at = 0;
-  while (true) {
-    const found = stripped.indexOf("&amp;", at);
-    if (found === -1) {
-      decoded += stripped.slice(at);
-      break;
-    }
-    decoded += stripped.slice(at, found) + "&";
-    at = found + 5;
-  }
-  return decoded.trim();
-};
 const attribute = (tag: string, name: string) =>
   tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1] ?? "";
 const items = (html: string) => {
@@ -108,105 +68,108 @@ afterAll(() => {
   fixture?.close();
 });
 
-for (const renderer of ["Hono", "Kit"] as const) {
-  describe(`${renderer} stable house-rule addresses`, () => {
-    it("RULE-01 indexes all five rules with native, descriptive jump links", async () => {
-      const { html } = await fixture.render(renderer);
-      const links = jumpLinks(html);
-      expect(links).toHaveLength(5);
-      const ids = idsForRules(html);
-      expect(links.map((link) => attribute(link, "href"))).toEqual(ids.map((id) => `#${id}`));
-      links.forEach((link, index) => {
-        expect(accessibleName(link, html)).toContain(RULE_COPY[index]![0]);
-        expect(attribute(link, "onclick")).toBe("");
-        expect(attribute(link, "tabindex")).not.toBe("-1");
-        expect(attribute(link, "aria-hidden")).not.toBe("true");
-      });
-    });
-
-    it("RULE-02 gives every rule a unique descriptive permalink backed by shared content identity", async () => {
-      const { html } = await fixture.render(renderer);
-      expect(items(html)).toHaveLength(5);
-      const ids = idsForRules(html);
-      expect(new Set(ids).size).toBe(5);
-      const allIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]!);
-      ids.forEach((id, index) => {
-        expect(id).toMatch(/^[a-zA-Z][a-zA-Z0-9_-]*$/);
-        expect(allIds.filter((candidate) => candidate === id)).toHaveLength(1);
-        expect(dataStrings(rulesContent), "identity lives with the shared rule data").toContain(id);
-        const links = [...items(html)[index]!.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)]
-          .map(([value]) => value)
-          .filter((link) => attribute(link, "href") === `#${id}`);
-        expect(links).toHaveLength(1);
-        expect(accessibleName(links[0]!, html)).toContain(RULE_COPY[index]![0]);
-        expect(attribute(links[0]!, "tabindex")).not.toBe("-1");
-        expect(attribute(links[0]!, "aria-hidden")).not.toBe("true");
-      });
-    });
-
-    it("RULE-03 retains addresses after fixture copy edits, including a long title", async () => {
-      const before = idsForRules((await fixture.render(renderer)).html);
-      const { html } = await fixture.render(renderer, changedRuleRows());
-      expect(html).toContain(LONG_RULE_LABEL);
-      expect(html).toContain("Different fixture wording; the same rule must keep its address.");
-      expect(idsForRules(html)).toEqual(before);
-      expect(accessibleName(jumpLinks(html)[1]!, html)).toContain(LONG_RULE_LABEL);
-    });
-
-    it("RULE-04 retains addresses when shared fixture order changes", async () => {
-      const before = idsForRules((await fixture.render(renderer)).html);
-      const { html } = await fixture.render(renderer, changedRuleRows(true));
-      expect(text(items(html)[0]!)).toContain(RULE_COPY[4][0]);
-      expect(idsForRules(html)).toEqual([...before].reverse());
-      expect(jumpLinks(html).map((link) => attribute(link, "href"))).toEqual(
-        [...before].reverse().map((id) => `#${id}`),
-      );
-    });
-
-    it("RULE-05 preserves exact policy copy/order, list semantics, heading hash, stamp and actions", async () => {
-      const { html } = await fixture.render(renderer);
-      expect(html).toMatch(/<h1\b[^>]*id="rules-heading"[^>]*>House rules<\/h1>/);
-      const rows = items(html);
-      expect(rows).toHaveLength(5);
-      rows.forEach((item, index) => {
-        expect(text(item.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "")).toContain(
-          RULE_COPY[index]![0],
-        );
-        expect(text(item.match(/<p\b[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? "")).toBe(RULE_COPY[index]![1]);
-      });
-      expect(html).toContain('<time datetime="2026-09-01">1 September 2026</time>');
-      expect(html).toMatch(
-        /<a\b[^>]*href="\/join"[^>]*data-testid="rules-join"[^>]*>Join with Discord<\/a>/,
-      );
-      expect(html).toContain('href="/">Back to the homepage</a>');
-      expect((await fixture.render(renderer, RULES, "invalid-date")).html).not.toContain(
-        "rules-last-updated",
-      );
-    });
-
-    it("RULE-06 remains a public, script-free page when session/DB bindings are unavailable", async () => {
-      const { html, status, headers } = await fixture.render(renderer);
-      expect(status).toBe(200);
-      expect(headers["cache-control"]).toBe("public, max-age=3600");
-      expect(headers["set-cookie"]).toBeUndefined();
-      expect(html).toContain(`rel="canonical" href="${RULE_ORIGIN}/rules"`);
-      expect(html).not.toMatch(/<script\b/i);
-      if (renderer === "Kit") {
-        expect(fixture.csr).toBe(false);
-        expect(
-          fixture.modules.filter((module) => /(?:^|\/)(?:db|sessions?)(?:[/.]|$)/i.test(module)),
-        ).toEqual([]);
-      }
+describe("Stable house-rule addresses", () => {
+  it("RULE-01 indexes all five rules with native, descriptive jump links", async () => {
+    const { html } = await fixture.render();
+    const links = jumpLinks(html);
+    expect(links).toHaveLength(5);
+    const ids = idsForRules(html);
+    expect(links.map((link) => attribute(link, "href"))).toEqual(ids.map((id) => `#${id}`));
+    links.forEach((link, index) => {
+      expect(accessibleName(link, html)).toContain(RULE_COPY[index]![0]);
+      expect(attribute(link, "onclick")).toBe("");
+      expect(attribute(link, "tabindex")).not.toBe("-1");
+      expect(attribute(link, "aria-hidden")).not.toBe("true");
     });
   });
-}
 
-it("RULE-08 preserves the same shareable addresses across both renderers", async () => {
-  const hono = (await fixture.render("Hono")).html;
-  const kit = (await fixture.render("Kit")).html;
-  const ids = idsForRules(hono);
-  expect(ids).toHaveLength(5);
-  expect(idsForRules(kit)).toEqual(ids);
+  it("RULE-02 gives every rule a unique descriptive permalink backed by shared content identity", async () => {
+    const { html } = await fixture.render();
+    expect(items(html)).toHaveLength(5);
+    const ids = idsForRules(html);
+    expect(new Set(ids).size).toBe(5);
+    const allIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]!);
+    ids.forEach((id, index) => {
+      expect(id).toMatch(/^[a-zA-Z][a-zA-Z0-9_-]*$/);
+      expect(allIds.filter((candidate) => candidate === id)).toHaveLength(1);
+      expect(dataStrings(rulesContent), "identity lives with the shared rule data").toContain(id);
+      const links = [...items(html)[index]!.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)]
+        .map(([value]) => value)
+        .filter((link) => attribute(link, "href") === `#${id}`);
+      expect(links).toHaveLength(1);
+      expect(accessibleName(links[0]!, html)).toContain(RULE_COPY[index]![0]);
+      expect(attribute(links[0]!, "tabindex")).not.toBe("-1");
+      expect(attribute(links[0]!, "aria-hidden")).not.toBe("true");
+    });
+  });
+
+  it("RULE-03 retains addresses after fixture copy edits, including a long title", async () => {
+    const before = idsForRules((await fixture.render()).html);
+    const { html } = await fixture.render(changedRuleRows());
+    expect(html).toContain(LONG_RULE_LABEL);
+    expect(html).toContain("Different fixture wording; the same rule must keep its address.");
+    expect(idsForRules(html)).toEqual(before);
+    expect(accessibleName(jumpLinks(html)[1]!, html)).toContain(LONG_RULE_LABEL);
+  });
+
+  it("RULE-04 retains addresses when shared fixture order changes", async () => {
+    const before = idsForRules((await fixture.render()).html);
+    const { html } = await fixture.render(changedRuleRows(true));
+    expect(text(items(html)[0]!)).toContain(RULE_COPY[4][0]);
+    expect(idsForRules(html)).toEqual([...before].reverse());
+    expect(jumpLinks(html).map((link) => attribute(link, "href"))).toEqual(
+      [...before].reverse().map((id) => `#${id}`),
+    );
+  });
+
+  it("RULE-05 preserves exact policy copy/order, list semantics, heading hash, stamp and actions", async () => {
+    const { html } = await fixture.render();
+    expect(html).toMatch(/<h1\b[^>]*id="rules-heading"[^>]*>House rules<\/h1>/);
+    const rows = items(html);
+    expect(rows).toHaveLength(5);
+    rows.forEach((item, index) => {
+      expect(text(item.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "")).toContain(
+        RULE_COPY[index]![0],
+      );
+      expect(text(item.match(/<p\b[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? "")).toBe(RULE_COPY[index]![1]);
+    });
+    expect(html).toContain('<time datetime="2026-09-01">1 September 2026</time>');
+    expect(html).toMatch(
+      /<a\b[^>]*href="\/join"[^>]*data-testid="rules-join"[^>]*>Join with Discord<\/a>/,
+    );
+    expect(html).toContain('href="/">Back to the homepage</a>');
+    expect((await fixture.render(RULES, "invalid-date")).html).not.toContain("rules-last-updated");
+  });
+
+  it("RULE-06 remains a public, script-free page when session/DB bindings are unavailable", async () => {
+    const { html, status, headers } = await fixture.render();
+    expect(status).toBe(200);
+    expect(headers["cache-control"]).toBe("public, max-age=3600");
+    expect(headers["set-cookie"]).toBeUndefined();
+    expect(html).toContain(`rel="canonical" href="${RULE_ORIGIN}/rules"`);
+    expect(html).not.toMatch(/<script\b/i);
+    expect(fixture.csr).toBe(false);
+    expect(
+      fixture.modules.filter((module) => /(?:^|\/)(?:db|sessions?)(?:[/.]|$)/i.test(module)),
+    ).toEqual([]);
+  });
+});
+
+it("RULE-08 keeps published links stable on the served page", async () => {
+  const response = await app.request(
+    "/rules",
+    { headers: { cookie: "session=untrusted-visitor" } },
+    { APP_URL: RULE_ORIGIN },
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("set-cookie")).toBeNull();
+  expect(idsForRules(await response.text())).toEqual([
+    "rule-adults-only",
+    "rule-respect",
+    "rule-voice",
+    "rule-fair-play",
+    "rule-moderators",
+  ]);
 });
 
 it("RULE-07 keeps Markdown policy wording and order truthful after identity is added", () => {

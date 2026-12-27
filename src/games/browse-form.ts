@@ -223,6 +223,7 @@ export function gamesFilterForm(
           : "/games"
         : null,
     active: query.params.length > 0,
+    filtered: query.params.some(([name]) => name !== "q" && name !== "preset"),
     removals: refinementRemovals(query, deals, sort, deckAvailable),
   };
 }

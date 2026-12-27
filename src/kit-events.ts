@@ -1,4 +1,4 @@
-import { alertRequestError } from "./alerts";
+import { alertRequestError, exceptionClass } from "./alerts";
 import type { Db } from "./db/index";
 import type { Env, HeaderSession } from "./env";
 import {
@@ -21,10 +21,14 @@ import {
   type CalendarPageInput,
   type CalendarPageModel,
 } from "./events/page-models.server";
+import { getMemberHomeRsvps } from "./events/member-home-rsvps";
+import { isTransient } from "./events/pages-calendar-row";
 import { fetchPublicReadGuard } from "./events/routes-shared";
 import type { DiscordEventsSource } from "./events/discord-transients-types";
 import { catalogBuildEnabled } from "./games/routes";
 import { inviteDestination } from "./invite";
+import { isOwnRsvpStatus, type OwnRsvpStatus } from "./islands/contracts";
+import { safeRequestId } from "./request-log";
 import type { JoinResult } from "./return-journey";
 import { canonicalUrl } from "./seo";
 
@@ -35,6 +39,7 @@ export type KitEventsGuard = (
 ) => Promise<Response | null>;
 
 export interface KitEventsSession {
+  userId: string;
   username: string;
   member: boolean;
   moderator: boolean;
@@ -95,8 +100,7 @@ export async function dispatchEventsRequest(
   const limited = await guard(request, env, requestId);
   if (limited) return limited;
 
-  // Kit data requests still execute the read guard/load but their JSON payload
-  // is not the HTML representation cached by Hono.
+  // Kit data requests run admission and load but cannot reuse HTML.
   const htmlRequest = url.pathname === "/events";
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
   const edgeDocument =
@@ -131,8 +135,7 @@ export async function dispatchEventsRequest(
         hit.cacheControl.replace(/max-age=\d+/, `max-age=${hit.maxAgeSeconds}`),
       );
       // The entry stores no content type and a string body defaults to
-      // text/plain; name the cached HTML exactly as Hono's c.html() does so
-      // repeat guests render the page instead of its source.
+      // text/plain. Set HTML explicitly on cache hits.
       headers.set("content-type", "text/html; charset=UTF-8");
       if (hit.vary) headers.set("vary", hit.vary);
       if (edgeDocument) headers.set(EVENTS_EDGE_EXPIRY, String(hit.expiresAt));
@@ -210,6 +213,7 @@ export type KitEventsModelFor = (args: {
   linkCatalogGame: boolean;
   discord: DiscordEventsSource;
   now: Date;
+  requestId?: string;
 }) => Promise<CalendarPageModel>;
 
 export interface KitEventsLoadArgs {
@@ -239,7 +243,31 @@ export interface KitEventsLoadData extends CalendarPageModel {
   canonical: string;
   loginReturnTo: string;
   joinResult: JoinResult | null;
+  /** The member's own answers by event key. Absent when nobody asked or the read failed. */
+  ownRsvps?: ReadonlyMap<string, OwnRsvpStatus>;
   queryTooLong: false;
+}
+
+/** The schedule still serves without these, so a failed read hides the RSVP column. */
+async function ownRsvpsFor(
+  db: Db,
+  userId: string,
+  rows: CalendarPageModel["upcoming"],
+  requestId: string | undefined,
+): Promise<KitEventsLoadData["ownRsvps"]> {
+  try {
+    const keys = rows.flatMap((row) => (isTransient(row) ? [] : [row.eventKey]));
+    const answers = await getMemberHomeRsvps(db, userId, keys);
+    const own = new Map<string, OwnRsvpStatus>();
+    for (const [key, { status }] of answers) if (isOwnRsvpStatus(status)) own.set(key, status);
+    return own;
+  } catch (err) {
+    console.warn("Own RSVPs unavailable; serving the schedule without them.", {
+      request_id: safeRequestId(requestId),
+      exception: exceptionClass(err),
+    });
+    return undefined;
+  }
 }
 
 export async function loadEventsPage(
@@ -309,10 +337,16 @@ export async function loadEventsPage(
       linkCatalogGame: catalogBuildEnabled() && env.IGDB_GAMES_ENABLED === "true",
       discord: discordForFn(env),
       now,
+      requestId,
     });
   } catch (err) {
     reportEventsLoadFailure(err, setHeaders, vary, requestId, method);
   }
+
+  const ownRsvps =
+    session?.member && model.state.view === "list"
+      ? await ownRsvpsFor(db, session.userId, model.upcoming, requestId)
+      : undefined;
 
   if (joinResult && method === "GET") deleteJoinCookie();
 
@@ -337,6 +371,7 @@ export async function loadEventsPage(
     canonical: canonicalUrl(env.APP_URL, "/events"),
     loginReturnTo: url.pathname + url.search,
     joinResult,
+    ownRsvps,
     queryTooLong: false,
   };
 }

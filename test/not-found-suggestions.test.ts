@@ -1,8 +1,8 @@
-import { Hono } from "hono";
-import { jsx } from "hono/jsx/jsx-runtime";
+import { errorFixture } from "./helpers/error-response";
+import { renderSitePage } from "../src/site-page";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NotFoundPage } from "../src/errors";
+
 import app from "./app";
 import * as adminDb from "../src/admin/db";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -18,22 +18,24 @@ const event = {
 
 describe("404 recovery markup", () => {
   it("renders escaped event links and machine-readable dates", async () => {
-    const app = new Hono();
-    app.get("/", (c) => c.html(jsx(NotFoundPage, { suggestions: [event] }).toString(), 404));
+    const app = errorFixture(async (c) =>
+      c.html(await renderSitePage({ kind: "error", code: 404, suggestions: [event] }), 404),
+    );
     const res = await app.request("/");
     const html = await res.text();
     expect(res.status).toBe(404);
     expect(html).toContain('content="noindex, nofollow"');
     expect(html).toContain('href="/e/game-night"');
-    expect(html).toContain("Game night &lt;friends&gt;");
-    expect(html).toContain("Discord &lt;lobby&gt;");
+    expect(html).toContain("Game night &lt;friends>");
+    expect(html).toContain("Discord &lt;lobby>");
     expect(html).toContain('datetime="2026-10-01T18:00:00.000Z"');
     expect(html).not.toContain('data-testid="error-events-empty"');
   });
 
   it("offers a labelled GET search and browse link without any suggestions", async () => {
-    const app = new Hono();
-    app.get("/", (c) => c.html(jsx(NotFoundPage, {}).toString(), 404));
+    const app = errorFixture(async (c) =>
+      c.html(await renderSitePage({ kind: "error", code: 404, suggestions: [] }), 404),
+    );
     const res = await app.request("/");
     const html = await res.text();
     expect(res.status).toBe(404);

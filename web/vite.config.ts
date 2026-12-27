@@ -21,6 +21,9 @@ export default defineConfig({
     ...(retirement ? [retirement.plugin] : []),
     sveltekit({
       adapter: retirement?.adapter ?? cloudflare,
+      // A refusal is rendered at an internal path and served at the visitor's,
+      // so its stylesheet links cannot be relative.
+      paths: { relative: false },
       csrf: { trustedOrigins: ["*"] },
       experimental: { remoteFunctions: false },
     }),
@@ -60,7 +63,7 @@ export default defineConfig({
               groups: [
                 {
                   name: "site-shell",
-                  test: /\/(?:src\/brand-lockup\.ts|web\/src\/lib\/(?:SiteHeader|ErrorShell)\.svelte)$/,
+                  test: /\/(?:src\/brand-lockup\.ts|web\/src\/lib\/(?:EmberHeader|ErrorShell)\.svelte)$/,
                 },
                 {
                   name: "admin-errors",
@@ -68,11 +71,11 @@ export default defineConfig({
                 },
                 {
                   name: "content",
-                  test: /\/(?:src\/(?:screens\/(?:about|faq|rules|privacy|join)\.tsx|(?:about|faq|rules|privacy)-content\.ts)|web\/src\/(?:lib\/ContentLeaf\.svelte|routes\/(?:about|faq|rules|privacy|join)\/\+page\.svelte))$/,
+                  test: /\/(?:src\/(?:about|faq|rules|privacy)-content\.ts|web\/src\/(?:lib\/ContentLeaf\.svelte|routes\/(?:about|faq|rules|privacy|join)\/\+page\.svelte))$/,
                 },
                 {
                   name: "admin",
-                  test: /\/(?:src\/(?:admin\/|index\.tsx$)|web\/src\/routes\/(?:\+page\.svelte$|admin\/.*\.svelte$))/,
+                  test: /\/(?:src\/admin\/|web\/src\/routes\/(?:\+page\.svelte$|admin\/.*\.svelte$))/,
                 },
                 {
                   name: "profiles",

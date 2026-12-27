@@ -283,7 +283,7 @@ const MEMBER_BUCKETS = [
   { prefix: "rsvp-write", constructedIn: "src/events/rsvp.ts", prunedIn: "src/events/rsvp.ts" },
   {
     prefix: "profile-write",
-    constructedIn: "src/profiles/routes-admission.ts",
+    constructedIn: "src/profiles/patch-core.ts",
     prunedIn: "src/http/throttle.ts",
   },
 ] as const;

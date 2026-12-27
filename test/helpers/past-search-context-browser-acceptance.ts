@@ -1,11 +1,12 @@
 // route-inventory: GET /events/past
+import { siteApp } from "./site-app";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
 import { __resetAnonEventCacheForTests } from "../../src/events/anon-cache";
@@ -17,10 +18,6 @@ import {
   archiveEnv,
   archiveReadFixture,
   archiveRow,
-  archiveTwins,
-  compileArchiveKit,
-  requestArchive,
-  type ArchiveTwin,
 } from "./past-archive-search-acceptance";
 
 export function registerPastSearchContextAcceptance(getBrowser: () => Browser): void {
@@ -30,13 +27,8 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
     const pathFor = (q: string, page = 1) =>
       `/events/past?${new URLSearchParams({ q, page: String(page) })}`;
     const root = (page: Page) => page.locator('[data-island="past-events"]');
-    let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
     let context: BrowserContext | undefined;
 
-    beforeAll(async () => {
-      kit = await compileArchiveKit();
-    });
-    afterAll(() => kit?.dispose());
     beforeEach(() => {
       __resetAnonEventCacheForTests();
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -153,10 +145,10 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       }
     });
 
-    async function documentFor(twin: ArchiveTwin, rows: PublicEvent[], q: string) {
+    async function documentFor(rows: PublicEvent[], q: string) {
       const source = archiveReadFixture();
       source.replaceRows(rows);
-      const response = await requestArchive(twin, pathFor(q), source.env, kit);
+      const response = await siteApp.request(pathFor(q), {}, source.env);
       expect(response.status).toBe(200);
       context = await getBrowser().newContext({
         javaScriptEnabled: false,
@@ -194,13 +186,13 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       { id: "folded-offset", q: "orbital", description: "İ 👩🏽‍🚀 before ORBITAL after." },
     ];
 
-    describe.each(archiveTwins)("%s archive match context", (twin) => {
+    describe("Kit archive match context", () => {
       it.each([null, ""])(
         "PSC-001 highlights the complete title with description=%j and keeps its native detail link",
         async (description) => {
           const title = `${"A complete title — ".repeat(10)}ORBITAL finale`;
           const row = archiveRow(1, { title, description });
-          const { page } = await documentFor(twin, [row], "orbital");
+          const { page } = await documentFor([row], "orbital");
           const [card] = await cards(page);
           expect(card?.title).toBe(title);
           expect(card?.href).toBe("/e/archive-match-1?archivePage=1&archiveQuery=orbital");
@@ -213,7 +205,7 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       it("PSC-013 escapes hostile title text while marking its literal matching span", async () => {
         const q = '<svg onload="alert(1)">';
         const title = `Read ${q} literally & safely`;
-        const { page } = await documentFor(twin, [archiveRow(1, { title, description: null })], q);
+        const { page } = await documentFor([archiveRow(1, { title, description: null })], q);
         const [card] = await cards(page);
         expect(card?.title).toBe(title);
         expect(card?.href).toBe(
@@ -225,7 +217,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
 
       it("PSC-002 explains a description-only match with semantic text, not the query echo", async () => {
         const { page } = await documentFor(
-          twin,
           [
             archiveRow(1, {
               title: "A different-looking title",
@@ -244,7 +235,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       it("PSC-003 centers a bounded passage on a late match instead of showing the leading text", async () => {
         const description = `${"Opening background 🚀. ".repeat(100)}Teammates ORBITAL regroup here. ${"Later background. ".repeat(100)}`;
         const { page } = await documentFor(
-          twin,
           [archiveRow(1, { title: "Unrelated title", description })],
           "orbital",
         );
@@ -262,7 +252,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
         async (prefix) => {
           const description = `${"🚀".repeat(prefix)} before 🛰 after ${"🌌".repeat(400)}`;
           const { page } = await documentFor(
-            twin,
             [archiveRow(1, { title: "Launch notes", description })],
             "🛰",
           );
@@ -278,11 +267,7 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       it.each(literalCases)(
         "PSC-005 $id is literal and the original matching text is marked",
         async ({ q, description, id }) => {
-          const { page } = await documentFor(
-            twin,
-            [archiveRow(1, { title: "Notes", description })],
-            q,
-          );
+          const { page } = await documentFor([archiveRow(1, { title: "Notes", description })], q);
           const [card] = await cards(page);
           expect(card?.injected).toBe(0);
           expect(card?.excerpts).toHaveLength(1);
@@ -295,7 +280,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
 
       it("PSC-006 marks locatable occurrences in both the full title and the passage", async () => {
         const { page } = await documentFor(
-          twin,
           [
             archiveRow(1, {
               title: "ORBITAL plans",
@@ -315,7 +299,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       it("PSC-014 windows around the first of two distant matches and excludes the later occurrence", async () => {
         const description = `First crew ORBITAL launch. ${"🚀".repeat(400)} Last crew orbital landing.`;
         const { page } = await documentFor(
-          twin,
           [archiveRow(1, { title: "Launch notes", description })],
           "orbital",
         );
@@ -333,7 +316,6 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       it("PSC-007 admits a maximum-length supplementary query and never clips its matching span", async () => {
         const q = "🛰".repeat(255);
         const { page } = await documentFor(
-          twin,
           [
             archiveRow(1, {
               title: "Long search notes",
@@ -368,12 +350,7 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
             ],
           };
         }) as unknown as Db;
-        const response = await requestArchive(
-          twin,
-          pathFor("sql-locale-only"),
-          archiveEnv(db),
-          kit,
-        );
+        const response = await siteApp.request(pathFor("sql-locale-only"), {}, archiveEnv(db));
         expect(response.status).toBe(200);
         context = await getBrowser().newContext({ javaScriptEnabled: false });
         await context.route("**/*", (route) => route.abort("blockedbyclient"));
@@ -396,7 +373,7 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
           title: "ORBITAL",
           description: "Description disclosure sentinel ORBITAL.",
         });
-        const { page, source } = await documentFor(twin, [row], "");
+        const { page, source } = await documentFor([row], "");
         const [ordinary] = await cards(page);
         expect(ordinary?.excerpts).toEqual([]);
         expect(ordinary?.titleMarks).toEqual([]);
@@ -404,10 +381,10 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
         const scripts = await page
           .locator("script[src]")
           .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("src")));
-        const blank = await requestArchive(twin, pathFor("  \0  "), source.env, kit);
+        const blank = await siteApp.request(pathFor("  \0  "), {}, source.env);
         await page.setContent(await blank.text());
         expect((await cards(page))[0]?.html).toBe(ordinary?.html);
-        const filtered = await requestArchive(twin, pathFor("orbital"), source.env, kit);
+        const filtered = await siteApp.request(pathFor("orbital"), {}, source.env);
         await page.setContent(await filtered.text());
         expect(
           await page
@@ -419,16 +396,16 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       it("PSC-010 CONTROL preserves four-read filtered responses, shared ordinary cache and no audit writes", async () => {
         const source = archiveReadFixture();
         source.replaceRows([archiveRow(1, { title: "ORBITAL", description: "ORBITAL context" })]);
-        const ordinary = await requestArchive(twin, "/events/past", source.env, kit);
+        const ordinary = await siteApp.request("/events/past", {}, source.env);
         const ordinaryHtml = await ordinary.text();
         expect(source.statements).toHaveLength(4);
         source.statements.length = 0;
-        expect(await (await requestArchive(twin, "/events/past", source.env, kit)).text()).toBe(
+        expect(await (await siteApp.request("/events/past", {}, source.env)).text()).toBe(
           ordinaryHtml,
         );
         expect(source.statements).toHaveLength(0);
         for (let attempt = 0; attempt < 2; attempt++) {
-          const filtered = await requestArchive(twin, pathFor("orbital"), source.env, kit);
+          const filtered = await siteApp.request(pathFor("orbital"), {}, source.env);
           expect(filtered.status).toBe(200);
           expect(filtered.headers.get("cache-control")).toBe("private, no-store");
           expect(filtered.headers.get("x-two-past-cacheable")).toBeNull();
@@ -436,13 +413,13 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
           expect(source.statements.every(({ sql }) => sql.startsWith("select "))).toBe(true);
           source.statements.length = 0;
         }
-        const refused = await requestArchive(twin, pathFor("🛰".repeat(256)), source.env, kit);
+        const refused = await siteApp.request(pathFor("🛰".repeat(256)), {}, source.env);
         expect(refused.status).toBe(422);
         expect(source.statements).toHaveLength(0);
       });
     });
 
-    async function openJourney(twin: ArchiveTwin, width: number, javaScriptEnabled: boolean) {
+    async function openJourney(width: number, javaScriptEnabled: boolean) {
       const source = archiveReadFixture();
       source.replaceRows(
         Array.from({ length: 21 }, (_, i) =>
@@ -468,9 +445,11 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
             refuseNextTurn = false;
             return route.fulfill({ status: 503, contentType: "text/html", body: "Unavailable" });
           }
-          const response = await requestArchive(twin, url.href, source.env, kit, {
-            headers: route.request().headers(),
-          });
+          const response = await siteApp.request(
+            url.href,
+            { headers: route.request().headers() },
+            source.env,
+          );
           return route.fulfill({
             status: response.status,
             headers: Object.fromEntries(response.headers),
@@ -516,63 +495,59 @@ export function registerPastSearchContextAcceptance(getBrowser: () => Browser): 
       expect.soft(new URL(canonical!).searchParams.get("page")).toBe("2");
     }
 
-    for (const twin of archiveTwins)
-      for (const width of [1280, 390]) {
-        for (const javaScriptEnabled of [true, false]) {
-          it(`PSC-011 ${twin} ${width} JS=${javaScriptEnabled}: keyboard page-two, history/reload and Clear preserve context`, async () => {
-            const { page, requests } = await openJourney(twin, width, javaScriptEnabled);
-            expect(await cards(page)).toHaveLength(20);
-            if (javaScriptEnabled)
-              await page.evaluate("window.__contextAcceptance = 'same document'");
-            const older = page.locator("[data-archive-pager] a").filter({ hasText: "Older" });
-            await older.focus();
-            await older.press("Enter");
-            await expect.poll(() => root(page).getAttribute("data-page")).toBe("2");
-            await assertPageTwoContext(page);
-            if (javaScriptEnabled) {
-              expect(await page.evaluate("window.__contextAcceptance")).toBe("same document");
-              expect(requests.filter((request) => request.resource === "fetch")).toHaveLength(1);
-            } else expect(requests.every((request) => request.resource === "document")).toBe(true);
-            const copied = page.url();
-            await page.goBack();
-            await expect.poll(async () => (await cards(page)).length).toBe(20);
-            await page.goForward();
-            await expect.poll(() => root(page).getAttribute("data-page")).toBe("2");
-            await assertPageTwoContext(page);
-            await page.reload();
-            expect(page.url()).toBe(copied);
-            await assertPageTwoContext(page);
-            await page
-              .locator("[data-archive-state] a")
-              .filter({ hasText: "Clear search" })
-              .click();
-            expect(new URL(page.url()).searchParams.has("q")).toBe(false);
-            const ordinary = await cards(page);
-            expect(ordinary).toHaveLength(20);
-            expect(
-              ordinary.every((card) => card.excerpts.length === 0 && card.titleMarks.length === 0),
-            ).toBe(true);
-          });
-        }
-
-        it(`PSC-012 ${twin} ${width}: refused fragment retains the last good passage and retry commits page two`, async () => {
-          const { page, requests, failNext } = await openJourney(twin, width, true);
-          const before = await cards(page);
-          expect.soft(before[0]?.excerpts[0]?.marks).toEqual(["ORBITAL"]);
-          const committed = page.url();
-          failNext();
-          await page.locator("[data-archive-pager] a").filter({ hasText: "Older" }).click();
-          await expect
-            .poll(() => page.locator("[data-archive-feedback]").textContent())
-            .toBe(PAST_EVENTS_COPY.failed);
-          expect(page.url()).toBe(committed);
-          expect(await cards(page)).toEqual(before);
-          expect(requests.filter((request) => request.resource === "fetch")).toHaveLength(1);
-          await page.locator("[data-archive-pager] a").filter({ hasText: "Older" }).click();
+    for (const width of [1280, 390]) {
+      for (const javaScriptEnabled of [true, false]) {
+        it(`PSC-011 Kit ${width} JS=${javaScriptEnabled}: keyboard page-two, history/reload and Clear preserve context`, async () => {
+          const { page, requests } = await openJourney(width, javaScriptEnabled);
+          expect(await cards(page)).toHaveLength(20);
+          if (javaScriptEnabled)
+            await page.evaluate("window.__contextAcceptance = 'same document'");
+          const older = page.locator("[data-archive-pager] a").filter({ hasText: "Older" });
+          await older.focus();
+          await older.press("Enter");
           await expect.poll(() => root(page).getAttribute("data-page")).toBe("2");
           await assertPageTwoContext(page);
-          expect(requests.filter((request) => request.resource === "fetch")).toHaveLength(2);
+          if (javaScriptEnabled) {
+            expect(await page.evaluate("window.__contextAcceptance")).toBe("same document");
+            expect(requests.filter((request) => request.resource === "fetch")).toHaveLength(1);
+          } else expect(requests.every((request) => request.resource === "document")).toBe(true);
+          const copied = page.url();
+          await page.goBack();
+          await expect.poll(async () => (await cards(page)).length).toBe(20);
+          await page.goForward();
+          await expect.poll(() => root(page).getAttribute("data-page")).toBe("2");
+          await assertPageTwoContext(page);
+          await page.reload();
+          expect(page.url()).toBe(copied);
+          await assertPageTwoContext(page);
+          await page.locator("[data-archive-state] a").filter({ hasText: "Clear search" }).click();
+          expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+          const ordinary = await cards(page);
+          expect(ordinary).toHaveLength(20);
+          expect(
+            ordinary.every((card) => card.excerpts.length === 0 && card.titleMarks.length === 0),
+          ).toBe(true);
         });
       }
+
+      it(`PSC-012 Kit ${width}: refused fragment retains the last good passage and retry commits page two`, async () => {
+        const { page, requests, failNext } = await openJourney(width, true);
+        const before = await cards(page);
+        expect.soft(before[0]?.excerpts[0]?.marks).toEqual(["ORBITAL"]);
+        const committed = page.url();
+        failNext();
+        await page.locator("[data-archive-pager] a").filter({ hasText: "Older" }).click();
+        await expect
+          .poll(() => page.locator("[data-archive-feedback]").textContent())
+          .toBe(PAST_EVENTS_COPY.failed);
+        expect(page.url()).toBe(committed);
+        expect(await cards(page)).toEqual(before);
+        expect(requests.filter((request) => request.resource === "fetch")).toHaveLength(1);
+        await page.locator("[data-archive-pager] a").filter({ hasText: "Older" }).click();
+        await expect.poll(() => root(page).getAttribute("data-page")).toBe("2");
+        await assertPageTwoContext(page);
+        expect(requests.filter((request) => request.resource === "fetch")).toHaveLength(2);
+      });
+    }
   });
 }

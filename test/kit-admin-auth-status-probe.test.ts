@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
-import production from "../src/index";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import production from "./app";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import type { Env } from "../src/env";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -68,7 +68,7 @@ const bearerOf = (pair: string): string => {
   return signedValue.slice(0, signedValue.lastIndexOf("."));
 };
 
-describe("Hono reference: moderator tab-sync probe (the contract the Kit port preserves)", () => {
+describe("moderator tab-sync probe", () => {
   it("moderator GET /admin sets the signed probe cookie and exactly one tab-sync controller", async () => {
     const store = createMemorySessionStore();
     const mod = await moderatorCookie(store);
@@ -241,14 +241,11 @@ describe("Kit admin tab-sync probe port (fails until the enablement slice lands 
     expect(bodies).toMatch(/Max-Age|SESSION_TTL_SECONDS|maxAge/);
   });
 
-  it("the Kit probe adds no wider writes and the admin stays Hono-owned until enablement", () => {
+  it("the Kit probe adds no wider writes", () => {
     const layout = read("web/src/routes/admin/+layout.server.ts");
     expect(layout).not.toMatch(/__Host-two_session=/);
     expect(layout).not.toMatch(/issueSession|\.revoke\(|\.rotate\(|revokeLineage/);
     expect(layout).toContain("csr = false");
-    const manifest = read("src/route-ownership.ts");
-    expect(manifest).toMatch(/path:\s*"\/admin"/);
-    expect(manifest).toMatch(/\/admin"[^}]*enabled:\s*false/);
     for (const f of ["web/src/lib/AdminShell.svelte", "web/src/routes/admin/+page.svelte"]) {
       expect(read(f)).not.toContain("window.TwoAuth =");
     }

@@ -1,27 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
-import type { AccessEntry } from "../../src/access-log";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { events } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import type { PublicEvent } from "../../src/events/reads";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
-import app from "../app";
-import {
-  ARCHIVE_ORIGIN,
-  archiveReadFixture,
-  archiveRow,
-  compileArchiveKit,
-  requestArchive,
-  type ArchiveTwin,
-} from "./past-archive-search-acceptance";
+import { siteApp } from "./site-app";
+import { ARCHIVE_ORIGIN, archiveReadFixture, archiveRow } from "./past-archive-search-acceptance";
 
 export const QUERY = 'Raid 🌌 "night" & <crew>';
 export const RAW_QUERY = ` \0${QUERY}  `;
@@ -40,7 +26,7 @@ const rows = () =>
     }),
   );
 
-export type Viewer = "guest" | "member" | "outsider" | "moderator";
+type Viewer = "guest" | "member" | "outsider" | "moderator";
 const sessionFor = (viewer: Viewer) =>
   viewer === "guest"
     ? null
@@ -90,16 +76,21 @@ export function returnFixture() {
     SESSION_SECRET: SECRET,
   } as unknown as Env;
   return {
-    env,
     statements,
-    archiveEnv: archive.env,
+    archive(path: string, enhanced = false) {
+      return siteApp.request(
+        path,
+        enhanced ? { headers: { accept: "text/html" } } : {},
+        archive.env,
+      );
+    },
     setArchiveQuery(query: string) {
       archive.replaceRows(rows().map((row) => ({ ...row, title: `${query} ${row.id}` })));
     },
     setEvent(over: Partial<PublicEvent> | null) {
       event = over === null ? null : { ...rows().find((r) => r.id === 5)!, ...over };
     },
-    async hono(url: URL, viewer: Viewer) {
+    async detail(url: URL, viewer: Viewer = "guest") {
       const session = sessionFor(viewer);
       const headers = new Headers();
       if (session) {
@@ -121,128 +112,7 @@ export function returnFixture() {
           ).split(";")[0]!,
         );
       }
-      return app.request(new Request(url, { headers }), {}, env);
-    },
-  };
-}
-
-async function compileDetailKit() {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-  const requireWeb = createRequire(join(root, "web/package.json"));
-  const { compile } = requireWeb("svelte/compiler") as {
-    compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
-  };
-  const scratch = mkdtempSync(
-    join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "return-acceptance-"),
-  );
-  const outfile = join(scratch, "detail.mjs");
-  await build({
-    stdin: {
-      contents: `
-        import {render} from "svelte/server";
-        import Page from ${JSON.stringify(join(root, "web/src/routes/e/[key]/+page.svelte"))};
-        import {load} from ${JSON.stringify(join(root, "web/src/routes/e/[key]/+page.server.ts"))};
-        import {memberReadResponse} from ${JSON.stringify(join(root, "src/member-reads.ts"))};
-        import {bind} from "acceptance:env";
-        export async function request(url, env, session, sink) {
-          bind(env);
-          const headers = new Headers({"content-type":"text/html"});
-          return memberReadResponse({method:"GET",route:"events.page"},
-            {resource:"member",action:"list",route:"events.page",viewer:session?.userId ?? null}, sink,
-            async () => {
-              try {
-                const data = await load({params:{key:url.pathname.split("/").at(-1)},url,
-                  request:new Request(url),locals:{status:session?"authenticated":"guest",session,joinResult:null},
-                  cookies:{delete(){throw new Error("No flash cookie in fixture");}},
-                  setHeaders(next){for(const [k,v] of Object.entries(next)) headers.set(k,v);}});
-                const {head,body}=render(Page,{props:{data}});
-                return new Response("<head>"+head+"</head><body>"+body+"</body>",{headers});
-              } catch(error) {
-                if (!error.status) throw error;
-                if (error.location) headers.set("location",error.location);
-                return new Response(error.body?.message ?? "",{status:error.status,headers});
-              }
-            });
-        }`,
-      resolveDir: root,
-      loader: "ts",
-    },
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    outfile,
-    logLevel: "warning",
-    absWorkingDir: root,
-    nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
-    alias: { "#lib": join(root, "web/src/lib") },
-    plugins: [
-      {
-        name: "archive-return-detail-bindings",
-        setup(plugin) {
-          plugin.onResolve({ filter: /^(cloudflare:workers|acceptance:env)$/ }, () => ({
-            path: "env",
-            namespace: "acceptance",
-          }));
-          plugin.onLoad({ filter: /.*/, namespace: "acceptance" }, () => ({
-            contents: "export let env; export function bind(value){env=value;}",
-            loader: "js",
-          }));
-          plugin.onLoad({ filter: /\.svelte$/ }, (args) => ({
-            contents: compile(readFileSync(args.path, "utf8"), {
-              generate: "server",
-              dev: false,
-              filename: args.path,
-            }).js.code,
-            loader: "js",
-            resolveDir: dirname(args.path),
-          }));
-        },
-      },
-    ],
-  });
-  const kit = (await import(pathToFileURL(outfile).href)) as {
-    request: (
-      url: URL,
-      env: Env,
-      session: ReturnType<typeof sessionFor>,
-      sink: (entry: AccessEntry) => Promise<boolean>,
-    ) => Promise<Response>;
-  };
-  return { ...kit, dispose: () => rmSync(scratch, { recursive: true, force: true }) };
-}
-
-export async function compileReturnTwins() {
-  const archive = await compileArchiveKit();
-  const detail = await compileDetailKit();
-  return {
-    archive(
-      twin: ArchiveTwin,
-      path: string,
-      fixture: ReturnType<typeof returnFixture>,
-      enhanced = false,
-    ) {
-      return requestArchive(
-        twin,
-        path,
-        fixture.archiveEnv,
-        archive,
-        enhanced ? { headers: { accept: "text/html" } } : undefined,
-      );
-    },
-    detail(
-      twin: ArchiveTwin,
-      url: URL,
-      fixture: ReturnType<typeof returnFixture>,
-      viewer: Viewer = "guest",
-      sink: (entry: AccessEntry) => Promise<boolean> = async () => true,
-    ) {
-      return twin === "Hono"
-        ? fixture.hono(url, viewer)
-        : detail.request(url, fixture.env, sessionFor(viewer), sink);
-    },
-    dispose() {
-      archive.dispose();
-      detail.dispose();
+      return siteApp.request(url, { headers }, env);
     },
   };
 }

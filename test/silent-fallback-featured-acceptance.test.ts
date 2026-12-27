@@ -107,10 +107,10 @@ describe("featured-read fallback warns (failing-first)", () => {
         lastReadFailed: () => false,
       },
     } as unknown as Env;
-    const res = await app.request("/", {}, env);
+    const res = await app.request("/", { headers: { "cf-ray": "0123456789abcdef" } }, env);
     expect(res.status).toBe(200);
     const requestId = res.headers.get("x-request-id");
-    expect(requestId).toBeTruthy();
+    expect(requestId).toBe("0123456789abcdef");
     const featuredWarns = warn.mock.calls.filter(([message]) => message === FEATURED_WARN);
     expect(featuredWarns).toHaveLength(1);
     expect(featuredWarns[0]![1]).toMatchObject({ request_id: requestId, exception: "ReadFailure" });

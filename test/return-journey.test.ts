@@ -1,18 +1,16 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import siteApp from "./helpers/site-app";
+import { readReturnJourney } from "../src/kit-session";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { safeNext } from "../src/join/service";
 import {
-  bounceToLogin,
-  consumeLoginReturn,
+  loginBounceResponse,
+  takeLoginReturn,
   JOIN_RESULT_COOKIE,
   LOGIN_INTENDED_COOKIE,
   LOGIN_NEXT_COOKIE,
-  readJoinResult,
   joinResultCookie,
-  rememberLoginNext,
-  takeJoinResult,
 } from "../src/return-journey";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -47,37 +45,18 @@ const setCookies = (res: Response) => res.headers.getSetCookie().join("\n");
 const withJar = (j: Jar): { headers: Record<string, string> } =>
   sendJar(j) ? { headers: { cookie: sendJar(j) } } : { headers: {} };
 
-function journey() {
-  const fixture = new Hono<{ Bindings: Env }>();
-  fixture.get("/remember", async (c) => {
-    await rememberLoginNext(c, c.req.query("next"));
-    return c.text("ok");
-  });
-  fixture.get("/consume", async (c) => {
-    const dest = await consumeLoginReturn(c);
-    return c.text(dest ?? "default");
-  });
-  fixture.get("/bounce", (c) => bounceToLogin(c));
-  fixture.post("/bounce", (c) => bounceToLogin(c));
-  fixture.get("/record/:result", async (c) => {
-    const result = c.req.param("result");
-    if (result !== "added" && result !== "already_member") return c.text("bad result", 400);
-    c.header("set-cookie", await joinResultCookie(result, c.env.SESSION_SECRET), { append: true });
-    return c.text("ok");
-  });
-  fixture.get("/read", async (c) => c.text((await readJoinResult(c)) ?? "none"));
-  fixture.get("/take", async (c) => c.text((await takeJoinResult(c)) ?? "none"));
-  fixture.post("/take", async (c) => c.text((await takeJoinResult(c)) ?? "none"));
-  return fixture;
-}
-
-const app = journey();
-
 const remember = async (query: string, jar: Jar = {}) => {
-  const res = await app.request(`/remember${query}`, withJar(jar), env);
-  return { res, jar: jarFrom(res) };
+  const res = await siteApp.request(`/auth/discord${query}`, withJar(jar), env);
+  expect(res.status).toBe(302);
+  expect(new URL(res.headers.get("location")!).origin).toBe("https://discord.com");
+  return { res, jar: jarFrom(res, { ...jar }) };
 };
-const consume = (jar: Jar) => app.request("/consume", withJar(jar), env);
+const consume = (jar: Jar) =>
+  takeLoginReturn(new Request(env.APP_URL, withJar(jar)), SESSION_SECRET);
+const loginBounce = (path: string, init?: RequestInit) => {
+  const request = new Request(new URL(path, env.APP_URL), init);
+  return loginBounceResponse(request, new URL(request.url).pathname, env);
+};
 
 describe("guarded next allowlist (login/join/event-CTA returns)", () => {
   it.each([
@@ -161,7 +140,7 @@ describe("return destination byte bound (multibyte next)", () => {
     const start = await remember(`?next=${encodeURIComponent(CJK_512_UNITS)}`);
     expect(start.jar[LOGIN_NEXT_COOKIE]).toBeUndefined();
     const cb = await consume(start.jar);
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 
   it("a multibyte next at the bound rides intact in a cookie under the cap", async () => {
@@ -173,7 +152,7 @@ describe("return destination byte bound (multibyte next)", () => {
     expect(pair).toBeTruthy();
     expect(utf8Bytes(pair!)).toBeLessThanOrEqual(COOKIE_CAP_BYTES);
     const cb = await consume(start.jar);
-    expect(await cb.text()).toBe(CJK_AT_BOUND);
+    expect(cb.returnTo).toBe(CJK_AT_BOUND);
   });
 
   it("a signed over-bound multibyte next falls back to the default at consume time", async () => {
@@ -186,18 +165,18 @@ describe("return destination byte bound (multibyte next)", () => {
       })
     ).split(";")[0]!;
     const cb = await consume({ [LOGIN_NEXT_COOKIE]: signed.slice(LOGIN_NEXT_COOKIE.length + 1) });
-    expect(await cb.text()).toBe("default");
-    expect(setCookies(cb)).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
+    expect(cb.returnTo).toBeNull();
+    expect(cb.cookies.join("\n")).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
   });
 });
 
-describe("rememberLoginNext (explicit ?next= rides OAuth)", () => {
+describe("login start (explicit ?next= rides OAuth)", () => {
   it("a safe event return rides and consumes exactly once", async () => {
     const start = await remember("?next=%2Fe%2Fsunday-squad-01");
     expect(start.jar[LOGIN_NEXT_COOKIE]).toBeTruthy();
     const cb = await consume(start.jar);
-    expect(await cb.text()).toBe("/e/sunday-squad-01");
-    const cleared = setCookies(cb);
+    expect(cb.returnTo).toBe("/e/sunday-squad-01");
+    const cleared = cb.cookies.join("\n");
     expect(cleared).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
     expect(cleared).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
   });
@@ -215,7 +194,7 @@ describe("rememberLoginNext (explicit ?next= rides OAuth)", () => {
     const start = await remember(query);
     expect(start.jar[LOGIN_NEXT_COOKIE]).toBeUndefined();
     const cb = await consume(start.jar);
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 
   it("a restarted login without next forgets the abandoned explicit next", async () => {
@@ -228,30 +207,30 @@ describe("rememberLoginNext (explicit ?next= rides OAuth)", () => {
   });
 });
 
-describe("consumeLoginReturn (explicit next, then intended, then default)", () => {
+describe("takeLoginReturn (explicit next, then intended, then default)", () => {
   it("an explicit next beats the recorded intended page, which is still cleared", async () => {
-    const bounce = await app.request("/bounce?from=card", {}, env);
+    const bounce = await loginBounce("/bounce?from=card");
     const jar = jarFrom(bounce);
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const start = await remember("?next=%2Fe%2Ftwo", jar);
     const cb = await consume({ ...jar, ...start.jar });
-    expect(await cb.text()).toBe("/e/two");
-    expect(setCookies(cb)).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
+    expect(cb.returnTo).toBe("/e/two");
+    expect(cb.cookies.join("\n")).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
   });
 
   it("falls back to the recorded intended page when no explicit next exists", async () => {
-    const gated = await app.request("/bounce?from=card", {}, env);
+    const gated = await loginBounce("/bounce?from=card");
     const cb = await consume(jarFrom(gated));
-    expect(await cb.text()).toBe("/bounce?from=card");
+    expect(cb.returnTo).toBe("/bounce?from=card");
   });
 
   it("answers the default landing when neither cookie exists", async () => {
     const cb = await consume({});
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 
   it("rejects a signed-but-hostile explicit next and falls back to intended", async () => {
-    const bounce = await app.request("/bounce?from=card", {}, env);
+    const bounce = await loginBounce("/bounce?from=card");
     const jar = jarFrom(bounce);
     const forged = (
       await serializeSigned(LOGIN_NEXT_COOKIE, "https://evil.test/", SESSION_SECRET, {
@@ -265,18 +244,18 @@ describe("consumeLoginReturn (explicit next, then intended, then default)", () =
       ...jar,
       [LOGIN_NEXT_COOKIE]: forged.slice(LOGIN_NEXT_COOKIE.length + 1),
     });
-    expect(await cb.text()).toBe("/bounce?from=card");
+    expect(cb.returnTo).toBe("/bounce?from=card");
   });
 
   it("ignores an unsigned explicit cookie entirely", async () => {
     const cb = await consume({ [LOGIN_NEXT_COOKIE]: "%2Fprofile" });
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 });
 
-describe("bounceToLogin (auth-gate records the intended page)", () => {
+describe("loginBounceResponse (auth-gate records the intended page)", () => {
   it("a guest GET records pathname plus search and enters OAuth", async () => {
-    const bounce = await app.request("/bounce?from=card", {}, env);
+    const bounce = await loginBounce("/bounce?from=card");
     expect(bounce.status).toBe(302);
     expect(bounce.headers.get("cache-control")).toBe("no-store, private");
     expect(bounce.headers.get("vary")).toBe("Cookie");
@@ -285,7 +264,7 @@ describe("bounceToLogin (auth-gate records the intended page)", () => {
   });
 
   it("a HEAD bounce records the page the same way", async () => {
-    const bounce = await app.request("/bounce?from=card", { method: "HEAD" }, env);
+    const bounce = await loginBounce("/bounce?from=card", { method: "HEAD" });
     expect(bounce.status).toBe(302);
     expect(bounce.headers.get("cache-control")).toBe("no-store, private");
     expect(bounce.headers.get("vary")).toBe("Cookie");
@@ -294,73 +273,81 @@ describe("bounceToLogin (auth-gate records the intended page)", () => {
   });
 
   it("a POST bounce records nothing and goes to write recovery", async () => {
-    const bounce = await app.request("/bounce", { method: "POST" }, env);
+    const bounce = await loginBounce("/bounce", { method: "POST" });
     expect(bounce.status).toBe(303);
     expect(bounce.headers.get("location")).toBe("/auth/recover?next=%2Fevents");
     expect(setCookies(bounce)).not.toContain(LOGIN_INTENDED_COOKIE);
   });
 
   it("an oversized page forgets a stale intended cookie from an abandoned journey", async () => {
-    const first = await app.request("/bounce?from=card", {}, env);
+    const first = await loginBounce("/bounce?from=card");
     const jar = jarFrom(first);
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeTruthy();
-    const oversized = await app.request(`/bounce?x=${"a".repeat(8192)}`, withJar(jar), env);
+    const oversized = await loginBounce(`/bounce?x=${"a".repeat(8192)}`, withJar(jar));
     expect(oversized.status).toBe(302);
     expect(oversized.headers.get("location")).toBe("/auth/discord");
     expect(setCookies(oversized)).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
     const browser = jarFrom(oversized, jar);
     expect(browser[LOGIN_INTENDED_COOKIE]).toBeUndefined();
     const cb = await consume(browser);
-    expect(await cb.text()).toBe("default");
+    expect(cb.returnTo).toBeNull();
   });
 });
 
 describe("join_result flash (join/event-CTA landing confirmation)", () => {
-  const record = async (result: string, jar: Jar = {}) => {
-    const res = await app.request(`/record/${result}`, withJar(jar), env);
-    return { res, jar: jarFrom(res, jar) };
+  // Disable the widget probe so the real join page stays offline.
+  const joinEnv = { ...env, DISCORD_GUILD_ID: "" };
+  const record = async (result: "added" | "already_member") => {
+    const cookie = await joinResultCookie(result, SESSION_SECRET);
+    return jarFrom(new Response(null, { headers: { "set-cookie": cookie } }));
   };
 
-  it.each(["added", "already_member"])(
+  it.each(["added", "already_member"] as const)(
     "records %s and consumes it exactly once",
     async (result) => {
-      const { jar } = await record(result);
+      const jar = await record(result);
       expect(jar[JOIN_RESULT_COOKIE]).toBeTruthy();
-      const first = await app.request("/take", withJar(jar), env);
-      expect(await first.text()).toBe(result);
-      expect(setCookies(first)).toContain(`${JOIN_RESULT_COOKIE}=; Max-Age=0`);
-      const second = await app.request("/take", withJar(jarFrom(first, jar)), env);
-      expect(await second.text()).toBe("none");
+      const page = new Request(new URL("/join", env.APP_URL), withJar(jar));
+      expect((await readReturnJourney(page, SESSION_SECRET)).joinResult).toBe(result);
+      const first = await siteApp.request(page, {}, joinEnv);
+      expect(first.status).toBe(200);
+      expect(await first.text()).toContain('data-testid="join-result"');
+      const cleared = first.headers
+        .getSetCookie()
+        .find((line) => line.startsWith(`${JOIN_RESULT_COOKIE}=;`));
+      expect(cleared).toMatch(/; Max-Age=0(?:;|$)/i);
+      const second = await siteApp.request("/join", withJar(jarFrom(first, jar)), joinEnv);
+      expect(second.status).toBe(200);
+      expect(await second.text()).not.toContain('data-testid="join-result"');
     },
   );
 
   it("a HEAD read leaves the flash pending for the visible GET", async () => {
-    const { jar } = await record("already_member");
+    const jar = await record("already_member");
     const pending = jar[JOIN_RESULT_COOKIE];
-    const head = await app.request("/read", { method: "HEAD", ...withJar(jar) }, env);
+    const head = await siteApp.request("/join", { method: "HEAD", ...withJar(jar) }, joinEnv);
     expect(head.status).toBe(200);
     expect(setCookies(head)).not.toContain(`${JOIN_RESULT_COOKIE}=; Max-Age=0`);
     expect(jarFrom(head, jar)[JOIN_RESULT_COOKIE]).toBe(pending);
-    const first = await app.request("/read", withJar(jar), env);
-    expect(await first.text()).toBe("already_member");
+    const first = await siteApp.request("/join", withJar(jar), joinEnv);
+    expect(await first.text()).toContain('data-testid="reinvite-link"');
   });
 
-  it("a non-GET take reads nothing and leaves the flash pending", async () => {
-    const { jar } = await record("added");
+  it("a non-GET request reads nothing and leaves the flash pending", async () => {
+    const jar = await record("added");
     const pending = jar[JOIN_RESULT_COOKIE];
-    const post = await app.request("/take", { method: "POST", ...withJar(jar) }, env);
-    expect(await post.text()).toBe("none");
+    const request = new Request(new URL("/join", env.APP_URL), { method: "POST", ...withJar(jar) });
+    expect((await readReturnJourney(request, SESSION_SECRET)).joinResult).toBeNull();
+    const post = await siteApp.request(request, {}, joinEnv);
     expect(setCookies(post)).not.toContain(`${JOIN_RESULT_COOKIE}=; Max-Age=0`);
     expect(jarFrom(post, jar)[JOIN_RESULT_COOKIE]).toBe(pending);
   });
 
   it("a forged unsigned value reads as nothing", async () => {
-    const res = await app.request(
-      "/read",
-      { headers: { cookie: `${JOIN_RESULT_COOKIE}=already_member` } },
-      env,
-    );
-    expect(await res.text()).toBe("none");
+    const request = new Request(env.APP_URL, {
+      headers: { cookie: `${JOIN_RESULT_COOKIE}=already_member` },
+    });
+    expect((await readReturnJourney(request, SESSION_SECRET)).joinResult).toBeNull();
   });
 
   it("a signed-but-unknown value reads as nothing", async () => {
@@ -372,7 +359,7 @@ describe("join_result flash (join/event-CTA landing confirmation)", () => {
         sameSite: "Lax",
       })
     ).split(";")[0]!;
-    const res = await app.request("/read", { headers: { cookie: signed } }, env);
-    expect(await res.text()).toBe("none");
+    const request = new Request(env.APP_URL, { headers: { cookie: signed } });
+    expect((await readReturnJourney(request, SESSION_SECRET)).joinResult).toBeNull();
   });
 });

@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { build } from "esbuild";
-import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
+import { kitWorkerBundle } from "./helpers/kit-worker-bundle";
 import { request as httpRequest } from "node:http";
 import {
   convertV4MiniflareOptions,
@@ -60,21 +59,10 @@ describe("W15 auth/join in Miniflare", () => {
   };
 
   beforeAll(async () => {
-    const bundle = await build({
-      entryPoints: ["test/fixtures/auth-worker.ts"],
-      bundle: true,
-      write: false,
-      format: "esm",
-      platform: "browser",
-      target: "es2022",
-      conditions: ["workerd", "worker", "browser"],
-      external: ["node:*", "cloudflare:*"],
-      plugins: [workerNodeBuiltins],
-    });
     mf = new Miniflare(
       convertV4MiniflareOptions({
         modules: true,
-        script: bundle.outputFiles![0]!.text,
+        script: await kitWorkerBundle(false, "test/fixtures/auth-worker.ts"),
         compatibilityDate: "2026-09-29",
         compatibilityFlags: ["nodejs_compat"],
         outboundService: async (request: WorkerRequest) => {
@@ -104,14 +92,14 @@ describe("W15 auth/join in Miniflare", () => {
             }
             if (call.path === "/api/v10/users/@me" && call.auth === "Bearer test-member-token") {
               return WorkerResponse.json({
-                id: "42",
+                id: "420000000000000042",
                 username: "test-handle",
                 global_name: "Worker Member",
                 avatar: null,
               });
             }
             if (
-              call.path === "/api/v10/guilds/326474832151838730/members/42" &&
+              call.path === "/api/v10/guilds/326474832151838730/members/420000000000000042" &&
               call.method === "PUT" &&
               call.auth === "Bot test-bot-token" &&
               call.body === JSON.stringify({ access_token: "test-member-token" })
@@ -151,7 +139,7 @@ describe("W15 auth/join in Miniflare", () => {
   const expectedPaths = [
     "/api/v10/oauth2/token",
     "/api/v10/users/@me",
-    "/api/v10/guilds/326474832151838730/members/42",
+    "/api/v10/guilds/326474832151838730/members/420000000000000042",
   ];
 
   // Malformed authorities are covered by the raw-app suite: workerd rejects

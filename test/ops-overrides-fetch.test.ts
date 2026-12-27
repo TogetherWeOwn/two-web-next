@@ -5,6 +5,7 @@ import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
 import { cookieFor, env, MODERATOR } from "./helpers/member-data";
 
+const REQUEST_ID = "0123456789abcdef-IAD";
 const control = "synthetic-control-bearer".padEnd(32, "x");
 const evidence = "synthetic-evidence-bearer".padEnd(32, "x");
 const qa = "synthetic-qa-bearer".padEnd(32, "x");
@@ -34,6 +35,7 @@ function request(ip: string, method: string, authorization: string, query = "", 
       origin: env.APP_URL,
       accept: "text/html",
       "cf-connecting-ip": ip,
+      "cf-ray": REQUEST_ID,
     },
   });
 }
@@ -50,11 +52,11 @@ async function fixture({ configured = control, withModerator = false } = {}) {
     SESSION_STORE: sessions,
     BOT_ENDPOINT_URL: "https://bot.example.test/internal-action",
   };
-  const honoClient = `192.0.2.${++client}`;
+  const mountedClient = `192.0.2.${++client}`;
   const fetchClient = `192.0.2.${++client}`;
   return async (status: number, method = "GET", authorization = bearer, query = "") => {
-    const legacy = await app.request(
-      request(honoClient, method, authorization, query, cookie),
+    const mounted = await app.request(
+      request(mountedClient, method, authorization, query, cookie),
       undefined,
       bindings,
     );
@@ -64,7 +66,7 @@ async function fixture({ configured = control, withModerator = false } = {}) {
     );
     if (!adapted) throw new Error("adapter did not handle a shipped method");
     expect(adapted.status).toBe(status);
-    expect(adapted.status).toBe(legacy.status);
+    expect(adapted.status).toBe(mounted.status);
     expect(adapted.headers.get("cache-control")).toBe("private, no-store");
     for (const header of [
       "cache-control",
@@ -76,7 +78,7 @@ async function fixture({ configured = control, withModerator = false } = {}) {
       "allow",
       "set-cookie",
     ]) {
-      expect(adapted.headers.get(header), header).toBe(legacy.headers.get(header));
+      expect(adapted.headers.get(header), header).toBe(mounted.headers.get(header));
     }
     expect(adapted.headers.has("location")).toBe(false);
     expect(adapted.headers.has("set-cookie")).toBe(false);
@@ -85,7 +87,28 @@ async function fixture({ configured = control, withModerator = false } = {}) {
       expect(adapted.headers.get("referrer-policy")).toBe("no-referrer");
     }
     const body = await adapted.text();
-    expect(body).toBe(await legacy.text());
+    expect(mounted.headers.get("x-two-renderer")).toBe("kit");
+    expect(mounted.headers.get("x-request-id")).toBe(REQUEST_ID);
+    const installed = await mounted.text();
+    if (method === "GET" && adapted.headers.get("content-type")?.startsWith("text/html")) {
+      // The installed layout adds metadata around the operator panel.
+      const main = (html: string) => {
+        const start = html.indexOf("<main");
+        const end = html.indexOf("</main>", start);
+        if (start < 0 || end < 0) throw new Error("Missing operator page");
+        return html.slice(start, end + 7);
+      };
+      expect(main(installed)).toBe(main(body));
+      expect(installed).not.toContain(control);
+      if (status === 401) {
+        expect(installed).toContain("Operator access required");
+        expect(installed).not.toContain("SETTING");
+      }
+    } else if (status === 405) {
+      expect(installed).toBe(
+        JSON.stringify({ error: "method_not_allowed", request_id: REQUEST_ID }),
+      );
+    } else expect(installed).toBe(body);
     if (method === "HEAD") expect(adapted.body).toBeNull();
     return { body, headers: adapted.headers };
   };
@@ -115,7 +138,7 @@ it.each([
   { label: "without forwarding an accompanying moderator cookie", withModerator: true },
 ])("returns the bounded snapshot for GET and bodyless HEAD $label", async ({ withModerator }) => {
   const compare = await fixture({ withModerator });
-  expect((await compare(200)).body).toContain("&lt;example&gt;");
+  expect((await compare(200)).body).toContain("&lt;example>");
   await compare(200, "HEAD");
   expect(bot).toHaveBeenCalledTimes(4);
   for (const args of bot.mock.calls) {
@@ -157,8 +180,8 @@ it("shares one attempt budget with the mounted route for the same client", async
   const ip = `192.0.2.${++client}`;
   const bindings = { ...env, OPS_CONTROL_TOKEN: control };
   for (let attempt = 0; attempt < 10; attempt++) {
-    const legacy = await app.request(request(ip, "GET", "Bearer wrong"), undefined, bindings);
-    expect(legacy.status).toBe(401);
+    const mounted = await app.request(request(ip, "GET", "Bearer wrong"), undefined, bindings);
+    expect(mounted.status).toBe(401);
   }
   const adapted = await fetchOpsOverrides(request(ip, "HEAD", bearer), bindings);
   expect(adapted?.status).toBe(429);
@@ -186,12 +209,12 @@ it.each(refusedMethods)("rejects oversized %s bodies before the fixed refusal", 
       if (advertised) input.headers.set("content-length", String(body.length));
       return input;
     };
-    const legacy = await app.request(oversized(), undefined, env);
+    const mounted = await app.request(oversized(), undefined, env);
     const adapted = await fetchOpsOverrides(oversized(), env);
-    expect(legacy.status, `advertised=${advertised}`).toBe(413);
-    expect(adapted?.status, `advertised=${advertised}`).toBe(legacy.status);
-    expect(adapted?.headers.get("cache-control")).toBe(legacy.headers.get("cache-control"));
-    expect(adapted?.headers.get("content-type")).toBe(legacy.headers.get("content-type"));
+    expect(mounted.status, `advertised=${advertised}`).toBe(413);
+    expect(adapted?.status, `advertised=${advertised}`).toBe(mounted.status);
+    expect(adapted?.headers.get("cache-control")).toBe(mounted.headers.get("cache-control"));
+    expect(adapted?.headers.get("content-type")).toBe(mounted.headers.get("content-type"));
     expect(adapted?.headers.has("allow")).toBe(false);
   }
   expect(bot).not.toHaveBeenCalled();

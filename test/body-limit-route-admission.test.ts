@@ -1,8 +1,11 @@
+import type {} from "../web/src/app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import app from "./app";
-import { profilesApp } from "../src/profiles/routes";
-import { BODY_LIMIT_BYTES } from "../src/body-limit";
+import { worker } from "./helpers/cloudflare-workers";
+import { respondToAgentEvents } from "../web/src/lib/server/agent-events";
+import { profilesApp } from "./helpers/profiles-app";
+import { BODY_LIMIT_BYTES } from "../src/http/body-limit";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import { SHIELD_REFUSAL_AUDIT_RATE } from "../src/agent-events/shield";
@@ -221,12 +224,13 @@ describe("profile write admission", () => {
       for (const path of [`/members/${userId}/extra`, `/members/${userId}/`, "/members/"]) {
         const response = await profile.request(
           path,
-          { method, headers: { accept: "application/json", cookie: "" } },
+          { method, headers: { origin: env.APP_URL, accept: "application/json", cookie: "" } },
           env,
         );
         expect(response.status, `${method} ${path}`).toBe(401);
         expect(await response.json(), `${method} ${path}`).toEqual({
           error: "unauthenticated",
+          request_id: response.headers.get("x-request-id"),
           recovery: "/auth/recover?next=%2Fprofile",
         });
         expect(response.headers.get("cache-control") ?? "", `${method} ${path}`).toMatch(/private/);
@@ -307,6 +311,20 @@ const ingressEnv = {
 } as Env;
 const execution = () => ({ waitUntil: vi.fn(), passThroughOnException: vi.fn(), props: {} });
 
+// Keep the injected Postgres driver in this module graph while exercising Kit's upload handler.
+function ingress(
+  input: string | Request,
+  init: RequestInit | undefined,
+  bindings: Env,
+  ctx = execution(),
+) {
+  const request =
+    typeof input === "string" ? new Request(new URL(input, bindings.APP_URL), init) : input;
+  return worker.run({ env: bindings, ctx }, () =>
+    respondToAgentEvents({ request, locals: { requestId: "0123456789abcdef-LHR" } }),
+  );
+}
+
 describe("agent ingress admission", () => {
   it.each([
     [false, 404, "ingress_disabled"],
@@ -314,7 +332,7 @@ describe("agent ingress admission", () => {
   ] as const)(
     "environment gate enabled=%s refuses under-cap before SQL; over-cap is 413 first",
     async (enabled, status, reason) => {
-      const under = await app.request(
+      const under = await ingress(
         "/api/agent-events",
         { method: "POST", body: "{}", headers: { "content-type": "application/json" } },
         { ...env, AGENT_EVENTS_ENABLED: String(enabled) },
@@ -330,7 +348,7 @@ describe("agent ingress admission", () => {
           "",
           advertised,
         );
-        const response = await app.request(request, undefined, {
+        const response = await ingress(request, undefined, {
           ...env,
           AGENT_EVENTS_ENABLED: String(enabled),
         });
@@ -354,7 +372,7 @@ describe("agent ingress admission", () => {
         const ctx = execution();
         const headers: Record<string, string> = { "cf-connecting-ip": "192.0.2.1" };
         if (credential) headers.authorization = `Bearer ${credential}`;
-        const response = await app.request(
+        const response = await ingress(
           "/api/agent-events",
           {
             method: "POST",
@@ -385,7 +403,7 @@ describe("agent ingress admission", () => {
         );
         if (credential) request.headers.set("authorization", `Bearer ${credential}`);
         request.headers.set("cf-connecting-ip", "192.0.2.1");
-        const response = await app.request(request, undefined, ingressEnv, ctx);
+        const response = await ingress(request, undefined, ingressEnv, ctx);
         expect(response.status).toBe(413);
         expect(await response.json()).toMatchObject(ERROR);
         expect(ctx.waitUntil).not.toHaveBeenCalled();
@@ -411,7 +429,7 @@ describe("agent ingress admission", () => {
         );
         if (credential) request.headers.set("authorization", `Bearer ${credential}`);
         request.headers.set("cf-connecting-ip", "192.0.2.1");
-        const response = await app.request(request, undefined, ingressEnv, ctx);
+        const response = await ingress(request, undefined, ingressEnv, ctx);
         expect(response.status).toBe(413);
         expect(await response.json()).toMatchObject(ERROR);
         expect(ctx.waitUntil).not.toHaveBeenCalled();
@@ -438,7 +456,7 @@ describe("agent ingress admission", () => {
           authorization: "Bearer test-only-machine-credential",
         },
       });
-      const response = await app.request(request, undefined, ingressEnv, ctx);
+      const response = await ingress(request, undefined, ingressEnv, ctx);
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual({
         code: "internal_error",
@@ -471,7 +489,7 @@ describe("agent ingress admission", () => {
         { highWaterMark: 0 },
       ),
     } as RequestInit);
-    const response = await app.request(request, undefined, ingressEnv, ctx);
+    const response = await ingress(request, undefined, ingressEnv, ctx);
     expect(response.status).toBe(400);
     expect(await response.text()).not.toContain("private upload failure");
     expect(fixture.hits).toBe(0);
@@ -502,7 +520,7 @@ describe("agent ingress admission", () => {
         body: new ReadableStream({ pull }, { highWaterMark: 0 }),
       } as RequestInit);
       let completed = false;
-      const pending = Promise.resolve(app.request(request, undefined, ingressEnv, ctx)).then(
+      const pending = Promise.resolve(ingress(request, undefined, ingressEnv, ctx)).then(
         (response) => {
           completed = true;
           return response;
@@ -552,7 +570,7 @@ describe("agent ingress admission", () => {
 
   it("charges one shield hit at the cap and refuses grantless requests before envelope validation", async () => {
     for (const body of [" ".repeat(BODY_LIMIT_BYTES.agent - 2) + "{}", "{}", "bad-json"]) {
-      const response = await app.request(
+      const response = await ingress(
         "/api/agent-events",
         { method: "POST", body },
         ingressEnv,

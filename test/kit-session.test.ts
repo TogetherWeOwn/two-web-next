@@ -1,10 +1,7 @@
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import type { Env } from "../src/env";
 import {
@@ -92,7 +89,7 @@ describe("resolveRequestSession (one request, one session decision)", () => {
     });
   });
 
-  it("uses Hono's pair selection for quoted values and duplicate session cookies", async () => {
+  it("selects the first valid pair for quoted values and duplicate session cookies", async () => {
     const store = createMemorySessionStore();
     const { token } = await seedSession(store);
     const get = vi.spyOn(store, "get");
@@ -113,8 +110,8 @@ describe("resolveRequestSession (one request, one session decision)", () => {
     ] as const) {
       get.mockClear();
       const request = requestWith([...pairs]);
-      const hono = await parseSigned(request.headers.get("cookie") ?? "", SECRET);
-      expect(hono[SESSION_COOKIE] === token).toBe(status === "authenticated");
+      const signed = await parseSigned(request.headers.get("cookie") ?? "", SECRET);
+      expect(signed[SESSION_COOKIE] === token).toBe(status === "authenticated");
       const decision = await resolveRequestSession(request, {
         sessionSecret: SECRET,
         store,
@@ -459,7 +456,7 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
   const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
     appUrl: APP_URL,
     featuredImageHosts: "",
-    honoFetch: vi.fn(async () => new Response("hono", { status: 200 })),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched", { status: 200 })),
     resolve: vi.fn(async () => new Response("kit", { status: 200 })),
     ...overrides,
   });
@@ -477,17 +474,17 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
     const { token } = await seedSession(store);
     const sessionFor = vi.fn(async (_event: HookEventLike) => guestLocals());
     const event = eventFor(
-      "/privacy",
+      "/unowned",
       [await pair(SESSION_COOKIE, token)],
       "next.example.test",
-      "/privacy",
+      "/[...path]",
     );
     const deps = depsFor({ sessionFor });
     const res = await dispatchHookRequest(event, deps);
     expect(sessionFor).not.toHaveBeenCalled();
-    expect(deps.honoFetch).toHaveBeenCalledTimes(1);
+    expect(deps.resolveUnmatched).toHaveBeenCalledTimes(1);
     expect(deps.resolve).not.toHaveBeenCalled();
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
     expect(res.headers.getSetCookie()).toEqual([]);
   });
 
@@ -568,7 +565,7 @@ describe("dispatchHookRequest session bridge (Kit branch only)", () => {
     const deps = depsFor({ manifest: KIT_MANIFEST, sessionFor });
     await dispatchHookRequest(event, deps);
     expect(sessionFor).not.toHaveBeenCalled();
-    expect(deps.honoFetch).toHaveBeenCalledTimes(1);
+    expect(deps.resolveUnmatched).toHaveBeenCalledTimes(1);
   });
 
   it("without a bridge the dispatch merges only the correlation id (no session locals)", async () => {
@@ -701,7 +698,7 @@ describe("kitSessionBridge (production hook composition)", () => {
     const audited: AccessEntry[] = [];
     const res = await dispatchHookRequest(event, {
       appUrl: "https://next.example.test",
-      honoFetch: async () => new Response("hono", { status: 200 }),
+      resolveUnmatched: async () => new Response("unmatched", { status: 200 }),
       resolve,
       manifest: [
         {
@@ -744,7 +741,7 @@ describe("kitSessionBridge (production hook composition)", () => {
     const audited: AccessEntry[] = [];
     const res = await dispatchHookRequest(event, {
       appUrl: "https://next.example.test",
-      honoFetch: async () => new Response("hono", { status: 200 }),
+      resolveUnmatched: async () => new Response("unmatched", { status: 200 }),
       manifest: ROUTE_MANIFEST,
       resolve: async () =>
         new Response(

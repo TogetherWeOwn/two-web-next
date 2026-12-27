@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
@@ -10,7 +10,6 @@ import { resolveKitProfile } from "../src/profiles/kit";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import { JOIN_RESULT_COOKIE, type JoinResult } from "../src/return-journey";
 import {
-  decideRoute,
   dispatchHookRequest,
   ROUTE_MANIFEST,
   type HookDispatchDeps,
@@ -27,6 +26,7 @@ const BOB = "100000000000000002";
 const OUTSIDER = "100000000000000004";
 const MISSING = "999999999999999999";
 const REFUSAL = "Member data is temporarily unavailable.";
+const OUTAGE_TITLE = "We will be right back";
 
 const COPY: Record<JoinResult, string> = {
   added: "You are in. Finish Discord's rules screening before you can post.",
@@ -83,7 +83,7 @@ function harness({ viewer, sink, contentType = "text/html" }: HarnessOptions) {
   const store = createMemoryProfileStore(seedMembers());
   const deps: HookDispatchDeps = {
     appUrl: APP_URL,
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     manifest: TEST_MANIFEST,
     sessionFor: sessionFor(viewer),
     accessSink: async () =>
@@ -323,7 +323,8 @@ describe("refused, failed and non-HTML responses preserve a pending confirmation
     );
     expect(res.status).toBe(503);
     const body = await res.clone().text();
-    expect(body).toBe(REFUSAL);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(body).toContain(OUTAGE_TITLE);
     expect(body).not.toContain("alice");
     expectPreserved(res);
   });
@@ -382,11 +383,6 @@ describe("peek stays read-only and the surrounding posture is unchanged", () => 
     });
     expect((await readReturnJourney(request, SECRET)).joinResult).toBe("added");
     expect((await readReturnJourney(request, SECRET)).joinResult).toBe("added");
-  });
-
-  it("shipped route ownership stays disabled for both profile reads", () => {
-    expect(decideRoute(new Request(new URL("/profile", APP_URL).href))).toBeUndefined();
-    expect(decideRoute(new Request(new URL(`/members/${ALICE}`, APP_URL).href))).toBeUndefined();
   });
 
   it("neither Kit profile load consumes in the loader (no cookie delete before the audit decision)", () => {

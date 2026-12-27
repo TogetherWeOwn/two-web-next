@@ -44,8 +44,7 @@ beforeAll(async () => {
     `
 import { render } from "svelte/server";
 import Page from ${JSON.stringify(join(repoRoot, "web/src/routes/faq/+page.svelte"))};
-import { LEAF_CRITICAL_CSS } from ${JSON.stringify(join(repoRoot, "src/leaf-critical-css.ts"))};
-export const renderPage = data => { const r = render(Page, { props: { data: { ...data, leafCss: LEAF_CRITICAL_CSS } } }); return r.head + r.body; };
+export const renderPage = data => { const r = render(Page, { props: { data } }); return r.head + r.body; };
 `,
   );
   await build({

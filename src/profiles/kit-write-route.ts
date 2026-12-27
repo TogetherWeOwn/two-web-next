@@ -1,7 +1,11 @@
-const memberPath = /^\/members\/[^/]+$/;
+export const profileWritePath = /^\/members\/[^/]+$/;
 
 export const KIT_PROFILE_WRITE_PATH = "/members/:user";
 export const KIT_PROFILE_WRITE_ROUTE_ID = "/members/[user]";
+
+function matchesProfileEndpoint(raw: string, decoded: string) {
+  return profileWritePath.test(raw) && profileWritePath.test(decoded) && !/%2f/i.test(raw);
+}
 
 export const KIT_PROFILE_WRITE_ROUTES = ["PATCH", "POST"].map(
   (method) =>
@@ -12,9 +16,7 @@ export const KIT_PROFILE_WRITE_ROUTES = ["PATCH", "POST"].map(
       reads: "public",
       dynamic: {
         id: KIT_PROFILE_WRITE_ROUTE_ID,
-        // Kit's path decoder preserves escaped slashes. Leave those aliases with Hono.
-        matches: (raw: string, decoded: string) =>
-          memberPath.test(raw) && memberPath.test(decoded) && !/%2f/i.test(raw),
+        matches: matchesProfileEndpoint,
       },
     }) as const,
 );

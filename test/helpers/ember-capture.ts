@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import postgres from "postgres";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { SESSION_COOKIE } from "../../src/session-cookie";
 import {
   createPostgresSessionStore,
@@ -10,7 +10,7 @@ import {
   type SessionStore,
   type Sql,
 } from "../../src/sessions";
-import { loadJoinsGrid, priorGrid } from "../../src/hotzones/aggregates";
+import { loadJoinsGrid } from "../../src/hotzones/aggregates";
 import { loadMemberRanking } from "../../src/leaderboards/members";
 import { createMemberDataFixture, testDatabaseUrl } from "./member-data-db";
 import {
@@ -148,14 +148,7 @@ export async function createEmberCapture(input: {
       leaderboard.map(({ userId, count }) => ({ userId, count })),
       manifest.aggregates.leaderboard.allTime,
     );
-    assert.equal(
-      captureHash({
-        tables: actual,
-        voice: priorGrid("voice"),
-        games: priorGrid("games"),
-      }),
-      manifest.dataHash,
-    );
+    assert.equal(captureHash(actual), manifest.dataHash);
     return manifest;
   };
   const resetAndSeed = async () => {

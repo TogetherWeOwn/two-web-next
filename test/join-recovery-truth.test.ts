@@ -313,7 +313,7 @@ describe("rate-limited bot add answers 503 with throttle copy", () => {
     const { res } = await joinCallback(e, botAnswer(403, "37"));
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain("We couldn&#39;t add you automatically");
+    expect(html).toContain("We couldn't add you automatically");
     expect(html).not.toMatch(THROTTLE_WORDS);
     expect(res.headers.get("retry-after")).toBeNull();
     expect(fake.attempts).toEqual([

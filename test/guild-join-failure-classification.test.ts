@@ -3,7 +3,7 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import {
   captureDiagnosticStream,
@@ -14,7 +14,7 @@ import {
 } from "./helpers/diagnostic-stream";
 import { addGuildMember, type JoinResult } from "../src/discord";
 import type { Env } from "../src/env";
-import type { EnvWithJoin } from "../src/join/route";
+import type { EnvWithJoin } from "../src/join/route-shared";
 import { finishJoin, liveBotAdd, type BotAdd } from "../src/join/service";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
 import { knownRoster } from "./helpers/known-roster";
@@ -358,7 +358,7 @@ describe("join callback handling: every classified failure degrades exactly like
       const { fake, env: e } = isolated();
       const { logs, calls, res, html } = await joinRoundTrip(e, putAnswer);
       expect(res.status).toBe(200);
-      expect(html).toContain("We couldn&#39;t add you automatically");
+      expect(html).toContain("We couldn't add you automatically");
       expect(html).toContain('data-testid="recovery-invite"');
       expect(html).toContain('href="/join" data-testid="recovery-invite"');
       expect(html).not.toContain("Discord is unreachable");
@@ -380,7 +380,7 @@ describe("join callback handling: every classified failure degrades exactly like
     expect(html).toContain("rate-limiting automatic adds");
     expect(html).toContain('data-testid="recovery-invite"');
     expect(html).not.toContain("Discord is unreachable");
-    expect(html).not.toContain("We couldn&#39;t add you automatically");
+    expect(html).not.toContain("We couldn't add you automatically");
     expect(res.headers.getSetCookie().join("\n")).not.toContain("__Host-two_session=");
     expect(res.headers.get("retry-after")).toBeNull();
     expect(fake.attempts).toEqual([
@@ -437,7 +437,7 @@ describe("login callback handling: classified auto-join failures sign in as non-
         .split(";")[0]!
         .split("=")[1]!,
     );
-    // hono signs `token.signature`; the bearer token is the part before the dot.
+    // The signed cookie carries `token.signature`. Only the token is a bearer.
     return store.get(await hashToken(signed.split(".")[0]!));
   }
 

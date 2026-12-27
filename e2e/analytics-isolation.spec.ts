@@ -68,18 +68,16 @@ test("blocked vendor and same-origin Zaraz requests count as failures", async ({
   expect(() => assertAnalyticsObservation(observed, 0)).toThrow();
 });
 
-test("both privacy renderers work with JavaScript on and off", async ({ browser }) => {
+test("the Kit privacy page works with JavaScript on and off", async ({ browser }) => {
   const fixture = await compilePrivacyHistory();
-  for (const twin of ["Hono", "Kit"] as const) {
-    const { status, html, touches } = await renderPrivacyHistory(fixture, twin);
-    expect(status).toBe(200);
-    expect(touches).toEqual([]);
-    const url = `${origin}/privacy`;
-    assertScriptInventory(inspectAnalyticsHtml(html, url).counts, 0);
-    for (const javaScriptEnabled of [true, false]) {
-      const observed = await observeAnalytics(browser, { url, html, javaScriptEnabled });
-      assertAnalyticsObservation(observed, 0);
-    }
+  const { status, html, touches } = await renderPrivacyHistory(fixture);
+  expect(status).toBe(200);
+  expect(touches).toEqual([]);
+  const url = `${origin}/privacy`;
+  assertScriptInventory(inspectAnalyticsHtml(html, url).counts, 0);
+  for (const javaScriptEnabled of [true, false]) {
+    const observed = await observeAnalytics(browser, { url, html, javaScriptEnabled });
+    assertAnalyticsObservation(observed, 0);
   }
 });
 

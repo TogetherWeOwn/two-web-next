@@ -134,7 +134,7 @@ const VARIANTS: {
     mode: "no-call",
     admitted: true,
     status: 200,
-    title: "Join didn&#39;t complete",
+    title: "Join didn't complete",
     message: "complete the approval. Try again",
   },
   {
@@ -166,7 +166,7 @@ const VARIANTS: {
     mode: "bot-refuses",
     admitted: true,
     status: 200,
-    title: "We couldn&#39;t add you automatically",
+    title: "We couldn't add you automatically",
     message: "use the invite link below",
   },
 ];

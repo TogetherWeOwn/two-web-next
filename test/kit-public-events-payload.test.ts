@@ -1,15 +1,11 @@
+import { siteApp } from "./helpers/site-app";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { KEY } from "./helpers/ics-wire-fixture";
-import {
-  ARCHIVE_ORIGIN,
-  archiveEnv,
-  archiveRow,
-  compileArchiveKit,
-} from "./helpers/past-archive-search-acceptance";
+import { ARCHIVE_ORIGIN, archiveEnv, archiveRow } from "./helpers/past-archive-search-acceptance";
 import { encodeEventRow } from "./helpers/pg-proxy-event-projection";
 
 const MEMBER_ID = "987654321098765432";
@@ -28,14 +24,6 @@ function assertNoMemberBytes(bytes: string) {
   }
   expect(bytes, "Kit public endpoint leaked a session bearer").not.toMatch(/two_[A-Za-z0-9_-]{43}/);
 }
-
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-beforeAll(async () => {
-  kit = await compileArchiveKit();
-});
-afterAll(() => {
-  kit?.dispose();
-});
 
 describe("Kit GET /events binding anonymous payload", () => {
   for (const island of [false, true]) {
@@ -70,7 +58,7 @@ describe("Kit GET /events binding anonymous payload", () => {
         };
       }) as unknown as Db;
       const env = { ...archiveEnv(db), SESSION_SECRET: SESSION_BEARER };
-      const response = await kit.request(
+      const response = await siteApp.fetch(
         new Request(`${ARCHIVE_ORIGIN}/events?view=list`, {
           headers: island ? { "x-two-island": "events-calendar" } : {},
         }),
@@ -115,7 +103,7 @@ describe("Kit feed anonymous payloads", () => {
     const request = new Request(`${ARCHIVE_ORIGIN}${path}`, {
       headers: { cookie: `__Host-two_session=${SESSION_BEARER}` },
     });
-    const response = await kit.request(request, archiveEnv(db));
+    const response = await siteApp.fetch(request, archiveEnv(db));
     const body = await response.text();
 
     expect(response.status).toBe(200);
@@ -148,7 +136,7 @@ describe("Kit event Markdown anonymous payloads", () => {
         ],
       };
     }) as unknown as Db;
-    const response = await kit.request(
+    const response = await siteApp.fetch(
       new Request(`${ARCHIVE_ORIGIN}${path}`, {
         headers: { cookie: `__Host-two_session=${SESSION_BEARER}` },
       }),
@@ -187,7 +175,7 @@ describe("Kit search indexing anonymous payloads", () => {
     const request = new Request(`${ARCHIVE_ORIGIN}${path}`, {
       headers: { cookie: `__Host-two_session=${SESSION_BEARER}` },
     });
-    const response = await kit.request(request, archiveEnv(drizzle(query) as unknown as Db));
+    const response = await siteApp.fetch(request, archiveEnv(drizzle(query) as unknown as Db));
     const bytes = await response.text();
 
     expect(response.status).toBe(200);
@@ -207,7 +195,7 @@ describe("Kit security.txt anonymous payload", () => {
     const request = new Request(`${ARCHIVE_ORIGIN}${path}`, {
       headers: { cookie: `__Host-two_session=${SESSION_BEARER}` },
     });
-    const response = await kit.request(request, archiveEnv(drizzle(query) as unknown as Db));
+    const response = await siteApp.fetch(request, archiveEnv(drizzle(query) as unknown as Db));
     const body = await response.text();
 
     expect(response.status).toBe(200);
@@ -254,7 +242,7 @@ describe("Kit public API anonymous payloads", () => {
       const request = new Request(`${ARCHIVE_ORIGIN}${path}`, {
         headers: { cookie: `__Host-two_session=${SESSION_BEARER}` },
       });
-      const response = await kit.request(request, {
+      const response = await siteApp.fetch(request, {
         ...archiveEnv(drizzle(query) as unknown as Db),
         DISCORD_INVITE_URL: INVITE_URL,
       });

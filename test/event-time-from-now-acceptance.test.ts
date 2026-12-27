@@ -6,7 +6,7 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import { createMemorySessionStore } from "../src/sessions";
-import app from "./app";
+import app from "./helpers/site-app";
 import { scheduleCases } from "./fixtures/event-scheduled-range";
 import { timeFromNowIds as ids, timeFromNowWindow as window } from "./fixtures/event-time-from-now";
 import { timeFromNowServerTime as serverTime } from "./fixtures/event-time-from-now";
@@ -36,81 +36,61 @@ function tag(html: string, id: string) {
   return html.match(new RegExp(`<[^>]+data-testid="${id}"[^>]*>`))?.[0] ?? "";
 }
 
-for (const twin of ["Hono", "Kit"] as const) {
-  describe(`${twin} time-from-now server acceptance`, () => {
-    for (const viewer of ["guest", "member"] as const) {
-      it(`U2.1/U2.2 ${viewer}: one hidden explicit action, empty polite result`, async () => {
-        const { status, html } = await renderScheduledPage(twin, row(), viewer, kit, serverTime);
-        expect(status).toBe(200);
-        expect(
-          html.match(new RegExp(`data-testid="${ids.button}"`, "g"))?.length ?? 0,
-          "U2_ACTION_MISSING: mount one informational action on the real detail",
-        ).toBe(1);
-        expect(tag(html, ids.button)).toMatch(/^<button\b/);
-        expect(tag(html, ids.button)).toContain('type="button"');
-        expect(tag(html, ids.button)).toMatch(/\bhidden(?:[\s=>])/);
-        expect(tag(html, ids.status)).toContain('role="status"');
-        expect(tag(html, ids.status)).toContain('aria-live="polite"');
-        expect(html).toMatch(
-          new RegExp(`data-testid="${ids.status}"[^>]*>\\s*(?:<!--[^]*?-->\\s*)*</`),
-        );
-      });
-      it(`CONTROL U2.6 ${viewer}: absolute schedule and device-zone actions remain authoritative`, async () => {
-        const { html } = await renderScheduledPage(twin, row(), viewer, kit, serverTime);
-        for (const instant of [window.startsAt, window.endsAt]) {
-          expect(html).toContain(`<time datetime="${instant}">`);
-        }
-        for (const endpoint of ["starts", "ends"]) {
-          expect(tag(html, `event-device-timezone-${endpoint}-button`)).toMatch(/^<button\b/);
-        }
-        expect(html).toContain(`rel="canonical" href="${scheduleOrigin}${schedulePath}"`);
-        expect(html).toContain('data-testid="event-jsonld"');
-        expect(html).not.toMatch(/(?:starts?|ends?) in \d+ (?:minute|hour|day)/i);
-        expect(html.includes('data-testid="rsvp-going"')).toBe(viewer === "member");
-      });
-    }
-    it("CONTROL U2.7 cancelled stays 410 without a timing invitation", async () => {
-      const { status, html } = await renderScheduledPage(
-        twin,
-        row("cancelled"),
-        "guest",
-        kit,
-        serverTime,
-      );
-      expect(status).toBe(410);
-      expect(tag(html, ids.button)).toBe("");
-      expect(html).toMatch(/cancelled/i);
-    });
-    it("CONTROL U2.7 draft stays forbidden to guests", async () => {
-      const { status, html } = await renderScheduledPage(
-        twin,
-        row("draft"),
-        "guest",
-        kit,
-        serverTime,
-      );
-      expect(status).toBe(403);
-      expect(tag(html, ids.button)).toBe("");
-    });
-    it("CONTROL U2.7 moderator draft is closed, noindex and not an upcoming invitation", async () => {
-      const { status, html } = await renderScheduledPage(
-        twin,
-        row("draft"),
-        "moderator",
-        kit,
-        serverTime,
-      );
+describe(`Kit time-from-now server acceptance`, () => {
+  for (const viewer of ["guest", "member"] as const) {
+    it(`U2.1/U2.2 ${viewer}: one hidden explicit action, empty polite result`, async () => {
+      const { status, html } = await renderScheduledPage(row(), viewer, kit, serverTime);
       expect(status).toBe(200);
-      expect(html).toContain('data-testid="event-draft"');
-      expect(html).toContain('name="robots" content="noindex, nofollow"');
-      expect(html).not.toContain('data-testid="rsvp-going"');
-      const action = tag(html, ids.button);
-      expect(!action || /\b(?:hidden|disabled)(?:[\s=>])/.test(action)).toBe(true);
+      expect(
+        html.match(new RegExp(`data-testid="${ids.button}"`, "g"))?.length ?? 0,
+        "U2_ACTION_MISSING: mount one informational action on the real detail",
+      ).toBe(1);
+      expect(tag(html, ids.button)).toMatch(/^<button\b/);
+      expect(tag(html, ids.button)).toContain('type="button"');
+      expect(tag(html, ids.button)).toMatch(/\bhidden(?:[\s=>])/);
+      expect(tag(html, ids.status)).toContain('role="status"');
+      expect(tag(html, ids.status)).toContain('aria-live="polite"');
+      expect(html).toMatch(
+        new RegExp(`data-testid="${ids.status}"[^>]*>\\s*(?:<!--[^]*?-->\\s*)*</`),
+      );
     });
+    it(`CONTROL U2.6 ${viewer}: absolute schedule and device-zone actions remain authoritative`, async () => {
+      const { html } = await renderScheduledPage(row(), viewer, kit, serverTime);
+      for (const instant of [window.startsAt, window.endsAt]) {
+        expect(html).toContain(`<time datetime="${instant}">`);
+      }
+      for (const endpoint of ["starts", "ends"]) {
+        expect(tag(html, `event-device-timezone-${endpoint}-button`)).toMatch(/^<button\b/);
+      }
+      expect(html).toContain(`rel="canonical" href="${scheduleOrigin}${schedulePath}"`);
+      expect(html).toContain('data-testid="event-jsonld"');
+      expect(html).not.toMatch(/(?:starts?|ends?) in \d+ (?:minute|hour|day)/i);
+      expect(html.includes('data-testid="rsvp-going"')).toBe(viewer === "member");
+    });
+  }
+  it("CONTROL U2.7 cancelled stays 410 without a timing invitation", async () => {
+    const { status, html } = await renderScheduledPage(row("cancelled"), "guest", kit, serverTime);
+    expect(status).toBe(410);
+    expect(tag(html, ids.button)).toBe("");
+    expect(html).toMatch(/cancelled/i);
   });
-}
+  it("CONTROL U2.7 draft stays forbidden to guests", async () => {
+    const { status, html } = await renderScheduledPage(row("draft"), "guest", kit, serverTime);
+    expect(status).toBe(403);
+    expect(tag(html, ids.button)).toBe("");
+  });
+  it("CONTROL U2.7 moderator draft is closed, noindex and not an upcoming invitation", async () => {
+    const { status, html } = await renderScheduledPage(row("draft"), "moderator", kit, serverTime);
+    expect(status).toBe(200);
+    expect(html).toContain('data-testid="event-draft"');
+    expect(html).toContain('name="robots" content="noindex, nofollow"');
+    expect(html).not.toContain('data-testid="rsvp-going"');
+    const action = tag(html, ids.button);
+    expect(!action || /\b(?:hidden|disabled)(?:[\s=>])/.test(action)).toBe(true);
+  });
+});
 
-it("CONTROL U2.4/U2.6 Hono: no added server reads, writes, network or cache-varying clock input", async () => {
+it("CONTROL U2.4/U2.6 Kit: no added server reads, writes, network or cache-varying clock input", async () => {
   const fixture = row();
   const columns = Object.keys(getTableColumns(events)) as (keyof typeof fixture)[];
   const statements: string[] = [];

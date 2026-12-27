@@ -13,13 +13,14 @@ export function isDealsEdgeRequest(request: Request, appUrl: string): boolean {
   return isEdgeDocumentViewer(request, new URL(request.url));
 }
 
-export function dealsEdgeTtlSeconds(
-  deals: readonly { validUntil: string }[],
-  now = Date.now(),
-): number {
+/** A date that ends or changes something on /deals, whether or not the page shows it. */
+export type Expiring = { validUntil: string; discountUntil?: string };
+
+export function dealsEdgeTtlSeconds(deals: readonly Expiring[], now = Date.now()): number {
   let ttl = DEALS_EDGE_MAX_TTL_SECONDS;
-  for (const { validUntil } of deals) {
-    ttl = Math.min(ttl, Math.floor((Date.parse(validUntil) - now) / 1000) - 1);
+  for (const { validUntil, discountUntil = validUntil } of deals) {
+    const until = Math.min(Date.parse(validUntil), Date.parse(discountUntil));
+    ttl = Math.min(ttl, Math.floor((until - now) / 1000) - 1);
   }
   return ttl > 0 ? ttl : 0;
 }
@@ -27,7 +28,7 @@ export function dealsEdgeTtlSeconds(
 export function dealsEdgeDocumentTtl(
   request: Request,
   appUrl: string,
-  deals: readonly { validUntil: string }[],
+  deals: readonly Expiring[],
 ): string | null {
   if (request.headers.get(DEALS_EDGE_FILL) !== "1" || !isDealsEdgeRequest(request, appUrl)) {
     return null;

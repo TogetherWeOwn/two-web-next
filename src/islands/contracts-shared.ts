@@ -26,7 +26,8 @@ export const POLLING: Record<IslandName, { pollMs: number | null; reason: string
     pollMs: null,
     reason:
       "Event-driven refresh on the going-count-updated CustomEvent; one GET /events.json " +
-      "per answered event, non-matching keys fire no request.",
+      "per answered event, or none when the event carries the row; non-matching keys fire " +
+      "no request.",
   },
   "rsvp-button": {
     pollMs: null,

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderWithPrivacyCache } from "../src/privacy-edge-cache";
-import { isPrivacyEdgeRender, renderPrivacyAtEdge } from "../src/privacy-edge-render";
 import { isCleanPrivacyDocument } from "../src/privacy-edge-request";
 
 const origin = "https://togetherweown.com";
@@ -65,19 +64,6 @@ it.each([
   }).map(([name, value]) => new Request(url, { headers: { [name]: value } })),
 ])("bypasses privacy cache for request variant %#", (request) => {
   expect(isCleanPrivacyDocument(request, origin)).toBe(false);
-});
-
-it("scopes Kit rendering to the admitted Request and releases it after failure", async () => {
-  const admitted = new Request(url);
-  const other = new Request(url);
-  await expect(
-    renderPrivacyAtEdge(admitted, async () => {
-      expect(isPrivacyEdgeRender(admitted)).toBe(true);
-      expect(isPrivacyEdgeRender(other)).toBe(false);
-      throw new Error("render failure");
-    }),
-  ).rejects.toThrow("render failure");
-  expect(isPrivacyEdgeRender(admitted)).toBe(false);
 });
 
 describe("privacy edge document cache", () => {

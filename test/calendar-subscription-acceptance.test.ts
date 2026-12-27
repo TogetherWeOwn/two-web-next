@@ -115,7 +115,7 @@ describe.each(SURFACES)("%s subscription acceptance", (surface) => {
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("text/html");
       expect(response.headers.get("set-cookie")).toBeNull();
-      if (surface.startsWith("kit")) expect(response.headers.get("x-two-renderer")).toBe("kit");
+      expect(response.headers.get("x-two-renderer")).toBe("kit");
       const html = await response.text();
       expect(html).toContain(`href="${FEED_URL}"`);
       expect(html).toMatch(/href="(?:https:\/\/calendar\.example\.test)?\/events\.rss"/);
@@ -143,8 +143,6 @@ describe.each(SURFACES)("%s subscription acceptance", (surface) => {
   });
 });
 
-for (const renderer of ["hono", "kit"] as const) {
-  it(`${renderer} public FAQ carries the same subscription distinctions and client refresh caveat`, async () => {
-    expectSubscriptionGuidance(await fixture.faq(renderer));
-  });
-}
+it(`Kit public FAQ carries the same subscription distinctions and client refresh caveat`, async () => {
+  expectSubscriptionGuidance(await fixture.faq());
+});

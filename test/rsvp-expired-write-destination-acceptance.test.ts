@@ -1,6 +1,5 @@
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { expiredWriteBounce } from "../src/write-recovery";
+import { expiredWriteResponse } from "../src/write-recovery";
 
 const APP_URL = "https://next.example.test";
 const KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -9,14 +8,17 @@ const env = {
   SESSION_SECRET: "local-fixture-secret-at-least-32-bytes-long",
 };
 
-const app = new Hono();
-app.all("*", (c) => expiredWriteBounce(c, true));
-
 async function destination(path: string, method: string, referer?: string) {
-  const res = await app.request(
-    new URL(path, APP_URL),
-    { method, headers: referer ? { referer } : {} },
+  const request = new Request(new URL(path, APP_URL), {
+    method,
+    headers: referer ? { referer } : {},
+  });
+  const res = await expiredWriteResponse(
+    request,
+    new URL(request.url).pathname,
     env,
+    undefined,
+    true,
   );
   expect(res.status).toBe(401);
   expect(res.headers.get("location")).toBeNull();

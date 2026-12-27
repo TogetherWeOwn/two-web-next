@@ -21,6 +21,7 @@ permissions:
 concurrency:
   group: two-web-next-production
   cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy_production:

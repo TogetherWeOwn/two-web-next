@@ -1,5 +1,5 @@
 // route-inventory: POST /e/:key/rsvp
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { getTableName } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -451,7 +451,7 @@ describe("POST /e/:key/rsvp event-key aliases (acceptance, hermetic)", () => {
     const answer = await f.post(lower(UNKNOWN_KEY), "going", MEMBER);
     expect(answer.status).toBe(404);
     const html = await answer.text();
-    expect(html).toContain(`<h1>${RSVP_COPY.failedTitle.replaceAll("'", "&#39;")}</h1>`);
+    expect(html).toContain(`<h1>${RSVP_COPY.failedTitle}</h1>`);
     expect(html).toContain('role="alert"');
     expect(html).toContain(`href="/e/${UNKNOWN_KEY}"`);
     expect(html).not.toContain(MEMBER);

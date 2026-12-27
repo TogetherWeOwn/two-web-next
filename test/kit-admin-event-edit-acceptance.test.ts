@@ -14,7 +14,6 @@ import {
   type KitEventEditRow,
   type KitEventEditView,
 } from "../src/admin/kit-event-edit";
-import { EventEditableFields } from "../src/admin/pages/event-editable-fields";
 import { ROSTER_PAGE_SIZE } from "../src/admin/table-list";
 import { attr, controlNamed, submittedFields } from "./helpers/kit-edit-controls";
 
@@ -385,10 +384,6 @@ describe("acceptance: audit/read failure refuses with no roster leak", () => {
   });
 });
 
-const pageSource = readFileSync(
-  fileURLToPath(new URL("../web/src/routes/admin/events/[key]/+page.svelte", import.meta.url).href),
-  "utf8",
-);
 const loadSource = readFileSync(
   fileURLToPath(
     new URL("../web/src/routes/admin/events/[key]/+page.server.ts", import.meta.url).href,
@@ -396,10 +391,11 @@ const loadSource = readFileSync(
   "utf8",
 );
 
+let renderPage: (data: { view: KitEventEditView }) => string;
+
 describe("acceptance: Kit duplicate form submits to duplicate, never cancel", () => {
   const root = fileURLToPath(new URL("../", import.meta.url).href);
   let scratch = "";
-  let renderPage: (data: { view: KitEventEditView }) => string;
   let renderCreatePage: (data: Record<string, unknown>) => string;
 
   beforeAll(async () => {
@@ -480,7 +476,6 @@ export function renderCreatePage(data) { return render(CreatePage, { props: { da
             ...view,
             values,
             errors,
-            fieldsHtml: String(EventEditableFields({ values, errors })),
             hasErrors: true,
           },
         });
@@ -554,19 +549,23 @@ describe("acceptance: duplicate query params resolve first-wins in the load", ()
 });
 
 describe("acceptance: no-JS behaviour", () => {
+  const rosterSection = (html: string) =>
+    /<section id="rsvp-roster"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+
   it("ships server-rendered only: the load disables client-side rendering", () => {
     expect(loadSource).toContain("export const csr = false;");
   });
 
-  it("every control works without scripts: real forms, submit buttons and anchor navigation", () => {
-    expect(pageSource.match(/<form\b/g) ?? []).toHaveLength(5);
-    expect(pageSource.match(/method="post"/g) ?? []).toHaveLength(5);
-    expect(pageSource.match(/method="get"/g) ?? []).toHaveLength(0);
-    expect(pageSource).toContain("{@html view.rosterHtml}");
-    expect(pageSource.match(/<button\b/g) ?? []).toHaveLength(5);
-    expect(pageSource.match(/<button[^>]*type="submit"/g) ?? []).toHaveLength(5);
-    expect(pageSource).not.toMatch(/\son(click|submit|input|change|keydown)=/);
-    expect(pageSource).not.toContain("on:");
+  it("every control works without scripts: real forms, submit buttons and anchor navigation", async () => {
+    const page = renderPage({ view: await okView() });
+    const html = page.slice(page.indexOf("<main"), page.indexOf("</main>"));
+    const forms = html.match(/<form\b[^>]*>/g) ?? [];
+    expect(forms.filter((form) => form.includes('method="post"'))).toHaveLength(4);
+    expect(forms.filter((form) => form.includes('method="get"'))).toHaveLength(1);
+    expect(forms).toHaveLength(5);
+    expect(html.match(/<button\b[^>]*type="submit"/g) ?? []).toHaveLength(5);
+    expect(html.match(/<button\b/g) ?? []).toHaveLength(5);
+    expect(html).not.toMatch(/\son[a-z]+=/);
   });
 
   it("sorting and paging are plain links a no-JS browser can follow", async () => {
@@ -574,7 +573,7 @@ describe("acceptance: no-JS behaviour", () => {
       { roster_page: "2" },
       { list: async () => ({ rows: rows(2), total: 3 * ROSTER_PAGE_SIZE }) },
     );
-    const html = view.rosterHtml;
+    const html = rosterSection(renderPage({ view }));
     expect(html).toContain(`<a href="${view.roster.sortHeaders[0]!.url.replaceAll("&", "&amp;")}"`);
     expect(html).toContain('rel="prev"');
     expect(html).toContain('rel="next"');
@@ -583,7 +582,8 @@ describe("acceptance: no-JS behaviour", () => {
   });
 
   it("the roster search is a GET form carrying its state in named fields", async () => {
-    const html = (await okView({ roster_sort: "status", roster_order: "asc" })).rosterHtml;
+    const view = await okView({ roster_sort: "status", roster_order: "asc" });
+    const html = rosterSection(renderPage({ view }));
     expect(html.match(/<form\b/g) ?? []).toHaveLength(1);
     expect(html).toContain('method="get"');
     expect(html).toContain(`action="/admin/events/${baseRow.eventKey}#rsvp-roster"`);

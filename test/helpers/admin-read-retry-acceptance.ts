@@ -91,6 +91,7 @@ export function renderBoundary(boundary, page) {
     platform: "node",
     format: "esm",
     write: false,
+    loader: { ".css": "empty" },
     metafile: true,
     tsconfigRaw: { compilerOptions: {} },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],

@@ -7,7 +7,7 @@ import {
   parseFeaturedListQuery,
 } from "../src/admin/featured-list-query";
 import { listRoster } from "../src/admin/reads";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   activityLogEmptyText,
   activityLogUrl,

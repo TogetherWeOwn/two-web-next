@@ -1,6 +1,6 @@
 import { EVENTS_SEARCH_TOO_LONG_COPY } from "./islands/contracts";
 
-export type KitErrorStatus = 400 | 404 | 403 | 410 | 422 | 429 | 500 | 503;
+export type KitErrorStatus = 400 | 403 | 404 | 410 | 413 | 415 | 422 | 429 | 500 | 503;
 
 export interface KitErrorCopy {
   code: string;
@@ -28,6 +28,16 @@ const COPY: Record<KitErrorStatus, KitErrorCopy> = {
     code: "410",
     title: "This page is gone",
     lead: "The page was removed. The lobby is still open — come in and say hello.",
+  },
+  413: {
+    code: "413",
+    title: "That request is too large",
+    lead: "Reduce the size of your request and try again.",
+  },
+  415: {
+    code: "415",
+    title: "Check your request",
+    lead: "Check the address or filters and try again.",
   },
   422: {
     code: "422",

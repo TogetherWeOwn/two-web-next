@@ -1,4 +1,5 @@
 import { exceptionClass } from "./alerts";
+export { LiveHub } from "./discord-live/hub";
 import type { JobsEnv } from "./env";
 import { handleDealsScheduled } from "./games/deals-job";
 import { handleCommunityRanksScheduled } from "./games/community-ranks";

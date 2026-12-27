@@ -1,0 +1,80 @@
+/* Pages that say what went wrong and where to go next */
+.ember-shell .recovery-hero {
+  overflow: visible;
+  display: block;
+  min-height: 0;
+  padding: 20px 0 0;
+  text-align: left;
+}
+.ember-shell .recovery-hero h1 {
+  max-width: none;
+  margin: 0 0 14px;
+  font-size: clamp(34px, 4.5vw, 56px);
+  letter-spacing: var(--two-tracking-display);
+  line-height: 1.02;
+}
+.ember-shell .recovery-hero :is(.recovery-code, .strap) {
+  display: block;
+  width: fit-content;
+  margin: 0 0 18px;
+  padding: 5px 12px;
+  border: 1px solid var(--ember-hair-2);
+  border-radius: var(--two-radius-pill);
+  background: var(--two-color-bg-raised);
+  color: var(--two-color-text-secondary);
+  font: var(--two-font-weight-regular) var(--two-font-size-label) / 1.4 var(--two-font-data);
+  letter-spacing: var(--two-tracking-label);
+}
+.ember-shell .recovery-hero .recovery-code::before {
+  content: "ERROR ";
+}
+.ember-shell .recovery-actions {
+  justify-content: flex-start;
+  gap: 12px 20px;
+  margin: 24px 0;
+}
+.ember-shell .recovery-actions a:not(.btn) {
+  padding: 10px 0;
+}
+.ember-shell .recovery-hero nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.ember-shell .recovery-events {
+  max-width: 760px;
+  margin: 24px 0 0;
+  padding: 28px 0 0;
+}
+.ember-shell .recovery-events .link-rows {
+  margin-bottom: 18px;
+}
+.ember-shell .recovery-events .link-rows p {
+  margin: 2px 0 0;
+}
+.ember-shell .error-events-search {
+  max-width: 760px;
+  margin-top: 24px;
+}
+.ember-shell .error-events-search > div {
+  gap: 10px;
+}
+.ember-shell .error-events-search input {
+  min-height: 46px;
+  padding: 9px 14px;
+  border: 1px solid var(--two-color-line-control);
+  border-radius: var(--two-radius-s);
+  background: var(--two-color-bg-surface);
+}
+.ember-shell .error-events-search button {
+  font: 650 var(--two-font-size-ui) / 1.2 var(--two-font-ui);
+}
+.ember-shell .support-reference {
+  margin: 28px 0 0;
+  color: var(--two-color-text-tertiary);
+  font-size: var(--two-font-size-small);
+  overflow-wrap: anywhere;
+}

@@ -5,13 +5,13 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { Hono } from "hono";
+import app from "./helpers/site-app";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { Env } from "../src/env";
 import type { Db } from "../src/db/index";
-import { emptyGrid, priorGrid } from "../src/hotzones/aggregates";
-import { renderHotzoneGrid } from "../src/hotzones/pages";
-import { registerHotzoneRoutes } from "../src/hotzones/routes";
+import { emptyGrid } from "../src/hotzones/aggregates";
+import { GAMES_NOT_MEASURED } from "../src/hotzones/games";
+
+import { utcPeriodShortcuts } from "../src/hotzones/season";
 import { loadHotzonesIndexData } from "../src/kit-hotzones";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -127,8 +127,7 @@ function fixture() {
   const fakeDb = {
     transaction: async (run: (tx: typeof fakeTx) => Promise<unknown>) => run(fakeTx),
   } as unknown as Db;
-  const app = new Hono<{ Bindings: Env }>();
-  registerHotzoneRoutes(app);
+
   const env = {
     APP_URL,
     THROTTLE_STORE: async () => sql as unknown as Sql,
@@ -154,41 +153,24 @@ const continuityHrefs = (html: string) => hotzoneHrefs(stripPeriodPicker(html));
 const captions = (html: string) =>
   [...html.matchAll(/<caption>([^<]+)<\/caption>/g)].map((m) => m[1]!);
 
-const paragraphs = (html: string) => [...html.matchAll(/<p>([^<]+)<\/p>/g)].map((m) => m[1]!);
-
-const gridCells = (html: string) => [...html.matchAll(/<td>(\d+)<\/td>/g)].map((m) => m[1]!);
-
-function expectHonestEstimate(copy: string, label: string) {
-  expect(copy, `${label} names estimates`).toMatch(/estimat/i);
-  expect(copy, `${label} names season-independence`).toMatch(/season-independent/i);
-  expect(copy, `${label} names seeded priors`).toMatch(/seed/i);
-  expect(copy, `${label} never claims a season`).not.toContain("for season");
-}
-
 function kitFixture(signal: string | null, season: string) {
   const cells = emptyGrid();
-  const gridHtml = renderHotzoneGrid(cells, `Activity for season ${season}`);
   return {
     appUrl: APP_URL,
     season,
     signal,
     joins: cells,
-    voice: cells,
-    games: cells,
     cells,
+    voice: { state: "unavailable" },
+    shortcuts: utcPeriodShortcuts(),
     total: 0,
     joinsTotal: 0,
     eventCount: 0,
     retentionNote: null,
-    estimated: signal !== null && signal !== "joins",
-    gridHtml,
-    joinsHtml: gridHtml,
-    voiceHtml: gridHtml,
-    gamesHtml: gridHtml,
   };
 }
 
-describe("hot-zone season continuity (Hono index links)", () => {
+describe("hot-zone season continuity (site index links)", () => {
   it.each([...SEASONS])("index keeps ?season=%s on nav and heading links", async (season) => {
     const { request } = fixture();
     const res = await request(`/hotzones?season=${season}`);
@@ -219,7 +201,7 @@ describe("hot-zone season continuity (Hono index links)", () => {
   });
 });
 
-describe("hot-zone season continuity (Hono signal links)", () => {
+describe("hot-zone season continuity (site signal links)", () => {
   const cases = SIGNALS.flatMap((signal) => SEASONS.map((season) => ({ signal, season })));
 
   it.each(cases)(
@@ -308,143 +290,29 @@ describe("hot-zone season continuity (Kit index + signal links)", () => {
   });
 });
 
-describe("hot-zone honest estimates (Hono captions + descriptions)", () => {
-  it.each([...SEASONS])(
-    "index labels joins for season %s and priors as season-independent",
-    async (season) => {
-      const { request } = fixture();
-      const html = await (await request(`/hotzones?season=${season}`)).text();
-      const [joins, voice, games] = captions(html);
-      expect(joins, "joins caption").toContain(`for season ${season}`);
-      expectHonestEstimate(voice!, `voice caption ${season}`);
-      expectHonestEstimate(games!, `games caption ${season}`);
-      const voicePara = paragraphs(html).find((p) => /voice/i.test(p));
-      const gamesPara = paragraphs(html).find((p) => /games/i.test(p));
-      expectHonestEstimate(voicePara!, `voice description ${season}`);
-      expectHonestEstimate(gamesPara!, `games description ${season}`);
-    },
-  );
-
-  it("index keeps honest priors even for season all", async () => {
+describe("hot zones without a source show no numbers", () => {
+  it.each([...SEASONS])("The site shows only the joins grid for season %s", async (season) => {
     const { request } = fixture();
-    const html = await (await request("/hotzones")).text();
-    const [, voice, games] = captions(html);
-    expectHonestEstimate(voice!, "voice caption all");
-    expectHonestEstimate(games!, "games caption all");
-  });
-
-  it.each([...SEASONS])("joins signal keeps its selected-season label for %s", async (season) => {
-    const { request } = fixture();
-    const html = await (await request(`/hotzones/joins?season=${season}`)).text();
-    expect(captions(html)[0], "joins caption").toContain(`for season ${season}`);
-    expect(html).toContain(`Join activity for season ${season}`);
-  });
-
-  it.each(["voice", "games"] as const)(
-    "%s signal labels its prior season-independent",
-    async (signal) => {
-      const { request } = fixture();
-      for (const season of SEASONS) {
-        const html = await (await request(`/hotzones/${signal}?season=${season}`)).text();
-        expectHonestEstimate(captions(html)[0]!, `${signal} caption ${season}`);
-        const description = paragraphs(html).find((p) => new RegExp(signal, "i").test(p));
-        expectHonestEstimate(description!, `${signal} description ${season}`);
-      }
-    },
-  );
-});
-
-describe("hot-zone honest estimates (Kit render + loader)", () => {
-  it.each([...SEASONS])("Kit index describes priors as season-independent for %s", (season) => {
-    const html = renderKit(null, kitFixture(null, season));
-    const voicePara = paragraphs(html).find((p) => /voice/i.test(p));
-    const gamesPara = paragraphs(html).find((p) => /games/i.test(p));
-    expectHonestEstimate(voicePara!, `Kit voice description ${season}`);
-    expectHonestEstimate(gamesPara!, `Kit games description ${season}`);
-    expect(html).toContain(`for season ${season}`);
-  });
-
-  it.each(["voice", "games"] as const)(
-    "Kit %s signal describes its prior season-independent",
-    (signal) => {
-      for (const season of SEASONS) {
-        const html = renderKit(signal, kitFixture(signal, season));
-        const description = paragraphs(html).find((p) => new RegExp(signal, "i").test(p));
-        expectHonestEstimate(description!, `Kit ${signal} description ${season}`);
-      }
-    },
-  );
-
-  it("Kit joins signal keeps its selected-season label", () => {
-    const html = renderKit("joins", kitFixture("joins", "2026-09"));
-    expect(html).toContain("Join activity for season 2026-09");
-  });
-
-  it("Kit index loader captions priors as season-independent seeded estimates", () => {
-    const source = readFileSync(resolve(root, "web/src/routes/hotzones/+page.server.ts"), "utf8");
-    expect(source).toContain("Join activity for season");
-    expect(source).not.toContain("Estimated voice activity for season");
-    expect(source).not.toContain("Estimated games activity for season");
-    expect(source).toMatch(/season-independent/i);
-    expect(source).toMatch(/seed/i);
-  });
-
-  it("Kit signal loader captions priors as season-independent seeded estimates", () => {
-    const source = readFileSync(
-      resolve(root, "web/src/routes/hotzones/[signal]/+page.server.ts"),
-      "utf8",
-    );
-    expect(source).toContain("Join activity for season");
-    expect(source).not.toContain("Estimated ${data.signal} activity for season");
-    expect(source).toMatch(/season-independent/i);
-    expect(source).toMatch(/seed/i);
-  });
-});
-
-describe("hot-zone priors (deterministic cells + totals unchanged)", () => {
-  const VOICE_TOTAL = 702;
-  const GAMES_TOTAL = 697;
-  const VOICE_ROW0 = [3, 4, 3, 4, 3, 3, 4, 3, 3, 3, 4, 3, 4, 3, 3, 4, 4, 5, 5, 7, 6, 7, 7, 5];
-  const VOICE_ROW3 = [3, 3, 4, 3, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 5, 5, 6, 7, 7, 7, 7, 5];
-  const VOICE_ROW6 = [3, 3, 3, 4, 3, 3, 3, 3, 4, 3, 3, 3, 3, 4, 4, 4, 4, 5, 6, 7, 6, 7, 6, 5];
-  const GAMES_ROW0 = [3, 3, 4, 3, 3, 3, 3, 3, 4, 3, 3, 4, 4, 3, 4, 4, 5, 6, 6, 6, 6, 6, 6, 6];
-  const GAMES_ROW3 = [3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 7, 7, 5, 5];
-  const GAMES_ROW6 = [3, 3, 3, 4, 3, 3, 4, 3, 3, 4, 3, 3, 4, 3, 4, 4, 5, 5, 6, 6, 7, 6, 6, 5];
-
-  it("keeps the voice/games totals and sampled cells byte-equal", () => {
-    const voice = priorGrid("voice");
-    const games = priorGrid("games");
-    expect(voice.total).toBe(VOICE_TOTAL);
-    expect(games.total).toBe(GAMES_TOTAL);
-    expect(voice.cells).toHaveLength(7);
-    expect(games.cells).toHaveLength(7);
-    for (const row of [...voice.cells, ...games.cells]) {
-      expect(row).toHaveLength(24);
-      for (const cell of row!) expect(cell).toBeGreaterThanOrEqual(1);
+    const index = await (await request(`/hotzones?season=${season}`)).text();
+    expect(captions(index)).toEqual([`Join activity for season ${season} (hours in UTC)`]);
+    expect(index).toContain("Voice activity is unavailable right now.");
+    expect(index).toContain(GAMES_NOT_MEASURED);
+    for (const signal of ["voice", "games"]) {
+      const page = await (await request(`/hotzones/${signal}?season=${season}`)).text();
+      expect(captions(page), signal).toEqual([]);
     }
-    expect(voice.cells[0]).toEqual(VOICE_ROW0);
-    expect(voice.cells[3]).toEqual(VOICE_ROW3);
-    expect(voice.cells[6]).toEqual(VOICE_ROW6);
-    expect(games.cells[0]).toEqual(GAMES_ROW0);
-    expect(games.cells[3]).toEqual(GAMES_ROW3);
-    expect(games.cells[6]).toEqual(GAMES_ROW6);
   });
 
-  it("stays deterministic across calls", () => {
-    expect(priorGrid("voice")).toEqual(priorGrid("voice"));
-    expect(priorGrid("games")).toEqual(priorGrid("games"));
+  it.each([...SEASONS])("Kit shows only the joins grid for season %s", (season) => {
+    const index = renderKit(null, kitFixture(null, season));
+    expect(captions(index)).toHaveLength(1);
+    expect(index).toContain(GAMES_NOT_MEASURED);
+    expect(captions(renderKit("voice", kitFixture("voice", season)))).toEqual([]);
+    expect(renderKit("games", kitFixture("games", season))).toContain(GAMES_NOT_MEASURED);
+    expect(renderKit("joins", kitFixture("joins", season))).toContain(
+      `Join activity for season ${season}`,
+    );
   });
-
-  it.each(["voice", "games"] as const)(
-    "renders identical %s cells across seasons",
-    async (signal) => {
-      const { request } = fixture();
-      const sept = gridCells(await (await request(`/hotzones/${signal}?season=2026-09`)).text());
-      const jan = gridCells(await (await request(`/hotzones/${signal}?season=2025-01`)).text());
-      expect(sept.length).toBe(168);
-      expect(sept).toEqual(jan);
-    },
-  );
 });
 
 describe("hot-zone continuity controls (cache, grammar, privacy)", () => {
@@ -469,6 +337,7 @@ describe("hot-zone continuity controls (cache, grammar, privacy)", () => {
       setHeaders,
       dbForFn: async () => null,
       loadJoinsGridFn: async () => ({ cells: emptyGrid(), total: 0, eventCount: 0 }),
+      readVoiceHoursFn: async () => ({ state: "counting" }),
       recordBoardViewFn: async () => {},
     });
     expect(data.season).toBe("2026-09");

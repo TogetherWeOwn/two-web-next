@@ -20,13 +20,12 @@ afterEach(() => vi.restoreAllMocks());
 function eventsManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events");
   if (!shipped) throw new Error("shipped GET /admin/events manifest entry missing");
-  expect(shipped.enabled).toBe(false);
   expect(shipped.reads).toEqual({
     resource: "events",
     action: "list",
     route: "admin.events.index",
   });
-  return [{ ...shipped, enabled: true }];
+  return [shipped];
 }
 
 const localsFor = (status: KitLocals["status"], userId?: string): KitLocals => ({
@@ -72,7 +71,7 @@ const eventsResolve = () => async () => {
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: eventsResolve(),
   manifest: eventsManifest(),
   sessionFor: vi.fn(async () => localsFor("authenticated", MOD_ID)),
@@ -96,32 +95,7 @@ describe("Kit admin events-list dispatch: privileged boundary releases and routi
     expect(sink).not.toHaveBeenCalled();
   });
 
-  it("the shipped disabled entry stays Hono-served with no Kit marker", async () => {
-    const honoFetch = vi.fn(async () => new Response("hono"));
-    const resolve = vi.fn(async () => new Response("kit"));
-    const res = await dispatchHookRequest(eventFor(), {
-      ...depsFor(),
-      manifest: ROUTE_MANIFEST,
-      honoFetch,
-      resolve,
-    });
-    expect(honoFetch).toHaveBeenCalledOnce();
-    expect(resolve).not.toHaveBeenCalled();
-    expect(await res.text()).toBe("hono");
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
-  });
-
-  it("event writes stay Hono-owned when the matching Kit GET routes are enabled", async () => {
-    const enabledEventsManifest = ROUTE_MANIFEST.map((entry) =>
-      entry.method === "GET" && entry.path.startsWith("/admin/events")
-        ? { ...entry, enabled: true }
-        : entry,
-    );
-    for (const path of ["/admin/events", "/admin/events/new", "/admin/events/:key"]) {
-      expect(enabledEventsManifest).toContainEqual(
-        expect.objectContaining({ method: "GET", path, enabled: true }),
-      );
-    }
+  it("an event write without the admin gate never reaches a page", async () => {
     const routes = [
       { path: "/admin/events", routeId: "/admin/events" },
       { path: "/admin/events/new", routeId: "/admin/events/new" },
@@ -137,15 +111,15 @@ describe("Kit admin events-list dispatch: privileged boundary releases and routi
         method: "POST",
         headers: { host: "next.example.test" },
       });
-      const honoFetch = vi.fn(async () => new Response("hono"));
+      const resolveUnmatched = vi.fn(async () => new Response("unmatched"));
       const resolve = vi.fn(async () => new Response("kit"));
       const res = await dispatchHookRequest(
         { request, url: new URL(request.url), route: { id: routeId } },
-        depsFor({ manifest: enabledEventsManifest, honoFetch, resolve }),
+        depsFor({ manifest: ROUTE_MANIFEST, resolveUnmatched, resolve }),
       );
-      expect(honoFetch).toHaveBeenCalledOnce();
+      expect(resolveUnmatched).toHaveBeenCalledOnce();
       expect(resolve).not.toHaveBeenCalled();
-      expect(await res.text()).toBe("hono");
+      expect(await res.text()).toBe("unmatched");
       expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
     }
   });

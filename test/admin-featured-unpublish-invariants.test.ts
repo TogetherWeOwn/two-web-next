@@ -18,48 +18,45 @@ function elements(node: HtmlNode, name: string): HtmlElement[] {
 const attribute = (node: HtmlElement, name: string) =>
   node.attrs.find((attr) => attr.name === name)?.value;
 
-describe("featured list unpublish actions in real Hono and Kit SSR", () => {
+describe("featured list unpublish actions in Kit SSR", () => {
   beforeAll(async () => {
     await compileInventoryKit();
   });
-  it.each(["Hono", "Kit"] as const)(
-    "%s renders actions for live, scheduled and expired published rows only",
-    async (renderer) => {
-      const rows = [
-        { ...inventoryRow("featured", 71), title: "Live slot" },
-        {
-          ...inventoryRow("featured", 72),
-          title: "Scheduled slot",
-          startsAt: new Date("2099-12-01T00:00:00Z"),
-        },
-        {
-          ...inventoryRow("featured", 73),
-          title: "Expired slot",
-          endsAt: new Date("2001-01-01T00:00:00Z"),
-        },
-        { ...inventoryRow("featured", 74), title: "Unpublished slot", isPublished: false },
-      ];
-      const result = await renderInventory(renderer, "featured", "", rows);
-      expect(result.status).toBe(200);
-      const document = parse(result.html);
-      const actions = elements(document, "form").filter((form) =>
-        attribute(form, "action")?.endsWith("/unpublish"),
+  it("renders actions for live, scheduled and expired published rows only", async () => {
+    const rows = [
+      { ...inventoryRow("featured", 71), title: "Live slot" },
+      {
+        ...inventoryRow("featured", 72),
+        title: "Scheduled slot",
+        startsAt: new Date("2099-12-01T00:00:00Z"),
+      },
+      {
+        ...inventoryRow("featured", 73),
+        title: "Expired slot",
+        endsAt: new Date("2001-01-01T00:00:00Z"),
+      },
+      { ...inventoryRow("featured", 74), title: "Unpublished slot", isPublished: false },
+    ];
+    const result = await renderInventory("featured", "", rows);
+    expect(result.status).toBe(200);
+    const document = parse(result.html);
+    const actions = elements(document, "form").filter((form) =>
+      attribute(form, "action")?.endsWith("/unpublish"),
+    );
+    expect(actions.map((form) => attribute(form, "action")).sort()).toEqual([
+      "/admin/featured/71/unpublish",
+      "/admin/featured/72/unpublish",
+      "/admin/featured/73/unpublish",
+    ]);
+    for (const form of actions) {
+      expect(attribute(form, "method")?.toLowerCase()).toBe("post");
+      const buttons = elements(form, "button");
+      expect(buttons).toHaveLength(1);
+      expect(attribute(buttons[0]!, "type")).toBe("submit");
+      expect(buttons[0]!.childNodes).toContainEqual(
+        expect.objectContaining({ nodeName: "#text", value: "Unpublish" }),
       );
-      expect(actions.map((form) => attribute(form, "action")).sort()).toEqual([
-        "/admin/featured/71/unpublish",
-        "/admin/featured/72/unpublish",
-        "/admin/featured/73/unpublish",
-      ]);
-      for (const form of actions) {
-        expect(attribute(form, "method")?.toLowerCase()).toBe("post");
-        const buttons = elements(form, "button");
-        expect(buttons).toHaveLength(1);
-        expect(attribute(buttons[0]!, "type")).toBe("submit");
-        expect(buttons[0]!.childNodes).toContainEqual(
-          expect.objectContaining({ nodeName: "#text", value: "Unpublish" }),
-        );
-      }
-      expect(result.html).toContain("Unpublished slot");
-    },
-  );
+    }
+    expect(result.html).toContain("Unpublished slot");
+  });
 });

@@ -1,5 +1,9 @@
 import { type DefaultTreeAdapterMap, defaultTreeAdapter as tree, parse } from "parse5";
 
+/** Svelte's server output without the empty comments it adds for hydration. */
+export const withoutSvelteMarkers = (html: string): string =>
+  html.split(/<!--(?:\[[-!\d]*|\])?-->/).join("");
+
 type Node = DefaultTreeAdapterMap["node"];
 
 /** Rendered text of an HTML string: every tag reads as a space, comments read as nothing. */

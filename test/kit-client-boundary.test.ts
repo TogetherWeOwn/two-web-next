@@ -26,7 +26,8 @@ describe("Kit client presentation boundary", () => {
         metafile: true,
         logLevel: "silent",
         jsx: "automatic",
-        jsxImportSource: "hono/jsx",
+
+        loader: { ".css": "empty" },
         nodePaths: [resolve(root, "web/node_modules")],
         plugins: [
           {

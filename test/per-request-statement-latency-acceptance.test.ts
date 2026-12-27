@@ -1,6 +1,6 @@
+import { requestContext } from "../src/http/context";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import testApp from "./app";
@@ -11,7 +11,7 @@ import type { Db } from "../src/db/index";
 import { migrateRoster, upsertRosterUser } from "../src/db/roster";
 import type { Env } from "../src/env";
 import { listPast } from "../src/events/reads";
-import { storeForEnv } from "../src/index";
+import { storeForEnv } from "../src/http/session";
 import { checkJoinThrottle, migrateJoin } from "../src/join/service";
 import {
   createMemorySessionStore,
@@ -188,6 +188,11 @@ describe("per-request cancellation classification (offline)", () => {
   );
 });
 
+async function probeThrottle(env: Env) {
+  const c = requestContext(new Request("https://example.test/probe"), { env });
+  return (await throttleGuard(c, "probe", 10)) ?? c.text("allow");
+}
+
 describe("per-request honest outage shape (offline, fake stores)", () => {
   it("maps a wrapped session cancellation to the branded 503 on /events", async () => {
     const cookie = await cookieFor(createMemorySessionStore(), MEMBER);
@@ -208,9 +213,7 @@ describe("per-request honest outage shape (offline, fake stores)", () => {
   });
 
   it("throttle fail-open allows when the store throws, never a 503", async () => {
-    const probe = new Hono<{ Bindings: Env }>();
-    probe.get("/probe", async (c) => (await throttleGuard(c, "probe", 10)) ?? c.text("allow"));
-    const res = await probe.request("/probe", {}, {
+    const res = await probeThrottle({
       THROTTLE_STORE: async () => {
         throw wrapped("57014", 1);
       },
@@ -490,7 +493,7 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
     }
   });
 
-  it("authenticated /events behind a held session lock answers 503 honest, then 200", async () => {
+  it("/events behind a held session lock serves the public calendar without private data, then recovers", async () => {
     const seeded = createPostgresSessionStore(seedPool as unknown as Sql);
     const cookie = await cookieFor(seeded, MEMBER);
     const holder = holderClient();
@@ -514,7 +517,14 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
       const outcome = await raceBounded(pending);
       expect(outcome.settled, "held session render must answer bounded").toBe(true);
       if (!outcome.settled || "error" in outcome) throw new Error("unbounded session render wait");
-      await expectBrandedOutage((outcome as { value: Response }).value);
+      const fallback = outcome.value;
+      expect(fallback.status).toBe(200);
+      expect(fallback.headers.get("cache-control")).toContain("no-store");
+      expect(fallback.headers.get("set-cookie")).toBeNull();
+      const body = await fallback.text();
+      expect(body).not.toContain(MEMBER.username);
+      expect(body).not.toContain(MEMBER.userId);
+      for (const pattern of LEAK_PATTERNS) expect(body).not.toMatch(pattern);
     } finally {
       runtime.enabled = false;
       await holder.unsafe("ROLLBACK").catch(() => {});
@@ -615,17 +625,13 @@ describe.skipIf(!raw)("per-request statement latency (test database)", () => {
       "bounded_throttle_guard_sleep",
       "bounded_throttle_guard_sleep_trg",
     );
-    const probe = new Hono<{ Bindings: Env }>();
-    probe.get("/probe", async (c) => (await throttleGuard(c, "probe", 10)) ?? c.text("allow"));
     let pending: Promise<Response> | undefined;
     try {
       runtime.enabled = true;
       runtime.schema = fixture.schemaName;
       runtime.name = `${fixture.schemaName}_throttle`;
       runtime.clients = [];
-      pending = Promise.resolve(
-        probe.request("/probe", {}, { DATABASE_URL: raw } as unknown as Env),
-      );
+      pending = probeThrottle({ DATABASE_URL: raw } as unknown as Env);
       expect(await sawSleeping(), "the trigger must really enter pg_sleep").toBe(true);
       const outcome = await raceBounded(pending);
       expect(outcome.settled, "slow throttle guard must allow bounded").toBe(true);

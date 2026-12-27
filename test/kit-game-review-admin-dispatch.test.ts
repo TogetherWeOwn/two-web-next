@@ -41,7 +41,7 @@ it.each([
   },
   { name: "moderator HEAD, no database", path: index, method: "HEAD", status: 503 },
 ])("routes the review queue: $name", async ({ path, method, actor = MODERATOR, ...test }) => {
-  const env = { ...baseEnv, ...on, ...test.flags, APP_URL: appUrl, KIT_ROUTE_ADMIN: "true" };
+  const env = { ...baseEnv, ...on, ...test.flags, APP_URL: appUrl };
   const bindings = { ...env, SESSION_STORE: sessions, THROTTLE_STORE: vi.fn(async () => null) };
   const url = new URL(path, appUrl);
   const cookie = await cookieFor(sessions, actor);
@@ -58,17 +58,17 @@ it.each([
   const resolve = vi.fn(async (event: { request: Request; locals?: { requestId?: string } }) =>
     fetchKitGameReviewQueue(event.request, bindings as never, event.locals!.requestId!),
   );
-  const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
+  const resolveUnmatched = vi.fn(async () => new Response(null, { status: 418 }));
   const response = await dispatchHookRequest(
     { request, url, route: { id: path === index ? index : `${index}/[id]` }, locals: {} },
     {
       appUrl,
       admin: { env: env as never, completeForm: () => Promise.reject(new Error()) as never },
-      honoFetch,
+      resolveUnmatched,
       resolve: resolve as never,
     },
   );
-  expect(honoFetch).not.toHaveBeenCalled();
+  expect(resolveUnmatched).not.toHaveBeenCalled();
   expect(response.status).toBe(test.status ?? 404);
   expect(response.headers.get("cache-control")).toContain("no-store");
   expect(resolve).toHaveBeenCalledTimes(test.origin ? 0 : 1);

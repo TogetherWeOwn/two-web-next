@@ -173,9 +173,8 @@ Worker logs as well as the pages.
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
    and the sitemap lists `/deals` and each fetched game. With more than 1,000
    fetched games, check the catalog sitemap index and its child sitemaps, not
-   only the flat sitemap. Only the Kit sitemap
-   lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
-   omits them.
+   only the flat sitemap. The Kit sitemap includes catalog URLs when the corresponding
+   product features are enabled.
 
 On the all-store hub, `/deals?price_max=9.99` shows locally verified USD
 offers at or below $9.99. `/deals?price_max=0` shows verified free USD offers.

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMBER_CUTOVER_VARS } from "../kit-cutover-evidence.mjs";
 
 const appUrl = "https://two-web-kit-cutover-proof-1-1.event-detail-fixture.workers.dev";
 
@@ -18,7 +17,7 @@ async function inPhase(reportPhase, phase, run) {
 
 function assertDetailHeaders(response, name) {
   const label = `${name}: event detail HTTP ${response.status}`;
-  assert.equal(response.headers.get("x-two-renderer"), null, `${label}: Hono owns detail`);
+  assert.equal(response.headers.get("x-two-renderer"), "kit", `${label}: Kit owns detail`);
   assert.equal(response.headers.get("cache-control"), "private, no-store", label);
   assert.match(response.headers.get("vary") ?? "", /(?:^|,\s*)cookie(?:,|$)/i, label);
   assert.equal(response.headers.get("etag"), null, label);
@@ -33,7 +32,7 @@ export async function assertEventDetailRollback({
   event,
   fetchPage = fetch,
 }) {
-  async function startProfile(name, { main, assets }, vars) {
+  async function startProfile(name, { main, assets }) {
     const reportPhase = (phase, state) =>
       console.log(`[event-detail-rollback] ${name} ${phase} ${state}`);
     const instance = await inPhase(reportPhase, "launch", async () => {
@@ -61,9 +60,7 @@ export default {
         entry,
         assets,
         {
-          ...vars,
           APP_URL: appUrl,
-          // The Home renderer control uses the fallback and cannot refresh Discord events.
           DISCORD_GUILD_ID: "",
         },
         reportPhase,
@@ -74,10 +71,10 @@ export default {
   }
 
   const profiles = [
-    startProfile("kit-ember-event-detail", kit, EMBER_CUTOVER_VARS),
-    startProfile("hono-event-detail-rollback", hono, {}),
+    startProfile("kit-ember-event-detail", kit),
+    startProfile("hono-event-detail-rollback", hono),
   ];
-  const [ember, rollback] = await Promise.all(profiles).catch(async (error) => {
+  const [ember, root] = await Promise.all(profiles).catch(async (error) => {
     await Promise.allSettled(profiles);
     throw error;
   });
@@ -86,10 +83,7 @@ export default {
   const alias = `/e/${event.key.toLowerCase()}${query}`;
   assert.ok(alias !== `${path}${query}`, "fixture key has a lower-case alias");
 
-  for (const [{ name, origin, reportPhase }, homeRenderer] of [
-    [ember, "kit"],
-    [rollback, null],
-  ]) {
+  for (const { name, origin, reportPhase } of [ember, root]) {
     async function get(target, status) {
       const response = await fetchPage(`${origin}${target}`, {
         headers: { ...event.headers, accept: "text/html" },
@@ -100,10 +94,9 @@ export default {
       return response;
     }
 
-    // Detail is Hono-owned in both phases, so use Home to prove profile selection.
     await inPhase(reportPhase, "home-control", async () => {
       const home = await get("/", 200);
-      assert.equal(home.headers.get("x-two-renderer"), homeRenderer, `${name}: Home renderer`);
+      assert.equal(home.headers.get("x-two-renderer"), "kit", `${name}: Home renderer`);
       await home.body?.cancel();
     });
 
@@ -138,6 +131,6 @@ export default {
     });
   }
   console.log(
-    "PASS installed Ember and Hono rollback preserve the event detail deep link and cache policy",
+    "PASS installed and root Workers preserve the event detail deep link and cache policy",
   );
 }

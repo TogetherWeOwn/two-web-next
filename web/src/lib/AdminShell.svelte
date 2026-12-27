@@ -29,15 +29,34 @@ export function adminReadRetryHref(
 
 <script lang="ts">
 import { getContext, type Snippet } from "svelte";
+import EmberFooter from "#lib/EmberFooter.svelte";
+import EmberHeader from "#lib/EmberHeader.svelte";
+import adminCss from "./admin.css?url&no-inline";
+import shellCss from "./ember-shell.css?url&no-inline";
 
 let {
   title,
   restoredWrite = false,
   watchAuth = true,
+  audience = "moderators only",
   children,
-}: { title: string; restoredWrite?: boolean; watchAuth?: boolean; children: Snippet } = $props();
+}: {
+  title: string;
+  restoredWrite?: boolean;
+  watchAuth?: boolean;
+  audience?: string;
+  children: Snippet;
+} = $props();
 
 const routeId = getContext<string | null | undefined>(adminRouteIdContext);
+const pages = [
+  ["/admin/events", "Events"],
+  ["/admin/featured", "Featured"],
+  ["/admin/join-attempts", "Join attempts"],
+  ["/admin/activity-log", "Activity log"],
+] as const;
+const current = (href: string) =>
+  routeId === href ? "page" : routeId?.startsWith(`${href}/`) ? "location" : undefined;
 </script>
 
 <svelte:head>
@@ -45,106 +64,29 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
   <meta name="robots" content="noindex, nofollow" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/admin-rsvp-review.css" />
+  <link rel="preload" href="/fonts/mona-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+  <link rel="stylesheet" href="/theme.css" />
+  <link rel="stylesheet" href={shellCss} />
+  <link rel="stylesheet" href={adminCss} />
   {#if watchAuth}<script src="/islands/auth-status.js" defer data-testid="auth-tab-sync"></script>{/if}
 </svelte:head>
 
-<div class="kit-admin">
-<a class="skip-link" href="#main">Skip to content</a>
-<header class="bar">
-  <a class="brand" href="/admin">TWO admin</a>
-  <nav aria-label="Administration">
-    <a href="/admin/events" aria-current={routeId === "/admin/events" ? "page" : undefined}>Events</a>
-    {" · "}
-    <a href="/admin/featured" aria-current={routeId === "/admin/featured" ? "page" : undefined}>Featured</a>
-    {" · "}
-    <a href="/admin/join-attempts" aria-current={routeId === "/admin/join-attempts" ? "page" : undefined}>Join attempts</a>
-    {" · "}
-    <a href="/admin/activity-log" aria-current={routeId === "/admin/activity-log" ? "page" : undefined}>Activity log</a>
-    {" · "}
-    <a href="/">Site</a>
-  </nav>
-</header>
-<main id="main" tabindex="-1">{#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}{@render children()}</main>
-<footer>
-  Together We Own · moderators only · © TWO Gaming LLC ·
-  <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
-</footer>
+<div class="ember-shell base-theme kit-admin">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <EmberHeader hideSignIn hideJoin />
+  <div class="admin-bar">
+    <div class="admin-bar-row">
+      <a class="admin-home" href="/admin" aria-current={routeId === "/admin" ? "page" : undefined}>TWO admin</a>
+      <nav aria-label="Administration">
+        {#each pages as [href, label] (href)}<a {href} aria-current={current(href)}>{label}</a>{/each}
+      </nav>
+    </div>
+  </div>
+  <main id="main" tabindex="-1">
+    {#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}
+    {@render children()}
+  </main>
+  <EmberFooter>
+    {#snippet credit()}This page is for {audience}.{/snippet}
+  </EmberFooter>
 </div>
-
-<style>
-  .kit-admin {
-    --ink: var(--color-lobby-ink);
-    --paper: var(--color-g0);
-    --brand: var(--color-lobby-accent);
-    --muted: var(--color-lobby-muted);
-    color: var(--ink);
-    accent-color: var(--brand);
-
-    :global {
-      a {
-        color: var(--brand);
-      }
-
-      .brand {
-        color: var(--ink);
-      }
-
-      .skip-link {
-        background: var(--color-lobby-raised);
-        color: var(--ink);
-      }
-
-      .btn {
-        background: var(--brand) linear-gradient(135deg, var(--color-accent-hi), var(--brand));
-        color: var(--color-on-accent);
-      }
-
-      .btn:hover {
-        background: var(--color-accent-hi);
-      }
-
-      :is(.card, fieldset, .rsvp-review[open]) {
-        background: var(--color-lobby-raised);
-        border-color: var(--color-lobby-line);
-      }
-
-      .notice {
-        background: var(--color-lobby-raised);
-        color: var(--ink);
-      }
-
-      :is(.bar, section, th, td) {
-        border-color: var(--color-lobby-line);
-      }
-
-      :is(.field .hint, .hint) {
-        color: var(--muted);
-      }
-
-      .field :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-        background: var(--paper);
-        color: var(--ink);
-        border: 1px solid var(--color-lobby-line);
-      }
-
-      .field .error {
-        color: var(--color-danger);
-      }
-
-      .featured-status-live {
-        color: var(--color-ok);
-      }
-
-      .featured-status-scheduled {
-        color: var(--color-lobby-accent);
-      }
-
-      :focus-visible {
-        outline-color: var(--color-lobby-focus);
-        @media (forced-colors: active) {
-          outline-color: Highlight;
-        }
-      }
-    }
-  }
-</style>

@@ -1,10 +1,11 @@
+import { siteApp } from "./helpers/site-app";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import { EVENTS_SEARCH_TOO_LONG_COPY } from "../src/islands/contracts";
 import { isKitErrorStatus, kitErrorCopy } from "../src/kit-errors";
@@ -14,12 +15,9 @@ import {
   ARCHIVE_QUERY,
   archiveReadFixture,
   archiveRow,
-  compileArchiveKit,
   eventKeys,
   firstMatchKeys,
   lastMatchKeys,
-  requestArchive,
-  requestCalendar,
 } from "./helpers/past-archive-search-acceptance";
 
 vi.mock("../src/events/search-log", async (original) => ({
@@ -40,11 +38,9 @@ const NOTICE = EVENTS_SEARCH_TOO_LONG_COPY;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const readSource = (path: string) => readFileSync(join(root, path), "utf8");
 
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
 let renderErrorShell: (code: number) => { head: string; body: string };
 
 beforeAll(async () => {
-  kit = await compileArchiveKit();
   const worktree = fileURLToPath(new URL("../", import.meta.url));
   const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
   const { compile } = webRequire("svelte/compiler") as {
@@ -99,8 +95,6 @@ export function renderErrorShell(code) {
   });
   rmSync(scratch, { recursive: true, force: true });
 }, 120_000);
-
-afterAll(() => kit?.dispose());
 
 beforeEach(() => {
   __resetAnonEventCacheForTests();
@@ -316,14 +310,13 @@ describe("GREEN: binding, helper and dispatch pins", () => {
   });
 });
 
-describe("GREEN: overlong twins stay notice plus 422", () => {
-  it("Hono past answers 300 chars with the notice, no echo, no outage", async () => {
+describe("Overlong archive and calendar searches return 422", () => {
+  it("Kit past archive answers 300 chars with the notice, no echo, no outage", async () => {
     const source = archiveReadFixture();
-    const response = await requestArchive(
-      "Hono",
+    const response = await siteApp.request(
       `/events/past?${new URLSearchParams({ q: OVERLONG_Q })}`,
+      {},
       source.env,
-      kit,
     );
     expect(response.status).toBe(422);
     privateNoStore(response);
@@ -336,11 +329,10 @@ describe("GREEN: overlong twins stay notice plus 422", () => {
 
   it("Kit events answers 300 chars with the notice and 422, no echo", async () => {
     const source = archiveReadFixture();
-    const response = await requestCalendar(
-      "Kit",
+    const response = await siteApp.request(
       `/events?${new URLSearchParams({ q: OVERLONG_Q })}`,
+      {},
       source.env,
-      kit,
     );
     expect(response.status).toBe(422);
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -350,31 +342,16 @@ describe("GREEN: overlong twins stay notice plus 422", () => {
     expect(body).not.toContain(OVERLONG_Q);
     for (const outage of OUTAGE_COPY) expect(body).not.toContain(outage);
   });
-
-  it("Hono events answers 300 chars with the notice and 422, no echo", async () => {
-    const source = archiveReadFixture();
-    const response = await requestCalendar(
-      "Hono",
-      `/events?${new URLSearchParams({ q: OVERLONG_Q })}`,
-      source.env,
-      kit,
-    );
-    expect(response.status).toBe(422);
-    const body = await response.text();
-    expect(body).toContain(NOTICE);
-    expect(body).not.toContain(OVERLONG_Q);
-    for (const outage of OUTAGE_COPY) expect(body).not.toContain(outage);
-  });
 });
 
-describe.each(["Hono", "Kit"] as const)("GREEN: %s valid archive behavior unchanged", (twin) => {
+describe("Kit valid archive behavior", () => {
   const searchPath = (q = ARCHIVE_QUERY, page = 1) =>
     `/events/past?${new URLSearchParams({ q, page: String(page) })}`;
 
   it("filters before paging: 25 matches across 20 plus 5, private no-store", async () => {
     const source = archiveReadFixture();
-    const first = await requestArchive(twin, searchPath(), source.env, kit);
-    const second = await requestArchive(twin, searchPath(ARCHIVE_QUERY, 2), source.env, kit);
+    const first = await siteApp.request(searchPath(), {}, source.env);
+    const second = await siteApp.request(searchPath(ARCHIVE_QUERY, 2), {}, source.env);
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(eventKeys(await first.text())).toEqual(firstMatchKeys);
@@ -385,11 +362,11 @@ describe.each(["Hono", "Kit"] as const)("GREEN: %s valid archive behavior unchan
 
   it("separates a miss from an ordinary page and keeps blanks ordinary", async () => {
     const source = archiveReadFixture();
-    const miss = await requestArchive(twin, searchPath("no such meeting"), source.env, kit);
+    const miss = await siteApp.request(searchPath("no such meeting"), {}, source.env);
     expect(miss.status).toBe(200);
     expect(eventKeys(await miss.text())).toEqual([]);
     privateNoStore(miss);
-    const blank = await requestArchive(twin, searchPath("  "), source.env, kit);
+    const blank = await siteApp.request(searchPath("  "), {}, source.env);
     expect(blank.status).toBe(200);
     expect(eventKeys(await blank.text())).toHaveLength(20);
     expect(blank.headers.get("cache-control")).toContain("public");
@@ -397,14 +374,14 @@ describe.each(["Hono", "Kit"] as const)("GREEN: %s valid archive behavior unchan
 
   it("keeps the ordinary 20-row archive publicly cacheable", async () => {
     const source = archiveReadFixture();
-    const first = await requestArchive(twin, "/events/past", source.env, kit);
+    const first = await siteApp.request("/events/past", {}, source.env);
     const body = await first.text();
     expect(first.status).toBe(200);
     expect(eventKeys(body)).toHaveLength(20);
     expect(body).toContain('data-total-pages="3"');
     expect(first.headers.get("cache-control")).toContain("public");
     source.statements.length = 0;
-    expect(await (await requestArchive(twin, "/events/past", source.env, kit)).text()).toBe(body);
+    expect(await (await siteApp.request("/events/past", {}, source.env)).text()).toBe(body);
     expect(source.statements).toEqual([]);
   });
 
@@ -415,7 +392,7 @@ describe.each(["Hono", "Kit"] as const)("GREEN: %s valid archive behavior unchan
       archiveRow(200, { eventKey: "boundary-target", title: q }),
       archiveRow(199, { eventKey: "truncation-decoy", title: q.slice(0, -1) }),
     ]);
-    const response = await requestArchive(twin, searchPath(q), source.env, kit);
+    const response = await siteApp.request(searchPath(q), {}, source.env);
     expect(response.status).toBe(200);
     expect(eventKeys(await response.text())).toEqual(["boundary-target"]);
     privateNoStore(response);

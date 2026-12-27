@@ -1,6 +1,5 @@
 import { ACTIVITY_LOG_PAGE_SIZE, parseActivityLogQuery } from "./table-list";
 import type { Db } from "../db/index";
-import { isDatabaseUnavailable } from "../db/errors";
 import type { Env } from "../env";
 import { alertRequestError } from "../alerts";
 import { listActivityLog, type ActivityLogViewerRow } from "./reads";
@@ -40,9 +39,7 @@ function reportLoadFailure(
   setHeaders: (headers: Record<string, string>) => void,
   requestId?: string,
 ): never {
-  if (!isDatabaseUnavailable(err)) {
-    alertRequestError(err, { method: "GET", route: "/admin/activity-log", requestId });
-  }
+  alertRequestError(err, { method: "GET", route: "/admin/activity-log", requestId });
   setHeaders(PRIVATE_NO_STORE);
   throw activityLogUnavailable();
 }
@@ -51,8 +48,7 @@ function reportLoadFailure(
  * Load the viewer page. Exactly one setHeaders call per path: SvelteKit
  * throws `header_already_set` on a double-set, so the caller must not set
  * headers again on a throw. Rows carry exact ISO instants, or null for
- * unusable timestamps; the shared adapter supplies the same UTC labels as
- * Hono.
+ * unusable timestamps. The shared adapter supplies the UTC labels.
  */
 export async function loadActivityLogPage({
   env,

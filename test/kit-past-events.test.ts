@@ -17,11 +17,7 @@ import {
   loadPastArchivePage,
   type PastArchiveListPast,
 } from "../src/kit-past-events";
-import {
-  HONO_FALLBACK_ROUTE_ID,
-  dispatchHookRequest,
-  type HookDispatchDeps,
-} from "../src/route-ownership";
+import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 
 const env = {
   APP_URL: "https://example.test",
@@ -172,7 +168,7 @@ describe("Kit past archive response parity", () => {
     });
     const deps: HookDispatchDeps = {
       appUrl: "https://example.test",
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve: vi.fn(async () => new Response("archive")),
       manifest: [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }],
       sessionFor,
@@ -394,7 +390,7 @@ describe("hook archive dispatch", () => {
     const guard = vi.fn(async () => refusal);
     const deps: HookDispatchDeps = {
       appUrl: "https://example.test",
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve,
       manifest: archiveManifest,
       pastArchive: (req, render) => dispatchPastArchiveRequest(req, env, render, guard, 1000),
@@ -411,18 +407,17 @@ describe("hook archive dispatch", () => {
     expect(guard).toHaveBeenCalledOnce();
   });
 
-  it("keeps the archive guard in front of an opted-in production render", async () => {
+  it("keeps the archive guard in front of the production render", async () => {
     const appUrl = "https://togetherweown.com";
     const req = request(`${appUrl}/events/past?page=2`);
     const resolve = vi.fn(async () => cachedResponse());
-    const honoFetch = vi.fn(async () => new Response("hono"));
+    const resolveUnmatched = vi.fn(async () => new Response("unmatched"));
     const guard = vi.fn(async () => new Response("limited", { status: 429 }));
     const response = await dispatchHookRequest(
       { request: req, url: new URL(req.url), route: { id: "/events/past" } },
       {
         appUrl,
-        kitRouteArchive: "true",
-        honoFetch,
+        resolveUnmatched,
         resolve,
         pastArchive: (request, render, id) =>
           dispatchPastArchiveRequest(request, env, render, guard, 1000, id),
@@ -432,7 +427,7 @@ describe("hook archive dispatch", () => {
     expect(response.status).toBe(429);
     expect(guard).toHaveBeenCalledExactlyOnceWith(req, env, expect.any(String));
     expect(resolve).not.toHaveBeenCalled();
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
   });
 
   it("does not wrap non-archive public routes", async () => {
@@ -440,7 +435,7 @@ describe("hook archive dispatch", () => {
     const resolve = vi.fn(async () => new Response("privacy"));
     const deps: HookDispatchDeps = {
       appUrl: "https://example.test",
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve,
       manifest: [{ method: "GET", path: "/privacy", enabled: true, reads: "public" }],
       pastArchive,
@@ -453,28 +448,6 @@ describe("hook archive dispatch", () => {
     );
 
     expect(await response.text()).toBe("privacy");
-    expect(pastArchive).not.toHaveBeenCalled();
-    expect(resolve).toHaveBeenCalledOnce();
-  });
-
-  it("does not wrap the Hono fallback", async () => {
-    const pastArchive = vi.fn(async (_req: Request, render: () => Promise<Response>) => render());
-    const resolve = vi.fn(async () => new Response("hono-fallback"));
-    const deps: HookDispatchDeps = {
-      appUrl: "https://example.test",
-      honoFetch: vi.fn(async () => new Response("hono")),
-      resolve,
-      manifest: archiveManifest,
-      pastArchive,
-    };
-    const req = request();
-
-    const response = await dispatchHookRequest(
-      { request: req, url: new URL(req.url), route: { id: HONO_FALLBACK_ROUTE_ID } },
-      deps,
-    );
-
-    expect(await response.text()).toBe("hono-fallback");
     expect(pastArchive).not.toHaveBeenCalled();
     expect(resolve).toHaveBeenCalledOnce();
   });
@@ -513,7 +486,8 @@ describe("Kit archive request log", () => {
           {
             appUrl: url.origin,
             manifest: [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }],
-            honoFetch: async () => new Response("unexpected Hono fallback", { status: 500 }),
+            resolveUnmatched: async () =>
+              new Response("unexpected unmatched request", { status: 500 }),
             pastArchive: (req, render, id) =>
               dispatchPastArchiveRequest(req, env, render, allow, 1000, id),
             resolve: async (event) => {

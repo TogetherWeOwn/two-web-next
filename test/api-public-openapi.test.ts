@@ -1,8 +1,9 @@
+import { siteRoutes } from "./helpers/route-inventory";
 // route-inventory: GET /openapi.json
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import rawApp from "../src/index";
+
 import { fetchApp } from "./helpers/fetch-app";
 import { events, rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
@@ -148,7 +149,7 @@ describe.skipIf(!process.env.DATABASE_URL)("public read API: openapi.json", () =
 
   it("registers every spec path in the app and the route inventory", async () => {
     const routes = new Set(
-      rawApp.routes.map(
+      siteRoutes().map(
         (route: { method: string; path: string }) => `${route.method} ${route.path}`,
       ),
     );

@@ -5,13 +5,13 @@
 // route-inventory: GET /profile
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -146,7 +146,7 @@ function profileHarness() {
   return {
     sessions,
     env,
-    app: profilesApp({ sessionStore: sessions, store, accessLog: async () => true }),
+    app: profilePages({ sessionStore: sessions, store, accessLog: async () => true }),
   };
 }
 

@@ -3,10 +3,10 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
-import type { EnvWithJoin } from "../src/join/route";
+
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
 import { knownRoster } from "./helpers/known-roster";
 
@@ -132,7 +132,7 @@ describe("blank bot token on the join callback (TOG-12680)", () => {
       );
       expect(res.status).toBe(200);
       const html = await res.text();
-      expect(html).toContain("We couldn&#39;t add you automatically");
+      expect(html).toContain("We couldn't add you automatically");
       expect(html).toContain('href="/join" data-testid="recovery-invite"');
       expect(html).toContain('data-testid="recovery-retry"');
       const set = res.headers.getSetCookie().join("\n");
@@ -184,7 +184,7 @@ describe("blank bot token on the ordinary login callback (TOG-12680)", () => {
           .split(";")[0]!
           .split("=")[1]!,
       );
-      // hono signs `token.signature`; the bearer token is the part before the dot.
+      // The signed cookie carries `token.signature`. Only the token is a bearer.
       const row = await store.get(await hashToken(signed.split(".")[0]!));
       expect(row).toMatchObject({ userId: "42", member: false, moderator: false });
       leakFree(logs, res.headers.get("location"));

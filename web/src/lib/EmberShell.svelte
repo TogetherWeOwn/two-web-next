@@ -1,44 +1,67 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import EmberFooter from "#lib/EmberFooter.svelte";
-import SiteHeader from "#lib/SiteHeader.svelte";
-import headerCss from "./ember-header.css?url&no-inline";
+import EmberHeader, { type ActiveNav } from "#lib/EmberHeader.svelte";
+import SiteMetadata from "#lib/SiteMetadata.svelte";
+import shellCss from "./ember-shell.css?url&no-inline";
 
 let {
+  title,
+  canonical,
+  robots,
+  description,
+  shareTitle,
+  shareImage,
+  exactTitle,
+  theme,
+  scheduleStyles,
+  homeFont,
   activeNav,
-  member = false,
+  hideSignIn = false,
+  hideJoin = false,
+  hideName = false,
   loginReturnTo = null,
-  accountChrome,
-  authenticated = false,
-  hideAccount = false,
-  menuFallbackOnly = false,
+  mainClass,
+  restoredWrite = false,
+  footerCredit,
   children,
 }: {
-  activeNav?: "home" | "events" | "event" | "leaderboard";
-  member?: boolean;
+  title: string;
+  canonical?: string;
+  robots?: string;
+  description?: string | null;
+  shareTitle?: string;
+  shareImage?: { url: string; alt: string };
+  exactTitle?: string;
+  theme: "home" | "event" | "content" | "join" | "profile" | "schedule" | "policy";
+  scheduleStyles?: boolean;
+  homeFont?: boolean;
+  activeNav?: ActiveNav;
+  /** For outage pages, and pages with nothing to sign in for. */
+  hideSignIn?: boolean;
+  hideJoin?: boolean;
+  /** For pages that must not say who is signed in until a check passes. */
+  hideName?: boolean;
   loginReturnTo?: string | null;
-  accountChrome?: Snippet;
-  authenticated?: boolean;
-  hideAccount?: boolean;
-  menuFallbackOnly?: boolean;
+  mainClass?: string;
+  restoredWrite?: boolean;
+  footerCredit?: Snippet;
   children: Snippet;
 } = $props();
+
+// `content-theme` keeps the Hono leaf pages on a system font.
+const themeClass = $derived(
+  theme === "home" ? "homepage-theme" : theme !== "content" && `${theme}-theme`,
+);
 </script>
 
-<svelte:head><link rel="stylesheet" href={headerCss} /></svelte:head>
-<div class="base-theme">
-  <SiteHeader ember {activeNav} {member} {loginReturnTo} {accountChrome} {authenticated} {hideAccount} {menuFallbackOnly} />
-  <main id="main" tabindex="-1">{@render children()}</main>
-  <EmberFooter />
+<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {homeFont} {shellCss} />
+<div class={["ember-shell base-theme", themeClass]} data-theme={theme}>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <EmberHeader {activeNav} {hideSignIn} {hideJoin} {hideName} {loginReturnTo} />
+  <main class={mainClass} id="main" tabindex="-1">
+    {#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}
+    {@render children()}
+  </main>
+  <EmberFooter credit={footerCredit} />
 </div>
-
-<style>
-  .base-theme main {
-    max-width: var(--two-layout-container);
-    padding-inline: var(--two-layout-gutter-wide);
-  }
-
-  @media (max-width: 820px) {
-    .base-theme main { padding-inline: var(--two-layout-gutter-compact); }
-  }
-</style>

@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { build } from "esbuild";
-import { FeaturedFormPage } from "../../src/admin/pages/featured-form";
 import { resolveKitFeaturedEdit } from "../../src/admin/kit-featured-edit";
 import type { FeaturedEditRow } from "../../src/admin/store-featured";
 import type { Db } from "../../src/db";
@@ -10,7 +9,8 @@ import { APP_URL, CHECKED_AT } from "./featured-saved-content-cases";
 
 const root = process.cwd();
 const webRequire = createRequire(path.join(root, "web/package.json"));
-let kitRenderer: Promise<(view: unknown) => string> | undefined;
+type KitPages = { renderView: (view: unknown) => string; renderNew: () => string };
+let kitRenderer: Promise<KitPages> | undefined;
 
 function compiledKitRenderer() {
   return (kitRenderer ??= (async () => {
@@ -19,16 +19,20 @@ function compiledKitRenderer() {
       stdin: {
         contents: `import { render } from 'svelte/server';
           import Page from './web/src/routes/admin/featured/[id]/+page.svelte';
-          export const renderView = (view) => {
-            const result = render(Page, { props: { data: { view } } });
+          import NewPage from './web/src/routes/admin/featured/new/+page.svelte';
+          const html = (component, data) => {
+            const result = render(component, { props: { data } });
             return result.head + result.body;
-          };`,
+          };
+          export const renderView = (view) => html(Page, { view });
+          export const renderNew = () => html(NewPage, {});`,
         resolveDir: root,
       },
       bundle: true,
       platform: "node",
       format: "esm",
       write: false,
+      loader: { ".css": "empty" },
       logLevel: "silent",
       tsconfigRaw: {},
       nodePaths: [path.join(root, "web/node_modules"), path.join(root, "node_modules")],
@@ -51,7 +55,7 @@ function compiledKitRenderer() {
     });
     const encoded = Buffer.from(result.outputFiles[0]!.text).toString("base64");
     const module = await import(`data:text/javascript;base64,${encoded}`);
-    return module.renderView as (view: unknown) => string;
+    return module as KitPages;
   })());
 }
 
@@ -67,27 +71,6 @@ export function savedValues(row: FeaturedEditRow): Record<string, unknown> {
     starts_at: row.startsAtText ?? "",
     ends_at: row.endsAtText ?? "",
   };
-}
-
-export async function renderSavedHono(
-  row: FeaturedEditRow,
-  options: {
-    values?: Record<string, unknown>;
-    errors?: Record<string, string>;
-    imageHosts?: string;
-  } = {},
-): Promise<string> {
-  return String(
-    await FeaturedFormPage({
-      mode: "edit",
-      row,
-      values: options.values ?? savedValues(row),
-      errors: options.errors ?? {},
-      now: CHECKED_AT,
-      appUrl: APP_URL,
-      imageHosts: options.imageHosts,
-    }),
-  );
 }
 
 export async function renderSavedKit(row: FeaturedEditRow, imageHosts?: string): Promise<string> {
@@ -107,5 +90,9 @@ export async function renderSavedKit(row: FeaturedEditRow, imageHosts?: string):
     imageHosts,
   });
   if (outcome.kind !== "ok") throw new Error(`Fixture admission failed: ${outcome.kind}`);
-  return (await compiledKitRenderer())(outcome.view);
+  return (await compiledKitRenderer()).renderView(outcome.view);
+}
+
+export async function renderNewKit(): Promise<string> {
+  return (await compiledKitRenderer()).renderNew();
 }

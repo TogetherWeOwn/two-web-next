@@ -45,8 +45,7 @@ export async function dispatchPastArchiveRequest(
   if (input.queryTooLong) return resolve();
   const limited = await guard(request, env, requestId);
   if (limited) return limited;
-  // Kit data requests still execute the read guard/load but their JSON payload
-  // is not the archive HTML. Kit documents never reuse Hono's cached shell.
+  // Kit data requests run admission and load but cannot reuse HTML.
   const htmlRequest = url.pathname === "/events/past";
   const page = normalizePastPage(Number.parseInt(url.searchParams.get("page") ?? "1", 10));
   const eligible =
@@ -75,8 +74,7 @@ export async function dispatchPastArchiveRequest(
         hit.cacheControl.replace(/max-age=\d+/, `max-age=${hit.maxAgeSeconds}`),
       );
       // The entry stores no content type and a string body defaults to
-      // text/plain; name the cached HTML exactly as Hono's c.html() does so
-      // repeat guests render the page instead of its source.
+      // text/plain. Set HTML explicitly on cache hits.
       headers.set("content-type", "text/html; charset=UTF-8");
       if (hit.vary) headers.set("vary", hit.vary);
       return new Response(hit.body, { status: hit.status, headers });

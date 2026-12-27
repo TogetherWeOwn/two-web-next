@@ -1,7 +1,3 @@
-import type { Context, Next } from "hono";
-
-type Ctx = Context<any>;
-
 export const WEBMCP_PILOT_SCRIPT = '<script src="/islands/model-context.js" defer></script>';
 
 export function webmcpPilotEnabled(env: { WEBMCP_PILOT_ENABLED?: string }): boolean {
@@ -24,20 +20,20 @@ export function isWebmcpPilotPath(path: string): boolean {
   );
 }
 
-export async function webmcpPilot(c: Ctx, next: Next): Promise<void> {
-  await next();
+export async function withWebmcpPilot(request: Request, response: Response): Promise<Response> {
   if (
-    c.req.method !== "GET" ||
-    c.res.status !== 200 ||
-    !c.res.headers.get("content-type")?.includes("text/html")
+    request.method !== "GET" ||
+    request.headers.has("x-two-island") ||
+    response.status !== 200 ||
+    !response.headers.get("content-type")?.includes("text/html") ||
+    !isWebmcpPilotPath(new URL(request.url).pathname)
   )
-    return;
-  if (!webmcpPilotEnabled(c.env)) return;
-  if (!isWebmcpPilotPath(c.req.path)) return;
-  const html = await c.res.clone().text();
-  if (!html.includes("</body>")) return;
-  c.res = new Response(html.replace("</body>", `${WEBMCP_PILOT_SCRIPT}</body>`), {
-    status: c.res.status,
-    headers: c.res.headers,
-  });
+    return response;
+
+  const html = await response.clone().text();
+  if (!html.includes("</body>")) return response;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("etag");
+  return new Response(html.replace("</body>", `${WEBMCP_PILOT_SCRIPT}</body>`), { headers });
 }

@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -13,11 +13,10 @@ import { parse } from "parse5";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import { priorGrid } from "../src/hotzones/aggregates";
 import { dealsMarkdown } from "../src/games/deals-hub";
 import type { observeHttpRequest } from "../src/http/request-observation";
 import { loadEventsPage } from "../src/kit-events";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
@@ -868,7 +867,7 @@ describe("Kit GET /events anonymous payload", () => {
       new NodeURL("../web/src/routes/events/+server.ts", import.meta.url),
       "utf8",
     );
-    expect(source).toContain("new Response(rendered.body");
+    expect(source).toContain("new Response(body, {");
   });
 });
 
@@ -1543,7 +1542,7 @@ describe("Kit catalog anonymous payloads", () => {
             {
               appUrl: origin,
               catalog: { games: "true" },
-              honoFetch: () => {
+              resolveUnmatched: () => {
                 throw new Error("Expected the Kit game route");
               },
               resolve: async (event) => {
@@ -1999,7 +1998,7 @@ describe("Kit catalog anonymous payloads", () => {
             {
               appUrl,
               catalog: { deals: "true" },
-              honoFetch: vi.fn(),
+              resolveUnmatched: vi.fn(),
               resolve: async () => {
                 try {
                   await loads.dealsLoad({ ...guestArgs(url.href), request });
@@ -2240,7 +2239,7 @@ describe("Kit catalog anonymous payloads", () => {
           loads.dispatchHookRequest(event, {
             appUrl: storeOrigin,
             catalog: { deals: "true" },
-            honoFetch: async () => {
+            resolveUnmatched: async () => {
               throw new Error("expected the Kit Deals loader");
             },
             resolve: async () => Response.json(await loads.dealsLoad(event)),
@@ -2921,7 +2920,7 @@ describe("Kit catalog anonymous payloads", () => {
           {
             appUrl,
             catalog: { games: "true", deals: "true" },
-            honoFetch: async () => {
+            resolveUnmatched: async () => {
               throw new Error("Expected the Kit route");
             },
             resolve: async ({ request, locals }) => {
@@ -4157,7 +4156,7 @@ describe("Kit static-leaf anonymous payloads", () => {
         setHeaders: vi.fn(),
       }),
     );
-    expect(payload).toContain("data-timezone-planner");
+    expect(payload).toContain('"regions":["us-central","us-east"]');
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
   });
 
@@ -4170,12 +4169,13 @@ describe("Kit static-leaf anonymous payloads", () => {
       "content-security-policy": "script-src 'self'",
       vary: PLANNER_VARY,
     };
+    const render = vi.fn(async () => new Response("planner", { headers }));
     const send = (version: number) =>
       renderPlannerWithEdgeCache(
         new Request(`https://togetherweown.com${PLANNER_PATH}`),
         { id: `${version}1111111-2222-4333-8444-555555555555` },
         () => {},
-        async () => new Response("planner", { headers }),
+        render,
         async () => ({
           match: async (key) => entries.get(new Request(key).url)?.clone(),
           put: async (key, response) => void entries.set(new Request(key).url, response),
@@ -4183,13 +4183,19 @@ describe("Kit static-leaf anonymous payloads", () => {
         () => now,
       );
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(1);
     const hit = await send(1);
     expect(hit.headers.get("x-two-planner-cache")).toBe("hit");
     expect(hit.headers.get("cache-control")).toBe("private, no-store");
+    expect(await hit.text()).toBe("planner");
+    expect(render).toHaveBeenCalledTimes(1);
     now += 2000;
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(2);
     expect((await send(1)).headers.get("cache-control")).toBe("private, max-age=300");
+    expect(render).toHaveBeenCalledTimes(2);
     expect((await send(2)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(3);
   });
 
   it("GET /tools/crossplay-checker omits identity locals and unmatched search text", async () => {
@@ -4294,14 +4300,13 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("joins");
-    expect(data["estimated"]).toBe(false);
     expect(data["total"]).toBe(3);
     expect(data["eventCount"]).toBe(1);
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/joins");
   });
 
-  it("voice serves the seeded estimate with no member bytes", async () => {
+  it("voice says it is unavailable and serves no member bytes", async () => {
     useEnv(baseEnv({ ADMIN_DB: fakeDb(storedFixture()) }));
     const data = await loads.signalLoad({
       ...guestArgs("https://example.test/hotzones/voice"),
@@ -4309,13 +4314,12 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("voice");
-    expect(data["estimated"]).toBe(true);
-    expect(data["total"]).toBe(priorGrid("voice").total);
+    expect(data["voice"]).toEqual({ state: "unavailable" });
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/voice");
   });
 
-  it("games serves the seeded estimate with no member bytes", async () => {
+  it("games serves no numbers and no member bytes", async () => {
     useEnv(baseEnv({ ADMIN_DB: fakeDb(storedFixture()) }));
     const data = await loads.signalLoad({
       ...guestArgs("https://example.test/hotzones/games"),
@@ -4323,8 +4327,7 @@ describe("Kit GET /hotzones/:signal anonymous payloads", () => {
     });
 
     expect(data["signal"]).toBe("games");
-    expect(data["estimated"]).toBe(true);
-    expect(data["total"]).toBe(priorGrid("games").total);
+    expect(Object.keys(data).sort()).toEqual(["appUrl", "season", "shortcuts", "signal"]);
 
     assertNoMemberBytes(serializePayload(data), "GET /hotzones/games");
   });

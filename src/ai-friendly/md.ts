@@ -10,12 +10,12 @@ import {
 import { CROSSPLAY_ORIGIN, PAGE_DESCRIPTIONS, canonicalUrl } from "../seo";
 import { DEALS_MARKDOWN_PATH } from "../games/routes";
 import { effectiveZone, formatEventWhen as mdDetailInstant } from "../events/date-format";
-import { fmt } from "../events/pages-shared";
+import { fmt } from "../events/date-format";
 import { POLICY_VERSION } from "../privacy";
 import { POLICY_MARKDOWN } from "../privacy-content";
 import { TERMS_DESCRIPTION } from "./terms";
 import { FAQS } from "../faq-content";
-import { JOIN_INTRO } from "../screens/join";
+import { JOIN_INTRO } from "../home-copy";
 import { RULES, RULES_INTRO } from "../rules-content";
 import {
   OPEN_LOBBY_EXAMPLE,

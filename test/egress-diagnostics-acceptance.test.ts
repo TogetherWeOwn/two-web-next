@@ -1,13 +1,12 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbFor } from "../src/admin/db";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { listFeed, sitemapEvents } from "../src/events/reads";
-import { registerSeoLeaves } from "../src/seo-leaves";
+import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-projection";
 
 vi.mock("../src/admin/db", async (importOriginal) => {
@@ -170,10 +169,10 @@ function env(db?: Db): Env {
   return { APP_URL, ...(db ? { ADMIN_DB: db } : {}) } as unknown as Env;
 }
 
-function request(bindings: Env) {
-  const app = new Hono<{ Bindings: Env }>();
-  registerSeoLeaves(app);
-  return app.request(`${APP_URL}/sitemap_index.xml`, {}, bindings);
+async function request(bindings: Env) {
+  const response = await fetchKitSeo(new Request(`${APP_URL}/sitemap_index.xml`), bindings);
+  if (!response) throw new Error("Sitemap handler did not accept the URL");
+  return response;
 }
 
 async function expectSitemap(response: Response, eventKeys: string[] = []) {

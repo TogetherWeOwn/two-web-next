@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { buildSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixtureOrigin, fixtureRequest } from "../src/fixture-origin";
-import { EventPage } from "../src/events/pages-detail";
+import { renderEventDetail } from "./helpers/event-pages";
 import type { PublicEvent } from "../src/events/reads";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import { loadPastArchivePage, dispatchPastArchiveRequest } from "../src/kit-past-events";
@@ -161,24 +161,12 @@ function store(): KitEventDetailStore {
 }
 
 describe("frozen SSR display state", () => {
-  it("repeats Hono HTML and Kit models at different wall times with the same display state", async () => {
-    const hono: string[] = [];
+  it("repeats Kit HTML and models at different wall times with the same display state", async () => {
+    const html: string[] = [];
     const kit: unknown[] = [];
     for (const wall of ["2026-11-05T12:00:00Z", "2110-06-01T09:00:00Z"]) {
       vi.useFakeTimers().setSystemTime(new Date(wall));
       const now = clock.renderDate(request(), env);
-      hono.push(
-        String(
-          await EventPage({
-            e: event,
-            neighbors: { previous: null, next: null },
-            related: [],
-            appUrl: APP_URL,
-            jsonLd: "{}",
-            now,
-          }),
-        ),
-      );
       const reads = store();
       const outcome = await resolveKitEventDetail({
         key: KEY,
@@ -197,11 +185,12 @@ describe("frozen SSR display state", () => {
       expect(outcome.model.rsvpClosed).toBeNull();
       expect(reads.neighborsFn).toHaveBeenCalledWith(expect.anything(), event, now);
       expect(reads.relatedFn).toHaveBeenCalledWith(expect.anything(), event, now);
+      html.push(renderEventDetail(outcome.model));
       kit.push(outcome.model);
       expect(Date.now()).toBe(new Date(wall).getTime());
     }
-    expect(hono[0]).toContain("Happening now");
-    expect(hono[0]).toBe(hono[1]);
+    expect(html[0]).toContain("data-live-fresh");
+    expect(html[0]).toBe(html[1]);
     expect(kit[0]).toEqual(kit[1]);
   });
 

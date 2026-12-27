@@ -15,11 +15,11 @@ import type { PageServerLoad } from "./$types";
 // Same reads and failure posture as the Hono GET /admin/join-attempts handler
 // (src/admin/routes.tsx): the bounded retention-window list with the exact
 // Discord/request-id search, newest first, plus a one-row next-page
-// lookahead. No DB answers the shared 503; a classified database outage maps
-// to the same 503 instead of SvelteKit's 500 error page. Any other rejection
-// emits the leak-free error.alert diagnostic first (mirroring the detail
-// resolver), then renders that branded 500 shell, which the hook's
-// member-read boundary releases only after its audit decision.
+// lookahead. No DB answers the shared 503. A failed read emits the leak-free
+// error.alert diagnostic first (mirroring the detail resolver). A database
+// outage then maps to the same 503. Any other rejection renders the branded
+// 500 shell, which the hook's member-read boundary releases only after its
+// audit decision.
 export const load: PageServerLoad = async ({ url, setHeaders, parent }) => {
   await parent();
   const query = parseJoinAttemptsQuery({
@@ -33,8 +33,8 @@ export const load: PageServerLoad = async ({ url, setHeaders, parent }) => {
   try {
     fetched = await listJoinAttempts(db, query);
   } catch (err) {
-    if (isDatabaseUnavailable(err)) error(503, "Admin temporarily unavailable");
     alertRequestError(err, { method: "GET", route: "/admin/join-attempts" });
+    if (isDatabaseUnavailable(err)) error(503, "Admin temporarily unavailable");
     throw err;
   }
   setHeaders({ "cache-control": "private, no-store" });

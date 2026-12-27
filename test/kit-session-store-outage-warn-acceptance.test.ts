@@ -1,8 +1,8 @@
 // route-inventory: GET /auth/status
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import type { Env } from "../src/env";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -452,7 +452,12 @@ describe("kitEventsSessionFor warns once on store failure; null is unchanged", (
     const live = await liveSession(store);
     const logs = captureDiagnosticStream();
     const session = await kitEventsSessionFor(bridgeEnvFor(store))(requestWith([live.cookie]));
-    expect(session).toEqual({ username: "w15-member", member: true, moderator: false });
+    expect(session).toEqual({
+      userId: "100000000000000102",
+      username: "w15-member",
+      member: true,
+      moderator: false,
+    });
     expect(channelCounts(logs)).toMatchObject({ warn: 0, error: 0 });
     scanClean(logs);
   });

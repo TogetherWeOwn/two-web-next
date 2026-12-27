@@ -1,10 +1,11 @@
+import { renderRsvpButton } from "./helpers/event-pages";
 // route-inventory: PUT /events/:key/rsvp
 // route-inventory: DELETE /events/:key/rsvp
 // route-inventory: POST /e/:key/rsvp
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -24,7 +25,7 @@ import {
   newSessionToken,
   type SessionStore,
 } from "../src/sessions";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import type { PublicEvent } from "../src/events/reads";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -335,7 +336,7 @@ function browser() {
     returnTo: "/e/raid/one",
     now: new Date("2029-01-01"),
   };
-  const html = String(RsvpButton(props));
+  const html = renderRsvpButton(props);
   const page = parse(html);
   const root = page.querySelector('[data-island="rsvp-button"]')!;
   root.setAttribute("data-login-url", "/auth/discord?next=%2Fe%2Fraid%2Fone");

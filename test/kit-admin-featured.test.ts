@@ -263,25 +263,19 @@ describe("featured Kit chrome (per-child AdminShell)", () => {
   });
 
   it("keeps the Title column visible while the table scrolls", () => {
-    const { css } = compile(read(featuredPage), {
-      generate: "server",
-      css: "external",
-      filename: featuredPage,
-    });
-    const titleRule = css?.code.match(
-      /\.featured-table\s+:is\(th:first-child,\s*td:first-child:not\(\[colspan\]\)\)\s*\{([^}]*)\}/,
+    const css = read("web/src/lib/admin.css");
+    const titleRule = css.match(
+      /:is\(\.admin-table-scroll, \.featured-table-scroll\)\s+:is\(th, td\):first-child:not\(\[colspan\]\)\s*\{([^}]*)\}/,
     )?.[1];
     expect(titleRule).toMatch(/position:\s*sticky\s*;/);
-    expect(titleRule).toMatch(/inset-inline-start:\s*0\s*;/);
-    const cellRule = css?.code.match(
-      /\.featured-table\s+td:first-child:not\(\[colspan\]\)\s*\{([^}]*)\}/,
-    )?.[1];
-    expect(cellRule).toMatch(/background:\s*var\(--color-lobby-surface\)\s*;/);
+    expect(titleRule).toMatch(/left:\s*0\s*;/);
+    expect(titleRule).toMatch(/background:\s*var\(--two-color-bg-surface\)\s*;/);
   });
 
   it("keeps the New featured slot label readable on hover", () => {
-    const source = read(featuredPage);
-    expect(source).toContain("a:not(.btn):hover {");
-    expect(source).not.toMatch(/^\s*a:hover\s*\{/m);
+    expect(read(featuredPage)).toContain('class="btn" href="/admin/featured/new"');
+    expect(read("web/src/lib/ember-controls.css")).toMatch(
+      /\.ember-shell \.btn:hover \{[^}]*color: var\(--two-color-on-accent\);/,
+    );
   });
 });

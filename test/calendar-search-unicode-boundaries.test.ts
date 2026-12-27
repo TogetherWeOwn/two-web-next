@@ -6,7 +6,6 @@
 // Hermetic fixtures only: mocked reads, no DB/Discord/browser by default.
 // Chromium proof is opt-in (CALENDAR_SEARCH_BROWSER_TESTS=true) and uses real
 // typing/paste — VM value assignment alone cannot catch native truncation.
-import { Hono } from "hono";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -17,7 +16,7 @@ import type { Browser, BrowserContext, Page, Route } from "playwright";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventPages } from "./helpers/events-app";
 import {
   listCalendarPast,
   listUpcoming,
@@ -31,7 +30,7 @@ import {
   normalizeEventSearch,
 } from "../src/islands/contracts-calendar";
 import { MAX_QUERY_LENGTH, matchQuery, normalizeQuery } from "../src/events/search-log";
-import { renderEventsHtml } from "../src/kit-events-html";
+import { renderEventsHtml } from "./helpers/kit-events-html";
 import { cancellationData } from "./helpers/calendar-cancellation";
 
 vi.mock("../src/events/reads", async (original) => ({
@@ -47,12 +46,7 @@ vi.mock("../src/events/search-log", async (original) => ({
   recordSearch: vi.fn(async () => {}),
 }));
 
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => null,
-  async () => null,
-);
+const app = eventPages();
 const env = {
   APP_URL: "https://next.example.test",
   DISCORD_INVITE_URL: "https://discord.gg/example",
@@ -356,14 +350,15 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
               return route.fulfill({ contentType: "text/javascript", body: island });
             }
             if (url.pathname !== "/events") return route.abort();
-            if (request.headers()["x-two-island"] === "events-calendar")
-              swaps.push(url.pathname + url.search);
+            const fragment = request.headers()["x-two-island"] === "events-calendar";
+            if (fragment) swaps.push(url.pathname + url.search);
             else documents.push(url.pathname + url.search);
             const data = cancellationData(member);
             data.appUrl = base;
+            data.canonical = base + "/events";
             data.state.view = url.searchParams.get("view") === "calendar" ? "calendar" : "list";
             data.loginReturnTo = url.pathname + url.search;
-            const html = await renderEventsHtml(data, {});
+            const html = await renderEventsHtml(data, {}, false, fragment);
             return route.fulfill({
               status: html.status,
               contentType: "text/html",

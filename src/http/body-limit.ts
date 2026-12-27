@@ -7,6 +7,7 @@ export const BODY_LIMIT_BYTES = {
   mcp: 32 * 1024,
   featured: 256 * 1024,
   action: 4 * 1024,
+  discordLive: 1024 * 1024,
 } as const;
 export type BodyClass = keyof typeof BODY_LIMIT_BYTES;
 

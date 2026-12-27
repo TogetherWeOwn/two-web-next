@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
+import * as homeCopy from "../src/home-copy.ts";
+import { createKitSsrRenderer, svelteServerBundle } from "./helpers/kit-ssr-render.ts";
 import {
   SMOKE_PROBE_KEY,
   SMOKE_QUEUE_CRITICAL_AT,
@@ -715,28 +717,29 @@ test("security.txt passes in both indexing modes", async (t) => {
   }
 });
 
-test("rules accepts rendered Rules but rejects rendered Home with the shared footer", async (t) => {
-  const bundle = await build({
-    entryPoints: ["src/pages.tsx"],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "node",
-  });
-  const { Home, Rules } = await import(
-    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
-  );
-  const home = Home({
+async function renderPage(t, route, data) {
+  const page = await createKitSsrRenderer(`web/src/routes/${route}+page.svelte`);
+  t.after(page.cleanup);
+  return page.renderPage({ appUrl: "https://example.test", ...data });
+}
+
+function renderHome(t) {
+  return renderPage(t, "", {
     session: null,
     notice: null,
     inviteUrl: "https://discord.gg/fixture",
-    appUrl: "https://example.test",
     counts: { memberCount: null, onlineCount: null, ranks: [] },
     upcomingEvents: [],
     eventsUnavailable: false,
     featured: [],
-  }).toString();
-  const rules = Rules({ appUrl: "https://example.test", lastUpdated: null }).toString();
+    nowMs: Date.now(),
+    homeCopy,
+  });
+}
+
+test("rules accepts rendered Rules but rejects rendered Home with the shared footer", async (t) => {
+  const home = await renderHome(t);
+  const rules = await renderPage(t, "rules/", { lastUpdated: null, rules: [] });
   assert.match(home, /<a href="\/rules">House rules<\/a>/);
   assert.match(rules, /id="rules-heading"/);
   for (const [body, expected] of [
@@ -759,40 +762,18 @@ test("rules accepts rendered Rules but rejects rendered Home with the shared foo
 });
 
 test("join accepts rendered Join but rejects rendered Home with the shared footer", async (t) => {
-  const bundle = await build({
-    entryPoints: ["src/pages.tsx"],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "node",
+  const home = await renderHome(t);
+  const join = await renderPage(t, "join/", {
+    inviteUrl: "https://discord.gg/fixture",
+    oneClickHref: "/join/discord",
+    signInHref: "/auth/discord",
+    joinCopy: homeCopy,
   });
-  const { Home, Join } = await import(
-    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
-  );
-  const home = Home({
-    session: null,
-    notice: null,
-    inviteUrl: "https://discord.gg/fixture",
-    appUrl: "https://example.test",
-    counts: { memberCount: null, onlineCount: null, ranks: [] },
-    upcomingEvents: [],
-    eventsUnavailable: false,
-    featured: [],
-  }).toString();
-  const join = Join({
-    inviteUrl: "https://discord.gg/fixture",
-    widgetUrl: null,
-    next: null,
-    appUrl: "https://example.test",
-    joinResult: null,
-  }).toString();
   assert.match(join, /id="join-heading"/);
   assert.doesNotMatch(home, /id="join-heading"/);
-  const kitJoin = '<h1 id="join-heading">Join Together We Own</h1><p>Join with one sign-in</p>';
   for (const [body, expected] of [
     [home, false],
     [join, true],
-    [kitJoin, true],
   ]) {
     const { url } = await stub(t, (route, result) => {
       if (route === "/join") result.body = body;
@@ -1191,18 +1172,17 @@ test("CLI enforces the selected staging Join renderer and its public action", as
 });
 
 test("past events accepts rendered Archive but rejects rendered Upcoming with archive navigation", async (t) => {
-  const bundle = await build({
-    entryPoints: ["src/events/pages.tsx"],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "node",
-  });
-  const { EventsCalendarPage, PastEventsPage } = await import(
-    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
-  );
-  const upcoming = EventsCalendarPage({
-    state: { view: "list", month: "2026-10", q: "", past: false },
+  const dir = mkdtempSync(join(tmpdir(), "smoke-events-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bundle = join(dir, "events.mjs");
+  await svelteServerBundle("web/src/lib/server/render-events-html.ts", bundle);
+  const { renderEventsDocument } = await import(bundle);
+  const upcoming = await renderEventsDocument({
+    state: { view: "list", month: "2026-10", q: "", past: false, page: 1, game: "" },
+    totalPages: 1,
+    canonical: "https://example.test/events",
+    loginReturnTo: "/events",
+    session: null,
     games: [],
     gameFilter: null,
     upcoming: [],
@@ -1214,14 +1194,14 @@ test("past events accepts rendered Archive but rejects rendered Upcoming with ar
     member: false,
     inviteUrl: "https://discord.gg/fixture",
     appUrl: "https://example.test",
-  }).toString();
-  const archive = PastEventsPage({
+  });
+  const archive = await renderPage(t, "events/past/", {
     rows: [],
     page: 1,
     hasMore: false,
     totalPages: 0,
     appUrl: "https://example.test",
-  }).toString();
+  });
   assert.match(upcoming, /Past events/);
   assert.doesNotMatch(upcoming, /id="past-events-heading"/);
   assert.match(archive, /id="past-events-heading"/);

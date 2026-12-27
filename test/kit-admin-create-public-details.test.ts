@@ -1,14 +1,12 @@
-import { Hono } from "hono";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { buildEventCreateView } from "../src/admin/kit-event-create";
 import { parseRecurrenceForm } from "../src/admin/recurrence";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { parseEventForm } from "../src/admin/validation";
 import type { Db } from "../src/db/index";
-import { decideOwner, ROUTE_MANIFEST } from "../src/route-ownership";
-import { sameOrigin } from "../src/same-origin";
+import { ROUTE_MANIFEST } from "../src/route-ownership";
 import { createMemorySessionStore } from "../src/sessions";
 import { control, fields, nativeForm, values } from "./helpers/admin-create-content-form";
 import { eventEditorBrowser } from "./helpers/admin-event-editor";
@@ -86,7 +84,7 @@ it.each(fields)("serializes $name at the boundary and tracks unsaved changes", (
   ).toBeNull();
 });
 
-it("retains all four serialized details through the real Hono validation response", async () => {
+it("retains all four serialized details through the Kit validation response", async () => {
   const touched = vi.fn(() => {
     throw new Error("Unexpected SQL");
   });
@@ -95,9 +93,7 @@ it("retains all four serialized details through the real Hono validation respons
   ) as unknown as Db;
   const sessions = createMemorySessionStore();
   const cookie = await cookieFor(sessions, MODERATOR);
-  const app = new Hono()
-    .use("*", sameOrigin)
-    .route("/admin", adminApp({ sessionStore: sessions, db }));
+  const app = adminApp({ sessionStore: sessions, db });
   const form = nativeForm(render({ ...values, title: "" }));
   expect(form.attrs.method).toBe("post");
   expect(form.attrs.action).toBe("/admin/events");
@@ -123,11 +119,16 @@ it("retains all four serialized details through the real Hono validation respons
   expect(touched).not.toHaveBeenCalled();
   const html = await response.text();
   expect(summaryFragment(html)).toContain('href="#f-title"');
-  const echoed = nativeForm(html).body;
+  function editorBody(page: string) {
+    const editor = /<form\b[^>]*\bdata-event-editor\b/.exec(page);
+    expect(editor).not.toBeNull();
+    return nativeForm(page.slice(editor!.index)).body;
+  }
+  const echoed = editorBody(html);
   for (const field of fields) {
     const want = field.value.replace(/\n/g, "\r\n");
     expect(form.body.get(field.name), `Kit serializes ${field.name}`).toBe(want);
-    expect(echoed.get(field.name), `Hono retains ${field.name}`).toBe(want);
+    expect(echoed.get(field.name), `Kit retains ${field.name}`).toBe(want);
   }
 
   const field = fields[0];
@@ -153,12 +154,12 @@ it("retains all four serialized details through the real Hono validation respons
     expect(rejected.status).toBe(422);
     const rejectedHtml = await rejected.text();
     expect(summaryFragment(rejectedHtml)).toContain(message);
-    expect(nativeForm(rejectedHtml).body.get(field.name)).toBe(value);
+    expect(editorBody(rejectedHtml).get(field.name)).toBe(value);
     expect(touched).not.toHaveBeenCalled();
   }
 });
 
-it("preserves the native draft action, recurrence, timezone and disabled Kit ownership", () => {
+it("preserves the native draft action, recurrence and timezone", () => {
   const html = render(values);
   const form = nativeForm(html);
   expect(form.attrs.method).toBe("post");
@@ -179,10 +180,6 @@ it("preserves the native draft action, recurrence, timezone and disabled Kit own
   expect(html).toContain("/islands/admin-event-text-limits.js");
   expect(html).toContain("/islands/admin-event-editor.js");
   expect(form.attrs).not.toHaveProperty("data-event-draft");
-  for (const method of ["GET", "HEAD", "POST"]) {
-    const path = method === "POST" ? "/admin/events" : "/admin/events/new";
-    expect(decideOwner(new Request(`${env.APP_URL}${path}`, { method }))).toBe("hono");
-  }
   expect(ROUTE_MANIFEST.find((entry) => entry.path === "/admin/events/new")?.reads).toEqual({
     resource: "events",
     action: "view",

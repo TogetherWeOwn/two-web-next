@@ -1,95 +1,20 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { build } from "esbuild";
-import { beforeAll, describe, expect, it } from "vitest";
-import { OVERALL_CAP, RELATIVE_NEIGHBORS, type BoardRow } from "../src/leaderboards/members";
+import { afterAll, describe, expect, it } from "vitest";
 import {
-  boardPath,
-  MemberBoardFilterErrorPage,
-  MemberLeaderboardPage,
-  type BoardQuery,
-} from "../src/leaderboards/pages";
+  OVERALL_CAP,
+  RELATIVE_NEIGHBORS,
+  type BoardRow,
+  type MemberScope,
+} from "../src/leaderboards/members";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
-const { compile } = webRequire("svelte/compiler") as {
-  compile: (
-    source: string,
-    options: { generate: string; dev: boolean; filename: string },
-  ) => { js: { code: string } };
-};
+const { renderPage, cleanup } = await createKitSsrRenderer(
+  "web/src/routes/leaderboards/members/+page.svelte",
+);
+afterAll(cleanup);
 
-type Twin = "hono" | "kit";
-type BoardData = Record<string, unknown>;
-
-const TWINS: Twin[] = ["hono", "kit"];
+type BoardQuery = { season: string; scope: MemberScope; activity: string | null };
 const VIEWER = "Caption viewer";
 const VIEWER_ID = "100000000000000202";
-const MEMBER_SESSION = {
-  id: VIEWER_ID,
-  username: VIEWER,
-  avatar: null,
-  member: true,
-  moderator: false,
-};
-
-let renderKit: (data: BoardData) => string;
-
-beforeAll(async () => {
-  const scratch = mkdtempSync(
-    join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "board-captions-"),
-  );
-  try {
-    const entry = join(scratch, "entry.mjs");
-    const outfile = join(scratch, "render.mjs");
-    writeFileSync(
-      entry,
-      `import { render } from "svelte/server";
-import Page from ${JSON.stringify(join(root, "web/src/routes/leaderboards/members/+page.svelte"))};
-export function renderPage(data) {
-  const { head, body } = render(Page, { props: { data } });
-  return "<head>" + head + "</head><body>" + body + "</body>";
-}`,
-    );
-    await build({
-      entryPoints: [entry],
-      bundle: true,
-      platform: "node",
-      format: "esm",
-      outfile,
-      logLevel: "warning",
-      absWorkingDir: root,
-      nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
-      alias: { "#lib": join(root, "web/src/lib/") },
-      loader: { ".css": "empty" },
-      plugins: [
-        {
-          name: "board-captions-ssr",
-          setup(plugin) {
-            plugin.onLoad({ filter: /\.svelte$/ }, ({ path }) => ({
-              contents: compile(readFileSync(path, "utf8"), {
-                generate: "server",
-                dev: false,
-                filename: path,
-              }).js.code,
-              loader: "js",
-              resolveDir: dirname(path),
-            }));
-          },
-        },
-      ],
-    });
-    ({ renderPage: renderKit } = (await import(pathToFileURL(outfile).href)) as {
-      renderPage: (data: BoardData) => string;
-    });
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-});
-
 function sampleRows(): BoardRow[] {
   return [
     { userId: "100000000000000201", username: "Board alpha", count: 9, rank: 1 },
@@ -98,17 +23,8 @@ function sampleRows(): BoardRow[] {
   ];
 }
 
-function renderTwin(twin: Twin, query: BoardQuery, rows: BoardRow[]): string {
-  if (twin === "hono") {
-    return MemberLeaderboardPage({
-      appUrl: "https://example.test",
-      session: MEMBER_SESSION,
-      query,
-      rows,
-      available: true,
-    })!.toString() as string;
-  }
-  return renderKit({
+function renderBoard(query: BoardQuery, rows: BoardRow[]): string {
+  return renderPage({
     season: query.season,
     scope: query.scope,
     activity: query.activity,
@@ -136,106 +52,70 @@ function boardRegion(html: string, label: string): string {
   return html.slice(formEnd + "</form>".length, mainEnd);
 }
 
-for (const twin of TWINS) {
-  describe(`${twin} board captions`, () => {
-    it("overall caption names the scope, the 1-100 cap and the season/game labels", () => {
-      const caption = captionText(
-        renderTwin(twin, { season: "2026-09", scope: "overall", activity: "chess" }, sampleRows()),
-        `${twin} overall`,
-      );
-      expect(caption).toContain("Overall");
-      expect(caption).toMatch(/ranks 1[–-]100/);
-      expect(caption).toContain(String(OVERALL_CAP));
-      expect(caption).toContain("2026-09");
-      expect(caption).toContain("chess");
-    });
-
-    it("relative caption names the scope, the neighbor window and the season/game labels", () => {
-      const caption = captionText(
-        renderTwin(twin, { season: "2026-09", scope: "relative", activity: "chess" }, sampleRows()),
-        `${twin} relative`,
-      );
-      expect(caption).toContain("Around you");
-      expect(caption).toContain(`${RELATIVE_NEIGHBORS} above and below`);
-      expect(caption).toContain("2026-09");
-      expect(caption).toContain("chess");
-    });
-
-    it("unfiltered captions keep the every-game label", () => {
-      for (const scope of ["overall", "relative"] as const) {
-        const caption = captionText(
-          renderTwin(twin, { season: "all", scope, activity: null }, sampleRows()),
-          `${twin} ${scope} unfiltered`,
-        );
-        expect(caption).toContain("every game");
-      }
-    });
-  });
-}
-
-describe("caption single source", () => {
-  it.each(["overall", "relative"] as const)(
-    "%s captions are byte-identical across twins",
-    (scope) => {
-      const query: BoardQuery = { season: "2026-09", scope, activity: "chess" };
-      expect(
-        captionText(renderTwin("kit", query, sampleRows()), "kit"),
-        `${scope} caption parity`,
-      ).toBe(captionText(renderTwin("hono", query, sampleRows()), "hono"));
-    },
-  );
-
-  it("neither twin view hardcodes the new window/cap literals", () => {
-    const honoView = readFileSync(join(root, "src/leaderboards/pages.tsx"), "utf8");
-    const kitView = readFileSync(
-      join(root, "web/src/routes/leaderboards/members/+page.svelte"),
-      "utf8",
+describe("board captions", () => {
+  it("overall caption names the scope, the 1-100 cap and the season/game labels", () => {
+    const caption = captionText(
+      renderBoard({ season: "2026-09", scope: "overall", activity: "chess" }, sampleRows()),
+      `overall`,
     );
-    for (const [label, source] of [
-      ["Hono view", honoView],
-      ["Kit view", kitView],
-    ] as const) {
-      expect(source, `${label} must not hardcode the window copy`).not.toContain("above and below");
-      expect(source, `${label} must not hardcode the cap copy`).not.toMatch(/ranks 1[–-]100/);
+    expect(caption).toContain("Overall");
+    expect(caption).toMatch(/ranks 1[–-]100/);
+    expect(caption).toContain(String(OVERALL_CAP));
+    expect(caption).toContain("2026-09");
+    expect(caption).toContain("chess");
+  });
+
+  it("relative caption names the scope, the neighbor window and the season/game labels", () => {
+    const caption = captionText(
+      renderBoard({ season: "2026-09", scope: "relative", activity: "chess" }, sampleRows()),
+      `relative`,
+    );
+    expect(caption).toContain("Around you");
+    expect(caption).toContain(`${RELATIVE_NEIGHBORS} above and below`);
+    expect(caption).toContain("2026-09");
+    expect(caption).toContain("chess");
+  });
+
+  it("unfiltered captions keep the every-game label", () => {
+    for (const scope of ["overall", "relative"] as const) {
+      const caption = captionText(
+        renderBoard({ season: "all", scope, activity: null }, sampleRows()),
+        `${scope} unfiltered`,
+      );
+      expect(caption).toContain("every game");
     }
   });
 });
 
-for (const twin of TWINS) {
-  describe(`${twin} empty-board recovery`, () => {
-    it("relative-empty links the overall scope for the same season and game", () => {
-      const query: BoardQuery = { season: "2026-09", scope: "relative", activity: "chess" };
-      const region = boardRegion(renderTwin(twin, query, []), `${twin} relative-empty`);
-      expect(region).toContain(
-        `href="${boardPath({ ...query, scope: "overall" }).replace(/&/g, "&amp;")}"`,
-      );
-    });
-
-    it("relative-empty names the ranked path and links events", () => {
-      const query: BoardQuery = { season: "9999-09", scope: "relative", activity: "chess" };
-      const region = boardRegion(renderTwin(twin, query, []), `${twin} relative-empty`);
-      expect(region).toContain("going to get ranked");
-      expect(region).toMatch(/href="\/events("|\?)/);
-    });
-
-    it("overall-empty with a game filter links events and clears the filter", () => {
-      const query: BoardQuery = { season: "9999-09", scope: "overall", activity: "chess" };
-      const region = boardRegion(renderTwin(twin, query, []), `${twin} overall-empty`);
-      expect(region).toMatch(/href="\/events("|\?)/);
-      expect(region).toContain(`href="${boardPath({ ...query, activity: null })}"`);
-    });
-
-    it("overall-empty without a filter links events", () => {
-      const query: BoardQuery = { season: "all", scope: "overall", activity: null };
-      const region = boardRegion(renderTwin(twin, query, []), `${twin} overall-empty`);
-      expect(region).toMatch(/href="\/events("|\?)/);
-      expect(region).not.toContain("show every game");
-      expect(region).not.toContain(
-        `href="${boardPath({ ...query, activity: null }).replace(/&/g, "&amp;")}"`,
-      );
-    });
+describe("empty-board recovery", () => {
+  it("relative-empty links the overall scope for the same season and game", () => {
+    const query: BoardQuery = { season: "2026-09", scope: "relative", activity: "chess" };
+    const region = boardRegion(renderBoard(query, []), `relative-empty`);
+    expect(region).toContain('href="/leaderboards/members?season=2026-09&amp;activity=chess"');
   });
-}
+
+  it("relative-empty names the ranked path and links events", () => {
+    const query: BoardQuery = { season: "9999-09", scope: "relative", activity: "chess" };
+    const region = boardRegion(renderBoard(query, []), `relative-empty`);
+    expect(region).toContain("going to get ranked");
+    expect(region).toMatch(/href="\/events("|\?)/);
+  });
+
+  it("overall-empty with a game filter links events and clears the filter", () => {
+    const query: BoardQuery = { season: "9999-09", scope: "overall", activity: "chess" };
+    const region = boardRegion(renderBoard(query, []), `overall-empty`);
+    expect(region).toMatch(/href="\/events("|\?)/);
+    expect(region).toContain('href="/leaderboards/members?season=9999-09"');
+  });
+
+  it("overall-empty without a filter links events", () => {
+    const query: BoardQuery = { season: "all", scope: "overall", activity: null };
+    const region = boardRegion(renderBoard(query, []), `overall-empty`);
+    expect(region).toMatch(/href="\/events("|\?)/);
+    expect(region).not.toContain("show every game");
+    expect(region).not.toContain('href="/leaderboards/members"');
+  });
+});
 
 describe("board caption and empty-state guardrails", () => {
   it("new markup links boards and events only, never profiles or ids", () => {
@@ -249,52 +129,28 @@ describe("board caption and empty-state guardrails", () => {
       ["table", sampleRows()],
       ["empty", []],
     ];
-    for (const twin of TWINS) {
-      for (const query of queries) {
-        for (const [kind, rows] of cases) {
-          const region = boardRegion(
-            renderTwin(twin, query, rows),
-            `${twin} ${query.scope} ${kind}`,
-          );
-          const hrefs = [...region.matchAll(/href="([^"]*)"/g)].map((m) => m[1]!);
-          for (const href of hrefs) {
-            expect(href, `${twin} ${query.scope} ${kind} profile link`).not.toMatch(
-              /\/profiles?\b/i,
-            );
-            expect(href, `${twin} ${query.scope} ${kind} user link`).not.toMatch(/\/users?\//i);
-            expect(href, `${twin} ${query.scope} ${kind} id link`).not.toMatch(/userId|user_id/i);
-          }
-          expect(region, `${twin} ${query.scope} ${kind} carries no Discord id`).not.toMatch(
-            /\d{17,}/,
-          );
+    for (const query of queries) {
+      for (const [kind, rows] of cases) {
+        const region = boardRegion(renderBoard(query, rows), `${query.scope} ${kind}`);
+        const hrefs = [...region.matchAll(/href="([^"]*)"/g)].map((m) => m[1]!);
+        for (const href of hrefs) {
+          expect(href, `${query.scope} ${kind} profile link`).not.toMatch(/\/profiles?\b/i);
+          expect(href, `${query.scope} ${kind} user link`).not.toMatch(/\/users?\//i);
+          expect(href, `${query.scope} ${kind} id link`).not.toMatch(/userId|user_id/i);
         }
+        expect(region, `${query.scope} ${kind} carries no Discord id`).not.toMatch(/\d{17,}/);
       }
     }
   });
 
-  it("control: viewer-row highlight still marks exactly the viewer row per scope per twin", () => {
-    for (const twin of TWINS) {
-      for (const scope of ["overall", "relative"] as const) {
-        const html = renderTwin(twin, { season: "all", scope, activity: null }, sampleRows());
-        const rows = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
-        const marked = rows.filter((row) => /^<tr\b[^>]*aria-current="true"/.test(row));
-        expect(marked, `${twin} ${scope} marks one row`).toHaveLength(1);
-        expect(marked[0]).toContain(VIEWER);
-        expect(marked[0]).toMatch(/>2<\//);
-      }
+  it("control: viewer-row highlight still marks exactly the viewer row per scope", () => {
+    for (const scope of ["overall", "relative"] as const) {
+      const html = renderBoard({ season: "all", scope, activity: null }, sampleRows());
+      const rows = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+      const marked = rows.filter((row) => /^<tr\b[^>]*aria-current="true"/.test(row));
+      expect(marked, `${scope} marks one row`).toHaveLength(1);
+      expect(marked[0]).toContain(VIEWER);
+      expect(marked[0]).toMatch(/>2<\//);
     }
-  });
-
-  it("control: the Hono 400 filter page keeps its recovery actions and problem naming", () => {
-    const html = MemberBoardFilterErrorPage({
-      session: MEMBER_SESSION,
-      problem: "Unknown season",
-    })!.toString() as string;
-    expect(html).toContain('data-testid="error-board"');
-    expect(html).toContain('data-testid="error-home"');
-    expect(html).toContain("Show the board");
-    expect(html).toContain("Back to the homepage");
-    expect(html).toContain("Unknown season");
-    expect(html).not.toContain("temporarily unavailable");
   });
 });

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { asc, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { requestContext, type Context } from "../src/http/context";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import testApp from "./app";
@@ -373,7 +373,7 @@ describe("inventory store propagation (offline, fake Db)", () => {
   );
 });
 
-describe("inventory outage mapping (offline, mounted Hono boundary)", () => {
+describe("inventory outage mapping (offline, request boundary)", () => {
   const muted = async <T>(fn: () => Promise<T>): Promise<T> => {
     const errors: unknown[] = [];
     const warns: unknown[] = [];
@@ -395,34 +395,31 @@ describe("inventory outage mapping (offline, mounted Hono boundary)", () => {
     void warns;
   };
 
-  const boundaryApp = (
-    behavior: () => Promise<Response>,
+  const boundaryResponse = async (
+    behavior: (c: Context) => Promise<Response>,
     write: () => Promise<boolean> = async () => true,
+    resource = "events",
+    route = "admin.events.index",
   ) => {
-    const app = new Hono();
-    app.use(async (c, next) =>
-      memberReadBoundary(
-        c,
-        {
-          resource: "events",
-          action: "list",
-          route: "admin.events.index",
-          viewer: MODERATOR.userId,
-        },
-        write,
-        next,
-        databaseUnavailable,
-      ),
+    const c = requestContext(new Request(new URL("/probe", baseEnv.APP_URL)), { env: baseEnv });
+    await memberReadBoundary(
+      c,
+      { resource, action: "list", route, viewer: MODERATOR.userId },
+      write,
+      async () => {
+        c.res = await behavior(c);
+      },
+      databaseUnavailable,
+      "/probe",
     );
-    app.get("/probe", behavior);
-    return app;
+    return c.res;
   };
 
   it("maps a wrapped lock-timeout to the branded 503 with no leak", async () => {
     await muted(async () => {
-      const res = await boundaryApp(async () => {
+      const res = await boundaryResponse(async () => {
         throw wrapped("55P03", 1);
-      }).request("/probe", {}, baseEnv);
+      });
       expect(res.status).toBe(503);
       const cache = res.headers.get("cache-control") ?? "";
       expect(cache).toContain("no-store");
@@ -435,9 +432,9 @@ describe("inventory outage mapping (offline, mounted Hono boundary)", () => {
 
   it("maps a double-wrapped statement-timeout to the branded 503 with no leak", async () => {
     await muted(async () => {
-      const res = await boundaryApp(async () => {
+      const res = await boundaryResponse(async () => {
         throw wrapped("57014", 2);
-      }).request("/probe", {}, baseEnv);
+      });
       expect(res.status).toBe(503);
       const body = await res.text();
       expect(body).toContain(BRANDED_OUTAGE_MARK);
@@ -449,9 +446,9 @@ describe("inventory outage mapping (offline, mounted Hono boundary)", () => {
     "keeps an ordinary read failure on the plain refusal, never the outage envelope: %s",
     async (error) => {
       await muted(async () => {
-        const res = await boundaryApp(async () => {
+        const res = await boundaryResponse(async () => {
           throw error;
-        }).request("/probe", {}, baseEnv);
+        });
         expect(res.status).toBe(503);
         const body = await res.text();
         expect(body).toContain(PLAIN_REFUSAL);
@@ -463,28 +460,17 @@ describe("inventory outage mapping (offline, mounted Hono boundary)", () => {
 
   it("fails a broken access audit closed with no private bytes escaping", async () => {
     await muted(async () => {
-      const app = new Hono();
-      app.use(async (c, next) =>
-        memberReadBoundary(
-          c,
-          {
-            resource: "activity_log",
-            action: "list",
-            route: "admin.activity-log.index",
-            viewer: MODERATOR.userId,
-          },
-          async () => {
-            throw new Error("audit store down");
-          },
-          next,
-          databaseUnavailable,
-        ),
+      const res = await boundaryResponse(
+        async (c) => {
+          declareMemberResult(["100000000000000201"]);
+          return bufferedMemberText(c, "private causer 100000000000000201 payload", 200);
+        },
+        async () => {
+          throw new Error("audit store down");
+        },
+        "activity_log",
+        "admin.activity-log.index",
       );
-      app.get("/probe", (c) => {
-        declareMemberResult(["100000000000000201"]);
-        return bufferedMemberText(c, "private causer 100000000000000201 payload", 200);
-      });
-      const res = await app.request("/probe", {}, baseEnv);
       expect(res.status).toBe(503);
       const cache = res.headers.get("cache-control") ?? "";
       expect(cache).toContain("no-store");
@@ -530,7 +516,7 @@ describe("inventory outage mapping (offline, Kit helpers)", () => {
     },
   );
 
-  it("activity-log: a wrapped cancellation throws the silent branded 503 marker", async () => {
+  it("activity-log: a wrapped cancellation alerts and throws the branded 503 marker", async () => {
     __resetAlertRateLimitForTests();
     const lines: string[] = [];
     const errSpy = console.error;
@@ -557,10 +543,7 @@ describe("inventory outage mapping (offline, Kit helpers)", () => {
       ).rejects.toMatchObject({ status: 503 });
       expect(seenHeaders?.["cache-control"]).toContain("no-store");
       expect(seenHeaders?.["cache-control"]).toContain("private");
-      expect(
-        lines.filter((line) => line.includes('"error.alert"')),
-        "a classified outage stays silent",
-      ).toHaveLength(0);
+      expect(lines.filter((line) => line.includes('"event":"error.alert"'))).toHaveLength(1);
       void setHeaders;
     } finally {
       console.error = errSpy;
@@ -620,7 +603,6 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   beforeAll(async () => {
     fixture = await createMemberDataFixture(raw!, { max: 8 });
     db = fixture.db;
-    cookie = await cookieFor(sessionStore, MODERATOR);
   });
 
   afterAll(async () => {
@@ -630,6 +612,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
   beforeEach(async () => {
     await fixture.reset();
     await db.delete(featuredContents);
+    cookie = await cookieFor(sessionStore, MODERATOR);
   });
 
   const holderClient = () => {
@@ -1023,7 +1006,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq Parked Night");
       expect(body).not.toMatch(/55P03|57014/);
       await settleHasNoWaiters(holderPid!.pid);
@@ -1059,7 +1042,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq Parked Slot");
       expect(body).not.toMatch(/55P03|57014/);
       await settleHasNoWaiters(holderPid!.pid);
@@ -1095,7 +1078,7 @@ describe.skipIf(!raw)("inventory bounded reads (test database)", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("cache-control")).toContain("private");
       const body = await res.text();
-      expect(body).toContain(BRANDED_OUTAGE_MARK);
+      expect(body).toContain("Admin temporarily unavailable");
       expect(body).not.toContain("Zxq parked audit row");
       expect(body).not.toContain(SUBJECT.userId);
       expect(await db.select().from(memberDataAccessLogs)).toHaveLength(0);
