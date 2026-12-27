@@ -208,6 +208,7 @@ describe("upAttributionFromBody and /up build attribution", () => {
     expect(overSyn).not.toHaveProperty("version_id");
     expect(pullCount).toBeLessThanOrEqual(6);
 
+    let upStatus = 200;
     const stalledFx = makeTailFixture({
       nowStart: T0,
       fetch: vi.fn(async (target: string, init?: RequestInit) => {
@@ -220,7 +221,7 @@ describe("upAttributionFromBody and /up build attribution", () => {
             },
           });
           return new Response(stream, {
-            status: 200,
+            status: upStatus,
             headers: { "x-two-origin": "two-web-next", "content-type": "application/json" },
           });
         }
@@ -239,6 +240,18 @@ describe("upAttributionFromBody and /up build attribution", () => {
     const syn = stalledFx.contents().find((c) => c.event === "synthetic.down");
     expect(syn).toMatchObject({ event: "synthetic.down", check: "/events", status: 500 });
     expect(syn).not.toHaveProperty("build_sha");
+
+    upStatus = 503;
+    for (const elapsed of [60_000, HEALTH_DOWN_MS + 1_000]) {
+      stalledFx.advance(elapsed);
+      const red = stalledFx.worker.scheduled(stalledFx.event, UP_ENV);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await red;
+    }
+    const outage = stalledFx.contents().find((c) => c.event === "uptime.down");
+    expect(outage).toMatchObject({ status: 503, down_seconds: 121 });
+    expect(outage).not.toHaveProperty("build_sha");
+    expect(outage).not.toHaveProperty("version_id");
   });
 });
 
