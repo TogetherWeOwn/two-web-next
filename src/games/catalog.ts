@@ -36,7 +36,7 @@ function igdbGameUrl(value: unknown): string | undefined {
 }
 
 export async function loadCatalogGame(
-  db: Db,
+  db: Pick<Db, "execute">,
   slug: string,
   background: (work: Promise<unknown>) => void,
   {
@@ -67,7 +67,7 @@ export async function loadCatalogGame(
       ranks: ScopedRankRow[] | null;
     }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details, steam_app_id,
-      (details IS NULL OR stale_at <= now()) AS stale, ${communityCounts} AS community,
+      (details IS NULL OR stale_at <= statement_timestamp()) AS stale, ${communityCounts} AS community,
       ${steamPopularity} AS steam_popularity,
       ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
       ${relatedGames} AS related,
@@ -84,7 +84,7 @@ export async function loadCatalogGame(
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)
       SELECT igdb_id FROM games WHERE igdb_id = ${game.igdb_id}
-      AND allowlisted AND (details IS NULL OR stale_at <= now())
+      AND allowlisted AND (details IS NULL OR stale_at <= statement_timestamp())
       ON CONFLICT DO NOTHING`),
     );
   }
@@ -182,7 +182,7 @@ const liveStore = sql`s.enabled
   AND (s.store_key <> 'indiegala' OR (s.link_method = 'param' AND s.param_name = 'ref'
     AND s.affiliate_tag IS NOT NULL))`;
 
-const currentOffer = sql`d.observed_at <= now() AND d.valid_until > now()
+const currentOffer = sql`d.observed_at <= statement_timestamp() AND d.valid_until > statement_timestamp()
   AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
     OR s.link_method = 'network_template')`;
 

@@ -445,7 +445,7 @@ export function pgQueueLedger(sql: Sql): QueueLedger {
     },
     async reserved(jobId) {
       await withLedgerTimeout(sql, async (client) => {
-        await client`update queue_jobs set reserved_at = now() where job_id = ${jobId}::uuid`;
+        await client`update queue_jobs set reserved_at = statement_timestamp() where job_id = ${jobId}::uuid`;
       });
     },
     async released(jobId, availableAt) {

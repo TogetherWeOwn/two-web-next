@@ -29,7 +29,7 @@ export function createPostgresOAuthJourneyStore(sql: Sql): OAuthJourneyStore {
       const rows = await sql<
         { state_hash: string }[]
       >`insert into web_oauth_journeys (state_hash, flow, expires_at)
-        values (${stateHash}, ${flow}, now() + ${OAUTH_JOURNEY_TTL_SECONDS} * interval '1 second')
+        values (${stateHash}, ${flow}, statement_timestamp() + ${OAUTH_JOURNEY_TTL_SECONDS} * interval '1 second')
         on conflict (state_hash) do nothing returning state_hash`;
       return rows.length === 1;
     },
@@ -47,7 +47,7 @@ export function createPostgresOAuthJourneyStore(sql: Sql): OAuthJourneyStore {
     async sweepExpired() {
       const rows = await sql<{ state_hash: string }[]>`delete from web_oauth_journeys
         where state_hash in (
-          select state_hash from web_oauth_journeys where expires_at <= now()
+          select state_hash from web_oauth_journeys where expires_at <= statement_timestamp()
           order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE}
           for update skip locked
         ) returning state_hash`;

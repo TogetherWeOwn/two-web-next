@@ -43,10 +43,10 @@ export async function upsertRosterUser(sql: Sql | null, user: RosterUpsert): Pro
   await withinRosterDeadline(
     sql,
     (tx) => tx`INSERT INTO users (id, username, avatar, member, updated_at)
-      VALUES (${user.id}, ${user.username}, ${user.avatar}, ${user.member}, now())
+      VALUES (${user.id}, ${user.username}, ${user.avatar}, ${user.member}, statement_timestamp())
       ON CONFLICT (id) DO UPDATE SET
         username = excluded.username, avatar = excluded.avatar,
-        member = excluded.member, updated_at = now()`,
+        member = excluded.member, updated_at = excluded.updated_at`,
   );
 }
 
