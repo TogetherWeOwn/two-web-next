@@ -471,13 +471,10 @@ function decorateKitResponse(
   featuredImageHosts?: string,
 ): Response {
   response.headers.set(KIT_RENDERER_HEADER, KIT_RENDERER_VALUE);
-  const hasErrorBody = response.status >= 400 && response.body !== null;
   for (const [name, value] of securityHeadersFor(
     { path: event.url.pathname, method: event.request.method, search: event.url.search },
     featuredImageHosts,
   )) {
-    if (hasErrorBody && name === "Referrer-Policy" && response.headers.get(name) === "no-referrer")
-      continue;
     response.headers.set(name, value);
   }
   const contentType = response.headers.get("content-type") ?? "";

@@ -52,7 +52,8 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
   it("sends only the origin from credential URLs, and keeps the default elsewhere", () => {
     const policy = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Referrer-Policy");
-    expect(policy("/auth/steam/callback")).toBe("no-referrer");
+    for (const action of ["callback", "consent", "login", "sync", "unlink"])
+      expect(policy(`/auth/steam/${action}`), action).toBe("no-referrer");
     for (const path of ["/join/callback", "/auth/discord/callback"])
       expect(policy(path), path).toBe("strict-origin");
     expect(policy("/join")).toBe("strict-origin-when-cross-origin");
