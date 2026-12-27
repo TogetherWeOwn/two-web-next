@@ -71,7 +71,7 @@ const eventsResolve = () => async () => {
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: eventsResolve(),
   manifest: eventsManifest(),
   sessionFor: vi.fn(async () => localsFor("authenticated", MOD_ID)),
@@ -111,15 +111,15 @@ describe("Kit admin events-list dispatch: privileged boundary releases and routi
         method: "POST",
         headers: { host: "next.example.test" },
       });
-      const honoFetch = vi.fn(async () => new Response("hono"));
+      const resolveUnmatched = vi.fn(async () => new Response("unmatched"));
       const resolve = vi.fn(async () => new Response("kit"));
       const res = await dispatchHookRequest(
         { request, url: new URL(request.url), route: { id: routeId } },
-        depsFor({ manifest: ROUTE_MANIFEST, honoFetch, resolve }),
+        depsFor({ manifest: ROUTE_MANIFEST, resolveUnmatched, resolve }),
       );
-      expect(honoFetch).toHaveBeenCalledOnce();
+      expect(resolveUnmatched).toHaveBeenCalledOnce();
       expect(resolve).not.toHaveBeenCalled();
-      expect(await res.text()).toBe("hono");
+      expect(await res.text()).toBe("unmatched");
       expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
     }
   });

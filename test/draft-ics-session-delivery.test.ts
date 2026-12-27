@@ -1,9 +1,9 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
 import { encodeEventRow } from "./helpers/pg-proxy-event-projection";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";

@@ -3,7 +3,7 @@
 // route-inventory: GET /events/:file{.+\.ics}
 // route-inventory: GET /events.ics
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";

@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
@@ -63,7 +63,7 @@ export async function fetchKitAffiliatePrograms(request: Request, env: Env, requ
     return new Response(null, { status: 404 });
   const store = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));
   return serveModeratorWrite(request, env, requestId, path, async (actor) => {
-    const c = new Context<AffiliateVars>(request, { env, path });
+    const c = requestContext<AffiliateVars>(request, { env, path });
     c.set("requestId", requestId);
     c.set("adminActor", actor);
     try {

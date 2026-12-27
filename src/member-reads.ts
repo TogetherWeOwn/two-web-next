@@ -1,11 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Context, Next } from "hono";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { type Context, type Next } from "./http/context";
 import type { AccessDecl, AccessSink } from "./access-log";
 import { MEMBER_ACCESS_AUDIT_TIMEOUT_MS, withAccessAuditDeadline } from "./access-log";
 import { alertRequestError } from "./alerts";
 import { isDatabaseUnavailable } from "./db/errors";
-import { requestRoute, safeRequestId } from "./request-log";
+import { safeRequestId } from "./request-log";
 
 export const MEMBER_READ_AUDIT_TIMEOUT_MS = MEMBER_ACCESS_AUDIT_TIMEOUT_MS;
 
@@ -125,27 +124,17 @@ export function captureMemberKeys(capture: Capture, keys: unknown[]) {
 export async function bufferedMemberHtml(
   c: Context,
   body: string | Promise<string>,
-  status: ContentfulStatusCode = 200,
+  status: number = 200,
 ): Promise<Response> {
   const html = await body;
-  // Hono JSX nodes are escaped HTML values with a buffered toString renderer.
-  const escaped = html as unknown as { isEscaped?: boolean; toString?: unknown } | null;
-  if (
-    typeof html !== "string" &&
-    !(escaped?.isEscaped === true && typeof escaped.toString === "function")
-  )
-    refuseMemberRead();
+  if (typeof html !== "string") refuseMemberRead();
   c.res = await c.html(html, status);
   const capture = captures.getStore();
   if (capture) capture.response = c.res;
   return c.res;
 }
 
-export function bufferedMemberText(
-  c: Context,
-  body: string,
-  status: ContentfulStatusCode = 200,
-): Response {
+export function bufferedMemberText(c: Context, body: string, status: number = 200): Response {
   if (typeof body !== "string") refuseMemberRead();
   const response = c.text(body, status);
   c.res = response;
@@ -154,11 +143,7 @@ export function bufferedMemberText(
   return c.res;
 }
 
-export function bufferedMemberJson(
-  c: Context,
-  body: unknown,
-  status: ContentfulStatusCode = 200,
-): Response {
+export function bufferedMemberJson(c: Context, body: unknown, status: number = 200): Response {
   const response = c.json(body, status);
   c.res = response;
   const capture = captures.getStore();
@@ -222,7 +207,7 @@ async function releaseAfterAudit(
 }
 
 function metaOf(c: Context, route?: string): MemberReadMeta {
-  return { method: c.req.method, route: route ?? requestRoute(c), requestId: c.get("requestId") };
+  return { method: c.req.method, route: route ?? "unmatched", requestId: c.get("requestId") };
 }
 
 export async function memberReadBoundary(
@@ -250,7 +235,7 @@ export async function memberReadBoundary(
     const outage = isDatabaseUnavailable(thrown ?? c.error);
     const declared = typeof declaration === "function" ? declaration() : declaration;
     if (capture.response !== c.res) capture.failed = true;
-    // Hono header() clones a finalized Response; classify before changing it.
+    // Check the captured response identity before setting headers.
     c.header("cache-control", "private, no-store");
     const release = await releaseAfterAudit(capture, declared, write, meta);
     if (!release.released) await refuse(c, outage || release.outage ? unavailable : undefined);

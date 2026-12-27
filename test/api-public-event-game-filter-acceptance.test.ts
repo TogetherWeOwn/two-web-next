@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
+import { siteApp as app } from "./helpers/site-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -12,13 +12,12 @@ import { listPublicApiEvents } from "../src/events/reads";
 import { __resetApiPublicCacheForTests, retireApiPublicEventCache } from "../src/public-data/cache";
 import { PUBLIC_API_EVENT_FIELDS } from "../src/public-data/contracts";
 import { getOpenApiDocument } from "../src/public-data/openapi";
-import { registerPublicApiRoutes } from "../src/public-data/routes";
 
 const dbBox = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("../src/admin/db", () => ({ dbFor: async () => dbBox.db as Db }));
 vi.mock("../src/events/routes-shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/routes-shared")>()),
-  publicReadGuard: async () => null,
+  fetchPublicReadGuard: async () => null,
 }));
 
 const ORIGIN = "https://public-games.example.test";
@@ -129,8 +128,6 @@ function publicGameFixture(rows: EventRow[]) {
 function routeHarness(rows: EventRow[] = defaultRows()) {
   const fx = publicGameFixture(rows);
   dbBox.db = fx.db;
-  const app = new Hono<{ Bindings: Env }>();
-  registerPublicApiRoutes(app);
   const env = { APP_URL: ORIGIN } as Env;
   return {
     ...fx,

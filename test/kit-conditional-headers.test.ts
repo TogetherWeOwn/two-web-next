@@ -20,31 +20,33 @@ function fixture(status = 200, etag: string | null = '"fixture"') {
 }
 
 async function dispatch(
-  branch: "hono" | "kit" | "untrusted",
+  branch: "unmatched" | "kit" | "untrusted",
   validator: string | null,
   upstream: Response,
 ) {
   const headers = new Headers();
   if (validator !== null) headers.set("if-none-match", validator);
-  const request = new Request(`${appUrl}/${branch === "hono" ? "unowned" : "about"}`, { headers });
+  const request = new Request(`${appUrl}/${branch === "unmatched" ? "unowned" : "about"}`, {
+    headers,
+  });
   const url = new URL(request.url);
   if (branch === "untrusted") url.host = "untrusted.example";
-  const honoFetch = vi.fn(async () => upstream);
+  const resolveUnmatched = vi.fn(async () => upstream);
   const resolve = vi.fn(async () => upstream);
   const response = await dispatchHookRequest(
-    { request, url, route: { id: branch === "hono" ? "/[...path]" : "/about" } },
-    { appUrl, manifest, honoFetch, resolve },
+    { request, url, route: { id: branch === "unmatched" ? "/[...path]" : "/about" } },
+    { appUrl, manifest, resolveUnmatched, resolve },
   );
-  return { response, honoFetch, resolve };
+  return { response, resolveUnmatched, resolve };
 }
 
 describe("Kit conditional response headers", () => {
-  it.each(["hono", "kit", "untrusted"] as const)(
+  it.each(["unmatched", "kit", "untrusted"] as const)(
     "preserves the %s envelope for exact and weak validators",
     async (branch) => {
       for (const validator of ['"fixture"', 'W/"fixture"']) {
         const upstream = fixture();
-        const { response, honoFetch, resolve } = await dispatch(branch, validator, upstream);
+        const { response, resolveUnmatched, resolve } = await dispatch(branch, validator, upstream);
         expect(response.status).toBe(304);
         expect(await response.text()).toBe("");
         expect([...response.headers]).toEqual([...upstream.headers]);
@@ -53,7 +55,7 @@ describe("Kit conditional response headers", () => {
         expect(response.headers.get("x-two-origin")).toBe("two-web-next");
         expect(response.headers.getSetCookie()).toEqual(upstream.headers.getSetCookie());
         expect(response.headers.getSetCookie()).toHaveLength(2);
-        expect(honoFetch.mock.calls.length + resolve.mock.calls.length).toBe(1);
+        expect(resolveUnmatched.mock.calls.length + resolve.mock.calls.length).toBe(1);
       }
     },
   );
@@ -69,7 +71,7 @@ describe("Kit conditional response headers", () => {
     [201, '"fixture"', '"fixture"'],
   ])("leaves status %s and validator %s unchanged", async (status, validator, etag) => {
     const upstream = fixture(status, etag);
-    const { response } = await dispatch("hono", validator, upstream);
+    const { response } = await dispatch("unmatched", validator, upstream);
     expect(response).toBe(upstream);
   });
 });

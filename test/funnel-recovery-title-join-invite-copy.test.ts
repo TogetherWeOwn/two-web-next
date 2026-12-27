@@ -4,11 +4,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { URL as NodeURL, fileURLToPath } from "node:url";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
+import { requestContext } from "../src/http/context";
 import { renderHtmlOutcome } from "../src/html-outcome";
 import { HOME_JOIN_RESULT_COPY } from "../src/home-copy";
 import { FALLBACK_INVITE, inviteDestination } from "../src/invite";
@@ -81,15 +81,14 @@ function joinInviteHref(html: string): string | null {
   return (match?.[1] ?? null)?.replaceAll("&amp;", "&") ?? null;
 }
 
-/** Hono escapes text nodes (`'` → `&#39;`): compare copy after unescaping. */
+/** The renderer escapes text nodes (`'` → `&#39;`): compare copy after unescaping. */
 function unescapeHtml(html: string): string {
   return html.replaceAll("&#39;", "'").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
 async function renderRecoveryResponse(model: RecoveryModel): Promise<string> {
-  const f = new Hono<{ Bindings: Env }>();
-  f.get("/recover", (c) => renderHtmlOutcome(c, recoveryOutcome(model, renderRecovery)));
-  const res = await f.request("/recover", {}, env);
+  const c = requestContext(new Request(new URL("/recover", env.APP_URL)), { env });
+  const res = await renderHtmlOutcome(c, recoveryOutcome(model, renderRecovery));
   expect(res.status).toBe(200);
   return res.text();
 }

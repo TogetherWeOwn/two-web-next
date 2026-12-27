@@ -1,11 +1,16 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
+import { siteApp as app } from "./helpers/site-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerAiFriendlyRoutes } from "../src/ai-friendly/routes";
 import type { Env } from "../src/env";
 import { rateLimitExceeded } from "../src/errors";
-import { registerFeedRoutes } from "../src/events/routes-feeds";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
+
+vi.mock("../src/events/read-session", () => ({
+  readEventSession: async () => {
+    throw new Error("feeds must not read the session");
+  },
+}));
 
 const IP = "192.0.2.44";
 const WAIT = 42;
@@ -32,11 +37,6 @@ function memoryThrottleSql(limited: boolean) {
 }
 
 function feedApp(limited: boolean) {
-  const app = new Hono<{ Bindings: Env }>();
-  registerAiFriendlyRoutes(app);
-  registerFeedRoutes(app, async () => {
-    throw new Error("throttled feed reads must not touch the session");
-  });
   const env = {
     APP_URL: "https://next.example.test",
     THROTTLE_STORE: async () => memoryThrottleSql(limited),
@@ -124,11 +124,16 @@ describe.each(["/events.md", "/e/01ARZ3NDEKTSV4RRFFQ69G5FAV.md"])(
 
 describe("non-feed 429 representations (unchanged)", () => {
   function directApp() {
-    const app = new Hono<{ Bindings: Env }>();
-    app.get("/limited", (c) => rateLimitExceeded(c, WAIT));
     const env = { APP_URL: "https://next.example.test" } as Env;
     return {
-      get: (accept?: string) => app.request("/limited", { headers: accept ? { accept } : {} }, env),
+      get: (accept?: string) =>
+        rateLimitExceeded(
+          requestContext(
+            new Request(new URL("/limited", env.APP_URL), { headers: accept ? { accept } : {} }),
+            { env },
+          ),
+          WAIT,
+        ),
     };
   }
 

@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
@@ -32,10 +32,10 @@ const routes = [
 
 export function kitQueueRedispatchFamily(env: Env) {
   return {
-    flag: env.KIT_ROUTE_ADMIN_QUEUE_REDISPATCH ?? "true",
+    flag: "true",
     routes,
     crossOriginRefusal(request: Request, requestId: string) {
-      const context = new Context<QueuePreviewVars>(request, { env, path });
+      const context = requestContext<QueuePreviewVars>(request, { env, path });
       context.set("requestId", requestId);
       return crossOriginRefusal(context);
     },
@@ -56,7 +56,7 @@ export async function submitQueueRedispatch(
   selector: string,
   requestId: string,
 ) {
-  const c = new Context<QueuePreviewVars>(request, { env, path });
+  const c = requestContext<QueuePreviewVars>(request, { env, path });
   c.set("requestId", requestId);
   const refused = await queueRedispatchAdmission(c, async () => {
     try {

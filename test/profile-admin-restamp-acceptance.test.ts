@@ -1,12 +1,8 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminGuard, type AccessDecl, type Actor } from "../src/admin/guard";
 import type { Env } from "../src/env";
 import { resolveRequestSession } from "../src/kit-session";
-import { bufferedMemberHtml } from "../src/member-reads";
-import { memberGate } from "../src/profiles/routes-gate";
-import type { ProfileApp } from "../src/profiles/routes-shared";
+import { memberApp, moderatorApp } from "./helpers/protected-session";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
   createPostgresSessionStore,
@@ -54,38 +50,16 @@ const MODERATOR: DbSessionRow = {
   moderator: true,
 };
 
-function memberApp(store: SessionStore) {
-  const gated: ProfileApp = new Hono();
-  gated.use("/*", memberGate({ sessionStore: store }));
-  gated.get("/profile", (c) => c.html(`<p>${c.get("viewer").id}</p>`));
-  gated.post("/profile", (c) => c.text(`posted ${c.get("viewer").id}`));
-  return gated;
-}
-
-function moderatorApp(store: SessionStore) {
-  const gated = new Hono<{
-    Bindings: Env;
-    Variables: { adminActor: Actor; access: AccessDecl };
-  }>();
-  gated.use("/*", adminGuard({ sessionStore: store }));
-  gated.get("/admin", (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-restamp" });
-    return bufferedMemberHtml(c, `<p>${c.get("adminActor").id}</p>`);
-  });
-  gated.post("/admin", (c) => c.text(`posted ${c.get("adminActor").id}`));
-  return gated;
-}
-
 const gates = [
   {
-    name: "memberGate",
+    name: "member",
     viewer: MEMBER,
     refused: { ...MEMBER, member: false },
     path: "/profile",
     app: memberApp,
   },
   {
-    name: "adminGuard",
+    name: "moderator",
     viewer: MODERATOR,
     refused: { ...MODERATOR, moderator: false },
     path: "/admin",

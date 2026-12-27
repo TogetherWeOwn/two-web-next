@@ -1,6 +1,6 @@
 // route-inventory: POST /mcp
 // route-inventory: OPTIONS /mcp
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
@@ -176,13 +176,13 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
     ).split(";")[0]!;
   };
 
-  const initialize = (id: number | string = 1) =>
+  const initialize = (protocolVersion = "2025-06-18") =>
     post({
       jsonrpc: "2.0",
-      id,
+      id: 1,
       method: "initialize",
       params: {
-        protocolVersion: "2025-06-18",
+        protocolVersion,
         capabilities: {},
         clientInfo: { name: "mcp-public-test", version: "0" },
       },
@@ -193,18 +193,21 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
   const callTool = (name: string, args: Record<string, unknown>, id: number | string = 3) =>
     post(mcpToolCall(name, args, id));
 
-  it("completes the legacy-stateless handshake", async () => {
-    const hello = await initialize();
-    expect(hello.status).toBe(200);
-    expect(hello.messages).toHaveLength(1);
-    expect(hello.messages[0]).toMatchObject({ jsonrpc: "2.0", id: 1 });
-    const result = hello.messages[0]!["result"] as Record<string, unknown>;
-    expect(result["protocolVersion"]).toBe("2025-06-18");
-    const serverInfo = result["serverInfo"] as Record<string, unknown>;
-    expect(serverInfo["name"]).toBe("two-web-next");
-    const ack = await notifyInitialized();
-    expect([200, 202]).toContain(ack.status);
-  });
+  it.each(["2025-03-26", "2025-06-18"])(
+    "completes the legacy-stateless handshake for %s",
+    async (protocolVersion) => {
+      const hello = await initialize(protocolVersion);
+      expect(hello.status).toBe(200);
+      expect(hello.messages).toHaveLength(1);
+      expect(hello.messages[0]).toMatchObject({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { protocolVersion, serverInfo: { name: "two-web-next" } },
+      });
+      const ack = await notifyInitialized();
+      expect([200, 202]).toContain(ack.status);
+    },
+  );
 
   it("lists exactly the four read-only tools and no prompts or resources", async () => {
     await initialize();

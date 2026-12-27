@@ -1,9 +1,8 @@
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests, alertQueueFailing } from "../src/alerts";
 import type { Env } from "../src/env";
-import { registerErrorHandlers } from "../src/errors";
+import { unhandledEndpointError } from "../src/error-responses";
 import { createPublicMcpServer } from "../src/mcp/server";
 import {
   __resetReleaseForTests,
@@ -11,7 +10,7 @@ import {
   releaseFields,
   setReleaseMetadata,
 } from "../src/release-tag";
-import { requestLog } from "../src/request-log";
+import { observeHttpRequest, requestReference } from "../src/http/request-observation";
 import { revisionReadiness } from "../src/up-revision";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -63,15 +62,24 @@ describe("version tag parsing", () => {
   });
 });
 
-function fixtureApp() {
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  registerErrorHandlers(router);
-  router.get("/ok/:id", (c) => c.text("ok"));
-  router.get("/boom/:id", () => {
-    throw new TypeError("private failure with a bearer-secret");
-  });
-  return router;
+function observedRequest(path: string, init: RequestInit, env: Env) {
+  const request = new Request(new URL(path, env.APP_URL), init);
+  const failure = path.startsWith("/boom/");
+  const route = failure ? "/boom/:id" : "/ok/:id";
+  return observeHttpRequest(
+    request,
+    env.CF_VERSION_METADATA,
+    async () => {
+      if (!failure) return new Response("ok");
+      return unhandledEndpointError(
+        new TypeError("private failure with a bearer-secret"),
+        request,
+        route,
+        requestReference(request),
+      );
+    },
+    route,
+  );
 }
 
 const taggedEnv = {
@@ -89,11 +97,7 @@ function jsonLines(spy: { mock: { calls: unknown[][] } }) {
 describe("release fields on structured log lines", () => {
   it("tags http.request with the deployed SHA and a null error_class", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const res = await fixtureApp().request(
-      "/ok/private-id",
-      { headers: { "cf-ray": RAY } },
-      taggedEnv,
-    );
+    const res = await observedRequest("/ok/private-id", { headers: { "cf-ray": RAY } }, taggedEnv);
     expect(res.status).toBe(200);
     expect(jsonLines(log)).toEqual([
       expect.objectContaining({
@@ -111,7 +115,7 @@ describe("release fields on structured log lines", () => {
   it("correlates error.alert with http.request by request_id and build, class only", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await fixtureApp().request(
+    const res = await observedRequest(
       "/boom/private-id",
       { headers: { "cf-ray": RAY } },
       taggedEnv,
@@ -164,7 +168,7 @@ describe("release fields on structured log lines", () => {
       ...taggedEnv,
       CF_VERSION_METADATA: { id: "v", tag: "bearer-secret-manual-tag" },
     } as Env;
-    await fixtureApp().request("/ok/x", { headers: { "cf-ray": RAY } }, env);
+    await observedRequest("/ok/x", { headers: { "cf-ray": RAY } }, env);
     expect(jsonLines(log)[0]).toMatchObject({ build_sha: null, release: null });
     expect(JSON.stringify(log.mock.calls)).not.toContain("bearer-secret");
   });

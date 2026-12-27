@@ -20,7 +20,7 @@ export function withRecurringCreateProbe(worker) {
       if (
         request.method !== "POST" ||
         new URL(request.url).pathname !== "/admin/events" ||
-        (owner !== "kit" && owner !== "hono")
+        owner !== "kit"
       ) {
         return worker.fetch(request, bindings, context);
       }
@@ -33,7 +33,6 @@ export function withRecurringCreateProbe(worker) {
       const queue = { send: rejectSend, sendBatch: rejectSend };
       const fixture = {
         ...bindings,
-        KIT_ROUTE_ADMIN: owner === "kit" ? "true" : "false",
         SYNC_EVENT_QUEUE: queue,
         INTERNAL_ACTION_QUEUE: queue,
         BOT_ENDPOINT_URL: "https://fixture-recurring-create.invalid",

@@ -10,8 +10,7 @@
     "skipLibCheck": true,
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types", "node"],
-    "jsx": "react-jsx",
-    "jsxImportSource": "hono/jsx"
+    "jsx": "preserve"
   },
   "include": ["src", "tail", "test/**/*.ts", "test/**/*.tsx", "tier0"]
 }

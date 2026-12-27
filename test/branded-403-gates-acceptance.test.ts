@@ -4,7 +4,7 @@
 // route-inventory: GET /e/:key
 // route-inventory: GET /events/:file{.+\.ics}
 
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { AccessEntry } from "../src/access-log";

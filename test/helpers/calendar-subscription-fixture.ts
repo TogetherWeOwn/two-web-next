@@ -131,7 +131,7 @@ export async function subscriptionFixture() {
         };
         return dispatchHookRequest(
           { request, url, route: { id: path } },
-          { appUrl, honoFetch: async (req) => app.request(req, {}, env), resolve },
+          { appUrl, resolveUnmatched: async (req) => app.request(req, {}, env), resolve },
         );
       },
       async faq() {

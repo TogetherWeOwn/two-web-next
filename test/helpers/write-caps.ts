@@ -1,0 +1,30 @@
+import type { BodyClass } from "../../src/http/body-limit";
+
+// Every route here must refuse oversized writes before it spends a throttle hit.
+export const sharedWriteCaps: Record<string, BodyClass> = {
+  "POST /events": "json",
+  "PATCH /events/:key": "json",
+  "POST /events/:key/publish": "action",
+  "POST /events/:key/cancel": "action",
+  "POST /events/:key/duplicate": "action",
+  "POST /events/:key/rsvp-pause": "action",
+  "POST /events/:key/rsvp-reopen": "action",
+  "POST /admin/events": "form",
+  "POST /admin/events/:key": "form",
+  "POST /admin/events/:key/publish": "action",
+  "POST /admin/events/:key/cancel": "action",
+  "POST /admin/events/:key/duplicate": "action",
+  "POST /admin/events/:key/rsvp-pause": "action",
+  "POST /admin/events/:key/rsvp-reopen": "action",
+  "PATCH /admin/affiliate-programs/:store": "action",
+  "POST /admin/queue/failed/:id/redispatch": "action",
+  "POST /__probe/alert": "action",
+  "POST /__probe/voice-move": "action",
+  "POST /admin/featured": "featured",
+  "POST /admin/featured/:id": "featured",
+  "POST /admin/featured/:id/delete": "action",
+  "POST /admin/featured/:id/unpublish": "action",
+  "POST /logout": "action",
+  "POST /logout/everywhere": "action",
+  "POST /auth/qa/:identity": "action",
+};

@@ -1,5 +1,5 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import { JOIN_RESULT_COOKIE } from "../../src/return-journey";
 import {
   KIT_ORIGIN,

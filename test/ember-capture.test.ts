@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { parseSigned } from "hono/utils/cookie";
+import { parseSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import * as fixtureDb from "./helpers/member-data-db";
 import {

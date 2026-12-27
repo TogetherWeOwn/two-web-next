@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { readSignedCookie } from "../src/http/signed-cookie";
-import hono from "../src/index";
+
 import { LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { createMemorySessionStore, hashToken } from "../src/sessions";
@@ -13,9 +13,7 @@ import site from "./helpers/site-app";
 afterEach(() => vi.restoreAllMocks());
 
 async function visit(path: string, init: RequestInit = {}, bindings: object = {}) {
-  const fallback = vi.spyOn(hono, "fetch");
   const response = await site.request(path, init, { ...env, ...bindings });
-  expect(fallback, path).not.toHaveBeenCalled();
   if (!path.endsWith("/__data.json") || response.status !== 200) {
     expect(response.headers.get("x-two-renderer")).toBe("kit");
     expect(response.headers.get("cache-control")).toContain("no-store");

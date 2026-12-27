@@ -6,8 +6,7 @@
 // route-inventory: POST /members/:user
 
 import { sql } from "drizzle-orm";
-import { Hono, type Context } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
@@ -16,13 +15,12 @@ import { createMemberDataFixture, type MemberDataFixture } from "./helpers/membe
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
 import { LEADERBOARD_SYNC_COPY } from "../src/profiles/leaderboard-preference";
-import { sameOrigin } from "../src/same-origin";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
 import { writeKitProfile } from "../src/profiles/kit-write";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { profilePages } from "./helpers/profiles-app";
-import { PROFILE_WRITE_THROTTLE_PER_MINUTE } from "../src/profiles/routes";
+import { PROFILE_WRITE_THROTTLE_PER_MINUTE } from "../src/profiles/routes-admission";
 import {
   createDbProfileStore,
   createMemoryProfileStore,
@@ -591,8 +589,8 @@ describe("PATCH /members/:user (memory doubles)", () => {
   });
 
   it("wrong origin is refused before anything else", async () => {
-    const { app, sessions, store } = harness();
-    const mounted = new Hono<{ Bindings: Env }>().use("*", sameOrigin).route("/", app.writes);
+    const { sessions, store } = harness();
+    const mounted = profilePages({ sessionStore: sessions, store }, true);
     const res = await mounted.request(
       `/members/${ALICE.userId}`,
       form(
@@ -629,8 +627,6 @@ describe("PATCH /members/:user (memory doubles)", () => {
     "upload read failures return 400 without saving (partial: %s)",
     async (partial) => {
       const { app, sessions, store } = harness();
-      const escaped = vi.fn((_err: Error, c: Context) => c.text("Internal Server Error", 500));
-      app.writes.onError(escaped);
       const save = vi.spyOn(store, "save");
       let reads = 0;
       const body = new ReadableStream(
@@ -657,7 +653,6 @@ describe("PATCH /members/:user (memory doubles)", () => {
       const html = await response.text();
       expect(html).toContain("Check your request");
       expect(html).not.toContain("fixture upload failure");
-      expect(escaped).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
       expect(store.rows.get(ALICE.userId)!.bio).toBe("Alice bio <b>x</b>");
     },

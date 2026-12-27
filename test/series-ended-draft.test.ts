@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { getEvent } from "../src/admin/store";
 import { newEventKey } from "../src/admin/validation";
 import { activityLog, events, rsvps } from "../src/db/admin-schema";
