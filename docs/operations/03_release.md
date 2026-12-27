@@ -8,7 +8,7 @@ gh workflow run deploy-production.yml --ref main -f operation=deploy
 
 Nothing else starts `.github/workflows/deploy-production.yml`. `.github/scripts/release-gate.sh` stops the run before anything changes when `main` has moved on or its `Check` has not passed. Start a new run then; a rerun keeps the old commit. The deploy runs `scripts/deploy.sh`, which applies migrations, uploads a Worker version, promotes it 5% → 50% → 100% with smoke and error-rate checks (on a failure it tries to restore the previous version, [which can fail too](#roll-back-a-merge)), then deploys the alert Tail Worker and the Jobs Worker. The deploy details are in [the runbook](../runbook.md#deploy-and-record-the-rollback-pointer).
 
-`.github/workflows/release.yml` deploys nothing. It tags what is already live and publishes the GitHub release record.
+`.github/workflows/release.yml` deploys nothing. It tags a commit of `main` and publishes the GitHub release record. A tag does not prove that the commit is live; the `deploy / production` status on the commit shows a deploy.
 
 ## Production release gate
 
@@ -73,7 +73,7 @@ Label a same-repository PR `preview` to deploy it as `ts-two-web-next-pr<n>` on 
 
 ## Channels
 
-Releases only label what is live.
+Releases label a commit of `main`, live or not.
 
 | Channel | Trigger | What it produces |
 | --- | --- | --- |

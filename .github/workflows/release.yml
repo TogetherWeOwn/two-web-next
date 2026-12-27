@@ -201,7 +201,8 @@ jobs:
             --github-output
 
   # Tags and publishes the release record. It deploys nothing: a maintainer deploys
-  # production with deploy-production.yml, and a release only labels what is live. A service has no assets; the release is the tag and its notes.
+  # production with deploy-production.yml, and a tag does not prove that its
+  # commit is live. A service has no assets; the release is the tag and its notes.
   release:
     name: Publish GitHub Release
     needs: [preflight]
