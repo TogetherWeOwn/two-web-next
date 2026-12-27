@@ -26,7 +26,7 @@ one cron owner.
 ## Least-required secrets (Operator step, names only)
 
 Provision on `two-web-jobs` with `wrangler secret put --config
-wrangler.jobs.jsonc`, never in a file, PR, log or argv value:
+wrangler.jobs.jsonc --env=""`, never in a file, PR, log or argv value:
 
 - `BOT_ENDPOINT_URL`, `BOT_KEY_ID`, `BOT_SHARED_SECRET` — required for
   delivery. A missing value fails every bot job terminally (`BotTerminalError`,
@@ -80,6 +80,10 @@ The guild must be the one the bot is in. Delivery asks Discord whether
 each member is still in that guild before it sends. Use the staging guild on
 staging and the production guild on production, never both.
 
+Alerts use the Game Data API price unless the deals sync has a newer US price
+for the same Steam app. The Worker checks again before each message and ignores
+local offers outside their validity window or while Steam is paused.
+
 ### Email delivery
 
 The hourly email pass uses the same account flags, GDA settings and
@@ -99,6 +103,14 @@ from the profile and from the unsubscribe link, and a later pass without a
 send after withdrawal. The profile must still allow withdrawal if the relay is
 unbound while the game lists are on.
 
+**Keep email signup closed in production.** No Worker passes `addressExpiry` to
+`pgPruneStores` yet, so nothing deletes an unconfirmed address after its seven
+days, even with `ACCOUNT_GAME_RETENTION_ENABLED=true`. The code does not refuse
+signup in that state. Leave `PRICE_ALERT_MAILER` unbound on the production Kit
+web Worker until a release passes the recorded decisions and a staging pass with
+synthetic accounts shows that a 167-hour address stays, a 168-hour address goes
+and a stop holds. The 12-month prune does not depend on this.
+
 ### Before flag-on
 
 The cron owner must have Workers Logs enabled and automatic traces disabled.
@@ -112,8 +124,8 @@ log entries contain only the documented fields. For error logs, also search
 the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
-independently of the send flag. Exercise it with synthetic old and recent
-accounts in staging. Include a saved edition without a wishlist entry and
+independently of the send flag. Use the [isolated retention drill](operations/retention-drill.md)
+with synthetic old and recent accounts. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
 Production activation requires the published v13 alert retention text,
 [member-data release evidence](config.md#member-data-release-evidence) in the
@@ -280,7 +292,7 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
 npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"
+npx wrangler deploy --config web/wrangler.staging.jsonc --env="" --tag "$DEPLOY_SHA"
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the
@@ -297,7 +309,7 @@ npx --no-install wrangler queues consumer list two-internal-action
 # Both lists are empty; messages accumulate, none are lost.
 
 # 3. Attach: deploy the jobs Worker with consumers and both crons.
-npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"
+npx wrangler deploy --config wrangler.jobs.jsonc --env="" --tag "$DEPLOY_SHA"
 npx --no-install wrangler queues consumer list two-sync-event
 npx --no-install wrangler queues consumer list two-internal-action
 # Each list shows exactly worker:two-web-jobs, once.

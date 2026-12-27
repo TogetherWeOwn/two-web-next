@@ -548,11 +548,16 @@ nor a data rollback target. Use the reviewed procedures:
   recorded known-good version ID; production uses
   `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
-  The `Migration safety` job in `Check` therefore refuses a changed migration
-  that drops, renames, retypes or tightens (`NOT NULL`) a table or column,
-  unless it carries a reviewed `-- contract: <what stopped using it>` line
+  The `Migration safety` job in `Check` runs a regex check
+  (`.github/scripts/check-migration-safety.cjs`) on changed `drizzle/*.sql`
+  files for common table/column drops, renames, type changes and `NOT NULL`
+  tightenings unless the file carries a reviewed
+  `-- contract: <what stopped using it>` line
   ([migration rules](runbook.md#neon-web-schema-migrations-separate-operator-action)).
-  No job reads the older `-- rollback-safe:` note.
+  Because it is pattern-based rather than a SQL parser (for example,
+  PostgreSQL's `ALTER TABLE t RENAME a TO b` without the `COLUMN` keyword is
+  not matched), reviewers still verify expand-only compatibility. No job reads
+  the older `-- rollback-safe:` note.
 - **Schema and data:** the **Rollback** rules under
   [web schema migrations](runbook.md#neon-web-schema-migrations-separate-operator-action).
   Prefer a reviewed forward repair. An authorized PITR or backup restore

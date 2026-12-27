@@ -12,6 +12,12 @@
       current?.abort();
       profile.hidden = true;
     }
+    function canDeferReload(version, shown) {
+      // Only email status can wait. A different owner or saved list must stay covered.
+      if (version.split(":")[0] !== shown.split(":")[0]) return false;
+      const prices = profile.querySelectorAll('[name="alert"]');
+      return hasUnsavedChanges() || [...prices].some((price) => price.value !== price.defaultValue);
+    }
     async function verify() {
       cover();
       if (signedOut || document.hidden) return;
@@ -27,7 +33,8 @@
         if (signal.aborted || !response.ok) return;
         const version = response.headers.get("x-two-profile-version");
         if (!version) return;
-        if (version !== profile.dataset.profileVersion) {
+        const shown = profile.dataset.profileVersion;
+        if (version !== shown && !canDeferReload(version, shown)) {
           location.reload();
           return;
         }
