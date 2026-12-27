@@ -25,6 +25,10 @@
     return location.pathname + location.search;
   }
 
+  function mark(y) {
+    history.replaceState(y, "");
+  }
+
   // The server says how many seconds its offers stay valid (data-fresh). Age is counted
   // from when the page was asked for, on two clocks: the device can set the wall clock
   // back, and the page clock can stop during sleep. A view that fails either is dropped.
@@ -174,31 +178,54 @@
     }
     if (control) {
       if (path !== address()) history.pushState(null, "", path);
+      else mark(null);
       scrollTo(0, 0);
     }
     shown = path;
     show(page, control);
-    if (place !== null) scrollTo(0, place);
+    if (place !== null) {
+      scrollTo(0, place);
+      mark(null);
+    }
   }
 
   // The browser puts the scroll back right after popstate, too soon for a view that is still
-  // being read. Room is made for one frame, before it is painted, to learn the place.
+  // being read. Room is made for one frame, before it is painted, to learn the place, and
+  // saved on the history entry so leaving early does not overwrite it with the old view's place.
   function findPlace() {
     var request = pending;
-    if (!request) return;
+    var saved = history.state;
+    if (typeof saved !== "number") saved = null;
+    if (!request && saved === null) return;
     var from = scrollY;
-    main.style.minHeight = "9999999px";
-    // Without this, Firefox scrolls within the old height.
-    main.getBoundingClientRect();
+    if (request) {
+      place = saved;
+      if (place === null) {
+        main.style.minHeight = "9999999px";
+        // Without this, Firefox scrolls within the old height.
+        main.getBoundingClientRect();
+      }
+    }
     requestAnimationFrame(() => {
       if (pending !== request) return;
-      if (scrollY !== from) place = scrollY;
-      scrollTo(0, from);
-      main.style.minHeight = "";
+      if (!request) {
+        if (history.state === saved) {
+          scrollTo(0, saved);
+          mark(null);
+        }
+      } else {
+        if (place === null && scrollY !== from) {
+          place = scrollY;
+          mark(place);
+        }
+        scrollTo(0, from);
+        main.style.minHeight = "";
+      }
     });
   }
 
   keep(shown, document.cloneNode(true), performance.timeOrigin, 0);
+  findPlace();
 
   document.addEventListener("click", (event) => {
     var link = event.target.closest("a[href]");
@@ -221,9 +248,7 @@
   addEventListener("popstate", () => {
     // The skip link also fires popstate, with nothing to restore.
     if (address() === shown) settle();
-    else {
-      choose(address());
-      findPlace();
-    }
+    else choose(address());
+    findPlace();
   });
 })();
