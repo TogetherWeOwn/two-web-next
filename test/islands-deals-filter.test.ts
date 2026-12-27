@@ -111,6 +111,7 @@ function dealsPage(
       return copy.page;
     },
     hidden: false,
+    readyState: "complete" as "interactive" | "complete",
     listeners: new Map<string, (event: unknown) => void>(),
     addEventListener(type: string, listener: (event: unknown) => void) {
       this.listeners.set(type, listener);
@@ -126,8 +127,10 @@ function start(
   age = 0,
   initialState: unknown = null,
   initialTitle = "Start",
+  initialReadyState: "interactive" | "complete" = "complete",
 ) {
   const { page, main } = dealsPage(initialTitle, true, links, fresh);
+  page.readyState = initialReadyState;
   type Entry = { path: string; y: number; state: unknown };
   const entries: Entry[] = [{ path, y: 0, state: initialState }];
   let at = 0;
@@ -137,6 +140,7 @@ function start(
   let run = age * 1000;
   const timeOrigin = wall - run;
   const heard = new Map<string, () => void>();
+  const once = new Set<string>();
   const frames: (() => void)[] = [];
   const title = () => main.querySelector("h1")!.textContent;
   // How far down each page goes. The browser keeps the scroll within it.
@@ -224,11 +228,16 @@ function start(
     },
     requestAnimationFrame: (frame: () => void) => frames.push(frame),
     stop: () => stopped.push(reads.length),
-    addEventListener: (type: string, listener: () => void) => {
+    addEventListener: (type: string, listener: () => void, options?: { once?: boolean }) => {
       heard.set(type, listener);
+      if (options?.once) once.add(type);
+      else once.delete(type);
     },
     removeEventListener: (type: string, listener: () => void) => {
-      if (heard.get(type) === listener) heard.delete(type);
+      if (heard.get(type) === listener) {
+        heard.delete(type);
+        once.delete(type);
+      }
     },
   });
   const wait = (seconds: number) => {
@@ -292,7 +301,23 @@ function start(
   };
   const has = (name: string) => main.childNodes.some((node) => node.name === name);
   const clocks = { wait, setClock };
-  const exits = { leave, hearsLeaving: () => heard.has("beforeunload") };
+  const exits = {
+    leave,
+    hearsLeaving: () => heard.has("beforeunload"),
+    hearsLoad: () => heard.has("load"),
+    finishLoad: (painted = true) => {
+      page.readyState = "complete";
+      const fn = heard.get("load");
+      if (fn) {
+        if (once.has("load")) {
+          heard.delete("load");
+          once.delete("load");
+        }
+        fn();
+      }
+      if (painted) frame();
+    },
+  };
   return {
     main,
     click,
@@ -1012,6 +1037,80 @@ describe("deals filter island", () => {
       same.click(M1000);
       same.frame();
       expect(same.scroll.y).toBe(0);
+    });
+  });
+
+  describe("when a fresh load finishes after late resources", () => {
+    it("restores the saved offset again after load and clears it once complete", async () => {
+      const view = start(ALL, [FREE], "60", 0, 2500, "Long", "interactive");
+      view.scroll.to(0, 100);
+      view.frame();
+      expect(view.scroll.y).toBe(2500);
+      view.scroll.to(0, 100);
+      view.finishLoad();
+      expect(view.scroll.y).toBe(2500);
+      view.scroll.to(0, 400);
+      view.click(FREE);
+      view.reads[0]!.answer(dealsPage("Free", false));
+      await settled();
+      view.step(-1);
+      expect(view.scroll.y).toBe(400);
+    });
+
+    it("restores 0 px again after load when overwritten by a scrolled position", () => {
+      const view = start(ALL, [FREE], "60", 0, 0, "Long", "interactive");
+      view.scroll.to(0, 2500);
+      view.frame();
+      expect(view.scroll.y).toBe(0);
+      view.scroll.to(0, 2500);
+      view.finishLoad();
+      expect(view.scroll.y).toBe(0);
+    });
+
+    it("does not yank a failed filter click back to the saved offset when load fires", async () => {
+      const view = start(ALL, [FREE], "60", 0, 2500, "Long", "interactive");
+      view.frame();
+      expect(view.scroll.y).toBe(2500);
+      view.click(FREE);
+      view.reads[0]!.lose();
+      await settled();
+      view.scroll.to(0, 0);
+      view.finishLoad();
+      expect(view.scroll.y).toBe(0);
+    });
+
+    it("lands at the top when a filter click is pending as load fires", async () => {
+      const view = start(ALL, [FREE], "60", 0, 2500, "Long", "interactive");
+      view.frame();
+      expect(view.scroll.y).toBe(2500);
+      view.click(FREE);
+      view.finishLoad();
+      view.reads[0]!.answer(dealsPage("Free", false));
+      await settled();
+      expect(view.scroll.y).toBe(0);
+    });
+
+    it("restores and clears when load fires before the first frame", async () => {
+      const view = start(ALL, [FREE], "60", 0, 2500, "Long", "interactive");
+      view.scroll.to(0, 100);
+      view.finishLoad(false);
+      view.frame();
+      expect(view.scroll.y).toBe(2500);
+      view.scroll.to(0, 400);
+      view.click(FREE);
+      view.reads[0]!.answer(dealsPage("Free", false));
+      await settled();
+      view.step(-1);
+      expect(view.scroll.y).toBe(400);
+    });
+
+    it("listens for load only while loading with a stored offset, and once", () => {
+      expect(start(ALL, [], "60", 0, 2500, "Long", "complete").hearsLoad()).toBe(false);
+      expect(start(ALL, [], "60", 0, null, "Long", "interactive").hearsLoad()).toBe(false);
+      const view = start(ALL, [], "60", 0, 2500, "Long", "interactive");
+      expect(view.hearsLoad()).toBe(true);
+      view.finishLoad();
+      expect(view.hearsLoad()).toBe(false);
     });
   });
 
