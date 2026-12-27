@@ -1,4 +1,4 @@
-import { sql as query } from "drizzle-orm";
+import { type SQL, sql as query } from "drizzle-orm";
 import postgres from "postgres";
 import { z } from "zod";
 import type { Db } from "../db";
@@ -232,9 +232,12 @@ export type GlobalRank = GameRank<typeof GLOBAL_RANK_SOURCES>;
 
 export type RankRow = { metric: string; rank: string; observed_at: string };
 
-export const currentGameRank = query`stat.igdb_id = game.igdb_id AND stat.value IS NOT NULL
-  AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > now()
+export const currentGameRankAt = (at: SQL) => query`stat.igdb_id = game.igdb_id
+  AND stat.value IS NOT NULL
+  AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > ${at}
   AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)`;
+
+export const currentGameRank = currentGameRankAt(query`now()`);
 
 export function formatGameRanks<Sources extends RankSources>(
   rows: RankRow[],

@@ -1040,24 +1040,34 @@ export class AlertAggregator {
 export class DeliveryMute {
   // Traces can arrive out of order, so a later page cannot expire an earlier one.
   private readonly sent: { key: string; at: number }[] = [];
-  private readonly pending = new Map<string, number>();
+  private readonly pending = new Set<{ key: string; at: number; delayed: boolean }>();
   constructor(private readonly now: () => number = Date.now) {}
   begin(key: string, sourceTimestamp = this.now()): boolean {
-    if (this.pending.has(key) || this.pending.size >= MAX_TRACKED) return false;
-    if (
-      this.sent.some((entry) => entry.key === key && Math.abs(sourceTimestamp - entry.at) < MUTE_MS)
-    ) {
-      return false;
+    if (this.pending.size >= MAX_TRACKED) return false;
+    const withinWindow = (at: number) => Math.abs(sourceTimestamp - at) < MUTE_MS;
+    // A trace older than an already delivered page must not hold up the next pass.
+    for (const entry of this.pending) {
+      if (entry.key === key && (!entry.delayed || withinWindow(entry.at))) return false;
     }
-    this.pending.set(key, sourceTimestamp);
+    let delayed = false;
+    for (const entry of this.sent) {
+      if (entry.key !== key) continue;
+      if (withinWindow(entry.at)) return false;
+      if (entry.at > sourceTimestamp) delayed = true;
+    }
+    this.pending.add({ key, at: sourceTimestamp, delayed });
     return true;
   }
-  finish(key: string, delivered: boolean): void {
-    const at = this.pending.get(key);
-    this.pending.delete(key);
-    if (!delivered || at === undefined) return;
-    if (this.sent.length >= MAX_TRACKED) this.sent.shift();
-    this.sent.push({ key, at });
+  finish(key: string, delivered: boolean, sourceTimestamp?: number): void {
+    for (const entry of this.pending) {
+      if (entry.key !== key || (sourceTimestamp !== undefined && entry.at !== sourceTimestamp))
+        continue;
+      this.pending.delete(entry);
+      if (!delivered) return;
+      if (this.sent.length >= MAX_TRACKED) this.sent.shift();
+      this.sent.push({ key, at: entry.at });
+      return;
+    }
   }
 }
 
@@ -1681,7 +1691,7 @@ export function createTailWorker(
             const muteAt = log.timestamp - nowMs > MAX_SOURCE_SKEW_MS ? nowMs : log.timestamp;
             if (!mute.begin(key, muteAt)) continue;
             const { delivered, receipt } = await deliver(url, alert, env.UPTIME_URL);
-            mute.finish(key, delivered);
+            mute.finish(key, delivered, muteAt);
             sink(
               JSON.stringify({
                 ...alert,
