@@ -1,6 +1,10 @@
 import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
-import { DEALS_EDGE_DOCUMENT, dealsEdgeDocumentTtl } from "../../../../src/deals-edge-policy";
+import {
+  DEALS_EDGE_DOCUMENT,
+  dealsEdgeDocumentTtl,
+  dealsEdgeTtlSeconds,
+} from "../../../../src/deals-edge-policy";
 import {
   CATALOG_DIRECTORY_SIZE,
   catalogDb,
@@ -78,8 +82,8 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const maxUsdCents = dealsBudgetCents(budgetParam);
   const invalidBudget =
     repeatBudget !== undefined || (budgetParam !== "" && maxUsdCents === undefined);
-  const deals = invalidBudget
-    ? []
+  const { deals, expiring } = invalidBudget
+    ? { deals: [], expiring: [] }
     : await readDealsHub(
         env,
         { route: "/deals", requestId: locals.requestId },
@@ -107,12 +111,17 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   const edgeTtl =
     isDataRequest || locals.restoredWrite
       ? null
-      : dealsEdgeDocumentTtl(request, env.APP_URL, deals);
+      : dealsEdgeDocumentTtl(request, env.APP_URL, expiring);
   if (edgeTtl) setHeaders({ [DEALS_EDGE_DOCUMENT]: edgeTtl });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;
   return {
     directory: null,
+    // Seconds the filter script may reuse this view. Landing pages get no script (null).
+    filterFresh:
+      url.searchParams.has("price") || url.searchParams.has("price_max")
+        ? dealsEdgeTtlSeconds(expiring)
+        : null,
     deals,
     budget,
     store: storeName ?? null,

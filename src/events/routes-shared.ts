@@ -13,6 +13,7 @@ import {
 } from "../public-data/contracts";
 import { OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
 import { publicRateLimitResponse } from "../error-responses";
+import { splitAcceptRanges, splitMediaTypeParts } from "../media-type";
 import type { PublicEvent } from "./reads";
 import type { EventReadWire } from "./read-request";
 
@@ -60,20 +61,17 @@ export async function fetchPublicReadGuard(
 function feedJsonRequested(c: { req: Pick<EventReadWire["req"], "header"> }): boolean {
   const accept = c.req.header("accept");
   if (!accept) return false;
-  return accept
-    .toLowerCase()
-    .split(",")
-    .some((range) => {
-      const [type, ...parameters] = range.split(";").map((part) => part.trim());
-      if (type !== "application/json") return false;
-      const weights = parameters.filter((part) => /^q\s*=/.test(part));
-      const quality = weights[0]?.replace(/^q\s*=\s*/, "") ?? "1";
-      return (
-        weights.length <= 1 &&
-        /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality) &&
-        Number(quality) > 0
-      );
-    });
+  return splitAcceptRanges(accept).some((range) => {
+    const [type, ...parameters] = splitMediaTypeParts(range).map((part) => part.trim());
+    if (type?.toLowerCase() !== "application/json") return false;
+    const weights = parameters.filter((part) => /^q\s*=/i.test(part));
+    const quality = weights[0]?.replace(/^q\s*=\s*/i, "") ?? "1";
+    return (
+      weights.length <= 1 &&
+      /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality) &&
+      Number(quality) > 0
+    );
+  });
 }
 
 export function unavailableFeed(

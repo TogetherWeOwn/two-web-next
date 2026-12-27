@@ -28,6 +28,9 @@ const renderCard = (e, o = {}) => render(CalendarCard, { props: { e, isPast: fal
 export const bodies = {
   visitor: renderCard(event),
   member: renderCard(event, { member: true }),
+  memberOpen: renderCard({ ...event, rsvp: "open" }, { member: true }),
+  memberGoing: renderCard({ ...event, rsvp: "going" }, { member: true }),
+  memberWaitlisted: renderCard({ ...event, rsvp: "waitlisted" }, { member: true }),
   past: renderCard(event, { isPast: true }),
   cancelled: renderCard({ ...event, status: "cancelled", availability: null }),
   discord: renderCard({ ...event, kind: "discord", key: "discord-9" }),
@@ -79,6 +82,16 @@ it("renders calendar card actions and escapes search spans", async () => {
     expect(b.visitor).toContain('href="/e/a"');
     expect(b.visitor).toContain("Spots open");
     expect(b.member).not.toContain('data-testid="signin"');
+    expect(b.member).not.toContain('data-testid="event-rsvp"');
+    expect(b.memberOpen).toMatch(
+      /<a href="\/e\/a" aria-label="RSVP: Night" data-testid="event-rsvp">RSVP<\/a>/,
+    );
+    expect(b.memberOpen).not.toContain('data-testid="event-own-rsvp"');
+    expect(b.memberGoing).toMatch(/data-testid="event-own-rsvp"[^>]*>Going<\/span>/);
+    expect(b.memberGoing).not.toContain('data-testid="event-rsvp"');
+    expect(b.memberWaitlisted).toMatch(
+      /data-status="waitlisted"[^>]*data-testid="event-own-rsvp"[^>]*>Waitlisted<\/span>/,
+    );
     expect(b.past).not.toContain('data-testid="signin"');
     expect(b.cancelled).toContain('data-testid="event-cancelled"');
     expect(b.cancelled).not.toContain('href="/e/a"');
