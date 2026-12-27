@@ -104,7 +104,7 @@ async function runBoundStatement<T>(
 type StatementOutcome<T> =
   | { kind: "ok"; value: T }
   | { kind: "failed"; error: unknown }
-  | { kind: "retryable-loss"; error: unknown }
+  | { kind: "retryable-loss"; error: unknown; replay: boolean }
   | { kind: "connection-lost"; error: unknown; loss: unknown };
 
 async function runReservedStatement<T>(
@@ -112,7 +112,7 @@ async function runReservedStatement<T>(
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
   begin = "begin",
-  afterGroupFailure = false,
+  canReplay = false,
 ): Promise<StatementOutcome<T>> {
   const pipelined = pipelinableRead(text);
   let open = false;
@@ -133,10 +133,16 @@ async function runReservedStatement<T>(
     return { kind: "ok", value: results[1] as T };
   } catch (error) {
     if (isConnectionLost(error)) {
-      // After a group SQL error the survivors run separately on this lease.
-      // Preserve the group's recovery unless the server actually blamed the SELECT.
-      const named = !isUnexplainedLoss(error) && (error as { index?: number }).index === 1;
-      if (!open || (afterGroupFailure && !named)) return { kind: "retryable-loss", error };
+      // BEGIN is awaited separately. Only a server error at SET LOCAL proves
+      // the pipelined SELECT never ran. A socket cut can name any unanswered part.
+      const at = (error as { index?: number }).index;
+      const unexplained = isUnexplainedLoss(error);
+      if (!open || (!unexplained && at === 0)) {
+        return { kind: "retryable-loss", error, replay: false };
+      }
+      if (canReplay && (unexplained || at !== 1)) {
+        return { kind: "retryable-loss", error, replay: true };
+      }
       return { kind: "connection-lost", error, loss: error };
     }
     // A cancelled COMMIT can leave PostgreSQL in a failed transaction. A grouped
@@ -159,6 +165,8 @@ type QueuedRead = {
   text: string;
   /** Read only from the first shared transaction on, so a rerun cannot write either. */
   begin?: "begin read only";
+  /** One possible replay per survivor, independent of how many leases fail before SELECT. */
+  canReplay?: boolean;
   statement: (connection: BoundConnection) => PromiseLike<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
@@ -208,19 +216,14 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
     if (queue.leases > 0) return;
     for (const read of queue.waiting.splice(0)) read.reject(queue.refusal ?? error);
   };
-  const runAlone = async (
-    connection: BoundConnection,
-    reads: QueuedRead[],
-    queue: ReadQueue,
-    afterGroupFailure = false,
-  ) => {
+  const runAlone = async (connection: BoundConnection, reads: QueuedRead[], queue: ReadQueue) => {
     for (const [i, read] of reads.entries()) {
       const outcome = await runReservedStatement(
         connection,
         read.text,
         read.statement,
         read.begin,
-        afterGroupFailure,
+        read.canReplay,
       );
       switch (outcome.kind) {
         case "ok":
@@ -230,8 +233,7 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
           read.reject(outcome.error);
           break;
         case "retryable-loss":
-          // The next lease runs solo without another batch replay. A lost BEGIN
-          // can still move forward because no statement has been sent yet.
+          if (outcome.replay) read.canReplay = false;
           queue.alone = true;
           queue.waiting.unshift(...reads.slice(i));
           rejectStranded(queue, outcome.error);
@@ -319,7 +321,8 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
         return;
       case "read-failed":
         outcome.culprit.reject(outcome.error);
-        await runAlone(connection, outcome.remaining, queue, true);
+        for (const read of outcome.remaining) read.canReplay = true;
+        await runAlone(connection, outcome.remaining, queue);
         return;
       case "connection-lost":
         outcome.culprit?.read.reject(outcome.culprit.error);

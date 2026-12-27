@@ -291,14 +291,11 @@ describe("per-request statement bound adapters (offline)", () => {
     {
       losses = [],
       refused = [],
-      secondBatchLoss,
+      recoveryLosses = [],
     }: {
-      losses?: (
-        | { at: "begin" | "second begin" | "rollback" | "commit" | number; error: Error }
-        | undefined
-      )[];
+      losses?: ({ at: "begin" | "rollback" | "commit" | number; error: Error } | undefined)[];
       refused?: number[];
-      secondBatchLoss?: { at: number | "commit"; error: Error };
+      recoveryLosses?: { at: number | "begin" | "commit"; error: Error }[];
     } = {},
   ) => {
     const calls: string[] = [];
@@ -306,7 +303,7 @@ describe("per-request statement bound adapters (offline)", () => {
     let held = false;
     let leases = 0;
     let requested = 0;
-    let batchesSent = 0;
+    let transaction = 0;
     const queue: (() => void)[] = [];
     const take = () =>
       new Promise<void>((resolve) => {
@@ -333,7 +330,7 @@ describe("per-request statement bound adapters (offline)", () => {
         const connection = await grab();
         const loss = losses.shift();
         let dead = false;
-        let begins = 0;
+        let recovery: (typeof recoveryLosses)[number] | undefined;
         return {
           ...connection,
           unsafe: (...args: Parameters<typeof connection.unsafe>) => {
@@ -341,10 +338,17 @@ describe("per-request statement bound adapters (offline)", () => {
             return {
               ...lazy,
               then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) => {
+                if (args[0].startsWith("begin")) {
+                  // The first transaction is the original group.
+                  transaction++;
+                  recovery = recoveryLosses[transaction - 2];
+                }
                 if (dead) reject(closed());
-                else if (
-                  (args[0].startsWith("begin") &&
-                    (loss?.at === "begin" || (loss?.at === "second begin" && ++begins === 2))) ||
+                else if (recovery?.at === "begin") {
+                  dead = true;
+                  reject(recovery.error);
+                } else if (
+                  (args[0].startsWith("begin") && loss?.at === "begin") ||
                   (loss?.at === "rollback" && args[0] === "rollback") ||
                   (loss?.at === "commit" && args[0] === "commit")
                 ) {
@@ -356,10 +360,10 @@ describe("per-request statement bound adapters (offline)", () => {
           },
           batch: async (parts: Lazy[]) => {
             if (dead) throw closed();
-            if (++batchesSent === 2 && secondBatchLoss) {
+            if (recovery && recovery.at !== "begin") {
               calls.push(`batch:${parts.map((q) => q.text).join(" | ")}`);
               dead = true;
-              const { at, error } = secondBatchLoss;
+              const { at, error } = recovery;
               throw Object.assign(error, { index: at === "commit" ? parts.length - 1 : at });
             }
             if (typeof loss?.at === "number") {
@@ -787,7 +791,7 @@ describe("per-request statement bound adapters (offline)", () => {
     const error = Object.assign(new Error("division by zero"), { code: "22012" });
     const { unsafe, calls, batches, reserves } = leaseDouble(
       { index: 1, error },
-      { losses: [{ at: "second begin", error: loss() }] },
+      { recoveryLosses: [{ at: "begin", error: loss() }] },
     );
     const settled = await Promise.allSettled([
       unsafe("SELECT 1 / 0").values(),
@@ -828,7 +832,7 @@ describe("per-request statement bound adapters (offline)", () => {
     const disconnect = loss();
     const { unsafe, calls, batches, reserves } = leaseDouble(
       { index: 1, error },
-      { secondBatchLoss: { at, error: disconnect } },
+      { recoveryLosses: [{ at, error: disconnect }] },
     );
     const settled = await Promise.allSettled([
       unsafe("SELECT 1 / 0").values(),
@@ -860,12 +864,63 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(calls.filter((call) => call === "release")).toHaveLength(5);
   });
 
+  it.each([
+    ["BEGIN then SET", "begin", terminated, terminated, true],
+    ["SET then SET", 0, terminated, terminated, true],
+    ["SET then socket cut", 0, terminated, closed, true],
+    ["socket cut then SET", 0, closed, terminated, true],
+    ["two socket cuts", 0, closed, closed, false],
+  ] as const)(
+    "tracks confirmed and ambiguous losses separately: %s",
+    async (_, at, first, next, ok) => {
+      const error = Object.assign(new Error("division by zero"), { code: "22012" });
+      const { unsafe, batches, calls, reserves } = leaseDouble(
+        { index: 1, error },
+        {
+          recoveryLosses: [
+            { at, error: first() },
+            { at: 0, error: next() },
+          ],
+        },
+      );
+      const settled = await Promise.allSettled([
+        unsafe("SELECT 1 / 0").values(),
+        unsafe("SELECT 2").values(),
+        unsafe("SELECT 3").values(),
+        unsafe("SELECT 4").values(),
+        unsafe("UPDATE t SET a = 1").values(),
+        unsafe("SELECT a FROM t").values(),
+      ]);
+      expect(outcomes(settled)).toEqual([
+        error.message,
+        ok ? [["SELECT 2"]] : "connection closed",
+        [["SELECT 3"]],
+        [["SELECT 4"]],
+        [["UPDATE t SET a = 1"]],
+        [["SELECT a FROM t"]],
+      ]);
+      expect(calls).toContain("unsafe:rollback");
+      const sent = batches()
+        .slice(at === "begin" ? 2 : 3)
+        .join(" | ");
+      expect(sent.match(/SELECT [234]|UPDATE t SET a = 1|SELECT a FROM t/g)).toEqual([
+        ...(ok ? ["SELECT 2"] : []),
+        "SELECT 3",
+        "SELECT 4",
+        "UPDATE t SET a = 1",
+        "SELECT a FROM t",
+      ]);
+      expect(reserves()).toBe(6);
+      expect(calls.filter((call) => call === "release")).toHaveLength(6);
+    },
+  );
+
   it("limits a survivor to one batch replay after an ambiguous disconnect", async () => {
     const error = Object.assign(new Error("division by zero"), { code: "22012" });
     const { unsafe, batches, reserves } = leaseDouble(
       { index: 1, error },
       {
-        secondBatchLoss: { at: "commit", error: closed() },
+        recoveryLosses: [{ at: "commit", error: closed() }],
         losses: [undefined, { at: 1, error: closed() }],
       },
     );
