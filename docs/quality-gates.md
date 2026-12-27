@@ -12,6 +12,7 @@ a row when you add a check.
 | --- | --- | --- |
 | Read a response body with a byte limit, through `lib/response-body.mjs`. | [`no-unbounded-response-read.grit`](../ci/biome/no-unbounded-response-read.grit) | `make lint` |
 | Close a database client with `closeClient`, so a failed close cannot replace finished work. | [`close-client-through-helper.grit`](../ci/biome/close-client-through-helper.grit) and `noRestrictedImports` in [`biome.json`](../biome.json) | `make lint` |
+| Use `statement_timestamp()` for current data in `src` SQL. Use `clock_timestamp()` after a wait within a statement. Explain any shared `transaction_timestamp()` beside the query. | [`no-frozen-sql-clock.grit`](../ci/biome/no-frozen-sql-clock.grit) | `make lint` |
 | Use the answer of a call that says whether a write was stored. | [`ignored-outcomes.test.ts`](../test/ignored-outcomes.test.ts) | `make test-unit` |
 | Say what the daily prune does with each account table after a member goes inactive. | `AFTER_INACTIVITY` in [`retention.ts`](../src/jobs/retention.ts) | `make typecheck` |
 | Delete what `AFTER_INACTIVITY` marks as deleted. | [`member-inactivity.test.ts`](../test/member-inactivity.test.ts) | `make test-unit` |

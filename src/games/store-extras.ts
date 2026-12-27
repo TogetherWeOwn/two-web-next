@@ -225,17 +225,17 @@ export async function refreshSteamStoreExtras(
 ) {
   const [claim] = await sql`
     insert into game_steam_store_details (app_id, refresh_after)
-    values (${appId}, now() + make_interval(secs => ${CLAIM_SECONDS}))
+    values (${appId}, statement_timestamp() + make_interval(secs => ${CLAIM_SECONDS}))
     on conflict (app_id) do update set refresh_after = excluded.refresh_after
-    where game_steam_store_details.refresh_after <= now()
+    where game_steam_store_details.refresh_after <= statement_timestamp()
     returning refresh_after::text as lease`;
   if (!claim) return "lost_claim";
   try {
     const details = await fetchSteamStoreExtras(appId, fetcher, gate);
     const [written] = await sql`
       update game_steam_store_details
-      set details = ${details === null ? null : JSON.stringify(details)}::text::jsonb, fetched_at = now(),
-        refresh_after = now() + make_interval(secs => ${STEAM_TTL_SECONDS})
+      set details = ${details === null ? null : JSON.stringify(details)}::text::jsonb, fetched_at = statement_timestamp(),
+        refresh_after = statement_timestamp() + make_interval(secs => ${STEAM_TTL_SECONDS})
       where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz
       returning 1`;
     return written ? "written" : "lost_claim";
@@ -243,7 +243,7 @@ export async function refreshSteamStoreExtras(
     if (error instanceof RateLimitedError || error instanceof SteamStoreGateError) throw error;
     const [rescheduled] = await sql`
       update game_steam_store_details
-      set refresh_after = now() + make_interval(secs => ${STEAM_RETRY_SECONDS})
+      set refresh_after = statement_timestamp() + make_interval(secs => ${STEAM_RETRY_SECONDS})
       where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz
       returning 1`;
     return rescheduled ? "retryable_failure" : "lost_claim";

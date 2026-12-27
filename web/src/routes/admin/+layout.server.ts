@@ -1,5 +1,6 @@
 import { error, redirect } from "@sveltejs/kit";
 import { decideKitAdminGuard } from "../../../../src/admin/kit-guard";
+import { decodeRoutePath } from "../../../../src/http/path";
 import type { LayoutServerLoad } from "./$types";
 
 export const csr = false;
@@ -16,7 +17,7 @@ export const csr = false;
 export const load: LayoutServerLoad = async ({ locals, url, setHeaders }) => {
   const decision = decideKitAdminGuard(
     { status: locals.status, session: locals.session },
-    `${url.pathname}${url.search}`,
+    `${decodeRoutePath(url.pathname)}${url.search}`,
   );
   if (decision.kind === "guest") {
     setHeaders({ "cache-control": "no-store, private", vary: "Cookie" });
