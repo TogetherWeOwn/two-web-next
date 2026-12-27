@@ -197,9 +197,9 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           where predecessor_hash = ${oldTokenHash} or successor_hash = ${oldTokenHash}
           returning 1
         )
-        insert into web_sessions (token_hash, user_id, username, avatar, member, moderator, expires_at)
+        insert into web_sessions (token_hash, user_id, username, avatar, member, moderator, expires_at, created_at)
         values (${replacement.tokenHash}, (select user_id from recorded), ${replacement.username},
-          ${replacement.avatar}, ${replacement.member}, ${replacement.moderator}, ${replacement.expiresAt})`;
+          ${replacement.avatar}, ${replacement.member}, ${replacement.moderator}, ${replacement.expiresAt}, statement_timestamp())`;
     },
     async create(s) {
       await sql`with recorded as (
@@ -210,8 +210,8 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         ), pruned as (
           delete from web_session_grace where predecessor_hash = ${s.tokenHash} returning 1
         )
-        insert into web_sessions (token_hash, status_hash, user_id, username, avatar, member, moderator, expires_at)
-        values (${s.tokenHash}, ${s.tokenHash}, (select user_id from recorded), ${s.username}, ${s.avatar}, ${s.member}, ${s.moderator}, ${s.expiresAt})
+        insert into web_sessions (token_hash, status_hash, user_id, username, avatar, member, moderator, expires_at, created_at)
+        values (${s.tokenHash}, ${s.tokenHash}, (select user_id from recorded), ${s.username}, ${s.avatar}, ${s.member}, ${s.moderator}, ${s.expiresAt}, statement_timestamp())
         on conflict (token_hash) do update set
           status_hash = excluded.status_hash,
           user_id = excluded.user_id, username = excluded.username, avatar = excluded.avatar,
