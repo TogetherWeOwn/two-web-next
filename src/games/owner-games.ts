@@ -26,6 +26,7 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
       lists.owned,
       lists.alerts,
       editions,
+      emailStatus,
     ]),
     "SHA-256",
   );

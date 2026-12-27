@@ -16,7 +16,7 @@ import { handleAccountGameList } from "../src/games/account-list-route";
 import type { AccountGameLists, GameListKind, SavedEdition } from "../src/games/account-lists";
 import { type GuestCopyAccount, type GuestGame, guestGameKey } from "../src/games/guest-games";
 import { kitGuestGamesFamily } from "../src/games/guest-games-route";
-import { offerKey } from "../src/games/offer-selection";
+import { offerKey } from "../src/games/offer-link";
 import { safeNext } from "../src/join/service";
 import { resolveRequestSession } from "../src/kit-session";
 import { dispatchHookRequest } from "../src/route-ownership";

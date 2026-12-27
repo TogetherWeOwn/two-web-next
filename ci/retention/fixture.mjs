@@ -21,7 +21,7 @@ export async function seed(sql) {
     from users where id <> 'edition'`;
   await sql`update member_game_lists set alert_below_cents = 500, alert_email = true,
     alert_set_at = '2022-02-01T00:00:00Z' where member_id = 'alert'`;
-  // An active member's expired unconfirmed address goes. Only inactivity removes a confirmed one.
+  // Inactivity removes a confirmed address. The switch alone never removes an unconfirmed one.
   await seedAlertEmails(sql, {
     confirmed: ["alert", "login"].map((memberId) => ({
       memberId,
@@ -63,7 +63,7 @@ export function verify(before, after, stage) {
   } = before;
   assert.equal(editions.length, native ? 4 : 8);
   assert.equal(lists.length, native ? 6 : 9);
-  assert.equal(emails.length, native ? 3 : 1);
+  assert.equal(emails.length, native ? 3 : 2);
   assert.equal(before.web_sessions.length, 1);
   assert(!lists.some((row) => row.member_id === "edition"));
   const expired = ["login-past", "save-past"];
@@ -75,12 +75,10 @@ export function verify(before, after, stage) {
     member_game_lists: lists.filter(
       ({ member_id }) => !(native ? ["wish", "alert"] : expired).includes(member_id),
     ),
-    member_alert_emails: emails.filter(
-      ({ member_id }) => !["alert", "session"].includes(member_id),
-    ),
+    member_alert_emails: emails.filter(({ member_id }) => member_id !== "alert"),
   };
   assert.equal(expected.member_game_editions.length, native ? 3 : 6);
   assert.equal(expected.member_game_lists.length, native ? 4 : 7);
-  assert.equal(expected.member_alert_emails.length, 1);
+  assert.equal(expected.member_alert_emails.length, 2);
   assert(isDeepStrictEqual(after, expected), "Unexpected retention result");
 }

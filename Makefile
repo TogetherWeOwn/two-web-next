@@ -39,6 +39,7 @@ test-unit:
 
 test-smoke:
 	npm run test:smoke
+	node --test ci/check-production-secrets.test.mjs ci/production-deploy-gate.test.mjs
 
 test-tier0:
 	npm run test:tier0
