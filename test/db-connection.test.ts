@@ -823,9 +823,9 @@ describe("per-request statement bound adapters (offline)", () => {
       unsafe("SELECT 2").values(),
       unsafe("SELECT 3").values(),
     ]);
-    expect(settled[0]).toEqual({ status: "fulfilled", value: [["SELECT 1"]] });
     expect(settled[1]).toEqual({ status: "rejected", reason: error });
     expect(settled[2]).toEqual({ status: "fulfilled", value: [["SELECT 3"]] });
+    expect(settled[0]).toEqual({ status: "fulfilled", value: [["SELECT 1"]] });
     expect(calls.slice(calls.indexOf(one("SELECT 2")))).toEqual([
       one("SELECT 2"),
       "unsafe:rollback",
