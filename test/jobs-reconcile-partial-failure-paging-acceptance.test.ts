@@ -318,6 +318,88 @@ describe("resolved partial reconcile failure stays silent when it should (accept
 });
 
 describe("resolved partial reconcile failure Tail paging (acceptance)", () => {
+  it.each([
+    { order: "oldest first", minutes: [0, 10, 0] },
+    { order: "newest first", minutes: [10, 0, 10] },
+  ])("pages each pass once when traces arrive $order with a duplicate", async ({ minutes }) => {
+    state.reconcile.mockResolvedValueOnce({
+      closed: 0,
+      materialized: 0,
+      resynced: 1,
+      absorbed: 0,
+      failed: 1,
+    });
+    await handleScheduled(controller(RECONCILE_CRON), envFor());
+    const { raw } = scheduledLines()[0]!;
+    const traces = minutes.map((minute) => ({
+      scriptName: "two-web-jobs",
+      logs: [{ message: [raw], timestamp: TIMESTAMP + minute * 60_000, level: "error" }],
+    }));
+    const delivered: string[] = [];
+    const worker = createTailWorker({
+      now: () => TIMESTAMP + 10 * 60_000,
+      sink: vi.fn(),
+      fetch: async (_url, init) => {
+        const payload = JSON.parse(init?.body as string);
+        delivered.push(JSON.parse(payload.content).timestamp);
+        return new Response(null, { status: 200 });
+      },
+    });
+
+    await worker.tail(traces, { OPS_ALERT_WEBHOOK_URL: WEBHOOK });
+
+    expect(delivered.sort()).toEqual(["2026-10-01T00:00:00.000Z", "2026-10-01T00:10:00.000Z"]);
+  });
+
+  it("pages a new outage while a delayed partial-failure webhook is still pending", async () => {
+    state.reconcile
+      .mockResolvedValueOnce({ closed: 0, materialized: 0, resynced: 1, absorbed: 0, failed: 1 })
+      .mockRejectedValueOnce(new TypeError());
+    await handleScheduled(controller(RECONCILE_CRON), envFor());
+    await expect(handleScheduled(controller(RECONCILE_CRON), envFor())).rejects.toThrow(TypeError);
+    const [partial, outage] = scheduledLines();
+    const pages: [string, string][] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const worker = createTailWorker({
+      now: () => TIMESTAMP + 20 * 60_000,
+      sink: vi.fn(),
+      fetch: async (_url, init) => {
+        const { timestamp, exception } = JSON.parse(JSON.parse(init?.body as string).content);
+        pages.push([timestamp, exception]);
+        if (pages.length === 2) await gate;
+        return new Response(null, { status: 200 });
+      },
+    });
+    const pass = (minute: number, raw: string) =>
+      worker.tail(
+        [
+          {
+            scriptName: "two-web-jobs",
+            logs: [{ message: [raw], timestamp: TIMESTAMP + minute * 60_000, level: "error" }],
+          },
+        ],
+        { OPS_ALERT_WEBHOOK_URL: WEBHOOK },
+      );
+
+    await pass(10, partial!.raw);
+    const late = pass(0, partial!.raw);
+    await vi.waitFor(() => expect(pages).toHaveLength(2));
+    await pass(20, outage!.raw);
+    await pass(1, partial!.raw);
+    release();
+    await late;
+    await pass(0, partial!.raw);
+
+    expect(pages).toEqual([
+      ["2026-10-01T00:10:00.000Z", "ReconcilePartialFailureError"],
+      ["2026-10-01T00:00:00.000Z", "ReconcilePartialFailureError"],
+      ["2026-10-01T00:20:00.000Z", "TypeError"],
+    ]);
+  });
+
   it("one captured partial-failure line pages exactly once through the real Tail delivery", async () => {
     state.reconcile.mockResolvedValueOnce({
       closed: 0,

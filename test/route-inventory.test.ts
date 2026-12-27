@@ -58,6 +58,7 @@ const outsideFreeze = new Set([
   "/games/[slug].md",
   "/games/[slug]/share.png",
   "/igdb-images/[size]/[filename]",
+  "/saved-games",
   "/tools/game-picker",
 ]);
 

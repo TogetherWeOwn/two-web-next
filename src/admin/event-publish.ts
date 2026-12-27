@@ -21,7 +21,9 @@ export async function submitEventPublish(c: Context<QueuePreviewVars>, key: stri
     ? typeof body.reviewed_updated_at === "string"
       ? body.reviewed_updated_at
       : ""
-    : undefined;
+    : typeof body.saved_updated_at === "string"
+      ? body.saved_updated_at
+      : undefined;
   try {
     const { row, writeBack } = await transitionEvent(
       db,
@@ -51,6 +53,9 @@ export async function submitEventPublish(c: Context<QueuePreviewVars>, key: stri
               : "status";
       return c.redirect(`/e/${encodeURIComponent(key)}?review=1&publish_error=${reason}`, 303);
     }
+    // There is no unpublish, so show the version this moderator has not seen.
+    if (err.fields.reviewed_updated_at)
+      return c.redirect(`/e/${encodeURIComponent(key)}?review=1&publish_error=changed`, 303);
     if (!err.fields.location) return eventTransitionRefused(c, key, err);
     return await eventEditorRefused(c, db, key, err.fields);
   }
