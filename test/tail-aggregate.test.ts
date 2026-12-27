@@ -113,6 +113,7 @@ describe("shaFromVersionTag and release tagging", () => {
       build_sha: SHA_A,
       logs: `Workers & Pages > ${MAIN_SCRIPT} > Observability > Logs`,
     });
+    expect(fx.receipts()[0]).toMatchObject({ build_sha: SHA_A });
     expect(fx.contents()[1]).not.toHaveProperty("build_sha");
   });
 });
@@ -474,6 +475,23 @@ describe("build_sha provenance and zero-count preservation", () => {
 });
 
 describe("event-time buckets in one invocation (#1203) and retained window integrity", () => {
+  it("pages only the spiking script when web and jobs share a bucket", async () => {
+    const fx = makeTailFixture();
+    await fx.worker.tail(
+      [crashTrace(), ...Array.from({ length: 5 }, () => crashTrace(T0, JOBS_SCRIPT, SHA_B))],
+      BASE_ENV,
+    );
+    expect(fx.contents()).toEqual([
+      expect.objectContaining({
+        script: JOBS_SCRIPT,
+        crashes: 5,
+        build_sha: SHA_B,
+        logs: "Workers & Pages > two-web-jobs > Observability > Logs",
+      }),
+    ]);
+    expect(fx.receipts()[0]).toMatchObject({ script: JOBS_SCRIPT, build_sha: SHA_B });
+  });
+
   it("preserves per-30s event-time buckets oldest-first across local and aggregator paths", async () => {
     const T = T0 + 360_000;
     const forward = makeTailFixture({ nowStart: T });
@@ -590,11 +608,20 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
       { ...BASE_ENV, ALERT_AGGREGATOR: ns2 },
     );
     expect(observed.map((o) => o.at)).toEqual([T - 240_000, T - 60_000, T]);
-    expect(aggFx2.contents()[0]).toMatchObject({
-      crashes: 5,
-      build_sha: SHA_A,
-      timestamp: new Date(T).toISOString(),
-    });
+    expect(aggFx2.contents()).toEqual([
+      {
+        event: "error.spike",
+        script: MAIN_SCRIPT,
+        logs: "Workers & Pages > two-web-next > Observability > Logs",
+        window_seconds: 300,
+        requests: 0,
+        errors: 0,
+        crashes: 5,
+        error_rate: 0,
+        build_sha: SHA_A,
+        timestamp: new Date(T).toISOString(),
+      },
+    ]);
   });
 
   it.each([
@@ -728,11 +755,15 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
     const atBoundary = T0 + BATCH_FUTURE_SLACK_MS;
 
     await fx.worker.tail(
-      [...Array.from({ length: 4 }, () => crashTrace(T0)), crashTrace(farFuture)],
+      [
+        ...Array.from({ length: 4 }, () => crashTrace(T0)),
+        crashTrace(farFuture),
+        crashTrace(farFuture, JOBS_SCRIPT),
+      ],
       BASE_ENV,
     );
     expect(fx.contents()).toEqual([]);
-    expect(fx.receipts()).toEqual([{ event: "tail.skew_drop", dropped: 1 }]);
+    expect(fx.receipts()).toEqual([{ event: "tail.skew_drop", dropped: 2 }]);
 
     await fx.worker.tail(
       [crashTrace(atBoundary), crashTrace(farFuture, "foreign-worker")],
@@ -742,10 +773,18 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
     expect(fx.contents()[0]).toMatchObject({ crashes: 5 });
     expect(fx.receipts().filter((r) => r.event === "tail.skew_drop")).toHaveLength(1);
 
+    await fx.worker.tail([fetchTrace(500, farFuture)], BASE_ENV);
+    expect(fx.receipts().filter((r) => r.event === "tail.skew_drop")).toEqual([
+      { event: "tail.skew_drop", dropped: 2 },
+      { event: "tail.skew_drop", dropped: 1 },
+    ]);
+
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const agg = makeDurableAggregator();
-    expect((await agg.post("/observe", crashBatch(farFuture, 1))).status).toBe(400);
+    const skewed = { ...crashBatch(farFuture, 1), note: "never-log" };
+    expect((await agg.post("/observe", skewed)).status).toBe(400);
     expect(warn.mock.calls.at(-1)?.[0]).toContain("future-skewed");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("never-log");
     expect(agg.store.get("scripts")).toBeUndefined();
 
     const malformedCases: [string, unknown][] = [
@@ -758,7 +797,7 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
       ],
       [
         "errors exceed requests+crashes",
-        { script: MAIN_SCRIPT, at: T0, requests: 1, errors: 5, crashes: 0 },
+        { script: MAIN_SCRIPT, at: T0, requests: 1, errors: 5, crashes: 0, note: "never-log" },
       ],
       [
         "errors exceed requests+crashes future",
@@ -775,13 +814,15 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
       const res = await agg.post("/observe", payload);
       expect(res.status, label).toBe(400);
       const logged = warn.mock.calls.map(([m]) => String(m)).join("\n");
+      expect(JSON.stringify(warn.mock.calls), label).not.toContain("never-log");
       expect(logged, label).toContain("malformed");
       expect(logged, label).not.toContain("future-skewed");
     }
 
     warn.mockClear();
-    expect((await agg.post("/observe", "{bad json")).status).toBe(400);
+    expect((await agg.post("/observe", '{"script":"never-log",')).status).toBe(400);
     expect(warn.mock.calls.at(-1)?.[0]).toContain("invalid body");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("never-log");
 
     expect((await agg.post("/observe", crashBatch(atBoundary, 1))).status).toBe(200);
   });
@@ -806,7 +847,9 @@ describe("DeliveryMute clock clamp", () => {
         },
       ]),
     ];
-    await fx.worker.tail(line(T0 + MAX_SOURCE_SKEW_MS + 600_000), BASE_ENV);
+    const future = T0 + MAX_SOURCE_SKEW_MS + 600_000;
+    await fx.worker.tail(line(future), BASE_ENV);
+    expect(fx.contents()[0].timestamp).toBe(new Date(future).toISOString());
     expect(fx.contents()).toHaveLength(1);
 
     fx.advance(MUTE_MS);

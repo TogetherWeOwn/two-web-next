@@ -66,7 +66,6 @@ describe("upAttributionFromBody and /up build attribution", () => {
     [markedBody(SHA_A, VERSION_ID), { build_sha: SHA_A, version_id: VERSION_ID }],
     [upBody({ commit: SHA_A, version_id: "not-a-uuid" }), { build_sha: SHA_A }],
     [upBody({ commit: SHA_A, version_id: 12345 }), { build_sha: SHA_A }],
-    [upBody({ commit: "not-a-sha", version_id: VERSION_ID }), {}],
     ["", {}],
     ["not-json", {}],
     ["[]", {}],
@@ -76,18 +75,39 @@ describe("upAttributionFromBody and /up build attribution", () => {
     expect(upAttributionFromBody(input)).toEqual(expected);
   });
 
+  it.each([
+    "not-a-sha",
+    SHA_A.toUpperCase(),
+    SHA_A.slice(0, 12),
+    `${SHA_A}a`,
+    `${SHA_A}\nextra`,
+    ` ${SHA_A} `,
+    null,
+    42,
+    { sha: SHA_A },
+    undefined,
+  ])("rejects invalid /up commit %j", (commit) => {
+    expect(upAttributionFromBody(upBody({ commit, version_id: VERSION_ID }))).toEqual({});
+  });
+
   it("attaches /up attribution to uptime.down and synthetic.down and drops stalled or >64KB streamed bodies", async () => {
     vi.useFakeTimers();
+    const cancelUp = vi.fn(async () => {
+      throw new Error(SECRET_LEAK);
+    });
+    const builds = [SHA_A, SHA_A, SHA_A, SHA_B];
     const downFx = makeTailFixture({
       nowStart: T0,
       fetch: vi.fn(async (target: string, init?: RequestInit) => {
         if (init?.method === "POST") return new Response(null, { status: 200 });
         const path = new URL(target).pathname;
         if (path === "/up") {
-          return new Response(markedBody(SHA_B, VERSION_ID), {
+          const response = new Response(markedBody(builds.shift(), VERSION_ID), {
             status: 503,
             headers: { "x-two-origin": "two-web-next", "content-type": "application/json" },
           });
+          vi.spyOn(response.body!, "cancel").mockImplementation(cancelUp);
+          return response;
         }
         return path === "/login"
           ? new Response(null, { status: 302, headers: { location: "/auth/discord" } })
@@ -100,24 +120,33 @@ describe("upAttributionFromBody and /up build attribution", () => {
     await downFx.worker.scheduled(downFx.event, UP_ENV);
     downFx.advance(HEALTH_DOWN_MS + 1_000);
     await downFx.worker.scheduled(downFx.event, UP_ENV);
+    expect(cancelUp).toHaveBeenCalledTimes(4);
+    expect(downFx.receipts()[0]).toMatchObject({ build_sha: SHA_B, version_id: VERSION_ID });
     expect(downFx.contents()[0]).toMatchObject({
+      status: 503,
       event: "uptime.down",
       build_sha: SHA_B,
       version_id: VERSION_ID,
     });
 
+    let commit = SHA_A;
+    const failedChecks: ReturnType<typeof mockResponse>[] = [];
     const synAttributedFx = makeTailFixture({
       nowStart: T0,
       fetch: vi.fn(async (target: string, init?: RequestInit) => {
         if (init?.method === "POST") return new Response(null, { status: 200 });
         const path = new URL(target).pathname;
         if (path === "/up") {
-          return new Response(markedBody(SHA_A, VERSION_ID), {
+          return new Response(markedBody(commit, VERSION_ID), {
             status: 200,
             headers: { "x-two-origin": "two-web-next", "content-type": "application/json" },
           });
         }
-        if (path === "/events") return new Response("down", { status: 503 });
+        if (path === "/events") {
+          const check = mockResponse(503, {}, "reject");
+          failedChecks.push(check);
+          return check.response;
+        }
         return path === "/login"
           ? new Response(null, { status: 302, headers: { location: "/auth/discord" } })
           : new Response("<main>ok</main>", {
@@ -134,6 +163,14 @@ describe("upAttributionFromBody and /up build attribution", () => {
       build_sha: SHA_A,
       version_id: VERSION_ID,
     });
+
+    commit = SHA_B;
+    await synAttributedFx.worker.scheduled(synAttributedFx.event, UP_ENV);
+    expect(failedChecks.map((check) => check.cancelCalls())).toEqual([1, 1, 1, 1]);
+    expect(synAttributedFx.contents()).toHaveLength(1);
+    expect(synAttributedFx.receipts()).toEqual([
+      expect.objectContaining({ build_sha: SHA_A, version_id: VERSION_ID }),
+    ]);
 
     let pullCount = 0;
     const oversizedFx = makeTailFixture({

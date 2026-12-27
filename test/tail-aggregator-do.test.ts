@@ -117,6 +117,12 @@ describe("AlertAggregator Durable Object persistence, validation, and attempt fe
     agg.restart();
     await agg.post("/spike-result", {
       script: MAIN_SCRIPT,
+      delivered: false,
+      attemptId: payload.attemptId,
+    });
+    expect(await (await agg.post("/observe", errBatch(T0 + 60_000, 1))).json()).toBeNull();
+    await agg.post("/spike-result", {
+      script: MAIN_SCRIPT,
       delivered: true,
       attemptId: payload.attemptId,
     });
@@ -137,6 +143,29 @@ describe("AlertAggregator Durable Object persistence, validation, and attempt fe
     ).toBe(200);
     vi.setSystemTime(T0 + 120_000);
     expect(await (await agg.post("/observe", errBatch(T0 + 120_000, 5, SHA_A))).json()).toBeNull();
+  });
+
+  it("keeps a legacy health attempt pending until it expires", async () => {
+    const pendingAt = T0 + HEALTH_DOWN_MS + 1;
+    const agg = makeDurableAggregator({ health: { downSince: T0, pendingAt } });
+    const red = async (at: number) => (await agg.post("/health", { ok: false, at })).json();
+    expect(await red(pendingAt + 1)).toBeNull();
+    expect(await red(pendingAt + HEALTH_COOLDOWN_MS)).toMatchObject({
+      downMs: HEALTH_DOWN_MS + 1 + HEALTH_COOLDOWN_MS,
+    });
+  });
+
+  it("retries a failed health read without overwriting the running outage", async () => {
+    const agg = makeDurableAggregator({ health: { downSince: T0 } });
+    agg.storage.get
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("health read"));
+    const red = { ok: false, at: T0 + HEALTH_DOWN_MS + 1 };
+    await expect(agg.post("/health", red)).rejects.toThrow("health read");
+    expect(agg.storage.put).not.toHaveBeenCalled();
+    expect(await (await agg.post("/health", red)).json()).toMatchObject({
+      downMs: HEALTH_DOWN_MS + 1,
+    });
   });
 
   it("single-flights storage load, recovers from load/put failures, fences health restarts, and skips no-op health puts", async () => {
@@ -178,6 +207,7 @@ describe("AlertAggregator Durable Object persistence, validation, and attempt fe
     ).json()) as { downMs: number; attemptId: string };
     expect(hRes.downMs).toBe(HEALTH_DOWN_MS + 1_000);
 
+    agg.restart();
     const putsBeforeNoop = agg.storage.put.mock.calls.length;
     const staleHealth = await agg.post("/health", { ok: true, at: T0 + 60_000 });
     expect(staleHealth.status).toBe(200);
@@ -195,6 +225,11 @@ describe("AlertAggregator Durable Object persistence, validation, and attempt fe
     ).json()) as { downMs: number; attemptId: string };
     expect(hRetry.downMs).toBe(HEALTH_DOWN_MS + 61_000);
     expect(hRetry.attemptId).not.toBe(hRes.attemptId);
+    agg.restart();
+    await agg.post("/health-result", { delivered: false, attemptId: hRes.attemptId });
+    expect(
+      await (await agg.post("/health", { ok: false, at: T0 + HEALTH_DOWN_MS + 62_000 })).json(),
+    ).toBeNull();
     const settledNull = await agg.post("/health-result", { delivered: true, attemptId: null });
     expect(settledNull.status).toBe(200);
     expect(await settledNull.json()).toBeNull();
@@ -660,10 +695,10 @@ describe("aggregator authoritative verdicts, stall deadline, and malformed paylo
     });
     const env = { ...UP_ENV, ALERT_AGGREGATOR: badNs };
 
-    await fx.worker.tail(
-      Array.from({ length: 5 }, () => fetchTrace(500, T0)),
-      env,
-    );
+    const errors = Array.from({ length: 5 }, () => fetchTrace(500, T0));
+    await fx.worker.tail(errors.slice(0, 3), env);
+    expect(fx.contents()).toEqual([]);
+    await fx.worker.tail(errors.slice(3), env);
     const spike = fx.contents().find((c) => c.event === "error.spike");
     expect(spike).toMatchObject({ event: "error.spike", requests: 5, errors: 5 });
     expect(
@@ -734,7 +769,7 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
     );
   });
 
-  it("aggregator-handled recovery resets local red window on both first try and in-run retry", async () => {
+  it.each(["durable", "bad JSON shape", "503"])("%s recovery resets outage", async (mode) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const agg = makeDurableAggregator();
     let aggUp = false;
@@ -744,6 +779,8 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
       if (!aggUp) return new Response(null, { status: 503 });
       if (new URL(req.url).pathname === "/health") {
         forwardedHealth.push((await req.clone().json()) as Record<string, unknown>);
+        if (mode === "503") return new Response(null, { status: 503 });
+        if (mode === "bad JSON shape") return Response.json({ downMs: "bad" });
         if (delayNextHealth) {
           delayNextHealth = false;
           await Promise.resolve();
@@ -777,7 +814,7 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
     await fx.worker.scheduled(fx.event, env);
     expect(fx.health.snapshot().downSince).toBeNull();
     expect(forwardedHealth).toEqual([{ ok: true, at: T0 + 60_000 }]);
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(mode === "durable" ? 0 : 1);
 
     fx.advance(61_000);
     aggUp = false;
@@ -796,7 +833,7 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
       { ok: true, at: T0 + 60_000 },
       { ok: true, at: T0 + 181_000 },
     ]);
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(mode === "durable" ? 0 : 1);
 
     fx.advance(61_000);
     aggUp = false;
