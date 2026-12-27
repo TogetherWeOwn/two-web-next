@@ -3,7 +3,10 @@
 // a reloaded or restored entry always has this script to handle Back.
 (function () {
   "use strict";
-  var main = document.getElementById("main");
+  var doc = document;
+  var loc = location;
+  var hist = history;
+  var main = doc.getElementById("main");
   if (!main) return;
   var DEADLINE_MS = 10000;
   var HEAD =
@@ -14,19 +17,19 @@
   var opening = false;
   var place = null;
   var shown = address();
-  var status = document.createElement("p");
+  var status = doc.createElement("p");
   status.className = "sr-only";
   status.setAttribute("role", "status");
-  document.body.append(status);
-  var notice = document.createElement("p");
+  doc.body.append(status);
+  var notice = doc.createElement("p");
   notice.className = "notice";
 
   function address() {
-    return location.pathname + location.search;
+    return loc.pathname + loc.search;
   }
 
   function mark(y) {
-    history.replaceState(y, "");
+    hist.replaceState(y, "");
   }
 
   // The server says how many seconds its offers stay valid (data-fresh). Age is counted
@@ -48,9 +51,9 @@
   }
 
   function filterPath(href) {
-    var url = new URL(href, location.href);
+    var url = new URL(href, loc.href);
     var params = url.searchParams;
-    if (url.origin !== location.origin || url.pathname !== "/deals" || url.hash) return null;
+    if (url.origin !== loc.origin || url.pathname !== "/deals" || url.hash) return null;
     if (params.has("out") || params.has("view")) return null;
     if (!params.has("price") && !params.has("price_max")) params.set("price", "");
     return url.pathname + url.search;
@@ -68,16 +71,16 @@
 
   function show(page, control) {
     var next = page.getElementById("main");
-    var hadFocus = main.contains(document.activeElement);
-    document.head.querySelectorAll(HEAD).forEach((node) => node.remove());
+    var hadFocus = main.contains(doc.activeElement);
+    doc.head.querySelectorAll(HEAD).forEach((node) => node.remove());
     page.head.querySelectorAll(HEAD).forEach((node) => {
-      document.head.append(document.importNode(node, true));
+      doc.head.append(doc.importNode(node, true));
     });
-    document.querySelectorAll(DATA).forEach((node) => node.remove());
+    doc.querySelectorAll(DATA).forEach((node) => node.remove());
     page.querySelectorAll(DATA).forEach((node) => {
-      document.body.prepend(document.importNode(node, true));
+      doc.body.prepend(doc.importNode(node, true));
     });
-    main.replaceChildren(...document.importNode(next, true).childNodes);
+    main.replaceChildren(...doc.importNode(next, true).childNodes);
     if (control || hadFocus) {
       var heading = main.querySelector("h1");
       var same =
@@ -109,7 +112,7 @@
   // A hidden page may have slept with both clocks stopped, so nothing read before it was
   // hidden is shown or reused after. A tab, frozen or restored page all return this way.
   function returned() {
-    if (document.hidden) return;
+    if (doc.hidden) return;
     pages.clear();
     if (pending) pending.again();
     else if (address() !== shown) void go(address());
@@ -123,7 +126,7 @@
   }
 
   function offerRetry(path) {
-    var link = document.createElement("a");
+    var link = doc.createElement("a");
     link.href = path;
     link.textContent = "Try again";
     notice.textContent = status.textContent = "These deals did not load. ";
@@ -135,6 +138,7 @@
   // The visitor asked for a view. As with ordinary links, that wins over a page that is
   // still opening. A return to the tab asks for nothing, so it leaves that page alone.
   function choose(path, control) {
+    removeEventListener("load", findPlace);
     if (opening) stop();
     opening = false;
     place = null;
@@ -164,20 +168,20 @@
         lost = !request.signal.aborted;
       }
       clearTimeout(timer);
-      if (pending !== request || document.hidden) return;
+      if (pending !== request || doc.hidden) return;
       settle();
       if (!page) {
         // Firefox and Safari cancel a read when the visitor leaves, which looks the same as
         // a lost connection. Loading a page then would bring them back here.
         if (lost || opening) offerRetry(path);
         // Any other answer, or none in time, becomes the page load it would have been.
-        else if (control) location.assign(path);
-        else location.reload();
+        else if (control) loc.assign(path);
+        else loc.reload();
         return;
       }
     }
     if (control) {
-      if (path !== address()) history.pushState(null, "", path);
+      if (path !== address()) hist.pushState(null, "", path);
       else mark(null);
       scrollTo(0, 0);
     }
@@ -192,9 +196,10 @@
   // The browser puts the scroll back right after popstate, too soon for a view that is still
   // being read. Room is made for one frame, before it is painted, to learn the place, and
   // saved on the history entry so leaving early does not overwrite it with the old view's place.
+  // On a fresh load, keep the offset until load fires so late resources cannot overwrite it.
   function findPlace() {
     var request = pending;
-    var saved = history.state;
+    var saved = hist.state;
     if (typeof saved !== "number") saved = null;
     if (!request && saved === null) return;
     var from = scrollY;
@@ -205,13 +210,15 @@
         // Without this, Firefox scrolls within the old height.
         main.getBoundingClientRect();
       }
+    } else if (doc.readyState !== "complete") {
+      addEventListener("load", findPlace, { once: true });
     }
     requestAnimationFrame(() => {
       if (pending !== request) return;
       if (!request) {
-        if (history.state === saved) {
+        if (hist.state === saved) {
           scrollTo(0, saved);
-          mark(null);
+          if (doc.readyState === "complete") mark(null);
         }
       } else {
         if (place === null && scrollY !== from) {
@@ -224,10 +231,10 @@
     });
   }
 
-  keep(shown, document.cloneNode(true), performance.timeOrigin, 0);
+  keep(shown, doc.cloneNode(true), performance.timeOrigin, 0);
   findPlace();
 
-  document.addEventListener("click", (event) => {
+  doc.addEventListener("click", (event) => {
     var link = event.target.closest("a[href]");
     if (event.defaultPrevented || event.button || !link) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -244,7 +251,7 @@
     var fields = new URLSearchParams(new FormData(event.target));
     choose(filterPath("/deals?" + fields), event.submitter || event.target.querySelector("button"));
   });
-  document.addEventListener("visibilitychange", returned);
+  doc.addEventListener("visibilitychange", returned);
   addEventListener("popstate", () => {
     // The skip link also fires popstate, with nothing to restore.
     if (address() === shown) settle();
