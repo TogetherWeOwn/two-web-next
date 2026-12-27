@@ -207,9 +207,13 @@ precision suite retains its full timestamp and audit-diff assertions with a vali
 moderator snowflake fixture.
 
 Write-route request-body limits are independent of member **response** streaming.
-`test/body-limit.test.ts` fails when a registered write route is missing from its
-cap list, and tests actual cap+1 refusal. Agent events and CSP reports have their
-own cap tests.
+`test/body-limit.test.ts` covers the write routes in `siteRouteInventory()`. It
+fails when one is missing from its cap list, and tests actual cap+1 refusal. Agent
+events and CSP reports have their own cap tests. Kit-only routes added after the
+URL freeze are outside that inventory; `outsideFreeze` in
+`test/route-inventory.test.ts` lists them. One is `POST /account/games`, which caps
+its form at 512 bytes. It sends an oversized form back to the profile as not saved
+instead of answering 413 (`test/account-game-list-adapter.test.ts`).
 Neither those upload streams nor the 413 renderer add supported member streaming.
 Authorized legacy admin redirects use empty classified text buffers and fixed metadata, not a response
 classification bypass. Join pagination renders 100 rows but retrieves a 101st

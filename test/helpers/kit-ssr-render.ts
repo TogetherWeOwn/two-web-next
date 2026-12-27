@@ -3,13 +3,55 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import { build, type Plugin } from "esbuild";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
 };
+
+function svelteCompiler(
+  generate: "server" | "client",
+  options: { css?: "injected"; sources?: Record<string, string> } = {},
+): Plugin {
+  return {
+    name: `kit-render-svelte-${generate}`,
+    setup(plugin) {
+      plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
+        const source = options.sources?.[args.path] ?? readFileSync(args.path, "utf8");
+        const { js } = compile(source, {
+          generate,
+          dev: false,
+          filename: args.path,
+          css: options.css,
+        });
+        return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
+      });
+    },
+  };
+}
+
+/** Every file a component's browser code imports, apart from Svelte itself. */
+export async function svelteClientImports(componentPath: string): Promise<string[]> {
+  const { metafile } = await build({
+    entryPoints: [resolve(root, componentPath)],
+    bundle: true,
+    write: false,
+    metafile: true,
+    platform: "browser",
+    format: "esm",
+    outdir: "client",
+    loader: { ".css": "empty" },
+    logLevel: "warning",
+    absWorkingDir: root,
+    nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
+    alias: { "#lib": join(root, "web/src/lib/") },
+    external: ["svelte", "svelte/*", "$app/*", "node:*"],
+    plugins: [svelteCompiler("client")],
+  });
+  return Object.keys(metafile.inputs);
+}
 
 export async function svelteServerBundle(
   entry: string,
@@ -28,23 +70,7 @@ export async function svelteServerBundle(
     absWorkingDir: root,
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib/") },
-    plugins: [
-      {
-        name: "kit-render-svelte-ssr",
-        setup(plugin) {
-          plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
-            const source = options.sources?.[args.path] ?? readFileSync(args.path, "utf8");
-            const { js } = compile(source, {
-              generate: "server",
-              dev: false,
-              filename: args.path,
-              css: options.css,
-            });
-            return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
-          });
-        },
-      },
-    ],
+    plugins: [svelteCompiler("server", options)],
   });
 }
 

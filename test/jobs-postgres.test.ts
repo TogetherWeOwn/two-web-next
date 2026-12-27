@@ -1,6 +1,10 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
 import { SQL, type SQLWrapper, sql as query } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { databaseOptions, installPerRequestStatementBound } from "../src/db/connection";
+import * as schema from "../src/db/schema";
+import { listGameUpcoming } from "../src/events/reads";
 import {
   GAMES_INDEX_PAGE_SIZE,
   GAMES_RANK_SORTS,
@@ -251,6 +255,42 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await tx.execute(query`delete from games where igdb_id = 9000022`);
       await tx.execute(query`delete from game_steam_apps where app_id = 9000022`);
     });
+  });
+
+  it("reads a game and its upcoming events in one transaction", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const { default: postgres } = await import("postgres");
+    const statements: string[] = [];
+    const client = installPerRequestStatementBound(
+      postgres(testDatabaseUrl(process.env.DATABASE_URL!).href, {
+        ...databaseOptions,
+        connection: { search_path: isolated.schemaName },
+        debug: (_connection, text) => statements.push(text.trim().split(/\s/, 1)[0]!.toLowerCase()),
+      }),
+      { groupReads: true },
+    );
+    try {
+      await isolated.client`insert into games
+        (igdb_id, slug, allowlisted, name, steam_app_id, fetched_at, stale_at, details)
+        values (9000023, 'one-transaction', true, 'One Transaction', 9000023, now(),
+          now() + interval '1 day', '{}')`;
+      await isolated.client`insert into game_steam_apps (app_id) values (9000023)`;
+      await isolated.client`insert into game_steam_player_samples values (9000023, now(), 12)`;
+      const db = drizzle(client, { schema }) as unknown as JobsFixture["db"];
+      const [upcoming, game] = await Promise.all([
+        listGameUpcoming(db, "one-transaction"),
+        loadCatalogGame(db, "one-transaction", vi.fn(), { includeOffers: true }),
+      ]);
+      expect(upcoming).toEqual([]);
+      expect(game).toMatchObject({
+        name: "One Transaction",
+        steamPopularity: { players: { latest: 12 } },
+      });
+      expect(statements).toEqual(["begin", "set", "select", "select", "commit"]);
+    } finally {
+      await client.end({ timeout: 1 });
+      await isolated.dispose();
+    }
   });
 
   it("ranks the catalog from public sources and caches each chart for a day", async () => {

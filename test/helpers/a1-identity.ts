@@ -1,4 +1,4 @@
-import { offerKey } from "../../src/games/offer-selection";
+import { offerKey } from "../../src/games/offer-link";
 import examples from "../fixtures/two/examples.json";
 
 const offers = [...examples.match, examples.alert];
