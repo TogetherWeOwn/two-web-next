@@ -1,7 +1,7 @@
 import { parse } from "parse5";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type GuestGame, guestGameKey } from "../src/games/guest-games";
-import { gameOfferHref } from "../src/games/offer-selection";
+import { gameOfferHref } from "../src/games/offer-link";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 

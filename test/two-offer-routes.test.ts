@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { gameOfferHref } from "../src/games/offer-selection";
+import { gameOfferHref } from "../src/games/offer-link";
 import examples from "./fixtures/two/examples.json";
 import friday from "./fixtures/two/friday.json";
 import groups from "./fixtures/two/groups.json";

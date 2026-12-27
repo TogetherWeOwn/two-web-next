@@ -267,6 +267,31 @@ it("keeps the branded refusal for a matched multisegment detail path", async () 
   expect(getEventRow).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['text/plain;note="a,application/json,b"', "text/plain; charset=UTF-8"],
+  ['application/json;note="a,b";q=0', "text/plain; charset=UTF-8"],
+  ['Application/JSON;note="a\\",b";Q=0', "text/plain; charset=UTF-8"],
+  ['application/json;note="a;q=0;b"', "application/json"],
+])("respects quoted parameters in Accept %s for feed 503s", async (accept, contentType) => {
+  const request = new Request(new URL("/events.rss", baseEnv.APP_URL), { headers: { accept } });
+  const response = await fetchKitFeed(request, baseEnv, rss, REQUEST_ID);
+  expect(response?.status).toBe(503);
+  expect(response?.headers.get("cache-control")).toBe("no-store");
+  expect(response?.headers.get("vary")).toBe("Accept");
+  expect(response?.headers.get("content-type")).toBe(contentType);
+  const message = "Events temporarily unavailable";
+  if (contentType === "application/json") {
+    expect(await response?.json()).toEqual({
+      error: {
+        code: "unavailable",
+        message,
+        request_id: REQUEST_ID,
+        next: "Retry the read shortly.",
+      },
+    });
+  } else expect(await response?.text()).toBe(message);
+});
+
 it("preserves a classified read outage and declines an unowned method", async () => {
   vi.mocked(listFeed).mockRejectedValue(
     Object.assign(new Error("fixture outage"), { code: "ECONNREFUSED" }),
