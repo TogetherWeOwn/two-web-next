@@ -4,8 +4,8 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
-  linkSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { parse as babelParse } from "@babel/parser";
 import traverseModule from "@babel/traverse";
 import { MUTANTS as CURATED_MUTANTS } from "./mutation-sessions-join.mjs";
@@ -70,6 +71,28 @@ const SHARED_HELPER_RE = /^(?:test\/helpers\/|test\/fixtures\/|ci\/fixtures\/|e2
 
 const BROWSER_IMPORT_RE =
   /(?:^|\n)\s*import\s+[^;]*?\s+from\s+["'](?:playwright|@playwright\/test|@axe-core\/playwright|\.\/kit-offline-browser\.mjs|\.\/kit-browser-fixture\.mjs)["']/;
+
+function isNonAstProductFile(file) {
+  return (
+    file.startsWith("drizzle/") ||
+    file.startsWith("sql/") ||
+    file.endsWith(".css") ||
+    file.endsWith(".sh") ||
+    file.endsWith(".py") ||
+    file === "bin/backup/connection-helper"
+  );
+}
+
+function findDuplicateIds(items) {
+  const seen = new Set();
+  const duplicates = new Set();
+  for (const item of items ?? []) {
+    if (!item || typeof item.id !== "string") continue;
+    if (seen.has(item.id)) duplicates.add(item.id);
+    else seen.add(item.id);
+  }
+  return [...duplicates].sort();
+}
 
 function isBrowserTestContent(content) {
   return Boolean(content && BROWSER_IMPORT_RE.test(content));
@@ -711,6 +734,8 @@ export function buildDependencyGraph(repoRoot = DEFAULT_ROOT) {
     reverseDeps,
     runnableTests,
     playwrightTests,
+    runnableSet,
+    playwrightSet,
     dbTests,
     productToTests,
     productToAllCandidates,
@@ -898,8 +923,8 @@ export function extractHistoricalFixes(
 
     const commitTests = touched.filter((f) => {
       if (!existsSync(join(repoRoot, f))) return false;
-      const r = runnerForTestFile(f);
-      return r === "vitest" || r === "node-test" || r === "tier0";
+      if (isBrowserTestFile(repoRoot, f)) return false;
+      return depGraph.runnableSet.has(f);
     });
 
     specimens.push({
@@ -1109,7 +1134,18 @@ function containsLoopExit(node) {
   if (node.type === "BlockStatement") {
     return (node.body ?? []).some(containsLoopExit);
   }
+  if (node.type === "IfStatement") {
+    return containsLoopExit(node.consequent) || containsLoopExit(node.alternate);
+  }
   return false;
+}
+
+function isLoopExitIf(path) {
+  return (
+    path?.node?.type === "IfStatement" &&
+    isInsideLoop(path) &&
+    (containsLoopExit(path.node.consequent) || containsLoopExit(path.node.alternate))
+  );
 }
 
 function isInsideLoop(path) {
@@ -1145,10 +1181,18 @@ function isInLoopControl(path) {
     ) {
       return true;
     }
+    if (parent?.type === "IfStatement" && key === "test" && isLoopExitIf(p.parentPath)) {
+      return true;
+    }
+    if (parent?.type === "AssignmentExpression" && isInsideLoop(p.parentPath)) {
+      return true;
+    }
     if (
       parent?.type === "FunctionDeclaration" ||
       parent?.type === "FunctionExpression" ||
-      parent?.type === "ArrowFunctionExpression"
+      parent?.type === "ArrowFunctionExpression" ||
+      parent?.type === "ObjectMethod" ||
+      parent?.type === "ClassMethod"
     ) {
       return false;
     }
@@ -1225,15 +1269,12 @@ export function generateAstMutantsForFile(file, source, maxPerFile = 2) {
 
     traverse(ast, {
       IfStatement(path) {
-        if (inIgnoredContext(path)) return;
+        if (inIgnoredContext(path) || isInLoopControl(path)) return;
         const test = path.node.test;
         if (!test || test.start == null || test.end == null) return;
         const raw = block.code.slice(test.start, test.end);
         if (raw.length > 140) return;
-        const loopExit =
-          isInsideLoop(path) &&
-          (containsLoopExit(path.node.consequent) || containsLoopExit(path.node.alternate));
-        if (loopExit) return;
+        if (isLoopExitIf(path)) return;
         if (test.type === "UnaryExpression" && test.operator === "!") {
           const inner = block.code.slice(test.argument.start, test.argument.end);
           add(test, `(${inner})`, "if-unnegate");
@@ -1537,39 +1578,50 @@ export function buildSpecimens(repoRoot = DEFAULT_ROOT, opts = {}) {
   const nonAstProductFiles = [];
   const allProductFiles = listTrackedFiles(repoRoot).filter((f) => {
     if (!isProductCodeFile(f)) return false;
-    if (
-      f.startsWith("drizzle/") ||
-      f.startsWith("sql/") ||
-      f.endsWith(".css") ||
-      f.endsWith(".sh") ||
-      f.endsWith(".py") ||
-      f === "bin/backup/connection-helper"
-    ) {
-      nonAstProductFiles.push(f);
+    if (isNonAstProductFile(f)) {
+      if (!targetProducts) nonAstProductFiles.push(f);
       return false;
     }
     return true;
   });
 
   const uncoveredProducts = [];
-  const productList =
-    targetProducts ??
-    allProductFiles.filter((f) => {
-      const cands = graph.productToTests([f]);
-      if (cands.length === 0) {
-        uncoveredProducts.push(f);
-        return false;
-      }
-      return true;
-    });
+  const productList = targetProducts
+    ? targetProducts.filter((f) => {
+        if (isNonAstProductFile(f)) {
+          nonAstProductFiles.push(f);
+          return false;
+        }
+        return true;
+      })
+    : allProductFiles.filter((f) => {
+        const cands = graph.productToTests([f]);
+        if (cands.length === 0) {
+          uncoveredProducts.push(f);
+          return false;
+        }
+        return true;
+      });
+
+  const rawSlugCounts = new Map();
+  for (const file of new Set([...allProductFiles, ...productList])) {
+    if (!existsSync(join(repoRoot, file))) continue;
+    const rawSlug = file.replace(/[^A-Za-z0-9]+/g, "_");
+    rawSlugCounts.set(rawSlug, (rawSlugCounts.get(rawSlug) ?? 0) + 1);
+  }
+
+  const seenBaseIds = new Map();
+  for (const s of [...historical.specimens, ...curated.specimens]) {
+    seenBaseIds.set(s.id, (seenBaseIds.get(s.id) ?? 0) + 1);
+  }
 
   const astSpecimens = [];
   for (const file of productList) {
     if (!existsSync(join(repoRoot, file))) continue;
     const source = readFileSync(join(repoRoot, file), "utf8");
     const edits = generateAstMutantsForFile(file, source, maxPerFile);
-    const slug = file.replace(/[^A-Za-z0-9]+/g, "_");
-    const seenBaseIds = new Map();
+    const rawSlug = file.replace(/[^A-Za-z0-9]+/g, "_");
+    const slug = (rawSlugCounts.get(rawSlug) ?? 0) > 1 ? encodeURIComponent(file) : rawSlug;
     for (const edit of edits) {
       const baseId = `AST-${slug}-L${edit.line}-${edit.op}`;
       const count = (seenBaseIds.get(baseId) ?? 0) + 1;
@@ -1652,6 +1704,12 @@ function copyHardlinkDir(src, dst, skipNames = new Set()) {
   }
 }
 
+function copyIsolatedEntry(src, dst) {
+  const res = spawnSync("cp", ["-a", src, dst], { encoding: "utf8" });
+  if (res.status === 0) return;
+  cpSync(src, dst, { recursive: true, verbatimSymlinks: true });
+}
+
 export function createHardlinkWorker(repoRoot, workerDir) {
   if (existsSync(join(repoRoot, "package.json")) && !existsSync(join(repoRoot, "node_modules"))) {
     throw new Error(`node_modules missing in ${repoRoot}; run make deps before running judge`);
@@ -1683,12 +1741,12 @@ export function createHardlinkWorker(repoRoot, workerDir) {
         if (we === "node_modules") {
           copyHardlinkDir(wsrc, wdst, skipNodeModules);
         } else {
-          copyHardlinkDir(wsrc, wdst);
+          copyIsolatedEntry(wsrc, wdst);
         }
       }
       continue;
     }
-    copyHardlinkDir(src, dst);
+    copyIsolatedEntry(src, dst);
   }
   initIsolatedWorkerGit(repoRoot, workerDir);
 }
@@ -1747,11 +1805,7 @@ function restoreWorkerFiles(repoRoot, workerDir, files) {
     rmSync(dst, { force: true });
     if (existsSync(src)) {
       mkdirSync(dirname(dst), { recursive: true });
-      try {
-        linkSync(src, dst);
-      } catch {
-        cpSync(src, dst);
-      }
+      cpSync(src, dst, { verbatimSymlinks: true });
     }
   }
 }
@@ -1805,11 +1859,25 @@ function isEnvironmentError(message) {
   return ENV_ERROR_PATTERNS.some((re) => re.test(message));
 }
 
+function killChildTree(child) {
+  if (!child?.pid) return;
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {}
+  }
+  try {
+    child.kill("SIGKILL");
+  } catch {}
+}
+
 function spawnAsync(cmd, args, opts, activeChildren = null) {
   return new Promise((resolvePromise) => {
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
       env: opts.env,
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
     activeChildren?.add(child);
@@ -1819,9 +1887,7 @@ function spawnAsync(cmd, args, opts, activeChildren = null) {
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
-          try {
-            child.kill("SIGKILL");
-          } catch {}
+          killChildTree(child);
         }, opts.timeoutMs)
       : null;
     child.stdout.on("data", (d) => {
@@ -1876,7 +1942,8 @@ async function runVitestChunk(
   const suiteLoadErrors = {};
   const timeoutOnlyFiles = new Set();
   const combinedOut = `${res.stderr}\n${res.stdout}`;
-  const errorDiag = (res.stderr.trim() || res.stdout.trim())
+  const plainOut = stripVTControlCharacters(combinedOut);
+  const errorDiag = stripVTControlCharacters(res.stderr.trim() || res.stdout.trim())
     .split("\n")
     .filter(
       (l) =>
@@ -1916,34 +1983,52 @@ async function runVitestChunk(
           catchingTests[rel] = [`[suite-load-error] ${msg}`];
         }
       }
-      if (
-        Object.keys(catchingTests).length === 0 &&
-        res.code !== 0 &&
-        (report.numPassedTests ?? 0) > 0 &&
-        !isEnvironmentError(combinedOut)
-      ) {
+      if (res.code !== 0 && !isEnvironmentError(plainOut)) {
+        const normalizeOrigin = (rawPath) => {
+          const cleaned = rawPath.replaceAll("\\", "/");
+          if (cleaned.startsWith("/")) {
+            const rel = relative(workerDir, cleaned).replaceAll("\\", "/");
+            if (!rel.startsWith("..")) return rel;
+          }
+          return cleaned;
+        };
         const origins = new Set(
-          [...combinedOut.matchAll(/This error originated in "([^"]+)" test file\./g)].map((m) =>
-            m[1].replaceAll("\\", "/"),
+          [...plainOut.matchAll(/This error originated in "([^"]+)" test file\./g)].map((m) =>
+            normalizeOrigin(m[1]),
           ),
         );
         if (
           origins.size === 0 &&
+          Object.keys(catchingTests).length === 0 &&
           files.length === 1 &&
-          /Unhandled Rejection|Unhandled Error|Vitest caught \d+ unhandled/i.test(combinedOut)
+          /Unhandled Rejection|Unhandled Error|Vitest caught \d+ unhandled/i.test(plainOut)
         ) {
           origins.add(files[0]);
         }
         if (origins.size > 0) {
+          const unhandledIdx = plainOut.search(/Unhandled (?:Errors|Rejection|Error)/i);
+          const errSource = unhandledIdx >= 0 ? plainOut.slice(unhandledIdx) : plainOut;
           const errLine =
-            combinedOut
+            errSource
               .split("\n")
-              .find((l) => /(?:Error|SyntaxError|TypeError|Unhandled Rejection):?/.test(l))
-              ?.trim()
-              .slice(0, 160) || "unhandled async rejection";
+              .map((l) => l.trim())
+              .find(
+                (l) =>
+                  l &&
+                  !/^⎯/.test(l) &&
+                  /(?:Error|SyntaxError|TypeError|ReferenceError|RangeError|AssertionError|Unhandled Rejection):/.test(
+                    l,
+                  ),
+              )
+              ?.slice(0, 160) || "unhandled async rejection";
           for (const rel of origins) {
             passedFiles.delete(rel);
-            catchingTests[rel] = [`[unhandled-error] ${errLine}`];
+            const entry = `[unhandled-error] ${errLine}`;
+            if (!catchingTests[rel]) {
+              catchingTests[rel] = [entry];
+            } else if (!catchingTests[rel].some((e) => e.startsWith("[unhandled-error]"))) {
+              catchingTests[rel].push(entry);
+            }
           }
         }
       }
@@ -2630,7 +2715,7 @@ async function evaluateSpecimenInWorker(
 
 export async function runJudge(repoRoot, catalog, opts = {}) {
   const workers = Math.max(1, opts.workers ?? 6);
-  const workBase = opts.workDir ?? join(dirname(repoRoot), `.judge-workers-${process.pid}`);
+  const workParent = opts.workDir ? resolve(opts.workDir) : dirname(repoRoot);
   const dbTemplate = opts.dbTemplate ?? process.env.JUDGE_DB_TEMPLATE ?? "";
   const allowedTests = opts.allowedTests ? new Set(opts.allowedTests) : null;
   const excludedTests = opts.excludedTests ? new Set(opts.excludedTests) : null;
@@ -2639,22 +2724,27 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
 
   ensureGeneratedAssets(repoRoot);
   const graph = buildDependencyGraph(repoRoot);
+  const allSpecimens = catalog?.specimens ?? [];
+  const duplicateCatalogIds = findDuplicateIds(allSpecimens);
+  const catalogIdSet = new Set(allSpecimens.map((s) => s.id));
+  const missingRequestedIds = opts.onlyIds
+    ? [...opts.onlyIds].filter((id) => !catalogIdSet.has(id)).sort()
+    : [];
   const specimens = opts.onlyIds
-    ? catalog.specimens.filter((s) => opts.onlyIds.has(s.id))
-    : catalog.specimens;
+    ? allSpecimens.filter((s) => opts.onlyIds.has(s.id))
+    : allSpecimens;
 
   const activeChildren = new Set();
-  mkdirSync(workBase, { recursive: true });
+  mkdirSync(workParent, { recursive: true });
+  const runWorkDir = mkdtempSync(join(workParent, `.judge-workers-${process.pid}-`));
   const workerDirs = [];
   const killChildrenAndCleanup = () => {
     for (const child of activeChildren) {
-      try {
-        child.kill("SIGKILL");
-      } catch {}
+      killChildTree(child);
     }
     activeChildren.clear();
     try {
-      rmSync(workBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      rmSync(runWorkDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     } catch {}
   };
   const onSigint = () => {
@@ -2671,15 +2761,22 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
   try {
     const actualWorkers = Math.min(workers, Math.max(1, specimens.length));
     for (let i = 0; i < actualWorkers; i += 1) {
-      const dir = join(workBase, `w${i + 1}`);
+      const dir = join(runWorkDir, `w${i + 1}`);
       createHardlinkWorker(repoRoot, dir);
       workerDirs.push(dir);
     }
 
     const cleanControlCache = new Map();
+    const executedTests = new Set();
     const results = new Array(specimens.length);
     let nextIdx = 0;
     let doneCount = 0;
+
+    const isEligibleRunnable = (f) =>
+      existsSync(join(repoRoot, f)) &&
+      !graph.playwrightSet.has(f) &&
+      !isBrowserTestFile(repoRoot, f) &&
+      graph.runnableSet.has(f);
 
     const workerLoop = async (workerSlot) => {
       const dir = workerDirs[workerSlot];
@@ -2707,15 +2804,21 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
         const allCands = opts.candidatesForSpecimen
           ? { runnable: opts.candidatesForSpecimen(specimen, graph), playwright: [] }
           : graph.productToAllCandidates(specimen.files);
-        const commitExisting = (specimen.commitTests ?? []).filter((f) =>
+        const rawCommit = (specimen.commitTests ?? []).filter((f) => existsSync(join(repoRoot, f)));
+        const rawBaseline = (priorityBySpecimen.get(specimen.id) ?? []).filter((f) =>
           existsSync(join(repoRoot, f)),
         );
-        const baselinePriority = (priorityBySpecimen.get(specimen.id) ?? []).filter((f) =>
-          existsSync(join(repoRoot, f)),
-        );
+        const commitExisting = rawCommit.filter(isEligibleRunnable);
+        const baselinePriority = rawBaseline.filter(isEligibleRunnable);
+        const playwrightSetForSpec = new Set(allCands.playwright);
+        for (const f of [...rawCommit, ...rawBaseline, ...allCands.runnable]) {
+          if (graph.playwrightSet.has(f) || isBrowserTestFile(repoRoot, f)) {
+            playwrightSetForSpec.add(f);
+          }
+        }
         let candidates = [
           ...new Set([...baselinePriority, ...commitExisting, ...allCands.runnable]),
-        ];
+        ].filter(isEligibleRunnable);
         if (allowedTests) {
           candidates = candidates.filter((f) => allowedTests.has(f));
         }
@@ -2726,7 +2829,7 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
         const priority = new Set([...baselinePriority, ...commitExisting]);
         for (const f of specimen.files) {
           for (const caller of graph.reverseDeps.get(f) ?? []) {
-            if (runnerForTestFile(caller) !== "other") priority.add(caller);
+            if (isEligibleRunnable(caller)) priority.add(caller);
           }
         }
         const score = (c) => {
@@ -2748,7 +2851,7 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
           dir,
           specimen,
           candidates,
-          allCands.playwright,
+          [...playwrightSetForSpec].sort(),
           droppedCandidatesCount,
           workerEnv,
           graph.dbTests,
@@ -2756,6 +2859,9 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
           activeChildren,
           opts,
         );
+        if (results[idx].status !== "unapplicable") {
+          for (const c of candidates) executedTests.add(c);
+        }
         doneCount += 1;
         if (opts.onProgress && (doneCount % 10 === 0 || doneCount === specimens.length)) {
           opts.onProgress(doneCount, specimens.length, results[idx]);
@@ -2778,6 +2884,12 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
 
     const incompleteReasons = [];
     if (results.length === 0) incompleteReasons.push("zero-specimens-evaluated");
+    if (missingRequestedIds.length > 0) {
+      incompleteReasons.push(`missing-requested-ids:${missingRequestedIds.length}`);
+    }
+    if (duplicateCatalogIds.length > 0) {
+      incompleteReasons.push(`duplicate-catalog-ids:${duplicateCatalogIds.length}`);
+    }
     if (errors > 0) incompleteReasons.push(`specimen-errors:${errors}`);
     if (unapplicable > 0) incompleteReasons.push(`unapplicable-specimens:${unapplicable}`);
     if (cleanControlFailures.some((f) => f.isEnvError)) {
@@ -2793,6 +2905,7 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
       finishedAt: new Date().toISOString(),
       complete,
       incompleteReasons,
+      executedTests: [...executedTests].sort(),
       summary: {
         total: results.length,
         caught,
@@ -2810,6 +2923,8 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
         allowNoDb: Boolean(opts.allowNoDb),
         maxCandidates,
         stopAfterCatch: opts.stopAfterCatch ?? 0,
+        missingRequestedIds,
+        duplicateCatalogIds,
         cleanControlFailures,
       },
       results,
@@ -2824,9 +2939,38 @@ export async function runJudge(repoRoot, catalog, opts = {}) {
 export function verifyResults(baseline, current) {
   const baselineResults = baseline?.results ?? [];
   const currentResults = current?.results ?? [];
+  const baselineDuplicateIds = findDuplicateIds(baselineResults);
+  const currentDuplicateIds = findDuplicateIds(currentResults);
   const currentById = new Map(currentResults.map((r) => [r.id, r]));
   const regressions = [];
   const incompleteReasons = [];
+
+  for (const id of baselineDuplicateIds) {
+    incompleteReasons.push(`DUPLICATE_BASELINE_SPECIMEN_ID:${id}`);
+    regressions.push({
+      id,
+      kind: "baseline",
+      sensitivity: "standard",
+      files: [],
+      rule: "DUPLICATE_SPECIMEN_ID",
+      beforeFiles: [],
+      afterFiles: [],
+      description: `Duplicate specimen ID in baseline results: ${id}`,
+    });
+  }
+  for (const id of currentDuplicateIds) {
+    incompleteReasons.push(`DUPLICATE_CURRENT_SPECIMEN_ID:${id}`);
+    regressions.push({
+      id,
+      kind: "current",
+      sensitivity: "standard",
+      files: [],
+      rule: "DUPLICATE_SPECIMEN_ID",
+      beforeFiles: [],
+      afterFiles: [],
+      description: `Duplicate specimen ID in current results: ${id}`,
+    });
+  }
 
   const baselineCaught = baselineResults.filter((r) => r.status === "caught").length;
   const baselineErrors = baselineResults.filter((r) => r.status === "error").length;
@@ -2976,7 +3120,13 @@ export function verifyResults(baseline, current) {
   };
 }
 
-export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFiles = new Set()) {
+export function analyzeRedundancy(
+  repoRoot,
+  areaTestFiles,
+  judgeOutput,
+  lockedFiles = new Set(),
+  opts = {},
+) {
   const areaSet = new Set(areaTestFiles);
   const lineCounts = new Map();
   for (const f of areaTestFiles) {
@@ -3002,7 +3152,41 @@ export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFi
     spec.sensitivity === "sensitive" && spec.catchingFiles.length >= 2 ? 2 : 1;
 
   const browserProtected = new Set(areaTestFiles.filter((f) => isBrowserTestFile(repoRoot, f)));
-  const kept = new Set(areaTestFiles.filter((f) => lockedFiles.has(f) || browserProtected.has(f)));
+  const executedSet = Array.isArray(judgeOutput?.executedTests)
+    ? new Set(judgeOutput.executedTests)
+    : null;
+  const evaluatedFiles = new Set(
+    (judgeOutput?.results ?? []).flatMap((r) =>
+      r.status === "unapplicable" ? [] : (r.files ?? []),
+    ),
+  );
+  const unmutatedNonAstProtected = new Set();
+  if (opts.graph) {
+    for (const f of areaTestFiles) {
+      if (browserProtected.has(f)) continue;
+      const nonAstDeps = opts.graph
+        .testToProducts([f])
+        .filter((p) => isNonAstProductFile(p) && !evaluatedFiles.has(p));
+      if (nonAstDeps.length > 0) unmutatedNonAstProtected.add(f);
+    }
+  }
+  const unexercisedProtected = new Set();
+  if (executedSet) {
+    for (const f of areaTestFiles) {
+      if (browserProtected.has(f)) continue;
+      if (!executedSet.has(f)) unexercisedProtected.add(f);
+    }
+  }
+
+  const kept = new Set(
+    areaTestFiles.filter(
+      (f) =>
+        lockedFiles.has(f) ||
+        browserProtected.has(f) ||
+        unexercisedProtected.has(f) ||
+        unmutatedNonAstProtected.has(f),
+    ),
+  );
   const coverCount = new Map();
   for (const spec of caughtSpecimens) {
     let count = 0;
@@ -3054,6 +3238,20 @@ export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFi
       notExecutedByJudge.push({ file: f, lines, reason: "browser-test-not-executed-by-judge" });
       continue;
     }
+    if (unexercisedProtected.has(f)) {
+      notExecutedByJudge.push({
+        file: f,
+        lines,
+        reason: unmutatedNonAstProtected.has(f)
+          ? "non-ast-product-not-mutated"
+          : "not-executed-by-judge",
+      });
+      continue;
+    }
+    if (unmutatedNonAstProtected.has(f) && kills.length === 0) {
+      notExecutedByJudge.push({ file: f, lines, reason: "non-ast-product-not-mutated" });
+      continue;
+    }
     if (lockedFiles.has(f)) {
       keptDetails.push({ file: f, lines, catches: kills.length, reason: "locked-by-open-pr" });
       continue;
@@ -3082,6 +3280,7 @@ export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFi
         catches: kills.length,
         uniqueCount: uniqueSpecimens.length,
         uniqueSpecimens: uniqueSpecimens.slice(0, 10),
+        ...(unmutatedNonAstProtected.has(f) ? { reason: "covers-non-ast-product" } : {}),
       });
     }
   }
@@ -3101,9 +3300,47 @@ export function analyzeRedundancy(repoRoot, areaTestFiles, judgeOutput, lockedFi
 }
 
 export async function runVerifyBatch(repoRoot, baseline, catalog, opts = {}) {
-  const catalogById = new Map((catalog?.specimens ?? []).map((s) => [s.id, s]));
+  const catalogSpecimens = catalog?.specimens ?? [];
   const baselineResults = baseline?.results ?? [];
   const baselineCaught = baselineResults.filter((r) => r.status === "caught");
+
+  const duplicateCatalogIds = findDuplicateIds(catalogSpecimens);
+  const duplicateBaselineIds = findDuplicateIds(baselineResults);
+  if (duplicateCatalogIds.length > 0 || duplicateBaselineIds.length > 0) {
+    const regressions = [
+      ...duplicateBaselineIds.map((id) => ({
+        id,
+        kind: "baseline",
+        sensitivity: "standard",
+        files: [],
+        rule: "DUPLICATE_SPECIMEN_ID",
+        beforeFiles: [],
+        afterFiles: [],
+        description: `Duplicate specimen ID in baseline results: ${id}`,
+      })),
+      ...duplicateCatalogIds.map((id) => ({
+        id,
+        kind: "catalog",
+        sensitivity: "standard",
+        files: [],
+        rule: "DUPLICATE_SPECIMEN_ID",
+        beforeFiles: [],
+        afterFiles: [],
+        description: `Duplicate specimen ID in catalog: ${id}`,
+      })),
+    ];
+    return {
+      ok: false,
+      affectedRerun: 0,
+      baselineCaught: baselineCaught.length,
+      currentCaught: 0,
+      incompleteReasons: [`duplicate-specimen-ids:${regressions.length}`],
+      missingFromCatalog: [],
+      regressions,
+    };
+  }
+
+  const catalogById = new Map(catalogSpecimens.map((s) => [s.id, s]));
 
   const baselineHasErrors = baselineResults.some((r) => r.status === "error");
   if (baselineCaught.length === 0 || baseline?.complete === false || baselineHasErrors) {
@@ -3146,7 +3383,7 @@ export async function runVerifyBatch(repoRoot, baseline, catalog, opts = {}) {
   let changed;
   try {
     changed = new Set(
-      gitLines(repoRoot, ["diff", "--name-only", baseRef]).concat(
+      gitLines(repoRoot, ["diff", "--no-renames", "--name-only", baseRef]).concat(
         gitLines(repoRoot, ["ls-files", "--others", "--exclude-standard"]),
       ),
     );
@@ -3182,8 +3419,8 @@ export async function runVerifyBatch(repoRoot, baseline, catalog, opts = {}) {
   } else {
     for (const r of baselineCaught) {
       if (
-        r.catchingFiles.some((f) => changed.has(f)) ||
-        r.files.some((f) => changed.has(f)) ||
+        r.catchingFiles.some((f) => changed.has(f) || !existsSync(join(repoRoot, f))) ||
+        r.files.some((f) => changed.has(f) || !existsSync(join(repoRoot, f))) ||
         (excludedSet && r.catchingFiles.some((f) => excludedSet.has(f))) ||
         (allowedSet && r.catchingFiles.some((f) => !allowedSet.has(f)))
       ) {
@@ -3191,7 +3428,10 @@ export async function runVerifyBatch(repoRoot, baseline, catalog, opts = {}) {
       }
     }
     const changedHelpers = [...changed].filter((f) => SHARED_HELPER_RE.test(f));
-    if (changedHelpers.length > 0) {
+    const deletedHelpers = changedHelpers.filter((f) => !existsSync(join(repoRoot, f)));
+    if (deletedHelpers.length > 0) {
+      for (const r of baselineCaught) affectedIds.add(r.id);
+    } else if (changedHelpers.length > 0) {
       const graph = buildDependencyGraph(repoRoot);
       const helperUsers = new Set(graph.productToTests(changedHelpers));
       for (const r of baselineCaught) {
@@ -3463,7 +3703,14 @@ async function main() {
     assert.ok(flags.specimens, "--specimens <path> is required");
     const catalog = JSON.parse(readFileSync(resolve(flags.specimens), "utf8"));
     const workers = flags.workers ? Number(flags.workers) : 6;
-    const onlyIds = flags["only-ids"] ? new Set(String(flags["only-ids"]).split(",")) : null;
+    const onlyIds = flags["only-ids"]
+      ? new Set(
+          String(flags["only-ids"])
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        )
+      : null;
     const out = await runJudge(DEFAULT_ROOT, catalog, {
       workers,
       workDir: flags["work-dir"] ? resolve(flags["work-dir"]) : undefined,
@@ -3583,7 +3830,7 @@ async function main() {
       },
     });
 
-    const analysis = analyzeRedundancy(DEFAULT_ROOT, areaTests, judgeOut, locked);
+    const analysis = analyzeRedundancy(DEFAULT_ROOT, areaTests, judgeOut, locked, { graph });
     const report = {
       head: judgeOut.head,
       areaTests,

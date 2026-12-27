@@ -1,22 +1,27 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   analyzeRedundancy,
   applySpecimenInDir,
   buildDependencyGraph,
+  buildSpecimens,
   classifySensitivity,
   createHardlinkWorker,
   extractCuratedMutants,
@@ -30,6 +35,8 @@ import {
   runVerifyBatch,
   verifyResults,
 } from "./test-judge.mjs";
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function initTempGitRepo(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -801,5 +808,432 @@ test("generateAstMutantsForFile extracts Svelte script blocks with closing-tag w
     assert.equal(multiBlock.slice(edit.start, edit.end), edit.original);
     const expectedLine = multiBlock.slice(0, edit.start).split("\n").length;
     assert.equal(edit.line, expectedLine);
+  }
+});
+
+test("runVerifyBatch catches lost coverage after git mv of a test to a helper and after deleting a shared helper", async () => {
+  const repo = initTempGitRepo("two-judge-rename-helper-");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  mkdirSync(join(repo, "test/helpers"), { recursive: true });
+  try {
+    writeFileSync(join(repo, "src/auth.mjs"), "export const ok = true;\n");
+    writeFileSync(join(repo, "test/helpers/h.mjs"), 'export { ok } from "../../src/auth.mjs";\n');
+    writeFileSync(
+      join(repo, "ci/a.test.mjs"),
+      'import { ok } from "../test/helpers/h.mjs";\nif (!ok) throw new Error("not ok");\n',
+    );
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    const catalog = buildSpecimens(repo, {
+      productFiles: ["src/auth.mjs"],
+      includeHistorical: false,
+      includeCurated: false,
+    });
+    const baseline = await runJudge(repo, catalog, { workers: 1 });
+    assert.equal(baseline.complete, true);
+    assert.equal(baseline.summary.caught, 1);
+
+    execFileSync("git", ["mv", "ci/a.test.mjs", "ci/a.helper.mjs"], { cwd: repo });
+    const renameVerdict = await runVerifyBatch(repo, baseline, catalog, { workers: 1 });
+    assert.equal(renameVerdict.ok, false);
+    assert.equal(renameVerdict.affectedRerun, 1);
+    assert.equal(renameVerdict.regressions[0].rule, "LOST_CATCH");
+
+    execFileSync("git", ["mv", "ci/a.helper.mjs", "ci/a.test.mjs"], { cwd: repo });
+    rmSync(join(repo, "test/helpers/h.mjs"));
+    const helperVerdict = await runVerifyBatch(repo, baseline, catalog, { workers: 1 });
+    assert.equal(helperVerdict.ok, false);
+    assert.equal(helperVerdict.affectedRerun, 1);
+    assert.equal(helperVerdict.regressions[0].rule, "LOST_CATCH");
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("buildSpecimens, verifyResults, and runVerifyBatch disambiguate colliding paths and reject duplicate IDs", async () => {
+  const repo = initTempGitRepo("two-judge-collide-");
+  mkdirSync(join(repo, "src/a"), { recursive: true });
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  try {
+    writeFileSync(join(repo, "src/a-b.mjs"), "export const ok = true;\n");
+    writeFileSync(join(repo, "src/a/b.mjs"), "export const ok = true;\n");
+    writeFileSync(
+      join(repo, "ci/a-b.test.mjs"),
+      'import { ok } from "../src/a-b.mjs";\nif (!ok) throw new Error("a-b");\n',
+    );
+    writeFileSync(
+      join(repo, "ci/b.test.mjs"),
+      'import { ok } from "../src/a/b.mjs";\nif (!ok) throw new Error("a/b");\n',
+    );
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    const catalog = buildSpecimens(repo, {
+      productFiles: ["src/a-b.mjs", "src/a/b.mjs"],
+      includeHistorical: false,
+      includeCurated: false,
+    });
+    assert.equal(catalog.specimens.length, 2);
+    assert.notEqual(catalog.specimens[0].id, catalog.specimens[1].id);
+
+    const baseline = await runJudge(repo, catalog, { workers: 1 });
+    assert.equal(baseline.complete, true);
+    assert.equal(baseline.summary.caught, 2);
+
+    rmSync(join(repo, "ci/a-b.test.mjs"));
+    const current = await runJudge(repo, catalog, { workers: 1 });
+    const fullVerdict = verifyResults(baseline, current);
+    assert.equal(fullVerdict.ok, false);
+    assert.equal(fullVerdict.regressions[0].rule, "LOST_CATCH");
+
+    const batchVerdict = await runVerifyBatch(repo, baseline, catalog, { workers: 1 });
+    assert.equal(batchVerdict.ok, false);
+    assert.equal(batchVerdict.regressions[0].rule, "LOST_CATCH");
+
+    const dupResults = {
+      complete: true,
+      results: [
+        { ...baseline.results[0], id: "DUP-1", status: "caught" },
+        { ...baseline.results[1], id: "DUP-1", status: "caught" },
+      ],
+    };
+    const dupVerify = verifyResults(dupResults, {
+      complete: true,
+      results: [
+        { ...baseline.results[0], id: "DUP-1", status: "uncaught", catchingFiles: [] },
+        { ...baseline.results[1], id: "DUP-1", status: "caught" },
+      ],
+    });
+    assert.equal(dupVerify.ok, false);
+    assert.ok(dupVerify.regressions.some((r) => r.rule === "DUPLICATE_SPECIMEN_ID"));
+
+    const dupBatch = await runVerifyBatch(
+      repo,
+      dupResults,
+      {
+        specimens: [
+          { ...catalog.specimens[0], id: "DUP-1" },
+          { ...catalog.specimens[1], id: "DUP-1" },
+        ],
+      },
+      { workers: 1 },
+    );
+    assert.equal(dupBatch.ok, false);
+    assert.ok(dupBatch.regressions.some((r) => r.rule === "DUPLICATE_SPECIMEN_ID"));
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("runJudge fails closed when onlyIds includes an unknown specimen ID", async () => {
+  const repo = initTempGitRepo("two-judge-only-ids-");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  try {
+    writeFileSync(join(repo, "src/auth.mjs"), "export const ok = true;\n");
+    writeFileSync(
+      join(repo, "ci/a.test.mjs"),
+      'import { ok } from "../src/auth.mjs";\nif (!ok) throw new Error("fail");\n',
+    );
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    const catalog = buildSpecimens(repo, {
+      productFiles: ["src/auth.mjs"],
+      includeHistorical: false,
+      includeCurated: false,
+    });
+    const validId = catalog.specimens[0].id;
+    const out = await runJudge(repo, catalog, {
+      workers: 1,
+      onlyIds: new Set([validId, "missing"]),
+    });
+    assert.equal(out.complete, false);
+    assert.ok(out.incompleteReasons.includes("missing-requested-ids:1"));
+    assert.deepEqual(out.omissions.missingRequestedIds, ["missing"]);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("extractHistoricalFixes and runJudge exclude Playwright-importing Node tests and audit-area protects shell-only tests", async () => {
+  const repo = initTempGitRepo("two-judge-browser-shell-");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  mkdirSync(join(repo, "bin"), { recursive: true });
+  try {
+    writeFileSync(join(repo, "bin/check.sh"), "echo ready\n");
+    writeFileSync(
+      join(repo, "ci/sh.test.mjs"),
+      'import { execSync } from "node:child_process";\nif (execSync("sh bin/check.sh").toString().trim() !== "ready") throw new Error();\n',
+    );
+    writeFileSync(join(repo, "src/auth.mjs"), "export const ok = true;\n");
+    writeFileSync(
+      join(repo, "ci/a.test.mjs"),
+      'import { ok } from "../src/auth.mjs";\nif (!ok) throw new Error();\n',
+    );
+    writeFileSync(join(repo, "src/page.mjs"), "export const ok = false;\n");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    writeFileSync(join(repo, "src/page.mjs"), "export const ok = true;\n");
+    writeFileSync(
+      join(repo, "ci/browser.test.mjs"),
+      'import { chromium } from "playwright";\nimport { ok } from "../src/page.mjs";\nif (!ok) throw new Error();\nvoid chromium;\n',
+    );
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "fix: page (#410)"], { cwd: repo });
+
+    const pageCatalog = buildSpecimens(repo, {
+      productFiles: ["src/page.mjs"],
+      includeCurated: false,
+    });
+    const histSpec = pageCatalog.specimens.find((s) => s.kind === "historical-fix");
+    assert.ok(histSpec);
+    assert.deepEqual(histSpec.commitTests, []);
+
+    const pageOut = await runJudge(repo, pageCatalog, {
+      workers: 1,
+      priorityBySpecimen: new Map([[histSpec.id, ["ci/browser.test.mjs"]]]),
+    });
+    for (const r of pageOut.results) {
+      assert.deepEqual(r.catchingFiles, []);
+      assert.deepEqual(r.unrunPlaywrightCandidates, ["ci/browser.test.mjs"]);
+    }
+
+    const graph = buildDependencyGraph(repo);
+    const areaTests = ["ci/a.test.mjs", "ci/sh.test.mjs", "ci/browser.test.mjs"];
+    const productList = graph.testToProducts(areaTests);
+    assert.ok(productList.includes("bin/check.sh"));
+    const areaCatalog = buildSpecimens(repo, {
+      productFiles: productList,
+      includeHistorical: false,
+      includeCurated: false,
+    });
+    const areaOut = await runJudge(repo, areaCatalog, { workers: 1 });
+    const analysis = analyzeRedundancy(repo, areaTests, areaOut, new Set(), { graph });
+    assert.deepEqual(analysis.zeroCatch, []);
+    assert.deepEqual(analysis.notExecutedByJudge.map((x) => x.file).sort(), [
+      "ci/browser.test.mjs",
+      "ci/sh.test.mjs",
+    ]);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("runJudge isolates worker files from source fixtures and preserves caller-owned workDir files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "two-judge-iso-"));
+  const repo = join(dir, "repo");
+  const workDir = join(dir, "work");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  mkdirSync(workDir, { recursive: true });
+  try {
+    writeFileSync(join(repo, "fixture"), "original\n");
+    writeFileSync(join(repo, "src/auth.mjs"), "export const ok = true;\n");
+    writeFileSync(
+      join(repo, "ci/write.test.mjs"),
+      'import "../src/auth.mjs";\nimport { writeFileSync } from "node:fs";\nwriteFileSync("fixture", "worker\\n");\n',
+    );
+    writeFileSync(join(workDir, "keep"), "caller-data\n");
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: repo });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: repo });
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    const catalog = buildSpecimens(repo, {
+      productFiles: ["src/auth.mjs"],
+      includeHistorical: false,
+      includeCurated: false,
+    });
+    await runJudge(repo, catalog, { workers: 1, workDir });
+    assert.equal(readFileSync(join(repo, "fixture"), "utf8"), "original\n");
+    assert.equal(existsSync(join(workDir, "keep")), true);
+    assert.equal(readFileSync(join(workDir, "keep"), "utf8"), "caller-data\n");
+    assert.deepEqual(readdirSync(workDir), ["keep"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("SIGINT and SIGTERM terminate delayed child test processes and clean up worker dirs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "two-judge-sig-"));
+  const repo = join(dir, "repo");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "ci"), { recursive: true });
+  try {
+    copyFileSync(join(REPO_ROOT, "ci/test-judge.mjs"), join(repo, "ci/test-judge.mjs"));
+    copyFileSync(
+      join(REPO_ROOT, "ci/mutation-sessions-join.mjs"),
+      join(repo, "ci/mutation-sessions-join.mjs"),
+    );
+    symlinkSync(join(REPO_ROOT, "node_modules"), join(dir, "node_modules"));
+    writeFileSync(join(repo, "src/auth.mjs"), "export const ok = true;\n");
+    writeFileSync(
+      join(repo, "ci/write.test.mjs"),
+      [
+        'import "../src/auth.mjs";',
+        'import { writeFileSync } from "node:fs";',
+        'writeFileSync(process.env.JUDGE_MARK, "started");',
+        'setTimeout(() => writeFileSync(process.env.JUDGE_MARK, "finished"), 600);',
+        "",
+      ].join("\n"),
+    );
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: repo });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: repo });
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    const catalogPath = join(dir, "catalog.json");
+    const catalog = buildSpecimens(repo, {
+      productFiles: ["src/auth.mjs"],
+      includeHistorical: false,
+      includeCurated: false,
+    });
+    writeFileSync(catalogPath, JSON.stringify(catalog));
+
+    for (const [sig, expectedCode] of [
+      ["SIGINT", 130],
+      ["SIGTERM", 143],
+    ]) {
+      const marker = join(dir, `${sig}.mark`);
+      const child = spawn(
+        process.execPath,
+        [
+          "ci/test-judge.mjs",
+          "run",
+          "--workers",
+          "1",
+          "--specimens",
+          catalogPath,
+          "--allowed-tests",
+          "ci/write.test.mjs",
+        ],
+        {
+          cwd: repo,
+          env: { ...process.env, JUDGE_MARK: marker },
+          stdio: "ignore",
+        },
+      );
+      const exitPromise = new Promise((resolveExit) => {
+        child.on("exit", (code) => resolveExit(code));
+      });
+      const deadline = Date.now() + 10_000;
+      while (!existsSync(marker) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.equal(existsSync(marker), true, `marker should be written before ${sig}`);
+      assert.equal(readFileSync(marker, "utf8"), "started");
+      child.kill(sig);
+      const code = await exitPromise;
+      assert.equal(code, expectedCode);
+      await new Promise((r) => setTimeout(r, 800));
+      assert.equal(readFileSync(marker, "utf8"), "started");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("runJudge attributes Vitest unhandled async rejections alongside synchronous failures even with ANSI colors", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "two-judge-vitest-async-"));
+  const repo = join(dir, "repo");
+  mkdirSync(join(repo, "src"), { recursive: true });
+  mkdirSync(join(repo, "test"), { recursive: true });
+  mkdirSync(join(repo, "node_modules/.bin"), { recursive: true });
+  try {
+    symlinkSync(join(REPO_ROOT, "node_modules"), join(dir, "node_modules"));
+    symlinkSync(join(dir, "node_modules/.bin/vitest"), join(repo, "node_modules/.bin/vitest"));
+    writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+    writeFileSync(join(repo, "src/auth.mjs"), "export const ok = true;\n");
+    writeFileSync(
+      join(repo, "test/late.test.mjs"),
+      [
+        'import { test } from "vitest";',
+        'import { ok } from "../src/auth.mjs";',
+        'test("async", async () => {',
+        '  if (!ok) Promise.reject(new Error("late"));',
+        "  await new Promise((r) => setTimeout(r, 60));",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(repo, "test/sync.test.mjs"),
+      [
+        'import { expect, test } from "vitest";',
+        'import { ok } from "../src/auth.mjs";',
+        'test("sync", () => expect(ok).toBe(true));',
+        "",
+      ].join("\n"),
+    );
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: repo });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: repo });
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+
+    const catalog = buildSpecimens(repo, {
+      productFiles: ["src/auth.mjs"],
+      includeHistorical: false,
+      includeCurated: false,
+    });
+    const prevForceColor = process.env.FORCE_COLOR;
+    process.env.FORCE_COLOR = "1";
+    let out;
+    try {
+      out = await runJudge(repo, catalog, {
+        workers: 1,
+        allowedTests: ["test/late.test.mjs", "test/sync.test.mjs"],
+      });
+    } finally {
+      if (prevForceColor === undefined) delete process.env.FORCE_COLOR;
+      else process.env.FORCE_COLOR = prevForceColor;
+    }
+    assert.equal(out.complete, true);
+    assert.deepEqual(out.results[0].catchingFiles, ["test/late.test.mjs", "test/sync.test.mjs"]);
+    assert.ok(out.results[0].catchingTests["test/sync.test.mjs"].includes("sync"));
+    assert.ok(
+      out.results[0].catchingTests["test/late.test.mjs"].some((m) =>
+        m.startsWith("[unhandled-error]"),
+      ),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("generateAstMutantsForFile skips child mutations inside loop-exit guards and loop assignments", () => {
+  const sample = [
+    "export function loopSample(items: number[], needle: number) {",
+    "  let cursor = 0;",
+    "  while (cursor < items.length) {",
+    "    const found = items.indexOf(needle, cursor);",
+    "    if (found === -1) break;",
+    "    cursor = found + 1;",
+    "  }",
+    "  while (true) {",
+    "    if (cursor === 0) break;",
+    "  }",
+    "  return cursor;",
+    "}",
+    "",
+  ].join("\n");
+  const edits = generateAstMutantsForFile("src/loop.ts", sample, 0);
+  const loopControlLines = edits.filter((e) => e.line === 5 || e.line === 6 || e.line === 9);
+  assert.deepEqual(loopControlLines, []);
+
+  const searchPath = join(REPO_ROOT, "src/events/search-context.ts");
+  if (existsSync(searchPath)) {
+    const searchSrc = readFileSync(searchPath, "utf8");
+    const searchEdits = generateAstMutantsForFile("src/events/search-context.ts", searchSrc, 30);
+    assert.ok(searchEdits.length > 0);
+    const unsafeBreakEdits = searchEdits.filter((e) => e.line === 25);
+    assert.deepEqual(unsafeBreakEdits, []);
   }
 });
