@@ -1,5 +1,3 @@
-import { isSingleEventCalendarPath } from "./kit-event-calendar-route";
-
 export const KIT_EVENT_COLLECTION_ROUTE = {
   method: "GET",
   path: "/events.json",
@@ -15,7 +13,7 @@ export const KIT_EVENT_JSON_ROUTE = {
   dynamic: {
     id: "/events/[key]",
     encoding: "decoded",
-    matches: (decoded: string) =>
-      /^\/events\/[^/]+$/.test(decoded) && !isSingleEventCalendarPath(decoded),
+    // Match singleCalendarPath's line-break exclusion so malformed .ics keys keep the detail JSON refusal.
+    matches: (decoded: string) => /^\/events\/(?![^/\r\n\u2028\u2029]+\.ics$)[^/]+$/.test(decoded),
   },
 } as const;
