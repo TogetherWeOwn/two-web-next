@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import type { AccessEntry } from "../src/access-log";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import type { Db } from "../src/db/index";
 import { LIVE_ISLAND } from "../src/discord-live/page";
@@ -126,7 +126,7 @@ function harness(options: HarnessOptions = {}) {
   const rotations: { oldHash: string; expiresAt: Date }[] = [];
   const deps: HookDispatchDeps = {
     appUrl: APP_URL,
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     manifest: TEST_MANIFEST,
     sessionFor: kitSessionBridge(env),
     eventDetailRotationFor: kitDocumentRotationFor(env),
@@ -563,7 +563,7 @@ describe("route ownership", () => {
     const { cookie, token } = await mint(store, MEMBER);
     const deps: HookDispatchDeps = {
       appUrl: APP_URL,
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       sessionFor: kitSessionBridge(env),
       eventDetailRotationFor: kitDocumentRotationFor(env),
       accessSink: async () => async () => true,

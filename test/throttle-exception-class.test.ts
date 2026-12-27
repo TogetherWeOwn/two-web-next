@@ -1,19 +1,17 @@
-import { Hono } from "hono";
+import { requestContext } from "../src/http/context";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Env } from "../src/env";
-import { throttle, type EnvWithThrottle } from "../src/throttle";
+import { throttleGuard, type EnvWithThrottle } from "../src/throttle";
 
 afterEach(() => vi.restoreAllMocks());
 
 async function failWith(thrown: unknown) {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   warn.mockClear();
-  const app = new Hono<{ Bindings: Env }>();
-  app.post("/x", throttle("probe", 1), (c) => c.text("ok"));
   const env = {
     THROTTLE_STORE: () => Promise.reject(thrown),
   } as unknown as EnvWithThrottle;
-  const res = await app.request("/x", { method: "POST" }, env);
+  const c = requestContext(new Request("https://two.test/x", { method: "POST" }), { env });
+  const res = (await throttleGuard(c, "probe", 1)) ?? c.text("ok");
   const line = warn.mock.calls.find(
     ([msg]) => msg === "Throttle store failed; allowing the request.",
   );

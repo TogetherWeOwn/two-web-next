@@ -2,7 +2,7 @@
 // route-inventory: GET /admin/join-attempts
 // route-inventory: GET /admin/join-attempts/:id
 
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { activityLog, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";

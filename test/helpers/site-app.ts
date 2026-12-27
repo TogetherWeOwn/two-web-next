@@ -19,7 +19,12 @@ const server = () =>
   })());
 
 export const siteApp = {
-  async fetch(request: Request, env: object = {}, ctx?: Pick<ExecutionContext, "waitUntil">) {
+  async fetch(
+    request: Request,
+    env: object = {},
+    ctx?: Pick<ExecutionContext, "waitUntil"> &
+      Partial<Pick<ExecutionContext, "passThroughOnException" | "props">>,
+  ) {
     const kit = await server();
     const response = await worker.run({ env: env as Env, ctx }, () =>
       kit.respond(request, { getClientAddress: () => "192.0.2.1" }),
@@ -30,13 +35,14 @@ export const siteApp = {
     input: string | Request | URL,
     init?: RequestInit,
     env?: object,
-    ctx?: Pick<ExecutionContext, "waitUntil">,
+    ctx?: Pick<ExecutionContext, "waitUntil"> &
+      Partial<Pick<ExecutionContext, "passThroughOnException" | "props">>,
   ) {
     const url =
       typeof input === "string"
         ? new URL(input, (env as Env | undefined)?.APP_URL ?? "http://localhost")
         : input;
-    return siteApp.fetch(new Request(url, init), env, ctx);
+    return siteApp.fetch(url instanceof Request && !init ? url : new Request(url, init), env, ctx);
   },
 };
 

@@ -1,4 +1,3 @@
-export { registerErrorHandlers } from "./error-registration";
 export {
   badRequest,
   clampOutageRetryAfter,

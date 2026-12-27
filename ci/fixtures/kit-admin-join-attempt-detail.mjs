@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMBER_CUTOVER_VARS } from "../kit-cutover-evidence.mjs";
 import {
   parseRenderedPage,
   renderedAttribute,
@@ -12,7 +11,6 @@ import {
 
 const listPath = "/admin/join-attempts";
 const appUrl = "https://two-web-kit-cutover-proof-1-1.join-attempt-fixture.workers.dev";
-const profileHeader = "x-fixture-join-attempt-admin";
 
 export async function startJoinAttemptDetailFixture({ worker, scratch, start }) {
   const entry = join(scratch, "kit-admin-join-attempt-detail.mjs");
@@ -32,12 +30,9 @@ export default {
     if (request.method !== "GET" || !/^\\/admin\\/join-attempts\\/\\d+$/.test(local.pathname)) {
       return new Response(null, { status: 404 });
     }
-    const admin = request.headers.get(${JSON.stringify(profileHeader)});
-    if (admin !== "true" && admin !== "false") return new Response(null, { status: 400 });
-    const bindings = { ...env, KIT_ROUTE_ADMIN: admin, APP_URL: ${JSON.stringify(appUrl)} };
+    const bindings = { ...env, APP_URL: ${JSON.stringify(appUrl)} };
     const url = new URL(local.pathname + local.search, bindings.APP_URL);
     const document = new Request(url, request);
-    document.headers.delete(${JSON.stringify(profileHeader)});
     document.headers.set("host", url.host);
     if (document.headers.get("origin") === local.origin) document.headers.set("origin", url.origin);
     const response = await withEnv(bindings, () => worker.fetch(document, bindings, context));
@@ -47,7 +42,7 @@ export default {
 };
 `,
   );
-  return start(entry, EMBER_CUTOVER_VARS);
+  return start(entry, {});
 }
 
 export async function assertJoinAttemptDetailParity({
@@ -91,20 +86,12 @@ export async function assertJoinAttemptDetailParity({
     const missingPath = `${listPath}/${missingId}`;
     const member = await session(sql, memberId, false);
 
-    for (const [owned, moderatorId] of [
-      [false, moderatorIds[0]],
-      [true, moderatorIds[1]],
-    ]) {
-      const target = {
-        ...worker,
-        name: owned ? "Cutover Admin on" : "Cutover Admin off",
-        headers: { [profileHeader]: String(owned) },
-      };
+    for (const moderatorId of moderatorIds) {
+      const target = worker;
       async function read(path, status, cookie, heading) {
         const label = `${target.name} ${status} ${path}`;
         const response = await visit(target, path, status, {
           headers: { accept: "text/html", cookie },
-          owned,
         });
         const { headers, text } = response;
         assert.match(headers.get("content-type") ?? "", /^text\/html\b/i, label);

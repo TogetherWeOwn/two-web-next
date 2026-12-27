@@ -32,7 +32,7 @@ const routes = [
 
 export function kitQueueRedispatchFamily(env: Env) {
   return {
-    flag: env.KIT_ROUTE_ADMIN_QUEUE_REDISPATCH ?? "true",
+    flag: "true",
     routes,
     crossOriginRefusal(request: Request, requestId: string) {
       const context = requestContext<QueuePreviewVars>(request, { env, path });

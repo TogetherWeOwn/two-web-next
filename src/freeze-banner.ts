@@ -1,7 +1,3 @@
-import type { Context, Next } from "hono";
-
-type Ctx = Context<any>;
-
 export const FREEZE_BANNER_TESTID = "freeze-banner";
 
 export function freezeBannerEnabled(env: { FREEZE_BANNER_ENABLED?: string }): boolean {
@@ -49,12 +45,4 @@ export async function withFreezeBanner(
       headers: response.headers,
     },
   );
-}
-
-export async function freezeBanner(c: Ctx, next: Next): Promise<void> {
-  await next();
-  const res = await withFreezeBanner(c.req.raw, c.req.path, c.env, c.res);
-  if (res === c.res) return;
-  c.res = undefined;
-  c.res = res;
 }

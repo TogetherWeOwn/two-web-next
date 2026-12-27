@@ -9,7 +9,7 @@ const routes = [
 ] as const;
 
 export function kitAgentEventsFamily() {
-  return { flag: env.KIT_ROUTE_AGENT_EVENTS ?? "true", routes };
+  return { flag: "true", routes };
 }
 
 export async function respondToAgentEvents({

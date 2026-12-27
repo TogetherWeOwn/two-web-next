@@ -5,8 +5,7 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "types": ["$app/types", "@cloudflare/workers-types"],
-    "jsx": "react-jsx",
-    "jsxImportSource": "hono/jsx"
+    "jsx": "preserve"
   },
   "include": ["src", "*"],
   "exclude": ["src/service-worker"]

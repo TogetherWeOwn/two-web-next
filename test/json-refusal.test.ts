@@ -1,18 +1,14 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { describe, expect, it } from "vitest";
 import { REFUSAL_CODES, jsonRefusal } from "../src/json-refusal";
 
 function app(requestId?: string) {
-  const a = new Hono<{ Bindings: import("../src/env").Env; Variables: { requestId: string } }>();
-  a.use("*", async (c, next) => {
-    if (requestId !== undefined) c.set("requestId", requestId);
-    await next();
+  return errorFixture((c) => {
+    c.set("requestId", requestId);
+    return c.req.path === "/extra"
+      ? jsonRefusal(c, "invalid", 422, { fields: { status: ["status is invalid"] } })
+      : jsonRefusal(c, "forbidden", 403);
   });
-  a.get("/plain", (c) => jsonRefusal(c, "forbidden", 403));
-  a.get("/extra", (c) =>
-    jsonRefusal(c, "invalid", 422, { fields: { status: ["status is invalid"] } }),
-  );
-  return a;
 }
 
 describe("jsonRefusal", () => {
@@ -22,7 +18,7 @@ describe("jsonRefusal", () => {
     expect(await res.json()).toEqual({ error: "forbidden", request_id: "0123456789abcdef-LHR" });
   });
 
-  it("omits request_id without a requestLog context", async () => {
+  it("omits request_id without a request ID", async () => {
     expect(await (await app().request("/plain")).json()).toEqual({ error: "forbidden" });
   });
 

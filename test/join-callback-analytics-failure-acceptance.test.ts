@@ -2,10 +2,10 @@
 // route-inventory: GET /join/discord
 // route-inventory: GET /join/callback
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
 import { recordAttempt } from "../src/join/service";
-import type { JoinRouteDeps } from "../src/join/route";
+import type { JoinRouteDeps } from "../src/join/route-shared";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 
 const MOD_ROLE = "1546777856984481792";

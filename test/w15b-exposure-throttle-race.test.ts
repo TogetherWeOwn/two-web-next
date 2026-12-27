@@ -8,7 +8,7 @@
 // route-inventory: POST /events/:key/cancel
 // route-inventory: GET /events.json
 // route-inventory: PATCH /members/:user
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";

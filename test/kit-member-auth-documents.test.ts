@@ -1,6 +1,6 @@
-import { parseSigned } from "hono/utils/cookie";
+import { parseSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { resolveRouteOwner } from "../src/route-ownership";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -178,7 +178,7 @@ describe("released Kit member documents: real ownership, bridge, audit and SSR",
     expect(resolveRouteOwner({ method: "GET", path: BOARD })).toBe("kit");
     expect(resolveRouteOwner({ method: "GET", path: "/profile" })).toBe("kit");
     expect(resolveRouteOwner({ method: "GET", path: OTHER_PROFILE })).toBe("kit");
-    expect(resolveRouteOwner({ method: "PATCH", path: OTHER_PROFILE })).toBe("hono");
+    expect(resolveRouteOwner({ method: "PATCH", path: OTHER_PROFILE })).toBe("unmatched");
   });
 });
 

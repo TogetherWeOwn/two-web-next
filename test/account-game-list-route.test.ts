@@ -251,7 +251,7 @@ describe("Kit hook dispatch of /account/games", () => {
   ] as const)("%o routes to %s", async (flags, owner) => {
     const request = post("game=alpha&list=wishlist");
     const route = vi.fn(async () => new Response(null, { status: 303 }));
-    const honoFetch = vi.fn(async () => new Response("Not found", { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response("Not found", { status: 404 }));
     const response = await dispatchHookRequest(
       {
         request,
@@ -260,11 +260,16 @@ describe("Kit hook dispatch of /account/games", () => {
         isDataRequest: false,
         locals: {},
       },
-      { appUrl: origin, apiFamilies: [kitAccountGameListFamily(flags)], honoFetch, resolve: route },
+      {
+        appUrl: origin,
+        apiFamilies: [kitAccountGameListFamily(flags)],
+        resolveUnmatched,
+        resolve: route,
+      },
     );
     expect(response.status).toBe(owner === "kit" ? 303 : 404);
     expect(route).toHaveBeenCalledTimes(owner === "kit" ? 1 : 0);
-    expect(honoFetch).toHaveBeenCalledTimes(owner === "kit" ? 0 : 1);
+    expect(resolveUnmatched).toHaveBeenCalledTimes(owner === "kit" ? 0 : 1);
   });
 });
 

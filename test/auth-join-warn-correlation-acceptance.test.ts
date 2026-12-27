@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import {
   captureDiagnosticStream,
@@ -10,7 +10,7 @@ import {
 import { createMemorySessionStore } from "../src/sessions";
 import type { Sql } from "../src/sessions";
 import type { Env } from "../src/env";
-import type { EnvWithJoin } from "../src/join/route";
+import type { EnvWithJoin } from "../src/join/route-shared";
 import { knownRoster } from "./helpers/known-roster";
 
 const TOK = "***synthetic-access-7f3a***";

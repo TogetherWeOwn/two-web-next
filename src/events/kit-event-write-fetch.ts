@@ -5,7 +5,7 @@ import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
 import { safeRequestId } from "../http/request-log";
 import { crossOriginRefusal } from "../same-origin";
-import { readContextSession } from "../session-hono";
+import { readEventSession } from "./read-session";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { eventWriteTarget } from "./kit-event-write-routes";
 import { rsvpHandlers } from "./routes-rsvp";
@@ -45,7 +45,7 @@ export async function fetchKitEventWrite(
   request: Request,
   env: Env,
   requestId?: string,
-  readSession: SessionReader = (c) => readContextSession(c, false),
+  readSession: SessionReader = (c) => readEventSession(c.req.raw, c.env, c.res.headers, false),
 ): Promise<Response> {
   const c = eventWriteContext(request, env, requestId);
   const method = request.method;

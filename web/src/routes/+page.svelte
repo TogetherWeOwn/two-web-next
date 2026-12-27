@@ -12,6 +12,7 @@ import { groupTeaserEvents } from "../../../src/events/teaser-groups";
 import { featuredImageSrc } from "../../../src/featured-image";
 import type { HomeNotice } from "../../../src/home-copy";
 import {
+  OWN_RSVP_COPY,
   SPOTS_LEFT_TESTID,
   cardTimeLabel,
   goingCountText,
@@ -70,7 +71,6 @@ const nextOwnEvent = $derived(
         .sort((a, b) => a.event.startsAt.getTime() - b.event.startsAt.getTime())[0]
     : undefined,
 );
-const rsvpLabel = { going: "Going", waitlisted: "Waitlisted" };
 function eventHref(event: HomeUpcomingRow) {
   if (event.source === "canonical") return `/e/${encodeURIComponent(event.eventKey)}`;
   return session?.member ? inviteUrl : "/join";
@@ -106,7 +106,7 @@ const nextVoiceEvent = $derived.by(() => {
 {/snippet}
 
 {#snippet rsvpTag(status: "going" | "waitlisted")}
-  <span class="ember-tag" data-status={status}>{rsvpLabel[status]}</span>
+  <span class="ember-tag" data-status={status}>{OWN_RSVP_COPY[status]}</span>
 {/snippet}
 
 {#snippet schedulePanel()}

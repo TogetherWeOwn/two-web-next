@@ -60,7 +60,6 @@ export const error = (status) => { page.status = status; return render(ErrorPage
     platform: "node",
     format: "esm",
     write: false,
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },
     banner: {

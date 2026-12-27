@@ -1,6 +1,6 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
-import rawApp from "../src/index";
+import rawApp from "./helpers/site-app";
 import app from "./app";
 import { robotsTagFor, SECURITY_HEADERS } from "../src/headers";
 import { robotsTagFor as robotsDecision } from "../src/http/robots";
@@ -514,8 +514,7 @@ describe("security headers per route class", () => {
   });
 
   it("never emits Strict-Transport-Security from the app: the edge owns HSTS (TOG-8729)", async () => {
-    // Hono defaults strictTransportSecurity on; src/index.tsx explicitly
-    // disables it, so a local dev server can never pin a machine to HTTPS.
+    // Local servers must never pin a development machine to HTTPS.
     for (const path of ["/", "/about", "/up"]) {
       const res = await app.request(path, {}, env);
       expect(res.headers.get("Strict-Transport-Security"), path).toBeNull();
@@ -574,10 +573,7 @@ describe("URL freeze + no soft 404s", () => {
   });
 });
 
-// * The nginx template has no Workers equivalent: the edge (Cloudflare)
-// owns HSTS there, so this card explicitly disables Hono's default HSTS
-// (strictTransportSecurity: false in src/index.tsx) and pins its absence
-// instead of asserting on a file that does not exist.
+// Cloudflare owns HSTS. The mapping below checks its absence from app responses.
 describe("mapping table", () => {
   it("names only sections that exist in this file", async () => {
     const { readFileSync } = await import("node:fs");

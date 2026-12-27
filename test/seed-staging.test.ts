@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { QA_IDENTITIES, STAGING_APP_URL } from "../src/qa";
 import { eventKeyAllowed } from "../src/events/keys";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";

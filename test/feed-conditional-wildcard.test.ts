@@ -1,11 +1,13 @@
-import { Hono } from "hono";
+import { readEventSession } from "../src/events/read-session";
+import { siteApp as app } from "./helpers/site-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import type { Env, Session } from "../src/env";
+import type { Session } from "../src/env";
 import { getEventRow, listFeed } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+
+vi.mock("../src/events/read-session", () => ({ readEventSession: vi.fn() }));
 
 vi.mock("../src/events/reads", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/reads")>()),
@@ -70,11 +72,7 @@ const moderator: Session = {
   member: true,
   moderator: true,
 };
-const readSession = vi.fn<() => Promise<Session | null>>();
-const readFragmentSession = vi.fn<() => Promise<Session | null>>();
-const app = new Hono<{ Bindings: Env }>();
-app.onError(() => new Response("Synthetic read failure", { status: 500 }));
-registerEventRoutes(app, readSession, readFragmentSession);
+const readSession = vi.mocked(readEventSession);
 const req = (path: string, validator?: string, bindings = env) =>
   app.request(
     path,
@@ -91,7 +89,6 @@ beforeEach(() => {
   vi.mocked(listFeed).mockResolvedValue([row]);
   vi.mocked(getEventRow).mockResolvedValue(row);
   readSession.mockResolvedValue(null);
-  readFragmentSession.mockResolvedValue(null);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -129,7 +126,6 @@ describe("successful public feeds accept the wildcard after reading the represen
       ).toBe(dbIdentity);
       expect(vi.mocked(listFeed).mock.calls.at(-1)![1]).toEqual(["published", "cancelled"]);
       expect(readSession).not.toHaveBeenCalled();
-      expect(readFragmentSession).not.toHaveBeenCalled();
     });
   }
 });
@@ -154,7 +150,7 @@ describe("readable per-event ICS accepts the wildcard only after admission", () 
       ).toBe(dbIdentity);
       expect(vi.mocked(getEventRow).mock.calls.at(-1)![1]).toBe(KEY);
       expect(readSession).toHaveBeenCalledTimes(status === "draft" ? 2 : 0);
-      expect(readFragmentSession).not.toHaveBeenCalled();
+      for (const call of readSession.mock.calls) expect(call[3]).toBe(true);
     },
   );
 });
@@ -233,7 +229,10 @@ describe("wildcards never replace a denial, missing representation or read failu
     vi.mocked(getEventRow).mockRejectedValue(new Error("synthetic read failure"));
     const response = await req(path, "*");
     expect(response.status).toBe(500);
-    expect(await response.text()).toBe("Synthetic read failure");
+    expect(response.headers.get("cache-control")).toBe("no-store, private");
+    const page = await response.text();
+    expect(page).toContain('id="error-heading"');
+    expect(page).not.toContain("synthetic read failure");
     expect(response.headers.get("etag")).toBeNull();
   });
 });

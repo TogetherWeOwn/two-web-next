@@ -1,10 +1,9 @@
 import { renderCalCard, renderMonthGrid } from "./helpers/event-pages";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env, Session } from "../src/env";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 
-import { registerEventRoutes } from "./helpers/events-app";
+import { eventPages } from "./helpers/events-app";
 import { listCalendarPast, listUpcoming, listUpcomingForMonth } from "../src/events/reads";
 import type { CalRow } from "../src/events/pages-calendar-row";
 import { loadEventsPage } from "../src/kit-events";
@@ -172,22 +171,18 @@ describe("cancelled MonthGrid acceptance", () => {
 });
 
 let member = false;
-const session = (): Session | null =>
+const session = (): (Session & { userId: string }) | null =>
   member
     ? {
         id: "123456789012345678",
+        userId: "123456789012345678",
         username: "Fixture member",
         avatar: null,
         member: true,
         moderator: false,
       }
     : null;
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => session(),
-  async () => session(),
-);
+const app = eventPages(async () => session());
 const fixtureDb = {} as import("../src/db/index").Db;
 const discordSource = {
   upcoming: async () => [discordScheduleEvent()],

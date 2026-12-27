@@ -1,18 +1,20 @@
 import { createHash } from "node:crypto";
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
+import { readEventSession } from "../src/events/read-session";
+import { siteApp as app } from "./helpers/site-app";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { listFeed } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
 import {
   createMemberDataFixture,
   testDatabaseUrl,
   type MemberDataFixture,
 } from "./helpers/member-data-db";
+
+vi.mock("../src/events/read-session", () => ({ readEventSession: vi.fn() }));
 
 const raw = process.env.DATABASE_URL;
 const url = raw ? testDatabaseUrl(raw).href : undefined;
@@ -57,9 +59,7 @@ it("requests an explicit total order in SQL, with starts_at before the immutable
 describe.skipIf(!url)("equal-start subscription feeds (isolated test DB)", () => {
   let fixture: MemberDataFixture;
   let env: Env;
-  const readSession = vi.fn(async () => null);
-  const app = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(app, readSession, readSession);
+  const readSession = vi.mocked(readEventSession);
   const request = (path: string, validator?: string) =>
     app.request(
       path,

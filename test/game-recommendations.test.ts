@@ -8,7 +8,7 @@ const first = {
   authorized: true,
   wishlist: [game(3, "kestrel-run")],
   ignored: [game(4, "quiet-harbor")],
-  owned: [game(5, "lantern-moor")],
+  owned: { complete: true as const, games: [game(5, "lantern-moor")] },
   hidden: [game(6, "ember-ward")],
 };
 const second = {
@@ -16,7 +16,7 @@ const second = {
   authorized: true,
   wishlist: [game(7, "cloud-bridge")],
   ignored: [],
-  owned: [],
+  owned: { complete: true as const, games: [] },
   hidden: [],
 };
 const observedAt = "2026-12-01T12:00:00.000Z";
@@ -95,6 +95,18 @@ describe("private wishlist recommendations", () => {
       evidence: "partial",
       observedAt,
       matches: [{ igdbId: 8, sharedGenres: ["Racing"] }],
+    });
+  });
+
+  it("marks recommendations partial when the owned Steam list is cut off", () => {
+    const cutOff = { ...first, owned: { complete: false as const, shown: first.owned.games } };
+    expect(recommendGames(first.memberId, cutOff, catalog)).toStrictEqual({
+      evidence: "partial",
+      observedAt,
+      matches: [
+        { igdbId: 9, sharedGenres: ["Arcade", "Racing"] },
+        { igdbId: 8, sharedGenres: ["Racing"] },
+      ],
     });
   });
 });

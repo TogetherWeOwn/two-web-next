@@ -32,7 +32,7 @@ const destination = (
   {title}
   canonical={canonicalUrl(appUrl, "/leaderboards/members")}
   robots="noindex, nofollow"
-  description={sparks ? "Members ranked by the voice rooms they sparked." : "Members ranked by events attended."}
+  description={sparks ? "Members ranked by the voice rooms they sparked." : "Members ranked by events they answered going to."}
   theme="schedule"
   scheduleStyles={false}
   activeNav="leaderboard"

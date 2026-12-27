@@ -3,7 +3,7 @@ import { sql as drizzleSql } from "drizzle-orm";
 import { resolveReconciliation } from "../src/admin/reconciliation-resolution";
 import { createEvent, updateEvent } from "../src/admin/store";
 import type { EventFormInput } from "../src/admin/validation";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
