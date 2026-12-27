@@ -104,7 +104,7 @@ async function runBoundStatement<T>(
 type StatementOutcome<T> =
   | { kind: "ok"; value: T }
   | { kind: "failed"; error: unknown }
-  | { kind: "begin-lost"; error: unknown }
+  | { kind: "retryable-loss"; error: unknown }
   | { kind: "connection-lost"; error: unknown; loss: unknown };
 
 async function runReservedStatement<T>(
@@ -112,6 +112,7 @@ async function runReservedStatement<T>(
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
   begin = "begin",
+  afterGroupFailure = false,
 ): Promise<StatementOutcome<T>> {
   const pipelined = pipelinableRead(text);
   let open = false;
@@ -132,7 +133,10 @@ async function runReservedStatement<T>(
     return { kind: "ok", value: results[1] as T };
   } catch (error) {
     if (isConnectionLost(error)) {
-      if (!open) return { kind: "begin-lost", error };
+      // After a group SQL error the survivors run separately on this lease.
+      // Preserve the group's recovery unless the server actually blamed the SELECT.
+      const named = !isUnexplainedLoss(error) && (error as { index?: number }).index === 1;
+      if (!open || (afterGroupFailure && !named)) return { kind: "retryable-loss", error };
       return { kind: "connection-lost", error, loss: error };
     }
     // A cancelled COMMIT can leave PostgreSQL in a failed transaction. A grouped
@@ -204,10 +208,20 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
     if (queue.leases > 0) return;
     for (const read of queue.waiting.splice(0)) read.reject(queue.refusal ?? error);
   };
-  // A read runs here once: only reads not yet started go back when the connection is lost.
-  const runAlone = async (connection: BoundConnection, reads: QueuedRead[], queue: ReadQueue) => {
+  const runAlone = async (
+    connection: BoundConnection,
+    reads: QueuedRead[],
+    queue: ReadQueue,
+    afterGroupFailure = false,
+  ) => {
     for (const [i, read] of reads.entries()) {
-      const outcome = await runReservedStatement(connection, read.text, read.statement, read.begin);
+      const outcome = await runReservedStatement(
+        connection,
+        read.text,
+        read.statement,
+        read.begin,
+        afterGroupFailure,
+      );
       switch (outcome.kind) {
         case "ok":
           read.resolve(outcome.value);
@@ -215,8 +229,9 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
         case "failed":
           read.reject(outcome.error);
           break;
-        case "begin-lost":
-          // No batch was sent. Keep this read first on the next already queued lease.
+        case "retryable-loss":
+          // The next lease runs solo without another batch replay. A lost BEGIN
+          // can still move forward because no statement has been sent yet.
           queue.alone = true;
           queue.waiting.unshift(...reads.slice(i));
           rejectStranded(queue, outcome.error);
@@ -304,7 +319,7 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
         return;
       case "read-failed":
         outcome.culprit.reject(outcome.error);
-        await runAlone(connection, outcome.remaining, queue);
+        await runAlone(connection, outcome.remaining, queue, true);
         return;
       case "connection-lost":
         outcome.culprit?.read.reject(outcome.culprit.error);
