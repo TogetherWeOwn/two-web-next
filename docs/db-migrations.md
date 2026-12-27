@@ -310,17 +310,24 @@ owners or role memberships itself.
 
 ## Install or remove the readiness projection
 
-The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
-steps as a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
-It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
-journal, and accepts only `1033_session-roles-checked-at` or `1037_waitlist-offers`
-as the exact ledger end. Keep `1038` deferred.
-The readiness workflow uses `queue: max` in both shared lanes. Other workflows
-can still use GitHub's default policy and replace a pending entry when they queue.
+This procedure cannot run today.
+[`ci/db-readiness-projection.mjs`](../ci/db-readiness-projection.mjs) accepts only a
+ledger that ends at `1033_session-roles-checked-at` or `1037_waitlist-offers`.
+Production deploys apply the full journal, which runs past both, so `forward` and
+`undo` both refuse. Its manual workflow (`db-readiness-projection.yml`) was
+[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+The steps below record how it was designed to run.
 
-Set these pins in the `production` Environment:
+It was a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
+It used the [shared definition](web-readiness-projection.sql) outside the Drizzle
+journal and kept `1038` deferred. The workflow used `queue: max` in both shared
+lanes. Other workflows could still use GitHub's default policy and replace a
+pending entry when they queued.
 
-- `PRODUCTION_DB_READINESS_APPROVED_SHA` is the full dispatch commit.
+The workflow read these pins from the `production` Environment. It checked the
+approved commit itself and passed the rest to the tool:
+
+- `PRODUCTION_DB_READINESS_APPROVED_SHA` was the full dispatch commit.
 - `PRODUCTION_DB_READINESS_DATABASE_URL` uses the [pinned PlanetScale production host and branch](runbook.md#neon-web-schema-migrations-separate-operator-action)
   over direct TLS to `/postgres`, with the ledger owner's schema creation rights.
 - `PRODUCTION_DB_READINESS_PLAN` is JSON with `operation` (`forward` or `undo`),
@@ -336,7 +343,7 @@ Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
 direct timestamp access, and the view absent. For undo, restore that access and
 confirm the live binding. If another version serves, switch to the approved
 fallback with `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
-Then dispatch the separately approved undo. It checks direct access, 100% fallback
+Then run the separately approved undo. It checks direct access, 100% fallback
 traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
 Recheck `/up` and the ledger after the inverse.
 
