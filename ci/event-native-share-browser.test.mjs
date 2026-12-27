@@ -20,7 +20,7 @@ import {
 
 let browser;
 let kitCss;
-let kitSuggestionCss;
+let kitSourceCss;
 const evidence = process.env.EVENT_NATIVE_SHARE_EVIDENCE_DIR;
 const listEvidence =
   process.env.KIT_EVENT_LIST_EVIDENCE_DIR ??
@@ -49,7 +49,7 @@ before(async () => {
     base: kitSource,
     onDependency() {},
   });
-  kitSuggestionCss = [
+  kitSourceCss = [
     theme.build(["bg-lobby-surface", "font-sans", "text-lobby-ink"]),
     await readFile(resolve(kitSource, "lib/site-header.css"), "utf8"),
     await readFile(resolve(kitSource, "lib/event-detail.css"), "utf8"),
@@ -135,7 +135,7 @@ async function open(t, view, options = {}) {
     viewport = { width: 390, height: 844 },
   } = options;
   const fixture = await nativeShareFixture(view, options);
-  const layoutCss = view === "Kit" && (kitCss ?? (options.kitRelated?.length && kitSuggestionCss));
+  const layoutCss = view === "Kit" && (kitCss ?? kitSourceCss);
   assert.equal(fixture.status, options.missing ? 404 : options.status === "cancelled" ? 410 : 200);
   const origin = insecure ? "http://events.example.test" : SHARE_ORIGIN;
   const context = await browser.newContext({
@@ -443,7 +443,7 @@ describe("Native event sharing", () => {
       await expect(f.page.getByTestId("event-copy-link")).toBeVisible();
       await expect(f.page.getByTestId("event-link-url")).toHaveAttribute("readonly", "");
       assert.equal(await f.page.getByTestId("event-link-url").inputValue(), SHARE_CANONICAL);
-      await expect(f.page.getByTestId("event-manual-copy")).toBeVisible();
+      await expect(f.page.getByTestId("event-manual-copy")).toBeHidden();
       assert.deepEqual(f.errors, []);
     });
 
@@ -464,6 +464,7 @@ describe("Native event sharing", () => {
       assert.equal(await copy.getAttribute("href"), SHARE_CANONICAL);
       assert.equal(await copy.getAttribute("data-copy-link"), SHARE_CANONICAL);
       await expect(copy).toBeHidden();
+      await expect(f.page.getByTestId("event-manual-copy")).toBeVisible();
       assert.equal(await f.page.getByRole("link", { name: /copy link/i }).count(), 0);
       assert.equal(
         await copy.evaluate((node) => {
