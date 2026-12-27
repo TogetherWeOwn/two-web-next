@@ -214,9 +214,10 @@ const eventsPageSessions = new WeakMap<Request, SessionRead>();
 
 /**
  * Read-only viewer bits for the native Kit events list (src/kit-events.ts).
- * Same decision as the bridge's session half, projected to the member bits
- * the list load needs: an outage resolves to null (guest render with no
- * drafts), never to a false logout, and nothing here rotates or revokes.
+ * Same decision as the bridge's session half, projected to the fields the list
+ * load needs. The user id only reads that member's own RSVPs. An outage resolves
+ * to null (guest render with no drafts), never to a false logout, and nothing
+ * here rotates or revokes.
  */
 export function kitEventsSessionFor(
   env: Env,
@@ -231,6 +232,7 @@ export function kitEventsSessionFor(
       eventsPageSessions.set(request, decision);
       return decision.status === "authenticated" && decision.session
         ? {
+            userId: decision.session.userId,
             username: decision.session.username,
             member: decision.session.member,
             moderator: decision.session.moderator,

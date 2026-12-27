@@ -68,6 +68,14 @@ function expectConflict(a: Answer) {
   expect(a.body).not.toHaveProperty("replayed");
 }
 
+function expectCorruptReplay(a: Answer) {
+  expectConflict(a);
+  expect(a.body).toMatchObject({
+    message: "The stored response for this request could not be decoded.",
+    next: "Read the existing event to check its current state.",
+  });
+}
+
 function expectReplayedBody(a: Answer, stored: Record<string, unknown>) {
   const { request_id, ...rest } = a.body as Record<string, unknown>;
   expect(typeof request_id).toBe("string");
@@ -106,9 +114,9 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
       });
 
       const first = await handleAgentEvent(fake.sql, cfg, body, CRED);
-      expectConflict(first);
+      expectCorruptReplay(first);
       const second = await handleAgentEvent(fake.sql, cfg, body, CRED);
-      expectConflict(second);
+      expectCorruptReplay(second);
       expect(second.body.request_id).not.toBe(first.body.request_id);
       expect(fake.audits.map((a) => a.reason)).toEqual([
         "idempotency_conflict",
@@ -135,6 +143,8 @@ describe("agent replay with a corrupt stored body (DB-free)", () => {
     };
     const a = await handleAgentEvent(fake.sql, cfg, changed, CRED);
     expectConflict(a);
+    expect(a.body.message).toContain("different payload");
+    expect(a.body.next).toBe("Use a fresh idempotency key for the new payload.");
     expect(fake.audits.map((x) => x.reason)).toEqual(["idempotency_conflict"]);
   });
 
@@ -299,9 +309,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const corruptedRow = await c.corrupt(key, jsonText);
 
         const retry = await c.call(body);
-        expectConflict(retry);
+        expectCorruptReplay(retry);
         const retryAgain = await c.call(body);
-        expectConflict(retryAgain);
+        expectCorruptReplay(retryAgain);
         expect(retryAgain.body.request_id).not.toBe(retry.body.request_id);
 
         const rows = await c.receipts(key);
