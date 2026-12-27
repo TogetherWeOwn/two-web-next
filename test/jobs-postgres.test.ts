@@ -42,7 +42,7 @@ import app from "./helpers/site-app";
 import { createMemorySessionStore } from "../src/sessions";
 import { steamStore } from "../src/steam/store";
 import type postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { pgReconciliationReads } from "../src/admin/reconciliation-reads";
 import {
   reconciliationService,
@@ -257,8 +257,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     });
   });
 
-  it("reads a game and its upcoming events in one transaction", async () => {
+  async function openGamePage() {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    onTestFinished(() => isolated.dispose());
     const { default: postgres } = await import("postgres");
     const statements: string[] = [];
     const client = installPerRequestStatementBound(
@@ -269,29 +270,91 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       }),
       { groupReads: true },
     );
-    try {
-      await isolated.client`insert into games
-        (igdb_id, slug, allowlisted, name, steam_app_id, fetched_at, stale_at, details)
-        values (9000023, 'one-transaction', true, 'One Transaction', 9000023, now(),
-          now() + interval '1 day', '{}')`;
-      await isolated.client`insert into game_steam_apps (app_id) values (9000023)`;
-      await isolated.client`insert into game_steam_player_samples values (9000023, now(), 12)`;
-      const db = drizzle(client, { schema }) as unknown as JobsFixture["db"];
-      const [upcoming, game] = await Promise.all([
-        listGameUpcoming(db, "one-transaction"),
-        loadCatalogGame(db, "one-transaction", vi.fn(), { includeOffers: true }),
-      ]);
-      expect(upcoming).toEqual([]);
-      expect(game).toMatchObject({
-        name: "One Transaction",
-        steamPopularity: { players: { latest: 12 } },
-      });
-      expect(statements).toEqual(["begin", "set", "select", "select", "commit"]);
-    } finally {
-      await client.end({ timeout: 1 });
-      await isolated.dispose();
-    }
+    onTestFinished(() => client.end({ timeout: 1 }));
+    await isolated.client`insert into games
+      (igdb_id, slug, allowlisted, name, steam_app_id, fetched_at, stale_at, details)
+      values (9000023, 'one-transaction', true, 'One Transaction', 9000023, now(),
+        now() + interval '1 day', '{}')`;
+    await isolated.client`insert into game_steam_apps (app_id) values (9000023)`;
+    await isolated.client`insert into game_steam_player_samples values (9000023, now(), 12)`;
+    const db = drizzle(client, { schema }) as unknown as JobsFixture["db"];
+    return { writer: isolated.client, db, statements };
+  }
+
+  it("reads a game and its upcoming events in one transaction", async () => {
+    const { db, statements } = await openGamePage();
+    const [upcoming, game] = await Promise.all([
+      listGameUpcoming(db, "one-transaction"),
+      loadCatalogGame(db, "one-transaction", vi.fn(), { includeOffers: true }),
+    ]);
+    expect(upcoming).toEqual([]);
+    expect(game).toMatchObject({
+      name: "One Transaction",
+      steamPopularity: { players: { latest: 12 } },
+    });
+    expect(statements).toEqual(["begin", "set", "select", "select", "commit"]);
   });
+
+  it.each(["refresh", "expiry"])(
+    "uses catalog time after a price %s during the events read",
+    async (change) => {
+      const { writer, db } = await openGamePage();
+      await writer`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (9000023, 'steam', '9000023', 'USD', 1499, 'https://store.steampowered.com/app/9000023',
+          now(), now() + interval '1 hour')`;
+
+      const background: Promise<unknown>[] = [];
+      const { pending } = await writer.begin(async (tx) => {
+        await tx`lock table events in access exclusive mode`;
+        const pending = Promise.all([
+          listGameUpcoming(db, "one-transaction"),
+          loadCatalogGame(db, "one-transaction", (job) => background.push(job), {
+            includeOffers: true,
+            rankScope: "global",
+          }),
+        ]);
+        // Commit between the two reads without relying on a sleep.
+        const blocked = () =>
+          tx`select 1 from pg_locks where relation = 'events'::regclass and not granted`;
+        await expect.poll(blocked).toHaveLength(1);
+        if (change === "refresh") {
+          await tx`update game_deals set price_minor = 999, observed_at = statement_timestamp()
+            where igdb_id = 9000023`;
+          await tx`insert into game_steam_player_samples values (9000023, statement_timestamp(), 42)`;
+        } else {
+          await tx`update game_deals set valid_until = statement_timestamp() where igdb_id = 9000023`;
+          await tx`update games set fetched_at = statement_timestamp() - interval '24 hours',
+            stale_at = statement_timestamp() where igdb_id = 9000023`;
+          await tx`update game_steam_apps set review_total = 101, review_positive = 95,
+            reviews_fetched_at = statement_timestamp() - interval '24 hours' where app_id = 9000023`;
+          await tx`insert into game_member_stats
+            (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until) values
+            (9000023, 'community', 'owned', 15, 9000023, now(), statement_timestamp()),
+            (9000023, 'global', 'rank_steam_most_played', 3, 9000023, now(), statement_timestamp())`;
+        }
+        return { pending };
+      });
+      const [, game] = await pending;
+      await Promise.all(background);
+      if (change === "refresh") {
+        expect(game).toMatchObject({
+          deals: [{ amount: 9.99 }],
+          steamPopularity: { players: { latest: 42 } },
+        });
+      } else {
+        expect.soft(game).toMatchObject({
+          deals: [],
+          steamPopularity: { reviews: null },
+          community: null,
+          ranks: { global: [] },
+        });
+        expect(await writer`select igdb_id from igdb_sync_queue where igdb_id = 9000023`).toEqual([
+          { igdb_id: 9000023 },
+        ]);
+      }
+    },
+  );
 
   it("ranks the catalog from public sources and caches each chart for a day", async () => {
     const capsule = (path: string) => ({
