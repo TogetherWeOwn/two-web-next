@@ -3,7 +3,7 @@
 > **Workflow names after the setup change.** The old workflows were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 > Where this runbook names them: `deploy-production` is now
 > [deploy-production.yml](../.github/workflows/deploy-production.yml), which runs
-> `scripts/deploy.sh` on every merge to `main` and tries to roll back when promotion
+> `scripts/deploy.sh` when a maintainer starts a deploy, and tries to roll back when promotion
 > fails, [which can fail too](#check-the-live-version); production migrations run inside that deploy; `deploy` / `deploy-staging` is
 > replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
 > `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
@@ -298,15 +298,15 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
 
 ## Deploy and record the rollback pointer
 
-Every merge to `main` deploys production: the
+A merge to `main` changes nothing in production. A maintainer
+[starts a deploy](operations/03_release.md) of the head of `main`: the
 [Deploy production](../.github/workflows/deploy-production.yml) workflow runs
 [`scripts/deploy.sh`](../scripts/deploy.sh) on the `production` Environment, which
-admits only `main` and has no reviewers or wait timer. Nothing runs between the
-merge and the deploy, so what gates production is the required `Check` job and review
-before the merge. The run posts a `deploy / production` commit status, and has 15
+admits only `main` and has no reviewers or wait timer. The run stops before anything
+changes unless its commit is the head of `main` with a green `Check`. It posts a `deploy / production` commit status, and has 15
 minutes. The `two-web-next-production` group runs one at a time and keeps up to 100
 waiting runs. They start in the order they began to wait for the lock, which can
-differ from merge or dispatch order. GitHub cancels a run that arrives when 100 are
+differ from dispatch order. A waiting deploy stops when `main` has moved on by its turn. GitHub cancels a run that arrives when 100 are
 already waiting. If an older commit deployed last, see **Retry or redeploy** below.
 
 What a run does, in order: builds the Kit Worker and the minified assets, checks
@@ -325,7 +325,7 @@ stay as the live Worker has them. Change those in Cloudflare, except
 `GAMES_INDEX_ENABLED` and `GAMES_FILTERS_ENABLED`, which the source contract owns.
 
 To turn off either flag, set it to `"false"` in both `web/wrangler.production.jsonc` and
-`env.production` in `wrangler.jsonc`, then merge. Do not revert the change that made the
+`env.production` in `wrangler.jsonc`, then merge and deploy. Do not revert the change that made the
 flag source-owned or delete its line: the upload would then omit the flag and inherit
 the live `true`.
 
@@ -334,8 +334,8 @@ live, first [clear the production queue](#clear-the-production-queue-before-reco
 [verify the recovery](#verify-the-recovery). An older live commit can be a deliberate
 rollback. Then, only if `main` is known to be good and no recovery hold is in place,
 dispatch `Deploy production` from `main` with `operation=deploy`. If `main` still has the
-bad commit, merge the fix or the revert instead. Do not rerun the old run: it deploys its
-own commit, which can be older than the live one. The same dispatch redeploys `main` after
+bad commit, merge the fix or the revert instead, then deploy that. Do not rerun the old
+run: it keeps its own commit, and stops when `main` has moved on. The same dispatch redeploys `main` after
 a Cloudflare secret or variable change, under the same two conditions.
 
 **Preview a PR.** Label a same-repository PR `preview` and the
@@ -391,8 +391,8 @@ a deploy that is running or waiting can replace the version you restore. To stop
 traffic on a bad version at once, run `npx wrangler rollback <version-id> --name
 two-web-next-production --yes` with the pointer above, then
 [verify the recovery](#verify-the-recovery). To fix forward, with or without a rollback,
-first [check the live version](#check-the-live-version), then merge a fix or a revert; each
-merge deploys. Migrations are expand-only, so the older version keeps working against the
+first [check the live version](#check-the-live-version), then merge a fix or a revert
+and start a deploy. Migrations are expand-only, so the older version keeps working against the
 newer schema.
 
 ### Clear the production queue before recovery
@@ -425,8 +425,7 @@ protects it from the next run.
    about it.
 
    `pending` runs are waiting for the lock. A `queued` or `in_progress` run holds it.
-   A `push` run is always a deploy. A `workflow_dispatch` run can be a deploy, an attach
-   or a detach, and the list does not say which. Ask the person who started it. If
+   A run can be a deploy, an attach or a detach, and the list does not say which. Ask the person who started it. If
    nobody can tell you, treat it as both a deploy and an attach.
 3. **Cancel the conflicting waiting runs first,** with `gh run cancel <run-id>`. If you
    cancel the active run first, the next one starts.
@@ -512,8 +511,8 @@ schema before or after an expand-only one.
    list, every check above passed, one known version serves 100% and no
    [stopped run](#check-what-each-stopped-run-did) is still uncertain. For a detach alone,
    as step 2 defines it, leave out only the 100% condition. All of them apply before you
-   merge an urgent fix. While `main` still has the bad commit, any merge or manual `deploy`
-   puts it back, so the first merge must be the fix or the revert.
+   merge an urgent fix. While `main` still has the bad commit, any `deploy` puts it back,
+   so the first merge must be the fix or the revert.
 
 #### Check the live version
 
@@ -566,7 +565,7 @@ caches anonymous HTML by active Worker version for five minutes and returns
 Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.
 
-Pushes to `main` and the default manual `deploy` operation leave the route alone.
+The default `deploy` operation leaves the route alone.
 After the reviewed release reaches 100%, dispatch `deploy-production.yml` on
 protected `main` with `operation=privacy-edge-attach`. This shares the production
 lock and environment, skips migrations and app deployment, and publishes no
@@ -684,8 +683,8 @@ ID) and `Verify /version reports the deployed commit` step
 
 Production migrations apply inside the production deploy: `scripts/deploy.sh`
 runs `ci/db-migrate.mjs` `plan`, `apply` and `verify` before it uploads the new
-Worker version, so every merge to `main` that adds a migration migrates production
-with no approval step. The apply is one locked transaction that records a
+Worker version, so a deploy of a `main` that adds a migration migrates production
+with no further step. The apply is one locked transaction that records a
 pre-migration PITR timestamp before DDL, then requires the exact canonical journal
 prefix and zero pending migrations before it commits. Because the version still
 serving traffic must keep working while the schema moves ahead, and a failed
@@ -725,7 +724,7 @@ After a deploy that migrated, watch web and bot health and errors. On a regressi
 [clear the queue](#clear-the-production-queue-before-recovery) and
 [check the live version](#check-the-live-version): a failed promotion tries to restore the
 previous Worker version, but that can fail too. Then fix forward by merging a fix or a
-revert (each merge deploys). The schema stays expanded, so the older code keeps working.
+revert and starting a deploy. The schema stays expanded, so the older code keeps working.
 
 ### Read back the configured production database identity
 
