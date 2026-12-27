@@ -80,9 +80,9 @@ The guild must be the one the bot is in. Delivery asks Discord whether
 each member is still in that guild before it sends. Use the staging guild on
 staging and the production guild on production, never both.
 
-Prices come from the Game Data API. If the deals sync has checked the same
-Steam app since then, its US price is used instead, and it is read again right
-before each message.
+Alerts use the Game Data API price unless the deals sync has a newer US price
+for the same Steam app. The Worker checks again before each message and ignores
+local offers outside their validity window or while Steam is paused.
 
 ### Email delivery
 
