@@ -1,16 +1,16 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { dbFor } from "../admin/db";
 import type { Db } from "../db";
 import type { Env } from "../env";
 import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
 import { isGamesFilterLabel } from "./browse-filters";
-import { type CommunityCounts, communityCounts } from "./community-counts";
+import { type CommunityCounts, communityCountsAt } from "./community-counts";
 import { type GameDetails, igdbSlug } from "./igdb-details";
 import { cachedIgdbCover } from "./igdb-images";
 import { gameRankDisplay, gameRankSnapshot, type ScopedRankRow } from "./rank-display";
 import { breakSqlVerbs } from "./sql-verbs";
 import { logFailure, type SteamStoreExtras } from "./store-extras";
-import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
+import { type SteamPopularity, steamPopularityAt } from "./worldwide-popularity";
 
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
@@ -34,6 +34,11 @@ function igdbGameUrl(value: unknown): string | undefined {
   const { data: slug } = igdbSlug.safeParse(value);
   return slug ? `https://www.igdb.com/games/${slug}` : undefined;
 }
+
+// The events read can start this transaction before the catalog sees a newly committed price.
+const catalogTime = sql`statement_timestamp()`;
+const communityCounts = communityCountsAt(catalogTime);
+const steamPopularity = steamPopularityAt(catalogTime);
 
 export async function loadCatalogGame(
   db: Pick<Db, "execute">,
@@ -67,11 +72,11 @@ export async function loadCatalogGame(
       ranks: ScopedRankRow[] | null;
     }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details, steam_app_id,
-      (details IS NULL OR stale_at <= statement_timestamp()) AS stale, ${communityCounts} AS community,
+      (details IS NULL OR stale_at <= ${catalogTime}) AS stale, ${communityCounts} AS community,
       ${steamPopularity} AS steam_popularity,
-      ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
+      ${includeOffers ? catalogOffers : sql`NULL`} AS offers,
       ${relatedGames} AS related,
-      ${rankScope ? gameRankSnapshot(rankScope === "community") : sql`NULL`} AS ranks,
+      ${rankScope ? gameRankSnapshot(rankScope === "community", catalogTime) : sql`NULL`} AS ranks,
       ${steam ? steamStoreDetails : sql`NULL`} AS steam_store
     FROM games game WHERE slug = ${slug} AND allowlisted`);
   const [game] = await read(includeSteamStore).catch((failure) => {
@@ -182,11 +187,12 @@ const liveStore = sql`s.enabled
   AND (s.store_key <> 'indiegala' OR (s.link_method = 'param' AND s.param_name = 'ref'
     AND s.affiliate_tag IS NOT NULL))`;
 
-const currentOffer = sql`d.observed_at <= statement_timestamp() AND d.valid_until > statement_timestamp()
+const currentOfferAt = (at: SQL) => sql`d.observed_at <= ${at} AND d.valid_until > ${at}
   AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
     OR s.link_method = 'network_template')`;
 
-export const liveOffer = sql`${liveStore} AND ${currentOffer}`;
+const liveOfferAt = (at: SQL) => sql`${liveStore} AND ${currentOfferAt(at)}`;
+export const liveOffer = liveOfferAt(sql`statement_timestamp()`);
 
 const publishedOfferGame = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 
@@ -203,17 +209,23 @@ const saleOffer = sql`(d.is_discounted OR d.price_minor = 0)`;
 const storeOfferOrder = sql`g.name, d.id`;
 
 function offerQuery(
-  filter: ReturnType<typeof sql>,
-  order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
-  fields = offerColumns,
+  filter: SQL,
+  {
+    at = sql`statement_timestamp()`,
+    order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
+    fields = offerColumns,
+  } = {},
 ) {
   return sql`
     SELECT ${fields}
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
-    WHERE ${publishedOfferGame} AND ${liveOffer} AND ${filter}
+    WHERE ${publishedOfferGame} AND ${liveOfferAt(at)} AND ${filter}
     ORDER BY ${order}
     LIMIT ${CATALOG_OFFER_LIMIT}`;
 }
+
+const catalogOffers = sql`(SELECT json_agg(offer)
+  FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`, { at: catalogTime })}) offer)`;
 
 function hubOfferQuery(filter: ReturnType<typeof sql>) {
   return sql`
@@ -222,7 +234,7 @@ function hubOfferQuery(filter: ReturnType<typeof sql>) {
     CROSS JOIN LATERAL (
       SELECT ${offerColumns}
       FROM game_deals d JOIN games g USING (igdb_id)
-      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOffer} AND ${filter}
+      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOfferAt(sql`statement_timestamp()`)} AND ${filter}
       ORDER BY ${storeOfferOrder}
       LIMIT ${CATALOG_OFFER_LIMIT}
     ) offer
@@ -233,7 +245,7 @@ function hubOfferQuery(filter: ReturnType<typeof sql>) {
 
 export function gameCardOffers(gameId: ReturnType<typeof sql>) {
   return sql`(SELECT json_agg(offer)
-    FROM (${offerQuery(sql`g.igdb_id = ${gameId}`, undefined, cardOfferFields)}) offer WHERE currency = 'USD')`;
+    FROM (${offerQuery(sql`g.igdb_id = ${gameId}`, { fields: cardOfferFields })}) offer WHERE currency = 'USD')`;
 }
 
 export function lowestVerifiedUsdPrice(offers: readonly CardOffer[] | null) {
@@ -289,7 +301,7 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
 }
 
 function storeDealsQuery(storeKey: ReturnType<typeof sql>, deals = saleOffer) {
-  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, storeOfferOrder);
+  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, { order: storeOfferOrder });
 }
 
 export async function loadCatalogDeals(

@@ -351,6 +351,55 @@ describe("resolved partial reconcile failure Tail paging (acceptance)", () => {
     expect(delivered.sort()).toEqual(["2026-10-01T00:00:00.000Z", "2026-10-01T00:10:00.000Z"]);
   });
 
+  it("pages a new outage while a delayed partial-failure webhook is still pending", async () => {
+    state.reconcile
+      .mockResolvedValueOnce({ closed: 0, materialized: 0, resynced: 1, absorbed: 0, failed: 1 })
+      .mockRejectedValueOnce(new TypeError());
+    await handleScheduled(controller(RECONCILE_CRON), envFor());
+    await expect(handleScheduled(controller(RECONCILE_CRON), envFor())).rejects.toThrow(TypeError);
+    const [partial, outage] = scheduledLines();
+    const pages: [string, string][] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const worker = createTailWorker({
+      now: () => TIMESTAMP + 20 * 60_000,
+      sink: vi.fn(),
+      fetch: async (_url, init) => {
+        const { timestamp, exception } = JSON.parse(JSON.parse(init?.body as string).content);
+        pages.push([timestamp, exception]);
+        if (pages.length === 2) await gate;
+        return new Response(null, { status: 200 });
+      },
+    });
+    const pass = (minute: number, raw: string) =>
+      worker.tail(
+        [
+          {
+            scriptName: "two-web-jobs",
+            logs: [{ message: [raw], timestamp: TIMESTAMP + minute * 60_000, level: "error" }],
+          },
+        ],
+        { OPS_ALERT_WEBHOOK_URL: WEBHOOK },
+      );
+
+    await pass(10, partial!.raw);
+    const late = pass(0, partial!.raw);
+    await vi.waitFor(() => expect(pages).toHaveLength(2));
+    await pass(20, outage!.raw);
+    await pass(1, partial!.raw);
+    release();
+    await late;
+    await pass(0, partial!.raw);
+
+    expect(pages).toEqual([
+      ["2026-10-01T00:10:00.000Z", "ReconcilePartialFailureError"],
+      ["2026-10-01T00:00:00.000Z", "ReconcilePartialFailureError"],
+      ["2026-10-01T00:20:00.000Z", "TypeError"],
+    ]);
+  });
+
   it("one captured partial-failure line pages exactly once through the real Tail delivery", async () => {
     state.reconcile.mockResolvedValueOnce({
       closed: 0,

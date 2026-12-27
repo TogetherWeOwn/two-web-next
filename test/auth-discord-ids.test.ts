@@ -111,7 +111,7 @@ describe("addGuildMember id admission", () => {
 
   it.each([
     [400, "failed"],
-    [401, "failed"],
+    [401, "unauthorized"],
     [404, "failed"],
     [403, "forbidden"],
     [429, "rate_limited"],
