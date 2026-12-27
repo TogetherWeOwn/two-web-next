@@ -113,15 +113,16 @@ steps against `togetherweown.com`, `www`, or
 
 This is a **non-chronological capability map**, not an execution sequence:
 row IDs identify related effects and reverses, not independently ordered steps.
-`scripts/deploy.sh production` (stable [release.yml](../.github/workflows/release.yml), formerly `deploy-production.yml`)
-uploads a Worker Version tagged with the release SHA
-and promotes it to 100%. It never re-syncs routes or the already-attached apex
-custom domain (a full `wrangler deploy` fails with Cloudflare 100117), and it
-does not reconcile cron schedules or queue consumers: those are applied
-separately per
-[runbook](runbook.md#production-trigger-reconciliation-manual-domain-safe)
-only when the reviewed config changes them. Code promotion alone is not
-DNS/queue activation.
+`scripts/deploy.sh` ([deploy-production.yml](../.github/workflows/deploy-production.yml),
+run on every merge to `main`) uploads a web Worker Version tagged with the
+release SHA and promotes it to 100% without re-syncing routes or the
+already-attached apex custom domain (a full `wrangler deploy` on the web Worker
+fails with Cloudflare 100117). After the web promotion reaches 100%, the script
+runs `wrangler deploy` for the Jobs Worker, which applies its reviewed cron
+schedules and adds or updates its reviewed queue consumers (it does not remove
+consumers dropped from config); manual trigger reconciliation in the
+[runbook](runbook.md#production-trigger-reconciliation-manual-domain-safe) is
+only for remaining drift.
 Before any traffic-bearing deployment, legacy writes must be paused, the
 import destination quiescent, and migration/import verification complete under
 those holds. A route-free or consumer-free preparation path would need a
