@@ -8,7 +8,7 @@ import { recordAccess } from "../src/admin/store";
 import { activityLog, boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
 import { createMemorySessionStore } from "../src/sessions";
-import { games } from "../src/db/catalog-schema";
+import { gameDeals, games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
 import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import {
@@ -403,6 +403,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     describe("account game lists", () => {
       const fetchedAt = new Date("2026-12-01T00:00:00Z");
       const staleAt = new Date("2026-12-08T00:00:00Z");
+      const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const checkedAt = minutesAgo(120);
       const published = (igdbId: number, slug: string, steamAppId?: number) => ({
         igdbId,
         slug,
@@ -596,6 +598,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           igdbId,
           steamAppId,
           cents,
+          checkedAt,
         });
         expect(await delivery.dueMembers([quote(1001)], 50)).toEqual([]);
         expect(await delivery.dueMembers([quote(1000, 1, "570")], 50)).toEqual([]);
@@ -729,7 +732,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
         expect(await email.request(memberId, "first@example.test")).toEqual(first);
         expect(await email.status(memberId)).toBe("pending");
-        const price = [{ igdbId: 1, steamAppId: "440", cents: 100 }];
+        const price = [{ igdbId: 1, steamAppId: "440", cents: 100, checkedAt }];
         const mail = alertDeliveryStore(db, "email");
         const send = vi.fn(async (fired: Fired[]) => fired);
         expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(false);
@@ -811,8 +814,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
         const otherDb = drizzle(other) as unknown as typeof fixture.db;
         const quotes = [
-          { igdbId: 1, steamAppId: "440", cents: 999 },
-          { igdbId: 900_002, steamAppId: "730", cents: 999 },
+          { igdbId: 1, steamAppId: "440", cents: 999, checkedAt },
+          { igdbId: 900_002, steamAppId: "730", cents: 999, checkedAt },
         ];
         try {
           await setAll();
@@ -840,6 +843,97 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await other.end();
         }
       });
+
+      it("keeps an alert whose quote our own newer Steam check has overtaken, even mid-send", async () => {
+        const lists = accountGameLists(fixture.db);
+        const delivery = alertDeliveryStore(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const quotes = [{ igdbId: 1, steamAppId: "440", cents: 900, checkedAt }];
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const other = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        const steamCheck = (cents: number, observedAt: string, currency = "USD") =>
+          other`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', ${currency}, ${cents},
+              'https://store.steampowered.com/app/440', ${observedAt}, now() + interval '10 minutes')
+            on conflict (store_key, offer_key, currency) do update
+            set price_minor = excluded.price_minor, observed_at = excluded.observed_at`;
+        const shown: number[][] = [];
+        const deliver = (during = async (): Promise<unknown> => null) =>
+          delivery.deliver(me, quotes, async (_fired, current) => {
+            await during();
+            const live = await current();
+            shown.push(live.map((f) => f.priceCents));
+            return live;
+          });
+        const before = minutesAgo(180);
+        const after = minutesAgo(20);
+        const later = minutesAgo(10);
+        await lists.set(me, 1, "wishlist");
+        await lists.setAlert(me, "alpha", alert);
+        try {
+          await steamCheck(3999, after);
+          expect(await delivery.dueMembers(quotes, 5)).toEqual([]);
+          expect(await deliver()).toBe(0);
+          await steamCheck(3999, before);
+          await steamCheck(3999, after, "EUR");
+          expect(await deliver(() => steamCheck(3999, after))).toBeNull();
+          expect(shown).toEqual([[]]);
+          expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+          await steamCheck(950, later);
+          expect(await deliver()).toBe(1);
+          expect(shown).toEqual([[], [950]]);
+          expect((await lists.read(me)).alerts).toEqual({});
+        } finally {
+          await other.end();
+          await fixture.db.delete(gameDeals);
+        }
+      });
+
+      it.each(["expired", "paused"])(
+        "keeps both alerts when a Steam offer is %s",
+        async (state) => {
+          const { db, client } = fixture;
+          const lists = accountGameLists(db);
+          const me = MEMBER.userId;
+          const alert = { belowCents: 1000, discord: true, email: true };
+          const quote = { igdbId: 1, steamAppId: "440", cents: 3999, checkedAt };
+          const sale = { ...quote, cents: 820, checkedAt: minutesAgo(1) };
+          await confirmFixtureEmail(me);
+          await lists.set(me, 1, "wishlist");
+          await lists.setAlert(me, "alpha", alert);
+          try {
+            const observedAt = minutesAgo(state === "expired" ? 40 : 20);
+            await client`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', 'USD', 899, 'https://store.steampowered.com/app/440',
+              ${observedAt}, ${observedAt}::timestamptz + interval '30 minutes')`;
+            if (state === "paused")
+              await client`update store_affiliate_configs set enabled = false where store_key = 'steam'`;
+            const send = vi.fn(async (fired: Fired[]) => fired);
+            const channels = [alertDeliveryStore(db), alertDeliveryStore(db, "email")];
+            for (const channel of channels) {
+              expect(await channel.deliver(me, [quote], send)).toBe(0);
+              expect(await channel.dueMembers([quote], 5)).toEqual([]);
+            }
+            expect(send).not.toHaveBeenCalled();
+            expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+            for (const channel of channels) expect(await channel.deliver(me, [sale], send)).toBe(1);
+            expect(send.mock.calls.map(([fired]) => fired[0]?.priceCents)).toEqual([820, 820]);
+            expect((await lists.read(me)).alerts).toEqual({});
+          } finally {
+            await client`update store_affiliate_configs set enabled = true where store_key = 'steam'`;
+            await db.delete(gameDeals);
+          }
+        },
+      );
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {
         const store = accountGameLists(fixture.db);
