@@ -15,7 +15,7 @@ let {
   notSaved: boolean;
   alertsEnabled?: boolean;
   emailEnabled?: boolean;
-  emailStatus?: "off" | "pending" | "confirmed";
+  emailStatus?: "off" | "pending" | "expired" | "confirmed";
 } = $props();
 const canSelectEmail = $derived(emailEnabled && emailStatus === "confirmed");
 const dollars = (cents: number) => (cents / 100).toFixed(2);
@@ -53,6 +53,8 @@ const sections = $derived([
     <h3 id="alert-email-heading">Email price alerts</h3>
     {#if emailStatus === "pending"}
       <p class="profile-hint">Waiting for email confirmation. The link expires after seven days.</p>
+    {:else if emailStatus === "expired"}
+      <p class="profile-hint">The confirmation link expired. Turn off email price alerts to remove the saved address.</p>
     {:else if emailStatus === "confirmed"}
       <p class="profile-hint">{canSelectEmail ? "Email confirmed. Choose Email on the wishlist alerts you want to receive." : "Email confirmed. Email delivery is paused."}</p>
     {/if}

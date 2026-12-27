@@ -42,6 +42,7 @@ import { pruneModelTables } from "../src/jobs/cron";
 import { type AddressExpiryDecisions, pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
 import { seedAlertEmails } from "./helpers/alert-emails";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
   createMemberDataFixture,
@@ -1665,6 +1666,41 @@ describe.skipIf(!process.env.DATABASE_URL)(
             ].sort(),
           );
         });
+      });
+
+      it("offers withdrawal after retention keeps an expired address with the relay unbound", async ({
+        onTestFinished,
+      }) => {
+        const memberId = MEMBER.userId;
+        const expiresAt = new Date(0);
+        await seedAlertEmails(pruneClient, {
+          confirmed: [{ memberId: SUBJECT.userId, confirmedAt: new Date(), expiresAt }],
+          unconfirmed: [{ memberId, expiresAt }],
+        });
+        await pruneModelTables(pgPruneStores(pruneClient, { accountRetention: true }), new Date());
+        const flags = {
+          ...env,
+          ADMIN_DB: pool.db,
+          ACCOUNT_GAME_LISTS_ENABLED: "true",
+          ACCOUNT_GAME_RETENTION_ENABLED: "true",
+          ACCOUNT_PRICE_ALERTS_ENABLED: "true",
+          IGDB_GAMES_ENABLED: "true",
+          STEAM_LINKING_ENABLED: "true",
+        };
+        const view = await createKitSsrRenderer("web/src/lib/AccountGameLists.svelte");
+        onTestFinished(view.cleanup);
+        const profile = async () => {
+          const games = await ownerGamesFor(flags, memberId, new URL("/profile", env.APP_URL));
+          return view.renderPage({}, games!);
+        };
+        const html = await profile();
+        expect(html).toContain("Turn off email price alerts");
+        expect(html).toContain('name="email" value="off"');
+        expect(html).not.toContain("Waiting for email confirmation");
+        expect(html).not.toContain('type="email"');
+        expect(html).not.toContain(`${memberId}@example.test`);
+        expect(await alertEmailStore(pool.db).stop({ memberId })).toBe(true);
+        expect(await profile()).not.toContain("Turn off email price alerts");
       });
 
       it("rereads the address decisions before every batch and keeps the rest on a stop", async () => {
