@@ -339,7 +339,7 @@ Worker ran with: `max_retries` 10, batch 10, timeout 5).
 First keep staging still until the cause is fixed. No workflow deploys staging,
 so there is none to disable or cancel. What can undo this rollback is a manual
 deploy: while `main` still carries the moved consumers and crons,
-`npx wrangler deploy --config wrangler.jobs.jsonc` attaches `two-web-jobs` again.
+`npx wrangler deploy --config wrangler.jobs.jsonc --env=""` attaches `two-web-jobs` again.
 Before anything else:
 
 1. Extend the [coordinated hold](#coordinated-hold-required-before-any-handoff-mutation),
