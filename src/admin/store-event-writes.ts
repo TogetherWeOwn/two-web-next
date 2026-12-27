@@ -22,7 +22,14 @@ import {
 import { retireAnonEventCaches } from "../events/anon-cache";
 import { retireHomeGuestCache } from "../home-cache";
 import { retireApiPublicEventCache } from "../public-data/cache";
-import { audit, boundModeratorWrite, dirty, NotFoundError, type Actor } from "./store-shared";
+import {
+  audit,
+  boundModeratorWrite,
+  dirty,
+  justCreated,
+  NotFoundError,
+  type Actor,
+} from "./store-shared";
 import { eventSaveBaseline, StaleSaveError } from "./save-baseline";
 
 export type EventRow = Omit<typeof events.$inferSelect, "accessibilityNotes"> & {
@@ -117,41 +124,47 @@ export async function duplicateEvent(
   return { row: result.row, writeBack: null };
 }
 
+/** `retrySafe` is for the admin form: sending it again returns the draft it already created. */
 export async function createEvent(
   db: Db,
   actor: Actor,
   input: EventFormInput,
   recurrence: RecurrenceInput | null = null,
+  { retrySafe = false }: { retrySafe?: boolean } = {},
 ): Promise<{ row: EventRow; writeBack: WriteBack }> {
   const row = await db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
+    const values = {
+      title: input.title,
+      game: input.game,
+      description: input.description,
+      accessibilityNotes: input.accessibilityNotes,
+      startsAt: input.startsAtUtc,
+      endsAt: input.endsAtUtc,
+      timezone: input.timezone,
+      location: input.location,
+      organizer_name: input.organizer_name ?? null,
+      join_url: input.join_url ?? null,
+      join_instructions: input.join_instructions ?? null,
+      capacity: input.capacity,
+      status: "draft",
+      createdBy: actor.id,
+      recurrenceFrequency: recurrence?.frequency ?? null,
+      recurrenceCount: recurrence?.count ?? null,
+      recurrenceEndsOn: recurrence?.endsOn ?? null,
+      recurrenceIndex: recurrence ? 1 : null,
+    };
+    if (retrySafe) {
+      const [existing] = await tx
+        .select()
+        .from(events)
+        .where(await justCreated(tx, actor, events, values))
+        .limit(1);
+      if (existing) return existing;
+    }
     const [parent] = await tx
       .insert(events)
-      .values({
-        eventKey: newEventKey(),
-        title: input.title,
-        game: input.game,
-        description: input.description,
-        accessibilityNotes: input.accessibilityNotes,
-        startsAt: input.startsAtUtc,
-        endsAt: input.endsAtUtc,
-        timezone: input.timezone,
-        location: input.location,
-        organizer_name: input.organizer_name ?? null,
-        join_url: input.join_url ?? null,
-        join_instructions: input.join_instructions ?? null,
-        capacity: input.capacity,
-        status: "draft",
-        createdBy: actor.id,
-        ...(recurrence
-          ? {
-              recurrenceFrequency: recurrence.frequency,
-              recurrenceCount: recurrence.count,
-              recurrenceEndsOn: recurrence.endsOn,
-              recurrenceIndex: 1,
-            }
-          : {}),
-      })
+      .values({ eventKey: newEventKey(), ...values })
       .returning();
     if (!parent) throw new Error("event insert returned no row");
     if (recurrence) await materializeMissingInstances(tx, parent, actor.id);
