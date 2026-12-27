@@ -7,6 +7,7 @@ import {
   sendAlertEmailConfirmation,
 } from "../../../../../src/games/alert-email-mail";
 import { GDA_READ_TIMEOUT_MS, gdaReadClient } from "../../../../../src/games/gda-read";
+import { profileFormRefusal } from "../../../../../src/profiles/form-refusal";
 import { selectedOffer } from "../../../../../src/games/offer-selection";
 import {
   accountDatabase as database,
@@ -60,4 +61,5 @@ export const POST: RequestHandler = ({ request }) =>
       if (!pending) return false;
       return sendAlertEmailConfirmation(mailer, env.APP_URL, secret, memberId, address, pending);
     },
+    refuse: (status) => profileFormRefusal(request, status),
   });
