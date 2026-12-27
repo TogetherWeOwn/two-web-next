@@ -30,11 +30,11 @@ for (const root of document.querySelectorAll("[data-event-time-from-now]")) {
   row.hidden = button.hidden = false;
   button.addEventListener("click", () => {
     const now = Date.now();
-    result.textContent = describe(
-      Date.parse(root.dataset.startsAt),
-      Date.parse(root.dataset.endsAt),
-      now,
-    );
+    const { cancelled, startsAt, endsAt } = root.dataset;
+    result.textContent =
+      cancelled === "true"
+        ? "This event is cancelled."
+        : describe(Date.parse(startsAt), Date.parse(endsAt), now);
     if (!Number.isFinite(now)) return;
     const checked = document.createElement("time");
     checked.dateTime = new Date(now).toISOString();

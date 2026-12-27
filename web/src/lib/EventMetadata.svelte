@@ -46,7 +46,13 @@ const goingCount = $derived(
   {#if model.status !== "draft" && !model.isOngoing}
     <div hidden>
       <dt>Time from now</dt>
-      <dd class="event-device-timezone" data-event-time-from-now data-starts-at={model.timeDatetime} data-ends-at={model.endsAt}>
+      <dd
+        class="event-device-timezone"
+        data-event-time-from-now
+        data-starts-at={model.timeDatetime}
+        data-ends-at={model.endsAt}
+        data-cancelled={model.status === "cancelled" ? "true" : undefined}
+      >
         <button type="button" hidden data-testid="event-time-from-now-button">Show time from now</button>
         <p role="status" aria-live="polite" data-testid="event-time-from-now-status"></p>
       </dd>
