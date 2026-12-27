@@ -26,7 +26,7 @@ one cron owner.
 ## Least-required secrets (Operator step, names only)
 
 Provision on `two-web-jobs` with `wrangler secret put --config
-wrangler.jobs.jsonc`, never in a file, PR, log or argv value:
+wrangler.jobs.jsonc --env=""`, never in a file, PR, log or argv value:
 
 - `BOT_ENDPOINT_URL`, `BOT_KEY_ID`, `BOT_SHARED_SECRET` — required for
   delivery. A missing value fails every bot job terminally (`BotTerminalError`,
@@ -308,7 +308,7 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
 npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"
+npx wrangler deploy --config web/wrangler.staging.jsonc --env="" --tag "$DEPLOY_SHA"
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the
@@ -325,7 +325,7 @@ npx --no-install wrangler queues consumer list two-internal-action
 # Both lists are empty; messages accumulate, none are lost.
 
 # 3. Attach: deploy the jobs Worker with consumers and both crons.
-npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"
+npx wrangler deploy --config wrangler.jobs.jsonc --env="" --tag "$DEPLOY_SHA"
 npx --no-install wrangler queues consumer list two-sync-event
 npx --no-install wrangler queues consumer list two-internal-action
 # Each list shows exactly worker:two-web-jobs, once.

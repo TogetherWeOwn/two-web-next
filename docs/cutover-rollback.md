@@ -113,15 +113,16 @@ steps against `togetherweown.com`, `www`, or
 
 This is a **non-chronological capability map**, not an execution sequence:
 row IDs identify related effects and reverses, not independently ordered steps.
-`scripts/deploy.sh production` (stable [release.yml](../.github/workflows/release.yml), formerly `deploy-production.yml`)
-uploads a Worker Version tagged with the release SHA
-and promotes it to 100%. It never re-syncs routes or the already-attached apex
-custom domain (a full `wrangler deploy` fails with Cloudflare 100117), and it
-does not reconcile cron schedules or queue consumers: those are applied
-separately per
-[runbook](runbook.md#production-trigger-reconciliation-manual-domain-safe)
-only when the reviewed config changes them. Code promotion alone is not
-DNS/queue activation.
+`scripts/deploy.sh` ([deploy-production.yml](../.github/workflows/deploy-production.yml),
+run on every merge to `main`) uploads a web Worker Version tagged with the
+release SHA and promotes it to 100% without re-syncing routes or the
+already-attached apex custom domain (a full `wrangler deploy` on the web Worker
+fails with Cloudflare 100117). After the web promotion reaches 100%, the script
+runs `wrangler deploy` for the Jobs Worker, which applies its reviewed cron
+schedules and adds or updates its reviewed queue consumers (it does not remove
+consumers dropped from config); manual trigger reconciliation in the
+[runbook](runbook.md#production-trigger-reconciliation-manual-domain-safe) is
+only for remaining drift.
 Before any traffic-bearing deployment, legacy writes must be paused, the
 import destination quiescent, and migration/import verification complete under
 those holds. A route-free or consumer-free preparation path would need a
@@ -137,10 +138,10 @@ changes. This record does not establish fully rehearsed cutover readiness.
 |---|---|---|---|
 | 0 | Pre-apply snapshot (checklist below) | Snapshot is read-only; no reverse. A missing prerequisite aborts the cutover | Partial staging analogue: CI gate, `/up` readiness and Worker pointers recorded; no migration plan/PITR evidence. Six-item breakdown in the result table |
 | 1 | Production schema migration ([`db-migrate.yml`](../.github/workflows/db-migrate.yml)), completed and verified before traffic | Reviewed forward repair first. PITR restore requires owner-reserved approval consolidated by the CEO: migrations `1017` and `1019` are unmeasurable (see [cutover-migration-ledger.md](cutover-migration-ledger.md)) — only backup/PITR restores them | Not run: no staging forward repair or PITR restore; schema/config compatibility checked only (see result table) |
-| 2 | Traffic-bearing production Worker deploy (then `deploy-production.yml`, now `scripts/deploy.sh production` from a stable `release.yml`): Version upload + promote to 100% for the apex custom domain, queue consumers and crons scope. The apex stays attached and untouched; crons/consumers are reconciled separately per the runbook only when the reviewed config changes them | `npx wrangler rollback` (then `rollback-production`) to a recorded compatible version ID when available, then `/up` smoke (200, `db:ok`, zero pending). Code-version rollback is not DNS/data/queue recovery; see rows 3–5 | Pass on staging, 2026-10-04: `wrangler rollback` N+1 → N → N+1 with smoke before/during/after; production workflow not executed |
+| 2 | Traffic-bearing production Worker deploy (then `deploy-production.yml`, now `scripts/deploy.sh` on every merge to `main`): Version upload + promote to 100% for the apex custom domain, queue consumers and crons scope. The apex stays attached and untouched. After the web promotion reaches 100%, `scripts/deploy.sh` runs `wrangler deploy` for the Jobs Worker, which applies its reviewed crons and adds or updates its reviewed consumers automatically (it does not remove consumers dropped from config); manual trigger reconciliation in the runbook is only for remaining drift | `npx wrangler rollback` (then `rollback-production`) to a recorded compatible version ID when available, then `/up` smoke (200, `db:ok`, zero pending). Web rollback leaves Jobs code running, so queue and scheduled handlers can continue processing work. Jobs Worker recovery is separate. Code-version rollback is not DNS/data/queue recovery; see rows 3–5 | Pass on staging, 2026-10-04: `wrangler rollback` N+1 → N → N+1 with smoke before/during/after; production workflow not executed. Jobs Worker recovery was untested in this drill. |
 | 3 | DNS/public traffic to Next: the apex stays attached and untouched by the row-2 promotion (pre-attached custom domain, never re-synced); www needs separate provisioning | Remove Next custom-domain attachments for the affected hosts and restore saved legacy apex/www record sets, including proxy/TTL settings. Do not re-attach Next or use the unqualified staging `wrangler triggers deploy` fallback. Executable production DNS recovery remains a reviewed operator prerequisite, not a procedure supplied here | Pass for staging flip/restoration only, 2026-10-03 18:25: `next.togetherweown.com` moved to legacy and back; legacy answered 522. Production DNS reverse not tested |
 | 4 | Member-data import under paused legacy writes and a quiescent destination, verified before traffic-bearing deployment | Same-key corrections only where importer update rules permit. Wrong identities/keys, extra rows or lost overwritten state need separately approved backup/repair recovery under writer holds. Idempotent upsert is not an inverse; never perform ad hoc deletion or hand-edit the ledger | Not run: dry run failed closed; no staging import receipts. Idempotency has fixture coverage only (see result table) |
-| 5 | Queue/cron activity reconciled separately from code promotion (runbook), not installed by the version promote itself | Reviewed holds must cover producers, cron and shared-database writers; delivery pause alone does not stop them. Pause delivery to `two-web-next-production-sync-event` and `two-web-next-production-internal-action` with the authorized production principal and verify containment. Production containment/resume procedure and hold mechanism remain missing prerequisites; do not copy staging targets. Never purge, delete/recreate queues or remove consumers; resume only after implementation, holds, receiver/adapter and replay gates clear | Not run: read-only staging queue info, not production pause/resume, was recorded (see result table) |
+| 5 | Queue/cron activity: not installed by the web version promote itself, but applied automatically at the end of `scripts/deploy.sh` when it deploys the Jobs Worker (crons replaced, consumers added or updated; dropped consumers are not removed). Manual trigger reconciliation in the runbook is only for drift | Reviewed holds must cover producers, cron and shared-database writers; delivery pause alone does not stop them. Pause delivery to `two-web-next-production-sync-event` and `two-web-next-production-internal-action` with the authorized production principal and verify containment. Production containment/resume procedure and hold mechanism remain missing prerequisites; do not copy staging targets. Never purge, delete/recreate queues or remove consumers; resume only after implementation, holds, receiver/adapter and replay gates clear | Not run: read-only staging queue info, not production pause/resume, was recorded (see result table) |
 | 6 | 48h post-flip watch (the [cutover-freeze.md](cutover-freeze.md) proposal is withdrawn; no freeze is implied — any future freeze needs a separate declaration with new dates, an owner and explicit lift terms) | On Sev-1: contain, then use the applicable approved code/DNS/data recovery above. The 48h clock restarts after the re-flip | Not run: no post-flip watch or watch-triggered rollback was rehearsed (see result table) |
 
 ## Pre-apply snapshot (record all six before migration or traffic changes)
@@ -227,10 +228,9 @@ recovery authority.
   resource/class-lifecycle changes can prevent it — record the
   pointer before every release.
 - Keep the release workflow from redeploying the bad head after a
-  rollback. Production rollback is the one-click
-  `rollback-production` workflow (same request and protection gates
-  as a deploy); it smokes `/up` for HTTP 200 with `db:ok` and zero
-  pending migrations afterward.
+  rollback. Production rollback is a manual `wrangler rollback` and
+  smoke check ([runbook](runbook.md#production)). The one-click
+  workflow was removed.
 
 ## Rehearsal record
 
