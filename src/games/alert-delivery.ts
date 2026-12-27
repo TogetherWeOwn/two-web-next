@@ -1,6 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { gameDeals, games } from "../db/catalog-schema";
+import { gameDeals, games, storeAffiliateConfigs } from "../db/catalog-schema";
 import { memberAlertEmails, memberGameLists, users } from "../db/schema";
 import { MAX_ALERT_CENTS } from "./account-lists";
 import type { GdaClient } from "./gda";
@@ -29,7 +29,7 @@ const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 const activeAlert = sql`l.list = 'wishlist'
   AND l.alert_set_at > l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
-// The jobs Worker checks Steam more often than Game Data API does, so its newer price wins.
+// Check validity at each statement because an offer can expire during delivery.
 // Game Data API never prices a free game. As on /deals, a current zero from our check stands then.
 const matching = (quotes: Quote[], where: SQL) => sql`
   FROM ${lists} l JOIN ${games} g ON g.igdb_id = l.igdb_id
@@ -42,8 +42,11 @@ const matching = (quotes: Quote[], where: SQL) => sql`
   )}) AS q(igdb_id, app_id, cents, checked_at)
     ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
   CROSS JOIN LATERAL (SELECT coalesce((SELECT d.price_minor FROM ${gameDeals} d
+    JOIN ${storeAffiliateConfigs} s USING (store_key)
     WHERE d.store_key = 'steam' AND d.offer_key = q.app_id::text AND d.currency = 'USD'
-      AND CASE WHEN q.checked_at IS NULL THEN d.price_minor = 0 AND d.valid_until > now()
+      AND s.enabled AND s.network = 'steam'
+      AND d.observed_at <= statement_timestamp() AND d.valid_until > statement_timestamp()
+      AND CASE WHEN q.checked_at IS NULL THEN d.price_minor = 0
         ELSE d.observed_at > q.checked_at END), q.cents) AS cents) p
   WHERE ${published} AND l.alert_below_cents >= p.cents AND ${where}`;
 

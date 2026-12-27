@@ -403,7 +403,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
     describe("account game lists", () => {
       const fetchedAt = new Date("2026-12-01T00:00:00Z");
       const staleAt = new Date("2026-12-08T00:00:00Z");
-      const checkedAt = "2026-12-03T11:00:00Z";
+      const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const checkedAt = minutesAgo(120);
       const published = (igdbId: number, slug: string, steamAppId?: number) => ({
         igdbId,
         slug,
@@ -861,7 +862,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           other`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
               product_url, observed_at, valid_until)
             values (1, 'steam', '440', ${currency}, ${cents},
-              'https://store.steampowered.com/app/440', ${observedAt}, '2026-12-08T00:00:00Z')
+              'https://store.steampowered.com/app/440', ${observedAt}, now() + interval '10 minutes')
             on conflict (store_key, offer_key, currency) do update
             set price_minor = excluded.price_minor, observed_at = excluded.observed_at`;
         const shown: number[][] = [];
@@ -872,11 +873,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
             shown.push(live.map((f) => f.priceCents));
             return live;
           });
-        const [before, after, later] = [10, 12, 13].map((h) => `2026-12-03T${h}:00:00Z`) as [
-          string,
-          string,
-          string,
-        ];
+        const before = minutesAgo(180);
+        const after = minutesAgo(20);
+        const later = minutesAgo(10);
         await lists.set(me, 1, "wishlist");
         await lists.setAlert(me, "alpha", alert);
         try {
@@ -897,6 +896,44 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await fixture.db.delete(gameDeals);
         }
       });
+
+      it.each(["expired", "paused"])(
+        "keeps both alerts when a Steam offer is %s",
+        async (state) => {
+          const { db, client } = fixture;
+          const lists = accountGameLists(db);
+          const me = MEMBER.userId;
+          const alert = { belowCents: 1000, discord: true, email: true };
+          const quote = { igdbId: 1, steamAppId: "440", cents: 3999, checkedAt };
+          const sale = { ...quote, cents: 820, checkedAt: minutesAgo(1) };
+          await confirmFixtureEmail(me);
+          await lists.set(me, 1, "wishlist");
+          await lists.setAlert(me, "alpha", alert);
+          try {
+            const observedAt = minutesAgo(state === "expired" ? 40 : 20);
+            await client`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', 'USD', 899, 'https://store.steampowered.com/app/440',
+              ${observedAt}, ${observedAt}::timestamptz + interval '30 minutes')`;
+            if (state === "paused")
+              await client`update store_affiliate_configs set enabled = false where store_key = 'steam'`;
+            const send = vi.fn(async (fired: Fired[]) => fired);
+            const channels = [alertDeliveryStore(db), alertDeliveryStore(db, "email")];
+            for (const channel of channels) {
+              expect(await channel.deliver(me, [quote], send)).toBe(0);
+              expect(await channel.dueMembers([quote], 5)).toEqual([]);
+            }
+            expect(send).not.toHaveBeenCalled();
+            expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+            for (const channel of channels) expect(await channel.deliver(me, [sale], send)).toBe(1);
+            expect(send.mock.calls.map(([fired]) => fired[0]?.priceCents)).toEqual([820, 820]);
+            expect((await lists.read(me)).alerts).toEqual({});
+          } finally {
+            await client`update store_affiliate_configs set enabled = true where store_key = 'steam'`;
+            await db.delete(gameDeals);
+          }
+        },
+      );
 
       it("sends an alert once a game is free, which Game Data API lists without a price", async () => {
         const lists = accountGameLists(fixture.db);
@@ -950,6 +987,62 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect((await lists.read(me)).alerts).toEqual({});
         } finally {
           await fixture.db.delete(gameDeals);
+        }
+      });
+
+      it("keeps a free-game alert when its zero offer expires during delivery", async () => {
+        const { db, client } = fixture;
+        const lists = accountGameLists(db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const gda = {
+          steamPrices: async (appId: string) => ({
+            ok: true,
+            data: {
+              store: "steam",
+              prices: [
+                appId === "440"
+                  ? { region: "us", status: "no_price", price: null }
+                  : {
+                      region: "us",
+                      status: "priced",
+                      checkedAt: minutesAgo(1),
+                      price: { currency: "USD", exponent: 2, initialMinor: 1500, finalMinor: 500 },
+                    },
+              ],
+            },
+          }),
+        } as unknown as GdaClient;
+        const posted: (string | null)[] = [];
+        vi.spyOn(console, "info").mockImplementation(() => {});
+        await client`update games set steam_app_id = 570 where igdb_id = 2`;
+        await lists.set(me, 1, "wishlist");
+        await lists.set(me, 2, "wishlist");
+        await lists.setAlert(me, "alpha", alert);
+        await lists.setAlert(me, "beta", alert);
+        try {
+          await client`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', 'USD', 0, 'https://store.steampowered.com/app/440',
+              clock_timestamp() - interval '30 minutes', clock_timestamp() + interval '200 milliseconds')`;
+          const tally = await deliverPriceAlerts({
+            store: alertDeliveryStore(db),
+            gda,
+            dm: async () => async (content) => {
+              await new Promise((resolve) => setTimeout(resolve, 350));
+              const text = await content();
+              posted.push(text);
+              return text === null ? "skip" : "sent";
+            },
+            stopUrl: async () => "https://togetherweown.com/alerts/stop?t=stop",
+            now: Date.now(),
+          });
+          expect(tally).toMatchObject({ games: 2, priced: 1, members: 1, sent: 1, fired: 1 });
+          expect(posted).toEqual([expect.stringMatching(/^- BETA: \$5\.00 on Steam /)]);
+          expect(posted[0]).not.toContain("ALPHA");
+          expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+        } finally {
+          await db.delete(gameDeals);
         }
       });
 
