@@ -49,6 +49,14 @@ describe("a refused button on the member's own profile", () => {
     expect(body).toContain('href="/auth/discord?next=%2Fprofile"');
   });
 
+  it("keeps Steam action URLs out of the recovery link's sign-in request", async () => {
+    for (const button of buttons.filter(([, path]) => path.startsWith("/auth/steam/"))) {
+      const { response, status } = await press(button);
+      expect(status, button[0]).toBe(401);
+      expect.soft(response.headers.get("referrer-policy"), button[0]).toBe("no-referrer");
+    }
+  });
+
   it("tells someone who left the server that membership is needed", async () => {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, OUTSIDER);

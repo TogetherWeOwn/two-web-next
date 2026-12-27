@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { COMMUNITY_RANK_SOURCES, type CommunityRank } from "./community-ranks";
 import {
-  currentGameRank,
+  currentGameRankAt,
   formatGameRanks,
   GAME_STAT_SCOPE_LABELS,
   GLOBAL_RANK_SOURCES,
@@ -33,14 +33,14 @@ const metrics = (sources: object) =>
     sql`, `,
   );
 
-export function gameRankSnapshot(community: boolean) {
+export function gameRankSnapshot(community: boolean, at = sql`now()`) {
   const global = sql`(stat.scope = 'global' AND stat.metric IN (${metrics(GLOBAL_RANK_SOURCES)}))`;
   const visible = community
     ? sql`(${global} OR (stat.scope = 'community' AND stat.metric IN (${metrics(COMMUNITY_RANK_SOURCES)})))`
     : global;
   return sql`(SELECT json_agg(json_build_object('scope', stat.scope, 'metric', stat.metric,
       'rank', stat.value::text, 'observed_at', stat.observed_at) ORDER BY stat.metric)
-    FROM game_member_stats stat WHERE ${currentGameRank} AND ${visible})`;
+    FROM game_member_stats stat WHERE ${currentGameRankAt(at)} AND ${visible})`;
 }
 
 export function gameRankDisplay(rows: ScopedRankRow[]) {
