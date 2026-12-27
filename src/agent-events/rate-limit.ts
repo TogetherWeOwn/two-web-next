@@ -58,8 +58,8 @@ export async function rateLimit(
       }
       for (const [bucket, max] of buckets) {
         const [r] =
-          await tx`SELECT count(*)::int AS n, coalesce(ceil(extract(epoch FROM (min(at) + interval '60 seconds' - now()))), 1)::int AS wait
-                             FROM agent_event_hits WHERE bucket = ${bucket} AND at > now() - interval '60 seconds'`;
+          await tx`SELECT count(*)::int AS n, coalesce(ceil(extract(epoch FROM (min(at) + interval '60 seconds' - statement_timestamp()))), 1)::int AS wait
+                             FROM agent_event_hits WHERE bucket = ${bucket} AND at > statement_timestamp() - interval '60 seconds'`;
         if (r!.n >= max) retry = Math.max(retry, Math.max(1, r!.wait));
       }
       if (retry > 0) return throttleEnvelope(retry, requestId ?? ulid());

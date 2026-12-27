@@ -33,7 +33,7 @@ const metrics = (sources: object) =>
     sql`, `,
   );
 
-export function gameRankSnapshot(community: boolean, at = sql`now()`) {
+export function gameRankSnapshot(community: boolean, at = sql`statement_timestamp()`) {
   const global = sql`(stat.scope = 'global' AND stat.metric IN (${metrics(GLOBAL_RANK_SOURCES)}))`;
   const visible = community
     ? sql`(${global} OR (stat.scope = 'community' AND stat.metric IN (${metrics(COMMUNITY_RANK_SOURCES)})))`
