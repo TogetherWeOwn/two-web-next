@@ -302,7 +302,7 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
   for (const rule of rules) {
     const conditional = rule.atRules.length > 0;
     const containerMatch = rule.atRules
-      .map((at) => /^@container\s*\(\s*width\s*<\s*([^)]+)\)$/i.exec(at))
+      .map((at) => /^@container\s*\(\s*width\s*<\s*([^)]+)\)(?:\s*or\b|$)/i.exec(at))
       .find(Boolean);
 
     for (const selector of rule.selectors) {

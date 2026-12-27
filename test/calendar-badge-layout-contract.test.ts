@@ -119,7 +119,7 @@ describe("calendar status badge structural CSS contract", () => {
       .replace("  overflow-wrap: normal;\n  word-break: normal;\n", "")
       .replace("min-width: 48rem;", "min-width: 42rem;")
       .replace(
-        "@container (width < 48rem) {",
+        /@container \(width < 48rem\)[^{]*\{/,
         `@container (width < 42rem) {\n  .events-page [data-cal-jump] .schedule-badge { overflow-wrap: normal; word-break: normal; }`,
       );
     const errors = checkEventsBadgeCss(containerOnly, "container-only");

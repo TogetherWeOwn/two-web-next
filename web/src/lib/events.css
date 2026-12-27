@@ -384,6 +384,9 @@ section.events-page {
 }
 .events-page .schedule-month-container {
   container-type: inline-size;
+  /* Measure the grid and its scroll hint in the badge's monospace font. */
+  font-family: var(--two-font-data);
+  font-size: 11px;
 }
 .events-page .schedule-month-frame {
   position: relative;
@@ -392,6 +395,7 @@ section.events-page {
   display: none;
   margin: 0 0 10px;
   color: var(--two-color-text-tertiary);
+  font-family: var(--font-ui, var(--two-font-ui));
   font-size: var(--two-font-size-label);
 }
 .events-page [data-testid="events-calendar-scroll"] {
@@ -399,6 +403,8 @@ section.events-page {
 }
 .events-page [data-testid="events-calendar-grid"] {
   min-width: 48rem;
+  /* Each weekday needs nine letters plus cell, chip and badge padding and borders. */
+  width: max(100%, 7 * (9ch + 44px));
   table-layout: fixed;
 }
 .events-page [data-testid="events-calendar-grid"] :is(th, td) {
@@ -409,6 +415,7 @@ section.events-page {
 .events-page [data-testid="events-calendar-grid"] td {
   height: 86px;
   color: var(--two-color-text-secondary);
+  font-family: var(--font-ui, var(--two-font-ui));
   font-size: var(--two-font-size-label);
 }
 .events-page td[aria-current="date"] {
@@ -447,7 +454,16 @@ section.events-page {
   padding: 1px 4px;
 }
 
-@container (width < 48rem) {
+@container (width >= 42rem) {
+  .events-page [data-testid="events-calendar-scroll"] {
+    scroll-snap-type: x proximity;
+  }
+  .events-page [data-cal-jump]:focus-visible {
+    scroll-snap-align: center;
+  }
+}
+
+@container (width < 48rem) or (width < calc(7 * (9ch + 44px))) {
   .events-page .schedule-month-hint {
     display: block;
   }
@@ -457,7 +473,7 @@ section.events-page {
   .events-page .schedule-month-frame::after {
     content: "";
     position: absolute;
-    inset-block: 2em 0;
+    inset-block: calc(2 * var(--two-font-size-body)) 0;
     inset-inline-end: 0;
     width: 32px;
     background: linear-gradient(to right, transparent, var(--two-color-bg-canvas));

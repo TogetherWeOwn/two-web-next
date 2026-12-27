@@ -16,17 +16,17 @@ import {
   navigationRouteFixture,
 } from "../test/helpers/calendar-navigation-acceptance";
 
-let browser: Browser;
+let defaultBrowser: Browser;
 let context: BrowserContext | undefined;
 beforeAll(async () => {
-  browser = await chromium.launch({ headless: true });
+  defaultBrowser = await chromium.launch({ headless: true });
 });
 afterEach(async () => {
   await context?.close();
   context = undefined;
 });
 afterAll(async () => {
-  await browser?.close();
+  await defaultBrowser?.close();
 });
 beforeEach(() => __resetAnonEventCacheForTests());
 const publicRoot = resolve("public");
@@ -37,7 +37,7 @@ async function open(
   width = 390,
   javaScriptEnabled = true,
   render?: ReturnType<typeof navigationRouteFixture>["request"],
-  blockFonts = false,
+  { blockFonts = false, browser = defaultBrowser } = {},
 ) {
   const fixture = navigationRouteFixture();
   const requests: { path: string; fragment: boolean; method: string }[] = [];
@@ -306,7 +306,8 @@ async function assertCalendarGridBadges(page: Page, expectSingleLineLive: boolea
   const texts = await badges.allTextContents();
   expect(texts).toHaveLength(8);
   expect(texts.filter((text) => text === "Happening now")).toHaveLength(7);
-  expect(texts.filter((text) => text === "Cancelled")).toHaveLength(1);
+  const tuesday = page.locator('td[data-date="2099-05-05"] [data-cal-jump] .schedule-badge');
+  expect(await tuesday.allTextContents()).toEqual(["Happening now", "Cancelled"]);
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
@@ -522,6 +523,49 @@ describe(`Kit: shipped schedule navigation in Chromium`, () => {
     });
   }
 
+  it.each([768, 820])(
+    "%i: Tab reveals Sunday's calendar status badges clear of the fade",
+    async (width) => {
+      const path = "/events?view=calendar&month=2099-05";
+      const response = await renderBadgeSchedule(path);
+      const journey = await open(path, width, false, async () => response.clone());
+      const { page } = journey;
+      await page.locator('td[data-date="2099-05-09"] a').focus();
+      await page.keyboard.press("Tab");
+      const sunday = page.locator('td[data-date="2099-05-10"] a:focus .schedule-badge');
+      await expect
+        .poll(() =>
+          sunday.evaluate((badge) => {
+            const scroll = badge.closest('[role="region"]')!;
+            const fade = getComputedStyle(scroll.parentElement!, "::after");
+            return (
+              scroll.getBoundingClientRect().right -
+              parseFloat(fade.width) -
+              badge.getBoundingClientRect().right
+            );
+          }),
+        )
+        .toBeGreaterThanOrEqual(0);
+      clean(journey);
+    },
+  );
+
+  it.each(["minimumFontSize=14", "minimumFontSize=16", "defaultFontSize=14"])(
+    "calendar status badges fit with %s",
+    async (preference) => {
+      const path = "/events?view=calendar&month=2099-05";
+      const response = await renderBadgeSchedule(path);
+      const browser = await chromium.launch({ args: [`--blink-settings=${preference}`] });
+      try {
+        const journey = await open(path, 390, true, async () => response.clone(), { browser });
+        await assertCalendarGridBadges(journey.page, false);
+        clean(journey);
+      } finally {
+        await browser.close();
+      }
+    },
+  );
+
   it("calendar status badges stay whole at 320 to 768px and avoid clipping at wider sizes", async () => {
     const calendarPath = "/events?view=calendar&month=2099-05";
     const calendarResponse = await renderBadgeSchedule(calendarPath);
@@ -533,13 +577,9 @@ describe(`Kit: shipped schedule navigation in Chromium`, () => {
       context = undefined;
     }
     for (const width of [320, 768, 1280]) {
-      const journey = await open(
-        calendarPath,
-        width,
-        true,
-        async () => calendarResponse.clone(),
-        true,
-      );
+      const journey = await open(calendarPath, width, true, async () => calendarResponse.clone(), {
+        blockFonts: true,
+      });
       await assertCalendarGridBadges(journey.page, width >= 1024);
       clean(journey);
       await context?.close();
