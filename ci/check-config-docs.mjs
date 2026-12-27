@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { API } from "typescript/unstable/sync";
 import { SyntaxKind } from "typescript/unstable/ast";
 import { readWranglerConfig } from "./wrangler-config.mjs";
+import { checkWranglerGuideEnv } from "./check-wrangler-guide-env.mjs";
 
 export { readWranglerConfig } from "./wrangler-config.mjs";
 
@@ -407,12 +408,15 @@ export function checkConfigDocs() {
       appScripts,
     ),
   );
+  const guideEnv = checkWranglerGuideEnv(root);
+  errors.push(...guideEnv.errors);
   if (errors.length) throw new Error(errors.join("\n"));
   console.log(
     `config-docs: ok (${env.size} Env/JobsEnv keys; ${wrangler.size} Wrangler keys; ` +
       `${tailEnv.size} TailEnv keys; ${tailWranglerVars.size} Tail Wrangler vars; ` +
       `${tailWorkerNames.size} Tail worker names; ${appConsumers.size} Tail consumers; ` +
-      `${tailScripts.size} Tail script names)`,
+      `${tailScripts.size} Tail script names; ${guideEnv.filesChecked} guide docs; ` +
+      `${guideEnv.commandsChecked} wrangler commands)`,
   );
 }
 

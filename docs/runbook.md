@@ -1308,7 +1308,7 @@ The telemetry query returns only the newest 100 events. Keep each window to
 
    Run `served_versions` over the smoke window. Every event must show N.
 7. Re-confirm the hold and unchanged live schema/bindings before rolling
-   forward with `wrangler rollback "$N1_VERSION"` (the same block as step 5).
+   forward with `wrangler rollback "$N1_VERSION" --name two-web-next` (the same block as step 5).
    If any intervening release/schema change is detected, stop and follow the
    collision response instead. Otherwise prove N+1 the same way and repeat
    the step 3 smoke; the result must match the baseline. After each mutation,
@@ -1409,7 +1409,7 @@ The telemetry query returns only the newest 100 events. Keep each window to
     )
     ```
 
-    If the `PUT` fails, `npx --no-install wrangler triggers deploy` re-applies
+    If the `PUT` fails, `npx --no-install wrangler triggers deploy --env=""` re-applies
     the custom domain from `wrangler.jsonc` without uploading code. If that
     also fails, staging has no record: escalate on the incident card at once.
 13. Record the time from B0 to the first probe with the marker, and to the

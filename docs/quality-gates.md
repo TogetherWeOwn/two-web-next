@@ -22,6 +22,7 @@ a row when you add a check.
 | Point script paths and doc links at files that exist. | [`check-script-paths.mjs`](../ci/check-script-paths.mjs) | `make lint` |
 | Keep generated critical CSS out of git. | [`leaf-css-build-time.test.ts`](../test/leaf-css-build-time.test.ts) | `make test-unit` |
 | Keep [`config.md`](config.md) in step with the code. | [`check-config-docs.mjs`](../ci/check-config-docs.mjs) | `npm run config:check` |
+| Require explicit `--env` on guide Wrangler commands that could select production via `CLOUDFLARE_ENV`. | [`check-wrangler-guide-env.mjs`](../ci/check-wrangler-guide-env.mjs) | `npm run config:check` |
 | Write migrations that the previous release can run on. | [`check-migration-safety.cjs`](../.github/scripts/check-migration-safety.cjs) | `node .github/scripts/check-migration-safety.cjs` |
 
 CI runs all of these on every pull request, except that a change to docs alone

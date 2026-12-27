@@ -362,10 +362,10 @@ URL at `discord.com/api[/vN]/webhooks/<id>/<token>` is accepted. Invalid/unset
 configuration silently drops outbound work; it is not a successful probe.
 
 1. Deploy the Tail Worker **before** attaching the producer:
-   `npx wrangler deploy --config tail/wrangler.jsonc`.
+   `npx wrangler deploy --config tail/wrangler.jsonc --env=""`.
 2. The operator creates/selects the Discord channel/webhook out of band and,
    under the existing credential approval process, installs its secret with
-   `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`.
+   `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc --env=""`.
    Enter it through the secure prompt, never a command argument, repo file or
    issue comment. Do not create/rotate/export credentials to run this drill.
 3. Deploy the app to staging by hand with `npx wrangler deploy --config web/wrangler.staging.jsonc --env=""`
@@ -514,7 +514,7 @@ source traces or receipt streams; they may contain the invocation envelope.
 ## Rollback and containment
 
 Record the previous app **and Tail Worker** version IDs before deployment.
-For a code rollback use `npx wrangler rollback <previous-id>` for the app and
+For a code rollback use `npx wrangler rollback <previous-id> --name <worker>` for the app and
 the protected `alerts` dispatch for the Tail Worker. Use the same green main SHA, the new version as
 `cutover_undo_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
 there is no previous Tail version: roll the app back to its recorded pre-Tail
