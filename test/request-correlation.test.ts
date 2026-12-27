@@ -1,9 +1,7 @@
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { announcementStore } from "./helpers/announcement-store";
 import type { Env, Session } from "../src/env";
-import { requestLog } from "../src/request-log";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 import { buildSyncMessage, enqueueEventSync } from "../src/events/sync";
 import { dispatchWriteBack } from "../src/admin/writeback";
 import { dispatchRsvpSync } from "../src/events/rsvp";
@@ -64,8 +62,6 @@ type TrackedSync = Extract<QueueMessage, { kind: "sync-event" }>;
 
 async function routeSync(method: string, path: string) {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const app = new Hono<{ Bindings: Env }>();
-  app.use("*", requestLog);
   const session = {
     id: "fixture-member",
     username: "fixture",
@@ -73,11 +69,7 @@ async function routeSync(method: string, path: string) {
     moderator: true,
     avatar: null,
   } as Session;
-  registerEventRoutes(
-    app,
-    async () => session,
-    async () => session,
-  );
+  const app = eventWrites(async () => session, true);
   const response = await app.request(
     path,
     {

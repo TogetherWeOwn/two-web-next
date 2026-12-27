@@ -1,11 +1,10 @@
 // route-inventory: GET /join/callback
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import app from "./helpers/site-app";
 import type { Env } from "../src/env";
-import { FREEZE_BANNER_TESTID, freezeBanner } from "../src/freeze-banner";
-import { EXPIRED_WRITE_COOKIE, expiredWriteBanner } from "../src/write-recovery";
+import { FREEZE_BANNER_TESTID, withFreezeBanner } from "../src/freeze-banner";
+import { EXPIRED_WRITE_COOKIE, withExpiredWriteBanner } from "../src/write-recovery";
 
 const SECRET = "local-fixture-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -41,37 +40,24 @@ const cleared = (res: Response) =>
 const occurrences = (html: string, testid: string) =>
   html.split(`data-testid="${testid}"`).length - 1;
 
-const fixtureApp = () => {
-  const fixture = new Hono<{ Bindings: Env }>();
-  fixture.use("*", expiredWriteBanner);
-  fixture.use("*", freezeBanner);
-  fixture.get("/page", (c) => {
-    c.header("cache-control", PUBLIC_CACHE);
-    return c.html(DOCUMENT_BODY);
+async function render(
+  path: string,
+  init: RequestInit,
+  env: typeof offlineEnv & Pick<Env, "FREEZE_BANNER_ENABLED" | "FREEZE_BANNER_DATES">,
+  { body = DOCUMENT_BODY, status = 200, type = "text/html" } = {},
+) {
+  const request = new Request(new URL(path, APP_URL), init);
+  const response = new Response(body, {
+    status,
+    headers: { "content-type": type, "cache-control": PUBLIC_CACHE },
   });
-  fixture.post("/page", (c) => {
-    c.header("cache-control", PUBLIC_CACHE);
-    return c.html(DOCUMENT_BODY);
-  });
-  fixture.get("/stale", (c) => {
-    c.header("cache-control", PUBLIC_CACHE);
-    return c.html(DOCUMENT_BODY, 404);
-  });
-  fixture.get("/plain", (c) => c.text(DOCUMENT_BODY));
-  fixture.get("/auth/login", (c) => {
-    c.header("cache-control", PUBLIC_CACHE);
-    return c.html(DOCUMENT_BODY);
-  });
-  fixture.get("/fragment", (c) => {
-    c.header("cache-control", PUBLIC_CACHE);
-    return c.html(FRAGMENT_BODY);
-  });
-  return fixture;
-};
+  const framed = await withFreezeBanner(request, path, env, response);
+  return withExpiredWriteBanner(request, path, env, framed);
+}
 
 describe("freeze + expired-write co-render", () => {
   it("renders both banners inside <main> and goes private with Vary: Cookie", async () => {
-    const res = await fixtureApp().request(
+    const res = await render(
       "/page",
       { headers: { cookie: await signed("restored|/profile") } },
       freezeEnv,
@@ -98,7 +84,7 @@ describe("freeze + expired-write co-render", () => {
   });
 
   it("the notice is one-shot: the next read keeps only the freeze banner and shared cache", async () => {
-    const res = await fixtureApp().request("/page", {}, freezeEnv);
+    const res = await render("/page", {}, freezeEnv);
     const html = await res.text();
     expect(occurrences(html, FREEZE_BANNER_TESTID)).toBe(1);
     expect(html).not.toContain("auth-error");
@@ -107,7 +93,7 @@ describe("freeze + expired-write co-render", () => {
   });
 
   it("freeze off without a notice leaves the document byte-identical", async () => {
-    const res = await fixtureApp().request("/page", {}, offlineEnv);
+    const res = await render("/page", {}, offlineEnv);
     expect(await res.text()).toBe(DOCUMENT_BODY);
     expect(res.headers.get("cache-control")).toBe(PUBLIC_CACHE);
     expect(res.headers.getSetCookie()).toEqual([]);
@@ -115,31 +101,26 @@ describe("freeze + expired-write co-render", () => {
 
   it("expired-write gates keep the notice pending: POST, non-200, non-HTML, auth page, fragment", async () => {
     const cookie = await signed("restored|/profile");
-    const fixture = fixtureApp();
     const cases: Array<[string, Response, string]> = [
       [
         "POST",
-        await fixture.request("/page", { method: "POST", headers: { cookie } }, freezeEnv),
+        await render("/page", { method: "POST", headers: { cookie } }, freezeEnv),
         DOCUMENT_BODY,
       ],
       [
         "non-200",
-        await fixture.request("/stale", { headers: { cookie } }, freezeEnv),
+        await render("/stale", { headers: { cookie } }, freezeEnv, { status: 404 }),
         DOCUMENT_BODY,
       ],
       [
         "non-HTML",
-        await fixture.request("/plain", { headers: { cookie } }, freezeEnv),
+        await render("/plain", { headers: { cookie } }, freezeEnv, { type: "text/plain" }),
         DOCUMENT_BODY,
       ],
-      [
-        "auth page",
-        await fixture.request("/auth/login", { headers: { cookie } }, freezeEnv),
-        DOCUMENT_BODY,
-      ],
+      ["auth page", await render("/auth/login", { headers: { cookie } }, freezeEnv), DOCUMENT_BODY],
       [
         "fragment",
-        await fixture.request("/fragment", { headers: { cookie } }, freezeEnv),
+        await render("/fragment", { headers: { cookie } }, freezeEnv, { body: FRAGMENT_BODY }),
         FRAGMENT_BODY,
       ],
     ];

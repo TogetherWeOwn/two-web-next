@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
 import { encodeEventRow } from "./helpers/pg-proxy-event-projection";

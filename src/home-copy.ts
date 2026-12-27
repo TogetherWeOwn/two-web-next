@@ -16,7 +16,7 @@ export const HOME_NOTICES = {
 
 export type HomeNotice = keyof typeof HOME_NOTICES;
 
-/** The `?n=` value Hono accepts: exactly one of the six keys, else no notice. */
+/** The `?n=` value the homepage accepts: exactly one of the six keys, else no notice. */
 export function parseHomeNotice(value: string | null): HomeNotice | null {
   if (!value || !Object.hasOwn(HOME_NOTICES, value)) return null;
   return value as HomeNotice;

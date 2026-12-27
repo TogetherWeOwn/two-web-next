@@ -1,5 +1,5 @@
 // route-inventory: POST /logout/everywhere
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { fetchKitSignOutEverywhere } from "../src/kit-sign-out";

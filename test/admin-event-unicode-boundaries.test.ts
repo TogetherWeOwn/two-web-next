@@ -1,4 +1,3 @@
-import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import {
@@ -12,9 +11,9 @@ import { parseEventForm, ValidationError, type EventFormInput } from "../src/adm
 import { validateFields } from "../src/agent-events/service";
 import type { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
-import type { Env, Session } from "../src/env";
+import type { Session } from "../src/env";
 import { getPublicEvent } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventWrites } from "./helpers/events-app";
 
 vi.mock("../src/admin/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/admin/store")>()),
@@ -93,12 +92,7 @@ const moderator: Session = {
   member: true,
   moderator: true,
 };
-const app = new Hono<{ Bindings: Env }>();
-registerEventRoutes(
-  app,
-  async () => moderator,
-  async () => moderator,
-);
+const app = eventWrites(async () => moderator);
 function saved(input: EventFormInput): typeof events.$inferSelect {
   const { startsAtUtc, endsAtUtc, ...fields } = input;
   return { ...row, ...fields, startsAt: startsAtUtc, endsAt: endsAtUtc };

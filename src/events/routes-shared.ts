@@ -1,24 +1,23 @@
-import type { Hono } from "hono";
 import { type Context, formFields } from "../http/context";
 import type { Env, Session } from "../env";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import { warnInvalidConfigOnce } from "../config-warn";
 import { loginUrl, wallDateIso, wallTimeHm } from "../islands/contracts";
 import { safeNext } from "../join/service";
-import { checkRequestThrottle, throttleGuard } from "../throttle";
+import { checkRequestThrottle } from "../throttle";
 import {
   PUBLIC_DATA_ERROR_NEXT,
   PUBLIC_EVENT_STATUS,
   type PublicEventDto,
   type PublicEventId,
 } from "../public-data/contracts";
-import { clampOutageRetryAfter, OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
+import { OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
 import { publicRateLimitResponse } from "../error-responses";
+import { splitAcceptRanges, splitMediaTypeParts } from "../media-type";
 import type { PublicEvent } from "./reads";
 import type { EventReadWire } from "./read-request";
 
 export type Ctx = Context<{ Bindings: Env }>;
-export type App = Hono<{ Bindings: Env }>;
 export type SessionReader = (c: Ctx) => Promise<Session | null>;
 
 export const PUBLIC_EVENT_READS_PER_MINUTE = 60;
@@ -42,12 +41,6 @@ export function checkPublicReadBudget(request: Request, env: Env) {
   return checkRequestThrottle(request, env, PUBLIC_READ_BUCKET, publicReadBudget(env));
 }
 
-export async function publicReadGuard(c: Ctx): Promise<Response | null> {
-  const limited = await throttleGuard(c, PUBLIC_READ_BUCKET, publicReadBudget(c.env));
-  if (limited) limited.headers.set("cache-control", "no-store, private");
-  return limited;
-}
-
 export async function fetchPublicReadGuard(
   request: Request,
   env: Env,
@@ -68,20 +61,17 @@ export async function fetchPublicReadGuard(
 function feedJsonRequested(c: { req: Pick<EventReadWire["req"], "header"> }): boolean {
   const accept = c.req.header("accept");
   if (!accept) return false;
-  return accept
-    .toLowerCase()
-    .split(",")
-    .some((range) => {
-      const [type, ...parameters] = range.split(";").map((part) => part.trim());
-      if (type !== "application/json") return false;
-      const weights = parameters.filter((part) => /^q\s*=/.test(part));
-      const quality = weights[0]?.replace(/^q\s*=\s*/, "") ?? "1";
-      return (
-        weights.length <= 1 &&
-        /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality) &&
-        Number(quality) > 0
-      );
-    });
+  return splitAcceptRanges(accept).some((range) => {
+    const [type, ...parameters] = splitMediaTypeParts(range).map((part) => part.trim());
+    if (type?.toLowerCase() !== "application/json") return false;
+    const weights = parameters.filter((part) => /^q\s*=/i.test(part));
+    const quality = weights[0]?.replace(/^q\s*=\s*/i, "") ?? "1";
+    return (
+      weights.length <= 1 &&
+      /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality) &&
+      Number(quality) > 0
+    );
+  });
 }
 
 export function unavailableFeed(
@@ -110,20 +100,6 @@ export function unavailableFeed(
   }
   return c.text(message, 503, { "cache-control": "no-store" });
 }
-
-export const eventsUnavailable = (c: Ctx, retryAfter: number = OUTAGE_RETRY_AFTER_SECONDS) =>
-  unavailableFeed(
-    {
-      req: c.req,
-      res: c.res,
-      header: c.header,
-      requestId: c.get("requestId"),
-      json: c.json,
-      text: c.text,
-    },
-    "Events temporarily unavailable",
-    clampOutageRetryAfter(retryAfter),
-  );
 
 export function dbUnavailableJson(c: Pick<EventReadWire, "json">): Response {
   return c.json({ error: "db_unavailable" }, 503, {

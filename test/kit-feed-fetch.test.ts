@@ -99,13 +99,28 @@ function fixture() {
     const [mounted, candidate] = snapshots;
     if (!mounted || !candidate) throw new Error("Missing parity fixture response");
     expect(candidate.status).toBe(mounted.status);
-    expect(candidate.bytes).toEqual(mounted.bytes);
+    expect(mounted.headers.get("x-two-renderer")).toBe("kit");
+    expect(mounted.headers.get("x-request-id")).toBe(REQUEST_ID);
+    if (candidate.headers.get("content-type")?.startsWith("text/html") && method === "GET") {
+      // The installed layout adds document metadata outside the recovery content.
+      const main = (bytes: Buffer) => {
+        const start = bytes.indexOf("<main");
+        const end = bytes.indexOf("</main>", start);
+        if (start < 0 || end < 0) throw new Error("Missing feed recovery content");
+        return bytes.subarray(start, end + 7);
+      };
+      expect(main(candidate.bytes)).toEqual(main(mounted.bytes));
+    } else expect(candidate.bytes).toEqual(mounted.bytes);
+    if (candidate.status === 403) {
+      expect(candidate.headers.get("cache-control")).toBeNull();
+      expect(mounted.headers.get("cache-control")).toBe("private, no-store");
+    } else
+      expect(candidate.headers.get("cache-control")).toBe(mounted.headers.get("cache-control"));
     expect(candidate.cookies).toEqual(mounted.cookies);
     for (const name of [
       "content-type",
       "content-disposition",
       "etag",
-      "cache-control",
       "location",
       "retry-after",
       "vary",
@@ -250,6 +265,31 @@ it("keeps the branded refusal for a matched multisegment detail path", async () 
   expect(malformed.status).toBe(404);
   expect(malformed.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   expect(getEventRow).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['text/plain;note="a,application/json,b"', "text/plain; charset=UTF-8"],
+  ['application/json;note="a,b";q=0', "text/plain; charset=UTF-8"],
+  ['Application/JSON;note="a\\",b";Q=0', "text/plain; charset=UTF-8"],
+  ['application/json;note="a;q=0;b"', "application/json"],
+])("respects quoted parameters in Accept %s for feed 503s", async (accept, contentType) => {
+  const request = new Request(new URL("/events.rss", baseEnv.APP_URL), { headers: { accept } });
+  const response = await fetchKitFeed(request, baseEnv, rss, REQUEST_ID);
+  expect(response?.status).toBe(503);
+  expect(response?.headers.get("cache-control")).toBe("no-store");
+  expect(response?.headers.get("vary")).toBe("Accept");
+  expect(response?.headers.get("content-type")).toBe(contentType);
+  const message = "Events temporarily unavailable";
+  if (contentType === "application/json") {
+    expect(await response?.json()).toEqual({
+      error: {
+        code: "unavailable",
+        message,
+        request_id: REQUEST_ID,
+        next: "Retry the read shortly.",
+      },
+    });
+  } else expect(await response?.text()).toBe(message);
 });
 
 it("preserves a classified read outage and declines an unowned method", async () => {

@@ -1,4 +1,3 @@
-import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { eventSearchLogs } from "../src/db/admin-schema";
@@ -10,7 +9,7 @@ import {
   normalizeUpcomingPage,
   rankUpcoming,
 } from "../src/events/reads";
-import { registerEventRoutes } from "./helpers/events-app";
+import { eventPages } from "./helpers/events-app";
 import {
   calendarGridRange,
   calendarMonthEmptyCopy,
@@ -43,12 +42,7 @@ const routeEnv = (adminDb: EnvWithAdminDb["ADMIN_DB"]) =>
   }) as unknown as Env;
 
 const app = () => {
-  const application = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(
-    application,
-    async () => null,
-    async () => null,
-  );
+  const application = eventPages();
   return application;
 };
 

@@ -2,16 +2,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { build } from "esbuild";
 import type { Env } from "../src/env";
 import { loadMembersBoardData } from "../src/kit-members";
-import {
-  consumeLoginReturn,
-  JOURNEY_TTL_SECONDS,
-  LOGIN_INTENDED_COOKIE,
-} from "../src/return-journey";
+import { takeLoginReturn, JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 
 const SESSION_SECRET = "binding-test-session-secret-at-least-32-bytes";
 const APP = "https://next.example.test";
@@ -92,11 +87,8 @@ function loadEvent(
   };
 }
 
-const consume = async (cookie: string) => {
-  const app = new Hono<{ Bindings: Env }>();
-  app.get("/", async (c) => c.text((await consumeLoginReturn(c)) ?? "default"));
-  return app.request("/", { headers: { cookie } }, env);
-};
+const consume = (cookie: string) =>
+  takeLoginReturn(new Request(APP, { headers: { cookie } }), SESSION_SECRET);
 
 describe("Kit member-board binding cookie emission", () => {
   it("executes the binding and emits a cookie the login-return consumer verifies", async () => {
@@ -132,7 +124,7 @@ describe("Kit member-board binding cookie emission", () => {
     });
 
     const response = await consume(`${name}=${encodeURIComponent(value)}`);
-    expect(await response.text()).toBe(DESTINATION);
+    expect(response.returnTo).toBe(DESTINATION);
   });
 
   it("executes the binding clearing path for a rejected destination", async () => {

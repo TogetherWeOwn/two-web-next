@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import { parse } from "parse5";
 import postgres from "postgres";
 import { newEventKey } from "../../src/admin/validation-event-keys.ts";
@@ -388,7 +388,7 @@ export async function session(
     values (${hash}, ${hash}, ${userId}, 'Fixture admin serving', true, ${moderator},
       now() + make_interval(mins => ${expiresInMinutes}), now())
   `;
-  const cookie = await generateSignedCookie(SESSION_COOKIE, token, secret, {
+  const cookie = await serializeSigned(SESSION_COOKIE, token, secret, {
     path: "/",
     secure: true,
   });

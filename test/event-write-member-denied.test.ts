@@ -1,11 +1,11 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./helpers/site-app";
 import { getEvent } from "../src/admin/store";
 import { newEventKey } from "../src/admin/validation";
 import { activityLog, events } from "../src/db/admin-schema";
-import { databaseOptions } from "../src/db/connection";
+
 import type { Env } from "../src/env";
 import type { QueueMessage } from "../src/jobs/types";
 import { uniqueKey } from "../src/jobs/sync-event";

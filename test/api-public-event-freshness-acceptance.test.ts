@@ -10,7 +10,7 @@
 // route-inventory: POST /api/agent-events
 import { readFileSync, readdirSync } from "node:fs";
 import { URL } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchAppPath } from "./helpers/fetch-app";
 import { events, rsvps } from "../src/db/admin-schema";

@@ -1,9 +1,8 @@
 // route-inventory: ALL /admin/queue/*
 // route-inventory: GET /admin/queue/failed/:id/preview
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { operatorApp } from "./helpers/admin-app";
 import type { Env } from "../src/env";
 import * as previews from "../src/jobs/preview";
 import { QA_IDENTITIES, STAGING_APP_URL } from "../src/qa";
@@ -63,7 +62,7 @@ function request(
   path = "/admin/queue/failed/7/preview",
   origin = STAGING_APP_URL,
 ) {
-  const app = new Hono().route("/admin", adminApp(store));
+  const app = operatorApp(store);
   return app.request(
     `${origin}${path}`,
     { ...init, headers: { origin: bindings.APP_URL, ...init.headers } },
@@ -147,7 +146,7 @@ describe("staging one-row operational preview admission", () => {
     },
   );
   it("an absent Origin cannot borrow Fetch Metadata or a QA token", async () => {
-    const app = new Hono().route("/admin", adminApp(createMemorySessionStore()));
+    const app = operatorApp(createMemorySessionStore());
     const res = await app.request(
       `${STAGING_APP_URL}/admin/queue/failed/7/preview`,
       { headers: { "sec-fetch-site": "same-origin", "X-TWO-QA-Auth": "fixture" } },

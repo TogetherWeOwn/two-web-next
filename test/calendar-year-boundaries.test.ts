@@ -1,12 +1,11 @@
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { registerEventRoutes } from "./helpers/events-app";
+import { eventPages } from "./helpers/events-app";
 import {
   addCalendarMonth,
   calendarMonthLabel,
@@ -93,12 +92,7 @@ function calendarFixture(startsAt: Date, zone?: string) {
     ADMIN_DB: db as unknown as Db,
     DISCORD_EVENTS: { upcoming: async () => [event], lastReadFailed: () => false },
   } as unknown as Env;
-  const app = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(
-    app,
-    async () => null,
-    async () => null,
-  );
+  const app = eventPages();
   return (path: string) => app.request(path, undefined, env);
 }
 

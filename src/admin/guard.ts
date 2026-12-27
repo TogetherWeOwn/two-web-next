@@ -134,9 +134,7 @@ export function adminGuard(overrides?: AdminOverrides | SessionStore, detachedRe
           return recordAccess(db, entry);
         },
         async () => {
-          if (detachedReadRoute || (c.req.matchedRoutes?.length ?? 0) > 1) await next();
-          // Only this guard matched. Render here: Hono's single-middleware path
-          // otherwise reassigns/clones a finalized not-found buffer after next().
+          if (detachedReadRoute) await next();
           else await notFoundHandler(c);
         },
         databaseUnavailable,

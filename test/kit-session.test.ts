@@ -1,10 +1,7 @@
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import type { Env } from "../src/env";
 import {
@@ -92,7 +89,7 @@ describe("resolveRequestSession (one request, one session decision)", () => {
     });
   });
 
-  it("uses Hono's pair selection for quoted values and duplicate session cookies", async () => {
+  it("selects the first valid pair for quoted values and duplicate session cookies", async () => {
     const store = createMemorySessionStore();
     const { token } = await seedSession(store);
     const get = vi.spyOn(store, "get");
@@ -113,8 +110,8 @@ describe("resolveRequestSession (one request, one session decision)", () => {
     ] as const) {
       get.mockClear();
       const request = requestWith([...pairs]);
-      const hono = await parseSigned(request.headers.get("cookie") ?? "", SECRET);
-      expect(hono[SESSION_COOKIE] === token).toBe(status === "authenticated");
+      const signed = await parseSigned(request.headers.get("cookie") ?? "", SECRET);
+      expect(signed[SESSION_COOKIE] === token).toBe(status === "authenticated");
       const decision = await resolveRequestSession(request, {
         sessionSecret: SECRET,
         store,

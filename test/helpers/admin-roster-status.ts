@@ -259,7 +259,6 @@ export async function compileRosterKit() {
     platform: "node",
     write: false,
     loader: { ".css": "empty" },
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },
     logLevel: "silent",

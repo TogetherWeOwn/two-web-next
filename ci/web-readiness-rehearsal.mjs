@@ -35,19 +35,7 @@ async function pinnedApp(root, sha) {
   git("merge-base", "--is-ancestor", sha, "origin/main");
   const dir = join(root, sha);
   mkdirSync(dir);
-  const paths = [
-    "src",
-    "lib",
-    "vendor/design-kit",
-    "drizzle",
-    "migrations.lock",
-    "tsconfig.json",
-    "ci/build-leaf-css.mjs",
-    "public/styles.css",
-    "public/theme-tokens.css",
-    "public/theme.css",
-  ];
-  if (sha !== legacy) paths.push("ci/css-dictionary.mjs", "web/src/lib/site-header.css");
+  const paths = ["src", "lib", "drizzle", "migrations.lock", "tsconfig.json"];
   execFileSync("tar", ["-x", "-C", dir], { input: git("archive", sha, ...paths) });
   const { entries } = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8"));
   const { migrations: lock } = JSON.parse(readFileSync(join(dir, "migrations.lock"), "utf8"));
@@ -66,11 +54,18 @@ async function pinnedApp(root, sha) {
       .sort(),
     history.map(({ tag }) => `${tag}.sql`).sort(),
   );
-  execFileSync(process.execPath, [join(dir, "ci/build-leaf-css.mjs")]);
   const outfile = join(dir, "app.mjs");
   await build({
     absWorkingDir: dir,
-    entryPoints: ["src/index.tsx"],
+    // Pin the historical readiness and queue code, without installing its retired
+    // HTTP stack. All three archived handlers use this injected-client branch.
+    stdin: {
+      resolveDir: dir,
+      contents: `
+        export { pgQueueDepth } from "./src/jobs/postgres";
+        export { upBody, upHttpStatus, configReadiness, revisionReadiness, withHealthReadTimeout } from "./src/up";
+      `,
+    },
     outfile,
     bundle: true,
     packages: "external",
@@ -78,7 +73,23 @@ async function pinnedApp(root, sha) {
     format: "esm",
     target: "node24",
   });
-  const { default: app } = await import(pathToFileURL(outfile).href);
+  const probe = await import(pathToFileURL(outfile).href);
+  const app = {
+    async request(url, _init, env) {
+      assert.equal(new URL(url).pathname, "/up");
+      const sql = env.QUEUE_DEPTH_STORE;
+      assert.ok(sql);
+      const body = await probe.upBody(
+        () => probe.withHealthReadTimeout(sql, probe.pgQueueDepth),
+        sql,
+        probe.configReadiness(env),
+      );
+      return Response.json(
+        { ...body, ...probe.revisionReadiness(env.CF_VERSION_METADATA) },
+        { status: probe.upHttpStatus(body), headers: { "cache-control": "no-store" } },
+      );
+    },
+  };
   return { sha, app, history, migrationsFolder: join(dir, "drizzle") };
 }
 

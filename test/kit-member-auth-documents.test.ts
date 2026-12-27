@@ -1,6 +1,6 @@
-import { parseSigned } from "hono/utils/cookie";
+import { parseSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { resolveRouteOwner } from "../src/route-ownership";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
