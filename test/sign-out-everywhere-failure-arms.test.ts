@@ -9,6 +9,13 @@ import {
   type SessionStore,
 } from "../src/sessions";
 import app from "./app";
+import {
+  bearer,
+  cookieJar,
+  prepareSignin,
+  signinEnv,
+  stubSigninDiscord,
+} from "./helpers/signin-roster";
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -75,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("POST /logout/everywhere: no usable bearer needs no session storage", () => {
@@ -150,7 +158,7 @@ describe("POST /logout/everywhere: no usable bearer needs no session storage", (
       );
 
       expect(res.status).toBe(303);
-      expect(res.headers.get("location")).toBe("/");
+      expect(res.headers.get("location")).toBe("/?n=signout_incomplete");
       expect(res.headers.get("cache-control")).toBe("no-store, private");
       expect(res.headers.getSetCookie().sort()).toEqual(
         [
@@ -253,7 +261,7 @@ describe("POST /logout/everywhere: a dead bearer revokes nothing, not even its l
     const res = await post("/logout/everywhere", store, cookie, "text/html");
 
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/");
+    expect(res.headers.get("location")).toBe("/?n=signout_incomplete");
     expect(cleared(res, SESSION_COOKIE)).toBe(true);
     expect(cleared(res, STATUS_COOKIE)).toBe(true);
     expect(sweep).not.toHaveBeenCalled();
@@ -281,4 +289,41 @@ describe("POST /logout/everywhere: a dead bearer revokes nothing, not even its l
     expect(sweep).not.toHaveBeenCalled();
     expect(await store.get(sibling.hash)).not.toBeNull();
   });
+});
+
+it("a browser whose session a newer sign-in ended is told, and signing in again ends that one", async () => {
+  stubSigninDiscord();
+  const store = createMemorySessionStore();
+  const env = signinEnv({ SESSION_STORE: store });
+  const signIn = async () => (await prepareSignin("oauth", env))();
+  const laptop = await signIn();
+  const phone = await hashToken(bearer(await signIn()));
+
+  const res = await app.request(
+    "/logout/everywhere",
+    { method: "POST", headers: { origin: env.APP_URL, cookie: cookieJar(laptop) } },
+    env,
+  );
+  expect(await store.get(phone)).not.toBeNull();
+  const landing = await app.request(res.headers.get("location")!, {}, env);
+  const page = await landing.text();
+  expect(page).toContain("If another device is still signed in, sign in again to sign it out.");
+  expect(page).toContain('href="/auth/discord" data-testid="notice-retry"');
+
+  await signIn();
+  expect(await store.get(phone)).toBeNull();
+});
+
+it("after a double-click signs out every device, the second answer does not say it failed", async () => {
+  const store = createMemorySessionStore();
+  const expiresAt = new Date(Date.now() + 3_600_000);
+  const [laptop, phone] = [await mint(store, expiresAt), await mint(store, expiresAt)];
+  const click = () => post("/logout/everywhere", store, laptop.cookie, "text/html");
+
+  expect((await click()).headers.get("location")).toBe("/");
+  expect(await store.get(phone.hash)).toBeNull();
+  const second = await click();
+  const page = await (await app.request(second.headers.get("location")!, {}, envFor(store))).text();
+  expect(page).toContain("This browser was already signed out.");
+  expect(page).not.toContain("couldn't sign out");
 });

@@ -41,7 +41,7 @@ function canonicalEncodedPath(path: string): string {
 }
 
 export function referrerPolicyFor(path: string, search = ""): string {
-  if (canonicalEncodedPath(path) === STEAM_CALLBACK_PATH) return "no-referrer";
+  if (canonicalEncodedPath(path).startsWith("/auth/steam/")) return "no-referrer";
   return carriesCredentialUrl(path, search)
     ? "strict-origin"
     : SECURITY_HEADERS["Referrer-Policy"]!;
