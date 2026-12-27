@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterEach, describe, expect, inject, it, vi } from "vitest";
+import { discordWidgetHealth, discordWidgetUrl } from "../src/discord-widget";
 import type { Env } from "../src/env";
 import * as reads from "../src/events/reads";
 import { fetchPublicFallback } from "../src/kit-public-fallback";
@@ -939,11 +940,20 @@ describe("percent-encoded route parity across the whole Kit route list", () => {
     expect(duplicated, "Routes listed in both parity and literal-only maps").toEqual([]);
   });
 
-  it("matches access check, handler, headers and body on every registered route", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
-    vi.spyOn(reads, "listFeed").mockResolvedValue([calendarRow({ game: "Chess" })]);
+  describe("matches access check, handler, headers and body on every registered route", () => {
+    it.each(
+      PARITY_CASES.map((entry, index) => [
+        `${index + 1}. ${entry.method} ${entry.plain} vs ${entry.encoded} (${entry.role ?? "guest"})`,
+        entry,
+      ]),
+    )("%s", async (_name, entry) => {
+      vi.spyOn(Date, "now").mockReturnValue(Date.now());
+      vi.spyOn(reads, "listFeed").mockResolvedValue([calendarRow({ game: "Chess" })]);
+      vi.spyOn(discordWidgetHealth, "url").mockImplementation((guildId) =>
+        discordWidgetUrl(guildId),
+      );
+      vi.spyOn(discordWidgetHealth, "snapshot").mockReturnValue(null);
 
-    for (const entry of PARITY_CASES) {
       const origin = entry.staging
         ? STAGING_APP_URL
         : entry.loopback
@@ -1023,7 +1033,7 @@ describe("percent-encoded route parity across the whole Kit route list", () => {
         expect(plainCross.response.status, `${label} plain cross-origin`).toBe(403);
         expect(encodedCross.response.status, `${label} encoded cross-origin`).toBe(403);
       }
-    }
+    });
   });
 
   it("derives member-protected fallback boundaries from ROUTE_MANIFEST including future routes", async () => {
@@ -1100,6 +1110,25 @@ describe("percent-encoded route parity across the whole Kit route list", () => {
       expect(pub.status, `/api/public/events/${bad}`).toBe(422);
       const priv = await site.request(`/events/${bad}`, { method: "GET" }, env);
       expect(priv.status, `/events/${bad}`).toBe(401);
+    }
+
+    const memberStore = createMemorySessionStore();
+    const memberCookie = await cookieFor(memberStore, MEMBER);
+    for (const method of ["GET", "HEAD"] as const) {
+      const guestIcs = await site.request("/events/bad%0Akey.ics", { method }, env);
+      expect(guestIcs.status, `${method} guest /events/bad%0Akey.ics`).toBe(401);
+      expect(guestIcs.headers.get("content-type"), `${method} guest content-type`).toMatch(
+        /^application\/json\b/,
+      );
+      const memberIcs = await site.request(
+        "/events/bad%0Akey.ics",
+        { method, headers: { cookie: memberCookie } },
+        { ...env, SESSION_STORE: memberStore },
+      );
+      expect(memberIcs.status, `${method} member /events/bad%0Akey.ics`).toBe(404);
+      expect(memberIcs.headers.get("content-type"), `${method} member content-type`).toMatch(
+        /^application\/json\b/,
+      );
     }
 
     const refusedPosts = [

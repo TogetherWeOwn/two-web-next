@@ -1,3 +1,5 @@
+import { isSingleEventCalendarPath } from "./kit-event-calendar-route";
+
 export const KIT_EVENT_COLLECTION_ROUTE = {
   method: "GET",
   path: "/events.json",
@@ -13,6 +15,7 @@ export const KIT_EVENT_JSON_ROUTE = {
   dynamic: {
     id: "/events/[key]",
     encoding: "decoded",
-    matches: (decoded: string) => /^\/events\/(?![^/]+\.ics$)[^/]+$/.test(decoded),
+    matches: (decoded: string) =>
+      /^\/events\/[^/]+$/.test(decoded) && !isSingleEventCalendarPath(decoded),
   },
 } as const;

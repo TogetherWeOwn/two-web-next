@@ -7,6 +7,8 @@ export const EVENT_CALENDAR_ROUTE = "/events/:file{.+\\.ics}";
 const singleCalendarPath = /^\/events\/([^/\r\n\u2028\u2029]+)\.ics$/;
 const legacyCalendarPath = /^\/events\/(.+)\.ics$/;
 
+export const isSingleEventCalendarPath = (path: string): boolean => singleCalendarPath.test(path);
+
 export const KIT_EVENT_CALENDAR_ROUTE = {
   method: "GET",
   path: EVENT_CALENDAR_ROUTE,
