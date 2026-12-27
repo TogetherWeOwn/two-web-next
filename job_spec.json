@@ -1,0 +1,21 @@
+{
+  "attempt": 1,
+  "environment": "github-hosted-ubuntu-24.04",
+  "fetch_sha": "40cfa371ce70c2b5efbe5df61460b0be18c9b925",
+  "head": "40cfa371ce70c2b5efbe5df61460b0be18c9b925",
+  "job_identity": "job-review-d5914210504e402ca09ac-a1-3128f6a02b52",
+  "mode": "review",
+  "model": "gpt-6.3-astra",
+  "pr": 3777,
+  "private_work": true,
+  "reasoning_effort": "xhigh",
+  "ref_tag": "eng-queue-job-review-d5914210504e402ca09aca215e4615e5-r1",
+  "repo": "TogetherWeOwn/two-web-next",
+  "require_environment_measurement": true,
+  "require_isolation_checks": false,
+  "revision": "76c169a28483c02e4e421addfd25e8edab420ecd",
+  "setup": "full",
+  "start_by": 1798378145,
+  "task": "job-review-d5914210504e402ca09aca215e4615e5-r1",
+  "timeout_seconds": 3600
+}
