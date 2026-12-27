@@ -92,7 +92,7 @@ describe("catastrophic fallback style allowlist", () => {
     const body = substituteFallback(500, "TEST_ONLY_PRIVATE_DETAIL");
     const res = await dispatchHookRequest(eventFor("/events", "/events"), {
       appUrl: APP_URL,
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve: vi.fn(
         async () =>
           new Response(body, {
@@ -113,7 +113,7 @@ describe("catastrophic fallback style allowlist", () => {
     const body = substituteFallback(500, "TEST_ONLY_PRIVATE_DETAIL");
     const res = await dispatchHookRequest(eventFor("/about", "/about"), {
       appUrl: APP_URL,
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       resolve: vi.fn(
         async () =>
           new Response(body, {
@@ -148,7 +148,7 @@ describe("catastrophic fallback style allowlist", () => {
     for (const { status, contentType, body } of cases) {
       const res = await dispatchHookRequest(eventFor("/events", "/events"), {
         appUrl: APP_URL,
-        honoFetch: vi.fn(async () => new Response("hono")),
+        resolveUnmatched: vi.fn(async () => new Response("unmatched")),
         resolve: vi.fn(
           async () => new Response(body, { status, headers: { "content-type": contentType } }),
         ),
@@ -164,7 +164,7 @@ describe("catastrophic fallback style allowlist", () => {
     try {
       const res = await dispatchHookRequest(eventFor("/events", "/events"), {
         appUrl: APP_URL,
-        honoFetch: vi.fn(async () => new Response("hono")),
+        resolveUnmatched: vi.fn(async () => new Response("unmatched")),
         resolve: vi.fn(async () => {
           const consumed = new Response(substituteFallback(500, "gone"), {
             status: 500,

@@ -1,5 +1,5 @@
-import { serializeSigned } from "hono/utils/cookie";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,6 +1,5 @@
-import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   eventSaveBaseline,
   featuredSaveBaseline,
@@ -16,7 +15,6 @@ import {
 } from "../src/admin/store";
 import { ValidationError } from "../src/admin/validation";
 import type { Db } from "../src/db/index";
-import { sameOrigin } from "../src/same-origin";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MODERATOR } from "./helpers/member-data";
 import { eventRow, featuredRow, key } from "./helpers/admin-validation-correction";
@@ -63,9 +61,7 @@ const values = {
 async function post(path: string, fields: Record<string, string>) {
   const sessions = createMemorySessionStore();
   const cookie = await cookieFor(sessions, MODERATOR);
-  const app = new Hono()
-    .use("*", sameOrigin)
-    .route("/admin", adminApp({ sessionStore: sessions, db }));
+  const app = adminApp({ sessionStore: sessions, db });
   return app.request(
     `${env.APP_URL}/admin${path}`,
     {

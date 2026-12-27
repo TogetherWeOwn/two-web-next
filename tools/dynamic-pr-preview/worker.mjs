@@ -128,7 +128,6 @@ export default {
             DEALS_HUB_ENABLED: "true",
             GAME_REVIEWS_ENABLED: "true",
             IGDB_GAMES_ENABLED: "true",
-            KIT_ROUTE_SEO: "true",
             ASSETS: ctx.exports.PreviewAssets({ props: { sha } }),
           },
         };

@@ -2,7 +2,7 @@
 // route-inventory: DELETE /events/:key/rsvp
 
 import { describe, expect, it, afterEach, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import app from "./app";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { Env } from "../src/env";

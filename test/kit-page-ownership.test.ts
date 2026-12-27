@@ -41,7 +41,7 @@ function pageDeps(appUrl: string) {
   return {
     appUrl,
     featuredImageHosts: "",
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     sessionFor: vi.fn(async () => ({
       status: "guest" as const,
       session: null,
@@ -85,10 +85,11 @@ async function dispatchPage(
   const request = new Request(target, init);
   const event = { request, url, route: { id: routeId ?? url.pathname }, isDataRequest };
   const response = await dispatchHookRequest(event, deps);
-  const owner = response.headers.get(KIT_RENDERER_HEADER) === KIT_RENDERER_VALUE ? "kit" : "hono";
-  if (owner === "kit") expect(deps.honoFetch, path).not.toHaveBeenCalled();
+  const owner =
+    response.headers.get(KIT_RENDERER_HEADER) === KIT_RENDERER_VALUE ? "kit" : "unmatched";
+  if (owner === "kit") expect(deps.resolveUnmatched, path).not.toHaveBeenCalled();
   else {
-    expect(deps.honoFetch, path).toHaveBeenCalledExactlyOnceWith(request);
+    expect(deps.resolveUnmatched, path).toHaveBeenCalledExactlyOnceWith(request);
     expect(deps.resolve, path).not.toHaveBeenCalled();
   }
   return { owner, response };
@@ -160,13 +161,13 @@ describe.each([
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(kit ? KIT_RENDERER_VALUE : null);
     expect(deps.sessionFor).not.toHaveBeenCalled();
     if (kit) {
-      expect(deps.honoFetch).not.toHaveBeenCalled();
+      expect(deps.resolveUnmatched).not.toHaveBeenCalled();
       expect(deps.resolve).toHaveBeenCalledExactlyOnceWith(event);
       expect(response.headers.get("cache-control")).toBe("no-store");
       expect(response.headers.get("x-request-id")).toBe("0123456789abcdef-IAD");
     } else {
       expect(deps.resolve).not.toHaveBeenCalled();
-      expect(deps.honoFetch).toHaveBeenCalledExactlyOnceWith(request);
+      expect(deps.resolveUnmatched).toHaveBeenCalledExactlyOnceWith(request);
     }
   }
 
@@ -205,7 +206,7 @@ describe.each([
   });
 
   it.each([`${APEX}/`, `${STAGING_APP_URL}/`, `${LOOPBACK}/`])(
-    "stays on Hono for the noncanonical APP_URL %s",
+    "stays unmatched for the noncanonical APP_URL %s",
     async (appUrl) => {
       for (const method of methods) await serve({ appUrl, method });
     },
@@ -224,7 +225,7 @@ describe.each([
     { origin: "http://next.togetherweown.com" },
     { eventOrigin: "http://next.togetherweown.com" },
     { host: "foreign.example.test" },
-  ])("keeps the original request on Hono for %j", async (options) => {
+  ])("keeps the original request unmatched for %j", async (options) => {
     for (const method of "method" in options ? [options.method] : methods)
       await serve({ ...options, method });
   });
@@ -321,10 +322,10 @@ describe("page ownership", () => {
   });
 
   it.each(["OPTIONS", "POST", "PUT", "PATCH", "DELETE"])(
-    "leaves %s on a page path to Hono",
+    "leaves %s on a page path to the unmatched handler",
     async (method) => {
       for (const path of pagePaths)
-        expect((await dispatchPage(path, { method })).owner, path).toBe("hono");
+        expect((await dispatchPage(path, { method })).owner, path).toBe("unmatched");
     },
   );
 
@@ -342,27 +343,27 @@ describe("page ownership", () => {
     "/admin/reconciliation",
     "/__site/error",
   ])("does not admit the unlisted path %s", async (path) => {
-    expect((await dispatchPage(path)).owner).toBe("hono");
+    expect((await dispatchPage(path)).owner).toBe("unmatched");
   });
 
   it("refuses the literal hotzone data path as an unknown signal and passes other data requests to the fallback", async () => {
     for (const path of pagePaths) {
       const { owner } = await dispatchPage(path, { isDataRequest: true });
-      expect(owner, path).toBe(path === "/hotzones" ? "kit" : "hono");
+      expect(owner, path).toBe(path === "/hotzones" ? "kit" : "unmatched");
     }
   });
 
   it.each(["https://preview.example.test", "https://evil.example"])(
-    "leaves an untrusted request origin to Hono (%s)",
+    "leaves an untrusted request origin to the unmatched handler (%s)",
     async (origin) => {
-      expect((await dispatchPage("/events/past", { origin })).owner).toBe("hono");
+      expect((await dispatchPage("/events/past", { origin })).owner).toBe("unmatched");
     },
   );
 
   it.each([
     [APEX, "/admin/ops-overrides", false, "kit"],
-    [APEX, "/admin/ops-overrides", true, "hono"],
-    [APEX, "/admin/queue/source-evidence/1", false, "hono"],
+    [APEX, "/admin/ops-overrides", true, "unmatched"],
+    [APEX, "/admin/queue/source-evidence/1", false, "unmatched"],
   ] as const)(
     "admits operator ownership on %s for %s (data %s)",
     async (origin, path, isDataRequest, expected) => {

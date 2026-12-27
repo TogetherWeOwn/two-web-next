@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { AccessEntry } from "../../src/access-log";
 import { createMemoryProfileStore } from "../../src/profiles/store";

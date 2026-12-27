@@ -168,7 +168,7 @@ describe("game review API", () => {
 
   it("dispatches the form POST to Kit and refuses a foreign Origin before the endpoint", async () => {
     const resolve = vi.fn(async () => new Response(null, { status: 303 }));
-    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
     const dispatch = (method: string, origin = ORIGIN) => {
       const url = new URL("/game-reviews/hades/form", ORIGIN);
       const request = new Request(url, { method, headers: { origin } });
@@ -177,7 +177,7 @@ describe("game review API", () => {
         {
           appUrl: ORIGIN,
           apiFamilies: [{ flag: "true", routes: KIT_GAME_REVIEW_ROUTES }],
-          honoFetch,
+          resolveUnmatched,
           resolve,
         },
       );
@@ -186,6 +186,6 @@ describe("game review API", () => {
     expect((await dispatch("POST", "https://x.test")).status).toBe(403);
     expect((await dispatch("GET")).status).toBe(404);
     expect(resolve).toHaveBeenCalledOnce();
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
   });
 });

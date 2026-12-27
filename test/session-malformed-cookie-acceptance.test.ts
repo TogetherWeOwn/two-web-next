@@ -3,7 +3,7 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 // route-inventory: GET /profile
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { adminApp } from "./helpers/admin-app";

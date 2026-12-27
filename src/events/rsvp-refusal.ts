@@ -1,4 +1,3 @@
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { RSVP_COPY, throttleWaitCopy } from "../islands/contracts-rsvp-button";
 import type { HtmlOutcome, HtmlOutcomeRenderer } from "../html-outcome";
 import { rsvpPageReturnPath } from "./attendee-paths";
@@ -39,7 +38,7 @@ export function rsvpRefusalModelFor(input: RsvpRefusalInput): RsvpRefusalModel {
 }
 
 export interface RsvpRefusalOutcomeOptions {
-  status?: ContentfulStatusCode;
+  status?: number;
   headers?: Record<string, string>;
 }
 

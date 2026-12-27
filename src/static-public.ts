@@ -82,16 +82,7 @@ function catalogDiscovery(env: Env) {
   };
 }
 
-export function kitStaticTextFamily(env: Env) {
-  if (env.KIT_ROUTE_STATIC_TEXT === undefined || env.KIT_ROUTE_STATIC_TEXT === "true") {
-    return { flag: "true", routes: KIT_STATIC_TEXT_ROUTES };
-  }
-  const { games, deals } = catalogDiscovery(env);
-  return {
-    flag: games || deals ? "true" : undefined,
-    routes: KIT_STATIC_TEXT_ROUTES.filter(({ path }) => path === "/llms.txt"),
-  };
-}
+export const KIT_STATIC_TEXT_FAMILY = { flag: "true", routes: KIT_STATIC_TEXT_ROUTES };
 
 export async function fetchKitStaticText(
   request: Request,

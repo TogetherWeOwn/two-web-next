@@ -1,9 +1,8 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { databaseUnavailable, rateLimitExceeded, registerErrorHandlers } from "../src/errors";
-import { requestLog } from "../src/request-log";
-import { throttle, type EnvWithThrottle } from "../src/throttle";
+import { databaseUnavailable, rateLimitExceeded, internalErrorHandler } from "../src/errors";
+import { throttleGuard, type EnvWithThrottle } from "../src/throttle";
 
 const INVITE = "https://discord.gg/invite";
 const env = { APP_URL: "https://example.test", DISCORD_INVITE_URL: INVITE } as Env;
@@ -51,32 +50,25 @@ function fakeStore() {
 }
 
 async function throttled(headers: Record<string, string>, withLog = true): Promise<Response> {
-  const app = new Hono<{ Bindings: Env }>();
-  if (withLog) app.use("*", requestLog);
-  app.post("/x", throttle("t", 1), (c) => c.body(null, 204));
+  const app = errorFixture(async (c) => (await throttleGuard(c, "t", 1)) ?? c.body(null, 204), {
+    logged: withLog,
+  });
   const { sql } = fakeStore();
   const bindings = { ...env, THROTTLE_STORE: async () => sql } as unknown as EnvWithThrottle;
   expect((await app.request("/x", { method: "POST", headers }, bindings)).status).toBe(204);
   return app.request(`/x${SECRET_QUERY}`, { method: "POST", headers }, bindings);
 }
 
-function outageApp(withLog = true) {
-  const router = new Hono<{ Bindings: Env }>();
-  if (withLog) router.use("*", requestLog);
-  registerErrorHandlers(router);
-  router.get("/503-db", () => {
-    throw outage();
-  });
-  return router;
+function outageApp(logged = true) {
+  return errorFixture((c) => internalErrorHandler(outage(), c), { logged });
 }
 
-function directApp(withLog = true) {
-  const router = new Hono<{ Bindings: Env }>();
-  if (withLog) router.use("*", requestLog);
-  router.post("/limited", (c) => rateLimitExceeded(c, 30));
-  router.post("/events/:key/publish", (c) => rateLimitExceeded(c, 30));
-  router.get("/unavailable", (c) => databaseUnavailable(c, true));
-  return router;
+function directApp(logged = true) {
+  return errorFixture(
+    (c) =>
+      c.req.path === "/unavailable" ? databaseUnavailable(c, true) : rateLimitExceeded(c, 30),
+    { logged },
+  );
 }
 
 function reference(html: string): string | null {
@@ -309,7 +301,7 @@ describe("503 JSON envelope request_id", () => {
   });
 });
 
-describe("missing request ID (no requestLog)", () => {
+describe("missing request ID (without request logging)", () => {
   it("control: omits the reference on the 429 page rather than printing a placeholder", async () => {
     const res = await throttled({ accept: "text/html" }, false);
     expect(res.status).toBe(429);

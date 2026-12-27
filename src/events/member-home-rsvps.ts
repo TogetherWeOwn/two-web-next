@@ -1,8 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { events, rsvps } from "../db/admin-schema";
 import type { Db } from "../db/index";
+import { isRsvpStatus } from "../islands/contracts";
 import { keyedMemberRead } from "../member-reads";
-import { isRsvpStatus } from "./rsvp";
 
 export const MEMBER_HOME_RSVP_MAX_EVENTS = 50;
 

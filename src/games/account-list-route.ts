@@ -4,7 +4,8 @@ import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
 import { steamSyncEnabled } from "../steam/sync";
 import { type GameListKind, isGameListKind, isPriceAlert, type PriceAlert } from "./account-lists";
-import { gameOfferHref, type OfferSelection, offerInUrl } from "./offer-selection";
+import { gameOfferHref } from "./offer-link";
+import { type OfferSelection, offerInUrl } from "./offer-selection";
 import { catalogBuildEnabled } from "./routes";
 
 export const ACCOUNT_GAME_LIST_PATH = "/account/games";
@@ -40,11 +41,13 @@ export type AccountGameListDeps = {
   principal: () => Promise<string | number | Response>;
   find: (slug: string) => Promise<number | null>;
   set: (memberId: string, igdbId: number, list: GameListKind) => Promise<boolean>;
-  remove: (memberId: string, slug: string) => Promise<void>;
+  remove: (memberId: string, slug: string, from?: GameListKind) => Promise<void>;
   saveEdition?: (memberId: string, igdbId: number, offer: Edition) => Promise<boolean>;
   removeEdition?: (memberId: string, slug: string, offer: Edition) => Promise<void>;
   setAlert: (memberId: string, slug: string, alert: PriceAlert | null) => Promise<boolean>;
   changeEmail?: (memberId: string, address: string | null) => Promise<boolean>;
+  /** The page a member sees when a change is refused. Without it the reply is empty. */
+  refuse?: (status: 401 | 403 | 503) => Promise<Response>;
 };
 
 const emailAddress = z.email().max(254);
@@ -124,6 +127,8 @@ export async function handleAccountGameList(
     )
       return reply(303, NOT_SAVED);
     const memberId = await deps.principal();
+    if (memberId === 401 || memberId === 403 || memberId === 503)
+      return (await deps.refuse?.(memberId)) ?? reply(memberId);
     if (typeof memberId !== "string")
       return typeof memberId === "number" ? reply(memberId) : memberId;
     if (email !== null && deps.changeEmail) {
@@ -155,7 +160,10 @@ export async function handleAccountGameList(
       return reply(303, saved ? SAVED : NOT_SAVED);
     }
     if (list === null) {
-      await deps.remove(memberId, slug);
+      const from = form.get("from");
+      if (from === null) await deps.remove(memberId, slug);
+      else if (isGameListKind(from)) await deps.remove(memberId, slug, from);
+      else return reply(303, NOT_SAVED);
       return reply(303, SAVED);
     }
     const igdbId = await deps.find(slug);
@@ -163,6 +171,6 @@ export async function handleAccountGameList(
     return reply(303, saved ? SAVED : NOT_SAVED);
   } catch {
     console.warn("Account game list request failed");
-    return reply(503);
+    return (await deps.refuse?.(503)) ?? reply(503);
   }
 }

@@ -125,12 +125,12 @@ describe("about manifest ownership", () => {
   it("owns /about on Kit", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/about" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/about" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/about" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/about" })).toBe("unmatched");
     expect(
       resolveRouteOwner({ method: "GET", path: "/about" }, [
         { method: "GET", path: "/about", enabled: false, reads: "public" },
       ]),
-    ).toBe("hono");
+    ).toBe("unmatched");
   });
 });
 

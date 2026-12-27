@@ -8,7 +8,7 @@
 // event that exists and never a write against the wrong spelling. The write
 // redirect is 308 (not the reads' 301) so unsafe verbs keep their method and
 // body on every client (RFC 9110 §15.4.9).
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";

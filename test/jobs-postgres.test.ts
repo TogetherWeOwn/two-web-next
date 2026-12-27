@@ -34,7 +34,7 @@ import { recordStorePrices } from "../src/games/deal-prices";
 import { discoveryDealCards } from "../src/games/gda-read";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
 import { type SteamPopularity, steamPopularity } from "../src/games/worldwide-popularity";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import { createMemorySessionStore } from "../src/sessions";
 import { steamStore } from "../src/steam/store";
 import type postgres from "postgres";

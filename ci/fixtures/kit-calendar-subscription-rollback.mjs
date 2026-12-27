@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMBER_CUTOVER_VARS } from "../kit-cutover-evidence.mjs";
 import {
   parseRenderedPage,
   renderedAttribute,
@@ -35,22 +34,15 @@ export default {
       local.headers.set("sec-fetch-mode", "navigate");
       local.headers.set("sec-fetch-dest", "document");
     }
-    const rollback = local.headers.get("x-fixture-calendar-rollback") === "true";
-    local.headers.delete("x-fixture-calendar-rollback");
     const bindings = {
       ...env,
       DISCORD_EVENTS: calendar,
-      KIT_ROUTE_EMBER_PAGES: rollback ? "false" : env.KIT_ROUTE_EMBER_PAGES,
     };
     return withEnv(bindings, () => worker.fetch(local, bindings, context));
   },
 };\n`,
   );
-  const { origin } = await startKit(
-    "kit-calendar-rollback",
-    { ...EMBER_CUTOVER_VARS, APP_URL: appUrl.origin },
-    entry,
-  );
+  const { origin } = await startKit("kit-calendar-rollback", { APP_URL: appUrl.origin }, entry);
   const search = new URLSearchParams({ game: event.game });
   const get = (url, headers) =>
     fetch(`${origin}${url.pathname}${url.search}`, {
@@ -86,7 +78,7 @@ export default {
   async function readFeed(headers) {
     const response = await get(saved, headers);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get("x-two-renderer"), null, "feed remains Hono-owned");
+    assert.equal(response.headers.get("x-two-renderer"), "kit", "Kit serves the feed");
     assert.equal(response.headers.get("content-type"), "text/calendar; charset=utf-8");
     assert.equal(response.headers.get("content-disposition"), 'inline; filename="events.ics"');
     assert.equal(response.headers.get("cache-control"), feedCache);
@@ -109,15 +101,14 @@ export default {
   );
   assert.ok(lines.includes(`URL:${appUrl.origin}/e/${event.key}`));
 
-  const rollback = { "x-fixture-calendar-rollback": "true" };
-  const hono = await get(scheduleUrl, rollback);
-  assert.equal(hono.status, 200, "Hono schedule after rollback");
-  assert.equal(hono.headers.get("x-two-renderer"), null, "Hono owns the schedule after rollback");
-  await hono.body?.cancel();
+  const guest = await get(scheduleUrl, {});
+  assert.equal(guest.status, 200, "Guest schedule");
+  assert.equal(guest.headers.get("x-two-renderer"), "kit", "Kit serves the guest schedule");
+  await guest.body?.cancel();
 
-  assert.deepEqual(await readFeed(rollback), before, "anonymous rollback feed matches member read");
-  const cached = await get(saved, { ...rollback, "if-none-match": before.etag });
-  assert.equal(cached.status, 304, "pre-rollback validator still matches the saved URL");
+  assert.deepEqual(await readFeed({}), before, "anonymous feed matches member read");
+  const cached = await get(saved, { "if-none-match": before.etag });
+  assert.equal(cached.status, 304, "member validator still matches the saved URL");
   assert.equal(cached.headers.get("etag"), before.etag);
   assert.equal(cached.headers.get("cache-control"), feedCache);
   assert.equal(cached.headers.get("content-type"), null);
@@ -125,6 +116,6 @@ export default {
   assert.equal(cached.headers.get("set-cookie"), null);
   assert.equal((await cached.arrayBuffer()).byteLength, 0);
   console.log(
-    "PASS installed Ember subscription URL retains the same public feed after Hono rollback",
+    "PASS installed Ember subscription URL retains the same public feed without a session",
   );
 }
