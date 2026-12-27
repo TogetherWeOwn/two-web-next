@@ -415,6 +415,19 @@ async function commitLockedUpdate(
   if (toEventStatus(locked.status) === "published" && isBlankLocation(input.location)) {
     throw new ValidationError({ location: LOCATION_REQUIRED });
   }
+  // `past` is never undone, so a later end would save and leave the event closed
+  // to members. A series parent is exempt: its save still moves later occurrences.
+  if (
+    locked.status === "past" &&
+    !locked.recurrenceFrequency &&
+    input.endsAtUtc.getTime() !== locked.endsAt.getTime() &&
+    input.endsAtUtc.getTime() > Date.now()
+  ) {
+    throw new ValidationError({
+      ends_at:
+        "This event has ended, and a new time does not reopen it. Create a new event instead.",
+    });
+  }
   const [row] = await tx
     .update(events)
     .set({
