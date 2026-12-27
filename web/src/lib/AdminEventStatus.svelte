@@ -11,6 +11,7 @@ let { view }: { view: EventEditorView } = $props();
     {#if view.showPublish}
       <a class="btn editor-action" href={`/e/${encodeURIComponent(view.key)}?review=1`} data-testid="review-event">Review before publishing</a>
       <form method="post" action={`/admin/events/${view.key}/publish`}>
+        <input type="hidden" name="saved_updated_at" value={view.updatedAt ?? ""} />
         <button type="submit" class="btn editor-action primary" data-testid="publish-event">Publish</button>
       </form>
     {/if}
