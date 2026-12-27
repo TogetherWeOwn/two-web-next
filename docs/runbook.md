@@ -527,6 +527,9 @@ schema before or after an expand-only one.
 
 #### Check the live version
 
+> **After a secret leak**, follow [leak recovery](#recover-a-failed-rotation-after-a-leak).
+> The split-traffic rollback below would restore the leaked value.
+
 Do this after a rollback, after any deploy that could have started was cancelled, failed
 or lost, and before you merge an urgent fix, even if you did not roll back. First
 [clear the queue](#clear-the-production-queue-before-recovery), so that no run changes the
