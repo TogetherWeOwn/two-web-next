@@ -20,7 +20,7 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
     env.ACCOUNT_GAME_RETENTION_ENABLED === "true",
   );
   // Equal counts (or two editions of the same game) don't identify a saved list.
-  const version = await etagFor(
+  const gamesVersion = await etagFor(
     JSON.stringify([
       memberId,
       lists.wishlist,
@@ -33,7 +33,8 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
     "SHA-256",
   );
   return {
-    version,
+    // Keep the owner and lists independently verifiable while an email refresh waits for edits.
+    version: `${gamesVersion}:${emailStatus}`,
     lists,
     editions,
     notSaved: url.searchParams.get("games") === "not-saved",
