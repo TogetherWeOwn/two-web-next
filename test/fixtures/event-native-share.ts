@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build, type PluginBuild } from "esbuild";
 import { events } from "../../src/db/admin-schema";
@@ -60,6 +60,9 @@ function eventRow(status: string, title: string): typeof events.$inferSelect {
   };
 }
 
+/** Stylesheets the pages import with `?url`, by the address the page links. */
+export const shareStylesheets = new Map<string, string>();
+
 let renderers: Promise<Record<string, (model: unknown) => string>> | undefined;
 function kitRenderers() {
   renderers ??= (async () => {
@@ -116,6 +119,13 @@ export function render${name}(model) { const {head,body}=render(${name},{props:{
                 loader: "js",
                 resolveDir: dirname(args.path),
               }));
+              plugin.onLoad({ filter: /\.css$/ }, async ({ path, suffix }) => {
+                if (!suffix.startsWith("?url")) return;
+                const css = await build({ entryPoints: [path], bundle: true, write: false });
+                const address = `/_app/immutable/assets/${basename(path)}`;
+                shareStylesheets.set(address, css.outputFiles[0]!.text);
+                return { contents: address, loader: "text" };
+              });
             },
           },
         ],
