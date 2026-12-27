@@ -37,7 +37,7 @@ function deps(overrides = {}) {
   return {
     appUrl: APP_URL,
     featuredImageHosts: "",
-    honoFetch: vi.fn(async () => new Response("hono", { status: 200 })),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched", { status: 200 })),
     resolve: vi.fn(async () => new Response("kit", { status: 200 })),
     ...overrides,
   };
@@ -81,7 +81,7 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
         usedAtRefusal = request.bodyUsed;
         return new Response("must not resolve");
       }),
-      honoFetch: vi.fn(async () => new Response("must not hono")),
+      resolveUnmatched: vi.fn(async () => new Response("must not hono")),
     });
     expect(request.bodyUsed).toBe(false);
 
@@ -92,7 +92,7 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(res.headers.get("Content-Security-Policy")).toMatch(/default-src 'self'/);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
     expect(request.bodyUsed).toBe(false);
     expect(usedAtRefusal).toBeNull();
   });
@@ -176,7 +176,7 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     const d = deps({
       manifest: KIT_MANIFEST,
       resolve: vi.fn(async () => new Response("must not resolve")),
-      honoFetch: vi.fn(async () => new Response("must not hono")),
+      resolveUnmatched: vi.fn(async () => new Response("must not hono")),
     });
     expect(request.bodyUsed).toBe(false);
 
@@ -188,7 +188,7 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
     expect(res.headers.get("Content-Security-Policy")).toMatch(/default-src 'self'/);
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(d.honoFetch).not.toHaveBeenCalled();
+    expect(d.resolveUnmatched).not.toHaveBeenCalled();
     expect(request.bodyUsed).toBe(false);
   });
 
@@ -222,9 +222,9 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     const event = { request, url: new URL(request.url), route: { id: "/events/past" } };
     const d = deps({ appUrl: "not a url", manifest: KIT_MANIFEST });
     const res = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
   });
 
   it("keeps the exact unsafe-method exemptions on the Hono path, independent of Origin", async () => {
@@ -236,19 +236,19 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
         });
         const event = { request, url: new URL(request.url), route: { id: "/[...path]" } };
         const d = deps({
-          honoFetch: vi.fn(async () => new Response("hono-exempt", { status: 200 })),
+          resolveUnmatched: vi.fn(async () => new Response("unmatched-exempt", { status: 200 })),
         });
         const res = await dispatchHookRequest(event, d);
-        expect(d.honoFetch).toHaveBeenCalledOnce();
+        expect(d.resolveUnmatched).toHaveBeenCalledOnce();
         expect(d.resolve).not.toHaveBeenCalled();
-        expect(await res.text()).toBe("hono-exempt");
+        expect(await res.text()).toBe("unmatched-exempt");
       }
     }
   });
 
   it("never lets a manifest entry shadow the CSP sink into Kit", async () => {
     const manifest = [{ method: "POST", path: "/csp-reports", enabled: true }];
-    expect(resolveRouteOwner({ method: "POST", path: "/csp-reports" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/csp-reports" }, manifest)).toBe("unmatched");
     const request = new Request(new URL("/csp-reports", APP_URL).href, {
       method: "POST",
       headers: { host: "example.com", origin: "https://evil.example" },
@@ -256,7 +256,7 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
     const event = { request, url: new URL(request.url), route: { id: "/[...path]" } };
     const d = deps({ manifest });
     await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
     expect(d.resolve).not.toHaveBeenCalled();
   });
 });
@@ -395,15 +395,15 @@ describe("Kit robots + asset admission parity", () => {
       resolve: vi.fn(async () => kitHtml()),
     });
     const res = await dispatchHookRequest(event, d);
-    expect(d.honoFetch).toHaveBeenCalledOnce();
+    expect(d.resolveUnmatched).toHaveBeenCalledOnce();
     expect(d.resolve).not.toHaveBeenCalled();
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
   });
 
   it("reserves /_app/* to Hono so adapter assets never gain a Kit marker", () => {
     for (const path of ["/_app/immutable/chunks/abc.js", "/_app/version.json"]) {
-      expect(resolveRouteOwner({ method: "GET", path }, KIT_GET_ONLY)).toBe("hono");
-      expect(resolveRouteOwner({ method: "GET", path }, KIT_MANIFEST)).toBe("hono");
+      expect(resolveRouteOwner({ method: "GET", path }, KIT_GET_ONLY)).toBe("unmatched");
+      expect(resolveRouteOwner({ method: "GET", path }, KIT_MANIFEST)).toBe("unmatched");
     }
     const claiming = [
       { method: "GET", path: "/_app/immutable/chunks/abc.js", enabled: true },
@@ -411,7 +411,7 @@ describe("Kit robots + asset admission parity", () => {
       { method: "GET", path: "/:a/:b/:c/:d", enabled: true },
     ];
     for (const path of ["/_app/immutable/chunks/abc.js", "/_app/version.json", "/_app/"]) {
-      expect(resolveRouteOwner({ method: "GET", path }, claiming)).toBe("hono");
+      expect(resolveRouteOwner({ method: "GET", path }, claiming)).toBe("unmatched");
     }
   });
 

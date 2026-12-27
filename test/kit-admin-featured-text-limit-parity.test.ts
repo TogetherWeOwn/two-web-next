@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminApp } from "./helpers/admin-app";
 import { parseFeaturedForm, ValidationError } from "../src/admin/validation";
@@ -84,7 +84,7 @@ function oracleErrors(fields: Record<string, string>): Record<string, string> {
     if (error instanceof ValidationError) return error.fields;
     throw error;
   }
-  throw new Error("fixture error: the Hono validator admitted these fields");
+  throw new Error("fixture error: the shared validator admitted these fields");
 }
 
 function oracleAdmits(fields: Record<string, string>) {
@@ -184,7 +184,7 @@ async function cookieFor(
 }
 
 describe.skipIf(!process.env.DATABASE_URL)(
-  "Kit featured paths vs the Hono 255 oracle (agent-testdb)",
+  "Kit featured paths and the 255-character validator (agent-testdb)",
   () => {
     let fixture: MemberDataFixture;
     let db: Db;
@@ -253,7 +253,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         "string",
       );
       const res = await post(publicPath, fields);
-      expect(res.status, "overlong input must 422 through the Kit path, like Hono").toBe(422);
+      expect(res.status, "overlong input must 422 through Kit").toBe(422);
       const html = await res.text();
       expect(html).toContain('data-testid="form-errors"');
       expect(html).toContain(oracle[refusedKey]!);

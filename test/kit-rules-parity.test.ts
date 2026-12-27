@@ -120,7 +120,7 @@ describe("rules manifest ownership", () => {
   it("owns GET and HEAD of /rules", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/rules" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/rules" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/rules" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/rules" })).toBe("unmatched");
   });
 });
 

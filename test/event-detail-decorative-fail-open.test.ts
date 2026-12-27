@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import app from "./helpers/site-app";

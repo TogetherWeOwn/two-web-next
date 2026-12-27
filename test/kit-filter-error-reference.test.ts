@@ -115,7 +115,7 @@ async function serve(path: string, routeId: string, kit: { boundary: string; mes
         KIT_HOTZONE_SIGNAL_ROUTE,
         { method: "GET", path: routeId, enabled: true, reads: "public" },
       ],
-      honoFetch: async () => new Response("must not hono", { status: 500 }),
+      resolveUnmatched: async () => new Response("must not hono", { status: 500 }),
       resolve: async (rendered: HookEventLike) => {
         const data = layoutLoad({ locals: rendered.locals });
         const body = renderBoundary(kit.boundary, 400, kit.message, data);

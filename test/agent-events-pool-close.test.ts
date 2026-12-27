@@ -1,7 +1,6 @@
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { registerAgentEventsRoute } from "../src/agent-events/hono-route";
+import { AGENT_EVENTS_PATH, handleAgentEvents } from "../src/agent-events/route";
 
 const state = vi.hoisted(() => ({
   endCalls: 0,
@@ -53,21 +52,14 @@ function execution() {
   return { ctx, waited };
 }
 
-function mount(downstreamStatus = 200) {
-  const app = new Hono<{ Bindings: Env }>();
+async function call(downstreamStatus = 200) {
   state.downstreamStatus = downstreamStatus;
-  registerAgentEventsRoute(app);
-  return app;
-}
-
-async function call(downstreamStatus?: number) {
   const { ctx, waited } = execution();
-  const res = await mount(downstreamStatus).request(
-    "/api/agent-events",
-    { method: "POST", body: "{}" },
-    env,
-    ctx as never,
-  );
+  const request = new Request(new URL(AGENT_EVENTS_PATH, env.APP_URL), {
+    method: "POST",
+    body: "{}",
+  });
+  const res = await handleAgentEvents(request, env, "0123456789abcdef-LHR", ctx.waitUntil);
   return { res, waited, ctx };
 }
 

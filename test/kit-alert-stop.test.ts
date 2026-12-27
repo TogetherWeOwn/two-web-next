@@ -214,7 +214,7 @@ it.each([
 ] as const)("hook %s with secret %s and %o answers %i", async (method, key, headers, status) => {
   const request = new Request(`${endpoint}?t=x`, { method, headers });
   const route = vi.fn(async () => new Response("kit"));
-  const honoFetch = vi.fn(async () => new Response("Not found", { status: 404 }));
+  const resolveUnmatched = vi.fn(async () => new Response("Not found", { status: 404 }));
   const response = await dispatchHookRequest(
     {
       request,
@@ -226,7 +226,7 @@ it.each([
     {
       appUrl: "https://next.example.test",
       apiFamilies: [kitAlertStopFamily({ ALERT_STOP_SECRET: key })],
-      honoFetch,
+      resolveUnmatched,
       resolve: route,
     },
   );
@@ -238,10 +238,10 @@ it.each([
 it("leaves __data.json requests to Hono", async () => {
   const request = new Request(`${endpoint}/__data.json?t=x`);
   const route = vi.fn(async () => new Response("kit"));
-  const honoFetch = vi.fn(async () => new Response("Not found", { status: 404 }));
+  const resolveUnmatched = vi.fn(async () => new Response("Not found", { status: 404 }));
   const event = { request, url: new URL(request.url), route: { id: ALERT_STOP_PATH } };
   const families = [kitAlertStopFamily({ ALERT_STOP_SECRET: secret })];
-  const deps = { appUrl: "https://next.example.test", apiFamilies: families, honoFetch };
+  const deps = { appUrl: "https://next.example.test", apiFamilies: families, resolveUnmatched };
   const response = await dispatchHookRequest(
     { ...event, isDataRequest: true, locals: {} },
     { ...deps, resolve: route },

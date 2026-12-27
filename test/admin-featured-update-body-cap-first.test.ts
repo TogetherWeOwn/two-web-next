@@ -1,6 +1,6 @@
 // route-inventory: POST /admin/featured/:id
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { getFeatured, recordAccess, updateFeatured } from "../src/admin/store";
 import type { FeaturedEditRow } from "../src/admin/store";
 import { featuredSaveBaseline } from "../src/admin/save-baseline";

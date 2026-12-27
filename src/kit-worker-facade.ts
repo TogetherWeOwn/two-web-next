@@ -1,24 +1,6 @@
-import { allowWebAnalytics, protectKitWorkerResponse } from "./kit-worker-response";
+import { protectKitWorkerResponse } from "./kit-worker-response";
 
 export const KIT_WORKER_FACADE = Symbol.for("two-web-next.kit-worker-facade");
-
-const honoDataKey = Symbol.for("two-web-next.kit-hono-data");
-type HonoDataSlot = { result?: { original: Response; placeholder: Response } };
-const scope = globalThis as typeof globalThis & {
-  [honoDataKey]?: WeakMap<Request, HonoDataSlot>;
-};
-const honoDataSlots = (scope[honoDataKey] ??= new WeakMap<Request, HonoDataSlot>());
-
-export function preserveHonoDataResponse(request: Request, original: Response): Response {
-  const slot = honoDataSlots.get(request);
-  if (!slot) return original;
-
-  // Kit can replace hook-returned redirects on data requests. Carry the raw
-  // Hono response out of band so Kit neither serializes it nor reads its body.
-  const placeholder = new Response(null, { status: 204 });
-  slot.result = { original, placeholder };
-  return placeholder;
-}
 
 type Env = { APP_URL: string; FEATURED_IMAGE_HOSTS?: string };
 export type KitWorkerProtector = (
@@ -89,23 +71,14 @@ export function createKitWorkerFacade<T extends object>(
       const [request, env] = args;
       if (!(request instanceof Request))
         throw new TypeError("kit worker facade: request must be a Request");
-      const slot: HonoDataSlot = {};
-      honoDataSlots.set(request, slot);
-      try {
-        const response = await Reflect.apply(fetchHandler, adapter, args);
-        if (!(response instanceof Response))
-          throw new TypeError("kit worker facade: adapter must return a Response");
-        const appUrl = (env as { APP_URL?: unknown } | null | undefined)?.APP_URL;
-        if (typeof appUrl !== "string")
-          throw new TypeError("kit worker facade: env.APP_URL is required");
+      const response = await Reflect.apply(fetchHandler, adapter, args);
+      if (!(response instanceof Response))
+        throw new TypeError("kit worker facade: adapter must return a Response");
+      const appUrl = (env as { APP_URL?: unknown } | null | undefined)?.APP_URL;
+      if (typeof appUrl !== "string")
+        throw new TypeError("kit worker facade: env.APP_URL is required");
 
-        if (slot.result?.placeholder === response) {
-          return allowWebAnalytics(slot.result.original, new URL(request.url).hostname);
-        }
-        return protect(request, response, env as Env);
-      } finally {
-        if (honoDataSlots.get(request) === slot) honoDataSlots.delete(request);
-      }
+      return protect(request, response, env as Env);
     },
   };
   descriptors[KIT_WORKER_FACADE as unknown as string] = { value: true };

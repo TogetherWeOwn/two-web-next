@@ -20,7 +20,10 @@ type Discovery = NonNullable<PageProps["data"]["discovery"]>;
 type PreviewCard = Discovery["upcoming"][number] | Discovery["best"][number];
 const popular = $derived(data.games.filter((game) => game.community?.owned).slice(0, 4));
 const resultsFirst = $derived(Boolean(data.titleSearch?.value));
+const searchIsland = '<script src="/islands/games-search.js" defer></' + "script>";
 </script>
+
+<svelte:head>{#if data.titleSearch}{@html searchIsland}{/if}</svelte:head>
 
 {#snippet shelf(title: string, cards: PreviewCard[], href?: string, featured = false)}
   {#if cards.length}

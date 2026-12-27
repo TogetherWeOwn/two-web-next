@@ -1,9 +1,6 @@
-import { Hono } from "hono";
+import { siteApp as app } from "./helpers/site-app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Env } from "../src/env";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
-import { registerPublicApiRoutes } from "../src/public-data/routes";
-import { registerMcpRoutes } from "../src/mcp/hono-route";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 
@@ -28,9 +25,6 @@ function fixture(limited: boolean, wait: Wait) {
       unsafe: async () => [],
     },
   );
-  const app = new Hono<{ Bindings: Env }>();
-  registerPublicApiRoutes(app);
-  registerMcpRoutes(app);
   const env = {
     APP_URL: "https://next.example.test",
     DISCORD_INVITE_URL: "https://discord.gg/test-invite",
@@ -61,6 +55,7 @@ async function expectValidated429(res: Response, seconds: number) {
   expect(await res.json()).toEqual({
     error: {
       code: "rate_limited",
+      request_id: res.headers.get("x-request-id"),
       message: `Too many requests. Try again in ${seconds} seconds.`,
       next: "Wait for Retry-After, then retry.",
     },
@@ -77,7 +72,10 @@ async function expectValidatedMcp429(res: Response, seconds: number) {
     error: {
       code: -32600,
       message: `Too many requests. Try again in ${seconds} seconds.`,
-      data: { next: "Wait for Retry-After, then retry." },
+      data: {
+        next: "Wait for Retry-After, then retry.",
+        request_id: res.headers.get("x-request-id"),
+      },
     },
   });
 }

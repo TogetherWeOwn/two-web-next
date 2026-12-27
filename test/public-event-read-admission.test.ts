@@ -1,17 +1,11 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { siteApp as app } from "./helpers/site-app";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
-import type { Env } from "../src/env";
-import { PUBLIC_EVENT_READS_PER_MINUTE } from "../src/events/routes";
-import { registerEventRoutes } from "./helpers/events-app";
+import { PUBLIC_EVENT_READS_PER_MINUTE } from "../src/events/routes-shared";
 import { MAX_QUERY_LENGTH } from "../src/events/search-log";
 import { EVENTS_SEARCH_TOO_LONG_COPY } from "../src/islands/contracts-calendar";
-import production from "../src/index";
-import { registerCalendarRoutes, registerDetailRoutes } from "./helpers/events-app";
-import { registerPublicApiRoutes } from "../src/public-data/routes";
-import { registerSeoLeaves } from "../src/seo-leaves";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { createMemorySessionStore, hashToken, newSessionToken, type Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -31,7 +25,7 @@ const IP = "192.0.2.17";
 const SECRET = "event-detail-read-budget-fixture-secret";
 const DETAIL_PATH = "/events/01ARZ3NDEKTSV4RRFFQ69G5FAA";
 
-function fixture(db: Db | null = null, routes: "events" | "production" = "events") {
+function fixture(db: Db | null = null) {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
   const sql = Object.assign(
@@ -61,18 +55,8 @@ function fixture(db: Db | null = null, routes: "events" | "production" = "events
   );
   const throttleStore = vi.fn(async () => sql as unknown as Sql);
   const eventStore = vi.fn(() => db);
-  const readSession = vi.fn(async () => null);
-  const app = new Hono<{ Bindings: Env }>();
-  if (routes === "production") {
-    registerCalendarRoutes(app, readSession, readSession);
-    registerDetailRoutes(app, readSession, readSession);
-    app.route("/", production);
-  } else {
-    registerEventRoutes(app, readSession, readSession);
-    registerSeoLeaves(app);
-    registerPublicApiRoutes(app);
-  }
   const sessions = createMemorySessionStore();
+  const readSession = vi.spyOn(sessions, "get");
   const env = {
     APP_URL: "https://next.example.test",
     SESSION_SECRET: SECRET,
@@ -117,7 +101,6 @@ function fixture(db: Db | null = null, routes: "events" | "production" = "events
     ).split(";")[0]!;
   };
   return {
-    app,
     env,
     request,
     sessions,
@@ -264,10 +247,10 @@ describe("public event read admission", () => {
   it.each(["GET", "HEAD"])(
     "refuses exhausted signed-cookie detail %s before session or event-store work",
     async (method) => {
-      const f = fixture(null, "production");
+      const f = fixture();
       const cookie = await f.login();
       await f.exhaust();
-      const get = vi.spyOn(f.sessions, "get");
+      const get = f.readSession;
       f.eventStore.mockClear();
       for (const path of [DETAIL_PATH, `${DETAIL_PATH.toLowerCase()}?view=detail`]) {
         for (const accept of ["*/*", "application/json", "text/html"]) {
@@ -300,12 +283,15 @@ describe("public event read admission", () => {
   );
 
   it("charges admitted detail reads once and preserves guest, member and alias responses", async () => {
-    const f = fixture(null, "production");
+    const f = fixture();
     const cookie = await f.login();
-    const get = vi.spyOn(f.sessions, "get");
+    const get = f.readSession;
     const guest = await f.request(DETAIL_PATH);
     expect(guest.status).toBe(401);
-    expect(await guest.json()).toEqual({ error: "unauthenticated" });
+    expect(await guest.json()).toEqual({
+      request_id: guest.headers.get("x-request-id"),
+      error: "unauthenticated",
+    });
     expect(get).not.toHaveBeenCalled();
     expect(f.eventStore).not.toHaveBeenCalled();
     expect(f.hits).toHaveLength(1);
@@ -314,7 +300,12 @@ describe("public event read admission", () => {
       f.eventStore.mockClear();
       const member = await f.request(DETAIL_PATH, { method, headers: { cookie } });
       expect(member.status).toBe(503);
-      expect(await member.text()).toBe(method === "HEAD" ? "" : '{"error":"db_unavailable"}');
+      if (method === "HEAD") expect(await member.text()).toBe("");
+      else
+        expect(await member.json()).toEqual({
+          error: "db_unavailable",
+          request_id: member.headers.get("x-request-id"),
+        });
       expect(member.headers.getSetCookie()).toEqual([]);
       expect(get).toHaveBeenCalledOnce();
       expect(f.eventStore).toHaveBeenCalledOnce();
@@ -335,9 +326,9 @@ describe("public event read admission", () => {
   it.each(["missing", "throwing"])(
     "keeps detail reads fail-open with a %s throttle store",
     async (state) => {
-      const f = fixture(null, "production");
+      const f = fixture();
       const cookie = await f.login();
-      const get = vi.spyOn(f.sessions, "get");
+      const get = f.readSession;
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       f.env.THROTTLE_STORE = async () => {
         if (state === "throwing") throw new Error("private driver diagnostic");
@@ -345,7 +336,10 @@ describe("public event read admission", () => {
       };
       const response = await f.request(DETAIL_PATH, { headers: { cookie } });
       expect(response.status).toBe(503);
-      expect(await response.json()).toEqual({ error: "db_unavailable" });
+      expect(await response.json()).toEqual({
+        request_id: response.headers.get("x-request-id"),
+        error: "db_unavailable",
+      });
       expect(get).toHaveBeenCalledOnce();
       expect(f.eventStore).toHaveBeenCalledOnce();
       expect(f.hits).toHaveLength(0);

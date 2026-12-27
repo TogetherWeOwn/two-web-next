@@ -5,10 +5,10 @@ const get = (path: string, init?: RequestInit) =>
   new Request(`http://localhost${path}`, { method: "GET", ...init });
 
 describe("route ownership", () => {
-  it("sends unknown paths to Hono", () => {
-    expect(resolveRouteOwner({ method: "GET", path: "/unknown" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/events/some-key" })).toBe("hono");
-    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("hono");
+  it("sends unknown paths to the unmatched handler", () => {
+    expect(resolveRouteOwner({ method: "GET", path: "/unknown" })).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/some-key" })).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "POST", path: "/events" })).toBe("unmatched");
   });
 
   it("routes an enabled native page to Kit", () => {
@@ -20,13 +20,15 @@ describe("route ownership", () => {
 
   it("treats a disabled native entry exactly like an unknown path", () => {
     const manifest = [{ method: "GET", path: "/events/past", enabled: false }];
-    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("unmatched");
   });
 
   it("matches methods independently: POST/PATCH siblings stay on Hono", () => {
     const manifest = [{ method: "GET", path: "/events/past", enabled: true }];
-    expect(resolveRouteOwner({ method: "PATCH", path: "/events/past" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "POST", path: "/events/past" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "PATCH", path: "/events/past" }, manifest)).toBe(
+      "unmatched",
+    );
+    expect(resolveRouteOwner({ method: "POST", path: "/events/past" }, manifest)).toBe("unmatched");
     expect(
       resolveRouteOwner({ method: "POST", path: "/events/past" }, [
         { method: "GET", path: "/events/past", enabled: true },
@@ -46,10 +48,10 @@ describe("route ownership", () => {
       { method: "GET", path: "/events/:key", enabled: true },
       { method: "GET", path: "/events/past", enabled: false },
     ];
-    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("unmatched");
     expect(
       resolveRouteOwner({ method: "GET", path: "/events/past" }, [...manifest].reverse()),
-    ).toBe("hono");
+    ).toBe("unmatched");
     expect(resolveRouteOwner({ method: "GET", path: "/events/spring-fete" }, manifest)).toBe("kit");
   });
 
@@ -58,7 +60,7 @@ describe("route ownership", () => {
       { method: "GET", path: "/events/past", enabled: false },
       { method: "GET", path: "/events/past", enabled: true },
     ];
-    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("unmatched");
     expect(
       resolveRouteOwner({ method: "GET", path: "/events/past" }, [...manifest].reverse()),
     ).toBe("kit");
@@ -75,9 +77,9 @@ describe("route ownership", () => {
   it("leaves trailing-slash variants with Hono", () => {
     const manifest = [{ method: "GET", path: "/events/past", enabled: true }];
     for (const method of ["GET", "HEAD", "POST"]) {
-      expect(resolveRouteOwner({ method, path: "/events/past/" }, manifest)).toBe("hono");
+      expect(resolveRouteOwner({ method, path: "/events/past/" }, manifest)).toBe("unmatched");
     }
-    expect(decideOwner(get("/events/past/?page=2"), manifest)).toBe("hono");
+    expect(decideOwner(get("/events/past/?page=2"), manifest)).toBe("unmatched");
     expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("kit");
   });
 
@@ -88,12 +90,16 @@ describe("route ownership", () => {
       { method: "GET", path: "/up", enabled: true },
       { method: "POST", path: "/csp-reports", enabled: true },
     ];
-    expect(resolveRouteOwner({ method: "POST", path: "/api/agent-events" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "POST", path: "/api/anything-new" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/api" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/api/" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/up" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "POST", path: "/csp-reports" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/api/agent-events" }, manifest)).toBe(
+      "unmatched",
+    );
+    expect(resolveRouteOwner({ method: "POST", path: "/api/anything-new" }, manifest)).toBe(
+      "unmatched",
+    );
+    expect(resolveRouteOwner({ method: "GET", path: "/api" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/api/" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/up" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "POST", path: "/csp-reports" }, manifest)).toBe("unmatched");
   });
 
   it("treats a Kit data request like the page it loads", () => {
@@ -107,9 +113,9 @@ describe("route ownership", () => {
   it("claims a :param pattern only with the same segment count and static segments", () => {
     const manifest = [{ method: "GET", path: "/events/:key", enabled: true }];
     expect(resolveRouteOwner({ method: "GET", path: "/events/spring-fete" }, manifest)).toBe("kit");
-    expect(resolveRouteOwner({ method: "GET", path: "/events" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/events/a/b" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/nope/x" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/a/b" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/nope/x" }, manifest)).toBe("unmatched");
   });
 
   it("breaks equal-specificity pattern ties by manifest order", () => {
@@ -119,7 +125,7 @@ describe("route ownership", () => {
     ];
     expect(resolveRouteOwner({ method: "GET", path: "/y/x" }, manifest)).toBe("kit");
     expect(resolveRouteOwner({ method: "GET", path: "/y/x" }, [...manifest].reverse())).toBe(
-      "hono",
+      "unmatched",
     );
   });
 
@@ -128,8 +134,10 @@ describe("route ownership", () => {
       { method: "GET", path: "/events/:key", enabled: true },
       { method: "GET", path: "/events/past", enabled: false },
     ];
-    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/events/%70ast" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/past" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/%70ast" }, manifest)).toBe(
+      "unmatched",
+    );
     expect(resolveRouteOwner({ method: "GET", path: "/events/spring-fete" }, manifest)).toBe("kit");
     expect(resolveRouteOwner({ method: "GET", path: "/events/%73pring-fete" }, manifest)).toBe(
       "kit",
@@ -138,16 +146,18 @@ describe("route ownership", () => {
 
   it("decodes before the reserved guard, so encoded /api cannot be shadowed", () => {
     const manifest = [{ method: "GET", path: "/:group/agent-events", enabled: true }];
-    expect(resolveRouteOwner({ method: "GET", path: "/api/agent-events" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/api/agent-events" }, manifest)).toBe(
+      "unmatched",
+    );
     expect(resolveRouteOwner({ method: "GET", path: "/%61pi/agent-events" }, manifest)).toBe(
-      "hono",
+      "unmatched",
     );
   });
 
-  it("fails closed to Hono on malformed escapes and preserves literal %25 like Kit", () => {
+  it("fails closed to the unmatched handler on malformed escapes and preserves literal %25 like Kit", () => {
     const manifest = [{ method: "GET", path: "/events/:key", enabled: true }];
-    expect(resolveRouteOwner({ method: "GET", path: "/events/%ZZ" }, manifest)).toBe("hono");
-    expect(resolveRouteOwner({ method: "GET", path: "/events/%" }, manifest)).toBe("hono");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/%ZZ" }, manifest)).toBe("unmatched");
+    expect(resolveRouteOwner({ method: "GET", path: "/events/%" }, manifest)).toBe("unmatched");
     expect(resolveRouteOwner({ method: "GET", path: "/events/%25" }, manifest)).toBe("kit");
   });
 
@@ -159,7 +169,7 @@ describe("route ownership", () => {
     ).toBe("kit");
     expect(
       resolveRouteOwner({ method: "GET", path: "/events/past/%5F%5Fdata.json" }, disabled),
-    ).toBe("hono");
+    ).toBe("unmatched");
   });
 });
 
@@ -167,13 +177,13 @@ describe("decideOwner over a real Request", () => {
   it("decides from method and path only, preserving the query for the renderer", () => {
     const manifest = [{ method: "GET", path: "/events/past", enabled: true }];
     expect(decideOwner(get("/events/past?page=2"), manifest)).toBe("kit");
-    expect(decideOwner(get("/nope?page=2"), manifest)).toBe("hono");
+    expect(decideOwner(get("/nope?page=2"), manifest)).toBe("unmatched");
   });
 
   it("reads neither headers, cookies, body, nor override hints", async () => {
     const manifest = [{ method: "GET", path: "/events/past", enabled: true }];
     const request = new Request("http://localhost/events/past?renderer=hono", {
-      headers: { "x-renderer": "hono", cookie: "renderer=kit" },
+      headers: { "x-renderer": "unmatched", cookie: "renderer=kit" },
     });
     expect(decideOwner(request, manifest)).toBe("kit");
     expect(request.bodyUsed).toBe(false);
@@ -185,7 +195,7 @@ describe("decideOwner over a real Request", () => {
       body: JSON.stringify({ title: "Seed swap" }),
       headers: { "content-type": "application/json" },
     });
-    expect(decideOwner(request)).toBe("hono");
+    expect(decideOwner(request)).toBe("unmatched");
     expect(request.bodyUsed).toBe(false);
     await expect(request.json()).resolves.toMatchObject({ title: "Seed swap" });
   });

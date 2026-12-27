@@ -112,7 +112,7 @@ export async function assertEventCancellation({
       [worker, ""],
       [worker, directActionQuery],
     ])) {
-      const owned = target === kit;
+      const alternate = target === kit ? off : kit;
       const bucket = `admin-write:${query ? cancellationDirectIp : cancellationFormIp}`;
       const draft = await seed("draft");
       const published = await seed("published");
@@ -135,7 +135,6 @@ export async function assertEventCancellation({
         const hitsBefore = await throttleHits(bucket);
         const result = await visit(worker, action + query, status, {
           method: "POST",
-          owned: worker === kit,
           body,
           headers: { ...html, cookie: moderator, ...headers },
         });
@@ -211,7 +210,6 @@ export async function assertEventCancellation({
               ? eventPath(row)
               : "/admin/events?status=published&q=Fixture+cancellation";
           const page = await visit(target, formPath, 200, {
-            owned,
             headers: { ...html, cookie: await newModerator() },
           });
           const forms = [...renderedElements(parseRenderedPage(page.text), { tag: "form" })];
@@ -263,8 +261,8 @@ export async function assertEventCancellation({
         });
         const settled = { ...committed, jobs: [], lease: undefined };
         assert.deepEqual(await snapshot(row), settled);
-        // Replay through the owning route and across the default Hono handoff.
-        for (const worker of new Set([target, owned ? off : kit])) {
+        // Replay through both Workers against the same committed event.
+        for (const worker of new Set([target, alternate])) {
           const stale = await post(row, 422, {
             worker,
             ...(query && { body: new Blob(["{}"], { type: "application/json" }) }),
@@ -334,10 +332,7 @@ export async function assertEventCancellation({
                 page.locator(`form[action="${action}"] button[type=submit]`).click(),
               ]);
               assert.equal(response.status(), 422);
-              assert.equal(
-                await response.headerValue("x-two-renderer"),
-                worker === kit ? "kit" : null,
-              );
+              assert.equal(await response.headerValue("x-two-renderer"), "kit");
               assert.equal(await response.headerValue("x-fixture-cancel-queue"), "[]");
               await expect(page).toHaveURL(url);
               await expect(page.getByRole("heading", { name: heading })).toBeVisible();

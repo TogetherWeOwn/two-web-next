@@ -1,8 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Hono } from "hono";
-import { authStatus } from "../src/auth-status";
+import { kitAuthStatusResponse } from "../src/kit-auth-status";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, MODERATOR } from "../test/helpers/member-data";
 import type { SitePage } from "../src/site-page";
@@ -97,13 +96,16 @@ function fixture(kind: Kind) {
   async function mount(context: BrowserContext) {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MODERATOR);
-    const auth = new Hono().get("/auth/status", (c) => authStatus(c, async () => sessions));
+    const bindings = { ...env, SESSION_STORE: sessions };
     await context.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort("blockedbyclient");
       if (url.pathname === "/auth/status") {
-        const response = await auth.request(url.href, { headers: { cookie } }, env);
+        const response = await kitAuthStatusResponse(
+          new Request(url.href, { headers: { cookie } }),
+          bindings,
+        );
         return route.fulfill({
           status: response.status,
           headers: Object.fromEntries(response.headers),

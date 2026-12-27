@@ -1,5 +1,5 @@
 import { PLANNER_PATH } from "./timezone-planner";
-import type { Context, Next } from "hono";
+import { type Context } from "./http/context";
 import { firstQueryValue } from "./auth/discord-redirect";
 import type { Env } from "./env";
 import { publicRateLimitResponse } from "./error-responses";
@@ -15,7 +15,7 @@ import type { RecoveryModel } from "./recovery-outcome";
 
 export const EXPIRED_WRITE_COOKIE = "__Host-two_expired_write";
 export const WRITE_RECOVERY_TTL_SECONDS = 600;
-type Ctx = Context<any>;
+type Ctx = Context;
 
 export const recoveryUrl = (next: string) =>
   `/auth/recover?next=${encodeURIComponent(safeNext(next) ?? "/profile")}`;
@@ -179,12 +179,4 @@ export async function withExpiredWriteBanner(
   const banner =
     '<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>';
   return new Response(html.replace(/(<main\b[^>]*>)/, `$1${banner}`), { status, headers });
-}
-
-export async function expiredWriteBanner(c: Ctx, next: Next): Promise<void> {
-  await next();
-  const res = await withExpiredWriteBanner(c.req.raw, c.req.path, c.env, c.res);
-  if (res === c.res) return;
-  c.res = undefined;
-  c.res = res;
 }

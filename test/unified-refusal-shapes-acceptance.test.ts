@@ -2,17 +2,14 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { Db } from "../src/db/index";
 import type { Env, Session } from "../src/env";
-import { registerRsvpRoutes } from "../src/events/routes-rsvp";
-import { registerWriteRoutes } from "../src/events/routes-writes";
-import { profilesApp } from "../src/profiles/routes";
+import { eventWrites } from "./helpers/events-app";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
-import { requestLog } from "../src/request-log";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
 const RAY = "0123456789abcdef-LHR";
@@ -43,21 +40,6 @@ const throwingDb = new Proxy({} as Db, {
   },
 });
 
-function loggedMount(register: (app: Hono<{ Bindings: Env }>) => void) {
-  const inner = new Hono<{ Bindings: Env }>();
-  register(inner);
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", inner);
-  return router;
-}
-
-function bareMount(register: (app: Hono<{ Bindings: Env }>) => void) {
-  const inner = new Hono<{ Bindings: Env }>();
-  register(inner);
-  return inner;
-}
-
 const rsvpEnv = { APP_URL, SESSION_SECRET } as Env;
 const eventEnv: EnvWithAdminDb = {
   APP_URL,
@@ -72,10 +54,7 @@ const eventEnv: EnvWithAdminDb = {
 const profileEnv = { APP_URL, SESSION_SECRET } as Env;
 
 const rsvp422 = (logged: boolean) =>
-  (logged
-    ? loggedMount((app) => registerRsvpRoutes(app, async () => member))
-    : bareMount((app) => registerRsvpRoutes(app, async () => member))
-  ).request(
+  eventWrites(async () => member, logged).request(
     `/events/${ULID_KEY}/rsvp`,
     {
       method: "PUT",
@@ -90,10 +69,7 @@ const rsvp422 = (logged: boolean) =>
   );
 
 const event422 = (logged: boolean) =>
-  (logged
-    ? loggedMount((app) => registerWriteRoutes(app, async () => moderator))
-    : bareMount((app) => registerWriteRoutes(app, async () => moderator))
-  ).request(
+  eventWrites(async () => moderator, logged).request(
     "/events",
     {
       method: "POST",
@@ -141,17 +117,16 @@ async function profileClient(logged: boolean) {
       timezone: "UTC",
     },
   ]);
-  const inner = profilesApp({
-    sessionStore: sessions,
-    store,
-    accessLog: async () => true,
-    throttle: async () => ({ limited: false }),
-  });
-  if (!logged) return { client: inner, cookie };
-  const router = new Hono<{ Bindings: Env }>();
-  router.use("*", requestLog);
-  router.route("/", inner);
-  return { client: router, cookie };
+  const client = profilesApp(
+    {
+      sessionStore: sessions,
+      store,
+      accessLog: async () => true,
+      throttle: async () => ({ limited: false }),
+    },
+    logged,
+  );
+  return { client, cookie };
 }
 
 const profile422 = async (logged: boolean) => {
@@ -174,10 +149,7 @@ const profile422 = async (logged: boolean) => {
 };
 
 const rsvp405 = (logged: boolean) =>
-  (logged
-    ? loggedMount((app) => registerRsvpRoutes(app, async () => member))
-    : bareMount((app) => registerRsvpRoutes(app, async () => member))
-  ).request(
+  eventWrites(async () => member, logged).request(
     `/events/${ULID_KEY}/rsvp`,
     {
       method: "POST",
@@ -225,10 +197,7 @@ const profile415 = async (logged: boolean) => {
 };
 
 const event415 = (logged: boolean) =>
-  (logged
-    ? loggedMount((app) => registerWriteRoutes(app, async () => moderator))
-    : bareMount((app) => registerWriteRoutes(app, async () => moderator))
-  ).request(
+  eventWrites(async () => moderator, logged).request(
     "/events",
     {
       method: "POST",
@@ -399,7 +368,7 @@ describe("browser negotiation parity", () => {
   });
 
   it("RSVP 405 keeps an empty body with Allow for browsers (control)", async () => {
-    const res = await loggedMount((app) => registerRsvpRoutes(app, async () => member)).request(
+    const res = await eventWrites(async () => member, true).request(
       `/events/${ULID_KEY}/rsvp`,
       { method: "POST", headers: { accept: "text/html", "cf-ray": RAY } },
       rsvpEnv,
@@ -410,7 +379,7 @@ describe("browser negotiation parity", () => {
   });
 
   it("event 415 stays JSON-only for browsers (control)", async () => {
-    const res = await loggedMount((app) => registerWriteRoutes(app, async () => moderator)).request(
+    const res = await eventWrites(async () => moderator, true).request(
       "/events",
       {
         method: "POST",

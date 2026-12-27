@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { type Context, requestContext } from "../http/context";
 import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
@@ -53,7 +53,9 @@ export async function submitEventCreate(c: Context<QueuePreviewVars>) {
     return c.html(renderSitePage({ kind: "admin-event-new", values, errors }), 422);
   }
 
-  const { row } = await createEvent(db, c.get("adminActor"), input!, recurrence ?? null);
+  const { row } = await createEvent(db, c.get("adminActor"), input!, recurrence ?? null, {
+    retrySafe: true,
+  });
   return c.redirect(
     `/admin/events/${row.eventKey}${row.status === "draft" ? "?saved=1" : ""}`,
     303,
@@ -84,7 +86,7 @@ export async function fetchKitEventForm(
     return new Response(null, { status: 404 });
   }
 
-  const c = new Context<QueuePreviewVars>(request, { env, path: pathname });
+  const c = requestContext<QueuePreviewVars>(request, { env, path: pathname });
   c.set("requestId", requestId);
   c.set("adminActor", actor);
   try {

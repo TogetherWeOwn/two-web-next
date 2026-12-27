@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { isTrustedHost, normalizeHost, trustedHost } from "../src/trust-hosts";
+import { isTrustedHost, normalizeHost, trustedHost } from "../src/http/trust-hosts";
 import * as adminDb from "../src/admin/db";
 import type { Env } from "../src/env";
 import * as hostDecisions from "../src/http/trust-hosts";
@@ -260,7 +260,7 @@ describe("review regressions: fail closed at the Worker boundary", () => {
       const fetch = vi.fn(async () => new Response("asset lookup forbidden"));
       try {
         const res = await app.request(
-          `${url}/styles.css`,
+          new URL("/styles.css", url),
           {
             headers: { host, cookie: "__Host-two_session=existing-token" },
           },

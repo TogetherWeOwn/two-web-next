@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { requestContext } from "../http/context";
 import type { Env } from "../env";
 import { notFoundHandler } from "../errors";
 import { decodeRouteParameter } from "../http/path";
@@ -15,7 +15,7 @@ const queueMount = "/admin/queue/*";
 const admitMiss = adminGuard(undefined, queueMount);
 
 async function queueMiss(request: Request, env: Env, path: string, requestId: string) {
-  const c = new Context<QueuePreviewVars>(request, { env, path });
+  const c = requestContext<QueuePreviewVars>(request, { env, path });
   c.set("requestId", requestId);
   const refused = await queuePreviewAdmission(c, async () => {
     const denied = await admitMiss(c, async () => {
@@ -32,7 +32,6 @@ export function operatorFallback(request: Request, env: Env, path: string, id: s
   if (KIT_ADMIN_OPS_ROUTES.some((route) => route.path === path && route.method === method)) {
     return {
       path,
-      flag: undefined,
       respond: async () => {
         const response = await fetchOpsOverrides(request, env, id);
         if (!response) throw new Error("Unrecognized ops override method");
@@ -49,7 +48,6 @@ export function operatorFallback(request: Request, env: Env, path: string, id: s
     const selector = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));
     return {
       path: "/admin/queue/source-evidence/:id",
-      flag: env.KIT_ROUTE_ADMIN_SOURCE_EVIDENCE,
       respond: () => fetchSourceEvidence(request, env, selector, id),
     };
   }
@@ -59,14 +57,12 @@ export function operatorFallback(request: Request, env: Env, path: string, id: s
     if (action === "redispatch" && request.method === "POST") {
       return {
         path: "/admin" + QUEUE_REDISPATCH_PATH,
-        flag: env.KIT_ROUTE_ADMIN_QUEUE_REDISPATCH,
         respond: () => submitQueueRedispatch(request, env, selector, id),
       };
     }
     if (action === "preview") {
       return {
         path: KIT_QUEUE_PREVIEW_ROUTE.path,
-        flag: env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW,
         respond: async () =>
           privateAdminResponse(request, await fetchKitQueuePreview(request, env, selector, id)),
       };
@@ -74,9 +70,6 @@ export function operatorFallback(request: Request, env: Env, path: string, id: s
   }
   return {
     path: queueMount,
-    flag: path.endsWith("/redispatch")
-      ? env.KIT_ROUTE_ADMIN_QUEUE_REDISPATCH
-      : env.KIT_ROUTE_ADMIN_QUEUE_PREVIEW,
     respond: () => queueMiss(request, env, path, id),
   };
 }
