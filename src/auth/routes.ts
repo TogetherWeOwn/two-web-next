@@ -178,14 +178,20 @@ export async function completeDiscordLogin(
   const member = join === "joined" || join === "already_member";
   // Without an answer about this person, the session gets no member access, but the saved
   // membership stays: price alerts, Steam sync and the leaderboard depend on it.
-  // A definitive Unknown Member (404 code 10007) from the follow-up lookup proves they left.
-  const unanswered =
-    modCheck.membership !== "not_member" &&
-    (botBlank ||
-      join === "rate_limited" ||
-      join === "unauthorized" ||
-      join === "provider_outage" ||
-      join === "transport_failure");
+  // A definitive follow-up lookup settles the saved membership without widening the session.
+  const joinUnanswered =
+    botBlank ||
+    join === "rate_limited" ||
+    join === "unauthorized" ||
+    join === "provider_outage" ||
+    join === "transport_failure";
+  const savedMember = joinUnanswered
+    ? modCheck.membership === "member"
+      ? true
+      : modCheck.membership === "not_member"
+        ? false
+        : null
+    : member;
   await issueLoginSession(
     { request, env, requestId, appendCookie },
     store,
@@ -196,7 +202,7 @@ export async function completeDiscordLogin(
       member,
       moderator,
     },
-    unanswered ? null : member,
+    savedMember,
   );
   if (!member) {
     await keepForRetry();

@@ -39,7 +39,7 @@ const REVIEWED = [
         member,
         moderator,
       },
-      unanswered ? null : member,
+      savedMember,
     )`,
     why: "false leaves out the status cookie. The session is stored and its cookie is set by then.",
   },
