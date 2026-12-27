@@ -119,7 +119,7 @@ function account(gda: GdaClient | null = recordedGda(NOON).gda) {
     return {
       wishlist: wishlist.map(({ igdbId, slug, name }) => ({ igdbId, slug, name })),
       ignored: [],
-      owned: [],
+      owned: { complete: true, games: [] },
       hidden: [],
       alerts: Object.fromEntries(
         wishlist.flatMap((g) => {
@@ -319,7 +319,7 @@ describe("W4 price alert for a synthetic member", () => {
     const savedView = lists(member.view());
     save("3-saved-without-steam-link", savedView);
     expect(text(savedView)).toContain("Kestrel Run Remove No Discord price alert.");
-    expect(member.view().owned).toEqual([]);
+    expect(member.view().owned).toEqual({ complete: true, games: [] });
 
     expect(await member.post("game=kestrel-run&alert=20.00&channel=discord")).toBe(
       "/profile#account-games",

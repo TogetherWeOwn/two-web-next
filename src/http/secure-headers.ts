@@ -35,7 +35,7 @@ function carriesCredentialUrl(path: string, search: string): boolean {
 }
 
 export function referrerPolicyFor(path: string, search = ""): string {
-  if (path === STEAM_CALLBACK_PATH) return "no-referrer";
+  if (path.startsWith("/auth/steam/")) return "no-referrer";
   return carriesCredentialUrl(path, search)
     ? "strict-origin"
     : SECURITY_HEADERS["Referrer-Policy"]!;
