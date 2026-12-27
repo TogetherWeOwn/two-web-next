@@ -4174,6 +4174,8 @@ describe("Kit static-leaf anonymous payloads", () => {
       ],
     });
     onTestFinished(() => void vi.useRealTimers());
+    // Let awaited timers run, but observe each response and its immediate repeat first.
+    vi.setTimerTickMode("nextTimerAsync");
     const entries = new Map<string, Response>();
     let now = Date.parse("2027-07-11T04:59:58Z");
     const headers = {
@@ -4183,8 +4185,8 @@ describe("Kit static-leaf anonymous payloads", () => {
       vary: PLANNER_VARY,
     };
     const render = vi.fn(async () => new Response("planner", { headers }));
-    const send = async (version: number) => {
-      const pending = renderPlannerWithEdgeCache(
+    const send = (version: number) =>
+      renderPlannerWithEdgeCache(
         new Request(`https://togetherweown.com${PLANNER_PATH}`),
         { id: `${version}1111111-2222-4333-8444-555555555555` },
         () => {},
@@ -4195,23 +4197,29 @@ describe("Kit static-leaf anonymous payloads", () => {
         }),
         () => now,
       );
-      const [response] = await Promise.all([pending, vi.runAllTimersAsync()]);
-      await vi.runAllTimersAsync();
-      return response;
-    };
+
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
     expect(render).toHaveBeenCalledTimes(1);
     const hit = await send(1);
     expect(hit.headers.get("x-two-planner-cache")).toBe("hit");
     expect(hit.headers.get("cache-control")).toBe("private, no-store");
     expect(await hit.text()).toBe("planner");
+    await vi.runAllTimersAsync();
     expect(render).toHaveBeenCalledTimes(1);
+
     now += 2000;
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
     expect(render).toHaveBeenCalledTimes(2);
-    expect((await send(1)).headers.get("cache-control")).toBe("private, max-age=300");
+    const rolloverHit = await send(1);
+    expect(rolloverHit.headers.get("x-two-planner-cache")).toBe("hit");
+    expect(rolloverHit.headers.get("cache-control")).toBe("private, max-age=300");
+    await vi.runAllTimersAsync();
     expect(render).toHaveBeenCalledTimes(2);
+
     expect((await send(2)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(3);
+    expect((await send(2)).headers.get("x-two-planner-cache")).toBe("hit");
+    await vi.runAllTimersAsync();
     expect(render).toHaveBeenCalledTimes(3);
   });
 
