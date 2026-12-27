@@ -95,6 +95,8 @@ export type EventEditorView = {
   rsvpAction: "rsvp-pause" | "rsvp-reopen" | null;
   seriesNote: string | null;
   endsAt: string;
+  /** The saved version this page shows. Null on a refused save, whose form shows an older one. */
+  updatedAt: string | null;
   savedNotice?: boolean;
   saveRefused?: { reason: "stale" | "unverified"; savedAt: string | null };
   roster?: KitEventEditRosterView;
@@ -180,6 +182,10 @@ function eventEditorView<Values extends Record<string, string>>(
       ? `Part of a ${row.recurrenceFrequency} series. Moving this event moves the not-yet-started occurrences by the same amount.`
       : null,
     endsAt: endFinite ? row.endsAt.toISOString() : "",
+    updatedAt:
+      row.updatedAt && Number.isFinite(row.updatedAt.getTime())
+        ? row.updatedAt.toISOString()
+        : null,
   };
 }
 
@@ -195,15 +201,12 @@ export function refusedEventEditorView(
   }
   const view = eventEditorView(row, values, errors, now);
   if (!saveRefused) return { ...view, rosterHiddenNotice };
-  const savedAt = row.updatedAt;
   return {
     ...view,
     isDraft: true,
     rosterHiddenNotice,
-    saveRefused: {
-      reason: saveRefused,
-      savedAt: savedAt && Number.isFinite(savedAt.getTime()) ? savedAt.toISOString() : null,
-    },
+    updatedAt: null,
+    saveRefused: { reason: saveRefused, savedAt: view.updatedAt },
   };
 }
 

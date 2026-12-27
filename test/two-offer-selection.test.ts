@@ -3,12 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  gameOfferHref,
-  type OfferSelection,
-  offerFromUrl,
-  selectedOffer,
-} from "../src/games/offer-selection";
+import { gameOfferHref } from "../src/games/offer-link";
+import { type OfferSelection, offerFromUrl, selectedOffer } from "../src/games/offer-selection";
 import examples from "./fixtures/two/examples.json";
 import { htmlText } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";

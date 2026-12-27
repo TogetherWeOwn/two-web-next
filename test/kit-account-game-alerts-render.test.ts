@@ -35,7 +35,7 @@ function lists(wishlist: string[], alerts: Record<string, Alert> = {}, unpriced:
   return {
     wishlist: wishlist.map(game),
     ignored: [game("ccc")],
-    owned: [],
+    owned: { complete: true as const, games: [] },
     hidden: [],
     alerts,
     unpriced,
