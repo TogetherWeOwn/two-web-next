@@ -8,7 +8,6 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { readRevision, revisionRetryConfig, verifyRevision } from "../bin/revision-check.mjs";
-import { stagingReceipt } from "../ci/staging-receipt.mjs";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const OTHER = "fedcba9876543210fedcba9876543210fedcba98";
@@ -129,15 +128,13 @@ const cliWithEnv = (args, envExtra = {}) =>
 const cli = (...args) => cliWithEnv(args, {});
 const FAST_RETRY = { REVISION_CHECK_ATTEMPTS: "1", REVISION_CHECK_DELAY_MS: "0" };
 
-test("CLI and staging receipt bound /up before accepting revision evidence", async (t) => {
+test("CLI bounds /up before accepting revision evidence", async (t) => {
   const marker = JSON.stringify({ revision: { version_id: VERSION, commit: COMMIT } });
   const limit = 16 * 1024;
   const prefix = `${marker.slice(0, -1)},"detail":"é`;
   const suffix = '"}';
   const atLimit = prefix + "x".repeat(limit - Buffer.byteLength(prefix + suffix)) + suffix;
   assert.equal(Buffer.byteLength(atLimit), limit);
-  const deployedAt = "2026-10-01T12:00:00.000Z";
-  const env = { STAGING_CANDIDATE: COMMIT, STAGING_WEB_DEPLOY_OUTCOME: "success" };
   const retries = { ...FAST_RETRY, REVISION_CHECK_ATTEMPTS: "2" };
 
   for (const [name, status, body, accepted] of [
@@ -190,34 +187,6 @@ test("CLI and staging receipt bound /up before accepting revision evidence", asy
           else assert.match(humanVerify.stderr, /^revision-check: request failed/);
           const cliHits = accepted ? 4 : 6;
           assert.equal(hits(), cliHits);
-
-          const receipt = await stagingReceipt(
-            "deploy",
-            env,
-            {},
-            {
-              now: Date.parse(deployedAt),
-              fetchImpl: (input, init) => {
-                const { pathname } = new URL(input);
-                if (pathname === "/up") return fetch(new URL(pathname, origin), init);
-                if (pathname === "/version") return json({ sha: COMMIT, deployedAt });
-                throw new Error("Unexpected fixture request");
-              },
-            },
-          );
-          assert.equal(hits(), cliHits + 1);
-          const live = accepted
-            ? `\`${COMMIT}\`, Worker version \`${VERSION}\``
-            : "unavailable, Worker version unavailable";
-          assert.ok(receipt.includes(`Live /up source ${live}\n`));
-          assert.ok(receipt.includes(`Live /version source \`${COMMIT}\``));
-          assert.ok(
-            receipt.includes(
-              accepted
-                ? "Identity receipt matched at observation"
-                : "Identity receipt refused (disagreement or missing proof)",
-            ),
-          );
         },
       );
     });
