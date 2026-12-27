@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { CatalogDeal } from "../../../src/games/catalog";
-import { dealSteamId } from "../../../src/games/offer-selection";
+import { dealSteamId } from "../../../src/games/deal-steam-id";
 import type { GamePriceBlock } from "../../../src/games/price-block";
 
 let { block, deals = [] }: { block: GamePriceBlock | null; deals?: CatalogDeal[] } = $props();

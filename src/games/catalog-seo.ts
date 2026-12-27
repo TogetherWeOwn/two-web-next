@@ -1,6 +1,6 @@
 import { safeJsonLd } from "../seo-json-ld";
 import type { CatalogDeal, loadCatalogGame } from "./catalog";
-import { dealSteamId } from "./offer-selection";
+import { dealSteamId } from "./deal-steam-id";
 
 type CatalogGame = Omit<
   NonNullable<Awaited<ReturnType<typeof loadCatalogGame>>>,
