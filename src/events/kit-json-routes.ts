@@ -12,6 +12,8 @@ export const KIT_EVENT_JSON_ROUTE = {
   reads: "public",
   dynamic: {
     id: "/events/[key]",
-    matches: (raw: string) => /^\/events\/(?![^/]+\.ics$)[^/%]+$/.test(raw),
+    encoding: "decoded",
+    // Match singleCalendarPath's line-break exclusion so malformed .ics keys keep the detail JSON refusal.
+    matches: (decoded: string) => /^\/events\/(?![^/\r\n\u2028\u2029]+\.ics$)[^/]+$/.test(decoded),
   },
 } as const;
