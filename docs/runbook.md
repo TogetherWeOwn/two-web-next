@@ -970,11 +970,14 @@ or the revert first. Record the rollback deployment and the previous and current
 #### What a production deploy checks
 
 [Deploy and record the rollback pointer](#deploy-and-record-the-rollback-pointer) lists the
-steps of a deploy. Before the merge, the required `Check` job and the review are the only
-gates. During the deploy, the script stops if a build, secret name, moderator, migration,
+steps of a deploy. Before the merge, the PR gates are the required `Check` job, the review
+(`pr-verdict`), CodeQL (no errors or high-severity security alerts) and resolved review
+threads. During the deploy, the script stops if a build, secret name, moderator, migration,
 smoke or error-rate check fails. An error-rate check with fewer than 20 requests lets the
-promotion continue. After the script, the workflow requests `/up`. If only that request
-fails, the run is red but the new version stays live.
+promotion continue. After the web Worker reaches 100%, the script deploys the alert Tail
+Worker and the Jobs Worker, and the workflow requests `/up`. If the Tail or Jobs Worker
+deploy or that `/up` request fails, the run is red, the new web version stays at 100% and
+nothing rolls back.
 
 Do not rely on any of these. They ran in the old workflows and nothing runs them now:
 
@@ -982,7 +985,9 @@ Do not rely on any of these. They ran in the old workflows and nothing runs them
   production has to pass first.
 - **Live commit.** Nothing compares the commit with the live one. Deploying the commit that
   is already live uploads and promotes a new version of it. Rerunning an old run deploys
-  that run's commit, even if a newer one is live.
+  that run's commit, even if a newer one is live, until a newer migration has been applied
+  (after that, the old run stops at `db-migrate.mjs plan` because the ledger is ahead of
+  its journal).
 - **Rollback target.** The script records the version it replaces, but only after it has
   applied migrations. It stops there unless one version serves 100%.
 - **Version identity.** The last smoke uses ordinary traffic but does not check which version
@@ -2424,18 +2429,18 @@ protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
 
+**A production web Worker secret cannot be rotated today.** No workflow or script does it, so
+do not start from the historical paragraph below.
+[#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a replacement. Do
+not run `wrangler secret put` on that Worker instead: it puts a new version live at once and
+strips the commit tag. Jobs Worker secrets have
+[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+
 For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
 For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
 A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
 Clear the Environment secret after use. Direct secret writes strip the commit tag.
-
-**A production web Worker secret cannot be rotated today.** No workflow or script does it, so
-do not start from the paragraph above.
-[#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a replacement. Do
-not run `wrangler secret put` on that Worker instead: it puts a new version live at once and
-strips the commit tag. Jobs Worker secrets have
-[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
