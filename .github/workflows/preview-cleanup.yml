@@ -73,10 +73,6 @@ jobs:
           node-version: 24.22.3
           package-manager-cache: false
 
-      - name: Install dependencies
-        if: steps.eligible.outputs.eligible == 'yes'
-        run: npm ci --no-audit --no-fund
-
       - name: Delete preview Worker
         if: steps.eligible.outputs.eligible == 'yes'
         run: ./scripts/preview.sh destroy "${{ github.event.pull_request.number }}"
@@ -176,10 +172,6 @@ jobs:
         with:
           node-version: 24.22.3
           package-manager-cache: false
-
-      - name: Install dependencies
-        if: steps.eligible.outputs.eligible == 'yes'
-        run: npm ci --no-audit --no-fund
 
       - name: Delete preview Worker
         if: steps.eligible.outputs.eligible == 'yes'
