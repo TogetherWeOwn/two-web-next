@@ -4,7 +4,7 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { dispatchWriteBack } from "../src/admin/writeback";
 import { activityLog, events, rsvps } from "../src/db/admin-schema";

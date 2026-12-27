@@ -1,7 +1,7 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
-import rawApp from "../src/index";
+
 import app from "./app";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -93,7 +93,7 @@ function emptyDb() {
 }
 
 describe("admin guide audit: route table matches the mounted inventory", () => {
-  const inventory = siteRouteInventory(rawApp);
+  const inventory = siteRouteInventory();
   const byKey = new Map(inventory.map((route) => [`${route.method} ${route.path}`, route]));
 
   it("mounts the 21 canonical routes (10 GET, 11 POST), all moderator-guarded", () => {

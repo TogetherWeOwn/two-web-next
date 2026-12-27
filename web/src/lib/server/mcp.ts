@@ -11,7 +11,7 @@ const routes = [
 ] as const;
 
 export function kitMcpFamily() {
-  return { flag: env.KIT_ROUTE_MCP ?? "true", routes };
+  return { flag: "true", routes };
 }
 
 export const respondToMcp: RequestHandler = async ({ request, locals }) => {

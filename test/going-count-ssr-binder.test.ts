@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";

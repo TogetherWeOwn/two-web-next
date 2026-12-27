@@ -4,10 +4,9 @@
 // route-inventory: PATCH /admin/queue/source-evidence/:id
 // route-inventory: POST /admin/queue/source-evidence/:id
 // route-inventory: PUT /admin/queue/source-evidence/:id
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../src/admin/kit-source-evidence-route";
-import { adminApp } from "../src/admin/routes";
+import { operatorApp } from "./helpers/admin-app";
 import {
   fetchSourceEvidence,
   refuseSourceEvidenceOrigin,
@@ -95,7 +94,7 @@ function request(
   bindings = env,
   path = "/admin/queue/source-evidence/7",
 ) {
-  const app = new Hono().route("/admin", adminApp(store));
+  const app = operatorApp(store);
   return app.request(
     `${STAGING_APP_URL}${path}`,
     {
@@ -166,7 +165,7 @@ describe("evidence-only source/cache verifier admission", () => {
   });
 
   it("dispatches only opted-in source-evidence requests through the Kit adapter", async () => {
-    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
     const sessionFor = vi.fn();
     const url = new URL("/admin/queue/source-evidence/7", STAGING_APP_URL);
     const requestId = "0123456789abcdef";
@@ -184,7 +183,7 @@ describe("evidence-only source/cache verifier admission", () => {
         { request, url, route: { id: "/admin/queue/source-evidence/[id]" } },
         {
           appUrl: STAGING_APP_URL,
-          honoFetch,
+          resolveUnmatched,
           sessionFor,
           apiFamilies: [
             {
@@ -198,7 +197,7 @@ describe("evidence-only source/cache verifier admission", () => {
       );
     }
     expect((await dispatch("GET", STAGING_APP_URL)).status).toBe(404);
-    expect(honoFetch).toHaveBeenCalledOnce();
+    expect(resolveUnmatched).toHaveBeenCalledOnce();
     const refused = await dispatch("POST", "https://elsewhere.example", "true");
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual({ error: "cross_origin", request_id: requestId });
@@ -238,7 +237,7 @@ describe("evidence-only source/cache verifier admission", () => {
   );
 
   it("a staging APP_URL alone does not admit a foreign request origin", async () => {
-    const app = new Hono().route("/admin", adminApp(createMemorySessionStore()));
+    const app = operatorApp(createMemorySessionStore());
     const res = await app.request(
       "https://elsewhere.example/admin/queue/source-evidence/7",
       { headers: { authorization: `Bearer ${token}` } },
@@ -290,7 +289,7 @@ describe("evidence-only source/cache verifier admission", () => {
       const get = vi.spyOn(store, "get");
       const throttleStore = vi.fn(async () => null);
       const bindings = { ...env, THROTTLE_STORE: throttleStore } as unknown as Env;
-      const app = new Hono().route("/admin", adminApp(store));
+      const app = operatorApp(store);
       const { upload, pull } = oversizedUpload(method, true);
       const res = await app.request(upload, undefined, bindings);
       expect(res.status).toBe(413);
@@ -310,7 +309,7 @@ describe("evidence-only source/cache verifier admission", () => {
       const get = vi.spyOn(store, "get");
       const throttleStore = vi.fn(async () => null);
       const bindings = { ...env, THROTTLE_STORE: throttleStore } as unknown as Env;
-      const app = new Hono().route("/admin", adminApp(store));
+      const app = operatorApp(store);
       const { upload, pull } = oversizedUpload(method, false);
       const res = await app.request(upload, undefined, bindings);
       expect(res.status).toBe(413);

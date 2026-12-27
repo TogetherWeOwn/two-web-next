@@ -6,7 +6,10 @@ import { A11Y_OPS_CONTROL_TOKEN } from "./a11y-cases.mjs";
 import { withEnv } from "cloudflare:workers";
 import worker from "../src/worker";
 import type { JobsEnv } from "../src/env";
-import "./a11y-routes";
+import { auditErrorPages } from "./a11y-errors";
+import { requestContext } from "../src/http/context";
+import { requestReference } from "../src/http/request-observation";
+import { protectKitWorkerResponse } from "../src/kit-worker-response";
 import { adminSchema, schema } from "../src/db/index";
 import type { Env } from "../src/env";
 import { createPostgresSessionStore, type Sql } from "../src/sessions";
@@ -57,9 +60,20 @@ export default {
         SESSION_STORE: createPostgresSessionStore(sessionClient as unknown as Sql),
         DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       };
-      return (await withEnv(bindings, () =>
-        worker.fetch(request, bindings as unknown as JobsEnv, ctx),
-      )) as Response;
+      return await withEnv(bindings, async () => {
+        const render = auditErrorPages[new URL(request.url).pathname];
+        if (request.method !== "GET" || !render)
+          return worker.fetch(request, bindings as unknown as JobsEnv, ctx);
+        // Initializing the adapter installs the shared Svelte renderer.
+        await worker.fetch(
+          new Request(new URL("/version", request.url)),
+          bindings as unknown as JobsEnv,
+          ctx,
+        );
+        const context = requestContext(request, { env: bindings });
+        context.set("requestId", requestReference(request));
+        return protectKitWorkerResponse(request, await render(context), bindings);
+      });
     } finally {
       await Promise.all([client.end(), sessionClient.end()]);
     }

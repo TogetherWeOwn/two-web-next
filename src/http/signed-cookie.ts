@@ -28,7 +28,7 @@ export function signedCookiePairs(header: string | null, names: ReadonlySet<stri
 }
 
 /** Hono's tolerant cookie decode: on a malformed escape, decode only the well-formed runs. */
-function decodeLikeHono(encoded: string): string {
+function decodeCookieValue(encoded: string): string {
   try {
     return decodeURIComponent(encoded);
   } catch {
@@ -45,16 +45,16 @@ function decodeLikeHono(encoded: string): string {
 export async function verifySignedCookie(
   encoded: string | undefined,
   secret: string,
-  mode: "strict" | "hono" = "strict",
+  mode: "strict" | "tolerant" = "strict",
 ): Promise<string | null> {
   // Hono imports the key even when the requested pair is missing. An import
   // failure propagates, while a failure to verify a signature invalidates the pair.
-  const honoKey = mode === "hono" ? await importKey(secret, "verify") : undefined;
+  const verificationKey = mode === "tolerant" ? await importKey(secret, "verify") : undefined;
   if (encoded === undefined || !secret) return null;
   let value: string;
   let mac: Uint8Array<ArrayBuffer>;
   try {
-    const decoded = mode === "hono" ? decodeLikeHono(encoded) : decodeURIComponent(encoded);
+    const decoded = mode === "tolerant" ? decodeCookieValue(encoded) : decodeURIComponent(encoded);
     const separator = decoded.lastIndexOf(".");
     if (separator < 0) return null;
     value = decoded.slice(0, separator);
@@ -64,11 +64,11 @@ export async function verifySignedCookie(
   } catch {
     return null;
   }
-  const key = honoKey ?? (await importKey(secret, "verify"));
+  const key = verificationKey ?? (await importKey(secret, "verify"));
   try {
     return (await crypto.subtle.verify(hmac.name, key, mac, utf8.encode(value))) ? value : null;
   } catch (error) {
-    if (mode === "hono") return null;
+    if (mode === "tolerant") return null;
     throw error;
   }
 }
@@ -77,7 +77,11 @@ export async function verifySignedCookie(
 export async function readSignedCookie(request: Request, name: string, secret: string) {
   const header = request.headers.get("cookie");
   if (!header) return null;
-  return verifySignedCookie(signedCookiePairs(header, new Set([name])).get(name), secret, "hono");
+  return verifySignedCookie(
+    signedCookiePairs(header, new Set([name])).get(name),
+    secret,
+    "tolerant",
+  );
 }
 
 const scope = { path: "/", secure: true, httpOnly: true, sameSite: "lax" } as const;

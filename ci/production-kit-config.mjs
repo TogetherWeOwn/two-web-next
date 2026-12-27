@@ -1,7 +1,7 @@
 // Writes the config the production Kit upload uses: the reviewed source contract
 // (web/wrangler.production.jsonc) minus the vars the live Worker owns.
 // keep_vars: true makes Wrangler inherit those from the version being replaced,
-// so a deploy changes code and never flips a route-family or catalog flag.
+// including any inert route settings, while live catalog flags stay unchanged.
 import { readFileSync, writeFileSync } from "node:fs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 

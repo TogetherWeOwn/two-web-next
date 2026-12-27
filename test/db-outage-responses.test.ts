@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isDatabaseUnavailable } from "../src/db/errors";
 import { internalErrorHandler } from "../src/errors";
@@ -7,7 +7,6 @@ import { createMemorySessionStore } from "../src/sessions";
 import { profilePages } from "./helpers/profiles-app";
 import type { MemberStatsSource } from "../src/profiles/stats";
 import { createMemoryProfileStore } from "../src/profiles/store";
-import { requestLog } from "../src/request-log";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { cookieFor, env, EVENT_KEY, MEMBER, MODERATOR } from "./helpers/member-data";
 
@@ -67,11 +66,9 @@ describe("narrow database outage classification", () => {
   it.each(["text/html", "application/json"])(
     "negotiates sanitized, non-cacheable 503s for %s",
     async (accept) => {
-      const scratch = new Hono();
-      scratch.onError(internalErrorHandler);
-      scratch.get("/", () => {
-        throw new Error("query", { cause: refused() });
-      });
+      const scratch = errorFixture((c) =>
+        internalErrorHandler(new Error("query", { cause: refused() }), c),
+      );
       const res = await scratch.request("/", { headers: { accept } }, env);
       expect(res.status).toBe(503);
       expect(res.headers.get("content-type")).toContain(accept);
@@ -97,11 +94,7 @@ describe("narrow database outage classification", () => {
     { accept: "application/json, text/html", format: "application/json" },
     { accept: "Application/JSON;Q=0.9, text/html;q=0.1", format: "application/json" },
   ])("honors media quality, specificity and preference for $accept", async ({ accept, format }) => {
-    const scratch = new Hono();
-    scratch.onError(internalErrorHandler);
-    scratch.get("/profile", () => {
-      throw refused();
-    });
+    const scratch = errorFixture((c) => internalErrorHandler(refused(), c));
     const res = await scratch.request("/profile", { headers: { accept } }, env);
     expect(res.status).toBe(503);
     expect(res.headers.get("content-type")).toContain(format);
@@ -115,11 +108,9 @@ describe("narrow database outage classification", () => {
   it.each(["/events", "/events.json"])(
     "preserves the %s endpoint format for query outages without Accept",
     async (path) => {
-      const scratch = new Hono();
-      scratch.onError(internalErrorHandler);
-      scratch.get(path, () => {
-        throw new Error("query", { cause: refused() });
-      });
+      const scratch = errorFixture((c) =>
+        internalErrorHandler(new Error("query", { cause: refused() }), c),
+      );
       const res = await scratch.request(path, {}, env);
       expect(res.status).toBe(503);
       expect(res.headers.get("cache-control")).toContain("no-store");
@@ -148,11 +139,7 @@ describe("narrow database outage classification", () => {
   ])(
     "does not force JSON for browser routes or unmatched method/path contracts: $method $path",
     async ({ method, path }) => {
-      const scratch = new Hono();
-      scratch.onError(internalErrorHandler);
-      scratch.on(method, path, () => {
-        throw refused();
-      });
+      const scratch = errorFixture((c) => internalErrorHandler(refused(), c));
       const res = await scratch.request(path, { method, headers: { accept: "*/*" } }, env);
       expect(res.status).toBe(503);
       expect(res.headers.get("content-type")).toContain("text/html");
@@ -163,11 +150,7 @@ describe("narrow database outage classification", () => {
     "does not reclassify unrelated event-write errors: $method $path",
     async ({ method, path }) => {
       for (const error of [new TypeError("private bug"), pgError("42601")]) {
-        const scratch = new Hono();
-        scratch.onError(internalErrorHandler);
-        scratch.on(method, path, () => {
-          throw error;
-        });
+        const scratch = errorFixture((c) => internalErrorHandler(error, c));
         const res = await scratch.request(path, { method }, env);
         expect(res.status).toBe(500);
         expect(await res.text()).not.toContain("private");
@@ -176,11 +159,7 @@ describe("narrow database outage classification", () => {
   );
   it("keeps programming and SQL syntax failures at 500", async () => {
     for (const error of [new TypeError("private bug"), pgError("42601")]) {
-      const scratch = new Hono();
-      scratch.onError(internalErrorHandler);
-      scratch.get("/", () => {
-        throw error;
-      });
+      const scratch = errorFixture((c) => internalErrorHandler(error, c));
       const res = await scratch.request("/", {}, env);
       expect(res.status).toBe(500);
       expect(await res.text()).not.toContain("private");
@@ -189,7 +168,7 @@ describe("narrow database outage classification", () => {
 });
 
 describe("profile failures after a successful session and data read", () => {
-  async function fixture(stats?: MemberStatsSource) {
+  async function fixture(stats?: MemberStatsSource, logged = false) {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MEMBER);
     const store = createMemoryProfileStore([
@@ -210,15 +189,18 @@ describe("profile failures after a successful session and data read", () => {
         timezone: null,
       },
     ]);
-    const profile = profilePages({
-      sessionStore: sessions,
-      store,
-      throttle: async () => ({ limited: false }),
-      ...(stats ? { stats } : {}),
-      accessLog: async () => {
-        throw refused();
+    const profile = profilePages(
+      {
+        sessionStore: sessions,
+        store,
+        throttle: async () => ({ limited: false }),
+        ...(stats ? { stats } : {}),
+        accessLog: async () => {
+          throw refused();
+        },
       },
-    });
+      logged,
+    );
     return { cookie, store, profile };
   }
   it.each(["text/html", "application/json"])(
@@ -264,13 +246,10 @@ describe("profile failures after a successful session and data read", () => {
       Object.assign(new ProfileSaveFailure("private profile save failure"), { code: "57014" }),
     ],
   ])("alerts once for a %s profile save failure", async (exception, failure) => {
-    const { cookie, store, profile } = await fixture();
+    const { cookie, store, profile } = await fixture(undefined, true);
     vi.spyOn(store, "save").mockRejectedValue(failure);
-    const router = new Hono();
-    router.use("*", requestLog);
-    router.route("/", profile.writes);
     const ray = "0123456789abcdef-LHR";
-    const res = await router.request(
+    const res = await profile.request(
       `/members/${MEMBER.userId}`,
       {
         method: "PATCH",
@@ -294,13 +273,13 @@ describe("profile failures after a successful session and data read", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({
       event: "error.alert",
-      exception: exception === "ProfileSaveFailure" ? "Error" : exception,
+      exception: "Error",
       method: "PATCH",
       route: "/members/:user",
       request_id: ray,
     });
     expect(console.error).toHaveBeenCalledWith("profile save failed", {
-      exception,
+      exception: exception === "ProfileSaveFailure" ? "Error" : exception,
       request_id: ray,
     });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(

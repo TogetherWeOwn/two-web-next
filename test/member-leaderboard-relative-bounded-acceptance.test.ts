@@ -1,6 +1,6 @@
 // route-inventory: GET /leaderboards/members
 import { drizzle } from "drizzle-orm/postgres-js";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { parse } from "parse5";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";

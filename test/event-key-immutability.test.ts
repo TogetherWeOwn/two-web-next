@@ -1,7 +1,7 @@
 // route-inventory: POST /events
 // route-inventory: PATCH /events/:key
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./app";
 import { activityLog, events, rsvps } from "../src/db/admin-schema";

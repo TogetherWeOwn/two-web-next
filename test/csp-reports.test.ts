@@ -4,7 +4,6 @@ import app from "./app";
 import {
   MAX_CSP_REPORT_BYTES,
   cspReportLogFields,
-  cspReportsRoute,
   extractCspReport,
   parseCspSampleRate,
   readCappedBody,
@@ -369,11 +368,5 @@ describe("parseCspSampleRate / shouldSampleReport", () => {
     expect(shouldSampleReport(0.0, () => 0.0)).toBe(false);
     expect(shouldSampleReport(0.5, () => 0.4)).toBe(true);
     expect(shouldSampleReport(0.5, () => 0.6)).toBe(false);
-  });
-});
-
-describe("cspReportsRoute contract", () => {
-  it("is the function wired at POST /csp-reports", () => {
-    expect(typeof cspReportsRoute).toBe("function");
   });
 });

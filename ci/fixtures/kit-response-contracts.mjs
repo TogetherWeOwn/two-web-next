@@ -12,7 +12,7 @@ const tooLarge = {
   message: "Reduce the size of your request and try again.",
 };
 
-export async function assertResponseContracts({ hono, off, on }) {
+export async function assertResponseContracts({ root, kit }) {
   async function check({
     method = "POST",
     path = nativeRsvp,
@@ -25,7 +25,7 @@ export async function assertResponseContracts({ hono, off, on }) {
   }) {
     const mediaType = typeof expected === "string" ? html : json;
     const responses = await Promise.all(
-      [hono, off, on].map(async (worker) => {
+      [root, kit].map(async (worker) => {
         const label = `${worker.name}: ${method} ${path} (${status}; ${contentType} → ${accept})`;
         const response = await fetch(`${worker.origin}${path}`, {
           method,
@@ -41,7 +41,7 @@ export async function assertResponseContracts({ hono, off, on }) {
         const text = await response.text();
         const { headers } = response;
         assert.equal(response.status, status, label);
-        assert.equal(headers.get("x-two-renderer"), worker === on ? "kit" : null, label);
+        assert.equal(headers.get("x-two-renderer"), "kit", label);
         assert.equal(headers.get("content-type")?.split(";", 1)[0], mediaType, label);
         assert.equal(headers.get("cache-control"), "no-store, private", label);
         assert.match(headers.get("vary") ?? "", /(?:^|,\s*)accept(?:\s*,|$)/i, label);
@@ -65,8 +65,7 @@ export async function assertResponseContracts({ hono, off, on }) {
         return text.replaceAll(worker.origin, "ORIGIN").replaceAll(requestId, "REQUEST_ID");
       }),
     );
-    assert.equal(responses[1], responses[0], `${method} ${path}: Hono fallback body`);
-    assert.equal(responses[2], responses[0], `${method} ${path}: native Kit body`);
+    assert.equal(responses[1], responses[0], `${method} ${path}: installed and root response`);
   }
 
   // Cross the request and response media types to catch treating Content-Type
@@ -113,5 +112,5 @@ export async function assertResponseContracts({ hono, off, on }) {
     status: 413,
     expected: tooLarge,
   });
-  console.log("PASS Worker HTML and JSON refusals with Kit ownership and Hono fallback");
+  console.log("PASS Worker HTML and JSON refusals on both Kit entry points");
 }

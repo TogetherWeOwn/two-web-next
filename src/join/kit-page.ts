@@ -7,8 +7,7 @@ export type JoinPageCacheControl = "private, no-store" | "no-store" | "public, m
 
 /**
  * The `?notice=` value Kit accepts: exactly the store-down bounce value, else
- * no notice. Same exact-match rule as the Hono GET /join handler
- * (`./route-page.ts` against `JOIN_START_FAILED_NOTICE`): a hostile, mistyped
+ * no notice. A hostile, mistyped
  * or empty value renders the plain page and leaves no trace in the HTML or
  * the load data. Type-only import keeps this module free of the journey
  * store's runtime graph for the Kit worker.

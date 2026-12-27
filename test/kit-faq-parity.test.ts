@@ -111,12 +111,12 @@ describe("faq manifest ownership", () => {
   it("owns /faq on Kit", () => {
     expect(resolveRouteOwner({ method: "GET", path: "/faq" })).toBe("kit");
     expect(resolveRouteOwner({ method: "HEAD", path: "/faq" })).toBe("kit");
-    expect(resolveRouteOwner({ method: "POST", path: "/faq" })).toBe("hono");
+    expect(resolveRouteOwner({ method: "POST", path: "/faq" })).toBe("unmatched");
     expect(
       resolveRouteOwner({ method: "GET", path: "/faq" }, [
         { method: "GET", path: "/faq", enabled: false, reads: "public" },
       ]),
-    ).toBe("hono");
+    ).toBe("unmatched");
   });
 });
 

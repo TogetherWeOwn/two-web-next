@@ -4,7 +4,7 @@
 // route-inventory: POST /events/:key/cancel
 // route-inventory: POST /events/:key/rsvp-pause
 // route-inventory: POST /events/:key/rsvp-reopen
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";

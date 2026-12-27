@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import type { Env } from "../src/env";
 import {
   PUBLIC_EVENT_READS_PER_MINUTE,
   publicReadBudget,
-  publicReadGuard,
+  fetchPublicReadGuard,
 } from "../src/events/routes-shared";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
@@ -25,10 +24,10 @@ function fixture(env: Partial<Env> = {}) {
     if (query.includes("DELETE FROM web_throttle_hits")) return [];
     throw new Error("Unexpected throttle statement");
   }) as unknown as Sql);
-  const app = new Hono<{ Bindings: Env }>();
-  app.get("/events", async (c) => (await publicReadGuard(c)) ?? c.body(null, 204));
   const bindings = { ...env, THROTTLE_STORE: async () => sql } as EnvWithThrottle;
-  const read = () => app.request("/events", { method: "GET", headers: {} }, bindings);
+  const read = async () =>
+    (await fetchPublicReadGuard(new Request("https://next.example.test/events"), bindings)) ??
+    new Response(null, { status: 204 });
   return { hits, read };
 }
 
@@ -90,7 +89,7 @@ describe("E2E public read budget config", () => {
     return [config.vars ?? {}, ...Object.values(config.env ?? {}).map((e) => e.vars ?? {})];
   };
 
-  it("sets 600 on the loopback Hono worker", () => {
+  it("sets 600 on the loopback worker", () => {
     expect(read("e2e/wrangler.jsonc").vars?.E2E_PUBLIC_READ_BUDGET).toBe("600");
   });
 

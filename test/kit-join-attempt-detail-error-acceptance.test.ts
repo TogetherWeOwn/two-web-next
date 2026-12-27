@@ -286,7 +286,7 @@ describe("acceptance: the hook boundary releases error renders with their status
     return {
       appUrl: APP_URL,
       featuredImageHosts: "",
-      honoFetch: vi.fn(async () => new Response("hono")),
+      resolveUnmatched: vi.fn(async () => new Response("unmatched")),
       // SvelteKit converts the load's thrown error() into exactly this: the
       // boundary's HTML with the thrown status. The audit captures no subjects
       // on an error render, so the release writes no audit row.

@@ -21,8 +21,8 @@ it("checks origin before bridging the session or invoking the fixture submit", a
   const url = new URL("/admin/reconciliation/30000000-0000-0000-0000-000000000001", appUrl);
   const sessionFor = vi.fn();
   const resolve = vi.fn(async () => new Response(null, { status: 303 }));
-  const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
-  const deps = { appUrl, fixtureAdminDashboard: true, sessionFor, resolve, honoFetch };
+  const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
+  const deps = { appUrl, fixtureAdminDashboard: true, sessionFor, resolve, resolveUnmatched };
   const request = new Request(url, {
     method: "POST",
     headers: { origin: "https://elsewhere.example" },
@@ -30,7 +30,7 @@ it("checks origin before bridging the session or invoking the fixture submit", a
   });
   expect((await dispatchHookRequest({ request, url, route }, deps)).status).toBe(403);
   expect(request.bodyUsed).toBe(false);
-  expect(honoFetch).not.toHaveBeenCalled();
+  expect(resolveUnmatched).not.toHaveBeenCalled();
   expect(sessionFor).not.toHaveBeenCalled();
   expect(resolve).not.toHaveBeenCalled();
 

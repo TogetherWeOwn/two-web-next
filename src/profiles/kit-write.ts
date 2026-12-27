@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { type Context, requestContext } from "../http/context";
 import { dbFor } from "../admin/db";
 import { admissionExceptionClass, warnAdmissionStoreFailure } from "../admission-diagnostics";
 import { alertRequestError } from "../alerts";
@@ -66,7 +66,7 @@ const isProfileForm = (request: Request): boolean => {
 };
 
 function newContext(request: Request, env: Env, path: string, requestId?: string): WriteContext {
-  const c = new Context<{ Bindings: Env }>(request, { env, path });
+  const c = requestContext<{ Bindings: Env }>(request, { env, path });
   const id = safeRequestId(requestId);
   if (id) c.set("requestId", id);
   return c;
@@ -151,8 +151,9 @@ export async function writeKitProfileEndpoint(
   env: Env,
   requestId?: string,
   source: WriteSource = "route",
+  deps: WriteDeps = {},
 ): Promise<Response> {
-  const result = await writeKitProfile(request, env, requestId, { source });
+  const result = await writeKitProfile(request, env, requestId, { ...deps, source });
   return result instanceof Response ? result : renderProfileWriteDraft(env, result, source);
 }
 

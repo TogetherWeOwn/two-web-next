@@ -1,15 +1,14 @@
 // route-inventory: GET /auth/status
 // route-inventory: GET /auth/recover
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
-import { AUTH_STATUS_COOKIE, authStatusScript } from "../src/auth-status";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { hashToken } from "../src/sessions";
 import {
   EXPIRED_WRITE_COOKIE,
-  expiredWriteBanner,
-  expiredWriteBounce,
+  withExpiredWriteBanner,
+  expiredWriteResponse,
 } from "../src/write-recovery";
 import {
   fixtureDiscord,
@@ -169,13 +168,13 @@ describe("explicit expired-write recovery, never replay", () => {
     { headers: { "content-type": "application/json" }, jsonOnly: false, status: 401 },
     { headers: {}, jsonOnly: true, status: 401 },
   ])("the bounce itself forbids caching ($status, $headers, $jsonOnly)", async (test) => {
-    const app = new Hono();
-    app.post("/members/:user", (c) => expiredWriteBounce(c, test.jsonOnly));
-    const response = await app.request(
-      `https://next.example.test/members/${MEMBER}`,
-      { method: "POST", headers: test.headers },
-      { APP_URL: "https://next.example.test", SESSION_SECRET: SECRET },
-    );
+    const env = { APP_URL: "https://next.example.test", SESSION_SECRET: SECRET };
+    const path = `/members/${MEMBER}`;
+    const request = new Request(new URL(path, env.APP_URL), {
+      method: "POST",
+      headers: test.headers,
+    });
+    const response = await expiredWriteResponse(request, path, env, undefined, test.jsonOnly);
     expect(response.status).toBe(test.status);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
     expect(response.headers.get("vary")).toBe("Cookie");
@@ -405,22 +404,21 @@ describe("explicit expired-write recovery, never replay", () => {
     );
   });
 
-  it("fragments neither start a controller nor consume the restored banner", async () => {
-    const app = new Hono<{ Variables: { authStatusEnabled: boolean } }>();
-    app.use("*", authStatusScript);
-    app.use("*", expiredWriteBanner);
-    app.use("*", async (c, next) => {
-      c.set("authStatusEnabled", true);
-      await next();
-    });
-    app.get("/fragment", (c) => c.html("<main>Fragment only</main>"));
-    app.get("/document", (c) => c.html("<html><body><main>Document</main></body></html>"));
-    const cookie = await signed(EXPIRED_WRITE_COOKIE, "restored|/profile");
-    const env = { SESSION_SECRET: SECRET };
-    const fragment = await app.request("/fragment", { headers: { cookie } }, env);
+  it("a fragment leaves the restored banner pending for the authenticated document", async () => {
+    const f = recoveryFixture();
+    const login = await f.login();
+    const notice = await signed(EXPIRED_WRITE_COOKIE, "restored|/profile");
+    const cookie = `${login.cookie}; ${notice}`;
+    const request = new Request(new URL("/fragment", f.env.APP_URL), { headers: { cookie } });
+    const fragment = await withExpiredWriteBanner(
+      request,
+      "/fragment",
+      f.env,
+      new Response("<main>Fragment only</main>", { headers: { "content-type": "text/html" } }),
+    );
     expect(await fragment.text()).toBe("<main>Fragment only</main>");
     expect(fragment.headers.getSetCookie()).toEqual([]);
-    const document = await app.request("/document", { headers: { cookie } }, env);
+    const document = await f.request("/profile", { headers: { cookie, accept: "text/html" } });
     const html = await document.text();
     expect(html).toContain('data-testid="auth-error"');
     expect(html.match(/data-testid="auth-tab-sync"/g)).toHaveLength(1);

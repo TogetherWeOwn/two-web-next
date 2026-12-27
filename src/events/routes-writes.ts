@@ -1,5 +1,5 @@
-import type { Context, Handler } from "hono";
-import { getSignedCookie } from "hono/cookie";
+import { readSignedCookie } from "../http/signed-cookie";
+import { type Context } from "../http/context";
 import { dbFor } from "../admin/db";
 import {
   NotFoundError,
@@ -11,24 +11,17 @@ import {
 } from "../admin/store";
 import { ValidationError, parseEventForm } from "../admin/validation";
 import { dispatchWriteBack } from "../admin/writeback";
-import { requestBodyLimit } from "../body-limit";
+
 import { exceptionClass } from "../alerts";
-import type { Env, Session } from "../env";
+import type { Session } from "../env";
 import { createRateLimitedWarn } from "../log-budget";
 import { safeRequestId } from "../request-log";
 import { jsonRefusal } from "../json-refusal";
-import { WRITE_THROTTLE_PER_MINUTE, throttle } from "../throttle";
+
 import { expiredWriteBounce } from "../write-recovery";
 import { eventKeyAllowed } from "./keys";
 import { getPublicEvent, withGoingCount } from "./reads";
-import {
-  body,
-  dbUnavailableJson,
-  eventJson,
-  type App,
-  type Ctx,
-  type SessionReader,
-} from "./routes-shared";
+import { body, dbUnavailableJson, eventJson, type Ctx, type SessionReader } from "./routes-shared";
 import { SESSION_COOKIE } from "../session-cookie";
 import { isValidSessionToken } from "../sessions";
 
@@ -38,7 +31,7 @@ export async function moderatorForEventWrite(
 ): Promise<Session | Response> {
   const session = await readFragmentSession(c);
   if (!session) {
-    const token = await getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE);
+    const token = await readSignedCookie(c.req.raw, SESSION_COOKIE, c.env.SESSION_SECRET);
     if (isValidSessionToken(token)) return expiredWriteBounce(c, true);
     return jsonRefusal(c, "unauthenticated", 401);
   }
@@ -78,7 +71,7 @@ async function eventBody(c: Pick<Ctx, "req" | "get">): Promise<Record<string, un
   };
   if (isJsonMediaType(contentType)) {
     let parseError: unknown;
-    const input: unknown = await c.req.json().catch((err) => {
+    const input: unknown = await c.req.raw.json().catch((err) => {
       parseError = err;
       return null;
     });
@@ -99,7 +92,7 @@ async function eventBody(c: Pick<Ctx, "req" | "get">): Promise<Record<string, un
   throw new UnsupportedMediaTypeError(`Unsupported media type: ${contentType ?? ""}`);
 }
 
-const invalid = (c: Context<any>, err: ValidationError) =>
+const invalid = (c: Context, err: ValidationError) =>
   jsonRefusal(c, "invalid", 422, { fields: err.fields });
 
 export const EVENT_TRANSITIONS = ["publish", "cancel", "rsvp-pause", "rsvp-reopen"] as const;
@@ -195,43 +188,4 @@ export async function duplicateModeratorEvent(
     if (err instanceof NotFoundError) return jsonRefusal(c, "not_found", 404);
     throw err;
   }
-}
-
-export function registerWriteRoutes(app: App, readFragmentSession: SessionReader): void {
-  const moderated =
-    (write: (c: Ctx, who: Session) => Promise<Response>): Handler<{ Bindings: Env }> =>
-    async (c) => {
-      const who = await moderatorForEventWrite(c, readFragmentSession);
-      return who instanceof Response ? who : write(c, who);
-    };
-
-  app.post(
-    "/events",
-    requestBodyLimit("json"),
-    throttle("event-write", WRITE_THROTTLE_PER_MINUTE),
-    moderated(createModeratorEvent),
-  );
-
-  app.patch(
-    "/events/:key",
-    requestBodyLimit("json"),
-    throttle("event-write", WRITE_THROTTLE_PER_MINUTE),
-    moderated((c, who) => patchModeratorEvent(c, who, c.req.param("key") ?? "")),
-  );
-
-  for (const action of EVENT_TRANSITIONS) {
-    app.post(
-      `/events/:key/${action}`,
-      requestBodyLimit("action"),
-      throttle("event-write", WRITE_THROTTLE_PER_MINUTE),
-      moderated((c, who) => transitionModeratorEvent(c, who, c.req.param("key") ?? "", action)),
-    );
-  }
-
-  app.post(
-    "/events/:key/duplicate",
-    requestBodyLimit("action"),
-    throttle("event-write", WRITE_THROTTLE_PER_MINUTE),
-    moderated((c, who) => duplicateModeratorEvent(c, who, c.req.param("key") ?? "")),
-  );
 }

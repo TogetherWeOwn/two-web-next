@@ -8,13 +8,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const fallbackTarget = "web/src/routes/[...path]/+server.ts";
 const fallbackBridge = "web/src/lib/server/hono.ts";
 const serverHook = "web/src/hooks.server.ts";
-const legacySeams = new Set([
-  "src/index.tsx",
-  "src/route-ownership.ts",
-  "src/worker.ts",
-  fallbackBridge,
-  fallbackTarget,
-]);
+const legacySeams = new Set(["src/index.tsx", fallbackBridge, fallbackTarget]);
 const readFixture = (name) =>
   JSON.parse(readFileSync(new URL(`../../test/fixtures/${name}.json`, import.meta.url), "utf8"));
 const loadInventory = () => ({

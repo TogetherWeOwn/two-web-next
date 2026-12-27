@@ -2,7 +2,7 @@
 // route-inventory: GET /events/:key
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import app from "./app";
 import { events } from "../src/db/admin-schema";
@@ -166,7 +166,10 @@ describe("per-key canonical letter case (fixture-only)", () => {
       const response = await jsonGet(fixture(), path);
       expect(response.status, path).toBe(404);
       expect(response.headers.get("location"), path).toBeNull();
-      expect(await response.json(), path).toEqual({ error: "not_found" });
+      expect(await response.json(), path).toEqual({
+        request_id: response.headers.get("x-request-id"),
+        error: "not_found",
+      });
     }
   });
 });
@@ -249,7 +252,10 @@ describe("per-key canonical edge cases (fixture-only)", () => {
       const response = await jsonGet(fixture(), path);
       expect(response.status, path).toBe(404);
       expect(response.headers.get("location"), path).toBeNull();
-      expect(await response.json(), path).toEqual({ error: "not_found" });
+      expect(await response.json(), path).toEqual({
+        request_id: response.headers.get("x-request-id"),
+        error: "not_found",
+      });
     }
   });
 });

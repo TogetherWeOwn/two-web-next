@@ -84,7 +84,7 @@ const dashboardResolve = () => async () => {
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: dashboardResolve(),
   manifest: adminManifest(),
   sessionFor: vi.fn(async () => localsFor("authenticated", MOD_ID)),

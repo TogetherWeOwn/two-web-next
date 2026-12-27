@@ -4,13 +4,16 @@ const connect = vi.fn((..._args: unknown[]) => {
   throw new Error("unexpected database connection");
 });
 vi.mock("postgres", () => ({ default: (...args: unknown[]) => connect(...args) }));
-import app, { isTestDatabase } from "../spike/hyperdrive-semantics/probe-worker";
+import probe, { isTestDatabase } from "../spike/hyperdrive-semantics/probe-worker";
+
+const sendProbe = (path: string, init: RequestInit, env: Parameters<typeof probe.fetch>[1]) =>
+  probe.fetch(new Request(new URL(path, "https://probe.invalid"), init), env);
 
 describe("W1 test-only probe", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("pins driver options and redacts connection failures", async () => {
-    const response = await app.request(
+    const response = await sendProbe(
       "/spike-run",
       { method: "POST" },
       {
@@ -52,7 +55,7 @@ describe("W1 test-only probe", () => {
     "not-a-url",
     "",
   ])("refuses non-test targets before connecting: %s", async (url) => {
-    const response = await app.request(
+    const response = await sendProbe(
       "/spike-run",
       { method: "POST" },
       { DB: { connectionString: url } },
@@ -63,7 +66,7 @@ describe("W1 test-only probe", () => {
   });
 
   it("refuses a missing binding before connecting", async () => {
-    const response = await app.request("/spike-run", { method: "POST" }, {});
+    const response = await sendProbe("/spike-run", { method: "POST" }, {});
     expect(response.status).toBe(400);
     expect(connect).not.toHaveBeenCalled();
   });
@@ -71,7 +74,7 @@ describe("W1 test-only probe", () => {
   it.each(["schema=public", "keep=1", "only=c"])(
     "refuses caller-selected setup: %s",
     async (query) => {
-      const response = await app.request(
+      const response = await sendProbe(
         `/spike-run?${query}`,
         { method: "POST" },
         {

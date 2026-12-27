@@ -1,5 +1,4 @@
-import type { Context } from "hono";
-import { deleteCookie, getSignedCookie } from "hono/cookie";
+import { type Context } from "./http/context";
 import type { Env } from "./env";
 import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
 import { safeNext } from "./join/service";
@@ -10,10 +9,7 @@ export const LOGIN_INTENDED_COOKIE = "__Host-two_login_intended";
 export const JOIN_RESULT_COOKIE = "__Host-two_join_result";
 export const JOURNEY_TTL_SECONDS = 600;
 
-// `any` env so callers carrying middleware Variables (profiles' viewer, the
-// admin guard's actor/access) can pass their Context unchanged; hono's own
-// cookie helpers take the untyped Context too.
-type Ctx = Context<any>;
+type Ctx = Context;
 
 const cookieOpts = { path: "/", secure: true, httpOnly: true, sameSite: "Lax" as const };
 // Deletion repeats the set attributes (minus maxAge): a clearing Set-Cookie
@@ -108,12 +104,12 @@ export const joinResultCookie = (result: JoinResult, secret: string) =>
 
 export async function readJoinResult(c: Ctx): Promise<JoinResult | null> {
   if (c.req.method !== "GET") return null;
-  const value = await getSignedCookie(c, c.env.SESSION_SECRET, JOIN_RESULT_COOKIE);
+  const value = await readSignedCookie(c.req.raw, JOIN_RESULT_COOKIE, c.env.SESSION_SECRET);
   return value === "added" || value === "already_member" ? value : null;
 }
 
 export async function takeJoinResult(c: Ctx): Promise<JoinResult | null> {
   const value = await readJoinResult(c);
-  if (value) deleteCookie(c, JOIN_RESULT_COOKIE, deleteOpts);
+  if (value) c.header("set-cookie", clearedCookieHeader(JOIN_RESULT_COOKIE), { append: true });
   return value;
 }

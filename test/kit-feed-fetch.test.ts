@@ -99,13 +99,28 @@ function fixture() {
     const [mounted, candidate] = snapshots;
     if (!mounted || !candidate) throw new Error("Missing parity fixture response");
     expect(candidate.status).toBe(mounted.status);
-    expect(candidate.bytes).toEqual(mounted.bytes);
+    expect(mounted.headers.get("x-two-renderer")).toBe("kit");
+    expect(mounted.headers.get("x-request-id")).toBe(REQUEST_ID);
+    if (candidate.headers.get("content-type")?.startsWith("text/html") && method === "GET") {
+      // The installed layout adds document metadata outside the recovery content.
+      const main = (bytes: Buffer) => {
+        const start = bytes.indexOf("<main");
+        const end = bytes.indexOf("</main>", start);
+        if (start < 0 || end < 0) throw new Error("Missing feed recovery content");
+        return bytes.subarray(start, end + 7);
+      };
+      expect(main(candidate.bytes)).toEqual(main(mounted.bytes));
+    } else expect(candidate.bytes).toEqual(mounted.bytes);
+    if (candidate.status === 403) {
+      expect(candidate.headers.get("cache-control")).toBeNull();
+      expect(mounted.headers.get("cache-control")).toBe("private, no-store");
+    } else
+      expect(candidate.headers.get("cache-control")).toBe(mounted.headers.get("cache-control"));
     expect(candidate.cookies).toEqual(mounted.cookies);
     for (const name of [
       "content-type",
       "content-disposition",
       "etag",
-      "cache-control",
       "location",
       "retry-after",
       "vary",

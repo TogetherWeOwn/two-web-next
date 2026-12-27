@@ -1,7 +1,7 @@
 // route-inventory: GET /api/public/events
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { Hono } from "hono";
+import { siteApp as app } from "./helpers/site-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -9,13 +9,12 @@ import type { Env } from "../src/env";
 import { listPublicApiEvents } from "../src/events/reads";
 import { __resetApiPublicCacheForTests, retireApiPublicEventCache } from "../src/public-data/cache";
 import type { PublicApiEventCollectionDto } from "../src/public-data/contracts";
-import { registerPublicApiRoutes } from "../src/public-data/routes";
 
 const dbBox = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("../src/admin/db", () => ({ dbFor: async () => dbBox.db as Db }));
 vi.mock("../src/events/routes-shared", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/events/routes-shared")>()),
-  publicReadGuard: async () => null,
+  fetchPublicReadGuard: async () => null,
 }));
 
 const ORIGIN = "https://public-games.example.test";
@@ -93,8 +92,6 @@ function fixture(games = ["Chess", "Catan"], afterCount?: () => void) {
     };
   }) as unknown as Db;
   dbBox.db = db;
-  const app = new Hono<{ Bindings: Env }>();
-  registerPublicApiRoutes(app);
   return {
     db,
     queries,

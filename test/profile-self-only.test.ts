@@ -1,10 +1,10 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/index";
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
 import { PROFILE_COPY } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilesApp } from "./helpers/profiles-app";
 import {
   createDbProfileStore,
   createMemoryProfileStore,
@@ -17,7 +17,6 @@ import {
   type SessionStore,
 } from "../src/sessions";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
-import { fetchApp } from "./helpers/fetch-app";
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -164,16 +163,7 @@ describe.each(backends)("PATCH /members/:user is self-only ($name)", (backend) =
       throttle: async () => ({ limited: false }),
     });
   });
-  const send = (path: string, init: RequestInit) =>
-    fetchApp(
-      new Request(new URL(path, APP_URL), init),
-      env,
-      {
-        waitUntil: () => {},
-        passThroughOnException: () => {},
-      } as unknown as ExecutionContext,
-      app.fetch,
-    );
+  const send = (path: string, init: RequestInit) => app.request(path, init, env);
 
   it("another member or a moderator gets 403 on every write shape and no row changes", async () => {
     const before = await seeded.snapshot();

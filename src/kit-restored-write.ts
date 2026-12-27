@@ -1,4 +1,4 @@
-import { parseSigned } from "hono/utils/cookie";
+import { readSignedCookie } from "./http/signed-cookie";
 import { safeNext } from "./join/service";
 import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 
@@ -28,8 +28,7 @@ export async function readKitRestoredWrite(
 ): Promise<boolean> {
   if (!sessionSecret || !isKitNoticeDocument(request, isDataRequest)) return false;
   try {
-    const cookies = await parseSigned(request.headers.get("cookie") ?? "", sessionSecret);
-    const raw = cookies[EXPIRED_WRITE_COOKIE];
+    const raw = await readSignedCookie(request, EXPIRED_WRITE_COOKIE, sessionSecret);
     return (
       typeof raw === "string" && raw.startsWith("restored|") && safeNext(raw.slice(9)) !== null
     );
