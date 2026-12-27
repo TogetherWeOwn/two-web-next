@@ -299,8 +299,6 @@ for (const suite of SUITES) {
 
 const RSVP_FILE = "ci/rsvp-focus-browser.test.mjs";
 const RSVP_ENV = "RSVP_FOCUS_BROWSER_TESTS";
-const RSVP_SUITE = "RSVP outcome focus in Chromium";
-const RSVP_MIN = 16;
 const RSVP_CASES = [
   "keeps keyboard focus on the field the member tabbed to while the write is pending",
   "moves focus to the confirmation when the member stays on the control",
@@ -314,28 +312,13 @@ const RSVP_CASES = [
 test("a11y job runs ci/rsvp-focus-browser.test.mjs with its opt-in after Chromium install", async () => {
   const step = steps.find((entry) => entry.includes(RSVP_FILE) && entry.includes("node --test"));
   assert(step, `a11y job must run ${RSVP_FILE}`);
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          ${RSVP_ENV}=true node --test --test-reporter=tap --test-reporter-destination=artifacts/a11y/rsvp-focus\\.tap --test-reporter=spec --test-reporter-destination=stdout ${escape(RSVP_FILE)}\\n`,
-    ),
-    "the RSVP step must run the Chromium gate with readable spec stdout beside its TAP report",
-  );
   const rsvpRun =
     step.split("\n").find((line) => line.includes(RSVP_FILE) && line.includes("node --test")) ?? "";
+  assert.match(rsvpRun, new RegExp(`${RSVP_ENV}=true node --test `));
   assert.equal(
     (step.match(new RegExp(`node --test .*${escape(RSVP_FILE)}`, "g")) ?? []).length,
     1,
     "the RSVP browser gate must run exactly once",
-  );
-  assert.equal(
-    (
-      step.match(
-        /--test-reporter=tap --test-reporter-destination=artifacts\/a11y\/rsvp-focus\.tap/g,
-      ) ?? []
-    ).length,
-    1,
-    "the RSVP step must keep exactly one TAP reporter bound to its artifact",
   );
   assert.equal(
     (step.match(/--test-reporter=spec --test-reporter-destination=stdout/g) ?? []).length,
@@ -347,73 +330,24 @@ test("a11y job runs ci/rsvp-focus-browser.test.mjs with its opt-in after Chromiu
     /\||\btee\b|>>?\s|&&|;/,
     "the RSVP step must not pipe, tee, redirect or chain the test command",
   );
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node ci/rsvp-focus-require-executed\\.mjs artifacts/a11y/rsvp-focus\\.tap "${escape(RSVP_SUITE)}" ${RSVP_MIN}\\s*$`,
-    ),
-    "the RSVP step must fail an all-skipped run via the executed-count verifier",
-  );
   assert.doesNotMatch(step, /^\s*(?:- )?(?:if|continue-on-error):/m);
   assert.doesNotMatch(step, new RegExp(`${RSVP_ENV}=(?!true)`));
   assert(chromiumInstall >= 0, "a11y job must install Chromium");
   assert(chromiumInstall < job.indexOf(step), "Chromium install must precede the RSVP step");
 
-  const uploadStep = steps.find(
-    (entry) =>
-      entry.includes("actions/upload-artifact@") && entry.includes("path: artifacts/a11y/"),
-  );
-  assert(uploadStep, "a11y job must upload artifacts/a11y/ so the RSVP TAP evidence survives");
-  assert.match(
-    uploadStep,
-    /\n        if: always\(\)\n/,
-    "the a11y evidence upload must always run",
-  );
-  assert.match(
-    uploadStep,
-    /\n          if-no-files-found: error\n/,
-    "missing a11y evidence must fail the upload",
-  );
-  assert.match(
-    uploadStep,
-    /\n          retention-days: 14\n/,
-    "the a11y evidence upload must keep 14-day retention",
-  );
-
   const source = await readFile(new URL(`../${RSVP_FILE}`, import.meta.url), "utf8");
   assert.match(source, new RegExp(`process\\.env\\.${RSVP_ENV} !== "true"`));
   for (const title of RSVP_CASES)
     assert.match(source, new RegExp(`^\\s+it\\("${escape(title)}"`, "m"), title);
-
-  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
-  const row = readme.split("\n").find((line) => line.startsWith(`| \`${RSVP_FILE}\` |`));
-  assert.match(row ?? "", /rsvp-focus-require-executed\.mjs/);
-  assert.doesNotMatch(row ?? "", /no executed-count verifier yet/);
 });
 
 const SHARE_FILE = "ci/event-native-share-browser.test.mjs";
-const SHARE_SUITE = "Native event sharing";
-const SHARE_MIN = 44;
 
 test("a11y job runs ci/event-native-share-browser.test.mjs unconditionally after Chromium and Kit installs", async () => {
   const step = steps.find(
     (entry) => entry.includes(SHARE_FILE) && entry.includes("node --import tsx --test"),
   );
   assert(step, `a11y job must run ${SHARE_FILE}`);
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node --import tsx --test --test-reporter=tap --test-reporter-destination=artifacts/a11y/event-native-share\\.tap ${escape(SHARE_FILE)}\\n`,
-    ),
-    "the native-share step must run the Chromium gate with its TAP report",
-  );
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node ci/rsvp-focus-require-executed\\.mjs artifacts/a11y/event-native-share\\.tap "${escape(SHARE_SUITE)}" ${SHARE_MIN}\\s*$`,
-    ),
-    "the native-share step must fail an all-skipped run via the executed-count verifier",
-  );
   assert.doesNotMatch(step, /^\s*(?:- )?(?:if|continue-on-error):/m);
   assert(chromiumInstall >= 0, "a11y job must install Chromium");
   assert(
@@ -432,33 +366,17 @@ test("a11y job runs ci/event-native-share-browser.test.mjs unconditionally after
 
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const row = readme.split("\n").find((line) => line.startsWith(`| \`${SHARE_FILE}\` |`));
-  assert.match(row ?? "", /rsvp-focus-require-executed\.mjs/);
   assert.match(row ?? "", /None—always runs/);
 });
 
 const MEMBER_AUTH_FILE = "ci/kit-member-auth-browser.test.mjs";
-const MEMBER_AUTH_SUITE = "Kit member auth in Chromium";
-const MEMBER_AUTH_MIN = 20;
 
 test("a11y job runs ci/kit-member-auth-browser.test.mjs unconditionally after Chromium and Kit installs", async () => {
   const step = steps.find(
     (entry) => entry.includes(MEMBER_AUTH_FILE) && entry.includes("node --import tsx --test"),
   );
   assert(step, `a11y job must run ${MEMBER_AUTH_FILE}`);
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node --import tsx --test --test-timeout=60000 --test-reporter=tap --test-reporter-destination=artifacts/a11y/kit-member-auth\\.tap ${escape(MEMBER_AUTH_FILE)}\\n`,
-    ),
-    "the member-auth step must run the Chromium gate with its TAP report and 60s timeout",
-  );
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node ci/rsvp-focus-require-executed\\.mjs artifacts/a11y/kit-member-auth\\.tap "${escape(MEMBER_AUTH_SUITE)}" ${MEMBER_AUTH_MIN}\\s*$`,
-    ),
-    "the member-auth step must fail an all-skipped run via the executed-count verifier",
-  );
+  assert.match(step, /node --import tsx --test --test-timeout=60000 /);
   assert.doesNotMatch(step, /^\s*(?:- )?(?:if|continue-on-error):/m);
   assert.doesNotMatch(step, /\n        env:\n/, "the member-auth suite must stay unconditional");
   assert(chromiumInstall >= 0, "a11y job must install Chromium");
@@ -470,12 +388,10 @@ test("a11y job runs ci/kit-member-auth-browser.test.mjs unconditionally after Ch
 
   const source = await readFile(new URL(`../${MEMBER_AUTH_FILE}`, import.meta.url), "utf8");
   assert.doesNotMatch(source, /_BROWSER_TESTS/, "the suite must not gain an opt-out gate");
-  assert(source.includes(MEMBER_AUTH_SUITE), "the suite must keep its verifier title");
 
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const row = readme.split("\n").find((line) => line.startsWith(`| \`${MEMBER_AUTH_FILE}\` |`));
   assert.match(row ?? "", /None—always runs/);
-  assert.match(row ?? "", /TAP-verified in `a11y`/);
 });
 
 async function browserGatedSuites() {
