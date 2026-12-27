@@ -264,7 +264,7 @@ describe("AggregateTracker spike, crash, cooldown, and script isolation", () => 
     });
   });
 
-  it("retries failed spike delivery without consuming cooldown and ages out unresolved pending after 15 minutes", async () => {
+  it("retries failed spike delivery without consuming cooldown, retries on healthy traffic while above threshold, and ages out unresolved pending after 15 minutes", async () => {
     let calls = 0;
     const fx = makeTailFixture({
       fetch: vi.fn(
@@ -272,15 +272,20 @@ describe("AggregateTracker spike, crash, cooldown, and script isolation", () => 
       ) as unknown as typeof fetch,
     });
     await fx.worker.tail(
-      Array.from({ length: 5 }, () => fetchTrace(500)),
+      Array.from({ length: 5 }, () => fetchTrace(500, T0, MAIN_SCRIPT, SHA_A)),
       BASE_ENV,
     );
     expect(fx.receipts()[0]).toMatchObject({ delivery: "ops.alert.delivery_failed" });
     fx.advance(30_000);
-    await fx.worker.tail(
-      Array.from({ length: 5 }, () => fetchTrace(500, fx.now())),
-      BASE_ENV,
-    );
+    await fx.worker.tail([fetchTrace(200, fx.now(), MAIN_SCRIPT, SHA_B)], BASE_ENV);
+    expect(fx.contents()).toHaveLength(2);
+    expect(fx.contents()[1]).toMatchObject({
+      event: "error.spike",
+      requests: 6,
+      errors: 5,
+      error_rate: 0.833,
+    });
+    expect(fx.contents()[1]).not.toHaveProperty("build_sha");
     expect(fx.receipts()[1]).toMatchObject({ delivery: "ops.alert.delivered" });
 
     const tracker = new AggregateTracker(() => T0);
@@ -322,8 +327,13 @@ describe("build_sha provenance and zero-count preservation", () => {
       expectedSha: undefined,
     },
     {
-      name: "unknown earlier or later or invalid tag omits build_sha",
+      name: "unknown earlier invalid tag omits build_sha",
       batches: [errBatch(T0, 4, "never-send"), errBatch(T0 + BUCKET_MS, 1, SHA_A)],
+      expectedSha: undefined,
+    },
+    {
+      name: "unknown later invalid tag omits build_sha",
+      batches: [errBatch(T0, 4, SHA_A), errBatch(T0 + BUCKET_MS, 1, "never-send")],
       expectedSha: undefined,
     },
     {
@@ -471,6 +481,18 @@ describe("build_sha provenance and zero-count preservation", () => {
     expect(restoredMixedDup.observe(errBatch(T0 + BUCKET_MS, 2, SHA_A))).not.toHaveProperty(
       "build_sha",
     );
+
+    const legacyTopLevel = new AggregateTracker(() => T0);
+    legacyTopLevel.restore({
+      [MAIN_SCRIPT]: {
+        buckets: [{ at: T0, requests: 4, errors: 4, crashes: 0 }],
+        cooldownUntil: 0,
+        buildSha: SHA_A,
+      },
+    });
+    const legacyAlert = legacyTopLevel.observe(errBatch(T0 + BUCKET_MS, 1, SHA_A));
+    expect(legacyAlert).toMatchObject({ errors: 5 });
+    expect(legacyAlert).not.toHaveProperty("build_sha");
   });
 });
 
@@ -502,6 +524,16 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
     expect(forward.contents()).toEqual([]);
     expect(forward.tracker.snapshot()[MAIN_SCRIPT]?.buckets).toEqual([
       { at: T, requests: 0, errors: 0, crashes: 1, buildSha: SHA_A },
+    ]);
+
+    const fetchMixedAge = makeTailFixture({ nowStart: T });
+    await fetchMixedAge.worker.tail(
+      [...Array.from({ length: 4 }, () => fetchTrace(500, T0)), fetchTrace(500, T)],
+      BASE_ENV,
+    );
+    expect(fetchMixedAge.contents()).toEqual([]);
+    expect(fetchMixedAge.tracker.snapshot()[MAIN_SCRIPT]?.buckets).toEqual([
+      { at: T, requests: 1, errors: 1, crashes: 0, buildSha: SHA_A },
     ]);
 
     const reversed = makeTailFixture({ nowStart: T });
@@ -745,6 +777,14 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
     tracker.observe(crashBatch(T0, 5, undefined, JOBS_SCRIPT));
     tracker.resetTo(prior);
     expect(tracker.snapshot()).toEqual(prior);
+
+    const independentClocks = new AggregateTracker(() => T0 + 360_000);
+    expect(independentClocks.observe(okBatch(T0 + 360_000, 1, SHA_A, MAIN_SCRIPT))).toBeNull();
+    expect(independentClocks.observe(crashBatch(T0 + 300_000, 4, SHA_B, JOBS_SCRIPT))).toBeNull();
+    expect(independentClocks.observe(crashBatch(T0, 1, SHA_B, JOBS_SCRIPT))).toMatchObject({
+      script: JOBS_SCRIPT,
+      crashes: 5,
+    });
   });
 
   it("drops future-skewed traces without counting them, enforces exact slack boundary, and validates /observe payloads", async () => {
@@ -773,10 +813,13 @@ describe("event-time buckets in one invocation (#1203) and retained window integ
     expect(fx.contents()[0]).toMatchObject({ crashes: 5 });
     expect(fx.receipts().filter((r) => r.event === "tail.skew_drop")).toHaveLength(1);
 
-    await fx.worker.tail([fetchTrace(500, farFuture)], BASE_ENV);
+    await fx.worker.tail(
+      [crashTrace(farFuture), fetchTrace(500, farFuture), fetchTrace(200, farFuture)],
+      BASE_ENV,
+    );
     expect(fx.receipts().filter((r) => r.event === "tail.skew_drop")).toEqual([
       { event: "tail.skew_drop", dropped: 2 },
-      { event: "tail.skew_drop", dropped: 1 },
+      { event: "tail.skew_drop", dropped: 3 },
     ]);
 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

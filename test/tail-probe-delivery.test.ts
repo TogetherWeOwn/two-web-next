@@ -434,6 +434,48 @@ describe("scheduled GET cleanup, content-type, transport errors, and header sett
     await Promise.resolve();
     await Promise.resolve();
     for (const m of lateMocks) expect(m.cancelCalls()).toBe(1);
+
+    const lateUp503Deferred = deferred<Response>();
+    let lateUpCalls = 0;
+    const lateUpFx = makeTailFixture({
+      nowStart: T0,
+      fetch: vi.fn((target: string, init?: RequestInit) => {
+        if (init?.method === "POST") return Promise.resolve(new Response(null, { status: 200 }));
+        const path = new URL(target).pathname;
+        if (path === "/up") {
+          lateUpCalls += 1;
+          return lateUpCalls === 1
+            ? lateUp503Deferred.promise
+            : Promise.resolve(
+                new Response(markedBody(), {
+                  status: 200,
+                  headers: { "x-two-origin": "two-web-next" },
+                }),
+              );
+        }
+        if (path === "/login") {
+          return Promise.resolve(
+            new Response(null, { status: 302, headers: { location: "/auth/discord" } }),
+          );
+        }
+        return Promise.resolve(
+          new Response("<main>ok</main>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+        );
+      }) as unknown as typeof fetch,
+    });
+    const lateUpWork = lateUpFx.worker.scheduled(lateUpFx.event, UP_ENV);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await lateUpWork;
+    const late503 = mockResponse(503, {}, "resolve");
+    lateUp503Deferred.resolve(late503.response);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lateUpCalls).toBe(2);
+    expect(late503.cancelCalls()).toBe(1);
+    expect(lateUpFx.contents()).toHaveLength(0);
   });
 });
 

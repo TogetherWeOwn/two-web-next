@@ -12,6 +12,7 @@ import {
   SHA_A,
   T0,
   UP_ENV,
+  crashBatch,
   deferred,
   errBatch,
   fetchTrace,
@@ -197,6 +198,33 @@ describe("AlertAggregator Durable Object persistence, validation, and attempt fe
     const afterRollback = await agg.post("/observe", errBatch(T0, 4, SHA_A, JOBS_SCRIPT));
     expect(await afterRollback.json()).toMatchObject({ script: JOBS_SCRIPT, errors: 5 });
 
+    const spikeRollbackAgg = makeDurableAggregator();
+    expect(
+      await (await spikeRollbackAgg.post("/observe", crashBatch(T0 - 360_000, 4, SHA_A))).json(),
+    ).toBeNull();
+    spikeRollbackAgg.storage.put.mockRejectedValueOnce(new Error("spike window put failed"));
+    await expect(spikeRollbackAgg.post("/observe", crashBatch(T0, 1, SHA_A))).rejects.toThrow(
+      "spike window put failed",
+    );
+    expect(
+      await (await spikeRollbackAgg.post("/observe", crashBatch(T0 - 420_000, 1, SHA_A))).json(),
+    ).toMatchObject({ event: "error.spike", crashes: 5 });
+
+    const healthRollbackAgg = makeDurableAggregator();
+    expect(
+      await (await healthRollbackAgg.post("/health", { ok: false, at: T0 })).json(),
+    ).toBeNull();
+    healthRollbackAgg.storage.put.mockRejectedValueOnce(new Error("health rollback put failed"));
+    await expect(
+      healthRollbackAgg.post("/health", { ok: false, at: T0 + HEALTH_DOWN_MS + 1_000 }),
+    ).rejects.toThrow("health rollback put failed");
+    expect(
+      await (await healthRollbackAgg.post("/health", { ok: true, at: T0 + 100_000 })).json(),
+    ).toBeNull();
+    expect(
+      await (await healthRollbackAgg.post("/health", { ok: false, at: T0 + 160_000 })).json(),
+    ).toBeNull();
+
     await agg.post("/health", { ok: false, at: T0 });
     agg.storage.put.mockRejectedValueOnce(new Error("health put failed"));
     await expect(
@@ -301,6 +329,101 @@ describe("AlertAggregator Durable Object persistence, validation, and attempt fe
     okFx.advance(HEALTH_DOWN_MS + 1_000);
     await okFx.worker.scheduled(okFx.event, okEnv);
     expect(okHealthAcks).toBe(1);
+  });
+
+  it("preserves attemptId and delivered=false across retried acknowledgements and DO restarts", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const spikeAgg = makeDurableAggregator();
+    let spikeResultCalls = 0;
+    const retryStarted = deferred<void>();
+    const releaseRetry = deferred<void>();
+    const spikeNs = makeAggregatorNamespace(async (req) => {
+      const path = new URL(req.url).pathname;
+      if (path === "/spike-result") {
+        spikeResultCalls += 1;
+        if (spikeResultCalls === 1) {
+          await spikeAgg.current.fetch(req);
+          return new Response(null, { status: 500 });
+        }
+        if (spikeResultCalls === 2) {
+          retryStarted.resolve();
+          await releaseRetry.promise;
+        }
+      }
+      return spikeAgg.current.fetch(req);
+    });
+
+    const webhookBStarted = deferred<void>();
+    const releaseWebhookB = deferred<void>();
+    let webhookCalls = 0;
+    const spikeFx = makeTailFixture({
+      nowStart: T0,
+      fetch: vi.fn(async () => {
+        webhookCalls += 1;
+        if (webhookCalls === 1) return new Response(null, { status: 500 });
+        if (webhookCalls === 2) {
+          webhookBStarted.resolve();
+          await releaseWebhookB.promise;
+        }
+        return new Response(null, { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    const spikeEnv = { ...BASE_ENV, ALERT_AGGREGATOR: spikeNs };
+
+    const workA = spikeFx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, T0)),
+      spikeEnv,
+    );
+    await retryStarted.promise;
+
+    const workB = spikeFx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, T0)),
+      spikeEnv,
+    );
+    await webhookBStarted.promise;
+
+    spikeAgg.restart();
+    releaseRetry.resolve();
+    await workA;
+
+    await spikeFx.worker.tail(
+      Array.from({ length: 5 }, () => fetchTrace(500, T0)),
+      spikeEnv,
+    );
+    expect(webhookCalls).toBe(2);
+
+    releaseWebhookB.resolve();
+    await workB;
+    expect(webhookCalls).toBe(2);
+
+    const healthAgg = makeDurableAggregator();
+    let healthResultCalls = 0;
+    const healthNs = makeAggregatorNamespace(async (req) => {
+      if (new URL(req.url).pathname === "/health-result" && ++healthResultCalls === 1) {
+        return new Response(null, { status: 500 });
+      }
+      return healthAgg.current.fetch(req);
+    });
+    let healthWebhookCalls = 0;
+    const healthFx = makeTailFixture({
+      nowStart: T0,
+      fetch: vi.fn(async (target: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          healthWebhookCalls += 1;
+          return new Response(null, { status: healthWebhookCalls === 1 ? 500 : 200 });
+        }
+        return healthySyntheticOrUp(target, 503, init);
+      }) as unknown as typeof fetch,
+    });
+    const healthEnv = { ...UP_ENV, ALERT_AGGREGATOR: healthNs };
+    await healthFx.worker.scheduled(healthFx.event, healthEnv);
+    healthFx.advance(HEALTH_DOWN_MS + 1_000);
+    await healthFx.worker.scheduled(healthFx.event, healthEnv);
+    healthFx.advance(60_000);
+    await healthFx.worker.scheduled(healthFx.event, healthEnv);
+    expect(healthResultCalls).toBe(3);
+    expect(healthWebhookCalls).toBe(2);
   });
 
   it("clears local and applied-but-unacknowledged DO pending state on failed delivery so retries page", async () => {
@@ -489,6 +612,26 @@ describe("aggregator authoritative verdicts, stall deadline, and malformed paylo
     expect(settledBodies.at(-1)).toEqual({ delivered: true, attemptId: "health-attempt-1" });
     expect(fx.health.snapshot().downSince).toBeNull();
     expect(warnings).toEqual([]);
+
+    const longOutageNs = makeAggregatorNamespace(async (req) => {
+      if (new URL(req.url).pathname === "/health") {
+        return Response.json({ downMs: 86_400_000, attemptId: "health-long-outage-1" });
+      }
+      return Response.json(null);
+    });
+    const longOutageFx = makeTailFixture({
+      nowStart: T0,
+      fetch: vi.fn(async (target: string, init?: RequestInit) =>
+        healthySyntheticOrUp(target, 503, init),
+      ) as unknown as typeof fetch,
+    });
+    await longOutageFx.worker.scheduled(longOutageFx.event, {
+      ...UP_ENV,
+      ALERT_AGGREGATOR: longOutageNs,
+    });
+    expect(longOutageFx.contents()).toEqual([
+      expect.objectContaining({ event: "uptime.down", down_seconds: 86_400 }),
+    ]);
   });
 
   it("clears aggregator deadline timers on fast replies", async () => {
@@ -840,6 +983,44 @@ describe("HealthTracker ordering, boundary, recovery reset, and pending age-out"
     upStatuses = [503, 503];
     await fx.worker.scheduled(fx.event, env);
     expect(fx.contents()).toHaveLength(0);
+
+    if (mode === "durable") {
+      const staleFallbackAgg = makeDurableAggregator();
+      let staleFallbackAggUp = false;
+      const staleFallbackNs = makeAggregatorNamespace((req) =>
+        staleFallbackAggUp
+          ? staleFallbackAgg.current.fetch(req)
+          : Promise.resolve(new Response(null, { status: 503 })),
+      );
+      let staleUpStatuses = [503, 503];
+      const staleFx = makeTailFixture({
+        nowStart: T0,
+        fetch: vi.fn(async (target: string, init?: RequestInit) => {
+          if (init?.method === "POST") return new Response(null, { status: 200 });
+          if (new URL(target).pathname === "/up") {
+            return healthySyntheticOrUp(target, staleUpStatuses.shift() ?? 503, init);
+          }
+          return healthySyntheticOrUp(target, 200, init);
+        }) as unknown as typeof fetch,
+      });
+      const staleEnv = { ...UP_ENV, ALERT_AGGREGATOR: staleFallbackNs };
+      await staleFx.worker.scheduled(staleFx.event, staleEnv);
+
+      staleFx.setNow(T0 + 60_000);
+      staleFallbackAggUp = true;
+      staleUpStatuses = [200];
+      await staleFx.worker.scheduled(staleFx.event, staleEnv);
+
+      staleFx.setNow(T0 + 30_000);
+      staleFallbackAggUp = false;
+      staleUpStatuses = [503, 503];
+      await staleFx.worker.scheduled(staleFx.event, staleEnv);
+
+      staleFx.setNow(T0 + 151_000);
+      staleUpStatuses = [503, 503];
+      await staleFx.worker.scheduled(staleFx.event, staleEnv);
+      expect(staleFx.contents()).toHaveLength(0);
+    }
   });
 
   it("fences local vs aggregator attemptIds on spike-result and health-result", async () => {
