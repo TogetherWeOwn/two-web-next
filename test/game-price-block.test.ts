@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import { gameJsonLd } from "../src/games/catalog-seo";
-import { type GdaPrice, gamePriceBlock, priceBlockOffers } from "../src/games/price-block";
+import {
+  type GdaChange,
+  type GdaPrice,
+  gamePriceBlock,
+  priceBlockOffers,
+} from "../src/games/price-block";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const price = (store: string, json: string, extra: Partial<GdaPrice> = {}): GdaPrice => ({
@@ -46,6 +51,20 @@ it("builds offers, lows, change and sale signals from GDA price responses", () =
   expect(block?.chart?.path).toMatch(/^M0\.0 4\.0H[\d.]+M[\d.]+ 4\.0H[\d.]+V76\.0H300$/);
   expect(gamePriceBlock([stale, gone], now)).toBeNull();
 });
+
+it.each(["2026-11-30T13:00:00Z", "2026-11-30T08:00:00-05:00"])(
+  "flags a price drop 71 hours ago as recent when recorded at %s",
+  (observedAt) => {
+    const amount = (finalMinor: number) => ({ currency: "USD", exponent: 2, finalMinor });
+    const drop: GdaChange[] = [
+      { observedAt, status: "priced", price: amount(1999) },
+      { observedAt: "2026-11-30T11:00:00Z", status: "priced", price: amount(3999) },
+    ];
+    expect(gamePriceBlock([{ ...steam, history: drop }], now)?.offers[0]?.changedRecently).toBe(
+      true,
+    );
+  },
+);
 
 it("keeps each store's currency and hides a discount whose sale has ended", () => {
   const jpy =

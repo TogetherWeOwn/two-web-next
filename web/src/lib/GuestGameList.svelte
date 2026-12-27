@@ -5,7 +5,7 @@ import {
   guestGameKey,
   type GuestGame,
 } from "../../../src/games/guest-games";
-import { gameOfferHref, offerKey } from "../../../src/games/offer-selection";
+import { gameOfferHref, offerKey } from "../../../src/games/offer-link";
 
 let {
   games,

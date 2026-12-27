@@ -49,27 +49,29 @@ export async function qaTokenMatches(
 }
 
 export const QA_ATTEMPT_CAPACITY = 10;
-const QA_ATTEMPT_REFILL_PER_SECOND = 1;
+const QA_ATTEMPT_REFILL_MS = 1_000;
+const QA_ATTEMPT_CAPACITY_MS = QA_ATTEMPT_CAPACITY * QA_ATTEMPT_REFILL_MS;
 const QA_MAX_ATTEMPT_CLIENTS = 1024;
-const qaAttempts = new Map<string, { tokens: number; at: number }>();
+const qaAttempts = new Map<string, { balanceMs: number; at: number }>();
 
 export function takeQaAttempt(client: string, now = Date.now()): boolean {
   const prior = qaAttempts.get(client);
-  const tokens = prior
-    ? Math.min(
-        QA_ATTEMPT_CAPACITY,
-        prior.tokens + (Math.max(0, now - prior.at) / 1000) * QA_ATTEMPT_REFILL_PER_SECOND,
-      )
-    : QA_ATTEMPT_CAPACITY;
+  const balanceMs = prior
+    ? Math.min(QA_ATTEMPT_CAPACITY_MS, prior.balanceMs + Math.max(0, now - prior.at))
+    : QA_ATTEMPT_CAPACITY_MS;
   qaAttempts.delete(client);
   if (qaAttempts.size >= QA_MAX_ATTEMPT_CLIENTS)
     qaAttempts.delete(qaAttempts.keys().next().value as string);
-  const allowed = tokens >= 1;
-  qaAttempts.set(client, { tokens: allowed ? tokens - 1 : tokens, at: now });
+  const allowed = balanceMs >= QA_ATTEMPT_REFILL_MS;
+  qaAttempts.set(client, {
+    balanceMs: allowed ? balanceMs - QA_ATTEMPT_REFILL_MS : balanceMs,
+    at: now,
+  });
   return allowed;
 }
 
 export function refundQaAttempt(client: string): void {
   const bucket = qaAttempts.get(client);
-  if (bucket) bucket.tokens = Math.min(QA_ATTEMPT_CAPACITY, bucket.tokens + 1);
+  if (bucket)
+    bucket.balanceMs = Math.min(QA_ATTEMPT_CAPACITY_MS, bucket.balanceMs + QA_ATTEMPT_REFILL_MS);
 }

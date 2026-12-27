@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { networkDestination } from "./affiliate";
 import { REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
+import { gameOfferHref, OFFER_PARAM } from "./offer-link";
 
 /** One store offer of one game, as `GET /v1/games/{gameId}/prices?region=…` names it. */
 export type OfferSelection = { gameId: string; store: string; productId: string; region: string };
@@ -45,22 +46,9 @@ const gamePrices = z.object({
   }),
 });
 
-const OFFER_PARAM = "offer";
 const PLATFORMS: Record<string, string> = { pc: "PC", console: "Console" };
 const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 export const platformName = (platform: string) => PLATFORMS[platform] ?? title(platform);
-
-export const offerKey = ({ store, productId }: Pick<OfferSelection, "store" | "productId">) =>
-  `${store}:${productId}`;
-
-/** Link to a game page that keeps the visitor's store offer, so a deal never loses its edition. */
-export function gameOfferHref(slug: string, selection: Omit<OfferSelection, "gameId">) {
-  const params = new URLSearchParams({
-    [OFFER_PARAM]: offerKey(selection),
-    region: selection.region,
-  });
-  return `/games/${slug}?${params}`;
-}
 
 /** The Steam app a store offer sells, or null for any other store. */
 export function dealSteamId(deal: { store: string; href: string }) {

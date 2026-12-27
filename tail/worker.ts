@@ -1038,23 +1038,26 @@ export class AlertAggregator {
 }
 
 export class DeliveryMute {
-  private readonly sent = new Map<string, number>();
+  // Traces can arrive out of order, so a later page cannot expire an earlier one.
+  private readonly sent: { key: string; at: number }[] = [];
   private readonly pending = new Map<string, number>();
   constructor(private readonly now: () => number = Date.now) {}
   begin(key: string, sourceTimestamp = this.now()): boolean {
-    const t = sourceTimestamp;
-    if (this.pending.has(key) || t - (this.sent.get(key) ?? -Infinity) < MUTE_MS) return false;
-    for (const [k, at] of this.sent) if (t - at >= MUTE_MS) this.sent.delete(k);
-    if (this.pending.size >= MAX_TRACKED) return false;
-    this.pending.set(key, t);
+    if (this.pending.has(key) || this.pending.size >= MAX_TRACKED) return false;
+    if (
+      this.sent.some((entry) => entry.key === key && Math.abs(sourceTimestamp - entry.at) < MUTE_MS)
+    ) {
+      return false;
+    }
+    this.pending.set(key, sourceTimestamp);
     return true;
   }
   finish(key: string, delivered: boolean): void {
     const at = this.pending.get(key);
     this.pending.delete(key);
     if (!delivered || at === undefined) return;
-    if (this.sent.size >= MAX_TRACKED) this.sent.delete(this.sent.keys().next().value!);
-    this.sent.set(key, at);
+    if (this.sent.length >= MAX_TRACKED) this.sent.shift();
+    this.sent.push({ key, at });
   }
 }
 
