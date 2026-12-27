@@ -30,7 +30,7 @@ export function allowWebAnalytics(response: Response, hostname: string): Respons
 
 // Kit can replace a hook response, or render error.html after the hook throws.
 // This boundary runs AFTER adapter.fetch, not inside handle/resolve. Complete
-// Hono, Kit and asset envelopes pass through untouched, including their CSP,
+// Kit and asset envelopes pass through untouched, including their CSP,
 // cookies, cache policy and renderer label, except for the apex beacon source
 // on HTML and the error reference. It never retries a failed request.
 export async function protectKitWorkerResponse(

@@ -3,7 +3,6 @@
 // route-inventory: ALL /profile
 // route-inventory: ALL /members/*
 // route-inventory: GET /admin/affiliate-programs
-import { Hono } from "hono";
 import {
   afterAll,
   afterEach,
@@ -16,7 +15,6 @@ import {
   type MockInstance,
 } from "vitest";
 import { siteRouteInventory } from "./helpers/route-inventory";
-import rawApp from "../src/index";
 import { discordWidgetHealth } from "../src/discord-widget";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import app from "./app";
@@ -119,52 +117,30 @@ const OTHER_READS = [
   "/api/public/join",
   "/openapi.json",
 ];
-const readInventory = (router: { routes: { method: string; path: string }[] }) =>
-  [
-    ...siteRouteInventory(router).filter(({ method }) => method === "GET"),
-    ...router.routes.filter(({ method }) => method === "ALL"),
-  ]
-    .map((r) => `${r.method} ${r.path}`)
+function assertReadInventory(routes: readonly { method: string; path: string }[]) {
+  const reads = routes
+    .filter(({ method }) => method === "GET" || method === "ALL")
+    .map(({ method, path }) => `${method} ${path}`)
     .sort();
-
-function assertReadInventory(router: Parameters<typeof readInventory>[0]) {
-  expect(readInventory(router)).toEqual(
+  expect(reads).toEqual(
     [
       ...[...OTHER_READS, ...PROFILE_READS].map((path) => `GET ${path}`),
       ...[...ADMIN_READS, ...OPERATIONAL_READS].map(
         (path) => `GET /admin${path === "/" ? "" : path}`,
       ),
-      // ALL includes middleware as well as handlers. Pin their multiplicity;
-      // filtering wildcards or deduplicating would hide added ALL endpoints.
-      // The seven global ALL /* registrations are the outermost wire-encoding
-      // stream wrapper, the composed security/robots headers, strict
-      // per-environment trustHosts guard, same-origin guard, auth-status
-      // controller injection, expired-write banner consumption and the
-      // flag-gated freeze banner.
-      // ALL /events/:key/rsvp is the W9 RSVP 405 fallback (PUT/DELETE only), not a read.
-      // The event read boundary encloses its existing GET handler directly;
-      // profile flash consumption stays inside the existing boundary middleware.
-      "ALL /*",
-      "ALL /*",
-      "ALL /*",
-      "ALL /*",
-      "ALL /*",
-      "ALL /*",
       "ALL /*",
       "ALL /admin/*",
       "ALL /admin/queue/*",
       "ALL /events/:key/rsvp",
       "ALL /profile",
-      "ALL /profile",
       "ALL /leaderboards/members",
-      "ALL /members/*",
       "ALL /members/*",
     ].sort(),
   );
 }
 
 it("keeps every mounted GET-capable profile/admin route in the non-vacuous exposure inventory", () => {
-  assertReadInventory(rawApp);
+  assertReadInventory(siteRouteInventory());
 });
 
 it.each([
@@ -178,10 +154,9 @@ it.each([
   ["ALL", "/directory"],
   ["ALL", "/*"],
 ])("detects a directly mounted %s %s outside the reviewed exposure inventory", (method, path) => {
-  const mounted = new Hono().route("/", rawApp);
+  const mounted = siteRouteInventory();
   assertReadInventory(mounted);
-  mounted.on(method, path, (c) => c.text("unlogged member export"));
-  expect(() => assertReadInventory(mounted)).toThrow();
+  expect(() => assertReadInventory([...mounted, { method, path }])).toThrow();
 });
 
 describe.skipIf(!process.env.DATABASE_URL)(

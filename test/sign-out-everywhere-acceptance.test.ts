@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { Env } from "../src/env";
@@ -304,7 +304,7 @@ describe("sign out everywhere revokes the actor only (memory store)", () => {
       res.status,
       "RED fails here on the pre-change head: expired POST answers 404, not 303",
     ).toBe(303);
-    expect(res.headers.get("location")).toBe("/");
+    expect(res.headers.get("location")).toBe("/?n=signout_incomplete");
     expect(cleared(res, SESSION_COOKIE)).toBe(true);
     expect(cleared(res, STATUS_COOKIE)).toBe(true);
     expect(

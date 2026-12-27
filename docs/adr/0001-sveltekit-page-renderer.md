@@ -142,8 +142,10 @@ for both immediate recovery and a source revert.
 ## Consequences
 
 - New page work goes into `web/` only.
-- The Kit hook handles unmatched requests. The production Worker has no
-  catch-all bridge to the old router. Only legacy test fixtures still use it.
+- Kit handles every page, endpoint, refusal and unmatched request. The
+  old app, middleware, catch-all, route switches and Hono dependency have been
+  removed. The root and web package files and source imports are checked by
+  `node ci/check-no-hono.mjs` as part of `make lint`.
 - A page or endpoint rollback restores the recorded known-good Worker version.
 - Local accessibility and Lighthouse fixtures exercise Kit with isolated
   data. The renderer census distinguishes HTML bodies from HEAD metadata.

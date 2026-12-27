@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { renderProfile } from "./helpers/profile-view";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Env } from "../src/env";

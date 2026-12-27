@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSigned, serializeSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import type { Env } from "../src/env";
 import {
   kitAdminRenewalFor,

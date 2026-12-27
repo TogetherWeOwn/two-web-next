@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
 
@@ -48,7 +48,7 @@ export async function assertEventCreateFormParity({ root, kit, databaseUrl }) {
       await sql`insert into web_sessions (token_hash, status_hash, user_id, username, member, moderator, expires_at)
         values (${who.hash}, ${who.hash}, ${who.actor}, 'Synthetic Event Editor', true,
           ${who.moderator}, now() + interval '15 minutes')`;
-      const signed = await generateSignedCookie(
+      const signed = await serializeSigned(
         SESSION_COOKIE,
         who.token,
         FIXTURE_SECRETS.SESSION_SECRET,

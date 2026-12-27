@@ -1,8 +1,8 @@
 import fc from "fast-check";
-import { generateSignedCookie } from "hono/cookie";
-import { parseSigned } from "hono/utils/cookie";
+import { parseSigned, serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import {
+  readSignedCookie,
   setSignedEventCookie,
   signedCookieHeader,
   verifySignedCookie,
@@ -23,37 +23,40 @@ describe("signed cookie wire compatibility", () => {
     }
   });
 
-  it.each(cookies)("interoperates with Hono for 1,000 generated $name values", async ({ name }) => {
-    const set = vi.fn<Parameters<typeof setSignedEventCookie>[0]["set"]>();
-    await fc.assert(
-      fc.asyncProperty(fc.string({ unit: "grapheme", maxLength: 48 }), async (value) => {
-        const maxAge = 120;
-        const hono = await generateSignedCookie(name, value, secret, { ...options, maxAge });
-        const raw = await signedCookieHeader(name, value, secret, maxAge);
-        expect(raw).toBe(hono);
-        expect(await verifySignedCookie(wire(hono, name), secret)).toBe(value);
-        expect((await parseSigned(pair(raw), secret, name))[name]).toBe(value);
+  it.each(cookies)(
+    "matches independent wire fixtures for 1,000 generated $name values",
+    async ({ name }) => {
+      const set = vi.fn<Parameters<typeof setSignedEventCookie>[0]["set"]>();
+      await fc.assert(
+        fc.asyncProperty(fc.string({ unit: "grapheme", maxLength: 48 }), async (value) => {
+          const maxAge = 120;
+          const expected = await serializeSigned(name, value, secret, { ...options, maxAge });
+          const raw = await signedCookieHeader(name, value, secret, maxAge);
+          expect(raw).toBe(expected);
+          expect(await verifySignedCookie(wire(expected, name), secret)).toBe(value);
+          expect((await parseSigned(pair(raw), secret, name))[name]).toBe(value);
 
-        set.mockClear();
-        await setSignedEventCookie({ set }, name, value, secret, maxAge);
-        expect(set).toHaveBeenCalledExactlyOnceWith(name, wire(hono, name), {
-          path: "/",
-          httpOnly: true,
-          secure: true,
-          sameSite: "lax",
-          maxAge,
-          encode: expect.any(Function),
-        });
-        const call = set.mock.calls[0];
-        if (!call) throw new Error("Expected a cookie write");
-        const [writtenName, encoded, { encode }] = call;
-        const kitPair = `${writtenName}=${encode(encoded)}`;
-        expect(kitPair).toBe(pair(hono));
-        expect((await parseSigned(kitPair, secret, name))[name]).toBe(value);
-      }),
-      { numRuns: 1000, seed: 94273 },
-    );
-  });
+          set.mockClear();
+          await setSignedEventCookie({ set }, name, value, secret, maxAge);
+          expect(set).toHaveBeenCalledExactlyOnceWith(name, wire(expected, name), {
+            path: "/",
+            httpOnly: true,
+            secure: true,
+            sameSite: "lax",
+            maxAge,
+            encode: expect.any(Function),
+          });
+          const call = set.mock.calls[0];
+          if (!call) throw new Error("Expected a cookie write");
+          const [writtenName, encoded, { encode }] = call;
+          const kitPair = `${writtenName}=${encode(encoded)}`;
+          expect(kitPair).toBe(pair(expected));
+          expect((await parseSigned(kitPair, secret, name))[name]).toBe(value);
+        }),
+        { numRuns: 1000, seed: 94273 },
+      );
+    },
+  );
 
   it("refuses malformed values and invalid signatures", async () => {
     const value = "signed.% café";
@@ -65,14 +68,17 @@ describe("signed cookie wire compatibility", () => {
     expect(await verifySignedCookie(encoded, "")).toBeNull();
   });
 
-  it("decodes a malformed escape like Hono only in hono mode", async () => {
+  it("accepts a literal percent in a signed request cookie but rejects it in strict mode", async () => {
     const value = "/profile?view=100%";
     const literal = wire(await signedCookieHeader(name, value, secret), name).replaceAll(
       "%25",
       "%",
     );
     expect((await parseSigned(`${name}=${literal}`, secret, name))[name]).toBe(value);
-    expect(await verifySignedCookie(literal, secret, "hono")).toBe(value);
+    const request = new Request("https://example.test", {
+      headers: { cookie: `${name}=${literal}` },
+    });
+    expect(await readSignedCookie(request, name, secret)).toBe(value);
     expect(await verifySignedCookie(literal, secret)).toBeNull();
   });
 

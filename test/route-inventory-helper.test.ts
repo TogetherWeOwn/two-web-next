@@ -1,4 +1,3 @@
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import {
   assertRouteInventory,
@@ -9,23 +8,13 @@ import {
 
 const saved: RouteInventoryEntry[] = [{ method: "GET", path: "/known", auth: "public" }];
 
-const routes = (app: Hono): RouteInventoryEntry[] =>
-  app.routes.map(({ method, path }) => ({
-    method,
-    path,
-    auth: "public",
-  }));
-
 describe("route inventory diagnostics", () => {
-  it("rejects a dummy route added to app.routes with update instructions", () => {
-    const app = new Hono();
-    app.get("/known", (c) => c.text("ok"));
-    assertRouteInventory(routes(app), saved);
-    app.post("/dummy", (c) => c.text("new"));
-    expect(() => assertRouteInventory(routes(app), saved)).toThrow(
+  it("rejects a newly registered route with update instructions", () => {
+    const actual = [...saved, { method: "POST", path: "/dummy", auth: "public" }];
+    expect(() => assertRouteInventory(actual, saved)).toThrow(
       "Added route: POST /dummy (auth: public)",
     );
-    expect(() => assertRouteInventory(routes(app), saved)).toThrow(
+    expect(() => assertRouteInventory(actual, saved)).toThrow(
       "Update test/fixtures/route-inventory.json",
     );
   });
@@ -54,29 +43,34 @@ describe("route inventory diagnostics", () => {
 
   it("rejects duplicate extracted endpoints", () => {
     expect(() => assertRouteInventory([...saved, ...saved], saved)).toThrow(
-      "Duplicate method/path in app.routes",
+      "Duplicate method/path in live routes",
     );
   });
 
   it("reviews auth status and recovery as public, not session-authentication gates", () => {
-    const app = new Hono();
-    app.get("/auth/status", (c) => c.json({ authenticated: false }));
-    app.get("/auth/recover", (c) => c.html("Recovery"));
-    expect(routeInventory(app)).toEqual([
+    expect(
+      routeInventory([
+        { method: "GET", path: "/auth/status" },
+        { method: "GET", path: "/auth/recover" },
+      ]),
+    ).toEqual([
       { method: "GET", path: "/auth/recover", auth: "public" },
       { method: "GET", path: "/auth/status", auth: "public" },
     ]);
   });
 
   it("classifies only the exact operator override path before the moderator catch-all", () => {
-    const app = new Hono();
-    app.get("/admin/ops-overrides", (c) => c.text("snapshot"));
-    for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
-      app.on(method, "/admin/ops-overrides", (c) => c.body(null, 405));
-    app.use("/admin/*", async (_c, next) => next());
-    app.get("/admin", (c) => c.text("admin"));
-    app.get("/admin/ops-overrides/export", (c) => c.text("not an exception"));
-    expect(routeInventory(app)).toEqual([
+    expect(
+      routeInventory([
+        ...["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map((method) => ({
+          method,
+          path: "/admin/ops-overrides",
+        })),
+        { method: "ALL", path: "/admin/*" },
+        { method: "GET", path: "/admin" },
+        { method: "GET", path: "/admin/ops-overrides/export" },
+      ]),
+    ).toEqual([
       { method: "ALL", path: "/admin/*", auth: "moderator" },
       { method: "DELETE", path: "/admin/ops-overrides", auth: "ops-control-bearer" },
       { method: "GET", path: "/admin", auth: "moderator" },
@@ -89,16 +83,15 @@ describe("route inventory diagnostics", () => {
     ]);
   });
 
-  it("collapses stacked handlers but keeps ALL middleware and fallbacks", () => {
-    const app = new Hono();
-    app.use("*", async (_c, next) => next());
-    app.post(
-      "/known",
-      async (_c, next) => next(),
-      (c) => c.text("ok"),
-    );
-    app.all("/fallback", (c) => c.body(null, 405));
-    expect(routeInventory(app)).toEqual([
+  it("counts a method/path once and keeps hook and wildcard method boundaries", () => {
+    expect(
+      routeInventory([
+        { method: "ALL", path: "/*" },
+        { method: "POST", path: "/known" },
+        { method: "POST", path: "/known" },
+        { method: "ALL", path: "/fallback" },
+      ]),
+    ).toEqual([
       { method: "ALL", path: "/*", auth: "middleware" },
       { method: "ALL", path: "/fallback", auth: "public" },
       { method: "POST", path: "/known", auth: "public" },
@@ -106,16 +99,12 @@ describe("route inventory diagnostics", () => {
   });
 
   it.each([
-    ["GET", "/files/:name{[^ ]+}", "/files/report.txt"],
-    ["VERSION-CONTROL", "/documents/:id", "/documents/123"],
-    ["X1_!+", "/documents/:id", "/documents/123"],
-  ])("preserves exact fields and references for mounted %s %s", async (method, path, url) => {
-    const app = new Hono();
-    app.on(method, path, (c) => c.text("ok"));
-    app.on(method, path, (c) => c.text("stacked"));
-    expect((await app.request(url, { method })).status).toBe(200);
+    ["GET", "/files/:name{[^ ]+}"],
+    ["VERSION-CONTROL", "/documents/:id"],
+    ["X1_!+", "/documents/:id"],
+  ])("preserves exact fields and references for %s %s", (method, path) => {
     const expected = [{ method, path, auth: "public" }];
-    expect(routeInventory(app)).toEqual(expected);
+    expect(routeInventory([{ method, path }])).toEqual(expected);
     const tests = { "test/endpoint.test.ts": `// route-inventory: ${method} ${path}\r\n` };
     const docs = { "docs/url-freeze.md": `| \`${method} ${path}\` | mapped |` };
     expect(() => assertRouteReferences(expected, tests, docs)).not.toThrow();

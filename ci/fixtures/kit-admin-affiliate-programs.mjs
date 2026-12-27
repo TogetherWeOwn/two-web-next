@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "../../test/helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
 
@@ -89,12 +89,10 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
       (token_hash, status_hash, user_id, username, member, moderator, expires_at, roles_checked_at)
       values (${hash}, ${hash}, ${id}, 'Synthetic affiliate settings', true, ${isModerator},
         now() + make_interval(mins => ${expired ? -1 : 60}), now())`;
-    const cookie = await generateSignedCookie(
-      SESSION_COOKIE,
-      token,
-      FIXTURE_SECRETS.SESSION_SECRET,
-      { path: "/", secure: true },
-    );
+    const cookie = await serializeSigned(SESSION_COOKIE, token, FIXTURE_SECRETS.SESSION_SECRET, {
+      path: "/",
+      secure: true,
+    });
     return cookie.split(";", 1)[0];
   }
 

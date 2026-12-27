@@ -66,7 +66,11 @@ describe("staging alert probe gates", () => {
       { origin: "https://evil.test" },
     );
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: "cross_origin", request_id: expect.any(String) });
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+    expect(await res.json()).toEqual({
+      error: "cross_origin",
+      request_id: res.headers.get("x-request-id"),
+    });
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -96,7 +100,10 @@ describe("staging alert probe gates", () => {
       const env = { ...staging, INTERNAL_ACTION_QUEUE: { send } as unknown as Queue };
       const res = await request(env, { [ALERT_PROBE_HEADER]: probeId });
       expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: "invalid_probe_id" });
+      expect(await res.json()).toEqual({
+        error: "invalid_probe_id",
+        request_id: res.headers.get("x-request-id"),
+      });
       expect(send).not.toHaveBeenCalled();
       expect(
         (await request(env, { [ALERT_PROBE_HEADER]: probeId, [QA_HEADER]: "wrong" })).status,
@@ -114,7 +121,10 @@ describe("staging alert probe gates", () => {
     async (headers) => {
       const res = await request(staging, headers);
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ error: "probe_queue_unavailable" });
+      expect(await res.json()).toEqual({
+        error: "probe_queue_unavailable",
+        request_id: res.headers.get("x-request-id"),
+      });
     },
   );
 });

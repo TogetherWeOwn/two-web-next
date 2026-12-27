@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { Hono } from "hono";
+import { errorFixture } from "./helpers/error-response";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import {
@@ -80,21 +80,22 @@ describe("shell head", () => {
   });
 });
 
-describe("branded error handlers on a scratch app", () => {
+describe("branded error handlers", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   function scratch() {
-    const scratchApp = new Hono<{ Bindings: Env }>();
-    scratchApp.notFound((c) => notFoundHandler(c));
-    scratchApp.onError((err, c) => internalErrorHandler(err, c));
-    scratchApp.get("/throttled", (c) =>
-      rateLimitExceeded(c, Number(c.req.query("retry_after") ?? 60)),
-    );
-    scratchApp.get("/down", maintenanceHandler());
-    scratchApp.get("/boom", () => {
-      throw new Error("kaboom with secret internals");
+    return errorFixture((c) => {
+      switch (c.req.path) {
+        case "/throttled":
+          return rateLimitExceeded(c, Number(c.req.queries("retry_after")?.[0] ?? 60));
+        case "/down":
+          return maintenanceHandler()(c);
+        case "/boom":
+          return internalErrorHandler(new Error("kaboom with secret internals"), c);
+        default:
+          return notFoundHandler(c);
+      }
     });
-    return scratchApp;
   }
 
   it("404: branded copy, join CTA + home link, event search recovery", async () => {

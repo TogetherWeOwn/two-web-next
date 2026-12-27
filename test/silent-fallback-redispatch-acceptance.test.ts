@@ -1,7 +1,6 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { operatorApp } from "./helpers/admin-app";
 import type { RedispatchDeps } from "../src/admin/queue-redispatch";
 import type { Env } from "../src/env";
 import type { FailedJobReplayCandidate } from "../src/jobs/preview";
@@ -99,7 +98,7 @@ function request(
   bindings = env,
   path = "/admin/queue/failed/7/redispatch",
 ) {
-  const app = new Hono().route("/admin", adminApp(store));
+  const app = operatorApp(store);
   return app.request(
     `${STAGING_APP_URL}${path}`,
     { method: "POST", headers: { origin: bindings.APP_URL, cookie: bearer } },

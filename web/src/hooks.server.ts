@@ -59,6 +59,7 @@ import { KIT_STEAM_ROUTES, steamLinkingOrigin } from "../../src/steam/routes";
 import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAccountGameListFamily } from "../../src/games/account-list-route";
+import { kitGuestGamesFamily } from "../../src/games/guest-games-route";
 import { kitAlertStopFamily } from "../../src/games/alert-stop";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, KIT_AUTH_ROUTES } from "#lib/server/auth.ts";
@@ -93,7 +94,10 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       deals: env.DEALS_HUB_ENABLED,
       index: env.GAMES_INDEX_ENABLED,
     },
-    sessionSecret: env.SESSION_SECRET,
+    // Public endpoints and CSP reports never restore a write.
+    get sessionSecret() {
+      return env.SESSION_SECRET;
+    },
     publicEnv: env,
     notFoundPage: async (path) =>
       renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
@@ -106,6 +110,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       KIT_PUBLIC_TOOLS_FAMILY,
       kitSteamSyncFamily(env),
       kitAccountGameListFamily(env),
+      kitGuestGamesFamily(env),
       kitAlertStopFamily(env),
       {
         flag: "true",

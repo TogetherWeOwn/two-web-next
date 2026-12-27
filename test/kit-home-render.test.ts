@@ -14,11 +14,11 @@ const heroPills = (html: string) =>
     htmlText(pill!),
   );
 
-/** The pill is a flex box. Each of these wraps as a column of its own. */
-const pillColumns = (html: string) =>
+/** The update is a flex box. Each of these wraps as a column of its own. */
+const updateColumns = (html: string, className: "strap" | "freshness") =>
   elements(parse(html))
-    .filter((el) => attr(el, "class")?.split(/\s+/).includes("strap"))
-    .flatMap((pill) => pill.childNodes)
+    .filter((el) => attr(el, "class")?.split(/\s+/).includes(className))
+    .flatMap((update) => update.childNodes)
     .map(textOf)
     .filter((text) => text.trim());
 
@@ -152,7 +152,18 @@ describe("Kit home SSR render: live voice", () => {
 
   it.each(["member", "frozen"] as const)("wraps the %s update as one sentence", (state) => {
     const html = renderPage(baseData({ session: memberSession, voice: homeVoiceFixture(state) }));
-    expect(pillColumns(html)).toEqual(heroPills(html));
+    expect(updateColumns(html, "strap")).toEqual(heroPills(html));
+  });
+
+  it.each([
+    ["Updated 12 s", {}],
+    ["Last synced 3 min", { ageMs: 185_000, freshness: "frozen" }],
+  ])("wraps a visitor's %s update as one sentence", (text, age) => {
+    const voice = homeVoiceFixture("guest");
+    const html = renderPage(
+      baseData({ voice: { ...voice, snapshot: { ...voice.snapshot, ...age } } }),
+    );
+    expect(updateColumns(html, "freshness")).toEqual([`From our Discord · ${text} ago`]);
   });
 });
 

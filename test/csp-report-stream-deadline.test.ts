@@ -1,5 +1,5 @@
 // route-inventory: POST /csp-reports
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CSP_REPORT_BODY_DEADLINE_MS, MAX_CSP_REPORT_BYTES } from "../src/csp-report-body";
 import type { Env } from "../src/env";
 import { requestApp } from "./helpers/fetch-app";
@@ -44,6 +44,12 @@ const deferred = <T>() => {
   });
   return { promise, resolve, reject };
 };
+
+// Resolve the lazy SSR module before starting the simulated upload clock.
+beforeAll(async () => {
+  const response = await requestApp("/csp-reports", { method: "POST" }, env);
+  expect(response.status).toBe(204);
+});
 
 beforeEach(() => {
   vi.useFakeTimers();

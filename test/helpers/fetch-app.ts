@@ -1,7 +1,5 @@
-import { decideRoute, KIT_PUBLIC_TOOLS_FAMILY } from "../../src/route-ownership";
 import { siteApp } from "./site-app";
 import type { Env } from "../../src/env";
-import app from "../../src/index";
 
 export type AppFetch = (
   request: Request,
@@ -10,18 +8,16 @@ export type AppFetch = (
 ) => Response | Promise<Response>;
 
 type FetchTarget =
-  | [ctx?: Parameters<typeof app.fetch>[2]]
+  | [ctx?: Parameters<typeof siteApp.fetch>[2]]
   | [ctx: ExecutionContext, candidate: AppFetch];
 
-// A built Worker needs a context; Hono fixtures can keep their context-free path.
 export async function fetchApp(
   request: Request,
   env: Env,
   ...target: FetchTarget
 ): Promise<Response> {
   if (target.length === 2) return target[1](request, env, target[0]);
-  if (isPageRequest(request)) return siteApp.fetch(request, env, target[0]);
-  return app.fetch(request, env, target[0]);
+  return siteApp.fetch(request, env, target[0]);
 }
 
 export function requestApp(
@@ -44,14 +40,4 @@ const fixtureContext = {
 export function fetchAppPath(path: string, init: RequestInit | undefined, env: Env) {
   const url = path.startsWith("/") ? new URL(path, env.APP_URL) : path;
   return fetchApp(new Request(url, init), env, fixtureContext);
-}
-
-export function isPageRequest(request: Request) {
-  if (request.method !== "GET" && request.method !== "HEAD") return false;
-  const path = new URL(request.url).pathname;
-  return (
-    !!decideRoute(request) ||
-    path.startsWith("/hotzones/") ||
-    KIT_PUBLIC_TOOLS_FAMILY.routes.some((route) => route.path === path)
-  );
 }

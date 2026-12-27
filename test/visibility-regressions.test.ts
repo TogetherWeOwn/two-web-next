@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { events, rsvps } from "../src/db/admin-schema";
@@ -94,6 +94,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "robots.txt/+server.ts",
     "rules.md/+server.ts",
     "rules/+page.server.ts",
+    "saved-games/+server.ts",
     "sitemap.xml/+server.ts",
     "sitemap_index.xml/+server.ts",
     "terms.md/+server.ts",

@@ -1,6 +1,5 @@
-import { Hono } from "hono";
+import { siteApp as app } from "./helpers/site-app";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Env } from "../src/env";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
 import type { EnvWithThrottle } from "../src/throttle";
 
@@ -13,7 +12,7 @@ vi.mock("../src/events/routes-shared", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/events/routes-shared")>();
   return {
     ...original,
-    publicReadGuard: async () =>
+    fetchPublicReadGuard: async () =>
       upstream.limited
         ? new Response("limited", {
             status: 429,
@@ -23,21 +22,13 @@ vi.mock("../src/events/routes-shared", async (importOriginal) => {
   };
 });
 
-const { registerPublicApiRoutes } = await import("../src/public-data/routes");
-
 const env = {
   APP_URL: "https://next.example.test",
   DISCORD_INVITE_URL: "https://discord.gg/test-invite",
 } as unknown as EnvWithThrottle;
 
-function app() {
-  const a = new Hono<{ Bindings: Env }>();
-  registerPublicApiRoutes(a);
-  return a;
-}
-
 const get = (path: string) =>
-  app().request(path, { headers: { "cf-connecting-ip": "192.0.2.91" } }, env);
+  app.request(path, { headers: { "cf-connecting-ip": "192.0.2.91" } }, env);
 
 describe("public 429 Retry-After validation (raw upstream header)", () => {
   beforeEach(() => {
@@ -71,6 +62,7 @@ describe("public 429 Retry-After validation (raw upstream header)", () => {
     expect(body).toEqual({
       error: {
         code: "rate_limited",
+        request_id: res.headers.get("x-request-id"),
         message: `Too many requests. Try again in ${seconds} seconds.`,
         next: "Wait for Retry-After, then retry.",
       },
@@ -87,6 +79,7 @@ describe("public 429 Retry-After validation (raw upstream header)", () => {
     expect(await res.json()).toEqual({
       error: {
         code: "rate_limited",
+        request_id: res.headers.get("x-request-id"),
         message: "Too many requests. Try again in 60 seconds.",
         next: "Wait for Retry-After, then retry.",
       },
