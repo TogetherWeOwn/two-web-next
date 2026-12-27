@@ -352,7 +352,7 @@ describe("watch companions match current production probes", () => {
     );
     expect(runbook).not.toMatch(/Production `\/up` has no\s+`revision`/);
     expect(runbook).toContain("--name two-web-next-production");
-    expect(runbook).toContain("rollback-version-id");
+    expect(runbook).toContain("promoting <new> over <previous>");
     expect(runbook).not.toMatch(/Both staging.*live Workers report their own Version ID/s);
   });
 });
