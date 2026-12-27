@@ -186,7 +186,7 @@ two call sites, both with a 5-minute bound:
 - [`src/join/service.ts`](../src/join/service.ts) (`checkJoinThrottle`): after
   the admission verdict — admitted or refused — outside the per-bucket
   admission lock transaction, at most one 1,000-row oldest-first batch of
-  `where at < now() - interval '5 minutes'` via
+  `where at < statement_timestamp() - interval '5 minutes'` via
   `order by id limit 1000 for update skip locked`, so rows locked by unrelated
   transactions are skipped for a later pass. The cleanup stays outside the lock
   so it never prolongs it; refused requests prune the same age-only rows
@@ -203,7 +203,7 @@ two call sites, both with a 5-minute bound:
   debit and the write.
 
 The admission window reads `clock_timestamp()` (the lock wait does not stretch
-the window); the join-path prune uses `now()`. The table and its
+the window); the join-path prune uses `statement_timestamp()`. The table and its
 `(bucket, at)` index are owned by the migrate workflow in
 [`drizzle/1000_join-attempts-throttle.sql`](../drizzle/1000_join-attempts-throttle.sql),
 with the Drizzle shape in

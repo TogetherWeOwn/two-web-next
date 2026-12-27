@@ -29,7 +29,7 @@ export async function justCreated(
   );
   const columns = getTableColumns(table) as Record<string, PgColumn>;
   return and(
-    gt(table.createdAt, sql`now() - interval '15 minutes'`),
+    gt(table.createdAt, sql`statement_timestamp() - interval '15 minutes'`),
     ...Object.entries(values).map(([name, value]) =>
       value == null ? isNull(columns[name]!) : eq(columns[name]!, value),
     ),

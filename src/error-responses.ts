@@ -97,7 +97,7 @@ export async function endpointFailure(
     headers.set("retry-after", String(OUTAGE_RETRY_AFTER_SECONDS));
     varyAccept({ res: { headers }, header: (name, value) => headers.set(name, value) });
     if (
-      new URL(request.url).pathname === "/events.json" ||
+      decodeRoutePath(new URL(request.url).pathname) === "/events.json" ||
       negotiateErrorAccept(request.headers.get("Accept")).type === "application/json"
     )
       return Response.json(outageJsonBody(supportReference), { status: 503, headers });
@@ -185,7 +185,7 @@ export async function publicRateLimitResponse(
     vary: "Accept",
   });
   const reference = safeRequestId(requestId);
-  const path = new URL(request.url).pathname;
+  const path = decodeRoutePath(new URL(request.url).pathname);
   if (format === "feed" || isFeedErrorPath(path)) {
     headers.set("content-type", "text/plain; charset=UTF-8");
     return new Response("Too many requests", { status: 429, headers });
@@ -267,7 +267,7 @@ export async function probeUploadRefusal(
     status === 413
       ? {
           code: 413,
-          returnTo: payloadTooLargeReturn(new URL(request.url).pathname),
+          returnTo: payloadTooLargeReturn(decodeRoutePath(new URL(request.url).pathname)),
           supportReference: safeRequestId(requestId),
         }
       : { code: 400 },

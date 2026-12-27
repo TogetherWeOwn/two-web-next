@@ -113,7 +113,7 @@ function dueCharts(tx: postgres.TransactionSql) {
         SELECT 1 FROM game_member_stats stat WHERE stat.igdb_id = game.igdb_id
           AND stat.scope = 'global' AND stat.metric = chart.metric
           AND stat.source_app_id = game.steam_app_id
-          AND stat.observed_at > now() - interval '24 hours'))
+          AND stat.observed_at > statement_timestamp() - interval '24 hours'))
     ORDER BY chart.priority`;
 }
 
@@ -163,7 +163,7 @@ async function refreshCatalogRanks(tx: postgres.TransactionSql) {
       WITH scores AS (
         SELECT game.igdb_id, game.steam_app_id, (
           SELECT max(players) FROM game_steam_player_samples sample
-          WHERE sample.app_id = game.steam_app_id AND sample.observed_at > now() - interval '24 hours'
+          WHERE sample.app_id = game.steam_app_id AND sample.observed_at > statement_timestamp() - interval '24 hours'
         )::numeric AS players, (
           SELECT max((item->>'value')::numeric) FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(game.details->'popularity') = 'array'
@@ -172,7 +172,7 @@ async function refreshCatalogRanks(tx: postgres.TransactionSql) {
         ) AS igdb
         FROM games game WHERE game.allowlisted AND NOT EXISTS (
           SELECT 1 FROM game_member_stats WHERE scope = 'global'
-            AND metric = 'rank_steam_peak_players' AND observed_at > now() - interval '1 hour')
+            AND metric = 'rank_steam_peak_players' AND observed_at > statement_timestamp() - interval '1 hour')
       ), metrics AS (
         SELECT igdb_id, metric, source_app_id, score FROM scores CROSS JOIN LATERAL (VALUES
           ('rank_steam_peak_players', steam_app_id, players),
@@ -182,7 +182,7 @@ async function refreshCatalogRanks(tx: postgres.TransactionSql) {
       INSERT INTO game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
       SELECT igdb_id, 'global', metric, CASE WHEN score > 0 THEN
           rank() OVER (PARTITION BY metric, score > 0 ORDER BY score DESC) END,
-        source_app_id, now(), now() + interval '2 hours'
+        source_app_id, statement_timestamp(), statement_timestamp() + interval '2 hours'
       FROM metrics
       ON CONFLICT (igdb_id, scope, metric) DO UPDATE SET value = excluded.value,
         source_app_id = excluded.source_app_id, observed_at = excluded.observed_at,
@@ -237,7 +237,7 @@ export const currentGameRankAt = (at: SQL) => query`stat.igdb_id = game.igdb_id
   AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > ${at}
   AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)`;
 
-export const currentGameRank = currentGameRankAt(query`now()`);
+export const currentGameRank = currentGameRankAt(query`statement_timestamp()`);
 
 export function formatGameRanks<Sources extends RankSources>(
   rows: RankRow[],

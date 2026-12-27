@@ -6,7 +6,6 @@ export const KIT_CSP_REPORTS_ROUTE = {
   method: "POST",
   path: "/csp-reports",
   enabled: true,
-  allowEncoded: true,
   reads: "public",
 } as const;
 

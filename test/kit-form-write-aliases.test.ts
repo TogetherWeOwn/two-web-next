@@ -71,6 +71,29 @@ it("refuses a signed alias without a session store", async () => {
   expect(response.headers.has("set-cookie")).toBe(false);
 });
 
+it("refuses a signed moderator encoded event form without a session store", async () => {
+  const cookie = await cookieFor(createMemorySessionStore(), MODERATOR);
+  const submit = (bindings: Parameters<typeof site.request>[2]) =>
+    site.request(
+      "/admin/ev%65nts",
+      {
+        method: "POST",
+        headers: { origin: env.APP_URL, cookie },
+        body: new URLSearchParams(),
+      },
+      bindings,
+    );
+  const unavailable = await submit(env);
+  expect(unavailable.status).toBe(503);
+  expect(unavailable.headers.get("location")).toBeNull();
+  expect(unavailable.headers.get("cache-control")).toContain("no-store");
+  expect(unavailable.headers.has("set-cookie")).toBe(false);
+
+  const expired = await submit({ ...env, SESSION_STORE: createMemorySessionStore() });
+  expect(expired.status).toBe(303);
+  expect(expired.headers.get("location")).toBe("/auth/recover?next=%2Fadmin%2Fevents%2Fnew");
+});
+
 it.skipIf(!process.env.DATABASE_URL)(
   "applies only the intended moderator writes and records their actor and target",
   async () => {

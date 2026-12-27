@@ -178,7 +178,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       if (oldTokenHash === replacement.tokenHash)
         throw new Error("Session replacement must use a fresh token");
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+          update web_sessions set revoked_at = statement_timestamp()
           where token_hash = ${oldTokenHash} and revoked_at is null returning 1
         ), pruned as (
           delete from web_session_grace
@@ -214,8 +214,8 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
             and coalesce(roles_checked_at, created_at) <= clock_timestamp() - make_interval(secs => ${SESSION_ROLE_RECHECK_SECONDS})
             as role_recheck_due
         from web_sessions
-        where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
-          and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
+        where token_hash = ${tokenHash} and revoked_at is null and expires_at > statement_timestamp()
+          and created_at > statement_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
       let rows: Record<string, unknown>[];
       try {
         rows = await live();
@@ -225,8 +225,8 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           Record<string, unknown>[]
         >`select user_id, username, avatar, member, moderator
           from web_sessions
-          where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
-            and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
+          where token_hash = ${tokenHash} and revoked_at is null and expires_at > statement_timestamp()
+            and created_at > statement_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
       }
       const found = rows[0];
       if (found) {
@@ -421,7 +421,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async revoke(tokenHash) {
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+          update web_sessions set revoked_at = statement_timestamp()
           where token_hash = ${tokenHash} and revoked_at is null returning 1
         ), pruned as (
           delete from web_session_grace
@@ -432,7 +432,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async revokeLineage(statusHash) {
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+          update web_sessions set revoked_at = statement_timestamp()
           where coalesce(status_hash, token_hash) = ${statusHash}
             and revoked_at is null and expires_at > clock_timestamp() returning 1
         ), pruned as (
@@ -442,7 +442,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async revokeUserSessions(userId, exceptTokenHash) {
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+          update web_sessions set revoked_at = statement_timestamp()
           where user_id = ${userId} and token_hash != ${exceptTokenHash}
             and revoked_at is null and expires_at > clock_timestamp() returning 1
         ), pruned as (

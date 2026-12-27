@@ -9,4 +9,4 @@ export const communityCountsAt = (at: SQL) => sql`(
     AND scope = 'community' AND metric IN ('owned', 'played_this_month') AND value >= 10
 )`;
 
-export const communityCounts = communityCountsAt(sql`now()`);
+export const communityCounts = communityCountsAt(sql`statement_timestamp()`);

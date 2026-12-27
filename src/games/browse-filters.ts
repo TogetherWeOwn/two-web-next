@@ -172,10 +172,12 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   if (releasedTo !== undefined)
     where.push(sql`game.release_date < make_date(${releasedTo + 1}, 1, 1)`);
   if (filters.when === "new") {
-    where.push(sql`game.release_date BETWEEN current_date - 90 AND current_date`);
+    where.push(
+      sql`game.release_date BETWEEN statement_timestamp()::date - 90 AND statement_timestamp()::date`,
+    );
   }
   if (filters.when === "upcoming" || filters.preorder)
-    where.push(sql`game.release_date > current_date`);
+    where.push(sql`game.release_date > statement_timestamp()::date`);
   if (filters.platform) where.push(sql`game.platforms && ${textArray(filters.platform)}`);
   if (filters.deck === GAMES_DECK_VERIFIED) {
     where.push(sql`EXISTS (

@@ -82,7 +82,9 @@ staging and the production guild on production, never both.
 
 Alerts use the Game Data API price unless the deals sync has a newer US price
 for the same Steam app. The Worker checks again before each message and ignores
-local offers outside their validity window or while Steam is paused.
+local offers outside their validity window or while Steam is paused. The Game
+Data API has no price for a free game, so such an alert needs a current zero
+price from the deals sync.
 
 ### Email delivery
 
