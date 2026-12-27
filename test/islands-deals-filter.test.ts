@@ -119,8 +119,18 @@ function dealsPage(
   return { page, main };
 }
 
-function start(path: string, links: string[], fresh: string | null = "60", age = 0) {
-  const { page, main } = dealsPage("Start", true, links, fresh);
+function start(
+  path: string,
+  links: string[],
+  fresh: string | null = "60",
+  age = 0,
+  initialState: unknown = null,
+  initialTitle = "Start",
+) {
+  const { page, main } = dealsPage(initialTitle, true, links, fresh);
+  type Entry = { path: string; y: number; state: unknown };
+  const entries: Entry[] = [{ path, y: 0, state: initialState }];
+  let at = 0;
   // The wall clock can be changed by the device; the page clock only runs forward, and
   // may stop while the device sleeps.
   let wall = 1_800_000_000_000;
@@ -159,9 +169,23 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     document: page,
     location,
     history: {
-      pushState(_state: null, _title: string, to: string) {
+      get state() {
+        return entries[at]!.state;
+      },
+      pushState(state: unknown, _title: string, to: string) {
+        entries[at]!.y = scroll.y;
+        entries.splice(at + 1);
+        entries.push({ path: to, y: 0, state });
+        at = entries.length - 1;
         pushed.push(to);
         location.href = new URL(to, ORIGIN).href;
+      },
+      replaceState(state: unknown, _title: string, to?: string) {
+        entries[at]!.state = state;
+        if (to !== undefined) {
+          entries[at]!.path = to;
+          location.href = new URL(to, ORIGIN).href;
+        }
       },
     },
     fetch: (to: string, { signal }: { signal: AbortSignal }) =>
@@ -219,11 +243,25 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
   };
   /** Back or Forward. The browser puts the scroll back after popstate, in the same frame. */
   const back = (to: string, y = 0, painted = true) => {
+    entries[at]!.y = scroll.y;
+    entries.push({ path: to, y, state: null });
+    at = entries.length - 1;
     location.href = new URL(to, ORIGIN).href;
     main.measured = false;
     heard.get("popstate")!();
     // Firefox keeps to the height it last measured.
     scroll.to(0, main.style.minHeight && !main.measured ? Math.min(y, 900) : y);
+    if (painted) frame();
+  };
+  /** Back or Forward across recorded history entries, saving the scroll of the entry left. */
+  const step = (delta: number, painted = true) => {
+    entries[at]!.y = scroll.y;
+    at += delta;
+    const next = entries[at]!;
+    location.href = new URL(next.path, ORIGIN).href;
+    main.measured = false;
+    heard.get("popstate")!();
+    scroll.to(0, main.style.minHeight && !main.measured ? Math.min(next.y, 900) : next.y);
     if (painted) frame();
   };
   /** Back to another page, Reload or a new address. */
@@ -266,6 +304,7 @@ function start(path: string, links: string[], fresh: string | null = "60", age =
     reads,
     title,
     back,
+    step,
     frame,
     scroll,
     jumped,
@@ -775,6 +814,204 @@ describe("deals filter island", () => {
       await settled();
       view.frame();
       expect([view.retry()?.href, view.main.style.minHeight]).toEqual([ALL, ""]);
+    });
+  });
+
+  describe("when Back or Forward is interrupted before the view arrives", () => {
+    const M1000 = "/deals?price_max=1000";
+    const M500 = "/deals?price_max=500";
+    const long = (links: string[] = []) => dealsPage("Long", true, links);
+
+    async function setupThree(linksOn500: string[] = []) {
+      const view = start(ALL, [M1000], "60", 0, null, "Long");
+      view.scroll.to(0, 2500);
+      view.click(M1000);
+      view.reads.at(-1)!.answer(long([M500]));
+      await settled();
+      view.scroll.to(0, 1200);
+      view.click(M500);
+      view.reads.at(-1)!.answer(long(linksOn500));
+      await settled();
+      view.scroll.to(0, 100);
+      view.setHidden(true);
+      view.setHidden(false);
+      return view;
+    }
+
+    it("restores the skipped entry on Forward after Back twice, then clears it", async () => {
+      const view = await setupThree();
+      view.step(-1);
+      view.step(-1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(2500);
+      view.step(1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(1200);
+      view.scroll.to(0, 400);
+      view.step(-1);
+      view.step(1);
+      expect(view.scroll.y).toBe(400);
+    });
+
+    it("restores the interrupted entry on Back after Back then Forward", async () => {
+      const view = await setupThree();
+      view.step(-1);
+      view.step(1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(100);
+      view.step(-1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(1200);
+    });
+
+    it("keeps duplicate URLs separate in history", async () => {
+      const view = start(ALL, [M1000], "60", 0, null, "Long");
+      view.scroll.to(0, 2500);
+      view.click(M1000);
+      view.reads.at(-1)!.answer(long([ALL]));
+      await settled();
+      view.scroll.to(0, 1200);
+      view.setHidden(true);
+      view.setHidden(false);
+      view.click(ALL);
+      view.reads.at(-1)!.answer(long([M500]));
+      await settled();
+      view.scroll.to(0, 100);
+      view.click(M500);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      view.scroll.to(0, 50);
+      view.setHidden(true);
+      view.setHidden(false);
+      view.step(-1);
+      view.step(-1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(1200);
+      view.step(1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(100);
+      view.step(-1);
+      view.step(-1);
+      expect(view.scroll.y).toBe(2500);
+    });
+
+    it("restores an entry abandoned by clicking another filter", async () => {
+      const view = await setupThree([FREE]);
+      view.step(-1);
+      view.click(FREE);
+      view.reads.at(-1)!.answer(dealsPage("Free", false));
+      await settled();
+      view.step(-1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(1200);
+    });
+
+    it("restores a cached Back return to a previously interrupted entry and clears it", async () => {
+      const view = await setupThree([FREE]);
+      view.step(-1);
+      view.click(FREE);
+      view.reads.at(-1)!.answer(dealsPage("Free", false, [M1000]));
+      await settled();
+      view.click(M1000);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      view.step(-1);
+      view.step(-1);
+      expect(view.scroll.y).toBe(1200);
+      view.scroll.to(0, 300);
+      view.step(1);
+      view.step(-1);
+      expect(view.scroll.y).toBe(300);
+    });
+
+    it("restores an interrupted entry even when its address already matches the shown view", async () => {
+      const view = start(ALL, [M1000], "60", 0, null, "Long");
+      view.scroll.to(0, 2500);
+      view.click(M1000);
+      view.reads.at(-1)!.answer(long([FREE]));
+      await settled();
+      view.scroll.to(0, 1200);
+      view.setHidden(true);
+      view.setHidden(false);
+      view.step(-1);
+      view.click(FREE);
+      view.reads.at(-1)!.answer(dealsPage("Free", false, [ALL]));
+      await settled();
+      view.click(ALL);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      view.setHidden(true);
+      view.setHidden(false);
+      view.step(-1);
+      view.step(-1);
+      expect(view.scroll.y).toBe(2500);
+    });
+
+    it("restores on fresh load or reload of an interrupted entry and clears it", async () => {
+      const view = start(M1000, [FREE], "60", 0, 1200, "Long");
+      view.scroll.to(0, 100);
+      view.frame();
+      expect(view.scroll.y).toBe(1200);
+      view.scroll.to(0, 400);
+      view.click(FREE);
+      view.reads[0]!.answer(dealsPage("Free", false));
+      await settled();
+      view.step(-1);
+      expect(view.scroll.y).toBe(400);
+    });
+
+    it("restores 0 px when an interrupted Back was heading to the top", async () => {
+      const view = start(ALL, [M1000], "60", 0, null, "Long");
+      view.scroll.to(0, 0);
+      view.click(M1000);
+      view.reads[0]!.answer(long());
+      await settled();
+      view.scroll.to(0, 2500);
+      view.setHidden(true);
+      view.setHidden(false);
+      view.step(-1);
+      view.step(1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      view.step(-1);
+      view.reads.at(-1)!.answer(long());
+      await settled();
+      expect(view.scroll.y).toBe(0);
+    });
+
+    it("clears the saved offset and scrolls to top when clicking the same filter", async () => {
+      const view = await setupThree([M1000]);
+      view.step(-1);
+      view.click(M1000);
+      view.reads.at(-1)!.answer(long([FREE]));
+      await settled();
+      expect(view.scroll.y).toBe(0);
+      view.scroll.to(0, 300);
+      view.click(FREE);
+      view.reads.at(-1)!.answer(dealsPage("Free", false));
+      await settled();
+      view.step(-1);
+      expect(view.scroll.y).toBe(300);
+    });
+
+    it("ignores non-numeric history state and lets a same-filter click beat a reload offset", () => {
+      const foreign = start(M1000, [], "60", 0, { other: 1 }, "Long");
+      foreign.scroll.to(0, 100);
+      foreign.frame();
+      expect(foreign.scroll.y).toBe(100);
+
+      const same = start(M1000, [M1000], "60", 0, 1200, "Long");
+      same.scroll.to(0, 100);
+      same.click(M1000);
+      same.frame();
+      expect(same.scroll.y).toBe(0);
     });
   });
 
