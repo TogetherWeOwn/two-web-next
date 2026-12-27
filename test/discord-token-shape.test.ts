@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import { DiscordError, exchangeCode, failureMeta } from "../src/discord";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import type { Env } from "../src/env";
-import type { EnvWithJoin } from "../src/join/route";
+import type { EnvWithJoin } from "../src/join/route-shared";
 
 const TOKEN = "***synthetic-token-shape***";
 const SECRET = "***synthetic-secret-shape***";

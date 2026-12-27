@@ -241,7 +241,7 @@ describe("QA seam accepts POST only", () => {
       expect(fixture.selectRosterStore).not.toHaveBeenCalled();
       expect(fixture.selectPersistence).not.toHaveBeenCalled();
       expect(fixture.create).not.toHaveBeenCalled();
-      expect(fixture.readSuggestions).toHaveBeenCalledTimes(1);
+      expect(fixture.readSuggestions).toHaveBeenCalledTimes(method === "HEAD" ? 0 : 1);
       expect(unknown.readSuggestions).toHaveBeenCalledTimes(1);
     },
   );

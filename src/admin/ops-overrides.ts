@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
 import { discordFetch } from "../discord-http";
 import type { Env } from "../env";
 import { qaTokenMatches } from "../qa";

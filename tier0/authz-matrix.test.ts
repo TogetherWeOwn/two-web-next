@@ -1,10 +1,11 @@
-import { serializeSigned } from "hono/utils/cookie";
-import { Hono } from "hono";
+import { serializeSigned } from "../test/helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import { adminApp } from "../test/helpers/admin-app";
-import { authStatus, enableAuthStatus } from "../src/auth-status";
+import { prepareAuthStatus } from "../src/auth-status";
+import { requestContext } from "../src/http/context";
+import { kitAuthStatusResponse } from "../src/kit-auth-status";
 import type { Env, Session } from "../src/env";
-import { registerEventRoutes, type SessionReader } from "../src/events/routes";
+import { eventPages, eventWrites } from "../test/helpers/events-app";
 import { LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 import {
   createMemorySessionStore,
@@ -169,7 +170,10 @@ describe("tier-0 admin guard matrix", () => {
         env,
       );
       expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: "preview_disabled" });
+      expect(await res.json()).toEqual({
+        error: "preview_disabled",
+        request_id: res.headers.get("x-request-id"),
+      });
     }
   });
 
@@ -223,31 +227,24 @@ const memberSession = (moderator: boolean, member = true): Session => ({
   member,
   moderator,
 });
-const readerFor =
-  (session: Session | null): SessionReader =>
-  async () =>
-    session;
-
-function eventsApp(session: Session | null) {
-  const app = new Hono<{ Bindings: Env }>();
-  const reader = readerFor(session);
-  registerEventRoutes(app, reader, reader);
-  return app;
-}
+const eventsApp = (session: Session | null) => eventWrites(async () => session);
 
 describe("tier-0 event session-gate matrix", () => {
   it("guest GET /events.json asking JSON gets 401, never a redirect", async () => {
-    const res = await eventsApp(null).request(
+    const res = await eventPages().request(
       "/events.json",
       { headers: { accept: "application/json" } },
       env,
     );
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "unauthenticated" });
+    expect(await res.json()).toEqual({
+      error: "unauthenticated",
+      request_id: res.headers.get("x-request-id"),
+    });
   });
 
   it("guest GET /events.json asking HTML bounces to login", async () => {
-    const res = await eventsApp(null).request(
+    const res = await eventPages().request(
       "/events.json",
       { headers: { accept: "text/html" } },
       env,
@@ -256,13 +253,16 @@ describe("tier-0 event session-gate matrix", () => {
   });
 
   it("signed member GET /events.json passes the gate and waits on Postgres", async () => {
-    const res = await eventsApp(memberSession(false)).request(
+    const res = await eventPages(async () => memberSession(false)).request(
       "/events.json",
       { headers: { accept: "application/json" } },
       env,
     );
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "db_unavailable" });
+    expect(await res.json()).toEqual({
+      error: "db_unavailable",
+      request_id: res.headers.get("x-request-id"),
+    });
   });
 
   for (const [role, session, expected] of [
@@ -384,24 +384,25 @@ describe("tier-0 event session-gate matrix", () => {
   });
 });
 
-function statusApp(store: SessionStore) {
-  const app = new Hono<{ Bindings: Env }>();
-  app.get("/auth/status", (c) => authStatus(c, async () => store));
-  return app;
+function status(store: SessionStore, cookie?: string) {
+  const request = new Request(new URL("/auth/status", env.APP_URL), {
+    headers: cookie ? { cookie } : {},
+  });
+  const bindings = { ...env, SESSION_STORE: store };
+  return kitAuthStatusResponse(request, bindings);
 }
 
 describe("tier-0 auth-status probe matrix", () => {
   it("no cookies means anonymous, still 200", async () => {
-    const res = await statusApp(createMemorySessionStore()).request("/auth/status", {}, env);
+    const res = await status(createMemorySessionStore());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ authenticated: false });
   });
 
   it("garbage cookies mean anonymous, still 200", async () => {
-    const res = await statusApp(createMemorySessionStore()).request(
-      "/auth/status",
-      { headers: { cookie: "__Host-two_session_status=garbage; __Host-two_session=two_bogus" } },
-      env,
+    const res = await status(
+      createMemorySessionStore(),
+      "__Host-two_session_status=garbage; __Host-two_session=two_bogus",
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ authenticated: false });
@@ -420,19 +421,13 @@ describe("tier-0 auth-status probe matrix", () => {
       moderator: false,
       expiresAt: new Date(Date.now() + 3600_000),
     });
-    const mint = new Hono<{ Bindings: Env }>();
-    mint.get("/test/mint", async (c) => {
-      await enableAuthStatus(c, store, tokenHash);
-      return c.text("ok");
-    });
-    const mintRes = await mint.request("/test/mint", {}, env);
-    const cookies = mintRes.headers.getSetCookie().map((c) => c.split(";")[0]!);
+    const c = requestContext(new Request(new URL("/admin", env.APP_URL)), { env });
+    const attach = await prepareAuthStatus(c, store, tokenHash);
+    expect(attach).toBeTypeOf("function");
+    attach!();
+    const cookies = c.res.headers.getSetCookie().map((c) => c.split(";")[0]!);
     expect(cookies.length).toBeGreaterThan(0);
-    const res = await statusApp(store).request(
-      "/auth/status",
-      { headers: { cookie: cookies.join("; ") } },
-      env,
-    );
+    const res = await status(store, cookies.join("; "));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ authenticated: true });
   });
@@ -458,11 +453,7 @@ describe("tier-0 auth-status probe matrix", () => {
       httpOnly: true,
       sameSite: "Lax",
     });
-    const res = await statusApp(store).request(
-      "/auth/status",
-      { headers: { cookie: probe.split(";")[0]! } },
-      env,
-    );
+    const res = await status(store, probe.split(";")[0]!);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ authenticated: false });
   });

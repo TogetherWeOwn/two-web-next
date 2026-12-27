@@ -1,7 +1,7 @@
 import { renderEventPage, renderCalendarPage } from "./helpers/event-pages";
 import { describe, expect, it } from "vitest";
 import { utcToWall, wallToUtc } from "../src/admin/validation";
-import { eventJson } from "../src/events/routes";
+import { eventJson } from "../src/events/routes-shared";
 import { eventIcs, eventsRss, googleCalendarUrl, icsInstant, rssDate } from "../src/events/feeds";
 
 import type { PublicEvent } from "../src/events/reads";

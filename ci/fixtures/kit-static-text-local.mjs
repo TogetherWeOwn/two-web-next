@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { EVENT_MARKDOWN_ENDPOINT_ID } from "../../src/ai-friendly/kit-event-markdown-routes.ts";
-import app from "../../src/index.tsx";
+import { readEventMarkdown } from "../../src/ai-friendly/event-markdown.ts";
+import {
+  EVENT_MARKDOWN_ENDPOINT_ID,
+  EVENTS_MARKDOWN_PATH,
+  KIT_EVENT_MARKDOWN_ROUTES,
+  kitEventMarkdownKey,
+} from "../../src/ai-friendly/kit-event-markdown-routes.ts";
+import { renderNotFoundDocument } from "../../src/error-responses.ts";
 import { observeHttpRequest } from "../../src/http/request-observation.ts";
 import { dispatchHookRequest } from "../../src/route-ownership.ts";
-import { fetchKitStaticText, kitStaticTextFamily } from "../../src/static-public.ts";
+import { fetchKitStaticText, KIT_STATIC_TEXT_FAMILY } from "../../src/static-public.ts";
 import { installSitePageRenderer } from "../../src/site-page.ts";
 import { buildSitePages } from "../../test/helpers/site-pages.ts";
 import { assertStaticTextParity } from "./kit-static-text-parity.mjs";
@@ -17,9 +23,10 @@ try {
 }
 
 let kit = 0;
-let hono = 0;
+let total = 0;
 let sessionReads = 0;
 await assertStaticTextParity((request, env) => {
+  total++;
   const url = new URL(request.url);
   const suffix = "/__data.json";
   const isDataRequest = url.pathname.endsWith(suffix);
@@ -31,19 +38,26 @@ await assertStaticTextParity((request, env) => {
       { request, url, locals: {}, route, isDataRequest },
       {
         appUrl: env.APP_URL,
-        apiFamilies: [kitStaticTextFamily(env)],
+        apiFamilies: [KIT_STATIC_TEXT_FAMILY, { flag: "true", routes: KIT_EVENT_MARKDOWN_ROUTES }],
         sessionFor: () => {
           sessionReads++;
           throw new Error("Static endpoints must not call the session bridge");
         },
-        honoFetch: (original) => {
-          assert.equal(original, request);
-          hono++;
-          return app.fetch(original, env);
-        },
+        publicEnv: env,
+        notFoundPage: () => renderNotFoundDocument(),
         resolve: (event) => {
           kit++;
-          return fetchKitStaticText(event.request, env, event.locals.requestId);
+          if (route.id === EVENTS_MARKDOWN_PATH || route.id === EVENT_MARKDOWN_ENDPOINT_ID) {
+            return readEventMarkdown(
+              event.request,
+              env,
+              event.locals.requestId,
+              route.id === EVENTS_MARKDOWN_PATH
+                ? undefined
+                : () => kitEventMarkdownKey(event.request) ?? "",
+            );
+          }
+          return fetchKitStaticText(event.request, env, event.locals.requestId, route.id);
         },
       },
     );
@@ -51,5 +65,5 @@ await assertStaticTextParity((request, env) => {
 });
 assert.equal(sessionReads, 0, "static endpoints never called the session bridge");
 console.log(
-  `PASS static text and vanity synthetic parity (${hono + kit} requests, ${hono} Hono, ${kit} Kit)`,
+  `PASS static text and vanity synthetic parity (${total} requests, ${kit} direct Kit routes)`,
 );

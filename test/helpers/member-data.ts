@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { events, rsvps } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
 import { joinAttempts, profiles, users } from "../../src/db/schema";

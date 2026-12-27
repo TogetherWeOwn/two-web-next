@@ -1,105 +1,85 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
-const requireKit = createRequire(new URL("../web/package.json", import.meta.url));
-
 export async function buildCutoverApps(root) {
+  const { buildKitApp } = await import("./kit-fixture-worker.ts");
+  const kit = await buildKitApp();
   const outfile = join(root, "cutover.mjs");
-  const kitPackage = requireKit.resolve("@sveltejs/kit/package.json");
-  const kitExports = requireKit(kitPackage).exports;
-  await build({
-    stdin: {
-      contents: `
-        export { default as worker } from "./src/worker";
-        export { databaseOptions } from "./src/db/connection";
-        export { pgEventStore } from "./src/jobs/events";
-        export { handle } from "./web/src/hooks.server.ts";
-        export { with_request_store } from "@sveltejs/kit/internal/server";
-        export { setEnv } from "cloudflare:workers";
-      `,
-      resolveDir: process.cwd(),
-    },
-    outfile,
-    bundle: true,
-    tsconfig: join(process.cwd(), "tsconfig.json"),
-    packages: "external",
-    platform: "node",
-    format: "esm",
-    target: "node24",
-    define: { __TWO_WEB_1033_COMPAT__: "true" },
-    plugins: [
-      {
-        name: "cutover-fixture-bindings",
-        setup(bundle) {
-          bundle.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
-            path: "workers",
-            namespace: "cutover-fixture",
-          }));
-          bundle.onResolve({ filter: /^#lib\/server\/hono\.ts$/ }, () => ({
-            path: join(process.cwd(), "web/src/lib/server/hono.ts"),
-          }));
-          bundle.onResolve(
-            { filter: /^@sveltejs\/kit(?:\/(hooks|internal\/server))?$/ },
-            ({ path }) => ({
-              path: join(
-                dirname(kitPackage),
-                kitExports[path.replace("@sveltejs/kit", ".")].import,
-              ),
-              external: true,
-            }),
-          );
-          bundle.onLoad({ filter: /^workers$/, namespace: "cutover-fixture" }, () => ({
-            contents: `
+  try {
+    await build({
+      stdin: {
+        contents: `
+          export { default as worker } from "./src/worker";
+          export { databaseOptions } from "./src/db/connection";
+          export { pgEventStore } from "./src/jobs/events";
+          export { server } from "SERVER";
+          export { setEnv } from "cloudflare:workers";
+        `,
+        resolveDir: process.cwd(),
+      },
+      outfile,
+      bundle: true,
+      alias: { SERVER: kit.path },
+      tsconfig: join(process.cwd(), "tsconfig.json"),
+      packages: "external",
+      platform: "node",
+      format: "esm",
+      target: "node24",
+      define: { __TWO_WEB_1033_COMPAT__: "true" },
+      plugins: [
+        {
+          name: "cutover-fixture-bindings",
+          setup(bundle) {
+            bundle.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
+              path: "workers",
+              namespace: "cutover-fixture",
+            }));
+            bundle.onLoad({ filter: /^workers$/, namespace: "cutover-fixture" }, () => ({
+              contents: `
               export let env;
               export class WorkerEntrypoint {}
+              export class DurableObject {}
               export function setEnv(bindings) { env = bindings; }
               export function waitUntil(promise) { void promise; }
             `,
-          }));
+            }));
+            // Pass the injected SQL client through the real hook and /up endpoint
+            // in-process. Workerd cannot receive a live Node client as a binding.
+            bundle.onResolve({ filter: /\.svelte-kit\/cloudflare\/_worker\.js$/ }, () => ({
+              path: "adapter",
+              namespace: "cutover-fixture",
+            }));
+            bundle.onLoad({ filter: /^adapter$/, namespace: "cutover-fixture" }, () => ({
+              resolveDir: process.cwd(),
+              contents:
+                'import { server } from "SERVER"; export default { fetch: request => server.respond(request, {}) };',
+            }));
+          },
         },
-      },
-    ],
+      ],
+    });
+  } finally {
+    kit.cleanup();
+  }
+  const { worker, server, setEnv, pgEventStore, databaseOptions } = await import(
+    pathToFileURL(outfile).href
+  );
+  await server.init({ env: {} });
+  const app = (fetch) => ({
+    request(url, init, bindings) {
+      setEnv(bindings);
+      return fetch(new Request(url, init), bindings);
+    },
   });
-  const { worker, handle, setEnv, pgEventStore, databaseOptions, with_request_store } =
-    await import(pathToFileURL(outfile).href);
   return {
     databaseOptions,
     pgEventStore,
     apps: [
-      {
-        sha: "cutover Hono rollback",
-        app: { request: (url, init, env) => worker.fetch(new Request(url, init), env) },
-      },
-      {
-        sha: "cutover Kit fallback",
-        app: {
-          request(url, init, bindings) {
-            setEnv({
-              ...bindings,
-              KIT_ROUTE_ARCHIVE: "false",
-              KIT_ROUTE_STATIC: "false",
-              KIT_ROUTE_EVENTS: "false",
-              KIT_ROUTE_HOME: "false",
-              KIT_ROUTE_JOIN: "false",
-            });
-            const event = {
-              request: new Request(url, init),
-              url: new URL(url),
-              isDataRequest: false,
-            };
-            return with_request_store({ event, state: {} }, () =>
-              handle({
-                event,
-                resolve: () => assert.fail("cutover readiness reached the Kit renderer"),
-              }),
-            );
-          },
-        },
-      },
+      { sha: "root Kit Worker", app: app((request, env) => worker.fetch(request, env)) },
+      { sha: "Kit server", app: app((request) => server.respond(request, {})) },
     ],
   };
 }

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EVENT_PAGE_SIZE, eventListUrl, parseEventListQuery } from "../src/admin/event-list";
 import { withoutSvelteMarkers } from "./helpers/html-text";

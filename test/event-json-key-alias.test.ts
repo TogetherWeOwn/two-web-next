@@ -1,5 +1,5 @@
 // route-inventory: GET /events.json
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { getTableName } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import app from "./app";

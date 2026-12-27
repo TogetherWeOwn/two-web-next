@@ -1,8 +1,8 @@
 // route-inventory: POST /admin/events
 // route-inventory: POST /admin/events/:key/publish
 import { describe, expect, it } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
-import { adminApp } from "../src/admin/routes";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import { adminApp } from "./helpers/admin-app";
 import type { Env } from "../src/env";
 import {
   createMemorySessionStore,
@@ -62,7 +62,6 @@ describe("admin write admission (guard bypass kill)", () => {
     const store = createMemorySessionStore();
     const app = adminApp(store);
     const cookie = await cookieFor(store, PLEB);
-    const headers = { cookie };
 
     for (const [path, body] of [
       ["/events", { title: "x" }],
@@ -70,10 +69,15 @@ describe("admin write admission (guard bypass kill)", () => {
       ["/events/abc/publish", {}],
       ["/events/abc/cancel", {}],
     ] as const) {
-      const res = await app.request(path, { ...form(body), headers }, baseEnv);
+      const machine = path === "/events" || path.endsWith("/publish") || path.endsWith("/cancel");
+      const res = await app.request(
+        path,
+        { ...form(body), headers: { cookie, accept: machine ? "application/json" : "text/html" } },
+        baseEnv,
+      );
       expect(res.status, `POST ${path}`).toBe(403);
       const text = await res.text();
-      if (path === "/events" || path.endsWith("/publish") || path.endsWith("/cancel")) {
+      if (machine) {
         expect(JSON.parse(text), `POST ${path}`).toMatchObject({ error: "forbidden" });
       } else {
         expect(text, `POST ${path}`).toContain("You do not have access to this");

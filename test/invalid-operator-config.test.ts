@@ -112,15 +112,19 @@ describe("CSP sample diagnostics preserve parseFloat and clamping", () => {
 });
 
 describe("serving paths retain their configuration fallbacks", () => {
-  it("shares host diagnostics across Hono and framework-neutral CSP headers", async () => {
+  it("shares host diagnostics across Kit and framework-neutral CSP headers", async () => {
     const { securityHeadersFor } = await import("../src/headers");
-    const { default: app } = await import("./app");
+    const { protectKitWorkerResponse } = await import("../src/kit-worker-response");
+    const { fetchKitCspReports } = await import("../src/kit-csp-reports-fetch");
     const raw = "images.unsplash.com,*.evil.com";
     const neutral = new Headers(securityHeadersFor({ path: "/csp-reports", method: "POST" }, raw));
-    const response = await app.request("/csp-reports", { method: "POST" }, {
-      APP_URL: "https://next.example.test",
-      FEATURED_IMAGE_HOSTS: raw,
-    } as Env);
+    const env = { APP_URL: "https://next.example.test", FEATURED_IMAGE_HOSTS: raw } as Env;
+    const request = new Request(new URL("/csp-reports", env.APP_URL), { method: "POST" });
+    const response = await protectKitWorkerResponse(
+      request,
+      await fetchKitCspReports(request, env)!,
+      env,
+    );
     expect(response.status).toBe(204);
     expect(response.headers.get("content-security-policy")).toBe(
       neutral.get("content-security-policy"),
@@ -135,19 +139,18 @@ describe("serving paths retain their configuration fallbacks", () => {
   });
 
   it("keeps the CSP sink always-204 and sampled when configuration logging fails", async () => {
-    const { Hono } = await import("hono");
-    const { cspReportsRoute } = await import("../src/csp-reports");
-    const app = new Hono<{ Bindings: Env }>();
-    app.post("/csp-reports", cspReportsRoute);
+    const { fetchKitCspReports } = await import("../src/kit-csp-reports-fetch");
     vi.mocked(console.warn).mockImplementationOnce(() => {
       throw new Error("logger unavailable");
     });
-    const response = await app.request(
-      "/csp-reports",
-      { method: "POST", body: JSON.stringify({ "csp-report": { "blocked-uri": "inline" } }) },
-      { CSP_REPORT_SAMPLE_RATE: "typo" } as Env,
+    const response = await fetchKitCspReports(
+      new Request("https://next.example.test/csp-reports", {
+        method: "POST",
+        body: JSON.stringify({ "csp-report": { "blocked-uri": "inline" } }),
+      }),
+      { CSP_REPORT_SAMPLE_RATE: "typo" },
     );
-    expect(response.status).toBe(204);
+    expect(response?.status).toBe(204);
     expect(vi.mocked(console.warn).mock.calls.map((call) => call[0])).toEqual([
       "operator.config.invalid",
       "csp.report.violation",

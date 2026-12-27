@@ -4,7 +4,7 @@
 
 The Together We Own website, built for Cloudflare Workers. It replaces [two-web](https://github.com/TogetherWeOwn/two-web) (Laravel), the frozen legacy repository.
 
-The live site at <https://togetherweown.com> is the SvelteKit (Svelte 5) app in [`web/`](web/). By default, SvelteKit serves all pages and most endpoints. Hono remains the fallback for routes switched back by an operator, some URL variants and unmatched requests ([ADR 0001](docs/adr/0001-sveltekit-page-renderer.md)). The Jobs Worker processes queues and scheduled tasks. Data lives in Postgres, reached through Hyperdrive in production and `DATABASE_URL` locally, with [Drizzle](https://orm.drizzle.team) migrations in `drizzle/`.
+The live site at <https://togetherweown.com> is the SvelteKit (Svelte 5) app in [`web/`](web/). SvelteKit serves pages and endpoints. Rollback restores a recorded Worker version ([ADR 0001](docs/adr/0001-sveltekit-page-renderer.md)). The Jobs Worker processes queues and scheduled tasks. Data lives in Postgres, reached through Hyperdrive in production and `DATABASE_URL` locally, with [Drizzle](https://orm.drizzle.team) migrations in `drizzle/`.
 
 How it fits together: [docs/architecture.md](docs/architecture.md). Operations (deploy and rollback, `/up`, queues, outages): [docs/runbook.md](docs/runbook.md). Security boundaries: [docs/threat-model.md](docs/threat-model.md). Direction and non-goals: [ROADMAP.md](ROADMAP.md).
 

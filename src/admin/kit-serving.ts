@@ -49,6 +49,16 @@ const formPaths = [
 ] as const;
 
 export function adminFormPath(path: string, routeId?: string | null): string | undefined {
+  return matchForm(path, (part) => /^[A-Za-z0-9_-]+$/.test(part), routeId);
+}
+
+// Match the path before decoding a parameter. An escaped slash belongs to
+// the key and must reach the controller's validation, never a second route.
+export function adminWritePath(path: string) {
+  return matchForm(path, Boolean);
+}
+
+function matchForm(path: string, matches: (part: string) => boolean, routeId?: string | null) {
   const parts = path.split("/");
   return formPaths.find(([pattern, id]) => {
     if (routeId !== undefined && routeId !== id) return false;
@@ -56,9 +66,7 @@ export function adminFormPath(path: string, routeId?: string | null): string | u
     return (
       parts.length === expected.length &&
       expected.every((value, index) =>
-        value.startsWith(":")
-          ? /^[A-Za-z0-9_-]+$/.test(parts[index] ?? "")
-          : value === parts[index],
+        value.startsWith(":") ? matches(parts[index] ?? "") : value === parts[index],
       )
     );
   })?.[0];

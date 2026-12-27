@@ -1,10 +1,13 @@
-import { Hono } from "hono";
+import { siteApp as app } from "./helpers/site-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Env } from "../src/env";
-import { registerFeedRoutes } from "../src/events/routes-feeds";
-import { requestLog } from "../src/request-log";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
+
+vi.mock("../src/events/read-session", () => ({
+  readEventSession: async () => {
+    throw new Error("feeds must not read the session");
+  },
+}));
 
 const IP = "192.0.2.44";
 const RAY = "0123456789abcdef";
@@ -31,11 +34,6 @@ function memoryThrottleSql() {
 }
 
 function feedApp() {
-  const app = new Hono<{ Bindings: Env }>();
-  app.use(requestLog);
-  registerFeedRoutes(app, async () => {
-    throw new Error("feed 503 fixtures must not touch the session");
-  });
   const env = {
     APP_URL: "https://next.example.test",
     THROTTLE_STORE: async () => memoryThrottleSql(),

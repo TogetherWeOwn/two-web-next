@@ -6,12 +6,12 @@
 // route-inventory: GET /auth/discord/redirect
 
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { featuredContents } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
-import app from "../src/index";
+import app from "./helpers/site-app";
 import type { Env } from "../src/env";
 import {
   createMemorySessionStore,

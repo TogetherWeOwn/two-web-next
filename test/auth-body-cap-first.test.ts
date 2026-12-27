@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
@@ -226,8 +226,8 @@ describe("body-size cap precedes the throttle on POST /logout", () => {
 });
 
 const qaResponders = {
-  Hono: (request: Request, env: EnvWithThrottle) => app.request(request, undefined, env),
-  Kit: (request: Request, env: EnvWithThrottle) =>
+  site: (request: Request, env: EnvWithThrottle) => app.request(request, undefined, env),
+  endpoint: (request: Request, env: EnvWithThrottle) =>
     fetchKitQaLogin(request, env, new URL(request.url).pathname.split("/").at(-1)!, RAY),
 };
 

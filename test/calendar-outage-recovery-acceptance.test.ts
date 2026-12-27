@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as adminDb from "../src/admin/db";
 import type { Env } from "../src/env";
 import { databaseUnavailable } from "../src/errors";
-import { requestLog } from "../src/request-log";
+import { requestContext } from "../src/http/context";
+import { requestReference } from "../src/http/request-observation";
+import { withErrorReference } from "../src/http/error-reference";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./helpers/site-app";
 import { cookieFor, MEMBER } from "./helpers/member-data";
@@ -173,20 +174,14 @@ describe("preservation controls", () => {
   it.each(["text/html", "application/json"])(
     "existing shared %s envelope merges Vary and stays correlated",
     async (accept) => {
-      const control = new Hono<{ Bindings: Env }>();
-      control.use("*", requestLog);
-      control.use("*", async (c, next) => {
-        c.header("vary", "Cookie, X-Two-Island");
-        await next();
+      const request = new Request(`${ORIGIN}/control`, {
+        headers: { accept, "cf-ray": REQUEST_ID },
       });
-      control.get("/control", (c) => databaseUnavailable(c));
-      const response = await control.request(
-        `${ORIGIN}/control`,
-        {
-          headers: { accept, "cf-ray": REQUEST_ID },
-        },
-        ENV,
-      );
+      const c = requestContext(request, { env: ENV });
+      const requestId = requestReference(request);
+      c.set("requestId", requestId);
+      c.header("vary", "Cookie, X-Two-Island");
+      const response = await withErrorReference(request, await databaseUnavailable(c), requestId);
       assertUnavailableHeaders(response, accept);
       const vary = response.headers
         .get("vary")
@@ -205,13 +200,8 @@ describe.each([
   { island: "past-events", path: "/events/past", next: "/events/past?page=2" },
 ])("$island shipped controller preservation", ({ island, path, next }) => {
   it("keeps last-good zones/history/metadata and exposes feedback on a branded HTTP 503", async () => {
-    const control = new Hono<{ Bindings: Env }>();
-    control.get("/503", (c) => databaseUnavailable(c));
-    const response = await control.request(
-      `${ORIGIN}/503`,
-      { headers: { accept: "text/html" } },
-      ENV,
-    );
+    const request = new Request(`${ORIGIN}/503`, { headers: { accept: "text/html" } });
+    const response = await databaseUnavailable(requestContext(request, { env: ENV }));
     expect(response.status).toBe(503);
     const body = vi.fn(() => response.text());
     const localFetch = vi.fn(async () => ({

@@ -6,10 +6,10 @@ import {
   PROFILE_OPENED_AT_FIELD,
 } from "../src/islands/contracts";
 import { renderProfile } from "./helpers/profile-view";
-import { profilesApp } from "../src/profiles/routes";
+import { profilesApp } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import type { Env } from "../src/env";
 
 const NOW = 1_800_000_000_000;

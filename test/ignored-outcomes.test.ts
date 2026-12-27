@@ -39,6 +39,21 @@ const REVIEWED = [
     why: "false leaves out the status cookie. The session is stored and its cookie is set by then.",
   },
   {
+    caller: "src/auth/qa-login.ts fetchKitQaLogin",
+    callee: "src/http/login-session.ts issueLoginSession",
+    call: `issueLoginSession(
+      {
+        request: body.request,
+        env,
+        requestId: id,
+        appendCookie: (line) => headers.append("set-cookie", line),
+      },
+      await storeForEnv(env),
+      qaSession(fixture),
+    )`,
+    why: "false skips only the optional status cookie. A failed session write throws before QA login can return 204.",
+  },
+  {
     caller: "src/join/route-callback.ts createDiscordJoinCallback",
     callee: "src/join/route-callback.ts issueSession",
     call: `issueSession(io, store, {

@@ -2,7 +2,7 @@
 // route-inventory: GET /events.json
 // route-inventory: GET /events/:file{.+\.ics}
 import { withoutSvelteMarkers } from "./helpers/html-text";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "./helpers/site-app";
 import { events, rsvps } from "../src/db/admin-schema";
