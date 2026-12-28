@@ -234,8 +234,8 @@ suspected leak.
 - **Add or change, never remove.** It can set an accepted name for the first time. It refuses
   an empty value. To turn Game Data API off, set `GDA_ENABLED` to `false`.
 - **One update, one ID.** The stored update has an `UPDATE_ID` that the operator also types.
-  An ID expires after 24 hours. Until then a run refuses it if one of the last 10 versions used
-  it. After 10 newer uploads the same update could ship again, so never reuse an ID.
+  An ID expires after 24 hours. Until then a run refuses it if a version that can still go live
+  used it. Cloudflare keeps at least the last 100. Never reuse an ID.
 - **Limits on values:** `SESSION_SECRET` and `ALERT_STOP_SECRET` need at least 32 characters.
   A run that sets `GDA_API_KEY`, or sets `GDA_ENABLED` to `true`, must also set `GDA_API_URL`.
 - **Every upload keeps the secrets that it does not set** from the upload before it, live or not.

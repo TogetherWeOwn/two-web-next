@@ -45,10 +45,9 @@ elif [ -n "${WEB_SECRET_NAMES:-}${WEB_SECRET_UPDATE_ID:-}" ]; then
   exit 2
 fi
 unset WEB_SECRET_UPDATES
-versions="$(npx wrangler versions list --env production --name "$worker" --json)"
 deployments="$(npx wrangler deployments list --env production --name "$worker" --json)"
 # Deploys can already be waiting when a rotation fails.
-if ! node ci/web-secret-updates.mjs --history <<<"[$versions,$deployments]"; then
+if ! node ci/web-secret-updates.mjs --history "$worker" <<<"$deployments"; then
   echo "See \"Secret rotation pointer\" in docs/runbook.md." >&2
   exit 1
 fi

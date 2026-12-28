@@ -15,7 +15,7 @@ import { assertHistory, WEB_SECRETS, webSecretUpdates } from "../ci/web-secret-u
 
 const COMMIT = "a".repeat(40);
 const TAG = `${COMMIT}-42-1`;
-const version = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+const version = (n) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
 const PREV = version(1);
 const NEW = version(2);
 const VALUE = "synthetic-session-secret-0123456789";
@@ -66,7 +66,7 @@ if (after("--secrets-file")) {
 fs.appendFileSync(process.env.CALLS, JSON.stringify(call) + "\\n");
 const versions = () => Object.entries(state.traffic).map(([version_id, percentage]) => ({ version_id, percentage }));
 if (topic === "versions" && action === "upload") {
-  const id = String(state.versions.length + 1).repeat(8) + "-1111-4111-8111-111111111111";
+  const id = String(state.versions.length + 1).padStart(8, "0") + "-1111-4111-8111-111111111111";
   // Secrets that an upload leaves out come from the upload before it, live or not.
   const values = { ...state.versions.at(-1).values, ...call.secrets };
   state.versions.push({ id, values, annotations: { "workers/tag": after("--tag"), "workers/message": after("--message") } });
@@ -96,11 +96,28 @@ require("node:fs").appendFileSync(process.env.CALLS, JSON.stringify({
 process.exit(Number(process.env.NPM_STATUS ?? 0));
 `,
   );
+  // Cloudflare lists the newest version first, and up to 100. Wrangler shows only the last 10.
+  writeFileSync(
+    join(dir, "cloudflare.mjs"),
+    `import { readFileSync } from "node:fs";
+globalThis.fetch = async (url, { headers }) => {
+  const path = "/accounts/synthetic/workers/scripts/two-web-next-production/versions?deployable=true";
+  if (url !== "https://api.cloudflare.com/client/v4" + path) throw new Error("unexpected " + url);
+  if (headers.authorization !== "Bearer synthetic") return new Response("", { status: 403 });
+  if (process.env.VERSIONS_STATUS) return new Response("", { status: Number(process.env.VERSIONS_STATUS) });
+  const items = JSON.parse(readFileSync(process.env.STATE, "utf8")).versions.map((version, i) => ({
+    ...version, metadata: { created_on: new Date(i * 1000).toISOString() },
+  }));
+  return Response.json({ success: true, result: { items: items.slice(-100).reverse() } });
+};
+`,
+  );
   command(
     "node",
     `#!/bin/sh
 case "$1" in
-  -e | ci/check-production-secrets.mjs | ci/web-secret-updates.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
+  ci/web-secret-updates.mjs) exec "${process.execPath}" --import "${dir}/cloudflare.mjs" "$@" ;;
+  -e | ci/check-production-secrets.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
   bin/smoke.mjs) echo "smoke $*"; exit "\${SMOKE_STATUS:-0}" ;;
   ci/db-migrate.mjs) exit "\${MIGRATE_STATUS:-0}" ;;
 esac
@@ -287,6 +304,39 @@ describe("operation=rotate-web-secrets", () => {
     }
   });
 
+  // Wrangler lists only 10 versions, but a rollback can go back 100.
+  it("still knows a rotation when the rollback went back more than ten uploads", () => {
+    const site = production();
+    expect(site.deploy(rotate).status).toBe(0);
+    for (let run = 50; run < 60; run++) {
+      expect(site.deploy({ GITHUB_RUN_ID: String(run) }).status).toBe(0);
+    }
+    const reused = site.deploy({ ...rotate, GITHUB_RUN_ID: "60" });
+    expect(reused.output).toContain("a version with this update_id exists");
+
+    expect(site.shell(`npx wrangler rollback ${PREV}`).live).toEqual([{}]);
+    const ordinary = site.deploy({ GITHUB_RUN_ID: "61" });
+    expect(ordinary.output).toContain("an earlier rotation of SESSION_SECRET is not live at 100%");
+    expect([ordinary.status, ordinary.upload, ordinary.live]).toEqual([1, undefined, [{}]]);
+    const both = { ...rotateLater, GITHUB_RUN_ID: "62" };
+    expect(site.deploy(both).live).toEqual([{ SESSION_SECRET: `${VALUE}-later` }]);
+    expect(site.deploy({ GITHUB_RUN_ID: "63" }).status).toBe(0);
+  }, 60_000);
+
+  it("deploys after such a rollback when no secret was rotated", () => {
+    const site = production();
+    for (let run = 50; run < 61; run++) site.deploy({ GITHUB_RUN_ID: String(run) });
+    expect(site.shell(`npx wrangler rollback ${PREV}`).traffic).toEqual({ [PREV]: 100 });
+    const fix = site.deploy({ GITHUB_RUN_ID: "61" });
+    expect(fix.status, fix.output).toBe(0);
+  }, 60_000);
+
+  it("stops before the build when Cloudflare does not list the versions", () => {
+    const run = deploy({ VERSIONS_STATUS: "500" });
+    expect(run.output).toContain("the list of Worker versions answers 500");
+    expect([run.status, run.built, run.upload]).toEqual([1, false, undefined]);
+  });
+
   it("can add a required secret that the Worker lacks, and only then deploys without it", () => {
     const lacking = () => production(["DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN"]);
     const added = lacking().deploy(rotate);
@@ -424,8 +474,8 @@ describe("the history of uploads", () => {
   ];
 
   it.each([
-    ["the live version is older than the whole list", [failed], serve("gone")],
-    ["the older part of a split is older than the whole list", [failed], serve("gone", "failed")],
+    ["the live version is not listed", [upload("new")], serve("gone")],
+    ["the older part of a split is not listed", [failed], serve("gone", "failed")],
     [
       "a rotation names no secret",
       [upload("old"), upload("x", "rotate-web-secrets x")],

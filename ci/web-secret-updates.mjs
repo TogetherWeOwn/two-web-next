@@ -2,14 +2,14 @@
 // that `wrangler versions upload --secrets-file` reads. WEB_SECRET_UPDATES holds an
 // UPDATE_ID and the names and new values. The operator types the same ID and names to start
 // the run. Names alone cannot tell an old update from a new one for the same secret.
-// With `--history`, reads `[versions, deployments]`, the JSON that `wrangler versions list` and
-// `wrangler deployments list` print. An upload keeps every secret that it does not set from the
-// upload before it, live or not. So a rotation must replace what an earlier one uploaded after
-// the live version, and any other deploy must wait for that. `versions list` has only the last
-// 10 versions. A rotation with an ID that one of them used is refused too, and an ID expires.
+// With `--history <worker>`, reads the JSON of `wrangler deployments list` and asks Cloudflare for
+// the versions. An upload keeps every secret that it does not set from the upload before it, live
+// or not. So a rotation must replace what an earlier one uploaded after the live version, and any
+// other deploy must wait for that. A rotation with an ID that a version used is refused too.
 // Errors never quote WEB_SECRET_UPDATES: it can hold a value where a name belongs.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { readResponseJson } from "../lib/response-body.mjs";
 import { latestDeployment } from "./gradual-promote/gradual-promote.mjs";
 
 export const WEB_SECRETS = new Set([
@@ -55,6 +55,21 @@ function rotation(version) {
   return id && { id, names: names.trim() ? splitNames(names) : [...WEB_SECRETS] };
 }
 
+// Every version that can still go live, the oldest first. `wrangler versions list` asks for the
+// same list and shows only the last 10, but a rollback can go back 100.
+async function deployableVersions(worker, { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN }) {
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${worker}/versions?deployable=true`,
+    {
+      headers: { authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` },
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  if (!response.ok) throw new Error(`the list of Worker versions answers ${response.status}`);
+  const { result } = await readResponseJson(response);
+  return result.items.sort((a, b) => a.metadata.created_on.localeCompare(b.metadata.created_on));
+}
+
 export function assertHistory([versions, deployments], rotating, typedNames, typedId) {
   if (!Array.isArray(versions)) throw new Error("the list of Worker versions is not readable");
   if (rotating && versions.some((version) => rotation(version)?.id === typedId)) {
@@ -62,9 +77,13 @@ export function assertHistory([versions, deployments], rotating, typedNames, typ
   }
   const live = latestDeployment(deployments).versions.map((v) => v.version_id);
   if (live.length === 0) throw new Error("the live version is not readable");
-  // Wrangler lists the oldest version first. In a split, count from the older live version. A
-  // live version that is not in the list (-1) is older than all of it.
+  // In a split, count from the older live version.
   const oldest = Math.min(...live.map((id) => versions.findIndex((version) => version.id === id)));
+  if (oldest === -1) {
+    throw new Error(
+      "the live version is not in Cloudflare's list, so an earlier rotation can be hidden. Put a version from the list live first",
+    );
+  }
   const later = versions.slice(oldest + 1);
   const pending = splitNames(later.flatMap((version) => rotation(version)?.names ?? []).join());
   const missing = rotating
@@ -128,8 +147,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const { WEB_SECRET_UPDATES, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID } = process.env;
     if (process.argv[2] === "--history") {
       const rotating = process.env.ROTATE_WEB_SECRETS === "true";
-      const history = JSON.parse(readFileSync(0, "utf8"));
-      assertHistory(history, rotating, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID);
+      const deployments = JSON.parse(readFileSync(0, "utf8"));
+      const versions = await deployableVersions(process.argv[3], process.env);
+      assertHistory([versions, deployments], rotating, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID);
     } else {
       const secrets = webSecretUpdates(WEB_SECRET_UPDATES, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID);
       process.stdout.write(JSON.stringify(secrets));

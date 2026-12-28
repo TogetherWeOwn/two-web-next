@@ -2508,7 +2508,7 @@ cannot remove a secret.
    `gh workflow run deploy-production.yml --ref main -f operation=rotate-web-secrets -f update_id=<id> -f secret_names=SESSION_SECRET`.
    It waits behind queued deploys. It stops before the build if `main` has moved on or its
    `Check` is not green, if the ID or the names differ from the stored update, if the ID is
-   not from the last 24 hours, or if one of the last 10 versions already used it. The names
+   not from the last 24 hours, or if a version that can still go live already used it. The names
    alone cannot show that you forgot to store the new values, so never reuse an ID, also not
    to retry the same values.
 4. The run is green and its log says `changed web Worker secrets: <names> (<id>)`. Check `/up` and
@@ -2524,7 +2524,14 @@ A Worker version keeps the secrets it was uploaded with, so `wrangler rollback` 
 version also brings back that version's secrets. A new upload keeps the secrets of the upload
 before it, live or not. So while a rotation that was uploaded after the live version is not
 live at 100%, every other deploy stops before the build. A rotation still runs if it sets every
-name of the earlier one again, and it deploys `main` too. The check sees the last 10 versions.
+name of the earlier one again, and it deploys `main` too. This also holds after a rollback past
+an older rotation: the check reads every version that you can roll back to, not only the 10 that
+`wrangler versions list` shows.
+
+If a run says that the live version is not in Cloudflare's list, it cannot tell which secrets the
+next upload would bring back. Put a version live that is in the list and has the right secrets,
+[as for a rollback](#production). After a leak, take only a version from after the rotation. Then
+start the run again.
 
 - **The old value leaked:** never restore a version from before the rotation, also when
   another section or a log says to roll back. After a green rotation, rotate again with another
