@@ -124,6 +124,7 @@ describe("production recovery steps", () => {
     expect(verdicts).toEqual([
       "Never started",
       "Transaction finished",
+      "Nothing to apply",
       "Stopped before apply",
       "**Uncertain",
     ]);
