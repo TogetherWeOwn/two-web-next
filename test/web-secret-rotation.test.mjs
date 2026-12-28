@@ -91,6 +91,7 @@ fs.writeFileSync(process.env.STATE, JSON.stringify(state));
 require("node:fs").appendFileSync(process.env.CALLS, JSON.stringify({
   command: "npm", args: process.argv.slice(2), leaked: "WEB_SECRET_UPDATES" in process.env,
 }) + "\\n");
+process.exit(Number(process.env.NPM_STATUS ?? 0));
 `,
   );
   command(
@@ -99,6 +100,7 @@ require("node:fs").appendFileSync(process.env.CALLS, JSON.stringify({
 case "$1" in
   -e | ci/check-production-secrets.mjs | ci/web-secret-updates.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
   bin/smoke.mjs) echo "smoke $*"; exit "\${SMOKE_STATUS:-0}" ;;
+  ci/db-migrate.mjs) exit "\${MIGRATE_STATUS:-0}" ;;
 esac
 `,
   );
@@ -315,6 +317,37 @@ describe("recovery of a failed rotation after a leak", () => {
     // From here on, also an automatic rollback returns to a version without the leaked value.
     const retry = site.deploy({ ...rotateLater, SMOKE_STATUS: "1" });
     expect(retry.traffic).toEqual({ [NEW]: 100 });
+  });
+
+  // Such a run leaves no version to move forward to, so the commands above cannot help.
+  it.each([
+    ["the build", { NPM_STATUS: "1" }],
+    ["a migration", { MIGRATE_STATUS: "1" }],
+  ])("rotates again when %s failed before the upload", (_case, failure) => {
+    const [, noVersion] = section.split("**If no version has this ID,**");
+    const steps = (noVersion ?? "").split("\n3. ")[0].replace(/\s+/g, " ");
+    expect(steps).toContain("failed before the upload");
+    expect(steps).toContain("Do not start `operation=deploy`");
+    expect(steps).toContain("step 2 of **Rotate**, with a new ID");
+
+    const failed = (site) => {
+      const run = site.deploy({ ...rotate, ...failure });
+      expect(run.status).not.toBe(0);
+      expect([run.upload, run.moves, run.traffic]).toEqual([undefined, [], { [PREV]: 100 }]);
+      const listed = site.shell(/`(npx [^`]*wrangler versions list [^`]*)`/.exec(section)[1]);
+      expect(listed.output).toContain(PREV);
+      expect(listed.output).not.toContain(ID);
+      return site;
+    };
+    // Why the steps forbid an ordinary deploy: nothing stops it, and it keeps the leaked value.
+    const ordinary = failed(production()).deploy({ GITHUB_RUN_ID: "43" });
+    expect(ordinary.status, ordinary.output).toBe(0);
+    expect(ordinary.upload.secrets).toBeUndefined();
+
+    const again = failed(production()).deploy(rotateLater);
+    expect(again.status, again.output).toBe(0);
+    expect(again.upload.secrets).toEqual({ SESSION_SECRET: `${VALUE}-later` });
+    expect(again.traffic).toEqual({ [NEW]: 100 });
   });
 
   it("can swap in a later rotated version without more traffic for the leaked one", () => {

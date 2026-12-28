@@ -2459,10 +2459,10 @@ set QA credentials on production. Credential refusal is a blocker, not a reason 
 for another.
 
 This changes secrets on the production web Worker and replaces the old `provision_secrets`
-path. `Deploy production` with `operation=rotate-web-secrets` deploys `main` as usual, with the new values in the uploaded
-version: same commit tag, same 5% → 50% → 100% promotion, smoke and error-rate checks. Do not
-run `wrangler secret put` on this Worker: it puts a new version live at once and strips the
-commit tag. Jobs Worker secrets have
+path. `Deploy production` with `operation=rotate-web-secrets` deploys the head of `main` like any
+deploy, with the new values in the uploaded version: same release gate, commit tag, 5% → 50% →
+100% promotion, smoke and error-rate checks. Do not run `wrangler secret put` on this Worker:
+it puts a new version live at once and strips the commit tag. Jobs Worker secrets have
 [their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
 
 It accepts only `ALERT_STOP_SECRET`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`,
@@ -2503,8 +2503,8 @@ cannot remove a secret.
 3. Start the run. Give the same ID and names, never a value. Several names go in one run,
    separated by commas:
    `gh workflow run deploy-production.yml --ref main -f operation=rotate-web-secrets -f update_id=<id> -f secret_names=SESSION_SECRET`.
-   It waits behind queued deploys. It stops before the build if the ID or the names differ
-   from the stored update, if the ID is not from the last 24 hours, or if one of the last 10
+   It waits behind queued deploys. It stops before the build if `main` has moved on or its
+   `Check` is not green, if the ID or the names differ from the stored update, if the ID is not from the last 24 hours, or if one of the last 10
    versions already used it. The names alone cannot show that you forgot to store the new
    values, so never reuse an ID, also not to retry the same values.
 4. The run is green and its log says `changed web Worker secrets: <names> (<id>)`. Check `/up` and
@@ -2522,20 +2522,22 @@ before it, live or not. So while the last upload is a rotation that is not live 
 other deploy stops before the build. A rotation still runs, and it deploys `main` too.
 
 - **The old value leaked:** never restore a version from before the rotation, also when
-  another section or a log says to roll back. Rotate again with another new value, or fix the
-  code on `main` and let it deploy. If the promotion failed, follow
-  [the leak recovery](#recover-a-failed-rotation-after-a-leak).
+  another section or a log says to roll back. After a green rotation, rotate again with another
+  new value, or merge a fix and start a deploy. After a failed one, also if it failed before
+  the upload, follow [the leak recovery](#recover-a-failed-rotation-after-a-leak).
 - **The old value is safe:** rotate again with the old value. For a faster stop, roll back to
   the version from step 1 first. Rotate back anyway, because the next upload has the new value.
 - **The promotion failed and the old value is safe:** the script tries to restore the previous
   version, with the old value. That can fail, so
   [check which version is live](#check-the-live-version) and roll back if traffic is split. Then rotate
-  again, with the old value or a corrected one. Until then no merge deploys.
+  again, with the old value or a corrected one. Until then no other deploy runs.
 
 ### Recover a failed rotation after a leak
 
-The script's own rollback puts the leaked value back at 100%, or fails and leaves traffic
-split. A new rotation cannot repair a split: it uploads its version and then stops with
+If the run failed before the upload, there is no version with the new value: step 2 says how
+to go on. If it failed later, the script's own rollback puts the leaked value back at 100%, or
+fails and leaves traffic split. A new rotation cannot repair a split: it uploads its version
+and then stops with
 `refusing: latest production deployment is not a single-version 100% deployment`. Do not run
 `wrangler rollback`. Move forward to the rotated version instead.
 
@@ -2548,6 +2550,17 @@ split. A new rotation cannot repair a split: it uploads its version and then sto
    shows what is live. `npx --no-install wrangler versions list --name two-web-next-production`
    shows the rotated version: its message is `rotate-web-secrets <id>`, with the ID of this
    rotation. Trust no other version, unless you know that it was uploaded with the new value.
+
+   **If no version has this ID,** the run failed before the upload, for example in the release
+   gate, the build or a migration. It moved no traffic, so a leaked value that was live still is.
+   Steps 3 to 5 need a rotated version, so do this instead:
+   - Keep the hold. Do not start `operation=deploy`: it can pass and ship the leaked value again.
+   - Fix the cause. If the log shows `production / apply` but no
+     `Post-check: zero pending web migrations.` line, first follow
+     [Migration rollback and recovery](#migration-rollback-and-recovery). For a code problem,
+     merge only the fix.
+   - Start again at step 2 of **Rotate**, with a new ID. If that run is green, go to step 6. If
+     it fails, or traffic was already split, come back to this step with the new ID.
 3. **Test the rotated version.** Set `share` to the percentage that the old version has now, or
    to 95 if it has 100. Never set it higher.
 
@@ -2571,10 +2584,9 @@ split. A new rotation cannot repair a split: it uploads its version and then sto
    The status must show only the rotated version, at 100%. The smoke must pass: it uses ordinary
    traffic. Try what uses the secret too. If one of these fails, do not go back: do step 5.
 5. **If the rotated version does not work,** keep the traffic as it is and fix the cause. For a
-   code problem, merge only the fix. The deploy of that merge stops before the build, because
-   the last upload is a rotation that is not live. If the rotated version is live at 100%, it
-   deploys as usual. Then start a rotation with a new ID, also for a code fix. What happens
-   next depends on the traffic:
+   code problem, merge only the fix. Do not start `operation=deploy` for it: while the last
+   upload is a rotation that is not live at 100%, it stops before the build. Start a rotation
+   with a new ID instead, also for a code fix. What happens next depends on the traffic:
    - **Only the rotated version is live, at 100%:** the leaked value is out of use. The new
      rotation runs as usual, and its rollback returns to the rotated version. When it is green,
      go to step 6.
@@ -2585,7 +2597,7 @@ split. A new rotation cannot repair a split: it uploads its version and then sto
 
    For `SESSION_SECRET` no provider can revoke a leaked value. While it is in use, whoever leads
    the incident decides whether to do step 4 at once and accept a broken site.
-6. **End the hold** only after step 4 passed, or the new rotation in step 5 was green. The
+6. **End the hold** only after step 4 passed, or a new rotation from step 2 or 5 was green. The
    next deploy and its automatic rollback then start from the rotated version. Finish with
    steps 5 and 6 of **Rotate**. The Tail and Jobs Workers get the new commit with the next
    deploy.
