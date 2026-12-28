@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const e2eDir = new URL(".", import.meta.url);
 
-const PLAYWRIGHT_IGNORED_DIRS = new Set(["staging", "watch", "explore", "kit-parity"]);
+const PLAYWRIGHT_IGNORED_DIRS = new Set(["staging", "watch", "kit-parity"]);
 const KIT_PARITY_IGNORED_DIRS = new Set();
 
 function collectSpecFiles(dirUrl, prefix, ignoredDirs, out = []) {

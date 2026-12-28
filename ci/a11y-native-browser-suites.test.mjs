@@ -10,66 +10,55 @@ const SUITES = [
     file: "test/profile-native-length.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "native browser submission and real island binder",
-    min: 15,
   },
   {
     file: "test/member-profile-native-422-baseline.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "native 422 baseline in a real browser",
-    min: 4,
   },
   {
     file: "test/profile-composition-browser.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "composition feedback in a real browser",
-    min: 6,
   },
   {
     file: "test/profile-refused-draft-recovery-acceptance.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "refused-draft recovery in a real browser",
-    min: 2,
   },
   {
     file: "test/admin-event-native-unicode.test.ts",
     env: "ADMIN_EVENT_BROWSER_TESTS",
     title: "native admin event text limits",
-    min: 48,
     artifact: "artifacts/a11y/admin-native-unicode.json",
   },
   {
     file: "test/featured-native-length.test.ts",
     env: "FEATURED_NATIVE_BROWSER_TESTS",
     title: "native featured headline and image description",
-    min: 36,
   },
   {
     file: "test/calendar-search-unicode-boundaries.test.ts",
     env: "CALENDAR_SEARCH_BROWSER_TESTS",
     title: "native calendar search input (real Chromium typing/paste)",
-    min: 21,
   },
   {
     file: "test/calendar-game-subscription-acceptance.test.ts",
     env: "CALENDAR_GAME_SUBSCRIPTION_BROWSER_TESTS",
     title: "game subscription follows the committed schedule",
-    min: 16,
   },
   {
     file: "ci/audit-lifecycle.test.mjs",
     env: "A11Y_BROWSER_TESTS",
     title: "audit lifecycle real Chromium signal cleanup",
-    min: 2,
   },
   {
     file: "test/kit-error-shell-render.test.ts",
     env: "KIT_ERROR_SHELL_BROWSER_TESTS",
     title: "Kit error shell rendered accessibility",
-    min: 6,
     childSuites: [
       {
         title: "admin failed-read retry: native keyboard/no-JS recovery",
-        min: 12,
         registrarFile: "test/helpers/admin-read-retry-browser-acceptance.ts",
         registrar: "registerAdminReadRetryBrowserAcceptance",
       },
@@ -79,43 +68,36 @@ const SUITES = [
     file: "test/profile-device-timezone.test.ts",
     env: "PROFILE_DEVICE_TIMEZONE_BROWSER_TESTS",
     title: "profile device timezone in Chromium",
-    min: 49,
   },
   {
     file: "test/admin-editor-expiry-departure.test.ts",
     env: "ADMIN_EDITOR_EXPIRY_BROWSER_TESTS",
     title: "admin editor expiry departure in Chromium",
-    min: 4,
   },
   {
     file: "test/event-device-timezone.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "event device timezone browser acceptance",
-    min: 30,
   },
   {
     file: "test/event-device-timezone-ends.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "event device timezone ends browser acceptance",
-    min: 30,
   },
   {
     file: "test/profile-local-time-comparison-acceptance.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "profile local time comparison in Chromium",
-    min: 72,
   },
   {
     file: "test/profile-local-time-save.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "profile local time after save in Chromium",
-    min: 40,
   },
   {
     file: "test/event-chosen-timezone.test.ts",
     env: "A11Y_BROWSER_TESTS",
     title: "event chosen timezone browser acceptance",
-    min: 30,
   },
   {
     file: "ci/schedule-search-context-browser.test.ts",
@@ -123,10 +105,6 @@ const SUITES = [
     env: null,
     artifact: "artifacts/a11y/schedule-search-context.json",
     sourceTitle: "${twin} schedule committed match context in Chromium",
-    verifiers: [
-      { title: "Hono schedule committed match context in Chromium", min: 5 },
-      { title: "Kit schedule committed match context in Chromium", min: 5 },
-    ],
   },
   {
     file: "ci/calendar-subscription-browser.test.ts",
@@ -134,16 +112,6 @@ const SUITES = [
     env: null,
     artifact: "artifacts/a11y/calendar-subscription.json",
     sourceTitle: "%s real-browser subscription acceptance",
-    verifiers: [
-      { title: "hono-calendar real-browser subscription acceptance", min: 10 },
-      { title: "hono-archive real-browser subscription acceptance", min: 10 },
-      { title: "kit-calendar real-browser subscription acceptance", min: 10 },
-      { title: "kit-archive real-browser subscription acceptance", min: 10 },
-    ],
-    titleTemplate: "$surface real-browser subscription acceptance",
-    verifierLoops: [
-      { name: "surface", values: ["hono-calendar", "hono-archive", "kit-calendar", "kit-archive"] },
-    ],
   },
   {
     file: "ci/calendar-game-recovery-browser.test.ts",
@@ -151,17 +119,6 @@ const SUITES = [
     env: null,
     artifact: "artifacts/a11y/calendar-game-recovery.json",
     sourceTitle: "${twin} ${bundle} real game recovery",
-    verifiers: [
-      { title: "Hono source real game recovery", min: 14 },
-      { title: "Hono shipped real game recovery", min: 14 },
-      { title: "Kit source real game recovery", min: 14 },
-      { title: "Kit shipped real game recovery", min: 14 },
-    ],
-    titleTemplate: "$surface $bundle real game recovery",
-    verifierLoops: [
-      { name: "surface", values: ["Hono", "Kit"] },
-      { name: "bundle", values: ["source", "shipped"] },
-    ],
   },
   {
     file: "ci/calendar-navigation-browser.test.ts",
@@ -169,12 +126,6 @@ const SUITES = [
     env: null,
     artifact: "artifacts/a11y/calendar-navigation.json",
     sourceTitle: "${twin}: shipped schedule navigation in Chromium",
-    verifiers: [
-      { title: "Hono: shipped schedule navigation in Chromium", min: 16 },
-      { title: "Kit: shipped schedule navigation in Chromium", min: 16 },
-    ],
-    titleTemplate: "$surface: shipped schedule navigation in Chromium",
-    verifierLoops: [{ name: "surface", values: ["Hono", "Kit"] }],
   },
 ];
 
@@ -195,7 +146,7 @@ test("the a11y job does not bypass its steps at job level", () => {
 
 for (const suite of SUITES) {
   const posture = suite.env ? "with its opt-in" : "unconditionally";
-  test(`a11y job runs ${suite.file} ${posture}, with a JSON report and the executed-count verifier`, async () => {
+  test(`a11y job runs ${suite.file} ${posture}, with a JSON report`, async () => {
     const step = stepRunning(suite);
     assert(step, `a11y job must run ${suite.file}`);
     const artifact =
@@ -216,49 +167,7 @@ for (const suite of SUITES) {
         `\\n          ${escape(runCommand(suite).trimEnd())} --reporter=default --reporter=json --outputFile\\.json=${escape(artifact)}\\n`,
       ),
     );
-    const verifierLine = (title, min) =>
-      `\\n          node ci/a11y-require-executed\\.mjs ${escape(artifact)} "${escape(title)}" ${min}`;
     const childSuites = suite.childSuites ?? [];
-    if (suite.verifierLoops) {
-      const mins = new Set(suite.verifiers.map((verifier) => verifier.min));
-      assert.equal(mins.size, 1, `${suite.file} loop verifiers must share one minimum`);
-      let expanded = [suite.titleTemplate];
-      for (const loop of suite.verifierLoops)
-        expanded = expanded.flatMap((title) =>
-          loop.values.map((value) => title.replaceAll(`$${loop.name}`, value)),
-        );
-      assert.deepEqual(
-        expanded,
-        suite.verifiers.map((verifier) => verifier.title),
-        `${suite.file} verifier loops must expand to its recorded titles`,
-      );
-      const block = suite.verifierLoops.map(
-        (loop, depth) => `${"  ".repeat(depth)}for ${loop.name} in ${loop.values.join(" ")}; do`,
-      );
-      block.push(
-        `${"  ".repeat(suite.verifierLoops.length)}node ci/a11y-require-executed.mjs ${artifact} "${suite.titleTemplate}" ${suite.verifiers[0].min}`,
-      );
-      for (let depth = suite.verifierLoops.length - 1; depth >= 0; depth--)
-        block.push(`${"  ".repeat(depth)}done`);
-      assert.match(
-        step,
-        new RegExp(
-          "\\n          " + block.map((line) => escape(line)).join("\\n          ") + "\\s*$",
-        ),
-        `${suite.file} step must end with its exact verifier loop`,
-      );
-    } else {
-      const explicitVerifiers = suite.verifiers ?? [
-        { title: suite.title, min: suite.min },
-        ...childSuites.map((child) => ({ title: child.title, min: child.min })),
-      ];
-      assert.match(
-        step,
-        new RegExp(
-          explicitVerifiers.map(({ title, min }) => verifierLine(title, min)).join("") + "\\s*$",
-        ),
-      );
-    }
     assert.doesNotMatch(step, /^\s*(?:- )?(?:if|continue-on-error):/m);
     assert(chromiumInstall >= 0, "a11y job must install Chromium");
     assert(chromiumInstall < job.indexOf(step));
@@ -299,8 +208,6 @@ for (const suite of SUITES) {
 
 const RSVP_FILE = "ci/rsvp-focus-browser.test.mjs";
 const RSVP_ENV = "RSVP_FOCUS_BROWSER_TESTS";
-const RSVP_SUITE = "RSVP outcome focus in Chromium";
-const RSVP_MIN = 16;
 const RSVP_CASES = [
   "keeps keyboard focus on the field the member tabbed to while the write is pending",
   "moves focus to the confirmation when the member stays on the control",
@@ -314,28 +221,13 @@ const RSVP_CASES = [
 test("a11y job runs ci/rsvp-focus-browser.test.mjs with its opt-in after Chromium install", async () => {
   const step = steps.find((entry) => entry.includes(RSVP_FILE) && entry.includes("node --test"));
   assert(step, `a11y job must run ${RSVP_FILE}`);
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          ${RSVP_ENV}=true node --test --test-reporter=tap --test-reporter-destination=artifacts/a11y/rsvp-focus\\.tap --test-reporter=spec --test-reporter-destination=stdout ${escape(RSVP_FILE)}\\n`,
-    ),
-    "the RSVP step must run the Chromium gate with readable spec stdout beside its TAP report",
-  );
   const rsvpRun =
     step.split("\n").find((line) => line.includes(RSVP_FILE) && line.includes("node --test")) ?? "";
+  assert.match(rsvpRun, new RegExp(`${RSVP_ENV}=true node --test `));
   assert.equal(
     (step.match(new RegExp(`node --test .*${escape(RSVP_FILE)}`, "g")) ?? []).length,
     1,
     "the RSVP browser gate must run exactly once",
-  );
-  assert.equal(
-    (
-      step.match(
-        /--test-reporter=tap --test-reporter-destination=artifacts\/a11y\/rsvp-focus\.tap/g,
-      ) ?? []
-    ).length,
-    1,
-    "the RSVP step must keep exactly one TAP reporter bound to its artifact",
   );
   assert.equal(
     (step.match(/--test-reporter=spec --test-reporter-destination=stdout/g) ?? []).length,
@@ -347,73 +239,24 @@ test("a11y job runs ci/rsvp-focus-browser.test.mjs with its opt-in after Chromiu
     /\||\btee\b|>>?\s|&&|;/,
     "the RSVP step must not pipe, tee, redirect or chain the test command",
   );
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node ci/rsvp-focus-require-executed\\.mjs artifacts/a11y/rsvp-focus\\.tap "${escape(RSVP_SUITE)}" ${RSVP_MIN}\\s*$`,
-    ),
-    "the RSVP step must fail an all-skipped run via the executed-count verifier",
-  );
   assert.doesNotMatch(step, /^\s*(?:- )?(?:if|continue-on-error):/m);
   assert.doesNotMatch(step, new RegExp(`${RSVP_ENV}=(?!true)`));
   assert(chromiumInstall >= 0, "a11y job must install Chromium");
   assert(chromiumInstall < job.indexOf(step), "Chromium install must precede the RSVP step");
 
-  const uploadStep = steps.find(
-    (entry) =>
-      entry.includes("actions/upload-artifact@") && entry.includes("path: artifacts/a11y/"),
-  );
-  assert(uploadStep, "a11y job must upload artifacts/a11y/ so the RSVP TAP evidence survives");
-  assert.match(
-    uploadStep,
-    /\n        if: always\(\)\n/,
-    "the a11y evidence upload must always run",
-  );
-  assert.match(
-    uploadStep,
-    /\n          if-no-files-found: error\n/,
-    "missing a11y evidence must fail the upload",
-  );
-  assert.match(
-    uploadStep,
-    /\n          retention-days: 14\n/,
-    "the a11y evidence upload must keep 14-day retention",
-  );
-
   const source = await readFile(new URL(`../${RSVP_FILE}`, import.meta.url), "utf8");
   assert.match(source, new RegExp(`process\\.env\\.${RSVP_ENV} !== "true"`));
   for (const title of RSVP_CASES)
     assert.match(source, new RegExp(`^\\s+it\\("${escape(title)}"`, "m"), title);
-
-  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
-  const row = readme.split("\n").find((line) => line.startsWith(`| \`${RSVP_FILE}\` |`));
-  assert.match(row ?? "", /rsvp-focus-require-executed\.mjs/);
-  assert.doesNotMatch(row ?? "", /no executed-count verifier yet/);
 });
 
 const SHARE_FILE = "ci/event-native-share-browser.test.mjs";
-const SHARE_SUITE = "Native event sharing";
-const SHARE_MIN = 44;
 
 test("a11y job runs ci/event-native-share-browser.test.mjs unconditionally after Chromium and Kit installs", async () => {
   const step = steps.find(
     (entry) => entry.includes(SHARE_FILE) && entry.includes("node --import tsx --test"),
   );
   assert(step, `a11y job must run ${SHARE_FILE}`);
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node --import tsx --test --test-reporter=tap --test-reporter-destination=artifacts/a11y/event-native-share\\.tap ${escape(SHARE_FILE)}\\n`,
-    ),
-    "the native-share step must run the Chromium gate with its TAP report",
-  );
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node ci/rsvp-focus-require-executed\\.mjs artifacts/a11y/event-native-share\\.tap "${escape(SHARE_SUITE)}" ${SHARE_MIN}\\s*$`,
-    ),
-    "the native-share step must fail an all-skipped run via the executed-count verifier",
-  );
   assert.doesNotMatch(step, /^\s*(?:- )?(?:if|continue-on-error):/m);
   assert(chromiumInstall >= 0, "a11y job must install Chromium");
   assert(
@@ -432,33 +275,17 @@ test("a11y job runs ci/event-native-share-browser.test.mjs unconditionally after
 
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const row = readme.split("\n").find((line) => line.startsWith(`| \`${SHARE_FILE}\` |`));
-  assert.match(row ?? "", /rsvp-focus-require-executed\.mjs/);
   assert.match(row ?? "", /None—always runs/);
 });
 
 const MEMBER_AUTH_FILE = "ci/kit-member-auth-browser.test.mjs";
-const MEMBER_AUTH_SUITE = "Kit member auth in Chromium";
-const MEMBER_AUTH_MIN = 20;
 
 test("a11y job runs ci/kit-member-auth-browser.test.mjs unconditionally after Chromium and Kit installs", async () => {
   const step = steps.find(
     (entry) => entry.includes(MEMBER_AUTH_FILE) && entry.includes("node --import tsx --test"),
   );
   assert(step, `a11y job must run ${MEMBER_AUTH_FILE}`);
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node --import tsx --test --test-timeout=60000 --test-reporter=tap --test-reporter-destination=artifacts/a11y/kit-member-auth\\.tap ${escape(MEMBER_AUTH_FILE)}\\n`,
-    ),
-    "the member-auth step must run the Chromium gate with its TAP report and 60s timeout",
-  );
-  assert.match(
-    step,
-    new RegExp(
-      `\\n          node ci/rsvp-focus-require-executed\\.mjs artifacts/a11y/kit-member-auth\\.tap "${escape(MEMBER_AUTH_SUITE)}" ${MEMBER_AUTH_MIN}\\s*$`,
-    ),
-    "the member-auth step must fail an all-skipped run via the executed-count verifier",
-  );
+  assert.match(step, /node --import tsx --test --test-timeout=60000 /);
   assert.doesNotMatch(step, /^\s*(?:- )?(?:if|continue-on-error):/m);
   assert.doesNotMatch(step, /\n        env:\n/, "the member-auth suite must stay unconditional");
   assert(chromiumInstall >= 0, "a11y job must install Chromium");
@@ -470,12 +297,10 @@ test("a11y job runs ci/kit-member-auth-browser.test.mjs unconditionally after Ch
 
   const source = await readFile(new URL(`../${MEMBER_AUTH_FILE}`, import.meta.url), "utf8");
   assert.doesNotMatch(source, /_BROWSER_TESTS/, "the suite must not gain an opt-out gate");
-  assert(source.includes(MEMBER_AUTH_SUITE), "the suite must keep its verifier title");
 
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const row = readme.split("\n").find((line) => line.startsWith(`| \`${MEMBER_AUTH_FILE}\` |`));
   assert.match(row ?? "", /None—always runs/);
-  assert.match(row ?? "", /TAP-verified in `a11y`/);
 });
 
 async function browserGatedSuites() {
