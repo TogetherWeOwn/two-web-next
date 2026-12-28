@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readResponseJson } from "../../lib/response-body.mjs";
 import { config } from "./config.mjs";
 import { backup, connect, initialize, snapshot } from "./database.mjs";
-import { seed, seedBoundary, verify } from "./fixture.mjs";
+import { interrupt, seed, seedBoundary, verify } from "./fixture.mjs";
 import { target } from "./target.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -144,6 +144,13 @@ async function drill() {
     console.log(
       `PASS verified archive restored to a fresh database, all rows and sequence positions matched across ${Object.keys(original).length} relations`,
     );
+    // Roll back in the documented order. An older issuer saves no date, so once the
+    // switch is on again only the interruption keeps the dated members now overdue.
+    same(edge, await check("again", 6, 5));
+    await interrupt(source);
+    const stopped = await snapshot(db);
+    same(stopped, await check("on", 7, 6));
+    console.log("PASS interruption recorded with cleanup off, overdue and undated rows kept");
   } finally {
     try {
       let failed = false;

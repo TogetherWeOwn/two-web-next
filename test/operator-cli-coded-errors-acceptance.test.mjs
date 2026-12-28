@@ -21,6 +21,7 @@ const COUNTS = {
   web_session_grace: 5,
   join_attempts: 6,
   event_echo_members: 7,
+  account_retention: 1,
 };
 const CODES = [
   "E_MODE_CONFLICT",
