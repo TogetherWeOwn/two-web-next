@@ -1,10 +1,7 @@
-import { appendFileSync } from "node:fs";
-
 const stubs = JSON.parse(process.env.FETCH_STUB_JSON ?? "[]");
 const calls = new Map();
 globalThis.fetch = async (input) => {
   const url = String(input?.url ?? input);
-  if (process.env.FETCH_STUB_LOG) appendFileSync(process.env.FETCH_STUB_LOG, `${url}\n`);
   for (const stub of stubs) {
     if (url.includes(stub.match)) {
       const n = (calls.get(stub.match) ?? 0) + 1;

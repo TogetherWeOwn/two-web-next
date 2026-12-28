@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { CatalogDeal } from "../../../src/games/catalog";
+import { dealSteamId } from "../../../src/games/deal-steam-id";
 import type { GamePriceBlock } from "../../../src/games/price-block";
 
 let { block, deals = [] }: { block: GamePriceBlock | null; deals?: CatalogDeal[] } = $props();
@@ -17,7 +18,8 @@ const fallback = $derived(
         (offer) =>
           offer.price &&
           offer.store.toLowerCase() === deal.store.toLowerCase() &&
-          offer.currency === deal.currency,
+          offer.currency === deal.currency &&
+          dealSteamId(offer) === dealSteamId(deal),
       ),
   ),
 );
