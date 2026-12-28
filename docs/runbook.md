@@ -703,7 +703,7 @@ mark that migration with a `-- contract: <what stopped using it>` comment.
 - Apply only this repo's web SQL, including the two grandfathered bootstraps. The
   selftest (`npm run db:migrate:selftest`) uses a disposable database.
 - Provision `PRODUCTION_DATABASE_URL` and `PRODUCTION_MIGRATION_IDENTITY_SHA256`
-  only on the `production` Environment, which admits only `main`. Production is
+  only on the `production` Environment, which admits only `production-*` tags. Production is
   PlanetScale Postgres on its own branch and host (direct
   `<id>.pg.psdb.cloud:5432` endpoint, never the pooled `6432` port). The runner
   pins each target's host and branch id in code, so a URL for the other target
@@ -863,6 +863,9 @@ the pending transaction, including ledger initialization on a fresh DB. Existing
 history stays intact. On connection loss, do not infer commit success. For
 production, do not replay apply to resolve an uncertain commit. Every deploy
 applies migrations first, so stop merges, reruns and manual deploys too.
+
+> **After a secret leak**, use this section only to settle the migration. Then go back to
+> [leak recovery](#recover-a-failed-rotation-after-a-leak), and do not start `operation=deploy`.
 
 **Read the ledger first.** This applies nothing. It runs only on a `production-*` tag whose
 commit is on `main`, so it needs the same `GH_TOKEN` as [a deploy](operations/03_release.md):

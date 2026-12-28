@@ -343,7 +343,7 @@ test("the ledger read runs only for a commit on main, reads only, and takes the 
     ["stops at a failed step", run, `        if: false\n${run}`],
     ["stops at a failed step", run, `        continue-on-error: true\n${run}`],
     ["checks out the commit it checked", "persist-credentials: false", "ref: x"],
-    ["gives the secret only to the read", run, `${run}          TOKEN: \${{ secrets['TOKEN'] }}\n`],
+    ["gives the secret only to the read", run, run + "          TOKEN: $" + "{{ secrets['TOKEN'] }}\n"],
     ["has a read-only token", "  contents: read\n", "  contents: read\n  actions: write\n"],
     ["takes the deploy lock", "two-web-next-production", "ledger"],
     ["starts only by hand", "  workflow_dispatch:\n", "  push:\n  workflow_dispatch:\n"],
