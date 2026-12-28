@@ -540,7 +540,10 @@ What to know about a look:
   look after the database returned. GitHub can start a look late or skip one. It
   tells the person who last changed the schedule about a failed look.
 - **It then looks at Jobs.** If an older switch landed over a newer one, Jobs goes back to
-  the newest one that Cloudflare made. A move of Jobs without these scripts stays. The look
+  the newest decision that took effect. When two manual Jobs moves overlap and
+  Cloudflare confirms both, the last to land stays. A release switch that lands
+  over a newer manual move still yields to that move. A move of Jobs without
+  these scripts stays. The look
   fails and leaves Jobs as it is if it cannot tell, because such a move and an older switch
   both came later, a deployment has no message and may be either, or Cloudflare does not
   list the newest one or a later way back. It reads the list again for about a minute

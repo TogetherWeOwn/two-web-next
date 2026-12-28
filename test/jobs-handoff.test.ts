@@ -539,8 +539,8 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
         STUB_LOG_CURL: curlLog,
         ...(opts.env ?? {}),
       };
-      for (const k of opts.unset ?? []) delete base[k];
       const env = childEnv(stubs, base, pathToFileURL(fetchPath).href);
+      for (const k of opts.unset ?? []) delete env[k];
       const main = spawnSync("bash", ["main.sh"], {
         cwd: temp,
         env,

@@ -1130,8 +1130,11 @@ that the config no longer names. Use the steps below when the live state still d
 )
 ```
 
-The script asks nothing: it refuses before any change, or the rollback becomes
-active on all this Worker's routes/domains. Then prove the target is live: `curl -fsS
+A refusal before the switch leaves traffic unchanged. If Cloudflare did not confirm
+the switch, it may already be live or land later. Check deployments even after a
+nonzero exit. Run `node ci/alert-writers.mjs resolve staging` and follow
+[unanswered switches](jobs-handoff.md#rolling-back-with-stored-alerts) before
+assuming the previous version is safe. Prove the target is live on all routes: `curl -fsS
 https://next.togetherweown.com/up` must show `revision.version_id` equal to
 `$GOOD_VERSION` (a Version uploaded before the marker existed reports no
 `revision`; use the `deployments status` output for it). It does **not** undo Postgres migrations, data writes,

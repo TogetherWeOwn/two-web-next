@@ -452,6 +452,18 @@ echo "node $1 $2" >> "$STUB_LOG"
   const gate = (...command: string[]) =>
     run([join(temp, "bin/node"), "ci/traffic-gate.mjs", "production", "--", "npx", ...command]);
 
+  it("exits when the gated command cannot start", async () => {
+    const result = await run([
+      join(temp, "bin/node"),
+      "ci/traffic-gate.mjs",
+      "production",
+      "--",
+      "missing-command",
+    ]);
+    expect(result.status).toBe(1);
+    expect(writes).toEqual([]);
+  });
+
   it("stops every call that would leave this machine", async () => {
     const calls = [
       ["curl", "-s", "https://guard.invalid/up"],
@@ -632,6 +644,20 @@ echo "node $1 $2" >> "$STUB_LOG"
     const on = await rollback("web", 3, state);
     expect(on.output).toContain("an unanswered request may still switch to it");
     expect(posts).toEqual([]);
+  });
+
+  it("retries confirmation when a deployment list stalls", async () => {
+    let stalled = false;
+    lists = (all, query) => {
+      if (!stalled && all[0]?.id === "new") {
+        stalled = true;
+        return new Promise<Deployment[]>(() => {});
+      }
+      return asAsked(all, query);
+    };
+    expect((await rollback("jobs", 12)).status).toBe(0);
+    expect(stalled).toBe(true);
+    expect(await openSwitches(fixture.client)).toEqual([]);
   });
 
   it("proves an answered switch by its id when the list shows no message", async () => {
@@ -2262,6 +2288,16 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(switches).toEqual(moves);
   };
 
+  it("keeps the last confirmed manual Jobs move even when it started first", async () => {
+    onSwitch = async () => {
+      onSwitch = () => {};
+      await operatorMovesJobsTo(13);
+    };
+    expect((await rollback("jobs", 12)).status).toBe(0);
+    expect(jobsServed()).toBe("12@100");
+    await looksLeaveJobsAt(12, []);
+  }, 60_000);
+
   it("takes Jobs back to an operator's move that its own switch landed over, and stops", async () => {
     const r = await deploysJobsAgainst(12);
     expect(r.status).toBe(1);
@@ -2419,6 +2455,23 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(writes.filter((write) => write === `POST ${JOBS}/deployments`)).toHaveLength(1);
     expect(jobsServed()).toBe("7@100");
     expect(await settlesSavedAlert()).toBe(true);
+  }, 60_000);
+
+  it("requires the first Jobs deployment even if recording its reply failed", async () => {
+    onSwitch = () => link.leaves();
+    lists = (all, query) => {
+      link.returns();
+      return asAsked(
+        all.filter(({ versions }) => shown(versions) !== "7@100"),
+        query,
+      );
+    };
+    const r = await deploysJobs();
+    expect(r.output).toContain("could not be recorded");
+    expect(r.output).toContain("Cloudflare does not list deployment");
+    expect(r.status).toBe(1);
+    lists = asAsked;
+    await looksLeaveJobsAt(7, []);
   }, 60_000);
 
   it("fails and moves nothing when Cloudflare never lists the Jobs switch of a release", async () => {

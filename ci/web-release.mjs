@@ -266,6 +266,7 @@ async function deployJobs(environment, file, command) {
   const known = begun(file);
   await withDatabase(databaseConfig(environment), (sql) => refuseMoved(sql, known));
   let mine;
+  let accepted;
   const move = {
     async admit(worker, body) {
       if (worker !== "jobs") throw new Refusal("The Jobs deploy moves Jobs only.");
@@ -275,10 +276,13 @@ async function deployJobs(environment, file, command) {
         return { claim: mine };
       });
     },
+    accepted(id) {
+      accepted = { claim: mine, id };
+    },
     rejected: (claim) => reject(environment, claim),
   };
   const code = await runGated(environment, move, command);
-  const back = mine && (await recoverJobs(environment));
+  const back = mine && (await recoverJobs(environment, accepted));
   if (back && back !== mine)
     throw new Refusal(
       "Jobs was moved by another command while this release was moving it. It serves that version again, and the release stops.",
@@ -291,23 +295,38 @@ async function deployJobs(environment, file, command) {
  * over it. The newest one that Cloudflare made is wanted: decisions are recorded in their
  * order, under the lock, but Cloudflare can make an older one last. A way back decides
  * nothing. Nothing ends a release of Jobs, so every other switch is a decision. `open`
- * counts those that may still land.
+ * counts those that may still land. Overlapping confirmed manual moves are the
+ * exception to decision order. Their order in the deployment list wins.
  *
  * Cloudflare can list a switch later than it confirmed it. Until it lists the last decision,
  * and all that it can have made after that one, the list does not say what serves.
  */
-async function surveyJobs(environment, sql) {
-  if (!(await anySwitches(sql))) return { open: 0 };
+async function surveyJobs(environment, sql, accepted) {
+  if (!accepted && !(await anySwitches(sql))) return { open: 0 };
   await endProven(environment, sql);
   const claims = await sql`
-    SELECT claim, version, claimed_at, answer, deployment, claim = release AS back
+    SELECT claim, release, version, claimed_at, answer, deployment, claim = release AS back
     FROM drizzle.worker_switches WHERE worker = 'jobs' ORDER BY claimed_at DESC`;
+  // The gate can lose the database after Cloudflare answers. Keep the reply
+  // across retries and require this deployment in the list even on the first release.
+  if (accepted) {
+    const own = claims.find(({ claim }) => claim === accepted.claim);
+    if (!own || !accepted.id || (landedAs(own) && landedAs(own) !== accepted.id))
+      throw new Refusal("Cannot verify the Jobs switch of this release.");
+    if (!landedAs(own)) {
+      await recordAnswer(sql, own.claim, accepted.id);
+      own.answer = accepted.id;
+    }
+  }
   const unanswered = claims.filter((claim) => !landedAs(claim));
   const open = unanswered.length;
-  const wanted = claims.find((claim) => !claim.back && landedAs(claim));
+  let wanted = claims.find((claim) => !claim.back && landedAs(claim));
   if (!wanted) return { open };
   const since = wanted.claimed_at.getTime() - CLOCKS_MS;
-  const needed = claims.filter((claim) => landedAs(claim) && claim.claimed_at.getTime() > since);
+  const needed = claims.filter(
+    (claim) =>
+      landedAs(claim) && (claim.claimed_at.getTime() > since || claim.claim === accepted?.claim),
+  );
   const deployments = [];
   let missing = wanted; // An empty list does not show it either.
   for await (const part of deploymentHistory(WORKERS[environment].jobs)) {
@@ -327,6 +346,14 @@ async function surveyJobs(environment, sql) {
     0,
     deployments.findIndex(({ id }) => id === landedAs(wanted)),
   );
+  // Two overlapping manual moves confirmed by Cloudflare stand in landing order.
+  // Repairs, releases and switches proved only later still follow decision order.
+  const confirmedMove = (claim) => !claim.release && claim.answer === landedAs(claim);
+  if (confirmedMove(wanted)) {
+    const manual = new Map(claims.filter(confirmedMove).map((claim) => [claim.answer, claim]));
+    const last = later.find(({ id }) => manual.has(id));
+    if (last) wanted = manual.get(last.id);
+  }
   const [current] = later;
   if (!current || serves(current, wanted.version)) return { open };
   const isRecorded = ({ id }) => claims.some((claim) => landedAs(claim) === id);
@@ -342,12 +369,12 @@ async function surveyJobs(environment, sql) {
  * Takes Jobs back to the last decision if an older switch landed over it. Returns its claim then.
  * It looks again while nobody can tell, because the list can be late, but it moves Jobs once at most.
  */
-async function recoverJobs(environment) {
+async function recoverJobs(environment, accepted) {
   const config = databaseConfig(environment);
   const look = async () => {
     for (let tries = 1; ; tries++)
       try {
-        return await withDatabase(config, (sql) => surveyJobs(environment, sql));
+        return await withDatabase(config, (sql) => surveyJobs(environment, sql, accepted));
       } catch (error) {
         if (tries >= TRIES) throw error;
         console.error(`${explain(error)} Looking again in ${PAUSE_MS / 1000}s...`);

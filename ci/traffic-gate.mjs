@@ -32,6 +32,7 @@ import {
 // Only how long the gate waits for an answer. Without one the claim stays.
 const ANSWER_MS = 30_000;
 const CONFIRM_TRIES = 10;
+const CONFIRM_MS = 3_000;
 
 const usage = "Usage: traffic-gate.mjs <production|staging> -- <wrangler command>";
 
@@ -146,7 +147,10 @@ export async function runGated(environment, move, command) {
 
   const confirmed = async (path, id) => {
     for (let i = 0; i < CONFIRM_TRIES; i++) {
-      const list = await fetch(upstream + path, { headers: { authorization: `Bearer ${token}` } })
+      const list = await fetch(upstream + path, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(CONFIRM_MS),
+      })
         .then((response) => readResponseJson(response))
         .catch(() => null);
       const at = list?.result?.deployments?.findIndex((deployment) => deployment.id === id) ?? -1;
@@ -235,14 +239,17 @@ export async function runGated(environment, move, command) {
     if (/^(CF|CLOUDFLARE)_(API_|EMAIL)|DATABASE_URL$/.test(name)) delete env[name];
   env.CLOUDFLARE_API_BASE_URL = `http://127.0.0.1:${server.address().port}`;
   env.CLOUDFLARE_API_TOKEN = local.slice("Bearer ".length);
-  const code = await new Promise((resolve, reject) => {
-    const child = spawn(command[0], command.slice(1), { stdio: "inherit", env });
-    child.once("error", reject);
-    child.once("close", (status) => resolve(status ?? 1));
-  });
-  server.closeAllConnections();
-  server.close();
-  return code || (failed ? 1 : 0);
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const child = spawn(command[0], command.slice(1), { stdio: "inherit", env });
+      child.once("error", reject);
+      child.once("close", (status) => resolve(status ?? 1));
+    });
+    return code || (failed ? 1 : 0);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
 }
 
 if (import.meta.main) {
