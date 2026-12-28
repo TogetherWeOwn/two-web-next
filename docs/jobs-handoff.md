@@ -33,8 +33,8 @@ wrangler.jobs.jsonc --env=""`, never in a file, PR, log or argv value:
   `queue.failing` alert, never acked as success). Confirm present before
   resuming delivery or replaying real messages. The staging deploy workflow
   enforces this fail-closed (`node ci/check-jobs-secrets.mjs` runs before the
-  jobs Worker deploy and refuses when any of the three names is absent), so an
-  automatic deploy after merge can never attach the jobs consumer without them.
+  jobs Worker deploy and refuses when any of the three names is absent), so a
+  deploy can never attach the jobs consumer without them.
 - `QA_AUTH_TOKEN` — staging only; gates the alert-probe path through
   `qaEnabled()` with the staging `APP_URL`.
 
@@ -385,12 +385,13 @@ disabling, and re-enable both lanes promptly per above once the cause is fixed.
 This coordination is an announcement plus a read-only check — not a new approval gate:
 the existing disable/enable exclusion stays the mechanism, and no runtime
 or config authority changes. A revert of
-the consumer/cron move on main is not a freeze — a revert is a push to main, so
-it fires the deploy workflow — and is merged only after the manual rollback
-below is complete: main still carries the moved consumers/crons and the three
-BOT secrets now exist, so the next push to main would pass the secrets gate,
-re-detach the web consumers and re-attach `two-web-jobs`, silently reversing
-the rollback.
+the consumer/cron move on main is not a freeze: a merge deploys nothing, so the
+revert changes production only when a maintainer starts a deploy. Merge it
+only after the manual rollback below is complete, and start no production deploy
+before the revert is on main: until then main still carries the moved
+consumers/crons and the three BOT secrets now exist, so a deploy would pass the
+secrets gate, re-detach the web consumers and re-attach `two-web-jobs`, silently
+reversing the rollback.
 
 ```bash
 (
