@@ -15,10 +15,10 @@ import {
   wranglerVersion,
 } from "./upload-rehearsal.mjs";
 
-function catalogPendingAfter1037() {
+function pendingAfter(prefix) {
   const journal = new URL("../../drizzle/meta/_journal.json", import.meta.url);
   const { entries } = JSON.parse(readFileSync(journal, "utf8"));
-  const baseline = entries.findIndex(({ tag }) => tag.startsWith("1037_"));
+  const baseline = entries.findIndex(({ tag }) => tag.startsWith(`${prefix}_`));
   const target = entries.findIndex(({ tag }) => tag.startsWith(`${CATALOG_LEDGER_STATE}_`));
   assert.ok(baseline >= 0 && target > baseline, "missing or unordered catalog journal boundaries");
   return target - baseline;
@@ -42,14 +42,12 @@ export function verifyUploadRehearsal(
   for (const rows of [parity.failures, parity.approved, parity.assets.failures]) {
     assert.deepEqual(rows, [], "expected clean parity without exceptions");
   }
-  const transition = catalog
-    ? { name: "short-1037", status: 503, pending: catalogPendingAfter1037() }
-    : { name: "transition-1037", status: 200, pending: 0 };
   assert.deepEqual(
     parity.cutoverReadiness,
     [
-      { name: catalog ? `prefix-${CATALOG_LEDGER_STATE}` : "prefix-1033", status: 200, pending: 0 },
-      transition,
+      { name: `prefix-${CATALOG_LEDGER_STATE}`, status: 200, pending: 0 },
+      ...(!catalog ? [{ name: "short-1033", status: 503, pending: pendingAfter("1033") }] : []),
+      { name: "short-1037", status: 503, pending: pendingAfter("1037") },
       { name: "missing-1034", status: 503, pending: 1 },
       { name: "malformed", status: 503, pending: null },
     ],

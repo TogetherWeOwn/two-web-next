@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CROSSPLAY_GAMES,
   CROSSPLAY_PATH,
+  type CrossplayGame,
   crossplayCache,
   crossplayResults,
 } from "../src/crossplay";
@@ -38,6 +39,38 @@ describe("crossplay catalog", () => {
       sizeAnswer: "Choose at least 3 players for these platforms.",
       modeAnswer: "The listed mode differs from your filter.",
     });
+  });
+
+  it("prefers an exact title over another game's alias when changing platforms", () => {
+    const orbit: CrossplayGame = {
+      slug: "orbit",
+      title: "Orbit",
+      mode: "coop",
+      activity: "Missions",
+      maxSquad: 4,
+      pools: [{ platforms: ["pc"] }, { platforms: ["xbox"] }],
+      note: "",
+      sources: [],
+    };
+    const online: CrossplayGame = {
+      ...orbit,
+      slug: "orbit-online",
+      title: "Orbit Online",
+      aliases: ["Orbit"],
+      pools: [{ platforms: ["pc", "xbox"] }],
+    };
+
+    for (const catalog of [
+      [online, orbit],
+      [orbit, online],
+    ]) {
+      const { filters } = crossplayResults(new URLSearchParams("game=orbit&platforms=pc"), catalog);
+      const params = new URLSearchParams({ q: filters.query, platforms: "xbox-pc" });
+      expect(crossplayResults(params, catalog)).toMatchObject({
+        selected: true,
+        results: [{ slug: "orbit", platformAnswer: "No · Xbox Series X|S + PC" }],
+      });
+    }
   });
 
   it("qualifies PC matches when crossplay depends on the edition", () => {

@@ -29,10 +29,11 @@ export function recommendGames(
     return { evidence: "unknown", matches: [] };
   }
   const { wishlist, ignored, owned, hidden } = preferences;
+  const ownedGames = owned.complete ? owned.games : owned.shown;
   const excluded = new Set(
-    [...wishlist, ...ignored, ...owned, ...hidden].map((game) => game.igdbId),
+    [...wishlist, ...ignored, ...ownedGames, ...hidden].map((game) => game.igdbId),
   );
-  let partial = false;
+  let partial = !owned.complete;
   const genresFor = (igdbId: number) => {
     const genres = catalog.genres.get(igdbId) ?? [];
     const known = genres.map((genre) => genre.trim()).filter(Boolean);

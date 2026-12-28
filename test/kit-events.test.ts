@@ -148,6 +148,7 @@ describe("Kit events list response parity", () => {
 
   it("skips the session store read for cookie-bearing requests", async () => {
     const sessionFor = vi.fn(async () => ({
+      userId: "100000000000000101",
       username: "kit-member",
       member: true,
       moderator: false,
@@ -197,7 +198,12 @@ describe("Kit events list response parity", () => {
       renders++;
       return cachedResponse();
     };
-    const sessionFor = async () => ({ username: "kit-member", member: true, moderator: false });
+    const sessionFor = async () => ({
+      userId: "100000000000000101",
+      username: "kit-member",
+      member: true,
+      moderator: false,
+    });
     await dispatchEventsRequest(request(), env, resolve, { sessionFor, now: 1000 });
     await dispatchEventsRequest(request(), env, resolve, { sessionFor, now: 2000 });
 

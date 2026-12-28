@@ -20,6 +20,7 @@ export interface GoingCountState {
   capacity: number | null;
   showSpotsLeft: boolean;
   refreshSeat?: boolean;
+  liveGuestCount?: boolean;
   signedUp?: boolean;
   announcement: GoingViewerState | null;
 }
@@ -58,15 +59,16 @@ export function renderGoingCount(eventKey: string, s: GoingCountState): string {
   const announcement = s.signedUp ? "" : goingAnnouncementText(s.announcement);
   const safeKey = eventKey.replace(/"/g, "&quot;");
   const occupancy = s.occupancy ?? s.going;
-  const spotsTarget = `<span data-testid="${SPOTS_LEFT_TESTID}" data-spots`;
   const availability = s.capacity !== null ? spotsLeftText(occupancy, s.capacity) : "";
-  const spots = s.signedUp
-    ? ""
-    : s.refreshSeat
-      ? `${spotsTarget}${availability ? "" : " hidden"}>${availability}</span>`
-      : s.showSpotsLeft && availability
-        ? ` · ${spotsTarget}>${availability}</span>`
-        : "";
+  const hidden = availability ? "" : " hidden";
+  const target = `<span data-testid="${SPOTS_LEFT_TESTID}" data-spots${s.refreshSeat ? hidden : ""}>${availability}</span>`;
+  let spots = "";
+  if (!s.signedUp) {
+    if (s.refreshSeat) spots = target;
+    else if (s.showSpotsLeft && s.liveGuestCount)
+      spots = `<span data-availability${hidden}> · ${target}</span>`;
+    else if (s.showSpotsLeft && availability) spots = ` · ${target}`;
+  }
   return (
     `<span role="status" data-testid="${GOING_COUNT_TESTID}" ` +
     `${MOUNT_ATTR}="${GOING_COUNT_ISLAND}" data-event-key="${safeKey}" data-capacity="${s.capacity ?? ""}"` +

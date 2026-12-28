@@ -336,9 +336,11 @@ describe("Kit pages", () => {
 });
 
 describe("policy pages show the text and the date, nothing about versions", () => {
+  const privacyHeading = "Privacy Policy Last updated: December 27, 2026";
+  const termsHeading = "Terms of Use Last updated: December 23, 2026";
   const terms = async (path: string) => (await app.request(path, {}, env)).text();
-  const expectPolicyPage = (visible: string, title: string) => {
-    expect(visible).toContain(`${title} Last updated: December 23, 2026 `);
+  const expectPolicyPage = (visible: string, heading: string) => {
+    expect(visible).toContain(`${heading} `);
     expect(visible).not.toMatch(
       /\bversions?\b|\beffective\b|what changes|github\.com|privacy-policy-v/i,
     );
@@ -353,7 +355,7 @@ describe("policy pages show the text and the date, nothing about versions", () =
       },
     });
     for (const html of [kitPage, await terms("/privacy")]) {
-      expectPolicyPage(readPage(html).text, "Privacy Policy");
+      expectPolicyPage(readPage(html).text, privacyHeading);
       expect(html).not.toMatch(/href="https:\/\/github\.com/);
       expect(publishedVersion("/privacy", html)).toBe(POLICY_VERSION);
       expect(readPage(html.slice(html.indexOf('data-testid="privacy-policy"'))).text).not.toContain(
@@ -364,17 +366,17 @@ describe("policy pages show the text and the date, nothing about versions", () =
 
   it("/terms, live and staged", async () => {
     const html = await terms("/terms");
-    expectPolicyPage(readPage(html).text, "Terms of Use");
+    expectPolicyPage(readPage(html).text, termsHeading);
     expect(publishedVersion("/terms", html)).toBe(3);
     const staged = renderTerms(readFileSync("content/terms-of-use-v2.md", "utf8"), TERMS_UPDATED);
-    expectPolicyPage(readPage(staged.html).text, "Terms of Use");
+    expectPolicyPage(readPage(staged.html).text, termsHeading);
     expect(staged.version).toBe("2");
   });
 
   it.each([
-    ["/privacy.md", "Privacy Policy", POLICY_VERSION],
-    ["/terms.md", "Terms of Use", 3],
-  ] as const)("%s", async (path, title, version) => {
+    ["/privacy.md", privacyHeading, POLICY_VERSION],
+    ["/terms.md", termsHeading, 3],
+  ] as const)("%s", async (path, heading, version) => {
     const markdown = await terms(path);
     expect(publishedVersion(path, markdown)).toBe(version);
     const [before, comment, ...more] = markdown.split("<!--");
@@ -382,7 +384,7 @@ describe("policy pages show the text and the date, nothing about versions", () =
     const [marker, after] = comment!.split("-->");
     expect(marker).toMatch(/^ two-(policy|terms)-version: \d+ $/);
     const visible = `${before}${after}`.replace(/\s+/g, " ");
-    expectPolicyPage(visible, `# ${title}`);
+    expectPolicyPage(visible, `# ${heading}`);
     expect(visible).not.toContain("Join with Discord");
   });
 });

@@ -34,8 +34,8 @@ export async function shield(
       await setIngressDeadlines(tx, cfg.lockWaitMs);
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`agent-event-hits:${bucket}`}, 0))`;
       const [r] =
-        await tx`SELECT count(*)::int AS n, coalesce(ceil(extract(epoch FROM (min(at) + interval '60 seconds' - now()))), 1)::int AS wait
-                           FROM agent_event_hits WHERE bucket = ${bucket} AND at > now() - interval '60 seconds'`;
+        await tx`SELECT count(*)::int AS n, coalesce(ceil(extract(epoch FROM (min(at) + interval '60 seconds' - statement_timestamp()))), 1)::int AS wait
+                           FROM agent_event_hits WHERE bucket = ${bucket} AND at > statement_timestamp() - interval '60 seconds'`;
       if (r!.n >= cfg.routePerMinute) return Math.max(1, r!.wait) as number;
       await tx`INSERT INTO agent_event_hits (bucket) VALUES (${bucket})`;
       return null as number | null;
