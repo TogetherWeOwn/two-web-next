@@ -76,6 +76,7 @@ export async function loadReplayCandidateWithSql(
 ): Promise<FailedJobReplayCandidate | null> {
   if (parseFailureId(String(failureId)) !== failureId) throw new Error("invalid failure ID");
   return sql.begin("isolation level repeatable read read only", async (tx) => {
+    // All reads in this repeatable-read preview share one observation time.
     const [row] = await tx`select id, left(kind, 64) as kind, left(key, 128) as key,
       failed_at, transaction_timestamp() as observed_at, clock_timestamp() as preview_read_at
       from queue_failed_jobs where id = ${failureId} limit 1`;

@@ -1,7 +1,7 @@
 import { exceptionClass } from "./alerts";
 import type { Env } from "./env";
 import { AUTH_STATUS_COOKIE } from "./http/auth-status";
-import { storeForEnv } from "./http/session";
+import { persistentSessionStore } from "./http/session";
 import {
   readSignedCookie,
   signedCookieHeader,
@@ -98,7 +98,11 @@ const requestStores = new WeakMap<Request, { env: Env; store: Promise<SessionSto
 function storeForRequest(env: Env, request: Request): Promise<SessionStore> {
   const hit = requestStores.get(request);
   if (hit?.env === env) return hit.store;
-  const entry = { env, store: storeForEnv(env) };
+  const store = persistentSessionStore(env).then((resolved) => {
+    if (!resolved) throw new Error("Missing session store");
+    return resolved;
+  });
+  const entry = { env, store };
   requestStores.set(request, entry);
   entry.store.catch(() => {
     if (requestStores.get(request) === entry) requestStores.delete(request);
@@ -226,7 +230,7 @@ export function kitEventsSessionFor(
     try {
       const decision = await readKitSession(request, {
         sessionSecret: env.SESSION_SECRET,
-        store: await storeForRequest(env, request),
+        store: () => storeForRequest(env, request),
         roleRecheck: roleRecheckConfigFor(env),
       });
       eventsPageSessions.set(request, decision);

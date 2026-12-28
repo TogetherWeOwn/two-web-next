@@ -297,7 +297,7 @@ export function accountGameLists(db: Db) {
             -- Moving a game between lists drops its price alert, including one an
             -- older Worker left on an ignored row.
             DO UPDATE SET list = excluded.list, added_at = CASE
-              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END,
+              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE statement_timestamp() END,
               alert_below_cents = CASE
                 WHEN ${lists}.list = excluded.list THEN ${lists}.alert_below_cents END,
               alert_email = ${lists}.list = excluded.list AND ${lists}.alert_email,

@@ -26,6 +26,8 @@ export const KIT_IGDB_IMAGE_ROUTE = {
   reads: "public",
   dynamic: {
     id: `${IGDB_IMAGE_PATH}/[size]/[filename]`,
+    encoding: "literal",
+    literalReason: "Immutable IGDB image proxy paths reject percent-encoded spellings.",
     matches: (raw: string) => Boolean(parseIgdbImagePath(raw)),
   },
 } as const;

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { networkDestination } from "./affiliate";
-import { REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
+import { dealSteamId } from "./deal-steam-id";
+import { REGION_BY_CURRENCY } from "./gda-parity";
 import { gameOfferHref, OFFER_PARAM } from "./offer-link";
 
 /** One store offer of one game, as `GET /v1/games/{gameId}/prices?region=…` names it. */
@@ -49,13 +49,6 @@ const gamePrices = z.object({
 const PLATFORMS: Record<string, string> = { pc: "PC", console: "Console" };
 const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 export const platformName = (platform: string) => PLATFORMS[platform] ?? title(platform);
-
-/** The Steam app a store offer sells, or null for any other store. */
-export function dealSteamId(deal: { store: string; href: string }) {
-  return deal.store.toLowerCase() === "steam"
-    ? steamAppId(networkDestination(deal.href) ?? deal.href)
-    : null;
-}
 
 /** The offer a listed deal is, when Game Data API can name it, which today is Steam. */
 function dealOffer(deal: { store: string; href: string; currency: string }) {

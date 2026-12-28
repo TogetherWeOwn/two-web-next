@@ -3,6 +3,7 @@ import { safeRequestId } from "../http/request-log";
 import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal, DiscoveryOffer } from "./catalog";
+import { dealSteamId } from "./deal-steam-id";
 import {
   type GdaClient,
   type GdaGame,
@@ -13,12 +14,7 @@ import {
   type GdaSteamPrices,
 } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
-import {
-  dealSteamId,
-  type OfferSelection,
-  type SelectedOffer,
-  selectedOffer,
-} from "./offer-selection";
+import { type OfferSelection, type SelectedOffer, selectedOffer } from "./offer-selection";
 import { type GamePriceBlock, type GamePriceInput, gamePriceBlock } from "./price-block";
 
 export const GDA_READ_TIMEOUT_MS = 800;
