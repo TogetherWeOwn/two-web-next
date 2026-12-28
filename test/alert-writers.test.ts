@@ -478,8 +478,10 @@ echo "node $1 $2" >> "$STUB_LOG"
     const first = await trial(95, world());
     expect(first.status, first.output).toBe(0);
     expect(served()).toBe("3@95 2@5");
-    const rows = await fixture.client`SELECT version FROM drizzle.worker_switches ORDER BY version`;
-    expect(rows.map((row: { version: string }) => row.version)).toEqual([uuid(2), uuid(3)]);
+    const rows = await fixture.client<
+      { version: string }[]
+    >`SELECT version FROM drizzle.worker_switches ORDER BY version`;
+    expect(rows.map((row) => row.version)).toEqual([uuid(2), uuid(3)]);
     const next = await trial(99, current());
     expect(next.status).toBe(1);
     expect(next.output).toContain("must not increase");
