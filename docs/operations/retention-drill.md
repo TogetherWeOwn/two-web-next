@@ -74,7 +74,7 @@ Check for leftover run databases, logins and scratch files. Destroy the cluster.
    umask 077
    scratch=$(mktemp -d)
    node ci/retention/config.mjs > "$scratch/worker.json" &&
-     node_modules/.bin/wrangler deploy --config "$scratch/worker.json"
+     node_modules/.bin/wrangler deploy --config "$scratch/worker.json" --env=""
    ```
 
 5. Through protected secret controls, set a fresh 32-byte random value encoded

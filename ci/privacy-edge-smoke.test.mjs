@@ -118,7 +118,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
         { operation },
         {
           attach: { outcome },
-          deploy: { outcome: operation === "deploy" ? "success" : "skipped" },
+          deploy: { outcome: operation.startsWith("privacy-edge-") ? "skipped" : "success" },
         },
         () => status === "skipped",
         () => status === "failure",
@@ -136,6 +136,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
     "Publish production deploy commit status",
   ];
   assert.deepEqual(select("deploy"), deploy);
+  assert.deepEqual(select("rotate-web-secrets"), deploy);
   const onMain = "Check that the tagged commit is on main";
   const detach = "Detach the privacy route for rollback";
   assert.deepEqual(select("privacy-edge-detach"), [onMain, detach]);
