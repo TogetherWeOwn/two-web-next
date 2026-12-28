@@ -147,7 +147,7 @@ test("a job gets the production environment only on a production- tag", () => {
     found.map(({ name }) => name),
     ["deploy-production.yml deploy_production"],
   );
-  assert.deepEqual(operations, ["deploy", "privacy-edge-attach", "privacy-edge-detach"]);
+  assert.deepEqual(operations, ["deploy", "rotate-web-secrets", "privacy-edge-attach", "privacy-edge-detach"]);
   for (const { name, block } of found) {
     for (const operation of operations) {
       assert.equal(starts(block, productionTag, operation), true, `${name} refuses the tag for ${operation}`);
@@ -255,7 +255,8 @@ test("a release stops unless its commit is the head of main with a passed Check"
 
 // The gate counts only as a step of its own that runs for every deploy and whose failure stops the job. The privacy
 // operations deploy no commit: attach checks its own conditions, and a detach must work while `main` is red.
-const everyDeploy = (step) => step.replace("        if: inputs.operation == 'deploy'\n", "");
+const deploys = "        if: inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'\n";
+const everyDeploy = (step) => step.replace(deploys, "");
 const gateStep = (step) =>
   /^ {8}run: bash \.github\/scripts\/release-gate\.sh$/m.test(step) &&
   !/^(?: {8})?(?:if|continue-on-error):/m.test(everyDeploy(step));
@@ -278,6 +279,9 @@ test("each production job checks its commit before it reads a secret", () => {
   for (const broken of [
     "",
     `        if: false\n${run}`,
+    // A secret rotation deploys the commit too, so a gate for one of the two is not enough.
+    `        if: inputs.operation == 'deploy'\n${run}`,
+    `        if: inputs.operation == 'rotate-web-secrets'\n${run}`,
     `        continue-on-error: true\n${run}`,
     `${run}        env:\n          TOKEN: \${{ secrets.TOKEN }}\n`,
   ]) {
@@ -295,7 +299,7 @@ test("each operation checks its commit once, before a step reads a secret", () =
     const checks = early
       .filter((step) => starts(step, productionTag, operation) && !/continue-on-error/.test(step))
       .flatMap((step) => /^ {8}run: bash \.github\/scripts\/(release-gate|on-main)\.sh$/m.exec(step)?.[1] ?? []);
-    assert.deepEqual(checks, [operation === "deploy" ? "release-gate" : "on-main"], operation);
+    assert.deepEqual(checks, [operation.startsWith("privacy-edge-") ? "on-main" : "release-gate"], operation);
   }
 });
 

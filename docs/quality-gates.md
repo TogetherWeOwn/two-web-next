@@ -23,6 +23,7 @@ a row when you add a check.
 | Point script paths and doc links at files that exist. | [`check-script-paths.mjs`](../ci/check-script-paths.mjs) | `make lint` |
 | Keep generated critical CSS out of git. | [`leaf-css-build-time.test.ts`](../test/leaf-css-build-time.test.ts) | `make test-unit` |
 | Keep [`config.md`](config.md) in step with the code. | [`check-config-docs.mjs`](../ci/check-config-docs.mjs) | `npm run config:check` |
+| Require literal `--env` (or an exempt `--name`/worker) on guide Wrangler commands. | [`check-wrangler-guide-env.mjs`](../ci/check-wrangler-guide-env.mjs) | `npm run config:check` |
 | Write migrations that the previous release can run on. | [`check-migration-safety.cjs`](../.github/scripts/check-migration-safety.cjs) | `node .github/scripts/check-migration-safety.cjs` |
 
 CI runs all of these on every pull request, except that a change to docs alone
@@ -52,6 +53,10 @@ holds examples of what passes and what fails.
 The test reads `src/`, not `web/src/`. It finds an awaited boolean, or a value with
 a `persisted` flag. A promise that nothing awaits passes, such as
 `save().catch(log)`.
+
+### What the Wrangler guide rule misses
+
+A command that hides the word `wrangler` or its subcommand in a variable is not seen.
 
 ## Patch coverage CLI
 
