@@ -2499,7 +2499,7 @@ straight to the origin. It never stores a `Set-Cookie`, `Location`, nonce-CSP,
 unexpected-`Vary`, non-host-robots or non-200 response.
 
 Qualify as in [About edge cache](#about-edge-cache), bundling with
-`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc`. Compare MISS and
+`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc --env=""`. Compare MISS and
 HIT bodies and headers against a cookie-bearing request.
 
 Rollback is one step: remove the `togetherweown.com/deals*` route from the edge

@@ -406,9 +406,9 @@ email and rate limits; nested JSON var data is not a declaration. It rejects:
   service without its Tail worker (either direction silently disables paging).
 - Duplicate rows, blank metadata, malformed/absent inventory markers or invalid
   source/config input. Mentions in prose and commented-out bindings do not count.
-- Guide Wrangler commands under `docs/` that target a config with named
-  environments or a `CLOUDFLARE_ENV` Worker-name collision (such as
-  `web/wrangler.staging.jsonc`) without `--env` or `-e`.
+- Guide Wrangler commands under `docs/` for Worker-targeting subcommands that
+  omit literal `--env`/`-e` (or, where Wrangler uses only the name, `--name` or
+  a positional Worker on `tail`).
 
 CI checks names and row completeness. Reviewers still need to verify the
 descriptions and live provider configuration against the source.
