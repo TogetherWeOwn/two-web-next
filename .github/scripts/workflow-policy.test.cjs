@@ -299,39 +299,50 @@ test("each operation checks its commit once, before a step reads a secret", () =
   }
 });
 
+// The job holds the production database URL, so its steps are pinned: a new one has to be added here.
 const ledgerRules = (text) => {
   const block = jobs(text).read_ledger;
   const all = steps(block);
-  const onMain = all.findIndex(
-    (step) =>
-      /^ {8}run: bash \.github\/scripts\/on-main\.sh$/m.test(step) &&
-      !/^(?: {8})?(?:if|continue-on-error):/m.test(step),
-  );
-  const secret = all.findIndex((step) => /secrets\./.test(step));
   const group = (from) => /^concurrency:\n(?: {2}.*\n)+/m.exec(from)?.[0];
+  const holders = all.filter((step) => /secrets/.test(step));
   return {
-    "checks its commit before a secret": onMain >= 0 && onMain < secret && !/^ {4}continue-on-error:/m.test(header(block)),
+    "runs exactly the pinned steps":
+      Object.keys(jobs(text)).join() === "read_ledger" &&
+      all.map((step) => /^(?: {8})?(?:uses|run): ([^@\n]+)/m.exec(step)?.[1]).join("\n") ===
+        [
+          "actions/checkout",
+          "bash .github/scripts/on-main.sh",
+          "actions/setup-node",
+          "npm ci --no-audit --no-fund --ignore-scripts",
+          "node ci/db-migrate.mjs read-ledger",
+        ].join("\n"),
+    "stops at a failed step": !/^\s*(?:- )?(?:continue-on-error|shell|defaults|container|services):/m.test(text) && !/^ {8}if:/m.test(block),
+    "checks out the commit it checked": !/^\s*(?:ref|repository|path):/m.test(all[0]),
     "gives the secret only to the read":
-      all.filter((step) => /secrets\./.test(step)).length === 1 &&
-      /^ {8}run: node ci\/db-migrate\.mjs read-ledger$/m.test(all[secret]),
+      holders.length === 1 && holders[0] === all.at(-1) && text.match(/secrets/g).length === 1,
     "has a read-only token": /^permissions:\n  contents: read\n(?! )/m.test(text) && !/^ {4}permissions:/m.test(block),
     "takes the deploy lock": Boolean(group(text)) && group(text) === group(workflow("deploy-production.yml")),
+    "starts only by hand": triggers(text).join() === "workflow_dispatch",
   };
 };
 
 test("the ledger read runs only for a commit on main, reads only, and takes the deploy lock", () => {
   const text = workflow("read-migration-ledger.yml");
-  assert.deepEqual(triggers(text), ["workflow_dispatch"]);
   for (const [rule, holds] of Object.entries(ledgerRules(text))) assert.ok(holds, rule);
   const run = "        run: bash .github/scripts/on-main.sh\n";
+  const read = "        run: node ci/db-migrate.mjs read-ledger\n";
   for (const [rule, from, to] of [
-    ["checks its commit before a secret", run, ""],
-    ["checks its commit before a secret", run, `        if: false\n${run}`],
-    ["checks its commit before a secret", run, `        continue-on-error: true\n${run}`],
-    ["checks its commit before a secret", run, `${run}        # \${{ secrets.TOKEN }}\n`],
-    ["gives the secret only to the read", "db-migrate.mjs read-ledger", "db-migrate.mjs apply"],
+    ["runs exactly the pinned steps", run, ""],
+    ["runs exactly the pinned steps", "on-main.sh\n", "on-main.sh || true\n"],
+    ["runs exactly the pinned steps", "db-migrate.mjs read-ledger", "db-migrate.mjs apply"],
+    ["runs exactly the pinned steps", read, `${read}      - run: node ci/db-migrate.mjs apply\n`],
+    ["stops at a failed step", run, `        if: false\n${run}`],
+    ["stops at a failed step", run, `        continue-on-error: true\n${run}`],
+    ["checks out the commit it checked", "persist-credentials: false", "ref: x"],
+    ["gives the secret only to the read", run, `${run}          TOKEN: \${{ secrets['TOKEN'] }}\n`],
     ["has a read-only token", "  contents: read\n", "  contents: read\n  actions: write\n"],
     ["takes the deploy lock", "two-web-next-production", "ledger"],
+    ["starts only by hand", "  workflow_dispatch:\n", "  push:\n  workflow_dispatch:\n"],
   ]) {
     assert.ok(text.includes(from), from);
     assert.equal(ledgerRules(text.replace(from, to))[rule], false, `${rule}: ${to}`);
