@@ -482,7 +482,8 @@ shell, not the script. The script can go on to migrate after the log stops.
 
 **Uncertain migration.** Keep the hold: no merge, rerun or manual deploy, during the
 verification and after it, until an authorized operator has read the migration ledger.
-No workflow does that read now. Follow the stop rules in
+[The ledger workflow](../.github/workflows/read-migration-ledger.yml) does that read and
+applies nothing. Follow its steps and the stop rules in
 [Migration rollback and recovery](#migration-rollback-and-recovery) and the
 [shared production window](#shared-production-window-with-two-bot). You can still roll
 back the Worker. That does not undo a migration, and the older version works with the
