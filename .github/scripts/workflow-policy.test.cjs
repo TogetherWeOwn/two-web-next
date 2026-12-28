@@ -194,15 +194,13 @@ test("each production job checks its commit before it reads a secret", () => {
   for (const broken of [
     "",
     `        if: false\n${run}`,
+    // A secret rotation deploys the commit too, so a gate for one of the two is not enough.
+    `        if: inputs.operation == 'deploy'\n${run}`,
+    `        if: inputs.operation == 'rotate-web-secrets'\n${run}`,
     `        continue-on-error: true\n${run}`,
     `${run}        env:\n          TOKEN: \${{ secrets.TOKEN }}\n`,
   ]) {
     assert.notDeepEqual(ungatedJobs(text.replace(run, broken)), [], broken || "the gate removed");
-  }
-  // A secret rotation deploys the commit too, so a gate for `deploy` alone is not enough.
-  for (const one of ["deploy", "rotate-web-secrets"]) {
-    const only = text.replace(deploys, `        if: inputs.operation == '${one}'\n`);
-    assert.notDeepEqual(ungatedJobs(only), [], `the gate runs only for ${one}`);
   }
 });
 

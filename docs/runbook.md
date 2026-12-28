@@ -2504,9 +2504,10 @@ cannot remove a secret.
    separated by commas:
    `gh workflow run deploy-production.yml --ref main -f operation=rotate-web-secrets -f update_id=<id> -f secret_names=SESSION_SECRET`.
    It waits behind queued deploys. It stops before the build if `main` has moved on or its
-   `Check` is not green, if the ID or the names differ from the stored update, if the ID is not from the last 24 hours, or if one of the last 10
-   versions already used it. The names alone cannot show that you forgot to store the new
-   values, so never reuse an ID, also not to retry the same values.
+   `Check` is not green, if the ID or the names differ from the stored update, if the ID is
+   not from the last 24 hours, or if one of the last 10 versions already used it. The names
+   alone cannot show that you forgot to store the new values, so never reuse an ID, also not
+   to retry the same values.
 4. The run is green and its log says `changed web Worker secrets: <names> (<id>)`. Check `/up` and
    the version ID as after any deploy. Then try what uses the secret, for example a Discord
    sign-in: `/up` finds a missing or weak secret, not a wrong one.
