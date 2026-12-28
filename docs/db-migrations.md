@@ -476,7 +476,7 @@ with `target: production`, behind the `production` Environment:
   binds `environment: ${{ inputs.target || 'staging' }}`, so scheduled runs
   (which carry no inputs) always dump staging. A production dump is a manual
   `workflow_dispatch` with `target: production`, which binds the `production`
-  Environment. Its main-only branch policy applies, and GitHub waits for
+  Environment. Its `production-*` tag rule applies, and GitHub waits for
   required reviewers if configured. Obtain operational approval before dispatch.
   See [Backups and restore drill](runbook.md#backups-and-restore-drill).
   Staging reads the staging-Environment secret `PLANETSCALE_STAGING_DATABASE_URL` (operator-provisioned, same secret the migrate/deploy paths use);

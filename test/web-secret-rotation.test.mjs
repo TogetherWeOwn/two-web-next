@@ -512,6 +512,14 @@ describe("web secret updates", () => {
     ]);
   });
 
+  // The production environment admits only `production-*` tags, so a run of `main` never starts.
+  it("starts the rotation on a tag in the runbook", () => {
+    const commands = readFileSync("docs/runbook.md", "utf8").match(
+      /gh workflow run [^`]*operation=rotate-web-secrets[^`]*/g,
+    );
+    expect(commands).toEqual([expect.stringContaining('deploy-production.yml --ref "$tag" ')]);
+  });
+
   it("accepts pairs in any order", () => {
     const twitch = { TWITCH_CLIENT_ID: "id", TWITCH_CLIENT_SECRET: "secret" };
     expect(webSecretUpdates(stored(twitch), "TWITCH_CLIENT_SECRET, TWITCH_CLIENT_ID", ID)).toEqual(

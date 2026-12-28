@@ -6,6 +6,8 @@ import { POLICY_VERSION } from "../src/privacy.ts";
 import { detachPrivacy } from "./privacy-edge-detach.mjs";
 import { verifyActivation, verifyPrivacy, verifyServing } from "./privacy-edge-smoke.mjs";
 
+const productionTag = "refs/tags/production-20261228-050000";
+
 test("attach requires the sole serving version and the dispatched main commit", async () => {
   const commit = "a".repeat(40);
   const version_id = "12345678-1234-1234-1234-123456789abc";
@@ -93,11 +95,11 @@ test("production deploy and privacy operations are mutually exclusive", () => {
   });
   assert.equal(job.environment.name, "production");
   assert.equal(workflow.on.workflow_dispatch.inputs.operation.default, "deploy");
-  const select = (operation, protectedRef = true, outcome = "skipped", status = outcome) => {
+  const select = (operation, ref = productionTag, outcome = "skipped", status = outcome) => {
     const github = {
       event_name: "workflow_dispatch",
-      ref: "refs/heads/main",
-      ref_protected: protectedRef,
+      ref,
+      ref_protected: true,
       repository: "TogetherWeOwn/two-web-next",
     };
     const allows = (expression) =>
@@ -109,6 +111,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
         "failure",
         "cancelled",
         "always",
+        "startsWith",
         `return (${expression.replace(/^\$\{\{|\}\}$/g, "")})`,
       )(
         github,
@@ -121,6 +124,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
         () => status === "failure",
         () => status === "cancelled",
         () => true,
+        (value, prefix) => value.startsWith(prefix),
       );
     if (!allows(job.if)) return [];
     return job.steps.filter((step) => step.if && allows(step.if)).map((step) => step.name);
@@ -133,8 +137,9 @@ test("production deploy and privacy operations are mutually exclusive", () => {
   ];
   assert.deepEqual(select("deploy"), deploy);
   assert.deepEqual(select("rotate-web-secrets"), deploy);
+  const onMain = "Check that the tagged commit is on main";
   const detach = "Detach the privacy route for rollback";
-  assert.deepEqual(select("privacy-edge-detach"), [detach]);
+  assert.deepEqual(select("privacy-edge-detach"), [onMain, detach]);
   assert.deepEqual(
     job.steps
       .find((step) => step.name === detach)
@@ -147,24 +152,26 @@ test("production deploy and privacy operations are mutually exclusive", () => {
     ],
   );
   assert.deepEqual(select("privacy-edge-attach"), [
+    onMain,
     "Check privacy activation safeguards",
     "Verify the serving Kit release before attaching",
     "Attach and verify the privacy route",
   ]);
   for (const operation of ["privacy-edge-attach", "privacy-edge-detach"]) {
-    assert.deepEqual(select(operation, false), []);
+    for (const ref of ["refs/heads/main", "refs/tags/v2026.1228.0"]) {
+      assert.deepEqual(select(operation, ref), []);
+    }
   }
   for (const outcome of ["failure", "cancelled"]) {
-    assert.ok(select("privacy-edge-attach", true, outcome).includes(detach));
-    assert.ok(!select("privacy-edge-attach", true, "skipped", outcome).includes(detach));
+    assert.ok(select("privacy-edge-attach", productionTag, outcome).includes(detach));
+    assert.ok(!select("privacy-edge-attach", productionTag, "skipped", outcome).includes(detach));
   }
 });
 
 test("activation respects holds, environment protection and exact main CI", async () => {
   const env = {
     GITHUB_EVENT_NAME: "workflow_dispatch",
-    GITHUB_REF: "refs/heads/main",
-    GITHUB_REF_PROTECTED: "true",
+    GITHUB_REF: productionTag,
     GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
     GITHUB_SHA: "c".repeat(40),
     GITHUB_TOKEN: "fixture",
@@ -209,8 +216,9 @@ test("activation respects holds, environment protection and exact main CI", asyn
     { PRODUCTION_HOLD_UNTIL: new Date(Date.now() + 600000).toISOString() },
     { PRODUCTION_HOLD_UNTIL: "invalid" },
     { PRODUCTION_DEPLOY_ENABLED: "false" },
-    { GITHUB_REF_PROTECTED: "false" },
-    { GITHUB_REF: "refs/heads/other" },
+    { GITHUB_REF: "refs/heads/main" },
+    { GITHUB_REF: "refs/heads/production-x" },
+    { GITHUB_REF: "refs/tags/v2026.1228.0" },
     { GITHUB_EVENT_NAME: "push" },
   ]) {
     await assert.rejects(verifyActivation({ ...env, ...overrides }, github()));
@@ -220,6 +228,9 @@ test("activation respects holds, environment protection and exact main CI", asyn
   await assert.rejects(verifyActivation({ ...env, PRODUCTION_AUTO_APPROVE: "false" }, github()));
   await assert.rejects(
     verifyActivation(env, github(check, environment, { ...run, head_sha: "other" })),
+  );
+  await assert.rejects(
+    verifyActivation(env, github(check, environment, { ...run, head_branch: "other" })),
   );
   await assert.rejects(verifyActivation(env, github({ ...check, conclusion: "skipped" })));
   await assert.rejects(verifyActivation(env, github({ ...check, head_sha: "other" })));

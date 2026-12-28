@@ -13,7 +13,6 @@ import {
   parseCalendarMonth,
   resolveGameFilter,
   type CalendarState,
-  type DiscordTransient,
 } from "../islands/contracts";
 import {
   calendarZone,
@@ -23,12 +22,15 @@ import {
   wallMonth,
 } from "./date-format";
 import type { DiscordEventsSource } from "./discord-transients-types";
+import { type CalRow, rowKey, rowZone } from "./pages-calendar-row";
 import {
+  firstUpcomingZones,
   listCalendarPast,
   listPublishedGames,
   listUpcoming,
   listUpcomingForMonth,
   normalizeUpcomingPage,
+  pageForDiscordStart,
   persistedDiscordIds,
   rankUpcoming,
   type PublicEvent,
@@ -81,11 +83,12 @@ export function resolveCalendarInput(input: {
 
 export interface CalendarPageModel {
   state: CalendarState;
-  upcoming: (PublicEvent | DiscordTransient)[];
+  upcoming: CalRow[];
   past: PublicEvent[];
   pastMayBeTruncated?: boolean;
   monthReadMayBeIncomplete?: boolean;
   zone: string;
+  discordZone?: string;
   totalPages: number;
   emptyState: ReturnType<typeof calendarEmptyState>;
   robots?: string;
@@ -161,12 +164,15 @@ export async function loadCalendarPageModel(args: {
     const opts = { includeDrafts, search: match, game: gameFilter };
 
     let listPage = view === "calendar" ? 1 : page;
+    let discordJump = false;
     if (view === "list" && jumpKey !== "") {
       const rank = await rankUpcoming(db, jumpKey, now, opts);
       if (rank !== null) listPage = Math.floor(rank / EVENTS_UPCOMING_PAGE_SIZE) + 1;
+      else discordJump = gameFilter === null && jumpKey.startsWith("discord-");
     }
 
-    const upcomingRead = listUpcoming(db, now, opts, listPage);
+    // A Discord jump needs the deduplicated start time before we can read its page.
+    const upcomingRead = discordJump ? null : listUpcoming(db, now, opts, listPage);
     if (view === "list" && listPage === 1) releaseDedupe();
     const [games, upcomingPage, localPast] = await Promise.all([
       gamesRead,
@@ -191,14 +197,11 @@ export async function loadCalendarPageModel(args: {
       persistedIds: await (phases ? phases.measure("discord_dedupe", persisted) : persisted()),
     };
   };
-  const [
-    { games, gameFilter, opts, listPage, upcomingPage, localPast },
-    { discordRows, persistedIds },
-  ] = await Promise.all([
+  const [canonical, { discordRows, persistedIds }] = await Promise.all([
     phases ? phases.measure("canonical_read", canonicalRead) : canonicalRead(),
     discordRead(),
   ]);
-  const { rows: pageRows, totalPages, total: totalUpcoming } = upcomingPage;
+  const { games, gameFilter, opts, localPast } = canonical;
   const term = (match ?? "").toLowerCase();
   const transients = (
     gameFilter === null ? dedupeTransients(discordRows, persistedIds) : []
@@ -212,23 +215,42 @@ export async function loadCalendarPageModel(args: {
   const discordFailed = discord.lastReadFailed();
   const discordSnapshotAt = discord.lastReadSnapshotAt?.();
 
-  const probe = mergeCalendarRows(
-    pageRows,
-    view !== "list" || listPage === 1 || totalUpcoming === 0 ? transients : [],
-  );
-  const probeZone = calendarZone([
-    ...pageRows.map((event) => event.timezone),
-    ...localPast.map((event) => event.timezone),
-  ]);
-  const firstProbe = probe[0];
+  const target = canonical.upcomingPage
+    ? undefined
+    : transients.find((row) => rowKey(row) === jumpKey);
+  const listPage = target
+    ? await pageForDiscordStart(db, target.startsAt, now, opts)
+    : canonical.listPage;
+  const {
+    rows: pageRows,
+    totalPages,
+    total: totalUpcoming,
+    firstStart,
+    nextPageStart,
+  } = canonical.upcomingPage ?? (await listUpcoming(db, now, opts, listPage));
+
+  // The next page owns its first start, including any Discord events tied with it.
+  const pageTransients =
+    view === "calendar" || totalUpcoming === 0
+      ? transients
+      : transients.filter(({ startsAt }) => {
+          if (nextPageStart && startsAt >= nextPageStart) return false;
+          return listPage === 1 || (firstStart && startsAt >= firstStart);
+        });
+  const probe = mergeCalendarRows(pageRows, pageTransients);
+  // Discord supplies instants without zones. Use the same sample as the grid on later pages.
+  const upcomingZones =
+    listPage > 1 && pageTransients.length > 0
+      ? await firstUpcomingZones(db, now, opts)
+      : pageRows.map((event) => event.timezone);
+  const pastZones = localPast.map((event) => event.timezone);
+  const probeZone = calendarZone([...upcomingZones, ...pastZones]);
+  const monthAnchor = target ?? probe[0];
   const fallbackMonth =
     parseCalendarMonth(
-      firstProbe
-        ? wallMonth(
-            firstProbe.startsAt,
-            "discordId" in firstProbe ? probeZone : firstProbe.timezone,
-          )
-        : null,
+      monthAnchor
+        ? wallMonth(monthAnchor.startsAt, rowZone(monthAnchor, probeZone))
+        : wallMonth(now, probeZone),
     ) ?? currentCalendarMonth(now);
 
   let upcoming = probe;
@@ -241,17 +263,14 @@ export async function loadCalendarPageModel(args: {
       monthRows.mayBeTruncated === true ||
       monthRows.discardedMayOverlapMonth === true ||
       localPast.discardedStartMonths?.has(month) === true;
-    zone = calendarZone([
-      ...monthRows.map((event) => event.timezone),
-      ...localPast.map((event) => event.timezone),
-    ]);
+    zone = calendarZone([...monthRows.map((event) => event.timezone), ...pastZones]);
     const grid = calendarGridRange(month) ?? { first: month, last: month };
     const gridFirst = wallDayStart(grid.first);
     const gridLast = wallDayStart(grid.last);
     upcoming = mergeCalendarRows(
       monthRows,
       transients.filter((row) => {
-        const day = wallDayStart(wallDateIso(row.startsAt, zone));
+        const day = wallDayStart(wallDateIso(row.startsAt, probeZone));
         return day >= gridFirst && day <= gridLast;
       }),
     );
@@ -289,6 +308,7 @@ export async function loadCalendarPageModel(args: {
     pastMayBeTruncated: localPast.mayBeTruncated,
     monthReadMayBeIncomplete,
     zone,
+    discordZone: probeZone,
     totalPages,
     emptyState,
     robots,
