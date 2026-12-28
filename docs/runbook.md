@@ -1344,7 +1344,7 @@ The telemetry query returns only the newest 100 events. Keep each window to
 
    Run `served_versions` over the smoke window. Every event must show N.
 7. Re-confirm the hold and unchanged live schema/bindings before rolling
-   forward with `wrangler rollback "$N1_VERSION"` (the same block as step 5).
+   forward with `wrangler rollback "$N1_VERSION" --name two-web-next` (the same block as step 5).
    If any intervening release/schema change is detected, stop and follow the
    collision response instead. Otherwise prove N+1 the same way and repeat
    the step 3 smoke; the result must match the baseline. After each mutation,
@@ -1445,7 +1445,7 @@ The telemetry query returns only the newest 100 events. Keep each window to
     )
     ```
 
-    If the `PUT` fails, `npx --no-install wrangler triggers deploy` re-applies
+    If the `PUT` fails, `npx --no-install wrangler triggers deploy --env=""` re-applies
     the custom domain from `wrangler.jsonc` without uploading code. If that
     also fails, staging has no record: escalate on the incident card at once.
 13. Record the time from B0 to the first probe with the marker, and to the
@@ -2496,11 +2496,20 @@ cannot remove a secret.
   one, the feature fails until the promotion reaches 100%. If both can be valid for a while,
   revoke the old one afterwards.
 - `DISCORD_BOT_TOKEN`, `STEAM_WEB_API_KEY`, `TWITCH_*`, `GDA_*` and `ALERT_STOP_SECRET` can
-  also be on the Jobs Worker. Put the new value there as well. Another service that uses the
+  also be on the production Jobs Worker. Put the new value there as well. Another service that uses the
   same credential needs it too.
-- `ALERT_STOP_SECRET`: every stop and unsubscribe link already sent stops working. New ones
-  fail too while the two Workers differ. If price alerts are on, first
-  [turn delivery off](jobs-handoff.md#turn-delivery-off), change both Workers, then turn it on.
+- `ALERT_STOP_SECRET`: every stop, unsubscribe and confirmation link already sent stops working.
+  New ones fail too while the production web and Jobs Workers differ. If price alerts are on:
+  1. Set `ACCOUNT_PRICE_ALERTS_ENABLED` to `"false"` in `env.production.vars` of
+     `wrangler.jobs.jsonc`, and ship it with a production deploy, as in
+     [turn delivery off](jobs-handoff.md#turn-delivery-off). Deleting the Jobs copy of
+     `DISCORD_BOT_TOKEN` is not enough: email goes on.
+  2. Confirm the value on the active version of `two-web-jobs-production`. Then wait 15 minutes,
+     because a pass that already runs keeps the old secret.
+  3. Rotate as below. When the new value is live at 100%, put it on the Jobs Worker from stdin:
+     `npx wrangler secret put ALERT_STOP_SECRET --config wrangler.jobs.jsonc --env production`,
+     with the [log settings](jobs-handoff.md#set-rotate-and-read-back) for secret writes.
+  4. Set the flag to `"true"` again and deploy. If the rotation failed, leave it `"false"`.
 
 **Rotate**
 
@@ -2557,6 +2566,7 @@ start the run again.
 - **The old value is safe:** rotate again with the old value. For a faster stop, roll back to
   the version from step 1 first. Rotate back anyway, because the next upload has the new value.
   You cannot read the old value from Cloudflare. If nobody has it, use another new value.
+  If the production Jobs Worker already has the new value, change it there too.
 - **The promotion failed and the old value is safe:** the script tries to restore the previous
   version, with the old value. That can fail, so
   [check which version is live](#check-the-live-version) and roll back if traffic is split. Then rotate
@@ -2637,26 +2647,26 @@ and then stops with
 Label a pull request `preview`. In its checkout, with the staging Cloudflare credentials, run
 this with a file that holds made-up values for `SESSION_SECRET` (32 characters or more),
 `DISCORD_CLIENT_SECRET` and `DISCORD_BOT_TOKEN`. A preview starts without them, so its `/up`
-says `"config":"missing"`.
+says `"config":"missing"`. `<preview-worker>` is `ts-two-web-next-pr<n>`.
 
 ```bash
-name=ts-two-web-next-pr<n>; url=<preview-url>; tag="$(git rev-parse HEAD)-0-1"
+url=<preview-url>; tag="$(git rev-parse HEAD)-0-1"
 npm run generate:first-party && npm run build --prefix web
-node ci/preview-config.mjs web/wrangler.staging.jsonc web/wrangler.preview.jsonc "$name" "$url"
-npx wrangler deployments status --name "$name" --json   # note the current version ID
-npx wrangler versions upload --config web/wrangler.preview.jsonc --tag "$tag" --secrets-file <file>
-npx wrangler versions deploy <new-version-id>@100 --name "$name" --yes
+node ci/preview-config.mjs web/wrangler.staging.jsonc web/wrangler.preview.jsonc <preview-worker> "$url"
+npx wrangler deployments status --name <preview-worker> --json   # note the current version ID
+npx wrangler versions upload --config web/wrangler.preview.jsonc --env="" --tag "$tag" --secrets-file <file>
+npx wrangler versions deploy <new-version-id>@100 --name <preview-worker> --yes
 curl -s "$url/up"
 ```
 
 1. `/up` no longer has `config`, and `revision.commit` is the commit.
-2. Run `npx wrangler rollback <first-version-id> --name "$name" --yes`. `/up` says
+2. Run `npx wrangler rollback <first-version-id> --name <preview-worker> --yes`. `/up` says
    `"config":"missing"` again: the older version brought its own secrets back.
 3. Upload without `--secrets-file` and deploy that version. If `/up` has no `config`, the
    upload took the new values from the upload before it, although that one was not live.
 
 4. Split the traffic with `npx wrangler versions deploy <first-version-id>@95 <new-version-id>@5
-   --name "$name" --yes`, then deploy `<new-version-id>@100`. `deployments status` shows only
+   --name <preview-worker> --yes`, then deploy `<new-version-id>@100`. `deployments status` shows only
    that version, and `/up` has no `config`: the recovery after a leak works.
 
 Remove the label to delete the Worker, and delete `web/wrangler.preview.jsonc`.
@@ -2711,7 +2721,7 @@ straight to the origin. It never stores a `Set-Cookie`, `Location`, nonce-CSP,
 unexpected-`Vary`, non-host-robots or non-200 response.
 
 Qualify as in [About edge cache](#about-edge-cache), bundling with
-`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc`. Compare MISS and
+`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc --env=""`. Compare MISS and
 HIT bodies and headers against a cookie-bearing request.
 
 Rollback is one step: remove the `togetherweown.com/deals*` route from the edge
