@@ -211,7 +211,9 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(params.slice(0, 2)).toEqual(["humble-bundle", "steam"]);
     expect(sql).toContain("CROSS JOIN LATERAL");
     expect(sql).toContain("g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled");
-    expect(sql).toContain("d.observed_at <= now() AND d.valid_until > now()");
+    expect(sql).toContain(
+      "d.observed_at <= statement_timestamp() AND d.valid_until > statement_timestamp()",
+    );
     expect(sql).toContain("s.store_key = stores.key AND (d.is_discounted OR d.price_minor = 0)");
     expect(sql).toMatch(/ORDER BY g\.name, d\.id\s+LIMIT 100\)/);
 

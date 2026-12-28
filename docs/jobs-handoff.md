@@ -33,8 +33,8 @@ wrangler.jobs.jsonc --env=""`, never in a file, PR, log or argv value:
   `queue.failing` alert, never acked as success). Confirm present before
   resuming delivery or replaying real messages. The staging deploy workflow
   enforces this fail-closed (`node ci/check-jobs-secrets.mjs` runs before the
-  jobs Worker deploy and refuses when any of the three names is absent), so an
-  automatic deploy after merge can never attach the jobs consumer without them.
+  jobs Worker deploy and refuses when any of the three names is absent), so a
+  deploy can never attach the jobs consumer without them.
 - `QA_AUTH_TOKEN` — staging only; gates the alert-probe path through
   `qaEnabled()` with the staging `APP_URL`.
 
@@ -82,7 +82,9 @@ staging and the production guild on production, never both.
 
 Alerts use the Game Data API price unless the deals sync has a newer US price
 for the same Steam app. The Worker checks again before each message and ignores
-local offers outside their validity window or while Steam is paused.
+local offers outside their validity window or while Steam is paused. The Game
+Data API has no price for a free game, so such an alert needs a current zero
+price from the deals sync.
 
 ### Email delivery
 
@@ -123,17 +125,80 @@ bot. Use a test member to confirm the DM and stop link, and verify that the
 log entries contain only the documented fields. For error logs, also search
 the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
+### Establish the account retention start
+
+**Before merging, deploying to production or seeding any production dates,**
+Release Reviewer must verify that the live Privacy Policy discloses the
+recorded sign-in date, in HTML and Markdown, and that Privacy & Legal has
+signed off on that disclosure. Versions 16 to 18 do not contain it. Record the
+served versions, verification time and sign-off privately. Hold the rollout if
+any evidence is missing. Merging to `main` deploys automatically.
+
+Each successful PostgreSQL sign-in records a date even with cleanup disabled,
+without a roster update and without any saved items. Keep that date solely
+for inactivity cleanup until member erasure. Disabling cleanup does not stop
+collection. This release gate is independent of permission to activate pruning.
+
+Apply migration 1060 before updating sign-in, erasure or Jobs. It leaves the
+start empty. Keep account cleanup disabled. An old roster date cannot prove
+inactivity because sign-in can succeed without updating the roster. Never
+infer a start from a migration, roster, session sweep, deployment log or first
+observed sign-in.
+
+1. Release Reviewer records the candidate, schema and serving versions for
+   every sign-in path. Confirm OAuth, join and any enabled QA issuer use the
+   atomic date write for both new and replacement sessions. Drain old versions
+   and in-flight requests. Verify with synthetic accounts on the isolated
+   candidate that a blocked roster refresh succeeds, a failed date write issues
+   no session, and expiry removes the session while preserving the date.
+   Record the last possible old issuance in UTC. Wait **more than 24 hours**
+   after that point for all old session lineages to expire, then drain requests
+   they authorized, including first saves. Rotation preserves the original
+   session start. Reverify every issuer. If coverage was uncertain during
+   the wait, restart the wait from the last possible old issuance.
+2. Recheck the live notice and sign-off. Only after continuous coverage
+   is verified, an authorized operator runs
+   [the start statement](operations/account-retention-start.sql) once with the
+   reviewed schema and a bounded transaction. It uses the database statement
+   time and seeds missing dates for owners of existing lists, editions or email
+   registrations in the same commit. Zero owners is a valid result. The
+   runtime role can only read the start. Retain the UTC start, seeded count
+   and release evidence privately. The statement refuses to start while a
+   live session lacks a date covering its creation. A null result without an
+   existing start means stop and investigate, even if the seed count is zero.
+   Verify exactly one row with that start and no interruption. A rolled-back
+   attempt changes nothing. After an uncertain commit, check the stored
+   row. Retrying preserves the first committed start
+   and never fills in a later missing date.
+3. Before activation verify continuous coverage since that instant and check
+   aggregate counts of owners without dates for each table. Investigate gaps
+   without guessing dates. An absent start, recorded interruption or missing
+   owner date blocks inactivity deletion. Both dates and the individual save,
+   alert or confirmation must be strictly older than 12 UTC calendar months.
+   The seven-day expiry of unconfirmed addresses is independent of these dates.
+4. Before rolling back to an older issuer, stop account cleanup, drain active
+   prunes and record the interruption before restoring traffic. An old issuer
+   cannot signal a gap automatically. If coverage breaks or becomes uncertain,
+   keep cleanup off and have the operator record the interruption once with
+   `UPDATE account_retention_start SET interrupted_at = statement_timestamp() WHERE interrupted_at IS NULL`.
+   Verify the original start remains unchanged. Leave both tables in place.
+   Require a separate reviewed recovery before resuming. Never clear the
+   interruption or move the start on retry.
+
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
 independently of the send flag. Use the [isolated retention drill](operations/retention-drill.md)
 with synthetic old and recent accounts. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
-Production activation requires the published v13 alert retention text,
+Include a successful login with a blocked roster refresh. Sweep its expired
+session, then run another prune and verify the saved data survives.
+Production activation requires the approved retention disclosure to be published,
 [member-data release evidence](config.md#member-data-release-evidence) in the
 release PR for wishlist and saved edition retention and delivery logging, and
 the [production release gate](operations/03_release.md#production-release-gate).
-Record the exact candidate, staging results, verified backup and restore
-rehearsal before the first production prune. Use the protected workflow for
-the current production cron owner. The [production handoff](production-jobs-handoff.md)
+Before activation record isolated hosted staging results on the exact protected
+main candidate, separate proof of real sign-in coverage, and a verified backup
+and restore rehearsal. The synthetic Jobs drill cannot prove issuer coverage.
+Use the protected workflow for the current production cron owner. The [production handoff](production-jobs-handoff.md)
 records how to verify ownership. Disable the retention flag to stop future
 prunes and use the rehearsed recovery if already-deleted rows need restoring.
 
@@ -383,12 +448,13 @@ disabling, and re-enable both lanes promptly per above once the cause is fixed.
 This coordination is an announcement plus a read-only check — not a new approval gate:
 the existing disable/enable exclusion stays the mechanism, and no runtime
 or config authority changes. A revert of
-the consumer/cron move on main is not a freeze — a revert is a push to main, so
-it fires the deploy workflow — and is merged only after the manual rollback
-below is complete: main still carries the moved consumers/crons and the three
-BOT secrets now exist, so the next push to main would pass the secrets gate,
-re-detach the web consumers and re-attach `two-web-jobs`, silently reversing
-the rollback.
+the consumer/cron move on main is not a freeze: a merge deploys nothing, so the
+revert changes production only when a maintainer starts a deploy. Merge it
+only after the manual rollback below is complete, and start no production deploy
+before the revert is on main: until then main still carries the moved
+consumers/crons and the three BOT secrets now exist, so a deploy would pass the
+secrets gate, re-detach the web consumers and re-attach `two-web-jobs`, silently
+reversing the rollback.
 
 ```bash
 (

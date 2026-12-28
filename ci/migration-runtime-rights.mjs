@@ -54,6 +54,8 @@ const RIGHTS_EXTENSIONS = {
 };
 
 export const TABLE_RIGHTS = Object.freeze({
+  "public.account_retention": ["DELETE", "INSERT", "SELECT", "UPDATE(protected_at)"],
+  "public.account_retention_start": ["SELECT"],
   "public.users": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.profiles": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_link_requests": ["DELETE", "INSERT", "SELECT", "UPDATE"],

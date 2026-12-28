@@ -36,7 +36,10 @@ const sortKeys = {
   release: [[sql`game.release_date`, last]],
   name: [],
   critic: [[criticScore, last]],
-  soonest: [[sql`game.release_date <= current_date`], [sql`abs(game.release_date - current_date)`]],
+  soonest: [
+    [sql`game.release_date <= statement_timestamp()::date`],
+    [sql`abs(game.release_date - statement_timestamp()::date)`],
+  ],
   price: [[sql`offer.usd_price`, first]],
   "most-played": [[sql`ranked.rank`, first]],
   "top-sellers": [[sql`ranked.rank`, first]],
@@ -128,7 +131,7 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
           ${rankSort.scope === "community" ? communityTierSql : sql`stat.value`} AS rank
         FROM game_member_stats stat
         WHERE stat.scope = ${rankSort.scope} AND stat.metric = ${rankSort.metric}
-          AND stat.value IS NOT NULL AND stat.valid_until > now()
+          AND stat.value IS NOT NULL AND stat.valid_until > statement_timestamp()
       ) ranked ON ranked.igdb_id = game.igdb_id
         AND (ranked.source_app_id IS NULL OR ranked.source_app_id = game.steam_app_id)`
       : sql`CROSS JOIN (SELECT NULL::bigint AS rank) ranked`;

@@ -380,7 +380,7 @@ configuration silently drops outbound work; it is not a successful probe.
    webhook delivery evidence.
 
 Confirm the staging Alerts SHA tag, retained cron spans and isolated failure receipts with zero canary hits.
-Merging to `main` deploys production, and `scripts/deploy.sh` checks the Alerts Tail Worker before promoting and redeploys it afterwards. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+A production deploy runs `scripts/deploy.sh`, which checks the Alerts Tail Worker before promoting and redeploys it afterwards. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
 A probe `alerts.span` has `result`: `ok`, `timeout` (10 s deadline or aborted fetch), `transport_error`, `http_mismatch`, `wrong_origin` (`/up` only), `wrong_content_type` or `wrong_redirect` (`/login` only).
 Keep automatic tracing disabled to keep the webhook path out of logs.

@@ -48,7 +48,7 @@ export async function drainIgdbQueue(
       WITH eligible AS (
         SELECT EXISTS (
           SELECT 1 FROM igdb_sync_queue q JOIN games g USING (igdb_id)
-          WHERE q.available_at <= now() AND g.allowlisted AND (g.details IS NULL OR g.stale_at <= now())
+          WHERE q.available_at <= statement_timestamp() AND g.allowlisted AND (g.details IS NULL OR g.stale_at <= statement_timestamp())
         ) AS due
       ), reservation AS (
         UPDATE igdb_sync_state SET request_after =
@@ -71,7 +71,7 @@ export async function drainIgdbQueue(
 
     const queued = await tx<{ igdb_id: number }[]>`
       SELECT q.igdb_id FROM igdb_sync_queue q JOIN games g USING (igdb_id)
-      WHERE q.available_at <= now() AND g.allowlisted AND (g.details IS NULL OR g.stale_at <= now())
+      WHERE q.available_at <= statement_timestamp() AND g.allowlisted AND (g.details IS NULL OR g.stale_at <= statement_timestamp())
       ORDER BY q.available_at, q.igdb_id LIMIT ${IGDB_BATCH_SIZE} FOR NO KEY UPDATE OF g SKIP LOCKED`;
     if (!queued.length) return { outcome: "blocked", ...idle };
 

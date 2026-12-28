@@ -17,7 +17,7 @@ export type SteamPopularity = {
 const freshSteamReviewsAt = (at: SQL) =>
   sql`steam.reviews_fetched_at > ${at} - interval '24 hours'`;
 
-export const freshSteamReviews = freshSteamReviewsAt(sql`now()`);
+export const freshSteamReviews = freshSteamReviewsAt(sql`statement_timestamp()`);
 
 // FULL JOIN keeps a measured peak on the oldest partial UTC day without filling that day as a gap.
 // Keep SQL comments out of this query: groupableRead rejects them, which costs a transaction.
@@ -52,4 +52,4 @@ export const steamPopularityAt = (at: SQL) => sql`(
   ) FROM game_steam_apps steam WHERE app_id = game.steam_app_id
 )`;
 
-export const steamPopularity = steamPopularityAt(sql`now()`);
+export const steamPopularity = steamPopularityAt(sql`statement_timestamp()`);

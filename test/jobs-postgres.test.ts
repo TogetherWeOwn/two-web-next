@@ -217,22 +217,24 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await tx.execute(query`insert into games (igdb_id, slug, allowlisted, steam_app_id)
         values (9000022, 'steam-trend-gaps', true, 9000022)`);
       await tx.execute(query`insert into game_steam_apps (app_id) values (9000022)`);
-      await tx.execute(query`insert into game_steam_player_samples values
-        (9000022, now() - interval '7 days', 100),
-        (9000022, now() - interval '25 hours', 0)`);
-      const readTrend = () =>
+      // Build the samples in the read so the seven-day boundary is exact to the microsecond.
+      const readTrend = (insideByMicros: number) =>
         tx.execute<{
           popularity: SteamPopularity;
           today: string;
           zero_day: string;
           inside_cutoff_day: string;
         }>(query`
+        with game_steam_player_samples(app_id, observed_at, players) as (values
+          (9000022, statement_timestamp() - interval '7 days' + ${insideByMicros} * interval '1 microsecond', 100),
+          (9000022, statement_timestamp() - interval '25 hours', 0)
+        )
         select ${steamPopularity} as popularity,
-          now()::date::text as today,
-          (now() - interval '25 hours')::date::text as zero_day,
-          (now() - interval '7 days' + interval '1 microsecond')::date::text as inside_cutoff_day
+          statement_timestamp()::date::text as today,
+          (statement_timestamp() - interval '25 hours')::date::text as zero_day,
+          (statement_timestamp() - interval '7 days' + interval '1 microsecond')::date::text as inside_cutoff_day
         from games game where igdb_id = 9000022`);
-      const [row] = await readTrend();
+      const [row] = await readTrend(0);
       if (!row) throw new Error("Steam popularity fixture missing");
       const trend = Array.from({ length: 7 }, (_, index) => {
         const day = new Date(row.today);
@@ -242,13 +244,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       });
       expect(row.popularity.players).toMatchObject({ peak7d: 0, peak30d: 100, trend });
 
-      await tx.execute(query`update game_steam_player_samples
-        set observed_at = observed_at + interval '1 microsecond'
-        where app_id = 9000022 and players = 100`);
-      const [inside] = await readTrend();
+      const [inside] = await readTrend(1);
       expect(inside?.popularity.players).toMatchObject({ peak7d: 100, peak30d: 100 });
       expect(inside?.popularity.players?.trend[0]).toEqual({
-        date: row.inside_cutoff_day,
+        date: inside!.inside_cutoff_day,
         peak: 100,
       });
 
@@ -2015,12 +2014,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     try {
       await isolated.db.transaction(async (db) => {
         await db.execute(query`truncate games, game_steam_apps cascade`);
-        await db.execute(query`insert into game_steam_apps (app_id, review_total, review_positive, reviews_fetched_at)
+        // Keep the two boundary reviews at the same age on every browse request.
+        await db.execute(query`create temporary view game_steam_apps
+          (app_id, review_total, review_positive, reviews_fetched_at) as
           values (1, 2000000000, 1599999999, now()),
-            (2, 2000000000, 1600000000, now() - interval '24 hours' + interval '1 microsecond'),
+            (2, 2000000000, 1600000000, statement_timestamp() - interval '24 hours' + interval '1 microsecond'),
             (3, 2000000000, 1600000001, now()),
             (4, 1, 1, now()), (5, 1, 0, now()), (6, 0, 0, now()),
-            (7, 1, 1, now() - interval '24 hours'),
+            (7, 1, 1, statement_timestamp() - interval '24 hours'),
             (8, 1, 1, now() - interval '25 hours'),
             (9, 1, 1, null), (10, null, null, now()), (11, 1, null, now())`);
         await db.execute(query`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id)

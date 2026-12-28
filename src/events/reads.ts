@@ -329,11 +329,16 @@ export const HOME_EVENTS_DEADLINE_MS = 1000;
 export const HOME_EVENTS_DB_TIMEOUT_MS = 400;
 export const HOME_DISCORD_TIMEOUT_MS = 700;
 
-export async function listHomeUpcoming(db: Db, now = new Date()): Promise<HomeEvent[]> {
+export async function listHomeUpcoming(
+  db: Db,
+  now = new Date(),
+  onSelect?: () => void,
+): Promise<HomeEvent[]> {
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('lock_timeout', ${`${HOME_EVENTS_DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${HOME_EVENTS_DB_TIMEOUT_MS}ms`}, true)`,
     );
+    onSelect?.();
     const rows = await tx
       .select()
       .from(events)
@@ -506,13 +511,14 @@ export async function loadHomeUpcomingMerged(
   getDiscordSource: () => DiscordEventsSource,
   now = new Date(),
   requestId?: string,
+  onSelect?: () => void,
 ): Promise<HomeUpcomingMerged> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const read: Promise<HomeUpcomingMerged> = (async () => {
     const db = await openDb();
     if (!db) return { items: [], unavailable: true, discordFailed: false };
     const discord = getDiscordSource();
-    const canonicalPromise = listHomeUpcoming(db, now);
+    const canonicalPromise = listHomeUpcoming(db, now, onSelect);
     const pastZonesPromise = Promise.resolve()
       .then(openDb)
       .then((pastDb) => (pastDb ? listHomePastTimezones(pastDb, now) : []))

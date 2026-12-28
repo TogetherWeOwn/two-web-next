@@ -123,7 +123,7 @@ export async function chargeWebThrottle(
 export async function pruneWebThrottle(sql: Sql): Promise<ThrottlePruneFailure | null> {
   const pruneTimeout = `SET LOCAL statement_timeout = '${THROTTLE_PRUNE_WAIT_MS}ms'`;
   const pruneDelete = (tx: Sql) =>
-    tx`DELETE FROM web_throttle_hits USING (SELECT id FROM web_throttle_hits WHERE at < now() - make_interval(mins => ${THROTTLE_COUNTER_RETENTION_MINUTES}) ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED) AS candidates WHERE web_throttle_hits.id = candidates.id`;
+    tx`DELETE FROM web_throttle_hits USING (SELECT id FROM web_throttle_hits WHERE at < statement_timestamp() - make_interval(mins => ${THROTTLE_COUNTER_RETENTION_MINUTES}) ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED) AS candidates WHERE web_throttle_hits.id = candidates.id`;
   const pruneStore = sql as Sql & {
     begin: (run: (tx: Sql) => Promise<void>) => Promise<void>;
   };
