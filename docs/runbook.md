@@ -943,7 +943,7 @@ Its checks no longer run, so before you roll back:
 
 Then run `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the
 recorded known-good Worker Version ID. A failed promotion in `scripts/deploy.sh` tries to roll
-back by itself, but that can fail, so [check the live version](#check-the-live-version) then too.
+back, but that can fail, so [check the live version](#check-the-live-version) then too.
 
 Afterwards, [verify the recovery](#verify-the-recovery), including
 [Check the live version](#check-the-live-version) (the target must serve alone at 100%, and
