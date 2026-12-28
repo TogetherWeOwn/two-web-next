@@ -50,7 +50,7 @@ import { resolvePromotionSha } from "./resolve-promotion-sha.mjs";
 const enabled = {
   PRODUCTION_DEPLOY_ENABLED: "true",
   GITHUB_EVENT_NAME: "workflow_dispatch",
-  GITHUB_REF: "refs/heads/main",
+  GITHUB_REF: "refs/tags/production-20261228-050000",
   GITHUB_REPOSITORY: "fixture/repo",
   GITHUB_TOKEN: "fixture-only",
   DEPLOY_SHA: "a".repeat(40),
@@ -81,12 +81,14 @@ for (const override of [
   { GITHUB_EVENT_NAME: "push" },
   { GITHUB_EVENT_NAME: "pull_request" },
   { GITHUB_REF: "refs/heads/feature" },
-  { GITHUB_REF: "refs/tags/main" },
+  { GITHUB_REF: "refs/heads/main" },
+  { GITHUB_REF: "refs/heads/production-x" },
+  { GITHUB_REF: "refs/tags/v2026.1228.0" },
 ]) {
-  test(`refuses non-manual/non-main request ${JSON.stringify(override)}`, async () => {
+  test(`refuses non-manual or untagged request ${JSON.stringify(override)}`, async () => {
     await assert.rejects(
       checkProductionGate({ ...enabled, ...override }, noNetwork),
-      /workflow_dispatch on main/,
+      /workflow_dispatch on a production- tag/,
     );
   });
 }
@@ -96,7 +98,7 @@ test("CLI exits nonzero with an unset flag and no credentials", () => {
     env: {
       PRODUCTION_DEPLOY_ENABLED: "",
       GITHUB_EVENT_NAME: "workflow_dispatch",
-      GITHUB_REF: "refs/heads/main",
+      GITHUB_REF: "refs/tags/production-20261228-050000",
     },
     encoding: "utf8",
   });
@@ -1909,7 +1911,7 @@ test("auto-approve permits Lighthouse failures when web standards pass", async (
   assert.equal(evidence.sha, dispatchSha);
 });
 
-test("auto-approve still requires the main-only branch policy", async () => {
+test("auto-approve still requires the custom branch policy", async () => {
   for (const environment of [
     { ...autoEnvironment, deployment_branch_policy: null },
     {
@@ -1921,7 +1923,7 @@ test("auto-approve still requires the main-only branch policy", async () => {
   ]) {
     await assert.rejects(
       checkAuto(stagingEvidence(), environment),
-      /main-only deployment branch policy/,
+      /custom deployment branch policy/,
     );
   }
 });
@@ -1972,14 +1974,14 @@ test("auto-approve's staging quality job and steps are the ones the workflows ru
   );
 });
 
-test("auto-approve keeps the enable flag and main-only dispatch checks before any API call", async () => {
+test("auto-approve keeps the enable flag and production- tag checks before any API call", async () => {
   await assert.rejects(
     checkProductionGate({ ...autoEnv, PRODUCTION_DEPLOY_ENABLED: "false" }, noNetwork),
     /deployment disabled/,
   );
   await assert.rejects(
     checkProductionGate({ ...autoEnv, GITHUB_REF: "refs/heads/feature" }, noNetwork),
-    /workflow_dispatch on main/,
+    /workflow_dispatch on a production- tag/,
   );
 });
 
@@ -2158,7 +2160,7 @@ test("the staging rehearsal requires the elevated-rate verdict, not any non-zero
   );
 });
 
-test("automatic promotion accepts dispatch, workflow_run and schedule on main only", () => {
+test("a production request needs a production- tag for every event", () => {
   assert.deepEqual([...AUTOMATIC_PROMOTION_EVENTS].sort(), [
     "schedule",
     "workflow_dispatch",
@@ -2166,7 +2168,7 @@ test("automatic promotion accepts dispatch, workflow_run and schedule on main on
   ]);
   const base = {
     PRODUCTION_DEPLOY_ENABLED: "true",
-    GITHUB_REF: "refs/heads/main",
+    GITHUB_REF: "refs/tags/production-20261228-050000",
     PRODUCTION_AUTO_APPROVE: "true",
   };
   for (const event of ["workflow_dispatch", "workflow_run", "schedule"]) {
@@ -2196,8 +2198,9 @@ test("automatic promotion accepts dispatch, workflow_run and schedule on main on
     { ...base, GITHUB_EVENT_NAME: "push" },
     { ...base, GITHUB_EVENT_NAME: "pull_request" },
     { ...base, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/feature" },
+    { ...base, GITHUB_EVENT_NAME: "workflow_run", GITHUB_REF: "refs/heads/main" },
   ]) {
-    assert.throws(() => assertProductionRequest(env), /workflow_dispatch on main/);
+    assert.throws(() => assertProductionRequest(env), /workflow_dispatch on a production- tag/);
   }
 });
 
@@ -3166,7 +3169,12 @@ test("production rollback never waits on a hold, but keeps the enable flag and r
 
 test("staging rollback needs main and green CI, never the production Environment", async () => {
   const seen = {};
-  const env = { ...greenEnv, PRODUCTION_DEPLOY_ENABLED: "", ROLLBACK_ENVIRONMENT: "staging" };
+  const env = {
+    ...greenEnv,
+    GITHUB_REF: "refs/heads/main",
+    PRODUCTION_DEPLOY_ENABLED: "",
+    ROLLBACK_ENVIRONMENT: "staging",
+  };
   for (const event of ["workflow_dispatch", "schedule", "workflow_run"]) {
     const evidence = await checkRollbackGate(
       { ...env, GITHUB_EVENT_NAME: event },

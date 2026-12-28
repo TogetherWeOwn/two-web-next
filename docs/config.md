@@ -38,7 +38,7 @@ PRs, logs or command arguments.
   configuration from [`web/wrangler.production.jsonc`](../web/wrangler.production.jsonc).
   When a maintainer starts it, [`deploy-production.yml`](../.github/workflows/deploy-production.yml)
   runs `scripts/deploy.sh` on the `production` Environment, which admits only
-  `main` and has no reviewers. The script applies this commit's migrations,
+  `production-*` tags and has no reviewers. The script applies this commit's migrations,
   uploads a Version and promotes it 5/50/100% with smoke checks, rolling back on
   failure. The old `deploy-production.yml`
   ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520))
