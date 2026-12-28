@@ -15,6 +15,8 @@ const PATH = "/logout/everywhere";
 const REQUEST_ID = "0123456789abcdef";
 const OTHER = "100000000000000002";
 const PRIVATE = "synthetic driver details";
+// The recording redirects to "/". Since then, a sign-out that reached no other device says so.
+const INCOMPLETE = "/?n=signout_incomplete";
 type Fixture = ReturnType<typeof recoveryFixture>;
 type Vector = keyof typeof vectors;
 
@@ -43,7 +45,7 @@ function post(f: Fixture, cookie: string, accept = "text/html", body?: URLSearch
 
 const shared: Record<string, unknown> = recording.shared;
 
-async function expectFrozenResponse(response: Response | null, vector: Vector) {
+async function expectFrozenResponse(response: Response | null, vector: Vector, location?: string) {
   if (!response) throw new Error("Missing sign-out-everywhere response");
   const golden = vectors[vector].response;
   const headers = shared[golden.headers.slice(1)] as Record<string, string>;
@@ -54,7 +56,8 @@ async function expectFrozenResponse(response: Response | null, vector: Vector) {
   }[];
   expect(response.status).toBe(golden.status);
   for (const name of ["cache-control", "location", "vary", "content-type"]) {
-    expect(response.headers.get(name)).toBe(headers[name] ?? null);
+    const recorded = name === "location" && location ? location : headers[name];
+    expect(response.headers.get(name)).toBe(recorded ?? null);
   }
   expect(response.headers.getSetCookie()).toEqual(
     cookies.map(({ name, value, attributes }) => [`${name}=${value}`, ...attributes].join("; ")),
@@ -123,7 +126,11 @@ describe.each(Object.entries(responders))("sign-out everywhere through %s", (_, 
       `${SESSION_COOKIE}=forged`,
       await signed(SESSION_COOKIE, "malformed"),
     ]) {
-      await expectFrozenResponse(await respond(f, post(f, cookie)), "POST identity:forged");
+      await expectFrozenResponse(
+        await respond(f, post(f, cookie)),
+        "POST identity:forged",
+        INCOMPLETE,
+      );
     }
     expect(acquire).not.toHaveBeenCalled();
   });
@@ -139,6 +146,7 @@ describe.each(Object.entries(responders))("sign-out everywhere through %s", (_, 
     await expectFrozenResponse(
       await respond(f, post(f, `${dead.cookie}; ${status}`)),
       "POST identity:expired",
+      INCOMPLETE,
     );
     expect(get.mock.calls).toEqual([[dead.tokenHash]]);
     expect(sweep).not.toHaveBeenCalled();

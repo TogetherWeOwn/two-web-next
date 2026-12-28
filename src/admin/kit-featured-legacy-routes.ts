@@ -8,7 +8,8 @@ export const KIT_ADMIN_FEATURED_LEGACY_ROUTES = [
     reads: "public",
     dynamic: {
       id: "/admin/featured-contents/[id]/edit",
-      matches: (path: string) => matchKitFeaturedLegacyEdit(path) !== undefined,
+      encoding: "decoded",
+      matches: (decoded: string) => matchKitFeaturedLegacyEdit(decoded) !== undefined,
     },
   },
 ] as const;

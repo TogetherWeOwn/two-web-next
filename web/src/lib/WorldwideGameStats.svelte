@@ -1,7 +1,8 @@
 <script lang="ts">
+import { IGDB_POPULARITY_LABELS } from "../../../src/games/detail-constants";
 import type { GdaGlobalRank } from "../../../src/games/gda";
 import type { GlobalRank } from "../../../src/games/global-ranks";
-import { type GameDetails, IGDB_POPULARITY_LABELS } from "../../../src/games/igdb-details";
+import type { GameDetails } from "../../../src/games/igdb-details";
 import type { SteamPopularity } from "../../../src/games/worldwide-popularity";
 
 let {

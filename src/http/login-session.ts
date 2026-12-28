@@ -51,6 +51,7 @@ export async function issueLoginSession(
   { request, env, requestId, appendCookie }: LoginSessionIo,
   store: SessionStore,
   row: DbSessionRow,
+  savedMember: boolean | null = row.member,
 ): Promise<boolean> {
   try {
     const roster = rosterSqlFor(env);
@@ -59,7 +60,7 @@ export async function issueLoginSession(
         id: row.userId,
         username: row.username,
         avatar: row.avatar,
-        member: row.member,
+        member: savedMember,
       });
     } finally {
       await roster.close?.();

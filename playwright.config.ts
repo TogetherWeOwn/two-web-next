@@ -7,7 +7,7 @@ export default defineConfig({
   globalTeardown: "./e2e/local-global-teardown.ts",
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
-  testIgnore: "**/{staging,watch,explore,kit-parity}/**",
+  testIgnore: "**/{staging,watch,kit-parity}/**",
   fullyParallel: false,
   workers: 1,
   retries: 0,

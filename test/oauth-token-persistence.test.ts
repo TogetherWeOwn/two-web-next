@@ -15,6 +15,7 @@ import joinMigration from "../drizzle/1000_join-attempts-throttle.sql?raw";
 import sessionsMigration from "../drizzle/1022_web-sessions-oauth-journeys.sql?raw";
 import graceMigration from "../drizzle/1030_session-predecessor-grace.sql?raw";
 import rolesCheckedMigration from "../drizzle/1033_session-roles-checked-at.sql?raw";
+import retentionMigration from "../drizzle/1060_account-retention.sql?raw";
 import { withKnownAccount } from "./helpers/known-roster";
 
 const MOD_ROLE = "1546777856984481792";
@@ -296,6 +297,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
   () => {
     const schema = `oauth_proof_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
     const tables = [
+      "account_retention",
+      "account_retention_start",
       "join_attempts",
       "users",
       "web_oauth_journeys",
@@ -316,9 +319,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         sessionsMigration,
         graceMigration,
         rolesCheckedMigration,
+        retentionMigration,
       ])
         for (const stmt of file.split("--> statement-breakpoint"))
-          if (stmt.trim()) await sql.unsafe(stmt);
+          if (stmt.trim()) await sql.unsafe(stmt.replaceAll('"public".', `"${schema}".`));
     });
     beforeEach(async () => {
       await sql.unsafe(`TRUNCATE ${tables.join(", ")}`);

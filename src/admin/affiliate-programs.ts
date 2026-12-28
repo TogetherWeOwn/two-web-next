@@ -5,7 +5,7 @@ import type { Db } from "../db";
 import { affiliateLinkMethods, storeAffiliateConfigs as stores } from "../db/catalog-schema";
 import { affiliateProductUrl, HUMBLE_STORE_KEY, networkLink } from "../games/affiliate";
 import { merchantHttpsUrl } from "../games/deal-links";
-import { DEAL_STORES } from "../games/deal-prices";
+import { DEAL_STORES } from "../games/deal-links";
 import {
   utmParameters,
   validAffiliateTag,

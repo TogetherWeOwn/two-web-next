@@ -73,6 +73,11 @@ export type SyncAttempt = {
 
 export type StaleEventKeysPage = { keys: string[]; deferred: number };
 
+export interface TerminalEventStore extends EventStore {
+  readonly atomicTerminalReason: true;
+  failSync(failure: string | { idempotencyKey: string; reason: string }): Promise<void>;
+}
+
 export interface EventStore {
   observeActiveClaims?: true;
   prepareSync(
@@ -203,5 +208,11 @@ export interface QueueLedger {
   reserved(jobId: string): Promise<void>;
   released(jobId: string, availableAt: Date): Promise<void>;
   dequeued(jobId: string): Promise<void>;
-  failed(jobId: string, kind: string, key: string | null, reason: string): Promise<void>;
+  /** A duplicate retires the live job but leaves the first failure and its alert intact. */
+  failed(
+    jobId: string,
+    kind: string,
+    key: string | null,
+    reason: string,
+  ): Promise<void | "duplicate">;
 }

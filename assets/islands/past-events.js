@@ -53,6 +53,10 @@
     return url.pathname + url.search;
   }
 
+  function needsHistoryRestore(push) {
+    return !push || pageAddress(new URL(window.location.href)) !== renderedAddress;
+  }
+
   function clearDeadline() {
     if (deadlineTimer !== null) {
       if (canTimeout) clearTimeout(deadlineTimer);
@@ -70,8 +74,7 @@
     controller.release();
     root.removeAttribute("aria-busy");
     feedback.textContent = root.dataset.loadError;
-    if (!push || pageAddress(new URL(window.location.href)) !== renderedAddress)
-      window.location.assign(window.location.href);
+    if (needsHistoryRestore(push)) window.location.assign(window.location.href);
   }
 
   function archiveSearch(page, query) {
@@ -136,7 +139,7 @@
     }
     clearDeadline();
     var controller = new AbortController();
-    controller.fromHistory = !push;
+    controller.fromHistory = needsHistoryRestore(push);
     active = controller;
     var focusAtStart = document.activeElement;
     var focusMoved = false;
@@ -241,8 +244,7 @@
       var headers = response?.headers;
       var id = headers?.get?.("x-request-id") ?? headers?.get?.("cf-ray");
       feedback.textContent = root.dataset.loadError + (id ? " Reference: " + id : "");
-      if (!push || pageAddress(new URL(window.location.href)) !== renderedAddress)
-        window.location.assign(window.location.href);
+      if (needsHistoryRestore(push)) window.location.assign(window.location.href);
     } finally {
       controller.release();
       if (active === controller) {

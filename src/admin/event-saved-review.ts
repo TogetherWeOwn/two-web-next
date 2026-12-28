@@ -13,6 +13,8 @@ export type SavedEventReviewRow = {
 const reviewErrors: Record<string, string> = {
   stale:
     "This draft changed after you opened review. You're now looking at the latest saved record — check it over before publishing.",
+  changed:
+    "Nothing was published: this event changed after you opened that page. You're now looking at the latest saved record.",
   location: "Location is blank. Add a location and save.",
   ended: "This event has already ended. Fix the end time and save.",
   dates: "The saved event times can't be read. Fix the times and save.",
@@ -51,7 +53,9 @@ export function savedEventReview(row: SavedEventReviewRow, now: Date, search = "
     }
   }
   const query = new URLSearchParams(search);
-  const errorCode = query.get("publish_error") ?? "";
+  const requestedError = query.get("publish_error") ?? "";
+  // The same Publish sent twice finds its own result, so only a draft can say "Nothing was published".
+  const errorCode = requestedError === "changed" && row.status !== "draft" ? "" : requestedError;
   return {
     href: `/e/${encodeURIComponent(row.eventKey)}?review=1`,
     editHref,
