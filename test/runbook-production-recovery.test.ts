@@ -243,7 +243,11 @@ describe("production recovery steps", () => {
   });
 
   it("call the automatic rollback an attempt, and check before a fix or a revert", () => {
-    expect(read("scripts/deploy.sh")).toMatch(/wrangler rollback "\$prev" .* \|\| true/);
+    expect(read("scripts/deploy.sh")).toContain(
+      'if ! timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes; then\n' +
+        '      echo "The rollback failed. Traffic can be split between $prev and $NEW_VERSION." >&2\n' +
+        "    fi",
+    );
     const merge = flat(section("### Roll back a merge", release));
     const deploys = flat(section("## The deploy", release));
     const migrated = flat(runbook.split("After a deploy that migrated,")[1]!.split("\n### ")[0]!);
