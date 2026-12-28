@@ -25,7 +25,8 @@ concurrency:
 jobs:
   read_ledger:
     name: Read production ledger
-    if: github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main'
+    # The production environment admits only production- tags, so no run of a branch can get in.
+    if: github.repository == 'TogetherWeOwn/two-web-next' && startsWith(github.ref, 'refs/tags/production-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -35,6 +36,12 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+
+      # Not the deploy gate: this read has to work while main is red or has moved on.
+      - name: Check that the tagged commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/on-main.sh
 
       # No dependency cache: this job holds the production database URL, and a cache
       # written by any branch must never feed it.

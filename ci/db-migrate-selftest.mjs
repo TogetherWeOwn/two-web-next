@@ -2045,6 +2045,10 @@ test("read-ledger sees a commit that lands during the read, under a fixed-snapsh
       run("read-ledger", { ...approved, PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64) }),
       /identity did not match/,
     );
+    await assert.rejects(
+      run("read-ledger", { ...approved, GITHUB_REF: "refs/heads/main" }),
+      /production- tag/,
+    );
   });
 });
 

@@ -880,8 +880,8 @@ history stays intact. On connection loss, do not infer commit success. For
 production, do not replay apply to resolve an uncertain commit. Every deploy
 applies migrations first, so stop merges, reruns and manual deploys too.
 
-**Read the ledger first.** This applies nothing. Anyone who can run workflows on `main` can
-start it:
+**Read the ledger first.** This applies nothing. It runs only on a `production-*` tag whose
+commit is on `main`, so it needs the same `GH_TOKEN` as [a deploy](operations/03_release.md):
 
 1. [Clear the production queue](#clear-the-production-queue-before-recovery) and keep the
    hold. The read shares the deploy lock, so it waits for an active deploy and for every
@@ -890,14 +890,25 @@ start it:
    `Pending: <n> (<tags>)` line under `production / apply`, not the one under
    `production / plan`, and pick the tag:
 
-   | Log of the failed run | Tag to read |
+   | Log of the failed run | Migration tag to read |
    |---|---|
    | `Pending: <n> (<tags>)` under `production / apply` | The last tag. An apply commits all its pending migrations or none, so that tag answers for all of them. |
    | `Pending: 0` under `production / apply` | None. The ledger already had every migration of that commit, so nothing was uncertain. Skip the read. |
    | No such line, or no log | The last migration of the run's commit: `git show <head-sha>:drizzle/meta/_journal.json \| jq -r '.entries[-1].tag'`. Here only `COMMITTED` settles the run. |
 
-3. Run `gh workflow run read-migration-ledger.yml --ref main -f tag=<tag>` and open the
-   log of [that run](../.github/workflows/read-migration-ledger.yml).
+3. Give the head of `main` a new `production-` tag and start
+   [the read](../.github/workflows/read-migration-ledger.yml) on it. The tag deploys nothing,
+   and `main` may be red. An older commit can give `NOT A KNOWN PREFIX`, because its
+   journal lacks newer migrations. `<migration-tag>` is the tag from step 2.
+
+   ```sh
+   ref=production-$(date -u +%Y%m%d-%H%M%S)
+   gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$ref" -f sha="$(gh api 'repos/{owner}/{repo}/commits/main' --jq .sha)"
+   gh workflow run read-migration-ledger.yml --ref "$ref" -f tag=<migration-tag>
+   ```
+
+   If the job is skipped or stops before `Read the ledger`, the ref is not such a tag or
+   its commit is not on `main`. That says nothing about the migration.
 4. Act on the `Ledger result` line:
 
 | Result | Run | Meaning and next step |
@@ -906,8 +917,8 @@ start it:
 | `NOT COMMITTED`, and the log had the `Pending` line with tags | green | That apply ended and nothing from it is in. If no other run is uncertain, fix the cause, then deploy again. A new deploy applies the same migrations. |
 | `NOT COMMITTED`, and the log had no such line | green | Not settled. The script may have outlived its run and can still start to migrate. Keep the hold and escalate to the authorized database operator. |
 | `UNDECIDED` | red | A session held the migration lock during the read. Read again after it ends. If it stays, escalate. |
-| `NOT A KNOWN PREFIX` | red | The ledger does not match the journal on `main`. Do not deploy. Escalate, and reconcile it with the failed run's log. |
-| `UNREADABLE`, or no result | red | You know nothing new. Do not deploy. Escalate if a second read fails too, or if the journal on `main` no longer has the tag. |
+| `NOT A KNOWN PREFIX` | red | The ledger does not match the journal of the tagged commit. If that was not the head of `main`, read again on it. Do not deploy. Escalate, and reconcile it with the failed run's log. |
+| `UNREADABLE`, or no result | red or skipped | You know nothing new. Do not deploy. Escalate if a second read fails too, or if the journal on `main` no longer has the tag. |
 
 Do not change the identity pin, edit the ledger or replay to force a result.
 

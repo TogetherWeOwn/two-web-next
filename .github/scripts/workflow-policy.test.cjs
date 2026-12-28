@@ -145,7 +145,7 @@ test("a job gets the production environment only on a production- tag", () => {
   const found = productionJobs(workflows);
   assert.deepEqual(
     found.map(({ name }) => name),
-    ["deploy-production.yml deploy_production"],
+    ["deploy-production.yml deploy_production", "read-migration-ledger.yml read_ledger"],
   );
   assert.deepEqual(operations, ["deploy", "privacy-edge-attach", "privacy-edge-detach"]);
   for (const { name, block } of found) {
@@ -299,7 +299,46 @@ test("each operation checks its commit once, before a step reads a secret", () =
   }
 });
 
-test("a privacy operation stops unless its commit is on main", (t) => {
+const ledgerRules = (text) => {
+  const block = jobs(text).read_ledger;
+  const all = steps(block);
+  const onMain = all.findIndex(
+    (step) =>
+      /^ {8}run: bash \.github\/scripts\/on-main\.sh$/m.test(step) &&
+      !/^(?: {8})?(?:if|continue-on-error):/m.test(step),
+  );
+  const secret = all.findIndex((step) => /secrets\./.test(step));
+  const group = (from) => /^concurrency:\n(?: {2}.*\n)+/m.exec(from)?.[0];
+  return {
+    "checks its commit before a secret": onMain >= 0 && onMain < secret && !/^ {4}continue-on-error:/m.test(header(block)),
+    "gives the secret only to the read":
+      all.filter((step) => /secrets\./.test(step)).length === 1 &&
+      /^ {8}run: node ci\/db-migrate\.mjs read-ledger$/m.test(all[secret]),
+    "has a read-only token": /^permissions:\n  contents: read\n(?! )/m.test(text) && !/^ {4}permissions:/m.test(block),
+    "takes the deploy lock": Boolean(group(text)) && group(text) === group(workflow("deploy-production.yml")),
+  };
+};
+
+test("the ledger read runs only for a commit on main, reads only, and takes the deploy lock", () => {
+  const text = workflow("read-migration-ledger.yml");
+  assert.deepEqual(triggers(text), ["workflow_dispatch"]);
+  for (const [rule, holds] of Object.entries(ledgerRules(text))) assert.ok(holds, rule);
+  const run = "        run: bash .github/scripts/on-main.sh\n";
+  for (const [rule, from, to] of [
+    ["checks its commit before a secret", run, ""],
+    ["checks its commit before a secret", run, `        if: false\n${run}`],
+    ["checks its commit before a secret", run, `        continue-on-error: true\n${run}`],
+    ["checks its commit before a secret", run, `${run}        # \${{ secrets.TOKEN }}\n`],
+    ["gives the secret only to the read", "db-migrate.mjs read-ledger", "db-migrate.mjs apply"],
+    ["has a read-only token", "  contents: read\n", "  contents: read\n  actions: write\n"],
+    ["takes the deploy lock", "two-web-next-production", "ledger"],
+  ]) {
+    assert.ok(text.includes(from), from);
+    assert.equal(ledgerRules(text.replace(from, to))[rule], false, `${rule}: ${to}`);
+  }
+});
+
+test("a privacy operation or ledger read stops unless its commit is on main", (t) => {
   const bin = mkdtempSync(join(tmpdir(), "on-main-"));
   t.after(() => rmSync(bin, { recursive: true }));
   const sha = "a".repeat(40);
