@@ -264,13 +264,29 @@ new key.
 ### Turn delivery off
 
 Set `ACCOUNT_PRICE_ALERTS_ENABLED` (or `GDA_ENABLED`) to exactly `"false"` in
-`wrangler.jobs.jsonc` and deploy. Do not just remove the var: `keep_vars`
-retains the deployed value. Confirm the value on the active version in the
-Cloudflare dashboard (the Worker's Settings, Variables and Secrets). To stop new alert passes without a deploy, delete
-the jobs copy of the token. The new version serves later invocations; a pass
-already running keeps the token it read and may send DMs for up to its
-10-minute budget:
-`npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
+`wrangler.jobs.jsonc` and deploy. This stops Discord and email.
+
+| | Setting | Jobs Worker | Wrangler option |
+| --- | --- | --- | --- |
+| Staging | top-level `vars` | `two-web-jobs` | `--env=""` |
+| Production | `env.production.vars` | `two-web-jobs-production` | `--env production` |
+
+On production, `Deploy production` ships the setting. Do not just remove the var:
+`keep_vars` retains the deployed value. Confirm the value on the active version in the
+Cloudflare dashboard (the Worker's Settings, Variables and Secrets).
+
+A pass already running keeps the settings and secrets it read, and may send for up
+to 10 minutes after its cron handler started. Wait 15 minutes after the new version is
+active before you rely on the pause.
+
+**Before `ALERT_STOP_SECRET` changes, `ACCOUNT_PRICE_ALERTS_ENABLED="false"` is the
+required pause.** Both channels sign their links with that secret.
+
+To stop only Discord, without a deploy, delete the jobs copy of the token:
+`npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`,
+or with `--env production` on production. The same 10 minutes apply. Email does not
+read that token, so it keeps sending links signed with the current `ALERT_STOP_SECRET`.
+Never use this as the pause for changing that secret.
 
 ## Readiness (jobs has no fetch handler)
 
