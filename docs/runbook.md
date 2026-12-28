@@ -403,7 +403,8 @@ undo it: a deploy puts its own commit live, and an attach restores the `/privacy
 
 `Deploy production` runs share the `two-web-next-production` lock. A manual
 `wrangler rollback` runs outside it, so the lock neither delays the rollback nor
-protects it from the next run.
+protects it from the next run. A `Read migration ledger` run takes the same lock for a
+minute or two. It applies nothing, and the list below does not show it.
 
 1. **Hold new runs.** Ask everyone to pause merges to `main`, manual dispatches and
    reruns of old runs. Keep this hold until [the recovery is
