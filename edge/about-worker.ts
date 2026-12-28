@@ -65,7 +65,7 @@ export default {
       cache = await caches.open("two-about-html");
       const hit = await cache.match(key);
       if (hit && isPublicDocument(hit, env.APP_URL)) return outgoing(hit, request, "HIT");
-      if (hit?.body) ctx.waitUntil(hit.body.cancel());
+      if (hit?.body) ctx.waitUntil(hit.body.cancel().catch(() => undefined));
     } catch {
       console.warn("About edge cache read unavailable");
     }

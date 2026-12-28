@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import { textareaInitialText } from "../../../src/admin/event-text";
 import {
   MEMBER_PROFILE_ISLAND,
   PROFILE_AVATAR_TESTID,
@@ -353,7 +354,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             id={PROFILE_FIELD_IDS.bio}
             name="bio"
             rows="4"
-            value={form.bio}
+            value={textareaInitialText(form.bio)}
             aria-invalid={errors?.bio ? "true" : undefined}
             aria-describedby={errors?.bio
               ? `${PROFILE_BIO_HINT_ID} ${PROFILE_BIO_COUNT_ID} ${PROFILE_ERROR_IDS.bio}`
@@ -371,7 +372,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             id={PROFILE_FIELD_IDS.games_text}
             name="games_text"
             rows="4"
-            value={form.games_text}
+            value={textareaInitialText(form.games_text)}
             aria-invalid={gamesError ? "true" : undefined}
             aria-describedby={gamesError
               ? `${PROFILE_GAMES_TEXT_HINT_ID} ${PROFILE_GAMES_TEXT_COUNT_ID} ${PROFILE_ERROR_IDS.games_text}`
