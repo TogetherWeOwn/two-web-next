@@ -2,12 +2,15 @@
 // that `wrangler versions upload --secrets-file` reads. WEB_SECRET_UPDATES holds an
 // UPDATE_ID and the names and new values. The operator types the same ID and names to start
 // the run. Names alone cannot tell an old update from a new one for the same secret.
-// With `--unused`, reads `wrangler versions list --json` and refuses an ID that a listed
-// version already used. That list has only the last 10 versions, so an ID also expires.
-// With `--last-upload`, prints the ID of the last version in that list if a rotation made it.
+// With `--history`, reads `[versions, deployments]`, the JSON that `wrangler versions list` and
+// `wrangler deployments list` print. An upload keeps every secret that it does not set from the
+// upload before it, live or not. So a rotation must replace what an earlier one uploaded after
+// the live version, and any other deploy must wait for that. `versions list` has only the last
+// 10 versions. A rotation with an ID that one of them used is refused too, and an ID expires.
 // Errors never quote WEB_SECRET_UPDATES: it can hold a value where a name belongs.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { latestDeployment } from "./gradual-promote/gradual-promote.mjs";
 
 export const WEB_SECRETS = new Set([
   "ALERT_STOP_SECRET",
@@ -42,25 +45,43 @@ function assertUpdateId(id, now) {
   }
 }
 
-export const updateMessage = (id) => `rotate-web-secrets ${id}`;
+const splitNames = (text) => [...new Set((text ?? "").split(/[\s,]+/).filter(Boolean))].sort();
 
-export function assertUnusedUpdate(versions, id) {
-  if (!Array.isArray(versions)) throw new Error("the list of Worker versions is not readable");
-  if (versions.some((v) => v?.annotations?.["workers/message"] === updateMessage(id))) {
-    throw new Error("a version with this update_id exists. Store the new values with a new one");
-  }
+// scripts/deploy.sh writes the message `rotate-web-secrets <id> <names>`. Without names it can
+// be about any secret.
+function rotation(version) {
+  const message = version?.annotations?.["workers/message"] ?? "";
+  const [, id, names] = /^rotate-web-secrets (\S+)([^]*)$/.exec(message) ?? [];
+  return id && { id, names: names.trim() ? splitNames(names) : [...WEB_SECRETS] };
 }
 
-// Wrangler lists the oldest version first.
-export function lastUploadIfRotation(versions) {
+export function assertHistory([versions, deployments], rotating, typedNames, typedId) {
   if (!Array.isArray(versions)) throw new Error("the list of Worker versions is not readable");
-  const last = versions.at(-1);
-  return last?.annotations?.["workers/message"]?.startsWith(updateMessage("")) ? last.id : "";
+  if (rotating && versions.some((version) => rotation(version)?.id === typedId)) {
+    throw new Error("a version with this update_id exists. Store the new values with a new one");
+  }
+  const live = latestDeployment(deployments).versions.map((v) => v.version_id);
+  if (live.length === 0) throw new Error("the live version is not readable");
+  // Wrangler lists the oldest version first. In a split, count from the older live version. A
+  // live version that is not in the list (-1) is older than all of it.
+  const oldest = Math.min(...live.map((id) => versions.findIndex((version) => version.id === id)));
+  const later = versions.slice(oldest + 1);
+  const pending = splitNames(later.flatMap((version) => rotation(version)?.names ?? []).join());
+  const missing = rotating
+    ? pending.filter((name) => !splitNames(typedNames).includes(name))
+    : pending;
+  if (missing.length === 0) return;
+  const why = `an earlier rotation of ${missing} is not live at 100%, and this run would ship its value`;
+  throw new Error(
+    rotating
+      ? `${why}. Store ${missing} as well, with the value that it must have now`
+      : `${why}. Start a rotation instead. It deploys main too`,
+  );
 }
 
 export function webSecretUpdates(updates, typedNames, typedId, now = Date.now()) {
   assertUpdateId(typedId, now);
-  const names = [...new Set((typedNames ?? "").split(/[\s,]+/).filter(Boolean))].sort();
+  const names = splitNames(typedNames);
   if (names.length === 0) throw new Error("secret_names is empty");
   for (const name of names) {
     if (!WEB_SECRETS.has(name)) throw new Error(`secret_names: ${name} cannot be changed here`);
@@ -105,16 +126,17 @@ export function webSecretUpdates(updates, typedNames, typedId, now = Date.now())
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const { WEB_SECRET_UPDATES, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID } = process.env;
-    if (process.argv[2] === "--unused") {
-      assertUnusedUpdate(JSON.parse(readFileSync(0, "utf8")), WEB_SECRET_UPDATE_ID);
-    } else if (process.argv[2] === "--last-upload") {
-      process.stdout.write(lastUploadIfRotation(JSON.parse(readFileSync(0, "utf8"))));
+    if (process.argv[2] === "--history") {
+      const rotating = process.env.ROTATE_WEB_SECRETS === "true";
+      const history = JSON.parse(readFileSync(0, "utf8"));
+      assertHistory(history, rotating, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID);
     } else {
       const secrets = webSecretUpdates(WEB_SECRET_UPDATES, WEB_SECRET_NAMES, WEB_SECRET_UPDATE_ID);
       process.stdout.write(JSON.stringify(secrets));
     }
   } catch (error) {
-    console.error(`::error::Refusing to change web Worker secrets: ${error.message}`);
+    const task = process.argv[2] === "--history" ? "deploy" : "change web Worker secrets";
+    console.error(`::error::Refusing to ${task}: ${error.message}`);
     process.exitCode = 1;
   }
 }

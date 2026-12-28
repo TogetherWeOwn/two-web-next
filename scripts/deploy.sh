@@ -45,29 +45,17 @@ elif [ -n "${WEB_SECRET_NAMES:-}${WEB_SECRET_UPDATE_ID:-}" ]; then
   exit 2
 fi
 unset WEB_SECRET_UPDATES
-if [ -n "$secret_updates" ]; then
-  npx wrangler versions list --env production --name "$worker" --json |
-    node ci/web-secret-updates.mjs --unused
-else
-  # An upload keeps the secrets of the upload before it, live or not. So after a failed
-  # rotation, any other deploy would ship its values. Deploys can already be waiting.
-  rotated="$(npx wrangler versions list --env production --name "$worker" --json |
-    node ci/web-secret-updates.mjs --last-upload)"
-  if [ -n "$rotated" ]; then
-    live="$(npx wrangler deployments list --env production --name "$worker" --json |
-      node ci/gradual-promote/gradual-promote.mjs --capture-rollback-target)" || live=""
-    if [ "$live" != "$rotated" ]; then
-      echo "The last upload, $rotated, is a secret rotation that is not live at 100%." >&2
-      echo "Refusing to deploy: this run would ship its secret values. Start a rotation instead." >&2
-      echo "It deploys main too. See \"Secret rotation pointer\" in docs/runbook.md." >&2
-      exit 1
-    fi
-  fi
+versions="$(npx wrangler versions list --env production --name "$worker" --json)"
+deployments="$(npx wrangler deployments list --env production --name "$worker" --json)"
+# Deploys can already be waiting when a rotation fails.
+if ! node ci/web-secret-updates.mjs --history <<<"[$versions,$deployments]"; then
+  echo "See \"Secret rotation pointer\" in docs/runbook.md." >&2
+  exit 1
 fi
 
 leak_warning() {
   [ -n "$secret_updates" ] || return 0
-  echo "The version with the new secret values is \"rotate-web-secrets $WEB_SECRET_UPDATE_ID\", tag $1." >&2
+  echo "The message of the version with the new secret values starts with \"rotate-web-secrets $WEB_SECRET_UPDATE_ID\". Its tag is $1." >&2
   echo "If an old value leaked, do NOT run wrangler rollback: older versions still have it." >&2
   echo "Follow \"Recover a failed rotation after a leak\" in docs/runbook.md." >&2
 }
@@ -100,7 +88,7 @@ upload_version() (
   trap 'rm -f "$secrets_file"' EXIT
   printf '%s' "$secret_updates" >"$secrets_file"
   npx wrangler versions upload --config "$1" --tag "$2" --secrets-file "$secrets_file" \
-    --message "rotate-web-secrets $WEB_SECRET_UPDATE_ID"
+    --message "rotate-web-secrets $WEB_SECRET_UPDATE_ID $WEB_SECRET_NAMES"
 )
 
 deploy_production() {

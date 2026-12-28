@@ -2500,6 +2500,9 @@ cannot remove a secret.
    `{"UPDATE_ID": "20260131T235959Z", "SESSION_SECRET": "<new value>"}`. Then store it in the
    `production` Environment:
    `gh secret set PRODUCTION_WORKER_SECRET_UPDATES --env production < <file>`.
+   If an earlier rotation is not live at 100%, include every name that it set, each with the
+   value that it must have now. The upload would keep the earlier rotation's value for a name
+   that you leave out, so the run stops and lists the missing names.
 3. Start the run. Give the same ID and names, never a value. Several names go in one run,
    separated by commas:
    `gh workflow run deploy-production.yml --ref main -f operation=rotate-web-secrets -f update_id=<id> -f secret_names=SESSION_SECRET`.
@@ -2519,8 +2522,9 @@ cannot remove a secret.
 
 A Worker version keeps the secrets it was uploaded with, so `wrangler rollback` to an older
 version also brings back that version's secrets. A new upload keeps the secrets of the upload
-before it, live or not. So while the last upload is a rotation that is not live at 100%, every
-other deploy stops before the build. A rotation still runs, and it deploys `main` too.
+before it, live or not. So while a rotation that was uploaded after the live version is not
+live at 100%, every other deploy stops before the build. A rotation still runs if it sets every
+name of the earlier one again, and it deploys `main` too. The check sees the last 10 versions.
 
 - **The old value leaked:** never restore a version from before the rotation, also when
   another section or a log says to roll back. After a green rotation, rotate again with another
@@ -2528,6 +2532,7 @@ other deploy stops before the build. A rotation still runs, and it deploys `main
   the upload, follow [the leak recovery](#recover-a-failed-rotation-after-a-leak).
 - **The old value is safe:** rotate again with the old value. For a faster stop, roll back to
   the version from step 1 first. Rotate back anyway, because the next upload has the new value.
+  You cannot read the old value from Cloudflare. If nobody has it, use another new value.
 - **The promotion failed and the old value is safe:** the script tries to restore the previous
   version, with the old value. That can fail, so
   [check which version is live](#check-the-live-version) and roll back if traffic is split. Then rotate
@@ -2549,8 +2554,8 @@ and then stops with
    value, revoke it now.
 2. **Find both versions.** `npx --no-install wrangler deployments status --name two-web-next-production --json`
    shows what is live. `npx --no-install wrangler versions list --name two-web-next-production`
-   shows the rotated version: its message is `rotate-web-secrets <id>`, with the ID of this
-   rotation. Trust no other version, unless you know that it was uploaded with the new value.
+   shows the rotated version: its message starts with `rotate-web-secrets <id>`, with the ID of
+   this rotation. Trust no other version, unless you know that it was uploaded with the new value.
 
    **If no version has this ID,** the run failed before the upload, for example in the release
    gate, the build or a migration. It moved no traffic, so a leaked value that was live still is.
@@ -2585,8 +2590,8 @@ and then stops with
    The status must show only the rotated version, at 100%. The smoke must pass: it uses ordinary
    traffic. Try what uses the secret too. If one of these fails, do not go back: do step 5.
 5. **If the rotated version does not work,** keep the traffic as it is and fix the cause. For a
-   code problem, merge only the fix. Do not start `operation=deploy` for it: while the last
-   upload is a rotation that is not live at 100%, it stops before the build. Start a rotation
+   code problem, merge only the fix. Do not start `operation=deploy` for it: while the rotated
+   version is not live at 100%, it stops before the build. Start a rotation of the same names
    with a new ID instead, also for a code fix. What happens next depends on the traffic:
    - **Only the rotated version is live, at 100%:** the leaked value is out of use. The new
      rotation runs as usual, and its rollback returns to the rotated version. When it is green,

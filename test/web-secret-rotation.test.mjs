@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { WEB_SECRETS, webSecretUpdates } from "../ci/web-secret-updates.mjs";
+import { assertHistory, WEB_SECRETS, webSecretUpdates } from "../ci/web-secret-updates.mjs";
 
 const COMMIT = "a".repeat(40);
 const TAG = `${COMMIT}-42-1`;
@@ -41,7 +41,7 @@ function production(secrets = ["SESSION_SECRET", "DISCORD_CLIENT_SECRET", "DISCO
   const calls = join(dir, "calls.jsonl");
   const state = join(dir, "state.json");
   mkdirSync(bin);
-  const old = { id: PREV, annotations: { "workers/tag": `${"b".repeat(40)}-41-1` } };
+  const old = { id: PREV, values: {}, annotations: { "workers/tag": `${"b".repeat(40)}-41-1` } };
   writeFileSync(state, JSON.stringify({ secrets, versions: [old], traffic: { [PREV]: 100 } }));
   const command = (name, body) => {
     writeFileSync(join(bin, name), body);
@@ -67,9 +67,11 @@ fs.appendFileSync(process.env.CALLS, JSON.stringify(call) + "\\n");
 const versions = () => Object.entries(state.traffic).map(([version_id, percentage]) => ({ version_id, percentage }));
 if (topic === "versions" && action === "upload") {
   const id = String(state.versions.length + 1).repeat(8) + "-1111-4111-8111-111111111111";
-  state.versions.push({ id, annotations: { "workers/tag": after("--tag"), "workers/message": after("--message") } });
+  // Secrets that an upload leaves out come from the upload before it, live or not.
+  const values = { ...state.versions.at(-1).values, ...call.secrets };
+  state.versions.push({ id, values, annotations: { "workers/tag": after("--tag"), "workers/message": after("--message") } });
 } else if (topic === "versions" && action === "list") {
-  console.log(JSON.stringify(state.versions));
+  console.log(JSON.stringify(state.versions.slice(-10)));
 } else if (topic === "versions" && action === "deploy") {
   state.traffic = Object.fromEntries(args.filter((arg) => arg.includes("@")).map((arg) => arg.split("@")).map(([id, share]) => [id, Number(share)]));
 } else if (topic === "deployments" && action === "list") {
@@ -114,6 +116,7 @@ esac
     const wrangler = made
       .filter(({ command }) => command === "npx")
       .map(({ args }) => args.join(" "));
+    const { traffic, versions } = JSON.parse(readFileSync(state, "utf8"));
     return {
       status: result.status,
       output: result.stdout + result.stderr,
@@ -122,7 +125,8 @@ esac
       upload: made.find(({ args }) => args.join(" ").startsWith("wrangler versions upload")),
       wrangler,
       moves: wrangler.filter((line) => /versions deploy|rollback/.test(line)),
-      traffic: JSON.parse(readFileSync(state, "utf8")).traffic,
+      traffic,
+      live: versions.filter(({ id }) => traffic[id]).map(({ values }) => values),
     };
   };
   return {
@@ -159,7 +163,12 @@ describe("operation=rotate-web-secrets", () => {
     expect(run.status, run.output).toBe(0);
     expect(run.upload.secrets).toEqual({ SESSION_SECRET: VALUE });
     expect(run.upload.args).toEqual(
-      expect.arrayContaining(["--tag", TAG, "--message", `rotate-web-secrets ${ID}`]),
+      expect.arrayContaining([
+        "--tag",
+        TAG,
+        "--message",
+        `rotate-web-secrets ${ID} SESSION_SECRET`,
+      ]),
     );
     expect(run.moves).toEqual([
       expect.stringContaining(`${PREV}@95 ${NEW}@5`),
@@ -223,13 +232,59 @@ describe("operation=rotate-web-secrets", () => {
     expect(site.deploy({ ...rotate, SMOKE_STATUS: "1" }).traffic).toEqual({ [PREV]: 100 });
     const waiting = site.deploy({ GITHUB_RUN_ID: "43" });
     expect(waiting.status).not.toBe(0);
-    expect(waiting.output).toContain(`${NEW}, is a secret rotation that is not live at 100%`);
+    expect(waiting.output).toContain("an earlier rotation of SESSION_SECRET is not live at 100%");
     expect([waiting.built, waiting.upload, waiting.moves]).toEqual([false, undefined, []]);
 
     expect(site.deploy({ ...rotateLater, GITHUB_RUN_ID: "44" }).status).toBe(0);
     const next = site.deploy({ GITHUB_RUN_ID: "45" });
     expect(next.status, next.output).toBe(0);
     expect(site.deploy({ GITHUB_RUN_ID: "46" }).status).toBe(0);
+  });
+
+  const gdaOnly = (id, more = {}) => ({
+    ROTATE_WEB_SECRETS: "true",
+    WEB_SECRET_NAMES: ["GDA_ENABLED", ...Object.keys(more)].join(", "),
+    WEB_SECRET_UPDATE_ID: id,
+    WEB_SECRET_UPDATES: stored({ GDA_ENABLED: "false", ...more }, id),
+  });
+
+  it("keeps a rotation of another secret from shipping the values of a failed one", () => {
+    const site = production();
+    site.deploy({ ...rotate, SMOKE_STATUS: "1" });
+    const other = site.deploy({ ...gdaOnly(LATER_ID), GITHUB_RUN_ID: "43" });
+    expect(other.status).not.toBe(0);
+    expect(other.output).toContain("Store SESSION_SECRET as well");
+    expect([other.built, other.upload, other.moves]).toEqual([false, undefined, []]);
+    expect(other.live).toEqual([{}]);
+
+    // A second failure leaves both names to replace, also for a rotation of the first alone.
+    const both = gdaOnly(LATER_ID, { SESSION_SECRET: `${VALUE}-old` });
+    site.deploy({ ...both, GITHUB_RUN_ID: "44", SMOKE_STATUS: "1" });
+    const id = updateId(30_000);
+    const first = { ...rotate, WEB_SECRET_UPDATE_ID: id };
+    first.WEB_SECRET_UPDATES = stored({ SESSION_SECRET: VALUE }, id);
+    const partial = site.deploy({ ...first, GITHUB_RUN_ID: "45" });
+    expect(partial.output).toContain("Store GDA_ENABLED as well");
+    const done = site.deploy({
+      ...gdaOnly(id, { SESSION_SECRET: `${VALUE}-old` }),
+      GITHUB_RUN_ID: "46",
+    });
+    expect(done.status, done.output).toBe(0);
+    expect(done.live).toEqual([{ GDA_ENABLED: "false", SESSION_SECRET: `${VALUE}-old` }]);
+    expect(site.deploy({ GITHUB_RUN_ID: "47" }).status).toBe(0);
+    expect(site.deploy({ ...gdaOnly(updateId(20_000)), GITHUB_RUN_ID: "48" }).status).toBe(0);
+  });
+
+  it("still knows a rotation that was rolled back after a later deploy", () => {
+    const site = production();
+    expect(site.deploy(rotate).status).toBe(0);
+    expect(site.deploy({ GITHUB_RUN_ID: "43" }).status).toBe(0);
+    site.shell(`npx wrangler rollback ${PREV}`);
+    for (const env of [{}, gdaOnly(LATER_ID)]) {
+      const run = site.deploy({ ...env, GITHUB_RUN_ID: "44" });
+      expect(run.output).toContain("an earlier rotation of SESSION_SECRET is not live at 100%");
+      expect([run.status, run.upload, run.live]).toEqual([1, undefined, [{}]]);
+    }
   });
 
   it("can add a required secret that the Worker lacks, and only then deploys without it", () => {
@@ -358,6 +413,36 @@ describe("recovery of a failed rotation after a leak", () => {
       [version(3)]: 50,
     });
     expect(site.shell(`safe=${version(3)}\n${promote}`).traffic).toEqual({ [version(3)]: 100 });
+  });
+});
+
+describe("the history of uploads", () => {
+  const upload = (id, message) => ({ id, annotations: { "workers/message": message } });
+  const failed = upload("failed", `rotate-web-secrets ${ID} SESSION_SECRET`);
+  const serve = (...ids) => [
+    { created_on: "1", versions: ids.map((version_id) => ({ version_id })) },
+  ];
+
+  it.each([
+    ["the live version is older than the whole list", [failed], serve("gone")],
+    ["the older part of a split is older than the whole list", [failed], serve("gone", "failed")],
+    [
+      "a rotation names no secret",
+      [upload("old"), upload("x", "rotate-web-secrets x")],
+      serve("old"),
+    ],
+    ["no version is live", [failed], serve()],
+    ["there is no deployment", [failed], []],
+    ["the versions are not a list", {}, serve("failed")],
+  ])("stops an ordinary deploy when %s", (_case, versions, deployments) => {
+    expect(() => assertHistory([versions, deployments], false)).toThrow();
+  });
+
+  it.each([
+    ["only the rotated version is live", [upload("old"), failed], serve("failed")],
+    ["no upload was a rotation", [upload("old"), upload("new")], serve("old", "new")],
+  ])("allows an ordinary deploy when %s", (_case, versions, deployments) => {
+    expect(() => assertHistory([versions, deployments], false)).not.toThrow();
   });
 });
 
