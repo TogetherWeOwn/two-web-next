@@ -129,10 +129,12 @@ export async function listPublishedFeatured(
   db: Db,
   now = new Date(),
   status?: { saturated: boolean },
+  onSelect?: () => void,
 ): Promise<PublishedFeatured[]> {
   return withPublishedFeaturedRead(() =>
     db.transaction(async (tx) => {
       await tx.execute(featuredTimeoutGuard());
+      onSelect?.();
       const rows = await tx
         .select({
           id: featuredContents.id,
