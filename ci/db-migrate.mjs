@@ -193,15 +193,21 @@ function pendingAfterPrefix(applied, migrations) {
 }
 
 async function readLedger(connection, migrations) {
-  // Read the lock before the ledger: Postgres releases it only after the commit is
-  // visible, so a free lock means the next read sees how that apply ended.
-  const [lock] = await connection`select exists (
-    select from pg_catalog.pg_locks
-    where locktype = 'advisory' and granted and objsubid = 1
-      and database = (select oid from pg_catalog.pg_database where datname = current_database())
-      and classid::bigint = 0 and objid::bigint = ${webMigrationLockKey}
-  ) as held`;
-  return { held: lock.held, pending: await pendingMigrations(connection, migrations) };
+  const lockHeld = async () => {
+    const [lock] = await connection`select exists (
+      select from pg_catalog.pg_locks
+      where locktype = 'advisory' and granted and objsubid = 1
+        and database = (select oid from pg_catalog.pg_database where datname = current_database())
+        and classid::bigint = 0 and objid::bigint = ${webMigrationLockKey}
+    ) as held`;
+    return lock.held;
+  };
+  // Before the ledger: Postgres releases the lock only after the commit is visible, so a
+  // free lock means the ledger shows how that apply ended. After it: another apply can
+  // take the lock while the ledger read waits.
+  const heldBefore = await lockHeld();
+  const pending = await pendingMigrations(connection, migrations);
+  return { held: heldBefore || (await lockHeld()), pending };
 }
 
 // Settles an apply that lost its connection. An apply commits all its pending
@@ -214,7 +220,7 @@ async function reportLedger({ held, pending }, migrations, tag, summary) {
   const committed = !pending.some((entry) => entry.tag === tag);
   if (!committed && held)
     refuse(
-      `Ledger result: UNDECIDED. ${tag} is not in the ledger, but a session still holds the migration lock and can commit it. Read again after it ends.`,
+      `Ledger result: UNDECIDED. ${tag} is not in the ledger, but a session held the migration lock during this read and can commit it. Read again after it ends.`,
     );
   await summary(`Ledger result: ${committed ? "COMMITTED" : "NOT COMMITTED"} (${tag}).`);
   return pending;

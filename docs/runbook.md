@@ -474,8 +474,9 @@ Use the first row that matches:
 | --- | --- |
 | `jobs` is empty, or the `Deploy production` step is `skipped` | Never started. |
 | The log has `Web migrations: production / apply` and, after it, `Post-check: zero pending web migrations.` | Transaction finished. This does not prove that the schema changed: `Pending: 0` after the apply line means that there was nothing to apply. |
+| The log has `Web migrations: production / apply` and, after it, `Pending: 0`, but no post-check line | Nothing to apply. The ledger already had every migration of that commit. |
 | The whole log is there, has no `Web migrations: production / apply` line, and the step ended by itself with `Process completed with exit code` | Stopped before apply. |
-| Anything else: an apply line without the post-check line, a step cancelled before the apply line, or a missing or incomplete job record or log | **Uncertain.** |
+| Anything else: any other apply line without the post-check line, a step cancelled before the apply line, or a missing or incomplete job record or log | **Uncertain.** |
 
 A step cancelled before the apply line is uncertain because a cancel stops the step's
 shell, not the script. The script can go on to migrate after the log stops.
@@ -861,21 +862,31 @@ applies migrations first, so stop merges, reruns and manual deploys too.
 **Read the ledger first.** This applies nothing. Anyone who can run workflows on `main` can
 start it:
 
-1. Keep the failed run's log. It holds the pre-migration PITR timestamp and a
-   `Pending: <n> (<tags>)` line under `production / apply`. Copy the last tag. An apply
-   commits all its pending migrations or none, so that tag answers for all of them.
-2. Run `gh workflow run read-migration-ledger.yml --ref main -f tag=<last-pending-tag>`
-   and open the run's log. [The workflow](../.github/workflows/read-migration-ledger.yml)
-   does not wait behind queued deploys.
-3. Act on the `Ledger result` line:
+1. [Clear the production queue](#clear-the-production-queue-before-recovery) and keep the
+   hold. The read shares the deploy lock, so it waits for an active deploy and for every
+   deploy that was queued before it. Those deploys apply migrations.
+2. Keep the failed run's log, which holds the pre-migration PITR timestamp. Find the
+   `Pending: <n> (<tags>)` line under `production / apply`, not the one under
+   `production / plan`, and pick the tag:
+
+   | Log of the failed run | Tag to read |
+   |---|---|
+   | `Pending: <n> (<tags>)` under `production / apply` | The last tag. An apply commits all its pending migrations or none, so that tag answers for all of them. |
+   | `Pending: 0` under `production / apply` | None. The ledger already had every migration of that commit, so nothing was uncertain. Skip the read. |
+   | No such line, or no log | The last migration of the run's commit: `git show <head-sha>:drizzle/meta/_journal.json \| jq -r '.entries[-1].tag'`. Here only `COMMITTED` settles the run. |
+
+3. Run `gh workflow run read-migration-ledger.yml --ref main -f tag=<tag>` and open the
+   log of [that run](../.github/workflows/read-migration-ledger.yml).
+4. Act on the `Ledger result` line:
 
 | Result | Run | Meaning and next step |
 |---|---|---|
-| `COMMITTED` | green | The migrations are in. Merges and deploys can resume; the next apply skips them. |
-| `NOT COMMITTED` | green | Nothing from that apply is in, and nothing can still commit it. Fix the cause, then deploy again. |
-| `UNDECIDED` | red | A session still holds the migration lock. Read again after it ends. If it stays, escalate to the authorized database operator. |
+| `COMMITTED` | green | The migrations are in. If no other run is uncertain, deploys can resume. The next apply skips these migrations. |
+| `NOT COMMITTED`, and the log had the `Pending` line with tags | green | That apply ended and nothing from it is in. If no other run is uncertain, fix the cause, then deploy again. A new deploy applies the same migrations. |
+| `NOT COMMITTED`, and the log had no such line | green | Not settled. The script may have outlived its run and can still start to migrate. Keep the hold and escalate to the authorized database operator. |
+| `UNDECIDED` | red | A session held the migration lock during the read. Read again after it ends. If it stays, escalate. |
 | `NOT A KNOWN PREFIX` | red | The ledger does not match the journal on `main`. Do not deploy. Escalate, and reconcile it with the failed run's log. |
-| `UNREADABLE`, or no result | red | You know nothing new. Do not deploy. Escalate if a second read fails too. |
+| `UNREADABLE`, or no result | red | You know nothing new. Do not deploy. Escalate if a second read fails too, or if the journal on `main` no longer has the tag. |
 
 Do not change the identity pin, edit the ledger or replay to force a result.
 

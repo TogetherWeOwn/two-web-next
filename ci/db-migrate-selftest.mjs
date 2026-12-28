@@ -1936,6 +1936,71 @@ test("read-ledger separates committed, not committed, undecided and unknown hist
   });
 });
 
+test("read-ledger is undecided when an apply takes the lock while the ledger read waits", async () => {
+  await fixture(async ({ client, run, env, output }) => {
+    const last = journal.entries.at(-1);
+    await run("apply");
+    await client`delete from drizzle.__drizzle_migrations where created_at = ${last.when}`;
+    const read = () => run("read-ledger", { MIGRATION_LEDGER_TAG: last.tag });
+    const blocker = await client.reserve();
+    const writer = migrationClient(migrationConfig(env, { testDatabase: true }));
+    let locked;
+    try {
+      await blocker`begin`;
+      await blocker`lock table drizzle.__drizzle_migrations`;
+      const first = assert.rejects(read(), /Ledger result: UNDECIDED/);
+      const waiting = async () => {
+        const [row] = await blocker`select exists (select from pg_locks
+          where not granted and relation = 'drizzle.__drizzle_migrations'::regclass) as seen`;
+        return row.seen;
+      };
+      for (let i = 0; i < 400 && !(await waiting()); i++) await delay(10);
+      assert.ok(await waiting(), "the ledger read is blocked after its first lock check");
+      locked = await writer.reserve();
+      await locked`select pg_advisory_lock(11161001)`;
+      await blocker`commit`;
+      await first;
+    } finally {
+      await blocker`rollback`;
+      blocker.release();
+      locked?.release();
+      await writer.end();
+    }
+    output.length = 0;
+    await read();
+    assert.equal(output.at(-1), `Ledger result: NOT COMMITTED (${last.tag}).`);
+  });
+});
+
+test("an interrupted apply with nothing pending says so before the connection is lost", async () => {
+  await fixture(async ({ client, run, env }) => {
+    await run("apply");
+    const lines = [];
+    const race = captureDriverRaceCrashes();
+    try {
+      await assert.rejects(
+        runMigration("apply", env, {
+          testDatabase: true,
+          report: async (line) => {
+            lines.push(line);
+            if (line.startsWith("Pre-migration PITR timestamp"))
+              await client`select pg_terminate_backend(pid) from pg_locks
+                where locktype = 'advisory' and objid = 11161001 and granted
+                  and database = (select oid from pg_database where datname = current_database())`;
+          },
+        }),
+      );
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      race.release();
+    }
+    // docs/runbook.md, "Migration rollback and recovery", settles the run from these lines.
+    assert.deepEqual(lines.slice(0, 2), ["### Web migrations: staging / apply", "Pending: 0"]);
+    assert.ok(!lines.includes("Post-check: zero pending web migrations."));
+    await run("verify");
+  });
+});
+
 test("read-ledger sees a commit that lands during the read, under a fixed-snapshot default", async () => {
   await fixture(async ({ client, run, env, output }) => {
     const [{ db, role }] = await client`select current_database() as db, session_user as role`;

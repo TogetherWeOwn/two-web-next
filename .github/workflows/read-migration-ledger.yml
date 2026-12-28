@@ -7,16 +7,21 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Last tag in the failed run's "Pending" line, for example 1059_game-sitemap-slug-index
+        description: Last tag in the failed run's "Pending" line under "production / apply". No tag there? See the runbook.
         type: string
         required: true
 
 permissions:
   contents: read
 
-# No concurrency group on purpose. Sharing `two-web-next-production` would make this
-# read wait behind queued deploys, which apply migrations. The script reports
-# UNDECIDED while a session still holds the migration lock.
+# The deploy lock: no deploy can start, or be on its way to the migration lock, during
+# this read. A script that outlived its run ignores this lock, so ci/db-migrate.mjs
+# also reports UNDECIDED while any session holds the migration lock.
+concurrency:
+  group: two-web-next-production
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   read_ledger:
     name: Read production ledger
