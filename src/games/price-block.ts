@@ -58,7 +58,9 @@ function endsIn(endsMs: number, now: number) {
 }
 
 function recentChange(history: GdaChange[] = [], now: number) {
-  const [last, prev] = [...history].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+  const [last, prev] = [...history].sort(
+    (a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt),
+  );
   const age = last ? now - Date.parse(last.observedAt) : -1;
   const key = (c: GdaChange) => `${c.status}:${c.price?.currency}:${c.price?.finalMinor}`;
   return !!prev && !!last && age >= 0 && age <= CHANGE_RECENT_MS && key(last) !== key(prev);

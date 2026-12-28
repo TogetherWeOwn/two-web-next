@@ -112,7 +112,7 @@ export function pgReconciliationStore(sql: ReturnType<typeof postgres>) {
           values (${intent.idempotencyKey}::uuid, ${intent.verb}, ${intent.subject},
             ${intent.attempts}, ${intent.lastCode}, ${intent.lastStatus})
           on conflict (idempotency_key) do update set
-            last_attempt_at = now(),
+            last_attempt_at = statement_timestamp(),
             attempts = greatest(bot_reconciliation_intents.attempts, excluded.attempts),
             last_code = coalesce(excluded.last_code, bot_reconciliation_intents.last_code),
             last_status = coalesce(excluded.last_status, bot_reconciliation_intents.last_status)
@@ -367,7 +367,7 @@ export function pgReconciliationStore(sql: ReturnType<typeof postgres>) {
       if (typeof receipt !== "function") throw new Error("Reconciliation receipt is required");
       return bounded(async (tx) => {
         const rows = await tx`update bot_reconciliation_intents
-          set resolved_at = now(), resolved_by = ${actor}, resolution = ${resolution}
+          set resolved_at = statement_timestamp(), resolved_by = ${actor}, resolution = ${resolution}
           where idempotency_key = ${key}::uuid and resolved_at is null
           returning idempotency_key`;
         if (rows.length === 0) return false;

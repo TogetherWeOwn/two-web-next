@@ -10,6 +10,7 @@ import {
   boundInventoryRead,
   boundModeratorWrite,
   dirty,
+  justCreated,
   NotFoundError,
   type Actor,
 } from "./store-shared";
@@ -57,6 +58,7 @@ const NULL_FEATURED_SNAPSHOT = {
   endsAt: null,
 };
 
+/** Sending the same create form again returns the slot it already created. */
 export async function createFeatured(
   db: Db,
   actor: Actor,
@@ -64,21 +66,25 @@ export async function createFeatured(
 ): Promise<FeaturedRow> {
   const row = await db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
-    const [row] = await tx
-      .insert(featuredContents)
-      .values({
-        title: input.title,
-        body: input.body,
-        url: input.url,
-        imageUrl: input.imageUrl,
-        imageAlt: input.imageAlt,
-        isPublished: input.isPublished,
-        position: input.position,
-        startsAt: featuredTimestamp(input.startsAtUtc, input.startsAtUtcText),
-        endsAt: featuredTimestamp(input.endsAtUtc, input.endsAtUtcText),
-        createdBy: actor.id,
-      })
-      .returning(featuredEditSelection);
+    const values = {
+      title: input.title,
+      body: input.body,
+      url: input.url,
+      imageUrl: input.imageUrl,
+      imageAlt: input.imageAlt,
+      isPublished: input.isPublished,
+      position: input.position,
+      startsAt: featuredTimestamp(input.startsAtUtc, input.startsAtUtcText),
+      endsAt: featuredTimestamp(input.endsAtUtc, input.endsAtUtcText),
+      createdBy: actor.id,
+    };
+    const [existing] = await tx
+      .select(featuredEditSelection)
+      .from(featuredContents)
+      .where(await justCreated(tx, actor, featuredContents, values))
+      .limit(1);
+    if (existing) return existing;
+    const [row] = await tx.insert(featuredContents).values(values).returning(featuredEditSelection);
     if (!row) throw new Error("featured insert returned no row");
     await audit(tx, {
       subjectType: "FeaturedContent",

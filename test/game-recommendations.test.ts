@@ -8,7 +8,7 @@ const first = {
   authorized: true,
   wishlist: [game(3, "kestrel-run")],
   ignored: [game(4, "quiet-harbor")],
-  owned: [game(5, "lantern-moor")],
+  owned: { complete: true as const, games: [game(5, "lantern-moor")] },
   hidden: [game(6, "ember-ward")],
 };
 const second = {
@@ -16,7 +16,7 @@ const second = {
   authorized: true,
   wishlist: [game(7, "cloud-bridge")],
   ignored: [],
-  owned: [],
+  owned: { complete: true as const, games: [] },
   hidden: [],
 };
 const observedAt = "2026-12-01T12:00:00.000Z";
@@ -66,6 +66,32 @@ describe("private wishlist recommendations", () => {
     });
   });
 
+  it("keeps one member's lists out of the next member's answer from the same catalog", () => {
+    const firstMatches = [
+      { igdbId: 9, sharedGenres: ["Arcade", "Racing"] },
+      { igdbId: 8, sharedGenres: ["Racing"] },
+    ];
+    // Games 3 to 6 are on the first member's lists, so a missing one would give those lists away.
+    const next = { ...second, wishlist: [game(9, "copper-trail")] };
+    const nextMatches = [
+      { igdbId: 3, sharedGenres: ["Racing", "Arcade"] },
+      { igdbId: 4, sharedGenres: ["Racing"] },
+      { igdbId: 5, sharedGenres: ["Racing"] },
+      { igdbId: 6, sharedGenres: ["Arcade"] },
+      { igdbId: 8, sharedGenres: ["Racing"] },
+    ];
+    const unknown = { ...second, memberId: "sample-c", wishlist: [] };
+
+    expect(recommendGames(first.memberId, first, catalog)?.matches).toStrictEqual(firstMatches);
+    expect(recommendGames(null, first, catalog)).toBeNull();
+    expect(recommendGames(next.memberId, next, catalog)?.matches).toStrictEqual(nextMatches);
+    expect(recommendGames(unknown.memberId, unknown, catalog)).toStrictEqual({
+      evidence: "unknown",
+      matches: [],
+    });
+    expect(recommendGames(first.memberId, first, catalog)?.matches).toStrictEqual(firstMatches);
+  });
+
   it("distinguishes known nonmatches from missing preferences or undated evidence", () => {
     const genres = new Map([
       [3, ["Racing"]],
@@ -96,5 +122,38 @@ describe("private wishlist recommendations", () => {
       observedAt,
       matches: [{ igdbId: 8, sharedGenres: ["Racing"] }],
     });
+  });
+
+  it("marks recommendations partial when the owned Steam list is cut off", () => {
+    const cutOff = { ...first, owned: { complete: false as const, shown: first.owned.games } };
+    expect(recommendGames(first.memberId, cutOff, catalog)).toStrictEqual({
+      evidence: "partial",
+      observedAt,
+      matches: [
+        { igdbId: 9, sharedGenres: ["Arcade", "Racing"] },
+        { igdbId: 8, sharedGenres: ["Racing"] },
+      ],
+    });
+  });
+
+  it("explains the next member's matches only by their own wishlist genres", () => {
+    // Games 4 to 6 also have a genre the first member wants, which must not appear as a reason.
+    const next = { ...second, wishlist: [game(10, "puzzle-loft")] };
+
+    expect(recommendGames(first.memberId, first, catalog)?.matches).toHaveLength(2);
+    expect(recommendGames(next.memberId, next, catalog)?.matches).toStrictEqual([
+      { igdbId: 4, sharedGenres: ["Puzzle"] },
+      { igdbId: 5, sharedGenres: ["Puzzle"] },
+      { igdbId: 6, sharedGenres: ["Puzzle"] },
+    ]);
+  });
+
+  it("labels each member's evidence by their own wishlist", () => {
+    // The catalog has no genres for game 12, so only the member who wants it has partial evidence.
+    const missing = { ...first, wishlist: [...first.wishlist, game(12, "unlisted-game")] };
+
+    expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
+    expect(recommendGames(second.memberId, second, catalog)?.evidence).toBe("complete");
+    expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
   });
 });
