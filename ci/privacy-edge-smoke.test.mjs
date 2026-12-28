@@ -113,7 +113,10 @@ test("production deploy and privacy operations are mutually exclusive", () => {
       )(
         github,
         { operation },
-        { attach: { outcome }, deploy: { outcome: operation === "deploy" ? "success" : "skipped" } },
+        {
+          attach: { outcome },
+          deploy: { outcome: operation === "deploy" ? "success" : "skipped" },
+        },
         () => status === "skipped",
         () => status === "failure",
         () => status === "cancelled",
