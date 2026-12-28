@@ -124,7 +124,8 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
   }
 
   async function seed() {
-    const old = new Date(now.getTime() - 91 * DAY);
+    // Older than the longest period these tables keep, 25 months.
+    const old = new Date(now.getTime() - 800 * DAY);
     const edge = new Date(now.getTime() - 90 * DAY);
     const fresh = new Date(now.getTime() - DAY);
     const expired = new Date(now.getTime() - 60_000);
