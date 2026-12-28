@@ -73,7 +73,7 @@ export default {
       cache = await caches.open("two-deals-html");
       const hit = await cache.match(key);
       if (hit && documentTtl(hit, env.APP_URL)) return outgoing(hit, request, "HIT");
-      if (hit?.body) ctx.waitUntil(hit.body.cancel());
+      if (hit?.body) ctx.waitUntil(hit.body.cancel().catch(() => undefined));
     } catch {
       console.warn("Deals edge cache read unavailable");
     }
