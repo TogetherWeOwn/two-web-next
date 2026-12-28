@@ -1,8 +1,6 @@
 import type postgres from "postgres";
 import { PER_REQUEST_STATEMENT_TIMEOUT_LOCAL } from "../db/connection";
-
-export const DEAL_STORES = ["humble-bundle", "steam", "2game", "indiegala"] as const;
-export type DealStore = (typeof DEAL_STORES)[number];
+import type { DealStore } from "./deal-links";
 
 export type StorePrice = {
   offerKey: string;
@@ -25,7 +23,7 @@ export async function recordStorePrices(
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
     const [config] = await tx`select store_key from store_affiliate_configs
       where store_key = ${store} and enabled and updated_at <= ${observedAt}
-        and ${observedAt}::timestamptz <= now() + interval '5 minutes'
+        and ${observedAt}::timestamptz <= statement_timestamp() + interval '5 minutes'
       for update`;
     if (!config) return 0;
 

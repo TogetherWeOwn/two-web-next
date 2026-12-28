@@ -17,7 +17,7 @@ import {
 } from "../errors";
 import { limitRequestBody } from "../http/body-limit";
 import { decodeRouteParameter, decodeRoutePath } from "../http/path";
-import { readProtectedSession, readSignedSession } from "../http/session";
+import { readProtectedSession } from "../http/session";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { jsonRefusal } from "../json-refusal";
 import { createRateLimitedWarn } from "../log-budget";
@@ -174,8 +174,7 @@ export async function writeKitProfile(
   let isModerator = false;
   const admitMember = async (): Promise<ProfileMemberAdmission> => {
     try {
-      const readSession = deps.source === "fallback" ? readProtectedSession : readSignedSession;
-      const viewer = (await readSession(bounded, env, false))?.row;
+      const viewer = (await readProtectedSession(bounded, env, false))?.row;
       if (!viewer) return { kind: "guest" };
       if (!viewer.member) return { kind: "forbidden" };
       isModerator = viewer.moderator;

@@ -64,6 +64,9 @@ function makeEraseDouble(opts: {
     if (text.startsWith("delete from rsvps")) return rows(opts.rsvps ?? 0);
     if (text.startsWith("delete from web_session_grace")) return rows(opts.grace ?? 0);
     if (text.startsWith("delete from join_attempts")) return rows(opts.attempts ?? 0);
+    if (text.startsWith("delete from account_retention")) return rows(0);
+    if (text.startsWith("select count") && text.includes("from account_retention"))
+      return [{ n: 0 }];
     if (text.startsWith("delete from event_echo_members")) return rows(0);
     if (text.startsWith("select count") && text.includes("from event_echo_members"))
       return [{ n: 0 }];

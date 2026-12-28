@@ -6,6 +6,7 @@
     "resolveJsonModule": true,
     "strict": true,
     "allowJs": true,
+    "noEmit": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "lib": ["ES2022"],

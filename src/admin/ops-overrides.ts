@@ -76,29 +76,26 @@ async function readRecord(env: Env): Promise<OpsRecord | null> {
   }
 }
 
-const ATTEMPT_CAPACITY = 10;
-const ATTEMPT_REFILL_PER_SECOND = 1;
+const MS_PER_ATTEMPT = 1000;
+const ATTEMPT_CAPACITY_MS = 10 * MS_PER_ATTEMPT;
 const MAX_CLIENTS = 1024;
-const attempts = new Map<string, { tokens: number; at: number }>();
+const attempts = new Map<string, { creditMs: number; at: number }>();
 
 function takeAttempt(client: string, now = Date.now()): number {
   const prior = attempts.get(client);
-  const tokens = prior
-    ? Math.min(
-        ATTEMPT_CAPACITY,
-        prior.tokens + (Math.max(0, now - prior.at) / 1000) * ATTEMPT_REFILL_PER_SECOND,
-      )
-    : ATTEMPT_CAPACITY;
+  const creditMs = prior
+    ? Math.min(ATTEMPT_CAPACITY_MS, prior.creditMs + Math.max(0, now - prior.at))
+    : ATTEMPT_CAPACITY_MS;
   attempts.delete(client);
   if (attempts.size >= MAX_CLIENTS) attempts.delete(attempts.keys().next().value as string);
-  const allowed = tokens >= 1;
-  attempts.set(client, { tokens: allowed ? tokens - 1 : tokens, at: now });
-  return allowed ? 0 : Math.ceil((1 - tokens) / ATTEMPT_REFILL_PER_SECOND);
+  const allowed = creditMs >= MS_PER_ATTEMPT;
+  attempts.set(client, { creditMs: allowed ? creditMs - MS_PER_ATTEMPT : creditMs, at: now });
+  return allowed ? 0 : Math.ceil((MS_PER_ATTEMPT - creditMs) / 1000);
 }
 
 function refundAttempt(client: string): void {
   const bucket = attempts.get(client);
-  if (bucket) bucket.tokens = Math.min(ATTEMPT_CAPACITY, bucket.tokens + 1);
+  if (bucket) bucket.creditMs = Math.min(ATTEMPT_CAPACITY_MS, bucket.creditMs + MS_PER_ATTEMPT);
 }
 
 const INVISIBLE = /[\u007f-\u009f\u00ad\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2069\ufeff]/g;

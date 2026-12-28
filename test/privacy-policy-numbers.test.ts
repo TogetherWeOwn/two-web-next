@@ -140,6 +140,12 @@ const CLAIMS: Claim[] = [
     pin: "JOIN_ATTEMPT_RETENTION_MONTHS, src/jobs/retention.ts",
   },
   {
+    label: "Latest sign-in date",
+    anchor: "We keep the date of your latest sign-in",
+    phrase: `${ACCOUNT_GAME_RETENTION_MONTHS} months without a sign-in`,
+    pin: "ACCOUNT_GAME_RETENTION_MONTHS, src/jobs/retention.ts",
+  },
+  {
     label: "Price alerts",
     anchor: "Price alerts end on removal",
     phrase: `${ACCOUNT_GAME_RETENTION_MONTHS} months without sign-in`,

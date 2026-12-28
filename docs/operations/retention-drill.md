@@ -92,16 +92,21 @@ Check for leftover run databases, logins and scratch files. Destroy the cluster.
 
 Keep only the run link, SHA, Worker version, role, phase results and deletion
 confirmation. The read-only handshake must reach this runner's empty database
-as `two_web_app` before migration or seeding. The drill checks the unset switch,
-takes a private custom-format dump, commits the enabled prune, reads it back
-over new connections and repeats it. An edition-only member loses just the
+as `two_web_app` before migration or seeding. The drill checks the unset
+switch, takes a private custom-format dump, commits the enabled prune, reads it
+back over new connections and repeats it. An edition-only member loses just the
 old edition. A fresh save, ignore, recent login, session and another owner's
-identical offer survive. It also checks wishlist and alert retention. An
-expired unconfirmed address stays, because the switch does not cover it. With
-the switch false, newly eligible records survive. A separate invocation fixes
-the Worker clock at leap day to test the cutoff and both adjacent milliseconds.
-The archive digest must match before restore to the empty second database.
-All rows and sequence positions must match the pre-prune state.
+identical offer survive. The recent login has only a sign-in date, as after a
+failed roster refresh. A member without a sign-in date keeps every save. It
+also checks wishlist and alert retention. An expired unconfirmed address stays,
+because the switch does not cover it. With the switch false, newly eligible
+records survive. A separate invocation fixes the Worker clock at leap day to
+test the cutoff and both adjacent milliseconds. The archive digest must match
+before restore to the empty second database. All rows and sequence positions
+must match the pre-prune state. Last, it records the interruption with cleanup
+off, as before a [rollback to an older
+sign-in](../jobs-handoff.md#establish-the-account-retention-start). Overdue
+members then keep their saves even with the switch on.
 
 On success or failure the runner attempts to drop admitted databases and login
 and remove the private archive. Turning retention off cannot undo a commit.

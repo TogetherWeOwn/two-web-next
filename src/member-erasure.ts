@@ -33,6 +33,7 @@ export type ErasureCounts = {
   web_session_grace: number;
   join_attempts: number;
   event_echo_members: number;
+  account_retention: number;
 };
 
 /**
@@ -56,6 +57,7 @@ export const ERASURE_TABLES = [
   "web_session_grace",
   "join_attempts",
   "event_echo_members",
+  "account_retention",
 ] as const;
 
 export type ErasureTable = (typeof ERASURE_TABLES)[number];
@@ -80,6 +82,7 @@ const zeroCounts = (): ErasureCounts => ({
   web_session_grace: 0,
   join_attempts: 0,
   event_echo_members: 0,
+  account_retention: 0,
 });
 
 /** Per-table row counts for one member. Reads only; never row contents. */
@@ -107,6 +110,10 @@ export async function countMemberRows(sql: ErasureTx, discordId: string): Promis
   const [e] = await sql<
     { n: number }[]
   >`select count(*)::int as n from event_echo_members where user_id = ${discordId}`;
+  const [retention] = await sql<
+    { n: number }[]
+  >`select count(*)::int as n from account_retention where user_id = ${discordId}`;
+  counts.account_retention = retention?.n ?? 0;
   counts.event_echo_members = e?.n ?? 0;
   counts.users = u?.n ?? 0;
   counts.profiles = p?.n ?? 0;
@@ -137,7 +144,7 @@ async function promoteFreedSeats(
 
 /**
  * Erase one member's rows. Dry-run counts only and writes nothing; apply
- * deletes all seven member tables in one transaction, promotes the waitlist of
+ * deletes the member's rows in one transaction, promotes the waitlist of
  * every event where the member held a seat, and returns rows removed plus the
  * session-chase pass forensics. The id is validated before any
  * query runs.
@@ -169,6 +176,11 @@ export async function eraseMember(
       const deleted = await tx`delete from web_sessions where user_id = ${discordId} returning 1`;
       sessions += deleted.length;
       deletesPerPass.push(deleted.length);
+      // Check for remaining sessions after deleting the date so a fresh sign-in
+      // that lands after the final check keeps both records.
+      const retention =
+        await tx`delete from account_retention where user_id = ${discordId} returning 1`;
+      counts.account_retention += retention.length;
       const [remaining] = await tx<
         { n: number }[]
       >`select count(*)::int as n from web_sessions where user_id = ${discordId}`;

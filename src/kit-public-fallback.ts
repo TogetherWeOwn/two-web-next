@@ -1,20 +1,20 @@
-import { operatorFallback } from "./admin/kit-operator-fallback";
+import { fetchKitEventForm } from "./admin/event-form";
+import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import {
   AFFILIATE_PATCH_PATH,
   affiliateIndex,
   affiliatePatchPath,
   fetchKitAffiliatePrograms,
+  KIT_AFFILIATE_PROGRAM_ROUTES,
 } from "./admin/kit-affiliate-programs";
-import { fetchKitEventForm } from "./admin/event-form";
-import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { adminBookmark } from "./admin/kit-featured-legacy";
+import { operatorFallback } from "./admin/kit-operator-fallback";
 import { adminWritePath, kitFeaturedAction } from "./admin/kit-serving";
 import { fetchKitAlertProbe, KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
-import { fetchKitQaLogin } from "./auth/qa-login";
 import { writeKitProfileEndpoint } from "./profiles/kit-write";
 import { KIT_PROFILE_WRITE_PATH, profileWritePath } from "./profiles/kit-write-route";
 import { serveModeratorWrite, serveProtectedRequest } from "./http/protected-request";
-import { memberReadActive, refuseMemberRead } from "./member-reads";
+import { type MemberRead, memberReadActive, refuseMemberRead } from "./member-reads";
 import { EVENTS_MARKDOWN_PATH } from "./ai-friendly/kit-event-markdown-routes";
 import {
   opsCrossOriginResponse,
@@ -34,12 +34,22 @@ import { KIT_SECURITY_TXT_ROUTE } from "./kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "./kit-seo-routes";
 import { withPinnedAssetCache } from "./pinned-assets";
 import { fetchKitStagingVoiceProbe, KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
-import { KIT_PUBLIC_API_ROUTES, PUBLIC_API_PATHS } from "./public-data/kit-routes";
+import {
+  KIT_PUBLIC_API_ROUTES,
+  KIT_PUBLIC_EVENT_DETAIL_ROUTE,
+  PUBLIC_API_PATHS,
+} from "./public-data/kit-routes";
 import { publicApiHandlers } from "./public-data/routes";
 import { isPublicApiPath, publicApiNotFound } from "./public-data/unknown-path";
 import { KIT_STATIC_TEXT_ROUTES } from "./static-public";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
+
+export interface ProtectedPageBoundary {
+  prefix: string;
+  wildcard: boolean;
+  access: MemberRead;
+}
 
 export const PUBLIC_READ_PATHS: ReadonlySet<string> = new Set([
   ...KIT_STATIC_TEXT_ROUTES.map(({ path }) => path),
@@ -53,7 +63,13 @@ export const PUBLIC_READ_PATHS: ReadonlySet<string> = new Set([
   KIT_VERSION_ROUTE.path,
 ]);
 
-function formWritePath(method: string, path: string) {
+function malformedEventDetailRoute(method: string, path: string) {
+  if (method !== "GET" && method !== "HEAD") return;
+  if (KIT_PUBLIC_EVENT_DETAIL_ROUTE.dynamic.matches(path)) return PUBLIC_API_PATHS.event;
+  if (KIT_EVENT_JSON_ROUTE.dynamic.matches(path)) return KIT_EVENT_JSON_ROUTE.path;
+}
+
+function fallbackWritePath(method: string, path: string) {
   if (method !== "POST" && method !== "PATCH") return;
   if (profileWritePath.test(path)) return KIT_PROFILE_WRITE_PATH;
   if (method === "POST") return adminWritePath(path);
@@ -78,6 +94,7 @@ async function publicMiss(
   write: string | undefined,
   respond: (() => Promise<Response> | null) | undefined,
   notFoundPage: (path: string) => Promise<string>,
+  protectedPages: readonly ProtectedPageBoundary[],
 ): Promise<Response> {
   if (
     !isSameOriginAllowed({
@@ -104,14 +121,6 @@ async function publicMiss(
     return request.method === "HEAD" ? new Response(null, response) : response;
   }
   const raw = new URL(request.url).pathname;
-  if (request.method === "POST" && /^\/auth\/qa\/[^/]+$/.test(path))
-    return fetchKitQaLogin(
-      request,
-      env,
-      decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1)),
-      id,
-    );
-
   const read = request.method === "GET" || request.method === "HEAD";
   const miss = async () => {
     if (env.ASSETS && read) {
@@ -127,7 +136,9 @@ async function publicMiss(
   if (/^\/admin(?:\/|$)/.test(path)) {
     const target =
       read &&
-      (path === "/admin/affiliate-programs" ? affiliateIndex(env) : adminBookmark(env, path, raw));
+      (path === KIT_AFFILIATE_PROGRAM_ROUTES[0].path
+        ? affiliateIndex(env)
+        : adminBookmark(env, path, raw));
     return serveProtectedRequest(
       request,
       env,
@@ -141,13 +152,12 @@ async function publicMiss(
     );
   }
   if (read && (path === "/members" || path === "/members/")) return miss();
-  if (path === "/profile" || path === "/leaderboards/members" || /^\/members(?:\/|$)/.test(path)) {
+  const memberBoundary = protectedPages.find(({ prefix, wildcard }) =>
+    wildcard ? path === prefix || path.startsWith(`${prefix}/`) : path === prefix,
+  );
+  if (memberBoundary) {
     return serveProtectedRequest(request, env, id, path, "member", {
-      access: {
-        resource: "profile",
-        action: "view",
-        route: path === "/profile" ? "profile" : "profiles.show",
-      },
+      access: memberBoundary.access,
       render: miss,
     });
   }
@@ -160,6 +170,7 @@ export async function fetchPublicFallback(
   id: string,
   trusted: boolean,
   notFoundPage: (path: string) => Promise<string>,
+  protectedPages: readonly ProtectedPageBoundary[] = [],
 ): Promise<{ path: string; response: Response }> {
   if (!trusted) {
     console.warn(
@@ -180,32 +191,35 @@ export async function fetchPublicFallback(
   const path = decodeRoutePath(raw);
   const operator = operatorFallback(request, env, path, id);
   const respond = operator?.respond ?? probeOrReport(request, env, path, id);
-  const write = formWritePath(request.method, path);
-  const read = request.method === "GET" || request.method === "HEAD";
-  const detail = read && /^\/(api\/public\/)?events\/[^/]+$/.exec(path);
-  const route = detail
-    ? detail[1]
-      ? PUBLIC_API_PATHS.event
-      : KIT_EVENT_JSON_ROUTE.path
-    : (operator?.path ?? write ?? (respond ? path : "unmatched"));
+  const write = fallbackWritePath(request.method, path);
+  const detail = malformedEventDetailRoute(request.method, path);
+  const route = detail ?? operator?.path ?? write ?? (respond ? path : "unmatched");
   try {
-    if (!detail)
-      return {
-        path: route,
-        response: await publicMiss(request, env, path, id, write, respond, notFoundPage),
-      };
-    // Decode the original segment once. A stray percent followed by
-    // escaped digits must never combine into a second, valid escape.
-    const key = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));
-    if (route === PUBLIC_API_PATHS.event) {
-      const response = await fetchEventRead(request, env, route, id, (input) =>
-        publicApiHandlers.event(input, () => key),
-      );
-      return { path: route, response };
+    if (detail) {
+      const key = decodeRouteParameter(raw.slice(raw.lastIndexOf("/") + 1));
+      if (detail === PUBLIC_API_PATHS.event) {
+        const response = await fetchEventRead(request, env, detail, id, (input) =>
+          publicApiHandlers.event(input, () => key),
+        );
+        return { path: detail, response };
+      }
+      const response = await fetchKitEventDetailJson(request, env, key, id);
+      if (!response) throw new Error("Expected an event detail read");
+      return { path: detail, response };
     }
-    const response = await fetchKitEventDetailJson(request, env, key, id);
-    if (!response) throw new Error("Expected an event detail read");
-    return { path: route, response };
+    return {
+      path: route,
+      response: await publicMiss(
+        request,
+        env,
+        path,
+        id,
+        write,
+        respond,
+        notFoundPage,
+        protectedPages,
+      ),
+    };
   } catch (error) {
     return { path: route, response: await unhandledEndpointError(error, request, route, id) };
   }

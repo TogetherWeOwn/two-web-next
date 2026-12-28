@@ -41,7 +41,7 @@ const communityCounts = communityCountsAt(catalogTime);
 const steamPopularity = steamPopularityAt(catalogTime);
 
 export async function loadCatalogGame(
-  db: Db,
+  db: Pick<Db, "execute">,
   slug: string,
   background: (work: Promise<unknown>) => void,
   {
@@ -89,7 +89,7 @@ export async function loadCatalogGame(
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)
       SELECT igdb_id FROM games WHERE igdb_id = ${game.igdb_id}
-      AND allowlisted AND (details IS NULL OR stale_at <= now())
+      AND allowlisted AND (details IS NULL OR stale_at <= statement_timestamp())
       ON CONFLICT DO NOTHING`),
     );
   }
@@ -192,7 +192,7 @@ const currentOfferAt = (at: SQL) => sql`d.observed_at <= ${at} AND d.valid_until
     OR s.link_method = 'network_template')`;
 
 const liveOfferAt = (at: SQL) => sql`${liveStore} AND ${currentOfferAt(at)}`;
-export const liveOffer = liveOfferAt(sql`now()`);
+export const liveOffer = liveOfferAt(sql`statement_timestamp()`);
 
 const publishedOfferGame = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 
@@ -211,7 +211,7 @@ const storeOfferOrder = sql`g.name, d.id`;
 function offerQuery(
   filter: SQL,
   {
-    at = sql`now()`,
+    at = sql`statement_timestamp()`,
     order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
     fields = offerColumns,
   } = {},
@@ -234,7 +234,7 @@ function hubOfferQuery(filter: ReturnType<typeof sql>) {
     CROSS JOIN LATERAL (
       SELECT ${offerColumns}
       FROM game_deals d JOIN games g USING (igdb_id)
-      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOfferAt(sql`now()`)} AND ${filter}
+      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOfferAt(sql`statement_timestamp()`)} AND ${filter}
       ORDER BY ${storeOfferOrder}
       LIMIT ${CATALOG_OFFER_LIMIT}
     ) offer
