@@ -462,7 +462,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("rolls back all imported tables when a later table violates a target constraint", async () => {
       await fixture!
         .client`insert into ${fixture!.client(legacySchema)}.join_attempts (id, outcome, created_at)
-      values (99, 'invalid-outcome-too-long', '2026-09-29 12:00:00')`;
+      values (99, 'invalid-outcome-too-long', now() at time zone 'UTC')`;
       await expect(run(false)).rejects.toMatchObject({ code: "22001" });
       expect(await counts()).toEqual({ featured: 1, joins: 1, searches: 1 });
       const failed = command(["--apply"], env);
