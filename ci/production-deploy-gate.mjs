@@ -31,11 +31,9 @@ export function assertProductionRequest(env) {
   }
   if (
     !AUTOMATIC_PROMOTION_EVENTS.has(env.GITHUB_EVENT_NAME) ||
-    env.GITHUB_REF !== "refs/heads/main"
+    !env.GITHUB_REF?.startsWith("refs/tags/production-")
   ) {
-    throw new Error(
-      "Production deployment requires workflow_dispatch on main (or workflow_run/schedule on main for automatic promotion)",
-    );
+    throw new Error("Production deployment requires workflow_dispatch on a production- tag");
   }
   if (env.GITHUB_EVENT_NAME !== "workflow_dispatch" && !autoApproveEnabled(env)) {
     throw new Error(
@@ -463,7 +461,7 @@ export function assertProductionProtection(environment, { autoApprove = false } 
       policy?.protected_branches !== false ||
       !environment.protection_rules?.some((rule) => rule.type === "branch_policy")
     ) {
-      throw new Error("production Environment must keep its main-only deployment branch policy");
+      throw new Error("production Environment must keep its custom deployment branch policy");
     }
     return;
   }
