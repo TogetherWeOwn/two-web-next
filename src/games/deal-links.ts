@@ -1,4 +1,5 @@
-import type { DealStore } from "./deal-prices";
+export const DEAL_STORES = ["humble-bundle", "steam", "2game", "indiegala"] as const;
+export type DealStore = (typeof DEAL_STORES)[number];
 
 const stores: Record<DealStore, { hosts: string[]; path: RegExp }> = {
   "humble-bundle": {
