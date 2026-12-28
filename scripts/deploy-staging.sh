@@ -30,14 +30,14 @@ tag="$commit-$(date +%s)-1"
 
 node ci/clean-checkout.mjs "$commit"
 if [ "$worker" = web ]; then npm run build --prefix web; fi
-npx --no-install wrangler versions upload --config "$config" --tag "$tag" "${vars[@]}"
+npx --no-install wrangler versions upload --config "$config" --env="" --tag "$tag" "${vars[@]}"
 # Nothing may have changed while it was built.
 node ci/clean-checkout.mjs "$commit"
-new="$(npx --no-install wrangler versions list --config "$config" --json |
+new="$(npx --no-install wrangler versions list --config "$config" --env="" --json |
   node ci/gradual-promote/gradual-promote.mjs --resolve-tag "$tag")"
 node ci/alert-writers.mjs check staging "$worker" "$new"
 node ci/traffic-gate.mjs staging -- \
-  npx --no-install wrangler versions deploy --config "$config" "$new@100" --yes
-if [ "$worker" = jobs ]; then npx --no-install wrangler triggers deploy --config "$config"; fi
+  npx --no-install wrangler versions deploy --config "$config" --env="" "$new@100" --yes
+if [ "$worker" = jobs ]; then npx --no-install wrangler triggers deploy --config "$config" --env=""; fi
 echo "Staging $worker serves $new, commit $commit. What follows is the clean-up of price alerts."
 node ci/alert-writers.mjs settle staging "$worker" "$new"

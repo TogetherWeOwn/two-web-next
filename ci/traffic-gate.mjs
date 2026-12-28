@@ -34,7 +34,8 @@ const ANSWER_MS = 30_000;
 const CONFIRM_TRIES = 10;
 const CONFIRM_MS = 3_000;
 
-const usage = "Usage: traffic-gate.mjs <production|staging> -- <wrangler command>";
+const usage =
+  "Usage: traffic-gate.mjs <production|staging> [--rotation-from <version>] -- <wrangler command>";
 
 /**
  * The Worker of this environment that a request writes to, and the part of it: its traffic
@@ -90,10 +91,22 @@ export async function admit(environment, worker, body, fallback, claim) {
 export const reject = (environment, claim) => record(environment, (sql) => dropSwitch(sql, claim));
 
 /** A move by hand: every switch is a decision of its own. */
-const byHand = (environment) => ({
+const byHand = (environment, leaked) => ({
   admit: (worker, body) =>
-    admit(environment, worker, body, undefined, async (tx, _, versions) => {
+    admit(environment, worker, body, leaked, async (tx, _, versions) => {
       const [current] = worker === "web" ? await webDeployments(environment) : [];
+      if (leaked) {
+        // A rotation trial may only keep or reduce the exposed share. Record both writers.
+        const share = (list) => list.find((v) => v.version_id === leaked)?.percentage;
+        const next = share(JSON.parse(body).versions);
+        if (
+          environment !== "production" ||
+          !current ||
+          versions.length !== 2 ||
+          !(next > 0 && next < 100 && next <= share(current.versions))
+        )
+          throw new Refusal("A rotation trial must not increase the leaked version's traffic.");
+      }
       return { claim: await claimSwitch(tx, worker, versions), replaces: current?.id };
     }),
   rejected: (claim) => reject(environment, claim),
@@ -253,11 +266,19 @@ export async function runGated(environment, move, command) {
 }
 
 if (import.meta.main) {
-  const [environment, separator, ...command] = process.argv.slice(2);
+  const [environment, ...args] = process.argv.slice(2);
+  const trial = args[0] === "--rotation-from";
+  const leaked = trial ? args[1] : undefined;
+  const [separator, ...command] = args.slice(trial ? 2 : 0);
   try {
-    if (!Object.hasOwn(WORKERS, environment ?? "") || separator !== "--" || !command.length)
+    if (
+      (trial && !leaked) ||
+      !Object.hasOwn(WORKERS, environment ?? "") ||
+      separator !== "--" ||
+      !command.length
+    )
       throw new Refusal(usage);
-    process.exitCode = await runGated(environment, byHand(environment), command);
+    process.exitCode = await runGated(environment, byHand(environment, leaked), command);
   } catch (error) {
     console.error(explain(error));
     process.exitCode = 1;

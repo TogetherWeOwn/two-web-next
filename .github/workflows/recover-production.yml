@@ -23,9 +23,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  dispatch_recovery:
+    # The timer runs on main, which cannot use the production environment.
+    if: github.repository == 'TogetherWeOwn/two-web-next' && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Start recovery on the latest production tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/production-" --jq '.[].ref' |
+            sed -nE 's|^refs/tags/(production-[0-9]{8}-[0-9]{6})$|\1|p' | sort | tail -1)
+          if [[ -z "$tag" ]]; then echo "No production tag yet."; exit 0; fi
+          workflows=$(gh api "repos/$GH_REPO/contents/.github/workflows?ref=$tag" --jq '.[].name')
+          if ! grep -Fxq recover-production.yml <<< "$workflows"; then
+            echo "$tag predates scheduled recovery."
+            exit 0
+          fi
+          gh workflow run recover-production.yml --ref "$tag"
+
   recover_production:
     name: Recover production
-    if: github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main'
+    if: github.repository == 'TogetherWeOwn/two-web-next' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/production-')
     # Always GitHub's runner: free for this public repository, and it needs no speed.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -40,7 +65,7 @@ jobs:
       - name: Check the recovery commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/release-gate.sh
+        run: bash .github/scripts/release-gate.sh --recovery
 
       # No dependency cache, for the reason given in deploy-production.yml.
       - name: Setup Node

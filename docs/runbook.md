@@ -8,8 +8,9 @@
 > replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
 > `rollback-production` is `scripts/rollback.sh production web <version-id>`.
 > The other removed workflows (`e2e-staging`, the staging rollback drill, the watch,
-> backup and repair workflows, and the old `deploy-production` modes such as `catalog`,
-> `auth-refresh` and `provision_secrets`) have no replacement yet: until they do, those
+> backup and repair workflows, and the old `deploy-production` modes such as `catalog` and
+> `auth-refresh`) have no replacement yet, except that `rotate-web-secrets` replaces
+> [`provision_secrets`](#secret-rotation-pointer-procedure-only): until they do, those
 > steps are separately authorized operator actions, and gates that read their runs
 > no longer run.
 
@@ -298,11 +299,14 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
 
 ## Deploy and record the rollback pointer
 
+> **After a secret leak**, [recover the rotation](#recover-a-failed-rotation-after-a-leak)
+> before using these steps. Do not cancel an active promotion or restore a version with the leaked value.
+
 A merge to `main` changes nothing in production. A maintainer
 [starts a deploy](operations/03_release.md) of the head of `main`: the
 [Deploy production](../.github/workflows/deploy-production.yml) workflow runs
 [`scripts/deploy.sh`](../scripts/deploy.sh) on the `production` Environment, which
-admits only `main` and has no reviewers or wait timer. The run stops before anything
+admits only `production-*` tags, no branch, and has no reviewers or wait timer. The run stops before anything
 changes unless its commit is the head of `main` with a green `Check`. It posts a `deploy / production` commit status, and has 15
 minutes. The `two-web-next-production` group runs one at a time and keeps up to 100
 waiting runs. They start in the order they began to wait for the lock, which can
@@ -333,9 +337,10 @@ the live `true`.
 live, first [clear the production queue](#clear-the-production-queue-before-recovery) and
 [verify the recovery](#verify-the-recovery). An older live commit can be a deliberate
 rollback. Then, only if `main` is known to be good and no recovery hold is in place,
-dispatch `Deploy production` from `main` with `operation=deploy`. If `main` still has the
+[tag the head of `main`](operations/03_release.md) and dispatch `Deploy production` on
+that tag with `operation=deploy`. If `main` still has the
 bad commit, merge the fix or the revert instead, then deploy that. Do not rerun the old
-run: it keeps its own commit, and stops when `main` has moved on. The same dispatch redeploys `main` after
+run: it keeps its own commit, and stops when `main` has moved on. The same steps redeploy `main` after
 a Cloudflare secret or variable change, under the same two conditions.
 
 **Preview a PR.** Label a same-repository PR `preview` and the
@@ -395,6 +400,9 @@ and start a deploy. Migrations are expand-only, so the older version keeps worki
 newer schema.
 
 ### Clear the production queue before recovery
+
+> **After a secret leak**, [recover the rotation](#recover-a-failed-rotation-after-a-leak)
+> before using these steps. Do not cancel an active promotion or restore a version with the leaked value.
 
 Do this before a manual rollback, before you rely on a privacy detach and before you
 merge an urgent fix. A run that is still waiting starts after your recovery and can
@@ -490,6 +498,9 @@ schema before or after an expand-only one.
 
 #### Verify the recovery
 
+> **After a secret leak**, [recover the rotation](#recover-a-failed-rotation-after-a-leak)
+> before using these steps. Do not cancel an active promotion or restore a version with the leaked value.
+
 1. **List the runs again** with the command above and the same `since`. If a run or an
    attempt is not in your notes, even a `completed` one, clear the queue and check
    everything again.
@@ -515,6 +526,9 @@ schema before or after an expand-only one.
    so the first merge must be the fix or the revert.
 
 #### Check the live version
+
+> **After a secret leak**, follow [leak recovery](#recover-a-failed-rotation-after-a-leak).
+> The split-traffic rollback below would restore the leaked value.
 
 Do this after a rollback, after any deploy that could have started was cancelled, failed
 or lost, and before you merge an urgent fix, even if you did not roll back. First
@@ -551,8 +565,26 @@ This check does not end the ledger stop of an
 
 ### Events HTML edge cache
 
-Qualify with XFS `qualify_events_edge`, then dispatch `cutover_mode=events-edge-enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
-Detach with `cutover_mode=events-edge-disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
+No workflow attaches or detaches this route.
+[#3520](https://github.com/TogetherWeOwn/two-web-next/pull/3520) removed the operations
+that did, one day after they reached `main`, and no workflow run had used them. The
+gateway code and `edge/wrangler.events.jsonc` remain. Do not deploy that config: nothing
+detaches the route again before the next app deploy.
+
+The run history cannot rule out an attach by hand. To check, with approved Cloudflare
+credentials already injected:
+
+```bash
+npx --no-install wrangler deployments list --name two-web-events-cache-production --json
+```
+
+Code `10007` means that the Worker does not exist, so the route is not attached. Any
+other error proves nothing. If the command lists a deployment, look for the exact route
+`togetherweown.com/events` on that Worker in Cloudflare. If the route is there, start no
+production deploy, because each one changes the app version, and get authorization to
+remove it.
+Afterwards a signed-out `GET /events` must answer 200 without an `x-two-events-cache`
+header.
 
 ### Privacy document edge route
 
@@ -566,12 +598,25 @@ Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.
 
 The default `deploy` operation leaves the route alone.
-After the reviewed release reaches 100%, dispatch `deploy-production.yml` on
-protected `main` with `operation=privacy-edge-attach`. This shares the production
+After the reviewed release reaches 100%, tag the commit that production serves and
+dispatch `deploy-production.yml` on that tag with `operation=privacy-edge-attach`.
+The tag needs the same `GH_TOKEN` as [a deploy](operations/03_release.md). The workflow runs as it is in
+the tagged commit. If production serves a commit from before the workflow took tags, deploy once first:
+the old version skips the job.
+
+```sh
+tag=production-$(date -u +%Y%m%d-%H%M%S)
+sha=$(curl -fsS https://togetherweown.com/up | jq -er .revision.commit)
+gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$tag" -f sha="$sha"
+gh workflow run deploy-production.yml --ref "$tag" -f operation=privacy-edge-attach
+```
+
+Attach and detach both stop when the tagged commit is not on `main`. It does not have to
+be the head of `main`. This shares the production
 lock and environment, skips migrations and app deployment, and publishes no
 app deploy status. Attach requires `PRODUCTION_DEPLOY_ENABLED=true`, no active
 or malformed hold, and a passing `Check` on the exact main push. It verifies
-the production environment's branch policy when `PRODUCTION_AUTO_APPROVE`
+that the production environment has its own deployment rule when `PRODUCTION_AUTO_APPROVE`
 is true and requires independent reviewers otherwise. Missing evidence stops
 attachment. Leave the existing settings in place.
 The latest deployment must have one version at 100%.
@@ -581,8 +626,14 @@ The smoke compares the release policy version with Markdown, a warm Kit hit
 and the bypass documents. It also checks the canonical and security headers.
 A failed, timed-out or cancelled attach triggers detach. Nothing cleans up after
 the runner is lost, or after a run is force-cancelled or cancelled during its
-detach. In those cases dispatch `operation=privacy-edge-detach` from protected
-`main`. A release hold does not block detach.
+detach. In those cases dispatch a detach on a new tag of `main`. A release hold or a red
+`Check` does not block it:
+
+```sh
+tag=production-$(date -u +%Y%m%d-%H%M%S)
+gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$tag" -f sha="$(gh api 'repos/{owner}/{repo}/commits/main' --jq .sha)"
+gh workflow run deploy-production.yml --ref "$tag" -f operation=privacy-edge-detach
+```
 
 Detach waits for the running production run and every run already waiting. A later
 run does not cancel it. Each deploy ahead can take up to 15 minutes. If 100 runs are
@@ -631,53 +682,6 @@ migration holds the shared window for the migration step only.
 No workflow attaches or detaches this route. #3527 removed
 `deploy-timezone-planner-edge.yml`. The gateway code and
 `edge/wrangler.timezone-planner.jsonc` remain.
-
-### Diagnose a queued shared staging deploy
-
-Open the existing `deploy` run titled `deploy <candidate SHA>`. For an
-automatic `workflow_run`, Actions `head_sha` can identify the workflow's
-`main` revision. Use the SHA in `display_title` to locate the candidate's CI.
-Read the run, its current attempt's job, and its pending deployments in one
-pass. Replace the example run ID for a new incident.
-
-```bash
-(
-  set -euo pipefail
-  run=repos/TogetherWeOwn/two-web-next/actions/runs/45686583838
-  metadata=$(gh api "$run")
-  jq '{display_title, head_sha, run_attempt, status, conclusion, html_url}' <<< "$metadata"
-  attempt=$(jq -er '.run_attempt' <<< "$metadata")
-  gh api "$run/attempts/$attempt/jobs" --jq '.jobs[] | select(.name == "deploy-staging") | {status, conclusion, runner_id, runner_name, html_url, steps: [.steps[]? | {name, status, conclusion}]}'
-  gh api "$run/pending_deployments" --jq '[.[] | .environment.name]'
-)
-```
-
-- **Runner queue.** A `queued` job with no runner, no steps and an empty
-  pending-deployments list is waiting for execution. Use the job's Actions
-  timeline to confirm runner pickup is pending. A `pending` run can also be
-  waiting for the shared `deploy-staging` concurrency group.
-- **Early skip.** A `completed` job with conclusion `skipped` and no steps
-  was filtered by the workflow's job-level condition. Check the trigger
-  event, repository, branch and `PAUSE_NIGHTLY` conditions in `release.yml`.
-- **Environment approval.** A `staging` entry in `pending_deployments`
-  identifies a pending environment gate. An empty list means no pending
-  approval was reported. The normal `staging` Environment has no required
-  reviewers.
-- **Deploy failure.** A `completed` job with conclusion `failure` has a
-  failed execution. Open the job link and identify the first failed step to
-  distinguish admission or setup failure from a deploy or verification
-  failure. If a job record is missing or a read fails, leave the cause open.
-
-During [run 45686583838](https://github.com/TogetherWeOwn/two-web-next/actions/runs/45686583838),
-[exact main CI passed](https://github.com/TogetherWeOwn/two-web-next/actions/runs/45677691590)
-while `deploy-staging` was queued without a runner or pending approval.
-While queued, keep the existing run link for its completion callback. On
-success, the deploy's own smoke checks are the staging evidence (the staging E2E
-workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)).
-For the served SHA, use the deploy's `Verify deployed revision` step
-(`bin/revision-check.mjs` checks `/up` for the exact commit and Worker Version
-ID) and `Verify /version reports the deployed commit` step
-(`bin/version-check.mjs` checks the same SHA and the upload timestamp).
 
 ### Neon web schema migrations (separate operator action)
 
@@ -733,7 +737,7 @@ its checks as a separately authorized operator step) checked the database and lo
 `main`, in one read-only transaction on the pinned PlanetScale target with
 verified TLS. The ledger, grants and readiness require separate evidence.
 
-Before a live readback, verify the production Environment's main-only branch
+Before a live readback, verify the production Environment's `production-*` tag
 rule, independent approval for the exact SHA and identity, and exclusive
 credential custody. Hold the readback when any control is missing.
 Set `PRODUCTION_DB_IDENTITY_SHA256` and `PRODUCTION_DB_IDENTITY_APPROVED_SHA`
@@ -927,6 +931,9 @@ required a whole-version rollback or a source revert.
 
 #### Production
 
+> **After a secret leak**, [recover the rotation](#recover-a-failed-rotation-after-a-leak)
+> before using these steps. Do not cancel an active promotion or restore a version with the leaked value.
+
 The one-click `rollback-production.yml` workflow was
 [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 Its checks no longer run, so before you roll back:
@@ -1000,26 +1007,10 @@ The scripts behind those checks are still in `ci/`, for example `resolve-promoti
 `deploy-notify.mjs` and most modes of `production-deploy-gate.mjs`. The
 [old runbook](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/runbook.md) describes how they ran.
 
-#### Historical: smoke after the old promotion
-
-This describes the removed workflow, not a check that runs today. It stays only because
-`test/promotion-smoke-identity-acceptance.test.mjs` reads it, until
-[#3782](https://github.com/TogetherWeOwn/two-web-next/issues/3782) removes both.
-
-Post-promotion smoke proves ordinary traffic identity, not just healthy
-content: it passes the gradual action's `promoted-version-id` output as
-`PROMOTED_VERSION_ID` to `bin/smoke.mjs --expected-version-id` inside the
-existing bounded retry loop (6 attempts, 10s sleeps, fail closed), and `/up`
-`revision.version_id` must equal that UUID on unpinned ordinary traffic even
-when every health assertion is green. This sends no
-`Cloudflare-Workers-Version-Overrides` version-override header, so it proves
-normal routing, not pinned canary routing. An absent or malformed promoted id
-fails closed before any probe, never by silently omitting verification.
-
-A failed check blocked the release tag. The `auto-rollback` job then called
-`rollback-production` with the recorded pre-promote version ID as the restoration target.
-
 #### Emergency stop
+
+> **After a secret leak**, [recover the rotation](#recover-a-failed-rotation-after-a-leak)
+> before using these steps. Do not cancel an active promotion or restore a version with the leaked value.
 
 [Clear the production queue](#clear-the-production-queue-before-recovery): cancel the
 waiting deploys and attaches first, then deal with the active run. Then
@@ -1419,7 +1410,7 @@ The telemetry query returns only the newest 100 events. Keep each window to
     )
     ```
 
-    If the `PUT` fails, `npx --no-install wrangler triggers deploy` re-applies
+    If the `PUT` fails, `npx --no-install wrangler triggers deploy --env=""` re-applies
     the custom domain from `wrangler.jsonc` without uploading code. If that
     also fails, staging has no record: escalate on the incident card at once.
 13. Record the time from B0 to the first probe with the marker, and to the
@@ -2305,9 +2296,9 @@ connection: `production` reads `PRODUCTION_BACKUP_DATABASE_URL`, a read-only rol
 
 The job binds the GitHub Environment named by `target` (`staging` for the
 schedule and by default). GitHub enforces the `production` Environment's
-main-only branch policy before the secret is readable and waits for required
+`production-*` tag rule before the secret is readable and waits for required
 reviewers if configured. Obtain operational approval before dispatching a
-production dump, including when the Environment has only the branch rule.
+production dump, including when the Environment has only the tag rule.
 A staging run never has `PRODUCTION_BACKUP_DATABASE_URL` mapped into any step.
 Provision `PRODUCTION_BACKUP_DATABASE_URL` on the `production` Environment only.
 A repo-level secret is readable by any job without that gate, so delete it there.
@@ -2422,45 +2413,233 @@ routine from [migration 1054](retention-ledger.md#game-review-retention-operatio
 Serve the approved review disclosure in Privacy Policy Version 14 and the review
 licence in Terms Version 2 with reviews off. Verify both documents in HTML and
 Markdown. Use the same `Version 2 — Effective YYYY-MM-DD` line in both Terms
-formats. Qualify the exact main SHA in `xfs-qualification` with
-`qualify_cutover=true`, `cutover_profile=catalog` and `game_reviews=true`.
-The isolated proof exercises the review route and the disabled baseline.
+formats.
 
-After the independent release review, run the catalog release (the
-`deploy-production` `catalog` mode was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until it is replaced this is a
-separately authorized operator step) in
-`catalog` mode with `game_reviews=true`, the qualified attempt and the UUID
-and digest of the reviews-off catalog. The workflow verifies legal text,
-the retention epoch and staging evidence before probing the promoted route.
+`GAME_REVIEWS_ENABLED` is an operator-owned setting. A merge never changes it on
+the live web Worker. Follow the
+[production release gate](operations/03_release.md#production-release-gate) to turn
+it on, then probe the review route. The isolated catalog rehearsal and the catalog
+release mode no longer exist.
 
-Watch for 30 minutes. Use the enabled qualification and dispatch settings for
-later catalog releases. To undo the first enablement, roll back through the
-protected workflow to the recorded reviews-off catalog UUID.
+Watch for 30 minutes. To undo the first enablement, put the old value back as the
+release gate describes.
 
 ## Secret rotation pointer (procedure only)
 
-**A production web Worker secret cannot be rotated today.** No workflow or script does it, so
-do not start from the historical paragraph below.
-[#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a replacement. Do
-not run `wrangler secret put` on that Worker instead: it puts a new version live at once and
-strips the commit tag. Jobs Worker secrets have
-[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
-
-For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
-Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
-For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
-A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
-Clear the Environment secret after use. Direct secret writes strip the commit tag.
+> **Not tried on a real Worker yet.** Do the [trial](#try-the-rotation-on-a-preview-first)
+> before the first production use, and record it in
+> [#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781).
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
 The authorized custodian records affected consumers and rollback/recovery plan,
 updates the approved target only, coordinates paired web/bot HMAC credentials,
 and verifies via approved local fixtures/metadata rather than live DB tests.
-Changing `SESSION_SECRET` invalidates signed sessions/state; changing Discord
-credentials affects OAuth and guild operations. Never revive a compromised old
-secret merely to make a code rollback succeed, and never set QA credentials on
-production. Credential refusal is a blocker, not a reason to hunt for another.
+Never revive a compromised old secret merely to make a code rollback succeed, and never
+set QA credentials on production. Credential refusal is a blocker, not a reason to hunt
+for another.
+
+This changes secrets on the production web Worker and replaces the old `provision_secrets`
+path. `Deploy production` with `operation=rotate-web-secrets` deploys the head of `main` like any
+deploy, with the new values in the uploaded version: same release gate, commit tag, 5% → 50% →
+100% promotion, smoke and error-rate checks. Do not run `wrangler secret put` on this Worker:
+it puts a new version live at once and strips the commit tag. Jobs Worker secrets have
+[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+
+It accepts only `ALERT_STOP_SECRET`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`,
+`GDA_API_KEY`, `GDA_API_URL`, `GDA_ENABLED`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`,
+`TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`. To set the GDA key or turn GDA on, also set
+`GDA_API_URL` to the production Game Data API origin. Setting a name for the first time can
+turn its feature on, so meet that setting's requirements in [config.md](config.md) first. It
+cannot remove a secret.
+
+**Know the effect first**
+
+- `SESSION_SECRET`: everyone is signed out. Until the promotion reaches 100%, a member who
+  signs in again can be signed out again, because requests alternate between two versions.
+- Discord, Steam, Twitch or GDA: if the provider ends the old value when it issues the new
+  one, the feature fails until the promotion reaches 100%. If both can be valid for a while,
+  revoke the old one afterwards.
+- `DISCORD_BOT_TOKEN`, `STEAM_WEB_API_KEY`, `TWITCH_*`, `GDA_*` and `ALERT_STOP_SECRET` can
+  also be on the production Jobs Worker. Put the new value there as well. Another service that uses the
+  same credential needs it too.
+- `ALERT_STOP_SECRET`: every stop, unsubscribe and confirmation link already sent stops working.
+  New ones fail too while the production web and Jobs Workers differ. If price alerts are on:
+  1. Set `ACCOUNT_PRICE_ALERTS_ENABLED` to `"false"` in `env.production.vars` of
+     `wrangler.jobs.jsonc`, and ship it with a production deploy, as in
+     [turn delivery off](jobs-handoff.md#turn-delivery-off). Deleting the Jobs copy of
+     `DISCORD_BOT_TOKEN` is not enough: email goes on.
+  2. Confirm the value on the active version of `two-web-jobs-production`. Then wait 15 minutes,
+     because a pass that already runs keeps the old secret.
+  3. Rotate as below. When the new value is live at 100%, put it on the Jobs Worker from stdin:
+     `npx wrangler secret put ALERT_STOP_SECRET --config wrangler.jobs.jsonc --env production`,
+     with the [log settings](jobs-handoff.md#set-rotate-and-read-back) for secret writes.
+  4. Set the flag to `"true"` again and deploy. If the rotation failed, leave it `"false"`.
+
+**Rotate**
+
+1. Check that `main` is healthy and record the live version ID
+   ([rollback pointer](#deploy-and-record-the-rollback-pointer)). After a leak, first ask
+   everyone to stop merging to `main`, dispatching deploys and rerunning old runs until the
+   rotation is green. Do not cancel the rotation once it is promoting: that brings the old
+   value back.
+2. Only one person at a time may do this. If `gh secret list --env production` already shows
+   `PRODUCTION_WORKER_SECRET_UPDATES`, find out whose it is before you replace it. Make a new
+   ID for this update with `date -u +%Y%m%dT%H%M%SZ`. Write it and the new values to a file
+   with mode `0600` outside the checkout, for example
+   `{"UPDATE_ID": "20260131T235959Z", "SESSION_SECRET": "<new value>"}`. Then store it in the
+   `production` Environment:
+   `gh secret set PRODUCTION_WORKER_SECRET_UPDATES --env production < <file>`.
+   If an earlier rotation is not live at 100%, include every name that it set, each with the
+   value that it must have now. The upload would keep the earlier rotation's value for a name
+   that you leave out, so the run stops and lists the missing names.
+3. [Tag the head of `main`](operations/03_release.md), with the `GH_TOKEN` that this needs, and
+   start the run on that tag. Give the same ID and names, never a value. Several names go in one
+   run, separated by commas:
+   `gh workflow run deploy-production.yml --ref "$tag" -f operation=rotate-web-secrets -f update_id=<id> -f secret_names=SESSION_SECRET`.
+   It waits behind queued deploys. It stops before the build if `main` has moved on or its
+   `Check` is not green, if the ID or the names differ from the stored update, if the ID is
+   not from the last 24 hours, or if a version that can still go live already used it. The names
+   alone cannot show that you forgot to store the new values, so never reuse an ID, also not
+   to retry the same values.
+4. The run is green and its log says `changed web Worker secrets: <names> (<id>)`. Check `/up` and
+   the version ID as after any deploy. Then try what uses the secret, for example a Discord
+   sign-in: `/up` finds a missing or weak secret, not a wrong one.
+5. Record the new version ID. After a leak it is the oldest version anyone may restore.
+6. Remove the stored update: `gh secret delete PRODUCTION_WORKER_SECRET_UPDATES --env production`.
+   Delete the file too.
+
+**Go back**
+
+A Worker version keeps the secrets it was uploaded with, so `wrangler rollback` to an older
+version also brings back that version's secrets. A new upload keeps the secrets of the upload
+before it, live or not. So while a rotation that was uploaded after the live version is not
+live at 100%, every other deploy stops before the build. A rotation still runs if it sets every
+name of the earlier one again, and it deploys `main` too. This also holds after a rollback past
+an older rotation: the check reads every version that you can roll back to, not only the 10 that
+`wrangler versions list` shows.
+
+If a run says that the live version is not in Cloudflare's list, it cannot tell which secrets the
+next upload would bring back. Put a version live that is in the list and has the right secrets,
+[as for a rollback](#production). After a leak, take only a version from after the rotation. Then
+start the run again.
+
+- **The old value leaked:** never restore a version from before the rotation, also when
+  another section or a log says to roll back. After a green rotation, rotate again with another
+  new value, or merge a fix and start a deploy. After a failed one, also if it failed before
+  the upload, follow [the leak recovery](#recover-a-failed-rotation-after-a-leak).
+- **The old value is safe:** rotate again with the old value. For a faster stop, roll back to
+  the version from step 1 first. Rotate back anyway, because the next upload has the new value.
+  You cannot read the old value from Cloudflare. If nobody has it, use another new value.
+  If the production Jobs Worker already has the new value, change it there too.
+- **The promotion failed and the old value is safe:** the script tries to restore the previous
+  version, with the old value. That can fail, so
+  [check which version is live](#check-the-live-version) and roll back if traffic is split. Then rotate
+  again, with the old value or a corrected one. Until then no other deploy runs.
+
+### Recover a failed rotation after a leak
+
+If the run failed before the upload, there is no version with the new value: step 2 says how
+to go on. If it failed later, the script's own rollback puts the leaked value back at 100%, or
+fails and leaves traffic split. A new rotation cannot repair a split: it uploads its version
+and then stops with
+`refusing: latest production deployment is not a single-version 100% deployment`. Do not run
+`wrangler rollback`. Move forward to the rotated version instead.
+
+1. **Hold.** Ask everyone to stop merging to `main`, dispatching deploys and rerunning old
+   runs. Cancel the `Deploy production` runs that are waiting. Do not cancel an active one,
+   although [Emergency stop](#emergency-stop) allows that: its own rollback would put the
+   leaked value back at 100%. Wait until it ends. If the provider can revoke the leaked
+   value, revoke it now.
+2. **Find both versions.** `npx --no-install wrangler deployments status --name two-web-next-production --json`
+   shows what is live. `npx --no-install wrangler versions list --name two-web-next-production`
+   shows the rotated version: its message starts with `rotate-web-secrets <id>`, with the ID of
+   this rotation. Trust no other version, unless you know that it was uploaded with the new value.
+
+   Use the same credentials as the deploy script for the gated switches below. Check migration
+   completion and schema compatibility before using an uploaded version. During the trial split,
+   recovery can report an unclear decision. Finish with the gated 100% switch. Even on a nonzero
+   exit, check deployment status before continuing: a lost reply can hide a live switch.
+
+   **If no version has this ID,** the run failed before the upload, for example in the release
+   gate or the build. It moved no traffic, so a leaked value that was live still is.
+   Steps 3 to 5 need a rotated version, so do this instead:
+   - Keep the hold. Do not start `operation=deploy`: it can pass and ship the leaked value again.
+   - Fix the cause. If the log shows `production / apply` but no
+     `Post-check: zero pending web migrations.` line, first follow
+     [Migration rollback and recovery](#migration-rollback-and-recovery). For a code problem,
+     merge only the fix.
+   - Start again at step 2 of **Rotate**, with a new ID. If that run is green, go to step 6. If
+     it fails, or traffic was already split, come back to this step with the new ID.
+3. **Test the rotated version.** Set `share` to the percentage that the old version has now, or
+   to 95 if it has 100. Never set it higher.
+
+   ```bash
+   leaked=<live-old-version-id> share=<percentage> safe=<rotated-version-id>
+   node ci/traffic-gate.mjs production --rotation-from "$leaked" -- npx --no-install wrangler versions deploy "$leaked@$share" "$safe@$((100 - share))" --env production --name two-web-next-production --yes
+   node bin/smoke.mjs https://togetherweown.com --allow-indexable --version-override "two-web-next-production=\"$safe\""
+   ```
+
+   The smoke does not repeat the error-rate check. If the failed run's log says
+   `verdict=fail`, the rotated version does not work: go to step 5. Only whoever leads the
+   incident may decide to use it anyway.
+4. **If that smoke passes, give it all traffic, and verify.**
+
+   ```bash
+   node ci/traffic-gate.mjs production -- npx --no-install wrangler versions deploy "$safe@100" --env production --name two-web-next-production --yes
+   npx --no-install wrangler deployments status --name two-web-next-production --json
+   node bin/smoke.mjs https://togetherweown.com --allow-indexable --expected-version-id "$safe"
+   ```
+
+   The status must show only the rotated version, at 100%. The smoke must pass: it uses ordinary
+   traffic. Try what uses the secret too. If one of these fails, do not go back: do step 5.
+5. **If the rotated version does not work,** keep the traffic as it is and fix the cause. For a
+   code problem, merge only the fix. Do not start `operation=deploy` for it: while the rotated
+   version is not live at 100%, it stops before the build. Start a rotation of the same names
+   with a new ID instead, also for a code fix. What happens next depends on the traffic:
+   - **Only the rotated version is live, at 100%:** the leaked value is out of use. The new
+     rotation runs as usual, and its rollback returns to the rotated version. When it is green,
+     go to step 6.
+   - **Only the old version is live, at 100%:** the leaked value is in use. The new rotation runs
+     as usual. If it fails, start again at step 1.
+   - **Traffic is split:** the leaked value is in use. The new rotation uploads and then stops with
+     the message above. That is expected: go back to step 2 with the version of the new ID.
+
+   For `SESSION_SECRET` no provider can revoke a leaked value. While it is in use, whoever leads
+   the incident decides whether to do step 4 at once and accept a broken site.
+6. **End the hold** only after step 4 passed, or a new rotation from step 2 or 5 was green. The
+   next deploy and its automatic rollback then start from the rotated version. Finish with
+   steps 5 and 6 of **Rotate**. The Tail and Jobs Workers get the new commit with the next
+   deploy.
+
+### Try the rotation on a preview first
+
+Label a pull request `preview`. In its checkout, with the staging Cloudflare credentials, run
+this with a file that holds made-up values for `SESSION_SECRET` (32 characters or more),
+`DISCORD_CLIENT_SECRET` and `DISCORD_BOT_TOKEN`. A preview starts without them, so its `/up`
+says `"config":"missing"`. `<preview-worker>` is `ts-two-web-next-pr<n>`.
+
+```bash
+url=<preview-url>; tag="$(git rev-parse HEAD)-0-1"
+npm run generate:first-party && npm run build --prefix web
+node ci/preview-config.mjs web/wrangler.staging.jsonc web/wrangler.preview.jsonc <preview-worker> "$url"
+npx wrangler deployments status --name <preview-worker> --json   # note the current version ID
+npx wrangler versions upload --config web/wrangler.preview.jsonc --env="" --tag "$tag" --secrets-file <file>
+npx wrangler versions deploy <new-version-id>@100 --name <preview-worker> --yes
+curl -s "$url/up"
+```
+
+1. `/up` no longer has `config`, and `revision.commit` is the commit.
+2. Run `npx wrangler rollback <first-version-id> --name <preview-worker> --yes`. `/up` says
+   `"config":"missing"` again: the older version brought its own secrets back.
+3. Upload without `--secrets-file` and deploy that version. If `/up` has no `config`, the
+   upload took the new values from the upload before it, although that one was not live.
+
+4. Split the traffic with `npx wrangler versions deploy <first-version-id>@95 <new-version-id>@5
+   --name <preview-worker> --yes`, then deploy `<new-version-id>@100`. `deployments status` shows only
+   that version, and `/up` has no `config`: the recovery after a leak works.
+
+Remove the label to delete the Worker, and delete `web/wrangler.preview.jsonc`.
 
 ## About edge cache
 
@@ -2512,7 +2691,7 @@ straight to the origin. It never stores a `Set-Cookie`, `Location`, nonce-CSP,
 unexpected-`Vary`, non-host-robots or non-200 response.
 
 Qualify as in [About edge cache](#about-edge-cache), bundling with
-`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc`. Compare MISS and
+`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc --env=""`. Compare MISS and
 HIT bodies and headers against a cookie-bearing request.
 
 Rollback is one step: remove the `togetherweown.com/deals*` route from the edge

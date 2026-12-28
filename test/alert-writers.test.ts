@@ -392,6 +392,7 @@ case "$1" in
       killed) kill -9 $PPID;;
     esac
     exit 1;;
+  ci/web-secret-updates.mjs) exit 0;;
   ci/db-migrate.mjs) [ "$2" = apply ] && curl -s "$CLOUDFLARE_API_BASE_URL/migration";;
 esac
 echo "node $1 $2" >> "$STUB_LOG"
@@ -451,6 +452,39 @@ echo "node $1 $2" >> "$STUB_LOG"
   });
   const gate = (...command: string[]) =>
     run([join(temp, "bin/node"), "ci/traffic-gate.mjs", "production", "--", "npx", ...command]);
+
+  it("records both rotation writers and refuses to increase the leaked share", async () => {
+    const trial = (share: number, state: World) =>
+      run(
+        [
+          join(temp, "bin/node"),
+          "ci/traffic-gate.mjs",
+          "production",
+          "--rotation-from",
+          uuid(3),
+          "--",
+          "npx",
+          "wrangler",
+          "versions",
+          "deploy",
+          "--name",
+          WEB,
+          `${uuid(3)}@${share}`,
+          `${uuid(2)}@${100 - share}`,
+          "--yes",
+        ],
+        state,
+      );
+    const first = await trial(95, world());
+    expect(first.status, first.output).toBe(0);
+    expect(served()).toBe("3@95 2@5");
+    const rows = await fixture.client`SELECT version FROM drizzle.worker_switches ORDER BY version`;
+    expect(rows.map((row: { version: string }) => row.version)).toEqual([uuid(2), uuid(3)]);
+    const next = await trial(99, current());
+    expect(next.status).toBe(1);
+    expect(next.output).toContain("must not increase");
+    expect(served()).toBe("3@95 2@5");
+  });
 
   it("exits when the gated command cannot start", async () => {
     const result = await run([
@@ -761,8 +795,8 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(r.status, r.output).toBe(0);
     expect(r.log.trim().split("\n")).toEqual([
       "npm run build --prefix web",
-      "versions upload --config web/wrangler.staging.jsonc --tag --var KIT_ROUTE_HOME:false",
-      `--config web/wrangler.staging.jsonc ${uuid(7)}@100 --yes`,
+      "versions upload --config web/wrangler.staging.jsonc --env= --tag --var KIT_ROUTE_HOME:false",
+      `--config web/wrangler.staging.jsonc --env= ${uuid(7)}@100 --yes`,
       "node ci/alert-writers.mjs settle",
     ]);
     expect(posts).toEqual([`Bearer synthetic ${uuid(7)}`]);
@@ -772,8 +806,8 @@ echo "node $1 $2" >> "$STUB_LOG"
     const r = await deployStaging(version(7, ""), {}, "jobs");
     expect(r.status, r.output).toBe(0);
     expect(r.log.trim().split("\n")).toEqual([
-      "versions upload --config wrangler.jobs.jsonc --tag",
-      `--config wrangler.jobs.jsonc ${uuid(7)}@100 --yes`,
+      "versions upload --config wrangler.jobs.jsonc --env= --tag",
+      `--config wrangler.jobs.jsonc --env= ${uuid(7)}@100 --yes`,
       "triggers deploy wrangler.jobs.jsonc",
       "node ci/alert-writers.mjs settle",
     ]);
@@ -3702,7 +3736,10 @@ it("documents no command that moves a Worker version past the gate", () => {
     .filter((file) => file.endsWith(".md"))
     .filter((file) =>
       /^npx (?:--no-install )?wrangler (?:rollback|deploy --config wrangler\.jobs)|wrangler deploy --config web\/wrangler\.staging/m.test(
-        readFileSync(`docs/${file}`, "utf8").replaceAll(/`(?=npx)/g, "\n"),
+        readFileSync(`docs/${file}`, "utf8")
+          // Only the isolated preview drill, never a command with additional arguments.
+          .replace("`npx wrangler rollback <first-version-id> --name <preview-worker> --yes`", "")
+          .replaceAll(/`(?=npx)/g, "\n"),
       ),
     );
   expect(raw).toEqual([]);

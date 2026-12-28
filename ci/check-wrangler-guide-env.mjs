@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+import { existsSync, globSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const WRANGLER_EXE = /(?:^|\/)wrangler(?:\.js)?(?:@[\w.^~+-]+)?$/;
+const WRANGLER_WORD = /\bwrangler(?:\.js)?(?:@[\w.^~+-]+)?\b/;
+const LITERAL_ENV = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const LITERAL_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*|<[A-Za-z0-9._-]+>)$/;
+const NEED = {
+  none: "literal --env/-e",
+  name: "literal --env/-e or --name",
+  positional: "literal --env/-e or worker name",
+};
+const SUBCOMMANDS =
+  "versions secret put:name,versions secret delete:name,versions secret bulk:name,versions secret list:name,versions deploy:name,versions list:name,versions view:name,versions upload:none,triggers deploy:none,secret put:name,secret delete:name,secret bulk:name,secret list:name,deployments list:name,deployments status:name,deployments view:name,deploy:none,rollback:name,delete:name,tail:positional"
+    .split(",")
+    .map((r) => ({ parts: r.split(":")[0].split(" "), exempt: r.split(":")[1] }));
+const VALUE_OPTIONS = new Set(
+  "-c --config -e --env --cwd --env-file --profile --name -m --message --tag --outdir --outfile --assets --var --define --alias --jsx-factory --jsx-fragment --tsconfig --compatibility-date --compatibility-flags --compatibility-flag --secrets-file --format --triggers --schedule --schedules --routes --route --zone --zones --zone-id --zone-ids --durable-objects-code-update-mode --preview-alias --version-id --percentage --search --ip --port --header --status --method --sampling-rate -d --dispatch-namespace".split(
+    " ",
+  ),
+);
+const TOK_RE =
+  /\\\n|\n|[ \t]+|'(?:[^']*)'|"(?:\\[\s\S]|[^"\\])*"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|[^\s'"\\;|&()<>`])+/g;
+const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
+const REDIR_RE = /^\d*(?:<<<|<<|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
+const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
+const nl = (s) => (s.match(/\n/g) ?? []).length;
+
+function extractSpans(text) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n"),
+    spans = [],
+    prose = [];
+  let fence = null;
+  lines.forEach((line, i) => {
+    const m = !fence
+      ? /^([ \t]*(?:>[ \t]*|(?:[-*+]|\d+[.)])[ \t]+)*)(`{3,}(?!.*`)|~{3,})/.exec(line)
+      : /^([ \t]*(?:>[ \t]*)*)(`{3,}|~{3,})[ \t]*$/.exec(line);
+    if (!fence && m) {
+      fence = {
+        ch: m[2][0],
+        len: m[2].length,
+        bq: (m[1].match(/>/g) ?? []).length,
+        start: i + 2,
+        body: [],
+      };
+      prose.push("");
+    } else if (fence && m && m[2][0] === fence.ch && m[2].length >= fence.len) {
+      spans.push({ kind: "fenced", line: fence.start, text: fence.body.join("\n") });
+      fence = null;
+      prose.push("");
+    } else if (fence) {
+      let rest = line;
+      for (let b = 0; b < fence.bq; b++) rest = rest.replace(/^[ \t]*>[ \t]?/, "");
+      fence.body.push(rest);
+      prose.push("");
+    } else prose.push(line);
+  });
+  if (fence) spans.push({ kind: "fenced", line: fence.start, text: fence.body.join("\n") });
+  const masked = prose.join("\n");
+  for (const m of masked.matchAll(/(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g)) {
+    if (!/\n[ \t]*(?:>[ \t]*)*\n/.test(m[2]))
+      spans.push({
+        kind: "inline",
+        line: nl(masked.slice(0, m.index)) + 1,
+        text: m[2].replace(/\\\n|\n/g, " "),
+      });
+  }
+  return spans;
+}
+
+function tokenizeSegments(text, startLine) {
+  const segs = [],
+    re = new RegExp(TOK_RE.source, "g");
+  let toks = [],
+    line = startLine,
+    cmdLine = startLine,
+    join = false,
+    skip = false,
+    inBacktick = false;
+  const flush = () => {
+    if (toks.length) segs.push({ line: cmdLine, tokens: toks });
+    toks = [];
+    join = skip = false;
+  };
+  for (let m; (m = re.exec(text)) !== null; ) {
+    const raw = m[0];
+    if (raw === "\n" || SEP_RE.test(raw)) {
+      if (join && toks.length && (raw === "$(" || (raw === "`" && !inBacktick))) {
+        toks.at(-1).value += raw;
+        toks.at(-1).raw += raw;
+      }
+      if (raw === "`") inBacktick = !inBacktick;
+      flush();
+      line += raw === "\n" ? 1 : 0;
+      continue;
+    }
+    if (raw === "\\\n" || /^[ \t]+$/.test(raw)) {
+      join = false;
+      line += raw === "\\\n" ? 1 : 0;
+      continue;
+    }
+    if (!join && raw[0] === "#") {
+      const end = text.indexOf("\n", re.lastIndex);
+      re.lastIndex = end === -1 ? text.length : end;
+      continue;
+    }
+    if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
+      join = false;
+      skip = !/[<>]&[\d-]/.test(raw);
+      continue;
+    }
+    const val =
+      raw[0] === "'"
+        ? raw.slice(1, -1)
+        : raw[0] === '"'
+          ? raw
+              .slice(1, -1)
+              .replace(/\\\n/g, "")
+              .replace(/\\(["\\$`])/g, "$1")
+          : raw.replace(/\\(.)/g, "$1");
+    if ((raw[0] === "'" || raw[0] === '"') && val !== text && WRANGLER_WORD.test(val))
+      segs.push(...tokenizeSegments(val, line));
+    line += nl(raw);
+    if (skip) {
+      skip = join = false;
+      continue;
+    }
+    if (join && toks.length) {
+      toks.at(-1).value += val;
+      toks.at(-1).raw += raw;
+    } else {
+      if (!toks.length) cmdLine = line;
+      toks.push({ value: val, raw });
+    }
+    join = true;
+  }
+  flush();
+  return segs;
+}
+
+export function checkMarkdownText(text, fileLabel) {
+  const errors = [];
+  let commandsChecked = 0;
+  for (const span of extractSpans(text)) {
+    for (const seg of tokenizeSegments(span.text, span.line)) {
+      const wi = seg.tokens.findIndex((t) => WRANGLER_EXE.test(t.value));
+      if (wi === -1) continue;
+      let hasEnv = false,
+        badEnv = false,
+        hasName = false,
+        badName = false;
+      const pos = [],
+        rest = seg.tokens.slice(wi + 1);
+      for (let i = 0; i < rest.length; i++) {
+        const v = rest[i].value,
+          next = rest[i + 1];
+        if (!isOpt(rest[i])) {
+          pos.push(v);
+          continue;
+        }
+        if (v === "--") break;
+        if (v.startsWith("--env=")) {
+          const ev = v.slice(6);
+          if (ev === "" || LITERAL_ENV.test(ev)) hasEnv = true;
+          else badEnv = true;
+        } else if (v.startsWith("-e=")) {
+          if (LITERAL_ENV.test(v.slice(3))) hasEnv = true;
+          else badEnv = true;
+        } else if (v === "--env" || v === "-e") {
+          if (next && !isOpt(next)) {
+            if (next.value === "" || LITERAL_ENV.test(next.value)) hasEnv = true;
+            else badEnv = true;
+            i++;
+          } else badEnv = true;
+        } else if (v.startsWith("--name=")) {
+          if (LITERAL_NAME.test(v.slice(7))) hasName = true;
+          else badName = true;
+        } else if (v === "--name") {
+          if (next && !isOpt(next)) {
+            if (LITERAL_NAME.test(next.value)) hasName = true;
+            else badName = true;
+            i++;
+          } else badName = true;
+        } else if (!v.includes("=") && VALUE_OPTIONS.has(v) && next) i++;
+      }
+      const match = SUBCOMMANDS.find((s) => s.parts.every((p, idx) => pos[idx] === p));
+      if (
+        !match ||
+        (span.kind === "inline" && wi === 0 && seg.tokens.length === 1 + match.parts.length)
+      )
+        continue;
+      commandsChecked++;
+      const envOk = hasEnv && !badEnv && !badName;
+      const nameOk = match.exempt === "name" && hasName && !badName && !badEnv;
+      const posOk =
+        match.exempt === "positional" &&
+        Boolean(pos[match.parts.length] && LITERAL_NAME.test(pos[match.parts.length])) &&
+        !badEnv &&
+        !badName;
+      if (!envOk && !nameOk && !posOk)
+        errors.push(
+          `${fileLabel}:${seg.line}: \`${seg.tokens
+            .slice(wi)
+            .map((t) => t.raw)
+            .join(" ")
+            .slice(0, 140)}\` missing ${NEED[match.exempt]}`,
+        );
+    }
+  }
+  return { errors, commandsChecked };
+}
+
+export function checkWranglerGuideEnv(rootDir, explicitFiles) {
+  const root = resolve(rootDir),
+    docs = resolve(root, "docs"),
+    errors = [];
+  const files = explicitFiles
+    ? explicitFiles.map((f) => {
+        const abs = resolve(f),
+          rel = relative(root, abs).replaceAll("\\", "/");
+        return { abs, rel: rel && !rel.startsWith("../") ? rel : f.replaceAll("\\", "/") };
+      })
+    : existsSync(docs)
+      ? globSync("**/*.md", { cwd: docs })
+          .sort()
+          .map((r) => ({ abs: resolve(docs, r), rel: `docs/${r.replaceAll("\\", "/")}` }))
+      : [];
+  let commandsChecked = 0;
+  for (const f of files) {
+    const r = checkMarkdownText(readFileSync(f.abs, "utf8"), f.rel);
+    errors.push(...r.errors);
+    commandsChecked += r.commandsChecked;
+  }
+  return { errors, filesChecked: files.length, commandsChecked };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const args = process.argv.slice(2),
+      files = [];
+    let rootDir = fileURLToPath(new URL("../", import.meta.url));
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "--root" && args[i + 1]) rootDir = args[++i];
+      else if (args[i].startsWith("--root=") && args[i].length > 7) rootDir = args[i].slice(7);
+      else if (args[i] === "--") {
+        files.push(...args.slice(i + 1));
+        break;
+      } else if (args[i].startsWith("-")) throw new Error(`Unknown option: ${args[i]}`);
+      else files.push(args[i]);
+    }
+    const r = checkWranglerGuideEnv(rootDir, files.length ? files : undefined);
+    for (const e of r.errors) console.error(`wrangler-guide-env: ${e}`);
+    if (r.errors.length) process.exitCode = 1;
+    else
+      console.log(
+        `wrangler-guide-env: ok (${r.filesChecked} files, ${r.commandsChecked} commands)`,
+      );
+  } catch (err) {
+    console.error(`wrangler-guide-env: error: ${err.message}`);
+    process.exitCode = 2;
+  }
+}

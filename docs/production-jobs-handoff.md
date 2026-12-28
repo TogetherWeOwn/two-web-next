@@ -100,7 +100,8 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
     key and its origin, put the same way with `--env production`. Follow
     [Set, rotate and read back](./jobs-handoff.md#set-rotate-and-read-back)
     for rotation, and [Turn delivery off](./jobs-handoff.md#turn-delivery-off)
-    with `--env production` to stop delivery. Production Jobs leaves automatic
+    with `env.production.vars` and `--env production` to stop delivery. Deleting
+    `DISCORD_BOT_TOKEN` stops Discord only. Production Jobs leaves automatic
     Workers Traces disabled. Discord member and DM channel IDs appear in URL
     paths, so query-string redaction alone cannot protect them in fetch spans.
 

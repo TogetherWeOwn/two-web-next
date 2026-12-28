@@ -90,7 +90,7 @@ function triggers(text) {
 const reachesProduction = (text) =>
   Object.values(jobs(text)).some((block) =>
     /production|\$\{\{/i.test(/^ {4}environment:(.*\n(?: {6}.*\n)*)/m.exec(block)?.[1] ?? ""),
-  ) || /(?:workflow run|workflows\/|workflow_id:) *["']?deploy-[\w-]*production/.test(text);
+  ) || /(?:workflow run|workflows\/|workflow_id:) *["']?(?:deploy|recover)-[\w-]*production/.test(text);
 
 test("only a manual run can reach production except the pinned recovery schedule", () => {
   const reaching = workflows.filter(({ file, text }) => file === "recover-production.yml" || reachesProduction(text));
@@ -101,12 +101,100 @@ test("only a manual run can reach production except the pinned recovery schedule
       // Pin the entire file, including the gate, so no other step or trigger gets this permission.
       const bytes = readFileSync(join(dir, file));
       assert.equal(require("node:crypto").createHash("sha256").update(bytes).digest("hex"),
-        "b0b80bc929759e48698d7a2ce38dee9588d5659dc567b578467483e0d8c09b5d", "unexpected production recovery workflow");
+        "7e7e20f813d0a1700a3fe74df6b632d434b30af6248cd7d79c15c07444a69fb5", "unexpected production recovery workflow");
       assert.deepEqual(triggers(text), ["schedule", "workflow_dispatch"]);
       assert.deepEqual(ungatedJobs(text), []);
       continue;
     }
     assert.deepEqual(triggers(text), ["workflow_dispatch"], `${file} can reach production without a manual run`);
+  }
+});
+
+// Evaluates the `if` of a job or step, on one line or several, for one run.
+const starts = (text, ref, operation, repository = "TogetherWeOwn/two-web-next") => {
+  const [, raw] = /^(?: {4}| {8})if:(.*\n(?: {6,}(?! |[\w-]+:).*\n)*)/m.exec(text) ?? [null, "true"];
+  const expression = raw
+    .replace(/^\s*[>|]-?\s*\n/, "")
+    .replace(/\$\{\{|\}\}/g, "")
+    .trim();
+  return Boolean(
+    new Function("github", "inputs", "startsWith", "always", "needs", `return (${expression})`)(
+      { ref, ref_protected: true, repository, event_name: "workflow_dispatch" },
+      { operation },
+      (value, prefix) => value.startsWith(prefix),
+      () => true,
+      { deploy_production: { result: "failure" } },
+    ),
+  );
+};
+const environmentName = (block) => {
+  const [, inline, nested] = /^ {4}environment:(.*)\n((?: {6}.*\n)*)/m.exec(block) ?? [null, "", ""];
+  return inline.trim() || (/^ {6}name:(.*)$/m.exec(nested)?.[1] ?? nested);
+};
+// A name that is an expression can be `production`, whatever the rest of the file says.
+const productionJobs = (all) =>
+  all.flatMap(({ file, text }) =>
+    Object.entries(jobs(text))
+      .filter(([, block]) => /production|\$\{\{/i.test(environmentName(block)))
+      .map(([name, block]) => ({ name: `${file} ${name}`, block })),
+  );
+const operations = /^ {8}options: \[(.+)\]$/m.exec(workflow("deploy-production.yml"))[1].split(", ");
+const productionTag = "refs/tags/production-20261228-050000";
+
+test("a job gets the production environment only on a production- tag", () => {
+  for (const [environment, count] of [
+    [" production", 1],
+    ["\n      name: production", 1],
+    [" { name: production }", 1],
+    [" ${{ inputs.environment }}", 1],
+    ["\n      url: https://example.com\n      name: ${{ inputs.environment }}", 1],
+    [" staging", 0],
+    ["\n      name: staging\n      url: ${{ steps.x.outputs.url }}", 0],
+  ]) {
+    const text = `on: workflow_dispatch\njobs:\n  new:\n    environment:${environment}\n    steps:\n      - run: true\n`;
+    assert.equal(productionJobs([{ file: "new.yml", text }]).length, count, environment);
+  }
+  const found = productionJobs(workflows);
+  assert.deepEqual(
+    found.map(({ name }) => name),
+    ["deploy-production.yml deploy_production", "deploy-production.yml recover_production", "recover-production.yml recover_production"],
+  );
+  assert.deepEqual(operations, ["deploy", "rotate-web-secrets", "privacy-edge-attach", "privacy-edge-detach"]);
+  for (const { name, block } of found) {
+    for (const operation of operations) {
+      const allowed = name !== "deploy-production.yml recover_production" || !operation.startsWith("privacy-");
+      assert.equal(starts(block, productionTag, operation), allowed, `${name} refuses the tag for ${operation}`);
+      assert.equal(starts(block, productionTag, operation, "someone/fork"), false, `${name} runs in a fork`);
+      for (const ref of [
+        "refs/heads/main",
+        "refs/heads/production-x",
+        "refs/tags/main",
+        "refs/tags/v2026.1228.0",
+        "refs/tags/preproduction-1",
+      ]) {
+        assert.equal(starts(block, ref, operation), false, `${name} gets production on ${ref} for ${operation}`);
+      }
+    }
+  }
+});
+
+test("the deploy migrates production only from a production- tag, staging only from main", async () => {
+  const { assertMigrationAdmission } = await import("../../ci/migration-admission.mjs");
+  const admits = (MIGRATION_TARGET, GITHUB_REF) => {
+    try {
+      assertMigrationAdmission({ MIGRATION_TARGET, GITHUB_REF, STAGING_MIGRATION_HOLD: "false" });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  assert.equal(admits("production", productionTag), true);
+  for (const ref of [undefined, "refs/heads/main", "refs/heads/production-x", "refs/tags/v2026.1228.0"]) {
+    assert.equal(admits("production", ref), false, `production migrates on ${ref}`);
+  }
+  assert.equal(admits("staging", "refs/heads/main"), true);
+  for (const ref of [undefined, productionTag, "refs/heads/x"]) {
+    assert.equal(admits("staging", ref), false, `staging migrates on ${ref}`);
   }
 });
 
@@ -134,6 +222,29 @@ test("a run that stops before it deploys leaves the production status of its com
   const step = steps(publish["deploy_production"]).find((text) => text.includes("createCommitStatus"));
   assert.match(step, /^ {8}if: .*always\(\).*steps\.deploy\.outcome != '' && steps\.deploy\.outcome != 'skipped'/m);
   assert.ok(steps(publish["deploy_production"]).some((text) => /^(?: {8})?id: deploy$/m.test(text)));
+});
+
+test("only recovery may use a checked ancestor after main advances", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "recovery-gate-"));
+  t.after(() => rmSync(bin, { recursive: true }));
+  writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
+case "$2" in
+  */check-runs*) echo "$CHECKS" ;;
+  */compare/*) echo "$COMPARE" ;;
+  */commits/main) echo '{"sha":"later"}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const result = (job, check, status) => spawnSync("bash", [join(__dirname, "release-gate.sh"), "--recovery"], {
+    env: {
+      PATH: `${bin}:${process.env.PATH}`, GITHUB_JOB: job, GITHUB_REPOSITORY: "o/r", GITHUB_SHA: "previous",
+      CHECKS: JSON.stringify({ check_runs: [{ conclusion: check }] }), COMPARE: JSON.stringify({ status }),
+    },
+  }).status;
+  assert.equal(result("recover_production", "success", "ahead"), 0);
+  assert.notEqual(result("recover_production", "failure", "ahead"), 0);
+  assert.notEqual(result("recover_production", "success", "diverged"), 0);
+  assert.notEqual(result("deploy_production", "success", "ahead"), 0);
 });
 
 test("a release stops unless its commit is the head of main with a passed Check", (t) => {
@@ -180,7 +291,8 @@ test("a release stops unless its commit is the head of main with a passed Check"
 
 // The gate counts only as a step of its own that runs for every deploy and whose failure stops the job. The privacy
 // operations deploy no commit: attach checks its own conditions, and a detach must work while `main` is red.
-const everyDeploy = (step) => step.replace("        if: inputs.operation == 'deploy'\n", "");
+const deploys = "        if: inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'\n";
+const everyDeploy = (step) => step.replace(deploys, "");
 const gateStep = (step) =>
   /^ {8}run: bash \.github\/scripts\/release-gate\.sh$/m.test(step) &&
   !/^(?: {8})?(?:if|continue-on-error):/m.test(everyDeploy(step));
@@ -190,7 +302,9 @@ function ungatedJobs(text) {
     .filter(([, block]) => {
       const all = steps(block);
       const secret = all.findIndex((step) => /secrets\./.test(step));
-      const gate = all.findIndex(gateStep);
+      const gate = all.findIndex((step) =>
+        gateStep(block.startsWith("  recover_production:\n") ? step.replace("release-gate.sh --recovery", "release-gate.sh") : step),
+      );
       return /^ {4}continue-on-error:/m.test(header(block)) || (secret >= 0 && (gate < 0 || gate >= secret));
     })
     .map(([name]) => name);
@@ -203,10 +317,47 @@ test("each production job checks its commit before it reads a secret", () => {
   for (const broken of [
     "",
     `        if: false\n${run}`,
+    // A secret rotation deploys the commit too, so a gate for one of the two is not enough.
+    `        if: inputs.operation == 'deploy'\n${run}`,
+    `        if: inputs.operation == 'rotate-web-secrets'\n${run}`,
     `        continue-on-error: true\n${run}`,
     `${run}        env:\n          TOKEN: \${{ secrets.TOKEN }}\n`,
   ]) {
     assert.notDeepEqual(ungatedJobs(text.replace(run, broken)), [], broken || "the gate removed");
+  }
+});
+
+test("each operation checks its commit once, before a step reads a secret", () => {
+  const all = steps(jobs(workflow("deploy-production.yml")).deploy_production);
+  const early = all.slice(
+    0,
+    all.findIndex((step) => /secrets\./.test(step)),
+  );
+  for (const operation of operations) {
+    const checks = early
+      .filter((step) => starts(step, productionTag, operation) && !/continue-on-error/.test(step))
+      .flatMap((step) => /^ {8}run: bash \.github\/scripts\/(release-gate|on-main)\.sh$/m.exec(step)?.[1] ?? []);
+    assert.deepEqual(checks, [operation.startsWith("privacy-edge-") ? "on-main" : "release-gate"], operation);
+  }
+});
+
+test("a privacy operation stops unless its commit is on main", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "on-main-"));
+  t.after(() => rmSync(bin, { recursive: true }));
+  const sha = "a".repeat(40);
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env bash\n[[ $2 == "repos/o/r/compare/${sha}...refs/heads/main?per_page=1" && -n $ANSWER ]] || exit 1\necho "$ANSWER"\n`,
+    { mode: 0o755 },
+  );
+  const run = (answer) =>
+    spawnSync("bash", [join(__dirname, "on-main.sh")], {
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_SHA: sha, ANSWER: answer },
+    }).status;
+  for (const status of ["identical", "ahead"]) assert.equal(run(JSON.stringify({ status })), 0, status);
+  for (const answer of ['{"status":"behind"}', '{"status":"diverged"}', "{}", "not JSON", ""]) {
+    assert.notEqual(run(answer), 0, `a run starts on ${answer || "no answer"}`);
   }
 });
 

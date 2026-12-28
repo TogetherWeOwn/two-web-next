@@ -566,14 +566,21 @@ function rightful([deployment, ...older], claims, serving = true) {
 
 /**
  * Whether a split that is listed without a message is this step of a failed release, which
- * got no answer. Nobody else may split traffic, and the gate refuses it. So this is not the
- * decision of an operator, and web may leave it.
+ * got no answer. An unconfirmed rotation trial with the same pair is ambiguous:
+ * do not attribute that split to the failed release and restore a leaked version.
  */
-function isLostStep(claim, { versions, created_on, ...rest }) {
+function isLostStep(claim, { versions, created_on, ...rest }, claims) {
   const ids = servedBy(versions);
   const made = claim.claimed_at.getTime() - CLOCKS_MS < Date.parse(created_on);
   const split = ids.length > 1 && !messageOf(rest);
-  return split && made && Boolean(claim.back) && !landedAs(claim) && sameIds(claim.versions, ids);
+  return (
+    split &&
+    made &&
+    Boolean(claim.back) &&
+    !landedAs(claim) &&
+    sameIds(claim.versions, ids) &&
+    !claims.some((other) => !other.release && !landedAs(other) && sameIds(other.versions, ids))
+  );
 }
 
 /**
@@ -635,7 +642,7 @@ async function survey(environment, sql, commit) {
       ...deployment,
       claim:
         claims.find((claim) => claim.deployment === deployment.id) ??
-        claims.find((claim) => isLostStep(claim, deployment)),
+        claims.find((claim) => isLostStep(claim, deployment, claims)),
     }));
     const [current] = explained;
     const right = rightful(explained, claims);

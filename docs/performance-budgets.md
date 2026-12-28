@@ -69,7 +69,7 @@ production config lives in `web/`.
   set -e
   make build
   node ci/production-kit-config.mjs web/wrangler.production.jsonc web/wrangler.production.deploy.jsonc
-  npx wrangler deploy --dry-run --config web/wrangler.production.deploy.jsonc --outdir "$PWD/dist/production"
+  npx wrangler deploy --dry-run --config web/wrangler.production.deploy.jsonc --env="" --outdir "$PWD/dist/production"
   node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -137,7 +137,7 @@ npm run budget:selftest
 npm run budget
 npm run worker-budget:selftest
 npm --prefix web run build
-npx wrangler deploy --dry-run --outdir dist
+npx wrangler deploy --dry-run --env="" --outdir dist
 npm run worker-budget
 # Chrome/Chromium must be installed; point CHROME_PATH at its executable.
 CHROME_PATH=/path/to/chrome WRANGLER_SEND_METRICS=false npm run lighthouse

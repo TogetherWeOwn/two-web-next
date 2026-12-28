@@ -230,8 +230,8 @@
     skeleton.hidden = !on;
     var content = root.querySelector(CONTENT_SELECTOR);
     if (content) content.hidden = on;
-    root.setAttribute("aria-busy", on ? "true" : "false");
-    if (!on) {
+    if (on) root.setAttribute("aria-busy", "true");
+    else {
       root.removeAttribute("aria-busy");
       syncGridTabStop();
     }
@@ -261,7 +261,7 @@
   }
 
   async function load(url, push, opts) {
-    opts = opts || {};
+    var showSkeleton = !opts.search;
     hideRecovery();
     var inputAtStart = input.value;
     var inputRevisionAtStart = inputRevision;
@@ -287,14 +287,14 @@
         inputRevision === inputRevisionAtStart &&
         (current === focusAtStart ||
           (current === document.body &&
-            opts.skeleton &&
+            showSkeleton &&
             focusAtStart &&
             root.contains(focusAtStart) &&
             focusAtStart.closest(CONTENT_SELECTOR)))
       );
     }
     activeIsSearch = !!opts.search;
-    setLoading(!!opts.skeleton);
+    setLoading(showSkeleton);
     var response;
     var deadlineTimer = null;
     var retryAfterMs = null;
@@ -447,7 +447,7 @@
     } catch (error) {
       if (active !== controller || error.name === "AbortError") return;
       if (
-        opts.skeleton &&
+        showSkeleton &&
         inputRevision === inputRevisionAtStart &&
         gameRevision === gameRevisionAtStart &&
         error &&
@@ -494,6 +494,7 @@
   function runSearch() {
     if (overLimit()) {
       feedback.textContent = searchTooLong;
+      if (!active) restoreAddress();
       return;
     }
     load(searchUrl(input.value), true, { search: true });
@@ -525,14 +526,14 @@
       var url = calendarHref(link.href);
       if (!url) return;
       event.preventDefault();
-      load(url, true, { skeleton: true, syncInput: true, focus: hash || null, control: control });
+      load(url, true, { syncInput: true, focus: hash || null, control: control });
       return;
     }
 
     var target = calendarHref(link.href);
     if (!target) return;
     event.preventDefault();
-    load(target, true, { skeleton: true, syncInput: true, control: control });
+    load(target, true, { syncInput: true, control: control });
   });
 
   // IME composition: partial text is not a query. While composing, typing still
@@ -542,11 +543,11 @@
   var composing = false;
 
   function cancelSearch() {
-    if (active && activeIsSearch) {
+    if (activeIsSearch) {
       active.abort();
       active = null;
       activeIsSearch = false;
-      setLoading(false);
+      return true;
     }
   }
 
@@ -578,10 +579,14 @@
   });
 
   if (gameField)
-    gameField.addEventListener("change", function () {
+    gameField.addEventListener("change", async function () {
       gameRevision += 1;
       hideRecovery();
-      cancelSearch();
+      if (cancelSearch()) {
+        // Let an immediate form submission replace the cancelled search first.
+        await Promise.resolve();
+        if (!active) restoreAddress();
+      }
     });
 
   form.addEventListener("submit", function (event) {
@@ -602,7 +607,6 @@
       parkFocus(retry);
       var intent = failedIntent;
       load(intent, true, {
-        skeleton: true,
         syncInput: true,
         focus: intent.hash || null,
       });
@@ -641,7 +645,6 @@
       var submitter = (event && event.submitter) || formEl.querySelector(JUMP_SUBMIT_SELECTOR);
       var control = submitter && formEl.contains(document.activeElement) ? submitter : null;
       load(jumpUrl(formEl), true, {
-        skeleton: true,
         syncInput: true,
         control: control,
         focus: JUMP_SUBMIT_SELECTOR,
@@ -649,16 +652,17 @@
     });
   }
 
-  window.addEventListener("popstate", function () {
+  function restoreAddress(syncInput) {
     var url = calendarHref(window.location.href);
     // A fragment-only navigation (the skip link to #main) also fires popstate.
     // It leaves path and query on the rendered page, so there is nothing to
     // restore: no request, no skeleton, no touch to the box or its debounce.
     // An in-flight Back/forward read still owns the zones and must be replaced.
-    if (url && pageAddress(url) === renderedAddress && !(active && active.fromHistory)) return;
+    if (url && pageAddress(url) === renderedAddress && !active?.fromHistory) return;
     cancelDebounce();
-    if (url) load(url, false, { skeleton: true, syncInput: true });
-  });
+    if (url) load(url, false, { syncInput });
+  }
+  window.addEventListener("popstate", () => restoreAddress(true));
 
   wireJumpForm();
 })();
