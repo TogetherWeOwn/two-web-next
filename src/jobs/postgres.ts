@@ -436,14 +436,15 @@ export async function stampQueueFailure(
   kind: string,
   key: string | null,
   reason: string,
-): Promise<void> {
+): Promise<void | "duplicate"> {
   // After locking, a separate READ COMMITTED statement sees any earlier insert.
   await tx`select pg_advisory_xact_lock(hashtextextended('queue-failed:' || ${jobId}::uuid::text, 0))`;
-  await tx`
+  const inserted = await tx`
     insert into queue_failed_jobs (job_id, kind, key, reason)
     select ${jobId}::uuid, ${kind}, ${key}, ${reason.slice(0, 2000)}
     where not exists (select 1 from queue_failed_jobs where job_id = ${jobId}::uuid)`;
   await tx`delete from queue_jobs where job_id = ${jobId}::uuid`;
+  if (inserted.count === 0) return "duplicate";
 }
 
 export async function deleteQueueJob(client: TxClient, jobId: string): Promise<void> {
@@ -481,9 +482,9 @@ export function pgQueueLedger(sql: Sql): QueueLedger {
       await withLedgerTimeout(sql, (client) => deleteQueueJob(client, jobId));
     },
     async failed(jobId, kind, key, reason) {
-      await sql.begin("isolation level read committed", async (tx) => {
+      return sql.begin("isolation level read committed", async (tx) => {
         await tx`select set_config('lock_timeout', ${`${LEDGER_DB_LOCK_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${LEDGER_DB_TIMEOUT_MS}ms`}, true)`;
-        await stampQueueFailure(tx as unknown as TxClient, jobId, kind, key, reason);
+        return stampQueueFailure(tx as unknown as TxClient, jobId, kind, key, reason);
       });
     },
   };
