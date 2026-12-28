@@ -1125,8 +1125,12 @@ that the config no longer names. Use the steps below when the live state still d
   # REMOTE MUTATION: run only after the incident's rollback decision.
   read -r -p 'Recorded known-good Worker version ID: ' GOOD_VERSION
   : "${GOOD_VERSION:?A recorded Worker version ID is required}"
-  ./scripts/rollback.sh staging web "$GOOD_VERSION"
-  npx --no-install wrangler deployments status --name two-web-next --json
+  rollback_rc=0
+  status_rc=0
+  ./scripts/rollback.sh staging web "$GOOD_VERSION" || rollback_rc=$?
+  npx --no-install wrangler deployments status --name two-web-next --json || status_rc=$?
+  if (( rollback_rc != 0 )); then exit "$rollback_rc"; fi
+  exit "$status_rc"
 )
 ```
 
@@ -1283,8 +1287,15 @@ The telemetry query returns only the newest 100 events. Keep each window to
      : "${N_VERSION:?}"
      # REMOTE MUTATION: staging Worker only.
      echo "T0 $(date +%s%3N)" | tee -a "$RUN_DIR/times"
-     ./scripts/rollback.sh staging web "$N_VERSION"
-     echo "T1 $(date +%s%3N)" | tee -a "$RUN_DIR/times"
+     rollback_rc=0
+     timing_rc=0
+     status_rc=0
+     ./scripts/rollback.sh staging web "$N_VERSION" || rollback_rc=$?
+     echo "T1 $(date +%s%3N)" | tee -a "$RUN_DIR/times" || timing_rc=$?
+     npx --no-install wrangler deployments status --name two-web-next --json || status_rc=$?
+     if (( rollback_rc != 0 )); then exit "$rollback_rc"; fi
+     if (( status_rc != 0 )); then exit "$status_rc"; fi
+     exit "$timing_rc"
    )
    ```
 

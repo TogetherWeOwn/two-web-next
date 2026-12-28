@@ -1033,12 +1033,23 @@ reversing the rollback.
   done
 
   # --- Mutations in safe order ---
+  # A lost reply can leave the switch live. Check before any further mutation.
+  check_rollback_status() {
+    local worker=$1 rollback_rc=$2 status_rc=0
+    npx --no-install wrangler deployments status --name "$worker" --json || status_rc=$?
+    if (( rollback_rc != 0 )); then exit "$rollback_rc"; fi
+    if (( status_rc != 0 )); then exit "$status_rc"; fi
+  }
   if [ "${FIRST_INSTALL:-0}" != "1" ]; then
-    ./scripts/rollback.sh staging jobs "$GOOD_JOBS_VERSION"
+    rollback_rc=0
+    ./scripts/rollback.sh staging jobs "$GOOD_JOBS_VERSION" || rollback_rc=$?
+    check_rollback_status two-web-jobs "$rollback_rc"
   else
     echo "FIRST_INSTALL=1: skipping jobs version rollback (no prior jobs version)"
   fi
-  ./scripts/rollback.sh staging web "$GOOD_WEB_VERSION"
+  rollback_rc=0
+  ./scripts/rollback.sh staging web "$GOOD_WEB_VERSION" || rollback_rc=$?
+  check_rollback_status two-web-next "$rollback_rc"
 
   # Move consumers back state-aware: read live metadata first, fail on failed
   # reads or unexpected consumers, skip already-completed web-only queues, and
