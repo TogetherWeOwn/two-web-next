@@ -1,6 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { games } from "../db/catalog-schema";
+import { gameDeals, games, storeAffiliateConfigs } from "../db/catalog-schema";
 import { memberAlertEmails, memberGameLists, users } from "../db/schema";
 import { MAX_ALERT_CENTS } from "./account-lists";
 import type { GdaClient } from "./gda";
@@ -11,7 +11,13 @@ const RECORD_AGAIN_MS = [0, 1_000, 5_000, 20_000];
 const MAX_DM_CHARS = 2_000;
 
 export type DueGame = { igdbId: number; slug: string; name: string; steamAppId: string };
-export type Quote = { igdbId: number; steamAppId: string; cents: number };
+/** `cents` and `checkedAt` are null when Game Data API lists the game without a price. */
+export type Quote = {
+  igdbId: number;
+  steamAppId: string;
+  cents: number | null;
+  checkedAt: string | null;
+};
 export type Fired = {
   igdbId: number;
   slug: string;
@@ -25,13 +31,26 @@ const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 const activeAlert = sql`l.list = 'wishlist'
   AND l.alert_added_at = l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
+// Check validity at each statement because an offer can expire during delivery.
+// Game Data API never prices a free game. As on /deals, a current zero from our check stands then.
 const matching = (quotes: Quote[], where: SQL) => sql`
   FROM ${lists} l JOIN ${games} g ON g.igdb_id = l.igdb_id
   JOIN (VALUES ${sql.join(
-    quotes.map((q) => sql`(${q.igdbId}::integer, ${q.steamAppId}::bigint, ${q.cents}::integer)`),
+    quotes.map(
+      (q) =>
+        sql`(${q.igdbId}::integer, ${q.steamAppId}::bigint, ${q.cents}::integer, ${q.checkedAt}::timestamptz)`,
+    ),
     sql`, `,
-  )}) AS q(igdb_id, app_id, cents) ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
-  WHERE ${published} AND l.alert_below_cents >= q.cents AND ${where}`;
+  )}) AS q(igdb_id, app_id, cents, checked_at)
+    ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
+  CROSS JOIN LATERAL (SELECT coalesce((SELECT d.price_minor FROM ${gameDeals} d
+    JOIN ${storeAffiliateConfigs} s USING (store_key)
+    WHERE d.store_key = 'steam' AND d.offer_key = q.app_id::text AND d.currency = 'USD'
+      AND s.enabled AND s.network = 'steam'
+      AND d.observed_at <= statement_timestamp() AND d.valid_until > statement_timestamp()
+      AND CASE WHEN q.checked_at IS NULL THEN d.price_minor = 0
+        ELSE d.observed_at > q.checked_at END), q.cents) AS cents) p
+  WHERE ${published} AND l.alert_below_cents >= p.cents AND ${where}`;
 
 async function redacted<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -130,20 +149,24 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
             WHERE member_id = ${memberId} AND confirmed_at IS NOT NULL FOR SHARE`)
               : [];
           if (channel === "email" && !recipient) return 0;
-          const rows = await tx.execute<Fired & { setAt: string }>(sql`
+          const matched = sql`
           SELECT l.igdb_id AS "igdbId", g.slug, g.name, q.app_id::text AS "steamAppId",
-            q.cents AS "priceCents", l.alert_set_at::text AS "setAt"
+            p.cents AS "priceCents", l.alert_set_at::text AS "setAt"
             ${matching(quotes, sql`${active} AND l.member_id = ${memberId}`)}
-          ORDER BY l.igdb_id FOR SHARE OF g SKIP LOCKED`);
+          ORDER BY l.igdb_id`;
+          const rows = await tx.execute<Fired & { setAt: string }>(
+            sql`${matched} FOR SHARE OF g SKIP LOCKED`,
+          );
           if (rows.length === 0) return 0;
           const read = new Map(rows.map((r) => [r.igdbId, r.setAt]));
           const fired = rows.map(({ setAt: _, ...f }) => f);
           const copies = (list: Fired[]) => list.map((f) => ({ ...f }));
+          // Reads the price again too: the deals sync runs beside this one and can commit a rise.
           const current = async () => {
-            const live = await tx.execute<{ igdbId: number }>(sql`
-            SELECT l.igdb_id AS "igdbId" FROM ${lists} l, ${asRead([...read])} WHERE ${still}`);
-            const ids = new Set(live.map((r) => r.igdbId));
-            return copies(fired.filter((f) => ids.has(f.igdbId)));
+            const live = await tx.execute<Fired & { setAt: string }>(matched);
+            return live
+              .filter((r) => read.get(r.igdbId) === r.setAt)
+              .map(({ setAt: _, ...f }) => f);
           };
           used = send(copies(fired), current, recipient).then((list) => {
             const ids = new Set(list?.map((f) => f.igdbId));
@@ -170,16 +193,20 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
   };
 }
 
-/** The US Steam price in cents, or null for a failed, unpriced, stale, non-USD or out-of-range quote. */
-export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
+/**
+ * The US Steam price in cents, with no cents for a game listed without a price, or null for a
+ * failed, unavailable, stale, non-USD or out-of-range quote.
+ */
+export async function usSteamQuote(gda: GdaClient, appId: string, now: number) {
   const result = await gda.steamPrices(appId, "us");
   const entry = result.ok ? result.data.prices[0] : undefined;
+  if (entry?.status === "no_price") return { cents: null, checkedAt: null };
   if (entry?.status !== "priced") return null;
   const { currency, exponent, finalMinor } = entry.price;
   const checked = Date.parse(entry.checkedAt ?? "");
   const fresh = checked <= now && now - checked < QUOTE_TTL_MS;
   const usable = currency === "USD" && exponent === 2 && finalMinor <= MAX_ALERT_CENTS;
-  return usable && fresh ? finalMinor : null;
+  return usable && fresh ? { cents: finalMinor, checkedAt: new Date(checked).toISOString() } : null;
 }
 
 const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;

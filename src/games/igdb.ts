@@ -100,8 +100,10 @@ function boundedJsonShape(text: string) {
 }
 const names = z.array(z.object({ name: pgText.min(1).max(200) })).max(MAX_NAMES);
 const recordId = z.object({ id: gameId });
+/** The longest game name the catalog stores. */
+export const MAX_GAME_NAME_CHARS = 500;
 const metadata = z.object({
-  name: pgText.trim().min(1).max(500),
+  name: pgText.trim().min(1).max(MAX_GAME_NAME_CHARS),
   summary: pgText.max(25_000).optional(),
   cover: z.object({ image_id: imageId }).optional(),
   platforms: names.optional(),

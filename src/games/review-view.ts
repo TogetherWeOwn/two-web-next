@@ -1,4 +1,8 @@
-import { MIN_REVIEWS_FOR_SCORE, type ReviewStatus } from "./reviews";
+// GameReviews.svelte imports this, so this file must not import server code.
+export const MIN_REVIEWS_FOR_SCORE = 3;
+export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
+export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
+export type ReviewStatus = "pending" | "visible" | "hidden";
 
 const OUTCOMES: Record<string, string> = {
   saved: "Review saved. It appears here once a moderator approves it.",

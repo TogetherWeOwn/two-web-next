@@ -6,6 +6,7 @@ import site from "./helpers/site-app";
 describe.each([
   ["/tools/crossplay%2Dchecker", "?q=helldivers", 'value="helldivers"'],
   ["/tools/timezone%2Dplanner", "?region=japan&region=india&date=2030-05-04", 'value="2030-05-04"'],
+  ["/tools/game%2Dpicker", "?platforms=crossplay&size=4&game=fortnite", "<h1>Game Picker</h1>"],
 ])("serves shared %s links directly through Kit", (path, query, selection) => {
   it.each(["GET", "HEAD"])("%s preserves the page and cache policy", async (method) => {
     const canonical = await site.request(decodeURI(path) + query, { method }, env);
@@ -33,7 +34,8 @@ it.each([
   "/tools/%E0%A4%A",
   "/tools/timezone%2Dplanner/",
   "/tools/timezone%2Dplanner/__data.json",
-  "/tools/game%2Dpicker",
+  "/tools/game%252Dpicker",
+  "/tools/unknown%2Dtool",
 ])("keeps %s outside the shared tool pages", async (path) => {
   const response = await site.request(path, {}, env);
   expect(response.status).toBe(404);

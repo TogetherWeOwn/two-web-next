@@ -111,6 +111,42 @@ export function isModerator(memberRoles: string[], moderatorRoleIds: string[]): 
   return memberRoles.some((r) => allow.has(r));
 }
 
+export type ModeratorCheck = {
+  moderator: boolean;
+  membership: "member" | "not_member" | "unknown";
+};
+
+/**
+ * Check the moderator flag and whether the lookup proved guild membership.
+ * Returns `membership: "unknown"` when the allowlist or token is blank (no
+ * lookup is attempted) or when Discord's answer is inconclusive.
+ */
+export async function checkModerator(opts: {
+  guildId: string;
+  userId: string;
+  botToken: string;
+  moderatorRoleIds: string[];
+}): Promise<ModeratorCheck> {
+  if (opts.moderatorRoleIds.length === 0) return { moderator: false, membership: "unknown" };
+  if (!opts.botToken || opts.botToken.trim().length === 0)
+    return { moderator: false, membership: "unknown" };
+  const lookup = await lookupGuildMember(opts.guildId, opts.userId, opts.botToken).catch(
+    (err: unknown) => {
+      console.warn("moderator recompute lookup transport failed", {
+        exception: lookupExceptionClass(err),
+        guild_id: opts.guildId,
+      });
+      return { kind: "failed" } as GuildMemberLookup;
+    },
+  );
+  if (lookup.kind === "not_member") return { moderator: false, membership: "not_member" };
+  if (lookup.kind === "failed") return { moderator: false, membership: "unknown" };
+  return {
+    moderator: isModerator(lookup.roles, opts.moderatorRoleIds),
+    membership: "member",
+  };
+}
+
 /**
  * Recompute the moderator flag for a user. Returns false when the allowlist is
  * blank (no lookup is even attempted) or when Discord cannot answer.
@@ -121,19 +157,7 @@ export async function recomputeModerator(opts: {
   botToken: string;
   moderatorRoleIds: string[];
 }): Promise<boolean> {
-  if (opts.moderatorRoleIds.length === 0) return false;
-  if (!opts.botToken || opts.botToken.trim().length === 0) return false;
-  const member = await fetchMemberRoles(opts.guildId, opts.userId, opts.botToken).catch(
-    (err: unknown) => {
-      console.warn("moderator recompute lookup transport failed", {
-        exception: lookupExceptionClass(err),
-        guild_id: opts.guildId,
-      });
-      return null;
-    },
-  );
-  if (!member) return false;
-  return isModerator(member.roles, opts.moderatorRoleIds);
+  return (await checkModerator(opts)).moderator;
 }
 
 /**

@@ -29,8 +29,7 @@ export const mediaType = (value: string | null | undefined): string => {
 export const isJsonMediaType = (value: string | null | undefined): boolean =>
   mediaType(value) === "application/json";
 
-export const splitAcceptRanges = (value: string | null | undefined): string[] => {
-  const input = value ?? "";
+const splitOutsideQuotes = (input: string, delimiter: "," | ";"): string[] => {
   const out: string[] = [];
   let current = "";
   let inQuotes = false;
@@ -51,7 +50,7 @@ export const splitAcceptRanges = (value: string | null | undefined): string[] =>
       current += ch;
       continue;
     }
-    if (ch === "," && !inQuotes) {
+    if (ch === delimiter && !inQuotes) {
       out.push(current);
       current = "";
       continue;
@@ -61,6 +60,11 @@ export const splitAcceptRanges = (value: string | null | undefined): string[] =>
   out.push(current);
   return out;
 };
+
+export const splitAcceptRanges = (value: string | null | undefined): string[] =>
+  splitOutsideQuotes(value ?? "", ",");
+
+export const splitMediaTypeParts = (range: string): string[] => splitOutsideQuotes(range, ";");
 
 export const acceptsJson = (value: string | null | undefined): boolean =>
   splitAcceptRanges(value).some((range) => mediaType(range) === "application/json");

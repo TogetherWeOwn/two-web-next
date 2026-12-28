@@ -1174,7 +1174,10 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   const catalog = ledgerPrefixes(ledgerJournal, "catalog");
   assert.deepEqual(catalog, { 1061: timestamps });
   assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -1), "catalog"), {
-    1059: timestamps.slice(0, -1),
+    1060: timestamps.slice(0, -1),
+  });
+  assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -2), "catalog"), {
+    1059: timestamps.slice(0, -2),
   });
   const withGenresIndex = inputs.journal.slice(
     0,

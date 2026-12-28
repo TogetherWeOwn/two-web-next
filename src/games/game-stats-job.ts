@@ -20,13 +20,13 @@ export async function refreshGameStats(sql: postgres.Sql) {
         FROM member_steam_games library JOIN member_steam_links link USING (member_id)
         LEFT JOIN profiles ON profiles.user_id = library.member_id
         WHERE link.sync_opt_in AND link.profile_public
-          AND link.last_synced_at >= now() - interval '48 hours'
+          AND link.last_synced_at >= statement_timestamp() - interval '48 hours'
           AND profiles.community_game_snapshots_opt_out IS NOT TRUE
       ), totals AS (
         SELECT game.igdb_id, game.steam_app_id, count(accounts.app_id) AS owned,
-          count(*) FILTER (WHERE last_played_at BETWEEN date_trunc('month', now(), 'UTC') AND now()) AS played,
-          least(now() + interval '15 minutes', min(last_synced_at) + interval '48 hours',
-            (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC') AS valid_until
+          count(*) FILTER (WHERE last_played_at BETWEEN date_trunc('month', statement_timestamp(), 'UTC') AND statement_timestamp()) AS played,
+          least(statement_timestamp() + interval '15 minutes', min(last_synced_at) + interval '48 hours',
+            (date_trunc('month', statement_timestamp() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC') AS valid_until
         FROM games game
         LEFT JOIN accounts ON accounts.app_id = game.steam_app_id
         WHERE game.allowlisted AND game.steam_app_id IS NOT NULL
@@ -36,7 +36,7 @@ export async function refreshGameStats(sql: postgres.Sql) {
         (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
       SELECT igdb_id, 'community', metric,
         CASE WHEN count >= ${MIN_PUBLIC_MEMBERS} THEN count / ${COUNT_INCREMENT} * ${COUNT_INCREMENT} END,
-        steam_app_id, now(), valid_until
+        steam_app_id, statement_timestamp(), valid_until
       FROM totals CROSS JOIN LATERAL (VALUES
         ('owned', owned), ('played_this_month', played)
       ) stats(metric, count)

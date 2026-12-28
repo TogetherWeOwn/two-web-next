@@ -258,19 +258,15 @@ compatibility evidence, not staging or deployed Worker rollback qualification.
 The [readiness rehearsal](../ci/web-readiness-cutover.mjs) builds the Kit
 server hook and the Worker entry point in `src/worker.ts` with
 `__TWO_WEB_1033_COMPAT__` defined at build time. The Worker wraps the built
-SvelteKit adapter. Both paths require the
-canonical web prefix through `1033` and accept the additive `1034`–`1037`
-transition. The documented dormant suffix can remain absent, including the
-default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
-affiliate settings grants in migration `1044`, the launch catalog seed in
-migration `1045`, the game detail and statistics storage in migration `1046`, the
-Steam store extras in migration `1047`, the account game lists in migration `1048`, the
-opt-in member game review storage in migration `1049`, price alerts in migration `1050`, the
-popular game catalog seed in migration `1051`, the per-store affiliate link methods in
-migration `1052`, and the affiliate account seed in migration `1053`.
-The compatibility build also permits the remaining suffix through the alert list date in
-migration `1061` to be absent. Before enabling `IGDB_GAMES_ENABLED`, verify the full
-catalog journal for the candidate build.
+SvelteKit adapter. Verify the
+[live date disclosure and sign-off](operations/03_release.md#before-rolling-out-sign-in-dates)
+before any production rollout of the sign-in date or seeding. Migration `1060` is
+required even in the compatibility build because all PostgreSQL logins
+write the sign-in date. Both builds now reject projected ledgers ending
+at `1033` or `1037`. The previous optional suffix through `1059` cannot
+be skipped before this required entry. Only the compatibility build may omit
+the trailing alert list date migration `1061`.
+Before enabling `IGDB_GAMES_ENABLED`, verify the full catalog journal for the candidate build.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the
@@ -293,9 +289,8 @@ verify the timestamp view and its serving grants before revoking direct ledger
 access. A Worker version that reads the ledger directly will fail readiness
 after that revocation.
 
-The member-erasure CLI reads `event_echo_members` in its dry run and erase
-transaction. The current CLI requires `1034`; verify the erasure path for
-the actual ledger before qualifying a cutover on `1033`.
+The member-erasure CLI needs migration `1060` for both dry run and apply.
+Verify erasure against the actual ledger before qualifying a cutover.
 
 The runner also refuses at plan time while any reviewed object (the
 runtime-rights table/sequence census, plus the `drizzle` migration ledger and
@@ -310,17 +305,24 @@ owners or role memberships itself.
 
 ## Install or remove the readiness projection
 
-The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
-steps as a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
-It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
-journal, and accepts only `1033_session-roles-checked-at` or `1037_waitlist-offers`
-as the exact ledger end. Keep `1038` deferred.
-The readiness workflow uses `queue: max` in both shared lanes. Other workflows
-can still use GitHub's default policy and replace a pending entry when they queue.
+This procedure cannot run today.
+[`ci/db-readiness-projection.mjs`](../ci/db-readiness-projection.mjs) accepts only a
+ledger that ends at `1033_session-roles-checked-at` or `1037_waitlist-offers`.
+Production deploys apply the full journal, which runs past both, so `forward` and
+`undo` both refuse. Its manual workflow (`db-readiness-projection.yml`) was
+[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+The steps below record how it was designed to run.
 
-Set these pins in the `production` Environment:
+It was a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
+It used the [shared definition](web-readiness-projection.sql) outside the Drizzle
+journal and kept `1038` deferred. The workflow used `queue: max` in both shared
+lanes. Other workflows could still use GitHub's default policy and replace a
+pending entry when they queued.
 
-- `PRODUCTION_DB_READINESS_APPROVED_SHA` is the full dispatch commit.
+The workflow read these pins from the `production` Environment. It checked the
+approved commit itself and passed the rest to the tool:
+
+- `PRODUCTION_DB_READINESS_APPROVED_SHA` was the full dispatch commit.
 - `PRODUCTION_DB_READINESS_DATABASE_URL` uses the [pinned PlanetScale production host and branch](runbook.md#neon-web-schema-migrations-separate-operator-action)
   over direct TLS to `/postgres`, with the ledger owner's schema creation rights.
 - `PRODUCTION_DB_READINESS_PLAN` is JSON with `operation` (`forward` or `undo`),
@@ -336,7 +338,7 @@ Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
 direct timestamp access, and the view absent. For undo, restore that access and
 confirm the live binding. If another version serves, switch to the approved
 fallback with `scripts/rollback.sh production web <version-id>`.
-Then dispatch the separately approved undo. It checks direct access, 100% fallback
+Then run the separately approved undo. It checks direct access, 100% fallback
 traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
 Recheck `/up` and the ledger after the inverse.
 
@@ -541,10 +543,16 @@ nor a data rollback target. Use the reviewed procedures:
   recorded known-good version ID; production uses
   `scripts/rollback.sh production web <version-id>`. It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
-  Promotion therefore refuses a candidate whose new migrations drop, rename,
-  retype or tighten (`SET NOT NULL`) schema the live Worker may use, unless
-  the migration carries a reviewed `-- rollback-safe: <reason>` line
-  ([rollback target](runbook.md#daily-staging-rollback-drill-and-the-promotion-rollback-target)).
+  The `Migration safety` job in `Check` runs a regex check
+  (`.github/scripts/check-migration-safety.cjs`) on changed `drizzle/*.sql`
+  files for common table/column drops, renames, type changes and `NOT NULL`
+  tightenings unless the file carries a reviewed
+  `-- contract: <what stopped using it>` line
+  ([migration rules](runbook.md#neon-web-schema-migrations-separate-operator-action)).
+  Because it is pattern-based rather than a SQL parser (for example,
+  PostgreSQL's `ALTER TABLE t RENAME a TO b` without the `COLUMN` keyword is
+  not matched), reviewers still verify expand-only compatibility. No job reads
+  the older `-- rollback-safe:` note.
 - **Schema and data:** the **Rollback** rules under
   [web schema migrations](runbook.md#neon-web-schema-migrations-separate-operator-action).
   Prefer a reviewed forward repair. An authorized PITR or backup restore

@@ -242,6 +242,10 @@
       "sha256": "d9be144c0fca7ebe41fb86af7672c8a661bb10832cd0982a7fda5222db4e0339"
     },
     {
+      "path": "drizzle/1060_account-retention.sql",
+      "sha256": "db87064dea7e0a04a26b4e93abaece6728294f0ef7a50d64a27ca2184207425e"
+    },
+    {
       "path": "drizzle/1061_alert-added-at.sql",
       "sha256": "acd7c4bbd3a52b5066200b577ecf972959f2f6226921f1cecce17bc834889d4d"
     }

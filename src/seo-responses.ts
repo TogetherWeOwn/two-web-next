@@ -126,22 +126,20 @@ async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const deals = env.DEALS_HUB_ENABLED === "true";
     const pages = [undefined, ...collections];
     const genreNames = Object.keys(GAMES_GENRE_PAGES);
-    const [listed, genres] = await Promise.allSettled([
-      Promise.all(
-        pages.map((preset) =>
-          hasGamesIndexMatch(db, GAMES_PRESETS[preset ?? "popular"].filters, deals),
-        ),
-      ),
+    const [genres, ...listed] = await Promise.allSettled([
       listPublishedGameGenres(db, genreNames),
+      ...pages.map((preset) =>
+        hasGamesIndexMatch(db, GAMES_PRESETS[preset ?? "popular"].filters, deals),
+      ),
     ]);
-    if (listed.status === "rejected" || genres.status === "rejected") {
+    if (genres.status === "rejected" || listed.some((result) => result.status === "rejected")) {
       console.warn("Sitemap collections read.", {
         outcome: "read_failed",
         exception: "ReadFailure",
       });
     }
     const urls: SitemapUrl[] = pages.flatMap((preset, i) =>
-      listed.status === "fulfilled" && listed.value[i]
+      listed[i]?.status === "fulfilled" && listed[i].value
         ? [
             {
               loc: canonicalUrl(env.APP_URL, preset ? `/games?preset=${preset}` : "/games"),

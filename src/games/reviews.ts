@@ -4,13 +4,10 @@ import type { Db } from "../db";
 import { keyedMemberRead } from "../member-reads";
 import { games } from "../db/catalog-schema";
 import { gameReviewReports, gameReviews } from "../db/schema";
+import { MIN_REVIEWS_FOR_SCORE, type ReviewReportReason, type ReviewStatus } from "./review-view";
 
-export const MIN_REVIEWS_FOR_SCORE = 3;
 export const PUBLIC_REVIEWS_LIMIT = 20;
 export const MODERATION_QUEUE_LIMIT = 50;
-export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
-export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
-export type ReviewStatus = "pending" | "visible" | "hidden";
 type Decision = Exclude<ReviewStatus, "pending">;
 export type ReviewInput = { rating: number; body: string | null };
 

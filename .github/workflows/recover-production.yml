@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  checks: read
   contents: read
 
 # Not the group of deploy-production.yml. There a look would wait behind every release,
@@ -35,6 +36,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check the recovery commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-gate.sh
 
       # No dependency cache, for the reason given in deploy-production.yml.
       - name: Setup Node

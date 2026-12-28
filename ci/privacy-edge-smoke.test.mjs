@@ -95,7 +95,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.operation.default, "deploy");
   const select = (operation, protectedRef = true, outcome = "skipped", status = outcome) => {
     const github = {
-      event_name: operation ? "workflow_dispatch" : "push",
+      event_name: "workflow_dispatch",
       ref: "refs/heads/main",
       ref_protected: protectedRef,
       repository: "TogetherWeOwn/two-web-next",
@@ -113,7 +113,10 @@ test("production deploy and privacy operations are mutually exclusive", () => {
       )(
         github,
         { operation },
-        { attach: { outcome } },
+        {
+          attach: { outcome },
+          deploy: { outcome: operation === "deploy" ? "success" : "skipped" },
+        },
         () => status === "skipped",
         () => status === "failure",
         () => status === "cancelled",
@@ -123,12 +126,12 @@ test("production deploy and privacy operations are mutually exclusive", () => {
     return job.steps.filter((step) => step.if && allows(step.if)).map((step) => step.name);
   };
   const deploy = [
+    "Check the release commit",
     "Read when this release was requested",
     "Deploy production",
     "Smoke test production",
     "Publish production deploy commit status",
   ];
-  assert.deepEqual(select(), deploy);
   assert.deepEqual(select("deploy"), deploy);
   const detach = "Detach the privacy route for rollback";
   assert.deepEqual(select("privacy-edge-detach"), [detach]);

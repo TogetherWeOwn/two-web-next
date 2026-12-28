@@ -285,9 +285,10 @@ describe("price alert delivery", () => {
     const clock = () => NOW;
     const tally = await deliverPriceAlerts({ store, gda, dm, stopUrl, now: NOW, clock });
     expect(store.dueGames).toHaveBeenCalledWith(send.ALERT_GAMES_PER_RUN);
+    const checkedAt = "2026-12-03T11:00:00.000Z";
     const quotes = [
-      { igdbId: 1, steamAppId: "10", cents: 1500 },
-      { igdbId: 2, steamAppId: "20", cents: 900 },
+      { igdbId: 1, steamAppId: "10", cents: 1500, checkedAt },
+      { igdbId: 2, steamAppId: "20", cents: 900, checkedAt },
     ];
     expect(store.dueMembers).toHaveBeenCalledWith(quotes, send.ALERT_MEMBERS_PER_RUN);
     expect(dm.mock.calls.map(([member]) => member)).toEqual(["a", "b", "e", "c"]);

@@ -932,6 +932,8 @@ echo "node $1 $2" >> "$STUB_LOG"
     watch();
     const r = await release({ RUNNER_TEMP: temp });
     expect(r.status, r.output).toBe(0);
+    // A 0% probe also writes the previous version at 100% and must use the release gate.
+    expect(r.log).not.toMatch(/past the gate: (?!deploy tail\/)/);
     expect(switches).toEqual(STEPS);
     expect(await openSwitches(fixture.client)).toEqual([]);
     expect((await afterScript()).output).toContain("Nothing to take back");
@@ -2114,7 +2116,12 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(uses).toContain("actions/github-script@");
     expect(when).toBe(steps[at].if);
     // What this call needs. The job had it before.
-    expect(permissions).toEqual({ contents: "read", statuses: "write", actions: "read" });
+    expect(permissions).toEqual({
+      checks: "read",
+      contents: "read",
+      statuses: "write",
+      actions: "read",
+    });
     const run = {
       created_at: "2026-01-02T03:04:05Z",
       run_started_at: "2026-01-05T00:00:00Z",

@@ -138,9 +138,9 @@ export async function refreshTwitchStreams(
   if (!TWITCH_CLIENT_ID || !TWITCH_CLIENT_SECRET) return false;
   const [claim] = await sql<{ twitch_game_id: string | null; lease: string }[]>`
     insert into game_twitch_streams (igdb_id, refresh_after)
-    values (${igdbId}, now() + make_interval(secs => ${CLAIM_SECONDS}))
+    values (${igdbId}, statement_timestamp() + make_interval(secs => ${CLAIM_SECONDS}))
     on conflict (igdb_id) do update set refresh_after = excluded.refresh_after
-    where game_twitch_streams.refresh_after <= now()
+    where game_twitch_streams.refresh_after <= statement_timestamp()
     returning twitch_game_id, refresh_after::text as lease`;
   if (!claim) return false;
   const creds = { TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET };
@@ -148,14 +148,14 @@ export async function refreshTwitchStreams(
     const live = await fetchTwitchStreams(creds, igdbId, claim.twitch_game_id, fetcher);
     await sql`
       update game_twitch_streams
-      set twitch_game_id = ${live.gameId}, streams = ${JSON.stringify(live.streams)}::text::jsonb, fetched_at = now(),
-        refresh_after = now() + make_interval(secs => ${TWITCH_TTL_SECONDS})
+      set twitch_game_id = ${live.gameId}, streams = ${JSON.stringify(live.streams)}::text::jsonb, fetched_at = statement_timestamp(),
+        refresh_after = statement_timestamp() + make_interval(secs => ${TWITCH_TTL_SECONDS})
       where igdb_id = ${igdbId} and refresh_after = ${claim.lease}::timestamptz`;
   } catch (error) {
     logFailure("twitch", error);
     await sql`
       update game_twitch_streams
-      set refresh_after = now() + make_interval(secs => ${TWITCH_TTL_SECONDS})
+      set refresh_after = statement_timestamp() + make_interval(secs => ${TWITCH_TTL_SECONDS})
       where igdb_id = ${igdbId} and refresh_after = ${claim.lease}::timestamptz`;
   }
   return true;
@@ -176,7 +176,7 @@ export async function liveTwitchStreams(
   )
     return null;
   const [row] = await sql<{ streams: TwitchStream[] | null; due: boolean }[]>`
-    select streams, refresh_after <= now() as due
+    select streams, refresh_after <= statement_timestamp() as due
     from game_twitch_streams where igdb_id = ${igdbId}`;
   if (!row || row.due) defer(background(refreshTwitchStreams(sql, env, igdbId, fetcher)));
   return row?.streams ?? null;

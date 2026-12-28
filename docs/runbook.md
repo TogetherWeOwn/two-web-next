@@ -3,8 +3,8 @@
 > **Workflow names after the setup change.** The old workflows were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 > Where this runbook names them: `deploy-production` is now
 > [deploy-production.yml](../.github/workflows/deploy-production.yml), which runs
-> `scripts/deploy.sh` on every merge to `main` and rolls back on its own when promotion
-> fails; production migrations run inside that deploy; `deploy` / `deploy-staging` is
+> `scripts/deploy.sh` when a maintainer starts a deploy, and tries to roll back when promotion
+> fails, [which can fail too](#check-the-live-version); production migrations run inside that deploy; `deploy` / `deploy-staging` is
 > replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
 > `rollback-production` is `scripts/rollback.sh production web <version-id>`.
 > The other removed workflows (`e2e-staging`, the staging rollback drill, the watch,
@@ -24,7 +24,8 @@ rollback pointers, alerts) applies to staging and, where a section names the
 production binding, to production. Production is live: the apex serves the
 production Worker (`two-web-next-production`) since 2026-10-10, and the
 cutover closed on 2026-10-12 ([archived freeze note](cutover-freeze.md)).
-For a production Worker-version rollback use
+For a production Worker-version rollback, [clear the production
+queue](#clear-the-production-queue-before-recovery), then use
 `scripts/rollback.sh production web <version-id>`
 and the production bindings; it does not restore DNS. Production DNS recovery
 to legacy requires the [recovery map](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits),
@@ -37,8 +38,8 @@ historical record of the gated import, not a live procedure.
 context and the standing precondition for DNS recovery to legacy. The
 inaugural [48h post-flip watch](#48h-post-flip-watch) ran 2026-10-10 00:52 UTC
 to 2026-10-12 00:52 UTC and is closed; the section remains the watch
-procedure. On a pager storm follow its Sev-1 path (contain, then the
-production rollback workflow).
+procedure. On a pager storm follow its Sev-1 path (contain, then
+[roll back production](#production)).
 
 **First responder index.** Match the symptom, open the section, run the first
 read-only diagnostic, then escalate. Every diagnostic below is a read; do not
@@ -47,7 +48,8 @@ mutate, purge, roll back, migrate, rotate or restore from this table.
 Scope: staging (pre-cutover) targets — the staging-first triage scope is retained now that production is live. Every host, Tail Worker and queue name
 in this index is the staging binding unless a row names production
 (`two-web-next-production`, `two-web-next-alerts-production`, the apex); never
-triage a production incident with the staging targets. For production use
+triage a production incident with the staging targets. For production,
+follow [Bad deploy](#deploy-and-record-the-rollback-pointer), which uses
 `scripts/rollback.sh production web <version-id>` and the
 production bindings for Worker-version recovery. For DNS recovery to legacy,
 [cutover-rollback.md](cutover-rollback.md#staging-dns-restoration-and-import-recovery-limits)
@@ -296,29 +298,26 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
 
 ## Deploy and record the rollback pointer
 
-Every merge to `main` deploys production: the
+A merge to `main` changes nothing in production. A maintainer
+[starts a deploy](operations/03_release.md) of the head of `main`: the
 [Deploy production](../.github/workflows/deploy-production.yml) workflow runs
 [`scripts/deploy.sh`](../scripts/deploy.sh) on the `production` Environment, which
-admits only `main` and has no reviewers or wait timer. Nothing runs between the
-merge and the deploy, so what gates production is the required `Check` job and review
-before the merge. The run posts a `deploy / production` commit status, and has 15
+admits only `main` and has no reviewers or wait timer. The run stops before anything
+changes unless its commit is the head of `main` with a green `Check`. It posts a `deploy / production` commit status, and has 15
 minutes. The `two-web-next-production` group runs one at a time and keeps up to 100
 waiting runs. They start in the order they began to wait for the lock, which can
-differ from merge or dispatch order. GitHub cancels a run that arrives when 100 are
-already waiting. If an older commit deployed last, dispatch `operation=deploy` from
-`main`.
+differ from dispatch order. A waiting deploy stops when `main` has moved on by its turn. GitHub cancels a run that arrives when 100 are
+already waiting. If an older commit deployed last, see **Retry or redeploy** below.
 
 What a run does, in order: builds the Kit Worker and the minified assets, checks
-Worker secret names and the moderator config, applies migrations
+Worker secret names and the moderator config, uploads web and Jobs versions without
+changing traffic, checks recovery and the fallback, applies migrations
 ([Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
-uploads a version of `two-web-next-production` without touching routes or
-domains, promotes it 5% → 50% → 100% with a smoke check and a live error-rate check
-at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
-after the first traffic change restores the version that was live before, also while
-the database is down. If the job itself dies, the `Recover production` job does it.
-The [Scheduled production recovery](../.github/workflows/recover-production.yml)
-workflow looks every 15 minutes for what is left after that. If it fails, read
-[When a release fails](jobs-handoff.md#when-a-release-fails).
+promotes `two-web-next-production` 5% → 50% → 100% with a smoke check and a live error-rate check
+at every step, then deploys the alert Tail Worker and the Jobs Worker. If a promotion
+step or check fails, the script tries to restore the version that was live before. That
+can fail and leave traffic split or the new version live. A Tail or Jobs failure comes
+after the promotion, so the script does not roll back and the new web version stays live.
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
 config except the live product flags (`DEALS_*` and a few
 others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which
@@ -326,12 +325,18 @@ stay as the live Worker has them. Change those in Cloudflare, except
 `GAMES_INDEX_ENABLED` and `GAMES_FILTERS_ENABLED`, which the source contract owns.
 
 To turn off either flag, set it to `"false"` in both `web/wrangler.production.jsonc` and
-`env.production` in `wrangler.jsonc`, then merge. Do not revert the change that made the
+`env.production` in `wrangler.jsonc`, then merge and deploy. Do not revert the change that made the
 flag source-owned or delete its line: the upload would then omit the flag and inherit
 the live `true`.
 
-`Deploy production` also takes a manual `workflow_dispatch` from `main`, to redeploy
-`main` after a Cloudflare secret or variable change or after a failed run.
+**Retry or redeploy.** After a failed, cancelled or lost run, or when an older commit is
+live, first [clear the production queue](#clear-the-production-queue-before-recovery) and
+[verify the recovery](#verify-the-recovery). An older live commit can be a deliberate
+rollback. Then, only if `main` is known to be good and no recovery hold is in place,
+dispatch `Deploy production` from `main` with `operation=deploy`. If `main` still has the
+bad commit, merge the fix or the revert instead, then deploy that. Do not rerun the old
+run: it keeps its own commit, and stops when `main` has moved on. The same dispatch redeploys `main` after
+a Cloudflare secret or variable change, under the same two conditions.
 
 **Preview a PR.** Label a same-repository PR `preview` and the
 [Deploy preview](../.github/workflows/preview.yml) workflow deploys it as
@@ -356,8 +361,8 @@ supplied on argv:
 
 `GET /up` on the apex carries `revision: { version_id, commit }`; `version_id` is
 the value `wrangler rollback` takes and `commit` is the SHA the deploy tagged that
-version with. The deploy's gradual promotion records the version it replaces as its
-`rollback-version-id` output. If `/up` and `wrangler deployments` ever disagree, `wrangler
+version with. The deploy log names the version it replaces, as `<previous>` in
+`promoting <new> over <previous>`. If `/up` and `wrangler deployments` ever disagree, `wrangler
 deployments` wins. `GET /version` answers `{ "sha", "deployedAt" }` without the
 readiness envelope ([src/version.ts](../src/version.ts)); after a rollback both
 describe the older version. Record the production app `revision.version_id` and
@@ -366,12 +371,183 @@ way after a deploy with `node bin/version-check.mjs https://togetherweown.com <s
 and probe it with `node bin/smoke.mjs https://togetherweown.com --allow-indexable`
 (the deploy runs both).
 
-**Bad deploy.** Fix forward by merging a fix or a revert; each merge deploys. To
-stop traffic on a bad version at once, run
-`scripts/rollback.sh production web <version_id>` with the pointer above. Migrations are
-expand-only, so the older version keeps working against the newer schema. The script
-refuses a version that would mishandle
-[stored price alerts](jobs-handoff.md#rolling-back-with-stored-alerts).
+**Trusted prior version.** Use the version ID you recorded before the deploy, when it
+served alone at 100% and was healthy. If you have no record, take `<previous>` from the
+`promoting <new> over <previous>` line of the deploy that caused the trouble, and prove it:
+
+1. Run `npx --no-install wrangler versions view <previous> --name two-web-next-production
+   --json`. The `workers/tag` annotation is `<commit>-<run-id>-<attempt>` of the deploy that
+   made the version.
+2. That run attempt must have concluded `success`, and its log must have
+   `two-web-next-production serves <previous> at 100%`.
+3. Nobody has reported that version as bad.
+
+A place in the deployments list, or a share of a split, does not prove that a version is
+good. If a step fails, for example because a settings change made the version and it has
+no such tag, the target is unknown. Keep the hold and escalate. Do not guess.
+
+**Bad deploy.** First [clear the production queue](#clear-the-production-queue-before-recovery):
+a deploy that is running or waiting can replace the version you restore. To stop
+traffic on a bad version at once, run `scripts/rollback.sh production web <version-id>` with the pointer above, then
+[verify the recovery](#verify-the-recovery). To fix forward, with or without a rollback,
+first [check the live version](#check-the-live-version), then merge a fix or a revert
+and start a deploy. Migrations are expand-only, so the older version keeps working against the
+newer schema.
+
+### Clear the production queue before recovery
+
+Do this before a manual rollback, before you rely on a privacy detach and before you
+merge an urgent fix. A run that is still waiting starts after your recovery and can
+undo it: a deploy puts its own commit live, and an attach restores the `/privacy` route.
+
+`Deploy production` runs share the `two-web-next-production` lock. A manual
+`scripts/rollback.sh` runs outside it, so the lock neither delays the rollback nor
+protects it from the next run. The traffic gate stops older release requests after a
+recorded rollback. Still clear the queue for privacy operations and new requests.
+
+1. **Hold new runs.** Ask everyone to pause merges to `main`, manual dispatches and
+   reruns of old runs. Keep this hold until [the recovery is
+   verified](#verify-the-recovery). `PRODUCTION_HOLD_UNTIL` blocks an attach. It does
+   not block a deploy.
+2. **List the runs.** Set `since` to a UTC time before the trouble started:
+
+   ```bash
+   export since=<YYYY-MM-DDTHH:MM:SSZ>
+   gh api --paginate \
+     "repos/TogetherWeOwn/two-web-next/actions/workflows/deploy-production.yml/runs?per_page=100" \
+     --jq '.workflow_runs[] | select(.status != "completed" or .updated_at >= env.since)
+       | [.id, .run_attempt, .status, .conclusion, .event, .head_sha, .updated_at] | @tsv'
+   ```
+
+   This reads every page, because a rerun keeps the place of its first attempt and can be
+   far down the list. It also shows runs that finished since `since`. If the command fails,
+   the list is incomplete, so run it again. Note each run ID and attempt, and what you did
+   about it.
+
+   `pending` runs are waiting for the lock. A `queued` or `in_progress` run holds it.
+   A run can be a deploy, an attach or a detach, and the list does not say which. Ask the person who started it. If
+   nobody can tell you, treat it as both a deploy and an attach.
+3. **Cancel the conflicting waiting runs first,** with `gh run cancel <run-id>`. If you
+   cancel the active run first, the next one starts.
+   - Before a rollback or an urgent fix, cancel every waiting deploy and attach. The next
+     deploy from `main` includes the commits of the deploys you cancelled.
+   - Before you rely on a detach, cancel every waiting attach. A waiting deploy does not
+     change the route.
+   - Keep a detach you need. If you cancel one by mistake, dispatch it again.
+4. **Deal with the active run.** If you only need a detach, leave an active deploy alone:
+   the detach waits for it. Before a rollback or an urgent fix, open the run's log and
+   find how far it got:
+
+   | Active run | What to do |
+   | --- | --- |
+   | Deploy, `Deploy production` step not started | Cancel it. The step can still start before the cancel takes effect. |
+   | Deploy, step started, no `Post-check: zero pending web migrations.` line yet | Do not cancel. A migration can start or be committing. Web traffic has not moved yet. Wait for the post-check line, then cancel. |
+   | Deploy, after the post-check line and before `two-web-next-production serves <version> at 100%` | Cancel it. After `promoting <new> over <previous>`, traffic can stay split between those two versions. Do not rely on the script's own rollback after a cancel. [Check the live version](#check-the-live-version), even if you do not plan a rollback. |
+   | Deploy, after `two-web-next-production serves <version> at 100%` | Let it finish. It no longer changes the web version, only the Tail and Jobs Workers. |
+   | Attach | Cancel it and let its detach step finish, or let the run finish. Then dispatch a [detach](#privacy-document-edge-route). |
+   | Detach | Let it finish. |
+
+   Do not force-cancel. That skips the cleanup of an attach.
+5. **Wait until every cancelled run is `completed`.** A cancel is a request. A waiting
+   run can start, and a running one can go further, before it takes effect.
+6. **List the runs again,** with the same `since`, right before you act. If a run or an
+   attempt is not in your notes, go back to step 3, even if it is already `completed`.
+   Before a rollback, no run may be left unfinished, except a deploy past the 100% line.
+
+You can roll back the Worker now. The next check does not have to delay it.
+
+#### Check what each stopped run did
+
+Do this before you end the hold. Check every run in your list that could be a deploy and
+was cancelled, failed or lost, including runs that were waiting and manual runs of
+unknown type. What you saw before the cancel is not evidence. Once the run is `completed`, read its last attempt, and any
+earlier attempt that ran since `since`:
+
+```bash
+gh run view <run-id> --attempt <attempt> --json status,conclusion,attempt,jobs
+gh run view <run-id> --attempt <attempt> --log
+```
+
+Use the first row that matches:
+
+| Final evidence | Migration |
+| --- | --- |
+| `jobs` is empty, or the `Deploy production` step is `skipped` | Never started. |
+| The log has `Web migrations: production / apply` and, after it, `Post-check: zero pending web migrations.` | Transaction finished. This does not prove that the schema changed: `Pending: 0` after the apply line means that there was nothing to apply. |
+| The whole log is there, has no `Web migrations: production / apply` line, and the step ended by itself with `Process completed with exit code` | Stopped before apply. |
+| Anything else: an apply line without the post-check line, a step cancelled before the apply line, or a missing or incomplete job record or log | **Uncertain.** |
+
+A step cancelled before the apply line is uncertain because a cancel stops the step's
+shell, not the script. The script can go on to migrate after the log stops.
+
+**Uncertain migration.** Keep the hold: no merge, rerun or manual deploy, during the
+verification and after it, until an authorized operator has read the migration ledger.
+No workflow does that read now. Follow the stop rules in
+[Migration rollback and recovery](#migration-rollback-and-recovery) and the
+[shared production window](#shared-production-window-with-two-bot). You can still roll
+back the Worker. That does not undo a migration, and the older version works with the
+schema before or after an expand-only one.
+
+#### Verify the recovery
+
+1. **List the runs again** with the command above and the same `since`. If a run or an
+   attempt is not in your notes, even a `completed` one, clear the queue and check
+   everything again.
+2. **[Check the live version](#check-the-live-version).** The only exception is a detach
+   alone: you verify only the route, you did not roll back, you are not about to merge an
+   urgent fix, and no deploy in your list was cancelled, failed or lost.
+3. **After a detach, check the route:**
+
+   ```bash
+   node ci/privacy-edge-smoke.mjs detached
+   npx --no-install wrangler deployments list --name two-web-privacy-edge-production --json
+   ```
+
+   The first must log `Privacy edge detached`. The second must fail with code `10007`,
+   which means that the edge Worker does not exist. Run both: after a rollback to a
+   release without `PrivacyEdge`, an attached route falls back to the apex and the first
+   command passes anyway. Any other error from the second proves nothing.
+4. **List the runs once more, then end the hold,** but only when nothing new is in the
+   list, every check above passed, one known version serves 100% and no
+   [stopped run](#check-what-each-stopped-run-did) is still uncertain. For a detach alone,
+   as step 2 defines it, leave out only the 100% condition. All of them apply before you
+   merge an urgent fix. While `main` still has the bad commit, any `deploy` puts it back,
+   so the first merge must be the fix or the revert.
+
+#### Check the live version
+
+Do this after a rollback, after any deploy that could have started was cancelled, failed
+or lost, and before you merge an urgent fix, even if you did not roll back. First
+[clear the queue](#clear-the-production-queue-before-recovery), so that no run changes the
+version while you look.
+
+```bash
+npx --no-install wrangler deployments status --name two-web-next-production --json
+```
+
+| Live now | What to do |
+| --- | --- |
+| One version at 100%, and you know which one it is from your notes or a deploy log | Run the smoke below. If it passes, you do not need a rollback to fix forward. After a rollback, it must be the version you restored. |
+| More than one version | Do not merge, rerun or deploy. Restore the [trusted prior version](#deploy-and-record-the-rollback-pointer) with `scripts/rollback.sh production web <version-id>`, then start this check again. |
+| The command fails, the output is unclear, or you do not know the version or a trusted target | Keep the hold and escalate. Do not guess. |
+
+Before migration, a deploy attempts recovery. If a split remains, it stops with
+`refusing: latest production deployment is not a single-version 100% deployment`, so the
+migration and promotion do not start.
+
+```bash
+node bin/smoke.mjs https://togetherweown.com --allow-indexable \
+  --expected-version-id <version-id>
+```
+
+The smoke alone does not prove a single version: during a split, its request can reach
+the version you expect. If it fails on a version you did not restore, restore the trusted
+prior version. If it fails on the restored version, keep the hold and escalate. A version
+from before the `/up` revision marker cannot pass with `--expected-version-id`, so run the
+smoke without that flag and use the status output for the version.
+
+This check does not end the ledger stop of an
+[uncertain migration](#check-what-each-stopped-run-did).
 
 ### Events HTML edge cache
 
@@ -389,7 +565,7 @@ caches anonymous HTML by active Worker version for five minutes and returns
 Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.
 
-Pushes to `main` and the default manual `deploy` operation leave the route alone.
+The default `deploy` operation leaves the route alone.
 After the reviewed release reaches 100%, dispatch `deploy-production.yml` on
 protected `main` with `operation=privacy-edge-attach`. This shares the production
 lock and environment, skips migrations and app deployment, and publishes no
@@ -418,9 +594,14 @@ must succeed and log `Privacy edge detached`. If the run was cancelled or that s
 failed, the route can still be attached. Fix any logged error and dispatch detach
 again. A repeat is safe.
 
+A successful detach does not stop a later attach. An attach that waits behind the
+detach puts the route back while the detach still shows success. Cancel every waiting
+attach [before you rely on the detach](#clear-the-production-queue-before-recovery), and
+[check the route](#verify-the-recovery) afterwards.
+
 Detach restores normal route ownership for all requests, including clean
-anonymous visits. Dispatch it before rolling the app back to a release that
-predates `PrivacyEdge`. Detach removes only the privacy edge Worker and
+anonymous visits. Dispatch it, and verify it, before rolling the app back to a
+release that predates `PrivacyEdge`. Detach removes only the privacy edge Worker and
 confirms the published policy still renders on the apex. If Cloudflare reports
 the Worker or route is already absent, detach logs that result and still runs
 the document check. Other deletion errors stop the step.
@@ -502,8 +683,8 @@ ID) and `Verify /version reports the deployed commit` step
 
 Production migrations apply inside the production deploy: `scripts/deploy.sh`
 runs `ci/db-migrate.mjs` `plan`, `apply` and `verify` before it uploads the new
-Worker version, so every merge to `main` that adds a migration migrates production
-with no approval step. The apply is one locked transaction that records a
+Worker version, so a deploy of a `main` that adds a migration migrates production
+with no further step. The apply is one locked transaction that records a
 pre-migration PITR timestamp before DDL, then requires the exact canonical journal
 prefix and zero pending migrations before it commits. Because the version still
 serving traffic must keep working while the schema moves ahead, and a failed
@@ -539,10 +720,11 @@ mark that migration with a `-- contract: <what stopped using it>` comment.
   redacted on purpose; investigate with provider-side evidence. Do not cancel
   in-flight DDL casually.
 
-After a deploy that migrated, watch web and bot health and errors. On a regression,
-fix forward by merging a fix or a revert (each merge deploys; a failed promotion
-already restored the previous Worker version). The schema stays expanded, so the
-older code keeps working.
+After a deploy that migrated, watch web and bot health and errors. On a regression, first
+[clear the queue](#clear-the-production-queue-before-recovery) and
+[check the live version](#check-the-live-version): a failed promotion tries to restore the
+previous Worker version, but that can fail too. Then fix forward by merging a fix or a
+revert and starting a deploy. The schema stays expanded, so the older code keeps working.
 
 ### Read back the configured production database identity
 
@@ -561,6 +743,13 @@ stable during the run and clear the approval SHA when it ends or is abandoned.
 A refusal requires custodian investigation before another approved attempt.
 
 ### Repair production migrator permissions at the 1033 prefix
+
+**The repair cannot run today.** [`ci/db-permissions-repair.mjs`](../ci/db-permissions-repair.mjs)
+accepts only a ledger with exactly the 34 migrations through `1033`. Production deploys apply
+the full journal, which runs past it, so `forward`, `undo` and `readback` all refuse. The
+executor tool does not check the ledger, so do not run `provision` for this repair: it would
+grant a role that the repair then cannot use. The steps below record how the repair was
+designed to run.
 
 The executor membership workflow (`db-repair-executor.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520);
 until it is replaced, apply its steps as a separately authorized operator action
@@ -665,16 +854,17 @@ forward candidate if the dispatch SHA changed.
 **Rollback:** a Worker rollback does not undo schema/data. SQL failure rolls back
 the pending transaction, including ledger initialization on a fresh DB. Existing
 history stays intact. On connection loss, do not infer commit success. For
-production, do not replay apply to resolve an uncertain commit. Under separate
-recovery approval, dispatch [db-migrate.yml](../.github/workflows/db-migrate.yml) on `main`
-with `readback_only=true`. This skips plan and apply, and runs only `verify-scope`
-for database access under the same protected Environment. The original approved
-SHA must still match the run, and the original migrator identity and scope pins
-must remain in place. Success means only that the ledger matches the exact
-approved end and the reported tail is still pending. If `main` moved, the pins
-no longer match, or the ledger is earlier, later or non-canonical, stop and
-reconcile with the original preflight/PITR evidence through the authorized
-operator. Do not change the pins, widen the scope or replay to force a result.
+production, do not replay apply to resolve an uncertain commit. Every deploy
+applies migrations first, so stop merges, reruns and manual deploys too.
+
+**Gap:** no procedure reads the production ledger on its own today. The
+`db-migrate.yml` read-back was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520),
+and [#3771](https://github.com/TogetherWeOwn/two-web-next/issues/3771) tracks a replacement.
+Until then, keep the failed run's log, which holds the pre-migration PITR
+timestamp, and escalate to the authorized database operator. If the ledger turns
+out to be earlier, later or non-canonical, reconcile it with that evidence. Do not
+change the identity pin or replay to force a result.
+
 For staging, re-plan and verify under the approved recovery procedure before retrying.
 After a successful but harmful migration, prefer a reviewed forward repair.
 If authorized PITR is required, pause writers and coordinate **both** consumers,
@@ -684,27 +874,8 @@ writes; retain the prior branch as required by that procedure. Reconcile bot,
 queues and external side effects separately. Do not run an unreviewed down
 migration or assume restoring the Worker restores the database.
 
-**Staging deploy integration:** `scripts/deploy.sh staging` (nightly `release.yml`) applies the staging web migrations
-itself: `plan`, the exact-SHA CI re-check,
-`apply` and `verify` run in the `deploy-staging` job (Environment `staging`, which
-holds `PLANETSCALE_STAGING_DATABASE_URL`) before the first
-Cloudflare mutation, so new code never meets the old staging schema and a failed
-or lock-blocked migration leaves the previous Worker serving. It does not call
-`db-migrate.yml`, which is production only. The steps are hard-wired to
-`MIGRATION_TARGET=staging` and never see `PRODUCTION_DATABASE_URL` or
-`PRODUCTION_DEPLOY_ENABLED`; they share the DB advisory lock with `db-migrate`
-(an in-flight hand-dispatch makes the deploy fail with "Another web migration
-holds the database lock"; re-run the deploy after it finishes). The
-`Staging admission hold` step and the shared `&staging-migration-env` anchor
-both read `vars.STAGING_MIGRATION_HOLD`; only exactly `false` releases the
-deploy, and while held the whole staging deploy stops before dependencies, so
-the Worker, queue, Tail and jobs steps never run. The `staging`
-Environment has no required reviewers, so this adds no second approval. Because
-a migration can commit and a later step still fail, migrations must stay
-backward-compatible (expand/contract) with the Worker they precede. Rollback:
-set `STAGING_MIGRATION_HOLD` back to `true` (re-hold); revert the PR only for
-code changes. The production `db-migrate.yml` stays dispatchable by hand. Never couple
-production apply to a Worker deploy or enable that by merging schema SQL.
+**Staging:** no workflow deploys or migrates staging now. `scripts/deploy.sh` takes only a
+commit and deploys production.
 
 **Local/CI proof (no Neon/API calls):** `npm run db:migrate:selftest` uses only
 `agent-testdb` (`agent_test`, empty password) or the Actions Postgres service.
@@ -756,64 +927,84 @@ required a whole-version rollback or a source revert.
 
 #### Production
 
-Run `scripts/rollback.sh production web <version-id>` with the recorded
-known-good Worker Version ID. A failed stable promotion in `scripts/deploy.sh production`
-rolls back on its own. The one-click `rollback-production.yml` workflow was
-[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); the rest of this section records how it ran: Actions → `rollback-production` → Run
-workflow, branch `main`, `environment` `production` (the default),
-`version_id` set to the recorded known-good Worker Version ID, and
-`expected_current_version_id` set to the currently serving Worker Version ID.
-Supply distinct lowercase UUIDs and set `ref` to the full lowercase 40-hex
-SHA whose rollback scripts should run. Pick a protected `main` ancestor at or
-after [the rollback drill rollout](https://github.com/TogetherWeOwn/two-web-next/pull/1991)
-with successful push CI on that exact SHA. The dispatch can run from protected
-`main` while unrelated CI for its tip is pending or red. The dispatcher
-verifies ancestry and CI before checking out the selected scripts and repeats
-the checks inside the protected job. The current-version guard skips the
-mutation if the target already serves 100% and refuses if a third version
-serves. If a gradual promotion stopped at partial traffic, use the promoted
-UUID as `expected_current_version_id`. The workflow restores the target only
-when those two recorded UUIDs account for the entire split.
+The one-click `rollback-production.yml` workflow was
+[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+Its checks no longer run, so before you roll back:
 
-The workflow requires `PRODUCTION_DEPLOY_ENABLED` exactly `true` and uses the
-same `production` Environment gate as a deploy. Both preflight and the
-mutation job receive the repository variable `PRODUCTION_AUTO_APPROVE`.
-Setting it to `true` selects automated approval, requiring the main-only Environment
-branch policy and green exact-SHA CI of the checked-out rollback scripts.
-A rollback serves a version production already served, so it never needs
-staging evidence for the checked-out commit and never waits on
-`PRODUCTION_HOLD_UNTIL`. An absent, false or otherwise non-`true` value
-selects reviewer mode, which requires reviewers with self-review prevented; a
-reviewer-less Environment is refused. Exact-SHA CI remains required in either
-mode. The workflow uses the same production-only Cloudflare credentials as a
-deploy, then runs `wrangler rollback <version_id> --name two-web-next-production`
-followed by the same `/up` smoke. The same workflow takes `environment`
-`staging` (manual dispatch uses its own SHA, Worker `two-web-next`, staging
-credentials, the `deploy-staging` lock); `ci/rollback-target.mjs` maps environments to Worker and
-origin. This approval-mode selection applies only to the Worker
-rollback; it does not change database migration or backup policy. The
-`version_id` input must be a lowercase Worker Version UUID and travels
-inputs → `env:` only, never through
-expression interpolation in a shell block. Before the rollback moves traffic,
-the workflow refuses when the recorded target version's `secret_text`
-bindings lack a required secret name (names only; values are never read, and
-an unreadable target fails closed). A rollback does **not** undo
-Postgres migrations, data writes, Discord side effects, queue messages or
-external-resource changes; keep the release workflow from redeploying the bad
-head. Record the rollback deployment and previous/current version IDs.
+1. [Clear the production queue](#clear-the-production-queue-before-recovery) (also summarized
+   under [Emergency stop](#emergency-stop)), so that no running or waiting deploy replaces
+   the version you restore.
+2. Run `npx --no-install wrangler deployments status --name two-web-next-production --json`
+   and record what serves now. Nothing stops you from replacing a version that someone else
+   just deployed.
+3. Confirm that the target is still restorable with the deployable versions check above.
+   Nothing checks that the target still has every required secret. The old workflow refused
+   a target that lacked one.
 
-Post-rollback smoke proves ordinary traffic identity: it passes the recorded
-`ROLLBACK_VERSION_ID` to `bin/smoke.mjs --expected-version-id` inside the
-existing bounded retry loop, and `/up` `revision.version_id` must equal that
-UUID on unpinned ordinary traffic even when every health assertion is green.
-This sends no `Cloudflare-Workers-Version-Overrides` version-override header,
-so it proves normal routing, not pinned canary routing. Limit: Worker
-versions predating the `/up` revision marker carry no `revision` identity and
-cannot pass this check; versions predating the session-free public API
-return 404 on `/api/public/events` and `/openapi.json` and fail those two
-probes; covering either case needs the target version's own checker.
-A failed verification is not reported as an undone rollback and never triggers
-a roll-forward; it leaves the rolled-back version live for operator diagnosis.
+Then run `scripts/rollback.sh production web <version-id>` with the
+recorded known-good Worker Version ID. A failed promotion in `scripts/deploy.sh` tries to roll
+back, but that can fail, so [check the live version](#check-the-live-version) then too.
+
+Afterwards, [verify the recovery](#verify-the-recovery), including
+[Check the live version](#check-the-live-version) (the target must serve alone at 100%, and
+ordinary-traffic smoke with `--expected-version-id <version-id>`):
+
+```bash
+node bin/smoke.mjs https://togetherweown.com --allow-indexable \
+  --expected-version-id <version-id>
+```
+
+`/up` `revision.version_id` must equal that ID. The smoke uses ordinary traffic and sends no
+`Cloudflare-Workers-Version-Overrides` version-override header, so it proves normal routing.
+Worker versions that predate the `/up` revision marker cannot pass it. Versions that predate
+the session-free public API also fail on `/api/public/events` and `/openapi.json`.
+A failed smoke does not undo the rollback: the restored version stays live.
+
+A rollback does **not** undo Postgres migrations, data writes, Discord side effects, queue
+messages or external-resource changes. The next deploy ships `main` again, so merge the fix
+or the revert before you start one. Record the rollback deployment and the previous and current version IDs.
+
+#### What a production deploy checks
+
+[Deploy and record the rollback pointer](#deploy-and-record-the-rollback-pointer) lists the
+steps of a deploy. Before the merge, the PR gates are the required `Check` job, the review
+(`pr-verdict`), CodeQL (no errors or high-severity security alerts) and resolved review
+threads. During the deploy, the script stops if a build, secret name, moderator, migration,
+smoke or error-rate check fails. An error-rate check with fewer than 20 requests lets the
+promotion continue. After the web Worker reaches 100%, the script deploys the alert Tail
+Worker and the Jobs Worker, and the workflow requests `/up`. If the Tail or Jobs Worker
+deploy or that `/up` request fails, the run is red, the new web version stays at 100% and
+nothing rolls back.
+
+Do not rely on any of these. They ran in the old workflows and nothing runs them now:
+
+- **Staging evidence.** No staging deploy, E2E run, soak, rollback drill or comparison with
+  production has to pass first.
+- **Live commit.** Nothing compares the commit with the live one. Deploying the commit that
+  is already live uploads and promotes a new version of it. Rerunning an old run deploys
+  that run's commit, even if a newer one is live, until a newer migration has been applied
+  (after that, the old run stops at `db-migrate.mjs plan` because the ledger is ahead of
+  its journal).
+- **Rollback target.** The script records the version it replaces, but only after it has
+  applied migrations. It stops there unless one version serves 100%.
+- **Version identity.** The last smoke uses ordinary traffic but does not check which version
+  answered. To check, use the smoke command under [Production](#production) with the new
+  version ID.
+- **Watch and rollback after the run.** No job watches the new version for 30 minutes or
+  rolls it back later. Watch it yourself when the change needs that.
+- **Release tag and notification.** A deploy only posts the `deploy / production` commit
+  status. `release.yml` tags separately and deploys nothing.
+
+The scripts behind those checks are still in `ci/`, for example `resolve-promotion-sha.mjs`,
+`rollback-target.mjs`, `staging-soak-receipt.mjs`, `post-deploy-watch.mjs`,
+`deploy-notify.mjs` and most modes of `production-deploy-gate.mjs`. The
+[old runbook](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/runbook.md) describes how they ran.
+
+#### Historical: smoke after the old promotion
+
+This describes the removed workflow, not a check that runs today. It stays only because
+`test/promotion-smoke-identity-acceptance.test.mjs` reads it, until
+[#3782](https://github.com/TogetherWeOwn/two-web-next/issues/3782) removes both.
 
 Post-promotion smoke proves ordinary traffic identity, not just healthy
 content: it passes the gradual action's `promoted-version-id` output as
@@ -825,220 +1016,19 @@ when every health assertion is green. This sends no
 normal routing, not pinned canary routing. An absent or malformed promoted id
 fails closed before any probe, never by silently omitting verification.
 
-A failed post-promotion public-route verification in `deploy-production`
-blocks the release tag. The gradual action's automatic rollback only covers
-failures inside the promotion itself, so the `auto-rollback` job then calls
-this workflow with the recorded pre-promote version ID as the restoration
-target (the rollback target the preflight recorded; the failed step's logs
-print it as `PREV_VERSION`), `expected_current_version_id` set to the promoted
-version, and the promoted commit as the scripts `ref`. After a passed
-verification, the `post-deploy-watch` job (`ci/post-deploy-watch.mjs`) probes
-`/up` every minute for 30 minutes and judges the promoted version's error rate
-every five minutes with the gradual gate's thresholds (5%, 20-request floor).
-Three consecutive readiness misses or a failed error-rate verdict set
-`breach=true`, and `auto-rollback` restores the target the same way. An
-analytics query error only warns; a different live version makes the watch
-stand down. The `release` job tags only after the watch passes with an
-explicit `pass` verdict, so a superseded watch never tags the displaced
-commit. The watch reads only the read-only analytics token from the main-only
-`main-ci` Environment (no reviewers), and needs no approval in either mode. The `auto-rollback`
-call restores through the production Environment binding, so in reviewer
-mode it waits for a reviewer like any other production mutation; in
-auto-approve mode it runs on its own. If `auto-rollback` itself fails (or
-waits on an approval nobody gives), the failure mode is a live promoted
-version, never a silent rollback: restore manually with the recorded target,
-the promoted version UUID, and an exact green `main` scripts SHA.
+A failed check blocked the release tag. The `auto-rollback` job then called
+`rollback-production` with the recorded pre-promote version ID as the restoration target.
 
-The watch measures its retained 30 minutes with a monotonic clock, not UTC;
-UTC still identifies the analytics query window. Readiness and rate-check
-cadences are anchored to the original start, so normal probe/query latency
-does not accumulate into fewer five-minute opportunities. There are six rate
-opportunities, including the final check at 30 minutes. Operations are serial:
-if latency crosses multiple rate slots, only the latest due slot is queried,
-and each earlier missed slot is counted as unavailable, never backfilled or
-claimed as measured. Any missed slot makes the final verdict `insufficient`
-(no release tag and no automatic rollback), even if later queries succeed.
-The original watch is not restarted or extended to recover missing evidence;
-the final probe/query may finish after its deadline because of I/O latency.
-A real readiness/error-rate breach or superseding version still takes priority.
+#### Emergency stop
 
-#### Daily staging rollback drill and the promotion rollback target
+[Clear the production queue](#clear-the-production-queue-before-recovery): cancel the
+waiting deploys and attaches first, then deal with the active run. Then
+[roll back](#production) if the live version is bad, and
+[verify the recovery](#verify-the-recovery).
 
-The `staging-rollback-drill.yml` workflow ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); nothing runs the drill now)
-ran daily at 03:41 UTC (and on dispatch). It waits until no `deploy` or
-`e2e-staging` run is active, records the live staging version and the version
-that served before it, then calls `rollback-production.yml` twice with
-`environment: staging`: back to the previous version, then forward to the
-live one. Each leg passes `expected_current_version_id`, so it moves traffic
-only while the expected version serves, skips when the target already serves,
-and refuses when a newer deploy landed in between. The drill is green only
-when both legs moved traffic and passed the identity smoke.
-
-`deploy-production` refuses to promote while the newest completed drill is
-red (`node ci/rollback-target.mjs --check-drill`), and without a valid
-rollback target (`--check-target`): `/up` must name the live production
-version and its commit. Both journals must contain valid, unique migration
-tags before the preflight reads any added migration SQL. No migration the
-candidate adds since the live commit may drop, rename, retype or tighten
-(`SET NOT NULL`) anything the live code uses. A contract migration that is safe
-for the live code says why on its own line: `-- rollback-safe: <reason>`;
-reviewers check that note. The deploy job then confirms the recorded version
-is still the single 100% deployment and still carries its required secrets
-before any production mutation.
-
-#### Default promotion ancestry admission
-
-The resolver (`ci/resolve-promotion-sha.mjs`) retains latest-run invalidation:
-a newer skipped, unfinished or failed staging run cannot be outvoted by an
-older pass for the same SHA. Consequently, its newest eligible candidate can
-be older than the commit production currently serves. Staging eligibility is
-not proof of forward ancestry.
-
-Initial `/up` live-SHA capture makes at most three reads, two seconds apart,
-stopping on the first HTTP 200 JSON response with a valid 40-hex commit and
-a body no larger than 16 KiB. Redirects, other HTTP statuses and invalid
-bodies leave live identity unknown if all three reads fail.
-After capture, `deploy-production` runs
-`node ci/production-deploy-gate.mjs --check-ancestry` from the trusted
-**workflow-head** checkout, before candidate checkout, migration checks or any
-promotion side effects. For `workflow_run`, `schedule`, and manual dispatch
-with an empty `sha`, live production must name a full 40-hex commit. Equality
-retains the clean no-op once the renderer check passes. Otherwise GitHub's exact-SHA
-`compare/<live>...<candidate>` must positively prove a forward descendant:
-`ahead`, positive integral `ahead_by`, zero `behind_by`, matching total count,
-and both base and merge-base equal to live. A behind or divergent candidate
-is a **refusal**, not a quiet no-op; missing, inconsistent, malformed or
-unavailable evidence also fails closed. No candidate checkout or downstream
-deployment runs after that refusal. The guard does not search for a different
-candidate or change staging skip policy.
-
-After rollback-target capture, the same workflow-head guard runs again with
-`LIVE_SHA` bound to the **recorded rollback commit**, still before candidate
-checkout. This closes the window where production changes between the first
-live read and rollback capture: admission against an earlier ancestor is not
-sufficient. The deploy job retains the shared production mutation lock and
-requires that recorded version to remain the single 100% deployment before
-mutation, covering changes after capture. A failed second ancestry lookup
-also refuses promotion; it never falls back to the first proof.
-
-Only `workflow_dispatch` with a nonblank, full SHA matching the resolved
-candidate selects the separate explicit redeploy/recovery route. Apply the
-[production release gate](operations/03_release.md#production-release-gate).
-`migrations_applied=true` does not bypass
-default ancestry admission, and neither does an empty-SHA manual dispatch.
-Before the SvelteKit cutover finished, ordinary mode also refused to upload Hono
-while production served Kit. Every production deploy now uploads the SvelteKit
-Worker, and no workflow runs that renderer check.
-If the ordinary recovery route still cannot read the live commit after the
-migration gate's retries, including when `/up` keeps returning 503 with a
-revision, restore the successful `/up` response or use the audited
-`migrations_applied=true` confirmation after verifying through the production
-[db-migrate.yml](../.github/workflows/db-migrate.yml) workflow (`readback_only=true`) that the target's migrations are applied. Without a
-trusted live SHA the gate cannot compare journals.
-The rollback workflow remains a separate already-served-version route.
-
-#### Regression check against production
-
-Before the deploy job, `deploy-production` runs two more gates
-(`ci/production-deploy-gate.mjs`):
-
-- `staging-soak` requires one 100% Cloudflare allocation through E2E and its
-  30-minute soak. Analytics starts at E2E start. Regression uses that run's
-  ledger. After the rollback drill, run fresh E2E and soak. Exact main SHA
-  manual E2E can qualify explicit selection. Re-run all jobs after failure.
-- `production-regression` (production Environment as the reviewer
-  checkpoint, analytics via its own copy of the read-only token) downloads the
-  `staging-passive-ledger-<run>` artifact that `e2e-staging` recorded for the
-  candidate (`bin/smoke.mjs --ledger` and the GET-only guest journeys in
-  `e2e/watch` against staging), runs the same set against the apex with the
-  candidate's checkers, and refuses promotion when a check that passes on
-  production did not pass on staging, or when the staging soak error rate is
-  above 1.5× production's last 24 hours (floor 1%; under 20 staging requests
-  the rate cannot be judged and passes). A candidate without the ledger
-  artifact (an `e2e-staging` run that predates it, or an expired artifact)
-  is refused; roll back with `rollback-production` instead of redeploying it.
-
-Both modes require the staged candidate and its 30-minute soak. Reviewer-mode
-preflight can pass without staging evidence. Regression still requires the
-candidate's ledgers before deploy.
-
-Both modes refuse a candidate with red staging evidence: any failed or
-timed-out `e2e-staging` run that names it, or any run past its first attempt.
-GitHub's run list shows only a run's latest attempt, so a re-run that turned
-green hides the red attempt it replaced; the gate counts the re-run itself as
-red. The check reads every `e2e-staging` run created since the candidate was
-committed, not a fixed window, so a fresh redeploy cannot bury an older red
-run; a history too long to read in full (over 1,000 runs) is refused. Fix
-forward: land a new commit and promote it once its own staging
-run passes on the first attempt. A re-run can still diagnose a flake, but its
-green is not promotion evidence.
-
-#### Archived staging soak receipts
-
-The job archives `staging-soak/2` per attempt. The example covers `staging-soak/1` only.
-
-Use [`ci/staging-soak-receipt.mjs`](../ci/staging-soak-receipt.mjs) with the
-verified deploy SHA, Worker UUID and `/version` timestamp. Supply the retained
-`/version` pair from first-attempt staging E2E with journeys and quality passed.
-
-```js
-const deployment = { sha, deployedAt, workerVersion, runId: deployRunId, attempt: deployAttempt };
-const e2e = { runId: e2eRunId, attempt: 1, conclusion: "success", completedAt, before, after };
-const evidence = { sha, deployment, e2e };
-const receipt = await captureStagingSoakReceipt(evidence, { accountId, token, fetchImpl: fetch });
-validateStagingSoakReceipt(evidence, receipt);
-await writeFile(receiptPath, JSON.stringify(receipt, null, 2) + "\n", { flag: "wx" });
-```
-
-Use an existing analytics credential and `writeFile` from `node:fs/promises`.
-Or dispatch `staging-soak-receipt` with the served main SHA and the
-`deploy_run_id` that uploaded the serving Worker. It runs these steps in
-`main-ci` with the read-only analytics token and uploads the receipt as an
-artifact.
-The helper checks serving identity around a tagged query from E2E completion
-to the sample, at least 30 minutes later. These historical identity reads
-describe the Worker serving at capture time.
-
-For a verified replacement, supply `evidence.replacement = { sha, workerVersion,
-observedAt }` at capture and validation. Write `superseded` to a new path and
-preserve earlier receipts as history. A superseded receipt records the
-replacement and leaves the soak unverified.
-
-#### Deploy notify
-
-The last job of every attempted promotion (`deploy-notify`) and of every
-production rollback (`rollback-notify`) runs `ci/deploy-notify.mjs`. It POSTs
-`{repo, event, outcome, sha, versionId, previousVersionId, runUrl, startedAt,
-finishedAt, reason}` to the Paperclip deploy-verification routine at the repo
-variable `PAPERCLIP_DEPLOY_WEBHOOK_URL`, signed with HMAC-SHA256 over
-`<unix seconds>.<body>` using `PAPERCLIP_DEPLOY_WEBHOOK_SECRET` from the
-main-only `main-ci` Environment (`X-Paperclip-Timestamp`,
-`X-Paperclip-Signature: sha256=<hex>`). The step is `continue-on-error`: a
-Paperclip outage never fails or blocks a deploy or rollback, and an
-unconfigured webhook only warns. Staging drills do not notify. A superseded
-watch reports success with a superseded reason (the promotion went out
-unwatched); a deploy that fails after the verified 100% promotion reports
-failed with the promoted version live and unwatched.
-
-Promotion and rollback mutations to the production Worker serialize on the
-shared `production-worker-mutation` job-level concurrency group
-(non-cancelling). The lock covers only the two mutating jobs, never
-release-note publication, so tagging a release does not block recovery.
-
-Emergency stop: before dispatching `rollback-production`, cancel or reject every
-`deploy-production` run that is waiting for Environment approval, queued, or
-running — waiting and queued runs first, then the active run. A run waiting
-for approval already holds the `production-worker-mutation` lock, and a second
-job in the group cannot be approved until the first is approved or cancelled,
-so an unapproved promotion blocks the rollback indefinitely. Confirm the
-active run has stopped and check again for newly queued runs, then confirm the
-Worker version that is live and follow the
-[production rollback instructions](#production-one-click-workflow).
-Serialization queues a promotion and a rollback behind each other but cancels
-neither and promises no FIFO order: after stopping a bad promotion, also
-cancel any queued `deploy-production` runs, or the queued promotion will run
-after the rollback and undo the recovery. Verify the live version after each
-step.
+Historical: until [#3520](https://github.com/TogetherWeOwn/two-web-next/pull/3520),
+promotions and the `rollback-production` workflow shared the
+`production-worker-mutation` lock. Neither that lock nor that workflow exists now.
 
 #### Production trigger reconciliation (manual, domain-safe)
 
@@ -1051,14 +1041,18 @@ consumers live on `two-web-jobs-production` (`wrangler.jobs.jsonc`
 `env.production`); the web `env.production` only produces.
 `test/probe-workflows.test.ts` and `test/jobs-worker-config.test.ts` pin the
 literal reviewed schedules and consumers, so any change fails CI until the
-tests are updated in the same release PR; the authorized production
-principal then reconciles only the changed trigger kind below and reads back
+tests are updated in the same release PR. If drift remains after the deploy, the
+authorized production principal reconciles only that trigger kind and reads back
 the result. `node ci/check-production-triggers.mjs` automates the
 read-and-compare (exit 0 clean, 1 drift, 2 unreadable); the manual steps
 remain the mutation path. These endpoints manage schedules and consumers
 only and never touch custom domains or DNS. Never delete/recreate the apex
 DNS record or the custom domain, and never remove consumers to hide an
 incident (see [Queue containment](#queue-containment-drain-and-failed-job-replay)).
+
+A production deploy switches Jobs through the gate and runs `wrangler triggers deploy` for the Jobs Worker, which applies its
+reviewed crons and adds or updates its reviewed consumers. It does not remove a consumer
+that the config no longer names. Use the steps below when the live state still differs.
 
 1. Read the live state (metadata reads, no mutation; approved Cloudflare
    credentials must already be injected, never supplied on argv). Resolve
@@ -1702,9 +1696,8 @@ under that declaration's terms; watch exit alone does not lift a freeze.
 
 **On a Sev-1** (pager storm, `/up` non-200 or `db:error`/pending nonzero,
 a red after-gate, or member-visible breakage): contain per the queue and
-outage sections above, then [dispatch production rollback](#production-one-click-workflow)
-with the recorded prior UUID, the expected live UUID, and a supported green
-scripts SHA. A Worker rollback does not undo schema, data or Discord side
+outage sections above, then [roll back production](#production)
+with the recorded prior version ID. A Worker rollback does not undo schema, data or Discord side
 effects. The 48h clock restarts
 after the re-flip.
 
@@ -2410,7 +2403,7 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Enable game reviews on the catalog
 
-Verify the full catalog ledger through 1059, including the review retention
+Verify the full catalog ledger through 1060, including the review retention
 routine from [migration 1054](retention-ledger.md#game-review-retention-operations).
 Serve the approved review disclosure in Privacy Policy Version 14 and the review
 licence in Terms Version 2 with reviews off. Verify both documents in HTML and
@@ -2431,6 +2424,13 @@ later catalog releases. To undo the first enablement, roll back through the
 protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
+
+**A production web Worker secret cannot be rotated today.** No workflow or script does it, so
+do not start from the historical paragraph below.
+[#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a replacement. Do
+not run `wrangler secret put` on that Worker instead: it puts a new version live at once and
+strips the commit tag. Jobs Worker secrets have
+[their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
 
 For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
@@ -2483,11 +2483,13 @@ hub and `/deals?store=<slug>` pages. Cache API entries are local to each
 location, keyed by URL and edge version, and live at most 60 seconds. The origin
 grants the TTL in `x-two-deals-edge-document` only to the fixed-header fill. The
 grant shrinks to one second before the soonest offer `valid_until`, or before an
-older quote that supplies a discount expires, and is withheld near expiry. So a
-cached page does not show an expired offer or discount. A page rendered
-while the price service was unavailable can stay cached for up to 60 seconds, and
-a Kit-only deploy or flag change does not clear entries before they expire. Responses carry
-`Cache-Control: private, no-store` and `x-two-deals-cache: HIT|MISS`.
+older quote that supplies a discount expires, and is withheld near expiry. Offers
+that a quote keeps off the page count too, because they return when the quote
+expires. So a cached page does not show an expired offer or discount, or miss a
+returning offer. A page rendered while the price service was unavailable can stay
+cached for up to 60 seconds, and a Kit-only deploy or flag change does not clear
+entries before they expire. Responses carry `Cache-Control: private, no-store`
+and `x-two-deals-cache: HIT|MISS`.
 
 The Worker bypasses the cache for any cookie, authorization, GPC, conditional,
 range or prefetch header, any method but GET, and any query other than one

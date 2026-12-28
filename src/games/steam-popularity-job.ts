@@ -59,11 +59,11 @@ function runOutcome(progress: ReturnType<typeof runProgress>, failed: boolean) {
 export async function takeSteamCalls(sql: postgres.Sql | postgres.TransactionSql, calls: number) {
   const [permit] = await sql`
     INSERT INTO steam_api_budget (hour, calls)
-    VALUES (floor(extract(epoch from now()) / 3600)::int, ${calls})
+    VALUES (floor(extract(epoch from statement_timestamp()) / 3600)::int, ${calls})
     ON CONFLICT (id) DO UPDATE SET hour = excluded.hour,
       calls = CASE WHEN steam_api_budget.hour < excluded.hour
         THEN excluded.calls ELSE steam_api_budget.calls + excluded.calls END
-    WHERE (steam_api_budget.blocked_until IS NULL OR steam_api_budget.blocked_until <= now())
+    WHERE (steam_api_budget.blocked_until IS NULL OR steam_api_budget.blocked_until <= statement_timestamp())
       AND (steam_api_budget.hour < excluded.hour OR
         (steam_api_budget.hour = excluded.hour AND
          steam_api_budget.calls + excluded.calls <= ${STEAM_CALLS_PER_UTC_HOUR}))
@@ -74,15 +74,15 @@ export async function takeSteamCalls(sql: postgres.Sql | postgres.TransactionSql
 /** Seconds left on a shared Steam block, or 0. Budgeted callers check it before every call. */
 export async function steamBlockedSeconds(sql: postgres.Sql | postgres.TransactionSql) {
   const [row] = await sql<{ seconds: number }[]>`
-    SELECT ceil(extract(epoch from blocked_until - now()))::int AS seconds
-    FROM steam_api_budget WHERE blocked_until > now()`;
+    SELECT ceil(extract(epoch from blocked_until - statement_timestamp()))::int AS seconds
+    FROM steam_api_budget WHERE blocked_until > statement_timestamp()`;
   return row?.seconds ?? 0;
 }
 
 /** Blocks every budgeted Steam caller until a rate limit's retry time. */
 export const blockSteamCalls = (sql: postgres.Sql, seconds: number) => sql`
   UPDATE steam_api_budget SET blocked_until =
-    greatest(blocked_until, now() + ${seconds} * interval '1 second') WHERE id`;
+    greatest(blocked_until, statement_timestamp() + ${seconds} * interval '1 second') WHERE id`;
 
 async function claimApps(sql: postgres.Sql, poll: Poll) {
   const players = poll === "players";
@@ -98,7 +98,7 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
       )
       SELECT app.app_id::float8 AS app_id, tracked.app_id IS NOT NULL AS tracked
       FROM game_steam_apps app JOIN catalog USING (app_id) LEFT JOIN tracked USING (app_id)
-      WHERE CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END <= now()
+      WHERE CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END <= statement_timestamp()
       ORDER BY (${players} AND tracked.app_id IS NOT NULL) DESC,
         CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END, app.app_id
       LIMIT ${POLL_LIMIT[poll]} FOR UPDATE OF app SKIP LOCKED`;
@@ -109,10 +109,10 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
     }
     await tx`
       UPDATE game_steam_apps app SET
-        next_players_at = CASE WHEN ${players} THEN now() + CASE WHEN claim.tracked
+        next_players_at = CASE WHEN ${players} THEN statement_timestamp() + CASE WHEN claim.tracked
           THEN interval '30 minutes' ELSE interval '1 day' END ELSE app.next_players_at END,
         next_reviews_at = CASE WHEN ${players} THEN app.next_reviews_at
-          ELSE now() + interval '23 hours 40 minutes' END
+          ELSE statement_timestamp() + interval '23 hours 40 minutes' END
       FROM jsonb_to_recordset(${tx.json(apps)}) AS claim(app_id bigint, tracked boolean)
       WHERE app.app_id = claim.app_id`;
     return apps;
@@ -164,8 +164,8 @@ async function pollApps<T extends number | { total: number; positive: number }>(
   if (processed < apps.length) {
     const players = poll === "players";
     await sql`UPDATE game_steam_apps SET
-      next_players_at = CASE WHEN ${players} THEN now() + interval '10 minutes' ELSE next_players_at END,
-      next_reviews_at = CASE WHEN ${players} THEN next_reviews_at ELSE now() + interval '10 minutes' END
+      next_players_at = CASE WHEN ${players} THEN statement_timestamp() + interval '10 minutes' ELSE next_players_at END,
+      next_reviews_at = CASE WHEN ${players} THEN next_reviews_at ELSE statement_timestamp() + interval '10 minutes' END
       WHERE app_id = ANY(${apps.slice(processed).map((app) => app.app_id)}::bigint[])`;
   } else progress.stop = "complete";
   return results;
@@ -223,7 +223,7 @@ export async function sampleSteamPopularity(
   const prune = await sql`DELETE FROM game_steam_player_samples
     WHERE (app_id, observed_at) IN (
       SELECT app_id, observed_at FROM game_steam_player_samples
-      WHERE observed_at < now() - interval '31 days' ORDER BY observed_at LIMIT 5000
+      WHERE observed_at < statement_timestamp() - interval '31 days' ORDER BY observed_at LIMIT 5000
     )`;
   progress.pruned = prune.count;
   if (playerFailed || reviewFailed) throw new Error("Steam popularity refresh failed");

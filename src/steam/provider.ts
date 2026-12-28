@@ -1,3 +1,4 @@
+import { decodeRoutePath } from "../http/path";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
 export type SteamGame = {
   appId: number;
@@ -54,7 +55,11 @@ export function steamLoginUrl(origin: string, state: string) {
 }
 
 export function parseSteamCallback(url: URL, origin: string, state: string, now = Date.now()) {
-  if (url.origin !== origin || url.pathname !== STEAM_CALLBACK_PATH || url.search.length > 8_192)
+  if (
+    url.origin !== origin ||
+    decodeRoutePath(url.pathname) !== STEAM_CALLBACK_PATH ||
+    url.search.length > 8_192
+  )
     return null;
   const fields = new URLSearchParams();
   const seen = new Set<string>();
