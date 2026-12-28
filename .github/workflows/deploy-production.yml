@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Deploy main or manage only the anonymous privacy document route
+        description: Deploy the head of main or manage only the anonymous privacy document route
         type: choice
         default: deploy
         options: [deploy, privacy-edge-attach, privacy-edge-detach]
@@ -22,10 +22,10 @@ concurrency:
 jobs:
   deploy_production:
     name: Deploy production
-    # A manual run from another branch would deploy that branch to production.
-    if: github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' &&
+    # The production environment admits only production- tags, so no run of a branch can get in.
+    if: github.repository == 'TogetherWeOwn/two-web-next' && startsWith(github.ref, 'refs/tags/production-') &&
       (inputs.operation == 'deploy' ||
-       (github.event_name == 'workflow_dispatch' && github.ref_protected &&
+       (github.event_name == 'workflow_dispatch' &&
         (inputs.operation == 'privacy-edge-attach' || inputs.operation == 'privacy-edge-detach')))
     runs-on: ${{ vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -45,6 +45,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/release-gate.sh
+
+      # The privacy operations deploy no commit. A detach must work while main is red or has moved on.
+      - name: Check that the tagged commit is on main
+        if: inputs.operation != 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/on-main.sh
 
       # No dependency cache here: this job holds production credentials, and a cache
       # written by any branch must never feed it (cache poisoning).

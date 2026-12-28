@@ -49,6 +49,7 @@ const script = fileURLToPath(new URL("./db-migrate.mjs", import.meta.url));
 const source = fileURLToPath(new URL("../drizzle", import.meta.url));
 const journal = JSON.parse(readFileSync(join(source, "meta/_journal.json"), "utf8"));
 const productionEnv = {
+  GITHUB_REF: "refs/tags/production-20261228-050000",
   MIGRATION_TARGET: "production",
   GITHUB_SHA: "a".repeat(40),
   PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64),
@@ -529,7 +530,20 @@ async function setExactGlobalSequenceDefault(client) {
 
 test("target/ref/secret/TLS/direct-endpoint checks are fail-closed without fallback", () => {
   assert.throws(() => migrationConfig({ ...mainEnv, MIGRATION_TARGET: "other" }), /Target/);
-  assert.throws(() => migrationConfig({ ...mainEnv, GITHUB_REF: "refs/heads/topic" }), /main/);
+  for (const GITHUB_REF of ["refs/heads/topic", productionEnv.GITHUB_REF]) {
+    assert.throws(() => migrationConfig({ ...mainEnv, GITHUB_REF }), /main branch/);
+  }
+  for (const GITHUB_REF of [
+    undefined,
+    "refs/heads/main",
+    "refs/heads/production-x",
+    "refs/tags/v2026.1228.0",
+  ]) {
+    assert.throws(
+      () => migrationConfig({ ...mainEnv, ...productionEnv, GITHUB_REF }),
+      /production- tag/,
+    );
+  }
   assert.throws(
     () => migrationConfig({ ...mainEnv, DATABASE_URL: "unused" }),
     /Missing PLANETSCALE_STAGING/,

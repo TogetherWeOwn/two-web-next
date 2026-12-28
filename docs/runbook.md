@@ -302,7 +302,7 @@ A merge to `main` changes nothing in production. A maintainer
 [starts a deploy](operations/03_release.md) of the head of `main`: the
 [Deploy production](../.github/workflows/deploy-production.yml) workflow runs
 [`scripts/deploy.sh`](../scripts/deploy.sh) on the `production` Environment, which
-admits only `main` and has no reviewers or wait timer. The run stops before anything
+admits only `production-*` tags, no branch, and has no reviewers or wait timer. The run stops before anything
 changes unless its commit is the head of `main` with a green `Check`. It posts a `deploy / production` commit status, and has 15
 minutes. The `two-web-next-production` group runs one at a time and keeps up to 100
 waiting runs. They start in the order they began to wait for the lock, which can
@@ -333,9 +333,10 @@ the live `true`.
 live, first [clear the production queue](#clear-the-production-queue-before-recovery) and
 [verify the recovery](#verify-the-recovery). An older live commit can be a deliberate
 rollback. Then, only if `main` is known to be good and no recovery hold is in place,
-dispatch `Deploy production` from `main` with `operation=deploy`. If `main` still has the
+[tag the head of `main`](operations/03_release.md) and dispatch `Deploy production` on
+that tag with `operation=deploy`. If `main` still has the
 bad commit, merge the fix or the revert instead, then deploy that. Do not rerun the old
-run: it keeps its own commit, and stops when `main` has moved on. The same dispatch redeploys `main` after
+run: it keeps its own commit, and stops when `main` has moved on. The same steps redeploy `main` after
 a Cloudflare secret or variable change, under the same two conditions.
 
 **Preview a PR.** Label a same-repository PR `preview` and the
@@ -569,12 +570,25 @@ Cookie, authorization, GPC, query and Markdown requests keep normal apex
 route ownership.
 
 The default `deploy` operation leaves the route alone.
-After the reviewed release reaches 100%, dispatch `deploy-production.yml` on
-protected `main` with `operation=privacy-edge-attach`. This shares the production
+After the reviewed release reaches 100%, tag the commit that production serves and
+dispatch `deploy-production.yml` on that tag with `operation=privacy-edge-attach`.
+The tag needs the same `GH_TOKEN` as [a deploy](operations/03_release.md). The workflow runs as it is in
+the tagged commit. If production serves a commit from before the workflow took tags, deploy once first:
+the old version skips the job.
+
+```sh
+tag=production-$(date -u +%Y%m%d-%H%M%S)
+sha=$(curl -fsS https://togetherweown.com/up | jq -er .revision.commit)
+gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$tag" -f sha="$sha"
+gh workflow run deploy-production.yml --ref "$tag" -f operation=privacy-edge-attach
+```
+
+Attach and detach both stop when the tagged commit is not on `main`. It does not have to
+be the head of `main`. This shares the production
 lock and environment, skips migrations and app deployment, and publishes no
 app deploy status. Attach requires `PRODUCTION_DEPLOY_ENABLED=true`, no active
 or malformed hold, and a passing `Check` on the exact main push. It verifies
-the production environment's branch policy when `PRODUCTION_AUTO_APPROVE`
+that the production environment has its own deployment rule when `PRODUCTION_AUTO_APPROVE`
 is true and requires independent reviewers otherwise. Missing evidence stops
 attachment. Leave the existing settings in place.
 The latest deployment must have one version at 100%.
@@ -584,8 +598,14 @@ The smoke compares the release policy version with Markdown, a warm Kit hit
 and the bypass documents. It also checks the canonical and security headers.
 A failed, timed-out or cancelled attach triggers detach. Nothing cleans up after
 the runner is lost, or after a run is force-cancelled or cancelled during its
-detach. In those cases dispatch `operation=privacy-edge-detach` from protected
-`main`. A release hold does not block detach.
+detach. In those cases dispatch a detach on a new tag of `main`. A release hold or a red
+`Check` does not block it:
+
+```sh
+tag=production-$(date -u +%Y%m%d-%H%M%S)
+gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$tag" -f sha="$(gh api 'repos/{owner}/{repo}/commits/main' --jq .sha)"
+gh workflow run deploy-production.yml --ref "$tag" -f operation=privacy-edge-detach
+```
 
 Detach waits for the running production run and every run already waiting. A later
 run does not cancel it. Each deploy ahead can take up to 15 minutes. If 100 runs are
@@ -736,7 +756,7 @@ its checks as a separately authorized operator step) checked the database and lo
 `main`, in one read-only transaction on the pinned PlanetScale target with
 verified TLS. The ledger, grants and readiness require separate evidence.
 
-Before a live readback, verify the production Environment's main-only branch
+Before a live readback, verify the production Environment's `production-*` tag
 rule, independent approval for the exact SHA and identity, and exclusive
 credential custody. Hold the readback when any control is missing.
 Set `PRODUCTION_DB_IDENTITY_SHA256` and `PRODUCTION_DB_IDENTITY_APPROVED_SHA`
@@ -2318,9 +2338,9 @@ connection: `production` reads `PRODUCTION_BACKUP_DATABASE_URL`, a read-only rol
 
 The job binds the GitHub Environment named by `target` (`staging` for the
 schedule and by default). GitHub enforces the `production` Environment's
-main-only branch policy before the secret is readable and waits for required
+`production-*` tag rule before the secret is readable and waits for required
 reviewers if configured. Obtain operational approval before dispatching a
-production dump, including when the Environment has only the branch rule.
+production dump, including when the Environment has only the tag rule.
 A staging run never has `PRODUCTION_BACKUP_DATABASE_URL` mapped into any step.
 Provision `PRODUCTION_BACKUP_DATABASE_URL` on the `production` Environment only.
 A repo-level secret is readable by any job without that gate, so delete it there.
@@ -2435,35 +2455,31 @@ routine from [migration 1054](retention-ledger.md#game-review-retention-operatio
 Serve the approved review disclosure in Privacy Policy Version 14 and the review
 licence in Terms Version 2 with reviews off. Verify both documents in HTML and
 Markdown. Use the same `Version 2 — Effective YYYY-MM-DD` line in both Terms
-formats. Qualify the exact main SHA in `xfs-qualification` with
-`qualify_cutover=true`, `cutover_profile=catalog` and `game_reviews=true`.
-The isolated proof exercises the review route and the disabled baseline.
+formats.
 
-After the independent release review, run the catalog release (the
-`deploy-production` `catalog` mode was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until it is replaced this is a
-separately authorized operator step) in
-`catalog` mode with `game_reviews=true`, the qualified attempt and the UUID
-and digest of the reviews-off catalog. The workflow verifies legal text,
-the retention epoch and staging evidence before probing the promoted route.
+`GAME_REVIEWS_ENABLED` is an operator-owned setting. A merge never changes it on
+the live web Worker. Follow the
+[production release gate](operations/03_release.md#production-release-gate) to turn
+it on, then probe the review route. The isolated catalog rehearsal and the catalog
+release mode no longer exist.
 
-Watch for 30 minutes. Use the enabled qualification and dispatch settings for
-later catalog releases. To undo the first enablement, roll back through the
-protected workflow to the recorded reviews-off catalog UUID.
+Watch for 30 minutes. To undo the first enablement, put the old value back as the
+release gate describes.
 
 ## Secret rotation pointer (procedure only)
 
-**A production web Worker secret cannot be rotated today.** No workflow or script does it, so
-do not start from the historical paragraph below.
+**A production web Worker secret cannot be rotated today.** No workflow or script does it.
 [#3781](https://github.com/TogetherWeOwn/two-web-next/issues/3781) tracks a replacement. Do
 not run `wrangler secret put` on that Worker instead: it puts a new version live at once and
 strips the commit tag. Jobs Worker secrets have
 [their own steps](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
 
-For Auth-on Kit, follow the [production release gate](operations/03_release.md#production-release-gate) and run the reissue with the live packet's mode (the `deploy-production` modes were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until replaced this is a separately authorized operator step): `auth-refresh`, or `catalog` once the catalog packet is live.
-Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
-For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
-A reissue may set only `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`, `STEAM_WEB_API_KEY`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`. An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`. Promotion allocates under `--env production`.
-Clear the Environment secret after use. Direct secret writes strip the commit tag.
+Follow the [production release gate](operations/03_release.md#production-release-gate).
+The packet reissue tool is gone: it accepted only versions
+built by the [removed release workflow](https://github.com/TogetherWeOwn/two-web-next/pull/3520), and `scripts/deploy.sh` does not upload
+that kind.
+An update that sets the GDA key or turns GDA on must also set `GDA_API_URL` to the
+production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`.
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
