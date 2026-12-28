@@ -258,19 +258,14 @@ compatibility evidence, not staging or deployed Worker rollback qualification.
 The [readiness rehearsal](../ci/web-readiness-cutover.mjs) builds the Kit
 server hook and the Worker entry point in `src/worker.ts` with
 `__TWO_WEB_1033_COMPAT__` defined at build time. The Worker wraps the built
-SvelteKit adapter. Both paths require the
-canonical web prefix through `1033` and accept the additive `1034`–`1037`
-transition. The documented dormant suffix can remain absent, including the
-default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
-affiliate settings grants in migration `1044`, the launch catalog seed in
-migration `1045`, the game detail and statistics storage in migration `1046`, the
-Steam store extras in migration `1047`, the account game lists in migration `1048`, the
-opt-in member game review storage in migration `1049`, price alerts in migration `1050`, the
-popular game catalog seed in migration `1051`, the per-store affiliate link methods in
-migration `1052`, and the affiliate account seed in migration `1053`.
-The compatibility build also permits the remaining suffix through the sitemap index in
-migration `1059` to be absent. Before enabling `IGDB_GAMES_ENABLED`, verify the full
-catalog journal for the candidate build.
+SvelteKit adapter. Verify the
+[live date disclosure and sign-off](operations/03_release.md#before-rolling-out-sign-in-dates)
+before any production rollout of the sign-in date or seeding. Migration `1060` is
+required even in the compatibility build because all PostgreSQL logins
+write the sign-in date. Both builds now reject projected ledgers ending
+at `1033` or `1037`. The previous optional suffix through `1059` cannot
+be skipped before this required entry.
+Before enabling `IGDB_GAMES_ENABLED`, verify the full catalog journal for the candidate build.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the
@@ -293,9 +288,8 @@ verify the timestamp view and its serving grants before revoking direct ledger
 access. A Worker version that reads the ledger directly will fail readiness
 after that revocation.
 
-The member-erasure CLI reads `event_echo_members` in its dry run and erase
-transaction. The current CLI requires `1034`; verify the erasure path for
-the actual ledger before qualifying a cutover on `1033`.
+The member-erasure CLI needs migration `1060` for both dry run and apply.
+Verify erasure against the actual ledger before qualifying a cutover.
 
 The runner also refuses at plan time while any reviewed object (the
 runtime-rights table/sequence census, plus the `drizzle` migration ledger and
@@ -387,7 +381,7 @@ with `target: production`, behind the `production` Environment:
   binds `environment: ${{ inputs.target || 'staging' }}`, so scheduled runs
   (which carry no inputs) always dump staging. A production dump is a manual
   `workflow_dispatch` with `target: production`, which binds the `production`
-  Environment. Its main-only branch policy applies, and GitHub waits for
+  Environment. Its `production-*` tag rule applies, and GitHub waits for
   required reviewers if configured. Obtain operational approval before dispatch.
   See [Backups and restore drill](runbook.md#backups-and-restore-drill).
   Staging reads the staging-Environment secret `PLANETSCALE_STAGING_DATABASE_URL` (operator-provisioned, same secret the migrate/deploy paths use);
@@ -453,11 +447,16 @@ nor a data rollback target. Use the reviewed procedures:
   recorded known-good version ID; production uses
   `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
-  The `Migration safety` job in `Check` therefore refuses a changed migration
-  that drops, renames, retypes or tightens (`NOT NULL`) a table or column,
-  unless it carries a reviewed `-- contract: <what stopped using it>` line
+  The `Migration safety` job in `Check` runs a regex check
+  (`.github/scripts/check-migration-safety.cjs`) on changed `drizzle/*.sql`
+  files for common table/column drops, renames, type changes and `NOT NULL`
+  tightenings unless the file carries a reviewed
+  `-- contract: <what stopped using it>` line
   ([migration rules](runbook.md#neon-web-schema-migrations-separate-operator-action)).
-  No job reads the older `-- rollback-safe:` note.
+  Because it is pattern-based rather than a SQL parser (for example,
+  PostgreSQL's `ALTER TABLE t RENAME a TO b` without the `COLUMN` keyword is
+  not matched), reviewers still verify expand-only compatibility. No job reads
+  the older `-- rollback-safe:` note.
 - **Schema and data:** the **Rollback** rules under
   [web schema migrations](runbook.md#neon-web-schema-migrations-separate-operator-action).
   Prefer a reviewed forward repair. An authorized PITR or backup restore

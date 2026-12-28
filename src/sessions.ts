@@ -109,6 +109,10 @@ export type Sql = (<T = Record<string, unknown>[]>(
 ) => Promise<T>) & { unsafe: (query: string) => Promise<unknown> };
 
 const MIGRATION = [
+  `create table if not exists account_retention (
+    user_id text primary key,
+    protected_at timestamptz not null
+  )`,
   `create table if not exists web_sessions (
     token_hash text primary key,
     user_id text not null,
@@ -177,24 +181,37 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     async replace(oldTokenHash, replacement) {
       if (oldTokenHash === replacement.tokenHash)
         throw new Error("Session replacement must use a fresh token");
+      // Erasure locks sessions before the date. Reading revoked here enforces
+      // that same order even when the previous session has already disappeared.
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
-          where token_hash = ${oldTokenHash} and revoked_at is null returning 1
+          update web_sessions set revoked_at = statement_timestamp()
+          where token_hash = ${oldTokenHash} and revoked_at is null returning revoked_at
+        ), recorded as (
+          insert into account_retention (user_id, protected_at)
+          values (${replacement.userId}, coalesce((select revoked_at from revoked), statement_timestamp()))
+          on conflict (user_id) do update set
+            protected_at = greatest(account_retention.protected_at, excluded.protected_at)
+          returning user_id
         ), pruned as (
           delete from web_session_grace
           where predecessor_hash = ${oldTokenHash} or successor_hash = ${oldTokenHash}
           returning 1
         )
-        insert into web_sessions (token_hash, user_id, username, avatar, member, moderator, expires_at)
-        values (${replacement.tokenHash}, ${replacement.userId}, ${replacement.username},
-          ${replacement.avatar}, ${replacement.member}, ${replacement.moderator}, ${replacement.expiresAt})`;
+        insert into web_sessions (token_hash, user_id, username, avatar, member, moderator, expires_at, created_at)
+        values (${replacement.tokenHash}, (select user_id from recorded), ${replacement.username},
+          ${replacement.avatar}, ${replacement.member}, ${replacement.moderator}, ${replacement.expiresAt}, statement_timestamp())`;
     },
     async create(s) {
-      await sql`with pruned as (
+      await sql`with recorded as (
+          insert into account_retention (user_id, protected_at) values (${s.userId}, statement_timestamp())
+          on conflict (user_id) do update set
+            protected_at = greatest(account_retention.protected_at, excluded.protected_at)
+          returning user_id
+        ), pruned as (
           delete from web_session_grace where predecessor_hash = ${s.tokenHash} returning 1
         )
-        insert into web_sessions (token_hash, status_hash, user_id, username, avatar, member, moderator, expires_at)
-        values (${s.tokenHash}, ${s.tokenHash}, ${s.userId}, ${s.username}, ${s.avatar}, ${s.member}, ${s.moderator}, ${s.expiresAt})
+        insert into web_sessions (token_hash, status_hash, user_id, username, avatar, member, moderator, expires_at, created_at)
+        values (${s.tokenHash}, ${s.tokenHash}, (select user_id from recorded), ${s.username}, ${s.avatar}, ${s.member}, ${s.moderator}, ${s.expiresAt}, statement_timestamp())
         on conflict (token_hash) do update set
           status_hash = excluded.status_hash,
           user_id = excluded.user_id, username = excluded.username, avatar = excluded.avatar,
@@ -214,8 +231,8 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
             and coalesce(roles_checked_at, created_at) <= clock_timestamp() - make_interval(secs => ${SESSION_ROLE_RECHECK_SECONDS})
             as role_recheck_due
         from web_sessions
-        where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
-          and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
+        where token_hash = ${tokenHash} and revoked_at is null and expires_at > statement_timestamp()
+          and created_at > statement_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
       let rows: Record<string, unknown>[];
       try {
         rows = await live();
@@ -225,8 +242,8 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           Record<string, unknown>[]
         >`select user_id, username, avatar, member, moderator
           from web_sessions
-          where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
-            and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
+          where token_hash = ${tokenHash} and revoked_at is null and expires_at > statement_timestamp()
+            and created_at > statement_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
       }
       const found = rows[0];
       if (found) {
@@ -421,7 +438,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async revoke(tokenHash) {
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+          update web_sessions set revoked_at = statement_timestamp()
           where token_hash = ${tokenHash} and revoked_at is null returning 1
         ), pruned as (
           delete from web_session_grace
@@ -432,7 +449,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async revokeLineage(statusHash) {
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+          update web_sessions set revoked_at = statement_timestamp()
           where coalesce(status_hash, token_hash) = ${statusHash}
             and revoked_at is null and expires_at > clock_timestamp() returning 1
         ), pruned as (
@@ -442,7 +459,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
     },
     async revokeUserSessions(userId, exceptTokenHash) {
       await sql`with revoked as (
-          update web_sessions set revoked_at = now()
+          update web_sessions set revoked_at = statement_timestamp()
           where user_id = ${userId} and token_hash != ${exceptTokenHash}
             and revoked_at is null and expires_at > clock_timestamp() returning 1
         ), pruned as (

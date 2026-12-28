@@ -219,7 +219,7 @@ export function withLiveCounts(stored: HomeCounts, live: LiveReading | null): Ho
   return {
     counts: {
       memberCount: counts.members,
-      onlineCount: counts.online,
+      onlineCount: counts.online ?? stored.counts.onlineCount,
       ranks: stored.counts.ranks.map((rank) => ({
         ...rank,
         memberCount: counts.ranks?.[rank.key] ?? rank.memberCount,
@@ -227,7 +227,7 @@ export function withLiveCounts(stored: HomeCounts, live: LiveReading | null): Ho
     },
     countsSnapshot: {
       memberCount: counts.members,
-      onlineCount: counts.online,
+      onlineCount: counts.online ?? stored.countsSnapshot?.onlineCount ?? null,
       observedAt: new Date(Date.now() - live.ageMs).toISOString(),
       stale: live.freshness === "frozen",
     },

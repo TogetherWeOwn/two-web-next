@@ -40,11 +40,24 @@ if [ "${ROTATE_WEB_SECRETS:-false}" = true ]; then
   secret_updates="$(node ci/web-secret-updates.mjs)"
   # Wrangler can write request bodies to its debug log file.
   export WRANGLER_LOG_SANITIZE=true WRANGLER_WRITE_LOGS=false
-elif [ -n "${WEB_SECRET_NAMES:-}" ]; then
-  echo "secret_names needs operation=rotate-web-secrets; refusing to deploy without the change." >&2
+elif [ -n "${WEB_SECRET_NAMES:-}${WEB_SECRET_UPDATE_ID:-}" ]; then
+  echo "secret_names and update_id need operation=rotate-web-secrets; refusing to deploy without the change." >&2
   exit 2
 fi
 unset WEB_SECRET_UPDATES
+deployments="$(npx wrangler deployments list --env production --name "$worker" --json)"
+# Deploys can already be waiting when a rotation fails.
+if ! node ci/web-secret-updates.mjs --history "$worker" <<<"$deployments"; then
+  echo "See \"Secret rotation pointer\" in docs/runbook.md." >&2
+  exit 1
+fi
+
+leak_warning() {
+  [ -n "$secret_updates" ] || return 0
+  echo "The message of the version with the new secret values starts with \"rotate-web-secrets $WEB_SECRET_UPDATE_ID\". Its tag is $1." >&2
+  echo "If an old value leaked, do NOT run wrangler rollback: older versions still have it." >&2
+  echo "Follow \"Recover a failed rotation after a leak\" in docs/runbook.md." >&2
+}
 
 # shellcheck disable=SC2317 # Runs from the EXIT trap set in deploy_production.
 rollback() {
@@ -52,10 +65,12 @@ rollback() {
   trap - EXIT INT TERM
   if [ "$status" -ne 0 ] && [ -n "$prev" ]; then
     echo "Promotion failed; rolling back $worker to $prev." >&2
-    timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes || true
+    if ! timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes; then
+      echo "The rollback failed. Traffic can be split between $prev and $NEW_VERSION." >&2
+    fi
     if [ -n "$secret_updates" ]; then
-      echo "That version has the old secret values. The next deploy can still ship the new ones." >&2
-      echo "See \"Secret rotation pointer\" in docs/runbook.md before you deploy again." >&2
+      echo "$prev has the old secret values. Other deploys stop until a rotation succeeds." >&2
+      leak_warning "$VERSION_TAG"
     fi
   fi
   exit "$status"
@@ -71,7 +86,8 @@ upload_version() (
   secrets_file="$(mktemp)"
   trap 'rm -f "$secrets_file"' EXIT
   printf '%s' "$secret_updates" >"$secrets_file"
-  npx wrangler versions upload --config "$1" --tag "$2" --secrets-file "$secrets_file"
+  npx wrangler versions upload --config "$1" --tag "$2" --secrets-file "$secrets_file" \
+    --message "rotate-web-secrets $WEB_SECRET_UPDATE_ID $WEB_SECRET_NAMES"
 )
 
 deploy_production() {
@@ -88,7 +104,11 @@ deploy_production() {
   npm run generate:first-party
   npm run build:assets:check
   npm run build --prefix web
-  node ci/check-production-secrets.mjs
+  if [ -n "$secret_updates" ]; then
+    node ci/check-production-secrets.mjs --adding "$WEB_SECRET_NAMES"
+  else
+    node ci/check-production-secrets.mjs
+  fi
   node ci/check-jobs-secrets.mjs --env=production
   npm run check:worker-moderators-production
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
@@ -104,8 +124,12 @@ deploy_production() {
   upload_version "$kit_config" "$tag"
   rm -f "$kit_config"
 
-  prev="$(npx wrangler deployments list --env production --name "$worker" --json |
-    node "$promote/gradual-promote.mjs" --capture-rollback-target)"
+  if ! prev="$(npx wrangler deployments list --env production --name "$worker" --json |
+    node "$promote/gradual-promote.mjs" --capture-rollback-target)"; then
+    echo "Uploaded a version, but moved no traffic to it." >&2
+    leak_warning "$tag"
+    exit 1
+  fi
   new="$(npx wrangler versions list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --resolve-tag "$tag")"
   echo "promoting $new over $prev"
@@ -135,7 +159,7 @@ deploy_production() {
   done
   trap - EXIT INT TERM
   echo "$worker serves $new at 100%"
-  if [ -n "$secret_updates" ]; then echo "changed web Worker secrets: $WEB_SECRET_NAMES"; fi
+  if [ -n "$secret_updates" ]; then echo "changed web Worker secrets: $WEB_SECRET_NAMES ($WEB_SECRET_UPDATE_ID)"; fi
 
   npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
   npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"

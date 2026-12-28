@@ -92,6 +92,7 @@ describe("Kit moderator inventory with an unrenderable stored time", () => {
       capacity: 8,
       rsvpOpen: true,
       goingCount: 3,
+      updatedAt: "2026-11-01T18:00:00.000Z",
     });
   });
 

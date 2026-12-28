@@ -137,6 +137,7 @@ For ONE Discord id, in one transaction:
 | `web_session_grace` | `user_id` (retired predecessor identity and bearer hashes) |
 | `join_attempts` | `discord_id` |
 | `event_echo_members` | `user_id` (the aggregate event echo remains) |
+| `account_retention` | `user_id` (the protection date survives session expiry and can exist even if the roster write failed) |
 | `member_steam_link_requests` | `member_id` (cascades from `users`; unlink also removes pending proof) |
 | `member_steam_links` | `member_id` (cascades from `users`; unlink also removes the link) |
 | `member_steam_games` | `member_id` (cascades from the link; opt-out also deletes imports immediately) |
@@ -145,6 +146,10 @@ For ONE Discord id, in one transaction:
 | `member_alert_emails` | `member_id` (cascades from `users`; price alert address and consent) |
 | `game_reviews` | `member_id` (cascades from `users`; the member's reviews and the reports filed against them) |
 | `game_review_reports` | `reporter_id` (cascades from `users`; reports the member filed) |
+
+Dry-run and apply both require migration 1060. Erasure deletes the protection
+date directly, even for a member with no roster row or remaining session.
+The shared recording start contains no member data and stays in place.
 
 The receipt counts direct deletes. Steam, game list, saved edition and game review rows cascade. `web_sessions` counts live
 session rows and `web_session_grace` counts retired predecessor records, so a
@@ -210,6 +215,13 @@ Scope below.
 
 ## What is retained and why
 
+- Game editions saved on a game page live only in that browser, as
+  `__Host-two_guest_games_<store>_<product>_<region>` cookies, whether or not the
+  person was signed in. Saving and removing them write no database row, so
+  erasure has nothing to delete and cannot clear them; clearing site data in
+  the browser does. Games a member chose to copy to the account wishlist are
+  ordinary `member_game_lists` rows and are deleted with the account.
+
 - `events.created_by` / `featured_contents.created_by` stay in place. Each
   holds the author's Discord ID, which is identifying data, retained as the
   authorship mark on moderator content; removing it would rewrite community
@@ -270,7 +282,7 @@ Scope below.
 `rsvp-write:<discord id>` (`src/events/rsvp.ts`),
 `profile-write:<discord id>` (`src/profiles/patch-core.ts`),
 `steam-sync-member:<discord id>` (`src/steam/sync.ts`) and
-`account-games-member:<discord id>` (`web/src/routes/account/games/+server.ts`).
+`account-games-member:<discord id>` (`web/src/lib/server/account-member.ts`).
 These rows are not
 deleted by `eraseMember`. Five minutes is an age cutoff, not a physical
 deletion deadline: an expired row survives until a later cleanup deletes it,

@@ -266,8 +266,9 @@ describe("legacy event edit alias dispatch", () => {
     ["data request", { isDataRequest: true }],
     ["data suffix on the original request", { requestPath: "/admin/events/EVT1/edit/__data.json" }],
     ["trailing slash", { path: "/admin/events/EVT1/edit/" }],
-    ["encoded key", { path: "/admin/events/EV%54/edit" }],
-    ["encoded key on the original request", { requestPath: "/admin/events/EV%54/edit" }],
+    ["double-encoded key", { path: "/admin/events/EV%2554/edit" }],
+    ["encoded slash in key", { path: "/admin/events/EV%2FT/edit" }],
+    ["encoded key mismatch on original request", { requestPath: "/admin/events/EV%54/edit" }],
     ["malformed key", { path: "/admin/events/%ZZ/edit" }],
     ["POST", { method: "POST" }],
   ] as const)("checks the original request in Kit for %s", async (_label, options) => {

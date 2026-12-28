@@ -405,9 +405,9 @@ Later production trigger changes go through [runbook.md](./runbook.md)
 ("Production trigger reconciliation"), which reconciles only the changed
 trigger kind without touching the apex.
 
-Jobs deploys with every merge to `main`, after the
+Jobs deploys with every production deploy, after the
 [release gate](operations/03_release.md#production-release-gate). `deploy-production.yml`
-deploys it last. When the merge changes Jobs, record the run and the Jobs version before
+deploys it last. When the deploy changes Jobs, record the run and the Jobs version before
 and after, and watch Jobs and Web health for at least 30 minutes. The inputs named below belonged to
 `production-jobs-release.yml`, which was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 
