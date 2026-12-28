@@ -282,10 +282,12 @@ describe("wrangler guide env rule and parsing behavior", () => {
         'npx wrangler deploy --config wrangler.jsonc --env ""',
         "npx wrangler deploy --config wrangler.jsonc --env production",
         'npx wrangler deploy --config wrangler.jsonc -e ""',
-        'npx wrangler deploy --config wrangler.jsonc -e=""',
+        "npx wrangler deploy --config wrangler.jsonc -e ''",
         "npx wrangler deploy --config wrangler.jsonc -e production",
-        "npx wrangler deploy --config wrangler.jsonc -eproduction",
+        "npx wrangler deploy --config wrangler.jsonc -e=production",
         "npx wrangler deploy --config wrangler.jsonc --dry-run",
+        "npx wrangler deploy --config wrangler.jsonc --dry-run=true",
+        "npx wrangler deploy --config wrangler.jsonc --dry-run true",
         "npx wrangler deploy --config wrangler.jsonc --help",
         "npx wrangler deploy --config wrangler.local.jsonc",
         "npx wrangler rollback abc123 --name demo",
@@ -329,5 +331,181 @@ describe("wrangler guide env rule and parsing behavior", () => {
     const invalidArg = runCli(["--unknown-flag"]);
     expect(invalidArg.status).toBe(2);
     expect(invalidArg.stderr).toMatch(/^wrangler-guide-env: error:/);
+  });
+
+  it("enforces dry-run/help/version booleans that disable the exemption (finding 1)", () => {
+    const root = makeTempDir("wrangler-env-booleans-");
+    writeFiles(root, {
+      "tail/wrangler.jsonc": JSON.stringify({
+        name: "tail-app",
+        env: { production: { name: "tail-app-production" } },
+      }),
+      "docs/guide.md": [
+        "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run false`",
+        "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run=false`",
+        "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run --no-dry-run`",
+        "`npx wrangler deploy --config tail/wrangler.jsonc --help false`",
+        "`npx wrangler deploy --config tail/wrangler.jsonc --version=false`",
+        "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run=true`",
+        "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run true`",
+        "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run`",
+      ].join("\n"),
+    });
+
+    const result = checkWranglerGuideEnv(root);
+    expect(result.errors).toHaveLength(5);
+    expect(result.errors.map((e) => e.split(":")[1])).toEqual(["1", "2", "3", "4", "5"]);
+  });
+
+  it("tracks cd, pushd/popd, subshells, env -C, and pnpm --dir (finding 2)", () => {
+    const root = makeTempDir("wrangler-env-cwd-");
+    writeFiles(root, {
+      "wrangler.jsonc": JSON.stringify({
+        name: "demo",
+        env: { production: { name: "demo-production" } },
+      }),
+      "web/wrangler.staging.jsonc": JSON.stringify({ name: "demo" }),
+      "web/wrangler.local.jsonc": JSON.stringify({ name: "demo-local" }),
+      "docs/guide.md": [
+        "`cd web && npx wrangler secret put SESSION_SECRET --config wrangler.staging.jsonc`",
+        "`(cd web && npx wrangler deploy --config wrangler.staging.jsonc)`",
+        "`pushd web && npx wrangler deploy --config wrangler.staging.jsonc && popd`",
+        "`env -C web npx wrangler deploy --config wrangler.staging.jsonc`",
+        "`pnpm --dir web exec wrangler deploy --config wrangler.staging.jsonc`",
+        '`cd web && npx wrangler secret put SESSION_SECRET --config wrangler.staging.jsonc --env=""`',
+        "`(cd web) && npx wrangler deploy --config wrangler.local.jsonc`",
+      ].join("\n"),
+    });
+
+    const result = checkWranglerGuideEnv(root);
+    expect(result.errors).toHaveLength(5);
+    expect(result.errors.map((e) => e.split(":")[1])).toEqual(["1", "2", "3", "4", "5"]);
+    for (const err of result.errors) {
+      expect(err).toContain("web/wrangler.staging.jsonc");
+    }
+  });
+
+  it("searches ancestor directories for default wrangler config (finding 3)", () => {
+    const root = makeTempDir("wrangler-env-ancestors-");
+    writeFiles(root, {
+      "wrangler.jsonc": JSON.stringify({
+        name: "demo",
+        env: { production: { name: "demo-production" } },
+      }),
+      "e2e/wrangler.jsonc": JSON.stringify({ name: "demo-e2e" }),
+      "src/jobs/index.ts": "",
+      "docs/guide.md": [
+        "`npx wrangler triggers deploy --cwd src`",
+        "`cd src && npx wrangler triggers deploy`",
+        "`npx wrangler triggers deploy --cwd src/jobs`",
+        "`npx wrangler deploy --cwd e2e`",
+      ].join("\n"),
+    });
+
+    const result = checkWranglerGuideEnv(root);
+    expect(result.errors).toHaveLength(3);
+    expect(result.errors.map((e) => e.split(":")[1])).toEqual(["1", "2", "3"]);
+    for (const err of result.errors) {
+      expect(err).toContain("wrangler.jsonc");
+    }
+  });
+
+  it("strips if, while, and until shell keywords before wrangler (finding 4)", () => {
+    const root = makeTempDir("wrangler-env-keywords-");
+    writeFiles(root, {
+      "wrangler.jsonc": JSON.stringify({
+        name: "demo",
+        env: { production: { name: "demo-production" } },
+      }),
+      "tail/wrangler.jsonc": JSON.stringify({
+        name: "tail-app",
+        env: { production: { name: "tail-app-production" } },
+      }),
+      "docs/guide.md": [
+        "`if ! npx --no-install wrangler triggers deploy; then echo failed; fi`",
+        "`while npx wrangler deploy --config tail/wrangler.jsonc; do break; done`",
+        "`until npx wrangler deploy --config tail/wrangler.jsonc; do break; done`",
+        '`if ! npx --no-install wrangler triggers deploy --env=""; then echo failed; fi`',
+      ].join("\n"),
+    });
+
+    const result = checkWranglerGuideEnv(root);
+    expect(result.errors).toHaveLength(3);
+    expect(result.errors.map((e) => e.split(":")[1])).toEqual(["1", "2", "3"]);
+  });
+
+  it("checks version-qualified and pnpm/yarn wrangler executables (finding 5)", () => {
+    const root = makeTempDir("wrangler-env-versioned-");
+    writeFiles(root, {
+      "wrangler.jsonc": JSON.stringify({
+        name: "demo",
+        env: { production: { name: "demo-production" } },
+      }),
+      "tail/wrangler.jsonc": JSON.stringify({
+        name: "tail-app",
+        env: { production: { name: "tail-app-production" } },
+      }),
+      "web/wrangler.staging.jsonc": JSON.stringify({ name: "demo" }),
+      "docs/guide.md": [
+        "`npx wrangler@4.161.0 deploy --config tail/wrangler.jsonc`",
+        "`npx wrangler@4 deploy --config web/wrangler.staging.jsonc`",
+        "`pnpm dlx wrangler@4.161.0 deploy --config tail/wrangler.jsonc`",
+        "`pnpm wrangler deploy --config tail/wrangler.jsonc`",
+        "`yarn wrangler deploy --config tail/wrangler.jsonc`",
+        '`npx wrangler@4.161.0 deploy --config tail/wrangler.jsonc --env=""`',
+      ].join("\n"),
+    });
+
+    const result = checkWranglerGuideEnv(root);
+    expect(result.errors).toHaveLength(5);
+    expect(result.errors.map((e) => e.split(":")[1])).toEqual(["1", "2", "3", "4", "5"]);
+  });
+
+  it("requires --env for wrangler tail without a positional Worker name (finding 6)", () => {
+    const root = makeTempDir("wrangler-env-tail-");
+    writeFiles(root, {
+      "wrangler.jsonc": JSON.stringify({
+        name: "demo",
+        env: { production: { name: "demo-production" } },
+      }),
+      "tail/wrangler.jsonc": JSON.stringify({
+        name: "tail-app",
+        env: { production: { name: "tail-app-production" } },
+      }),
+      "docs/guide.md": [
+        "`npx wrangler tail --config tail/wrangler.jsonc --format json`",
+        "`npx wrangler tail --format json`",
+        "```sh",
+        "npx wrangler tail --format json",
+        "```",
+        "`npx wrangler tail two-web-next-alerts --format json`",
+        '`npx wrangler tail --config tail/wrangler.jsonc --env="" --format json`',
+        "Bare prose mention: `wrangler tail`.",
+      ].join("\n"),
+    });
+
+    const result = checkWranglerGuideEnv(root);
+    expect(result.errors).toHaveLength(3);
+    expect(result.errors.map((e) => e.split(":")[1])).toEqual(["1", "2", "4"]);
+  });
+
+  it("rejects invalid -e short forms rejected by Wrangler 4.161.0 (finding 7)", () => {
+    const root = makeTempDir("wrangler-env-short-");
+    writeFiles(root, {
+      "wrangler.jsonc": JSON.stringify({
+        name: "demo",
+        env: { production: { name: "demo-production" } },
+      }),
+      "docs/guide.md": [
+        "`npx wrangler deploy --config wrangler.jsonc -eproduction`",
+        '`npx wrangler deploy --config wrangler.jsonc -e""`',
+        "`npx wrangler deploy --config wrangler.jsonc -e=`",
+        '`npx wrangler deploy --config wrangler.jsonc -e=""`',
+      ].join("\n"),
+    });
+
+    const result = checkWranglerGuideEnv(root);
+    expect(result.errors).toHaveLength(4);
+    expect(result.errors.map((e) => e.split(":")[1])).toEqual(["1", "2", "3", "4"]);
   });
 });

@@ -65,6 +65,19 @@ const CONFIG_REQUIRED_SUBCOMMANDS = [
   ["publish"],
 ];
 
+const CONFIG_OR_POSITIONAL_SUBCOMMANDS = [["tail"]];
+
+const SHELL_KEYWORDS = new Set([
+  "if",
+  "then",
+  "elif",
+  "else",
+  "while",
+  "until",
+  "do",
+  "!",
+  "coproc",
+]);
 const CONFIG_OR_NAME_SUBCOMMANDS = [
   ["versions", "secret", "put"],
   ["versions", "secret", "delete"],
@@ -389,13 +402,77 @@ function formatSnippet(tokens) {
   return raw.length > 160 ? `${raw.slice(0, 157)}...` : raw;
 }
 
-export function splitShellCommands(text, startLine = 1, kind = "fenced") {
+function applyRelativeDir(baseDir, nextDir) {
+  if (!nextDir || nextDir.startsWith("/") || nextDir.startsWith("~") || nextDir.includes("$")) {
+    return null;
+  }
+  return posix.normalize(posix.join(baseDir, toPosix(nextDir)));
+}
+
+function updateDirState(tokens, state) {
+  let i = 0;
+  while (i < tokens.length && !tokens[i].quoted && SHELL_KEYWORDS.has(tokens[i].value)) {
+    i++;
+  }
+  const cmd = tokens[i];
+  if (!cmd || cmd.quoted) return;
+  if (cmd.value === "cd") {
+    let j = i + 1;
+    while (j < tokens.length && !tokens[j].quoted && /^(-L|-P|-e|--)$/.test(tokens[j].value)) {
+      const stop = tokens[j].value === "--";
+      j++;
+      if (stop) break;
+    }
+    const target = tokens[j]?.value;
+    if (!target) {
+      state.prevCwd = state.cwd;
+      state.cwd = ".";
+      return;
+    }
+    if (target === "-") {
+      const next = state.prevCwd;
+      state.prevCwd = state.cwd;
+      state.cwd = next;
+      return;
+    }
+    const resolved = applyRelativeDir(state.cwd, target);
+    if (resolved !== null) {
+      state.prevCwd = state.cwd;
+      state.cwd = resolved;
+    }
+    return;
+  }
+  if (cmd.value === "pushd") {
+    let j = i + 1;
+    while (j < tokens.length && !tokens[j].quoted && /^(-n|--)$/.test(tokens[j].value)) {
+      const stop = tokens[j].value === "--";
+      j++;
+      if (stop) break;
+    }
+    const target = tokens[j]?.value;
+    const resolved = target ? applyRelativeDir(state.cwd, target) : null;
+    if (resolved !== null) {
+      state.dirStack.push(state.cwd);
+      state.prevCwd = state.cwd;
+      state.cwd = resolved;
+    }
+    return;
+  }
+  if (cmd.value === "popd" && state.dirStack.length > 0) {
+    state.prevCwd = state.cwd;
+    state.cwd = state.dirStack.pop();
+  }
+}
+
+export function splitShellCommands(text, startLine = 1, kind = "fenced", initialCwd = ".") {
   let input = text.replace(/\r\n?/g, "\n");
   if (kind === "inline") {
     input = input.replace(/\\\n/g, " ").replace(/\n/g, " ");
   }
 
   const commands = [];
+  const dirState = { cwd: initialCwd, prevCwd: initialCwd, dirStack: [] };
+  const subshellStack = [];
   let tokens = [];
   let cmdLine = null;
   let line = startLine;
@@ -438,18 +515,25 @@ export function splitShellCommands(text, startLine = 1, kind = "fenced") {
     flushToken();
     const cleaned = stripRedirections(tokens);
     if (cleaned.length > 0) {
+      const normalizedTokens = cleaned.map(({ value: v, raw: r, quoted: q }) => ({
+        value: v,
+        raw: r,
+        quoted: q,
+      }));
       commands.push({
         line: cmdLine ?? tokenStartLine,
-        tokens: cleaned.map(({ value: v, raw: r, quoted: q }) => ({ value: v, raw: r, quoted: q })),
+        tokens: normalizedTokens,
         snippet: formatSnippet(cleaned),
+        cwd: dirState.cwd,
       });
+      updateDirState(normalizedTokens, dirState);
     }
     tokens = [];
     cmdLine = null;
   }
 
   function parseSubstitution(inner, subLine) {
-    commands.push(...splitShellCommands(inner, subLine, kind));
+    commands.push(...splitShellCommands(inner, subLine, kind, dirState.cwd));
   }
 
   while (i < input.length) {
@@ -673,6 +757,18 @@ export function splitShellCommands(text, startLine = 1, kind = "fenced") {
       ch === "&"
     ) {
       flushCommand();
+      if (ch === "(") {
+        subshellStack.push({
+          cwd: dirState.cwd,
+          prevCwd: dirState.prevCwd,
+          dirStack: [...dirState.dirStack],
+        });
+      } else if (ch === ")" && subshellStack.length > 0) {
+        const saved = subshellStack.pop();
+        dirState.cwd = saved.cwd;
+        dirState.prevCwd = saved.prevCwd;
+        dirState.dirStack = saved.dirStack;
+      }
       if (
         (ch === "&" && input[i + 1] === "&") ||
         (ch === "|" && (input[i + 1] === "|" || input[i + 1] === "&"))
@@ -706,9 +802,41 @@ function isEnvAssignment(token) {
   return /^[A-Za-z_][A-Za-z0-9_]*=/.test(token.raw);
 }
 
+function isWranglerExecutable(value) {
+  const base = value.includes("/") ? value.slice(value.lastIndexOf("/") + 1) : value;
+  return base === "wrangler" || /^wrangler@[^\s]+$/.test(base);
+}
+
+function consumePackageManagerFlags(tokens, startIndex, valueFlags, dirFlags, prefixCwds) {
+  let i = startIndex;
+  while (i < tokens.length && isOptionToken(tokens[i])) {
+    const flag = tokens[i].value;
+    i++;
+    if (flag === "--") break;
+    const eqIdx = flag.indexOf("=");
+    if (eqIdx !== -1) {
+      const name = flag.slice(0, eqIdx);
+      if (dirFlags.has(name)) {
+        prefixCwds.push(flag.slice(eqIdx + 1));
+      }
+      continue;
+    }
+    if (dirFlags.has(flag) && i < tokens.length) {
+      prefixCwds.push(tokens[i].value);
+      i++;
+      continue;
+    }
+    if (valueFlags.has(flag) && i < tokens.length) {
+      i++;
+    }
+  }
+  return i;
+}
+
 function stripPrefixes(tokens) {
   let i = 0;
   let hasRunnerPrefix = false;
+  const prefixCwds = [];
 
   while (i < tokens.length) {
     const tok = tokens[i];
@@ -721,7 +849,7 @@ function stripPrefixes(tokens) {
     if (tok.quoted) break;
     const v = tok.value;
 
-    if (v === "do" || v === "then" || v === "else" || v === "elif" || v === "!") {
+    if (SHELL_KEYWORDS.has(v)) {
       hasRunnerPrefix = true;
       i++;
       continue;
@@ -779,16 +907,20 @@ function stripPrefixes(tokens) {
           i++;
           continue;
         }
-        if (!arg.quoted && arg.value.startsWith("-")) {
+        if (isOptionToken(arg)) {
           const flag = arg.value;
           i++;
+          if (flag.startsWith("--chdir=")) {
+            prefixCwds.push(flag.slice("--chdir=".length));
+            continue;
+          }
+          if ((flag === "-C" || flag === "--chdir") && i < tokens.length) {
+            prefixCwds.push(tokens[i].value);
+            i++;
+            continue;
+          }
           if (
-            (flag === "-u" ||
-              flag === "-C" ||
-              flag === "-S" ||
-              flag === "--unset" ||
-              flag === "--chdir" ||
-              flag === "--split-string") &&
+            (flag === "-u" || flag === "-S" || flag === "--unset" || flag === "--split-string") &&
             i < tokens.length
           ) {
             i++;
@@ -829,87 +961,80 @@ function stripPrefixes(tokens) {
     }
     if (v === "npx" || v === "bunx") {
       hasRunnerPrefix = true;
-      i++;
-      while (i < tokens.length && !tokens[i].quoted && tokens[i].value.startsWith("-")) {
-        const flag = tokens[i].value;
-        i++;
-        if (flag === "--") break;
-        if (
-          (flag === "-p" || flag === "--package" || flag === "-c" || flag === "--call") &&
-          i < tokens.length
-        ) {
-          i++;
-        }
-      }
+      i = consumePackageManagerFlags(
+        tokens,
+        i + 1,
+        new Set(["-p", "--package", "-c", "--call"]),
+        new Set(),
+        prefixCwds,
+      );
       continue;
     }
-    if (
-      v === "npm" &&
-      tokens[i + 1] &&
-      !tokens[i + 1].quoted &&
-      (tokens[i + 1].value === "exec" || tokens[i + 1].value === "x")
-    ) {
-      hasRunnerPrefix = true;
-      i += 2;
-      while (i < tokens.length && !tokens[i].quoted && tokens[i].value.startsWith("-")) {
-        const flag = tokens[i].value;
-        i++;
-        if (flag === "--") break;
-        if (
-          (flag === "--prefix" || flag === "-C" || flag === "-p" || flag === "--package") &&
-          i < tokens.length
-        ) {
-          i++;
-        }
+    if (v === "npm") {
+      let j = consumePackageManagerFlags(
+        tokens,
+        i + 1,
+        new Set(["--prefix", "-C", "-p", "--package"]),
+        new Set(),
+        [],
+      );
+      if (
+        tokens[j] &&
+        !tokens[j].quoted &&
+        (tokens[j].value === "exec" || tokens[j].value === "x")
+      ) {
+        hasRunnerPrefix = true;
+        i = consumePackageManagerFlags(
+          tokens,
+          j + 1,
+          new Set(["--prefix", "-C", "-p", "--package"]),
+          new Set(),
+          prefixCwds,
+        );
+        continue;
       }
-      continue;
+      break;
     }
     if (v === "pnpm") {
-      const next = tokens[i + 1];
-      if (!next || next.quoted || (next.value !== "exec" && next.value !== "dlx")) break;
       hasRunnerPrefix = true;
-      i += 2;
-      while (i < tokens.length && !tokens[i].quoted && tokens[i].value.startsWith("-")) {
-        const flag = tokens[i].value;
-        i++;
-        if (flag === "--") break;
-        if (
-          (flag === "--filter" ||
-            flag === "-F" ||
-            flag === "-C" ||
-            flag === "--dir" ||
-            flag === "--package") &&
-          i < tokens.length
-        ) {
-          i++;
-        }
+      const dirFlags = new Set(["-C", "--dir"]);
+      const valueFlags = new Set(["--filter", "-F", "--package"]);
+      i = consumePackageManagerFlags(tokens, i + 1, valueFlags, dirFlags, prefixCwds);
+      if (
+        tokens[i] &&
+        !tokens[i].quoted &&
+        (tokens[i].value === "exec" || tokens[i].value === "dlx")
+      ) {
+        i = consumePackageManagerFlags(tokens, i + 1, valueFlags, dirFlags, prefixCwds);
       }
       continue;
     }
     if (v === "yarn") {
-      const next = tokens[i + 1];
-      if (!next || next.quoted || (next.value !== "exec" && next.value !== "dlx")) break;
       hasRunnerPrefix = true;
-      i += 2;
-      while (i < tokens.length && !tokens[i].quoted && tokens[i].value.startsWith("-")) {
-        const flag = tokens[i].value;
-        i++;
-        if (flag === "--") break;
-        if (flag === "--cwd" && i < tokens.length) i++;
+      const dirFlags = new Set(["--cwd"]);
+      const valueFlags = new Set();
+      i = consumePackageManagerFlags(tokens, i + 1, valueFlags, dirFlags, prefixCwds);
+      if (
+        tokens[i] &&
+        !tokens[i].quoted &&
+        (tokens[i].value === "exec" || tokens[i].value === "dlx")
+      ) {
+        i = consumePackageManagerFlags(tokens, i + 1, valueFlags, dirFlags, prefixCwds);
       }
       continue;
     }
     break;
   }
 
-  return { tokens: tokens.slice(i), hasRunnerPrefix };
+  return { tokens: tokens.slice(i), hasRunnerPrefix, prefixCwds };
 }
 
 function parseWranglerOptions(tokens) {
   let hasEnv = false;
   let hasName = false;
   let hasDryRun = false;
-  let hasHelpOrVersion = false;
+  let hasHelp = false;
+  let hasVersion = false;
   let configArg = null;
   let cwdArg = null;
   let optionCount = 0;
@@ -924,37 +1049,88 @@ function parseWranglerOptions(tokens) {
     const v = tok.value;
     if (!tok.quoted && v === "--") break;
 
-    if (v === "--dry-run") {
+    if (v === "--dry-run=true") {
       hasDryRun = true;
       optionCount++;
       continue;
     }
-    if (v === "--help" || v === "-h" || v === "--version" || v === "-v") {
-      hasHelpOrVersion = true;
+    if (v.startsWith("--dry-run=") || v === "--no-dry-run") {
+      hasDryRun = false;
       optionCount++;
       continue;
     }
-    if (v.startsWith("--env=") || v.startsWith("-e=")) {
+    if (v === "--dry-run") {
+      optionCount++;
+      const next = tokens[i + 1];
+      if (next && !isOptionToken(next) && (next.value === "false" || next.value === "true")) {
+        hasDryRun = next.value === "true";
+        i++;
+      } else {
+        hasDryRun = true;
+      }
+      continue;
+    }
+    if (v === "--help=true") {
+      hasHelp = true;
+      optionCount++;
+      continue;
+    }
+    if (v.startsWith("--help=") || v === "--no-help") {
+      hasHelp = false;
+      optionCount++;
+      continue;
+    }
+    if (v === "--help" || v === "-h") {
+      optionCount++;
+      const next = tokens[i + 1];
+      if (next && !isOptionToken(next) && (next.value === "false" || next.value === "true")) {
+        hasHelp = next.value === "true";
+        i++;
+      } else {
+        hasHelp = true;
+      }
+      continue;
+    }
+    if (v === "--version=true") {
+      hasVersion = true;
+      optionCount++;
+      continue;
+    }
+    if (v.startsWith("--version=") || v === "--no-version") {
+      hasVersion = false;
+      optionCount++;
+      continue;
+    }
+    if (v === "--version" || v === "-v") {
+      optionCount++;
+      const next = tokens[i + 1];
+      if (next && !isOptionToken(next) && (next.value === "false" || next.value === "true")) {
+        hasVersion = next.value === "true";
+        i++;
+      } else {
+        hasVersion = true;
+      }
+      continue;
+    }
+    if (v.startsWith("--env=")) {
       hasEnv = true;
+      optionCount++;
+      continue;
+    }
+    if (v.startsWith("-e=")) {
+      if (v.slice("-e=".length).length > 0) {
+        hasEnv = true;
+      }
       optionCount++;
       continue;
     }
     if (v === "--env" || v === "-e") {
       optionCount++;
-      if (/^-e['"]/.test(tok.raw)) {
-        hasEnv = true;
-        continue;
-      }
       const next = tokens[i + 1];
       if (next && !isOptionToken(next)) {
         hasEnv = true;
         i++;
       }
-      continue;
-    }
-    if (v.startsWith("-e") && v.length > 2) {
-      hasEnv = true;
-      optionCount++;
       continue;
     }
     if (v.startsWith("--config=")) {
@@ -973,11 +1149,6 @@ function parseWranglerOptions(tokens) {
         configArg = tokens[i + 1].value;
         i++;
       }
-      continue;
-    }
-    if (v.startsWith("-c") && v.length > 2) {
-      configArg = v.slice(2);
-      optionCount++;
       continue;
     }
     if (v.startsWith("--cwd=")) {
@@ -1018,7 +1189,7 @@ function parseWranglerOptions(tokens) {
     hasEnv,
     hasName,
     hasDryRun,
-    hasHelpOrVersion,
+    hasHelpOrVersion: hasHelp || hasVersion,
     configArg,
     cwdArg,
     optionCount,
@@ -1041,21 +1212,48 @@ function matchSubcommand(positionals, table) {
   return null;
 }
 
-function resolveTargetConfig(configArg, cwdArg, configIndex, rootDir) {
-  const baseDir = cwdArg ? posix.normalize(toPosix(cwdArg)) : ".";
+function computeBaseDir(commandCwd, prefixCwds, cwdArg) {
+  let baseDir = commandCwd ?? ".";
+  for (const part of prefixCwds) {
+    const next = applyRelativeDir(baseDir, part);
+    if (next !== null) baseDir = next;
+  }
+  if (cwdArg) {
+    const next = applyRelativeDir(baseDir, cwdArg);
+    if (next !== null) baseDir = next;
+  }
+  return baseDir;
+}
+
+function resolveTargetConfig(configArg, baseDir, configIndex, rootDir) {
   if (configArg) {
     return posix.normalize(posix.join(baseDir, toPosix(configArg)));
   }
-  for (const candidate of DEFAULT_CONFIG_CANDIDATES) {
-    const joined = posix.normalize(posix.join(baseDir, candidate));
-    if (configIndex.protectedConfigs.has(joined)) return joined;
-    const absPath = resolve(rootDir, joined);
-    const relBack = toPosix(relative(resolve(rootDir), absPath));
-    if (relBack && relBack !== ".." && !relBack.startsWith("../") && existsSync(absPath)) {
-      return joined;
-    }
+  if (baseDir === ".." || baseDir.startsWith("../")) {
+    return null;
   }
-  return posix.normalize(posix.join(baseDir, "wrangler.jsonc"));
+  const root = resolve(rootDir);
+  let dir = baseDir;
+  while (true) {
+    for (const candidate of DEFAULT_CONFIG_CANDIDATES) {
+      const joined = posix.normalize(posix.join(dir, candidate));
+      if (configIndex.protectedConfigs.has(joined)) return joined;
+      const absPath = resolve(root, joined);
+      const relBack = toPosix(relative(root, absPath));
+      if (
+        relBack &&
+        relBack !== ".." &&
+        !relBack.startsWith("../") &&
+        existsSync(absPath) &&
+        statSync(absPath).isFile()
+      ) {
+        return joined;
+      }
+    }
+    if (dir === ".") break;
+    dir = posix.dirname(dir);
+  }
+  return "wrangler.jsonc";
 }
 
 export function checkMarkdownText(text, fileLabel, configIndex, rootDir) {
@@ -1079,8 +1277,9 @@ export function checkMarkdownText(text, fileLabel, configIndex, rootDir) {
       ) {
         const parsed = parseWranglerOptions(cmd.tokens);
         if (!parsed.configArg || parsed.hasDryRun || parsed.hasHelpOrVersion) continue;
-        const target = resolveTargetConfig(parsed.configArg, parsed.cwdArg, configIndex, rootDir);
-        const reason = getProtectedReason(target, configIndex, rootDir);
+        const baseDir = computeBaseDir(cmd.cwd, [], parsed.cwdArg);
+        const target = resolveTargetConfig(parsed.configArg, baseDir, configIndex, rootDir);
+        const reason = target ? getProtectedReason(target, configIndex, rootDir) : null;
         if (reason) {
           commandsChecked++;
           if (!parsed.hasEnv) {
@@ -1092,10 +1291,10 @@ export function checkMarkdownText(text, fileLabel, configIndex, rootDir) {
         continue;
       }
 
-      const { tokens: stripped, hasRunnerPrefix } = stripPrefixes(cmd.tokens);
+      const { tokens: stripped, hasRunnerPrefix, prefixCwds } = stripPrefixes(cmd.tokens);
       const exe = stripped[0];
       if (!exe || exe.quoted) continue;
-      if (exe.value !== "wrangler" && !exe.value.endsWith("/wrangler")) continue;
+      if (!isWranglerExecutable(exe.value)) continue;
 
       const parsed = parseWranglerOptions(stripped.slice(1));
       if (parsed.hasDryRun || parsed.hasHelpOrVersion) continue;
@@ -1104,19 +1303,25 @@ export function checkMarkdownText(text, fileLabel, configIndex, rootDir) {
       const configOrName = configRequired
         ? null
         : matchSubcommand(parsed.positionals, CONFIG_OR_NAME_SUBCOMMANDS);
-      const matched = configRequired ?? configOrName;
+      const configOrPositional =
+        configRequired || configOrName
+          ? null
+          : matchSubcommand(parsed.positionals, CONFIG_OR_POSITIONAL_SUBCOMMANDS);
+      const matched = configRequired ?? configOrName ?? configOrPositional;
       if (!matched) continue;
 
       const extraPositionals = parsed.positionals.length - matched.length;
-      const isQualified = hasRunnerPrefix || exe.value.endsWith("/wrangler");
+      const isQualified = hasRunnerPrefix || exe.value.includes("/") || exe.value.includes("@");
       if (span.kind === "inline" && extraPositionals === 0 && parsed.optionCount === 0) {
         if (!isQualified || matched[0] === "rollback") continue;
       }
 
       if (configOrName && !parsed.configArg && parsed.hasName) continue;
+      if (configOrPositional && !parsed.configArg && extraPositionals > 0) continue;
 
-      const target = resolveTargetConfig(parsed.configArg, parsed.cwdArg, configIndex, rootDir);
-      const reason = getProtectedReason(target, configIndex, rootDir);
+      const baseDir = computeBaseDir(cmd.cwd, prefixCwds, parsed.cwdArg);
+      const target = resolveTargetConfig(parsed.configArg, baseDir, configIndex, rootDir);
+      const reason = target ? getProtectedReason(target, configIndex, rootDir) : null;
       if (!reason) continue;
 
       commandsChecked++;
