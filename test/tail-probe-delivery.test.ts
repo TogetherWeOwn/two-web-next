@@ -312,6 +312,26 @@ describe("scheduled GET cleanup, content-type, transport errors, and header sett
     },
   );
 
+  it("retries rejected /up GETs and pages once after 121 seconds of transport errors", async () => {
+    const send = vi.fn<typeof fetch>(async (_target, init) => {
+      if (init?.method === "POST") return new Response(null);
+      throw new Error(SECRET_LEAK);
+    });
+    const fx = makeTailFixture({ fetch: send });
+    for (const elapsed of [60_000, 120_000, 181_000]) {
+      fx.setNow(T0 + elapsed);
+      await fx.worker.scheduled(fx.event, UP_ENV);
+    }
+
+    const gets = send.mock.calls.filter(([, init]) => init?.method === "GET");
+    expect(gets.map(([target]) => target)).toEqual(Array(6).fill(UP_ENV.UPTIME_URL));
+    expect(fx.sleeps).toEqual([10_000, 10_000, 10_000]);
+    expect(fx.contents()).toEqual([
+      { event: "uptime.down", status: 0, down_seconds: 121, timestamp: expect.any(String) },
+    ]);
+    expect(JSON.stringify([...fx.sinkLines, ...fx.spanLines])).not.toContain("never-send");
+  });
+
   it("records transport_error on rejected probe GETs and enforces exact 10000ms probe deadline, retry sleep, and late cleanup", async () => {
     vi.useFakeTimers();
     const transportFx = makeTailFixture({
