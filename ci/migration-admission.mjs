@@ -12,8 +12,14 @@ export function assertMigrationAdmission(env) {
   const target = env.MIGRATION_TARGET;
   if (target !== "staging" && target !== "production")
     refuse("Target must be staging or production.");
-  if (env.GITHUB_REF !== "refs/heads/main") refuse("Migrations require the reviewed main branch.");
-  if (target === "staging") assertStagingDeployHold(env);
+  if (target === "production") {
+    if (!env.GITHUB_REF?.startsWith("refs/tags/production-"))
+      refuse("Production migrations require a production- tag.");
+    return { target, held: false };
+  }
+  if (env.GITHUB_REF !== "refs/heads/main")
+    refuse("Staging migrations require the reviewed main branch.");
+  assertStagingDeployHold(env);
   return { target, held: false };
 }
 

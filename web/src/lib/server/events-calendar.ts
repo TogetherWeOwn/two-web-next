@@ -63,7 +63,7 @@ function persistedCard(
 }
 
 export function projectEventsCalendar(data: KitEventsLoadData) {
-  const { state, zone, now } = data;
+  const { state, zone, discordZone = zone, now } = data;
   const { weeks, showPast, hasVisibleResults, outOfRange, pageUnreadable, searchMiss, monthEmpty } =
     deriveCalendarScreenState(data);
   const query = matchQuery(state.q) ?? "";
@@ -88,9 +88,10 @@ export function projectEventsCalendar(data: KitEventsLoadData) {
     searchMiss,
     monthEmpty,
     zone,
+    discordZone,
     now,
     upcoming: data.upcoming.map((e): CalendarListCard => {
-      const fields = cardFields(e, zone, now, query, false);
+      const fields = cardFields(e, discordZone, now, query, false);
       if (isTransient(e)) return { ...fields, kind: "discord" };
       return { ...persistedCard(e, fields), rsvp: ownRsvp(e, fields, data.ownRsvps) };
     }),
@@ -114,7 +115,7 @@ export function projectEventsCalendar(data: KitEventsLoadData) {
               key: rowKey(e),
               title: e.title,
               startsAt: e.startsAt,
-              zone: rowZone(e, zone),
+              zone: rowZone(e, discordZone),
               cancelled: !transient && e.status === "cancelled",
               availability: availability?.text ?? null,
               ongoing: inCurrentMonth && (availability?.ongoing ?? false),
