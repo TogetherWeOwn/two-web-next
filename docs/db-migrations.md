@@ -305,10 +305,12 @@ owners or role memberships itself.
 ## Readiness projection and serving login isolation
 
 The Worker reads the ledger through the [timestamp view](web-readiness-projection.sql)
-`web_readiness.migration_timestamps` when a database has it, and reads
-`drizzle.__drizzle_migrations` directly when it does not. The
-[runbook](runbook.md) describes that fallback. No tool, workflow or deploy step
-installs the view, removes it, or narrows the ledger access of `two_web_app`.
+`web_readiness.migration_timestamps` when a database has it, and falls back to reading
+`drizzle.__drizzle_migrations` directly only when absence of the view is confirmed (a
+permission error, such as missing `USAGE` on `web_readiness`, does not fall back and
+makes `/up` return 503). The [runbook](runbook.md) describes that fallback. No tool,
+workflow or deploy step installs the view, removes it, or narrows the ledger access of
+`two_web_app`.
 
 The tools that did so accepted only a ledger that ends at
 `1033_session-roles-checked-at` or `1037_waitlist-offers`. Production deploys
