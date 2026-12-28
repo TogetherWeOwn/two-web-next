@@ -754,7 +754,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const deliver = () =>
           alertDeliveryStore(fixture.db).deliver(
             me,
-            [{ igdbId: 1, steamAppId: "440", cents: 900 }],
+            [{ igdbId: 1, steamAppId: "440", cents: 900, checkedAt }],
             send,
           );
         await lists.set(me, 1, "wishlist");
@@ -798,7 +798,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const deliver = (channel: "discord" | "email") =>
           alertDeliveryStore(fixture.db, channel).deliver(
             me,
-            [{ igdbId: 1, steamAppId: "440", cents: 900 }],
+            [{ igdbId: 1, steamAppId: "440", cents: 900, checkedAt }],
             async (fired) => fired,
           );
         const ends: [string, typeof both, () => Promise<unknown>, typeof both | null][] = [
