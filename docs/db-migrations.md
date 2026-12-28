@@ -277,22 +277,21 @@ absence never appears as an applied migration. Ordinary builds require the
 full journal.
 
 The fixture exercises the live event sync store before the expansion and
-after the login can read only the timestamp view. The hosted all-off parity
-job builds the Kit server with `TWO_WEB_1033_COMPAT=true` and installs the
-production cutover facade, which attaches the same queue and scheduled
-handlers as the Hono Worker. It leaves routes, consumers, and cron
-configuration alone. The job checks the installed artifact's `/up` with
-synthetic projections through `1033` and `1037`, a hole, and malformed
-data. It compares fetch behavior at the production origin and verifies
-the serialized module digests in a Wrangler upload dry run.
+after the login can read only the timestamp view. Before the SvelteKit
+cutover, a hosted all-off parity job
+([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)) built the Kit server with
+`TWO_WEB_1033_COMPAT=true` and installed the production cutover facade, which
+attached the same queue and scheduled handlers as the Hono Worker it replaced.
+The job checked the installed artifact's `/up` with synthetic projections
+through `1033` and `1037`, a hole, and malformed data. It compared fetch
+behavior at the production origin and verified the serialized module digests
+in a Wrangler upload dry run.
 
-The protected deploy still requires the full candidate journal and uploads
-Hono. Cutover qualification needs protected admission of the exact
-all-off Kit artifact on the approved ledger, staging checks for the same
-artifact, and a compatible Hono version qualified through protected
-rollback. Install and verify the timestamp view and its serving grants
-before revoking direct ledger access. A legacy Hono artifact that reads
-the ledger directly will fail readiness after that revocation.
+Each production deploy applies the full migration journal, then uploads the
+SvelteKit Worker ([`scripts/deploy.sh`](../scripts/deploy.sh)). Install and
+verify the timestamp view and its serving grants before revoking direct ledger
+access. A Worker version that reads the ledger directly will fail readiness
+after that revocation.
 
 The member-erasure CLI reads `event_echo_members` in its dry run and erase
 transaction. The current CLI requires `1034`; verify the erasure path for
@@ -311,17 +310,24 @@ owners or role memberships itself.
 
 ## Install or remove the readiness projection
 
-The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
-steps as a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
-It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
-journal, and accepts only `1033_session-roles-checked-at` or `1037_waitlist-offers`
-as the exact ledger end. Keep `1038` deferred.
-The readiness workflow uses `queue: max` in both shared lanes. Other workflows
-can still use GitHub's default policy and replace a pending entry when they queue.
+This procedure cannot run today.
+[`ci/db-readiness-projection.mjs`](../ci/db-readiness-projection.mjs) accepts only a
+ledger that ends at `1033_session-roles-checked-at` or `1037_waitlist-offers`.
+Production deploys apply the full journal, which runs past both, so `forward` and
+`undo` both refuse. Its manual workflow (`db-readiness-projection.yml`) was
+[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+The steps below record how it was designed to run.
 
-Set these pins in the `production` Environment:
+It was a separately authorized operator action after the [production release gate](operations/03_release.md#production-release-gate).
+It used the [shared definition](web-readiness-projection.sql) outside the Drizzle
+journal and kept `1038` deferred. The workflow used `queue: max` in both shared
+lanes. Other workflows could still use GitHub's default policy and replace a
+pending entry when they queued.
 
-- `PRODUCTION_DB_READINESS_APPROVED_SHA` is the full dispatch commit.
+The workflow read these pins from the `production` Environment. It checked the
+approved commit itself and passed the rest to the tool:
+
+- `PRODUCTION_DB_READINESS_APPROVED_SHA` was the full dispatch commit.
 - `PRODUCTION_DB_READINESS_DATABASE_URL` uses the [pinned PlanetScale production host and branch](runbook.md#neon-web-schema-migrations-separate-operator-action)
   over direct TLS to `/postgres`, with the ledger owner's schema creation rights.
 - `PRODUCTION_DB_READINESS_PLAN` is JSON with `operation` (`forward` or `undo`),
@@ -337,11 +343,18 @@ Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
 direct timestamp access, and the view absent. For undo, restore that access and
 confirm the live binding. If another version serves, switch to the approved
 fallback with `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
-Then dispatch the separately approved undo. It checks direct access, 100% fallback
+Then run the separately approved undo. It checks direct access, 100% fallback
 traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
 Recheck `/up` and the ledger after the inverse.
 
 ## Isolate the Web and Jobs serving login
+
+This procedure cannot run as written. Its operations accept only a ledger that
+ends at `1033` or `1037`, and its forward change also needs a staged Hono version
+serving all Web traffic. Production deploys now apply the full journal and upload
+the SvelteKit Worker, and the `db-serving-ledger-isolation` workflow was
+[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+The steps below record how it was designed to run.
 
 Install the projection while direct ledger access still works. Qualify the
 compatible Hono artifact and direct-ledger fallback on the exact ledger before
@@ -535,10 +548,16 @@ nor a data rollback target. Use the reviewed procedures:
   recorded known-good version ID; production uses
   `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
-  Promotion therefore refuses a candidate whose new migrations drop, rename,
-  retype or tighten (`SET NOT NULL`) schema the live Worker may use, unless
-  the migration carries a reviewed `-- rollback-safe: <reason>` line
-  ([rollback target](runbook.md#daily-staging-rollback-drill-and-the-promotion-rollback-target)).
+  The `Migration safety` job in `Check` runs a regex check
+  (`.github/scripts/check-migration-safety.cjs`) on changed `drizzle/*.sql`
+  files for common table/column drops, renames, type changes and `NOT NULL`
+  tightenings unless the file carries a reviewed
+  `-- contract: <what stopped using it>` line
+  ([migration rules](runbook.md#neon-web-schema-migrations-separate-operator-action)).
+  Because it is pattern-based rather than a SQL parser (for example,
+  PostgreSQL's `ALTER TABLE t RENAME a TO b` without the `COLUMN` keyword is
+  not matched), reviewers still verify expand-only compatibility. No job reads
+  the older `-- rollback-safe:` note.
 - **Schema and data:** the **Rollback** rules under
   [web schema migrations](runbook.md#neon-web-schema-migrations-separate-operator-action).
   Prefer a reviewed forward repair. An authorized PITR or backup restore

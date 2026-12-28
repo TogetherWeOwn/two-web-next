@@ -54,6 +54,10 @@
   },
   "overrides": [
     {
+      "includes": ["src/**"],
+      "plugins": ["./ci/biome/no-frozen-sql-clock.grit"]
+    },
+    {
       "includes": ["test/**"],
       "plugins": ["./ci/biome/no-default-test-database.grit"]
     },

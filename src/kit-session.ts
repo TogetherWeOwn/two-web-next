@@ -1,7 +1,7 @@
 import { exceptionClass } from "./alerts";
 import type { Env } from "./env";
 import { AUTH_STATUS_COOKIE } from "./http/auth-status";
-import { storeForEnv } from "./http/session";
+import { persistentSessionStore } from "./http/session";
 import {
   readSignedCookie,
   signedCookieHeader,
@@ -98,7 +98,11 @@ const requestStores = new WeakMap<Request, { env: Env; store: Promise<SessionSto
 function storeForRequest(env: Env, request: Request): Promise<SessionStore> {
   const hit = requestStores.get(request);
   if (hit?.env === env) return hit.store;
-  const entry = { env, store: storeForEnv(env) };
+  const store = persistentSessionStore(env).then((resolved) => {
+    if (!resolved) throw new Error("Missing session store");
+    return resolved;
+  });
+  const entry = { env, store };
   requestStores.set(request, entry);
   entry.store.catch(() => {
     if (requestStores.get(request) === entry) requestStores.delete(request);
@@ -214,9 +218,10 @@ const eventsPageSessions = new WeakMap<Request, SessionRead>();
 
 /**
  * Read-only viewer bits for the native Kit events list (src/kit-events.ts).
- * Same decision as the bridge's session half, projected to the member bits
- * the list load needs: an outage resolves to null (guest render with no
- * drafts), never to a false logout, and nothing here rotates or revokes.
+ * Same decision as the bridge's session half, projected to the fields the list
+ * load needs. The user id only reads that member's own RSVPs. An outage resolves
+ * to null (guest render with no drafts), never to a false logout, and nothing
+ * here rotates or revokes.
  */
 export function kitEventsSessionFor(
   env: Env,
@@ -225,12 +230,13 @@ export function kitEventsSessionFor(
     try {
       const decision = await readKitSession(request, {
         sessionSecret: env.SESSION_SECRET,
-        store: await storeForRequest(env, request),
+        store: () => storeForRequest(env, request),
         roleRecheck: roleRecheckConfigFor(env),
       });
       eventsPageSessions.set(request, decision);
       return decision.status === "authenticated" && decision.session
         ? {
+            userId: decision.session.userId,
             username: decision.session.username,
             member: decision.session.member,
             moderator: decision.session.moderator,
