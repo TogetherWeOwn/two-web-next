@@ -17,7 +17,6 @@ import { readResponseJson, readResponseText } from "../lib/response-body.mjs";
 
 export async function verifyActivation(env, fetchImpl) {
   assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
-  assert.equal(env.GITHUB_REF_PROTECTED, "true");
   assert.equal(env.GITHUB_REPOSITORY, "TogetherWeOwn/two-web-next");
   assertProductionRequest(env);
   assertProductionHold(env);

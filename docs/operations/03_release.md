@@ -1,12 +1,20 @@
 # Release runbook
 
-How TWO web ships. **A merge to `main` changes nothing in production.** Start a deploy of the head of `main` once its `Check` is green:
+How TWO web ships. **A merge to `main` changes nothing in production.** Start a deploy of the head of `main` once its `Check` is green. Give the commit a `production-` tag of its own, then run the workflow on that tag. Only the GitHub App `togetherweown` and organization owners can create such a tag. `gh` uses `GH_TOKEN`, so set it to an installation token of that app first, or sign in as an owner:
 
 ```sh
-gh workflow run deploy-production.yml --ref main -f operation=deploy
+tag=production-$(date -u +%Y%m%d-%H%M%S)
+gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$tag" -f sha="$(gh api 'repos/{owner}/{repo}/commits/main' --jq .sha)"
+gh workflow run deploy-production.yml --ref "$tag" -f operation=deploy
 ```
 
-Nothing else starts `.github/workflows/deploy-production.yml`. `.github/scripts/release-gate.sh` stops the run before anything changes when `main` has moved on or its `Check` has not passed. Start a new run then; a rerun keeps the old commit. The deploy runs `scripts/deploy.sh`, which applies migrations, uploads a Worker version, promotes it 5% → 50% → 100% with smoke and error-rate checks (on a failure it tries to restore the previous version, [which can fail too](#roll-back-a-merge)), then deploys the alert Tail Worker and the Jobs Worker. The deploy details are in [the runbook](../runbook.md#deploy-and-record-the-rollback-pointer).
+Nothing else starts `.github/workflows/deploy-production.yml`. `.github/scripts/release-gate.sh` stops the run before anything changes when `main` has moved on or its `Check` has not passed. Tag the new head and start again then; a rerun keeps the old commit. The deploy runs `scripts/deploy.sh`, which applies migrations, uploads a Worker version, promotes it 5% → 50% → 100% with smoke and error-rate checks (on a failure it tries to restore the previous version, [which can fail too](#roll-back-a-merge)), then deploys the alert Tail Worker and the Jobs Worker. The deploy details are in [the runbook](../runbook.md#deploy-and-record-the-rollback-pointer).
+
+To put an earlier version back, no tag and no workflow is needed. [Clear the production queue](../runbook.md#clear-the-production-queue-before-recovery), then run this with the version [recorded before the deploy](../runbook.md#deploy-and-record-the-rollback-pointer) and [verify the recovery](../runbook.md#verify-the-recovery):
+
+```sh
+npx wrangler rollback <version-id> --name two-web-next-production --yes
+```
 
 `.github/workflows/release.yml` deploys nothing. It tags a commit of `main` and publishes the GitHub release record. A tag does not prove that the commit is live; the `deploy / production` status on the commit shows a deploy.
 
@@ -18,7 +26,7 @@ What has to be true before production changes. It depends on how the change gets
 | --- | --- | --- | --- |
 | **Deploy of `main`**: code, migrations and every setting in the deployed configs | Review and a green `Check` on the PR. GitHub also blocks the merge on a CodeQL error, a high-severity CodeQL alert or an open review thread. The deploy itself refuses a commit that is not the head of `main` with a green `Check` | The PR, its `Check` run, and the `deploy / production` status on the deployed commit | [Roll back a merge](#roll-back-a-merge) |
 | **Feature setting the live web Worker owns**: `DEALS_*`, `GAME_REVIEWS_ENABLED` and the others matched in [`ci/production-kit-config.mjs`](../../ci/production-kit-config.mjs) | A deploy never changes these on the web Worker. An authorized operator changes them in Cloudflare, as a separate decision, once the setting's own requirements in the [configuration reference](../config.md) are met | What the setting's entry asks for, and the [Worker version to go back to](../runbook.md#deploy-and-record-the-rollback-pointer) | Put the old value back in Cloudflare. Cached pages can outlast it where the reference says so |
-| **Protected operation**: `privacy-edge-attach` or `privacy-edge-detach` in `deploy-production.yml` | Run it from `main`. Attach checks its [own conditions](../runbook.md#privacy-document-edge-route) and stops if one is missing | The workflow run | A failed attach detaches itself. Otherwise run `privacy-edge-detach` |
+| **Protected operation**: `privacy-edge-attach` or `privacy-edge-detach` in `deploy-production.yml` | Run it on a `production-` tag of a commit on `main` ([commands](../runbook.md#privacy-document-edge-route)). Any other commit stops it. Attach also checks its own conditions and stops if one is missing | The workflow run | A failed attach detaches itself. Otherwise run `privacy-edge-detach` |
 | **Operation with no workflow**: a secret on the Jobs Worker | Separate authorization, then the checks in [its procedure](../production-jobs-handoff.md#least-required-secrets-operator-step-names-only) | The secret names and the check result, never values | Set the old value again, unless it leaked |
 | **Operation that cannot run today**: [production web Worker secret rotation](../runbook.md#secret-rotation-pointer-procedure-only), [database permission repair](../runbook.md#repair-production-migrator-permissions-at-the-1033-prefix), [the readiness projection](../db-migrations.md#install-or-remove-the-readiness-projection) | Do not start it, even with authorization. Each section says what blocks it | None | None |
 
@@ -73,8 +81,8 @@ for coverage, interruption, recovery and the separate activation decision.
 
 | Part | Where |
 | --- | --- |
-| Trigger | a manual `workflow_dispatch` from `main`, nothing else |
-| Environment | `production`: deployment branch policy `main` only, no reviewers, no wait timer |
+| Trigger | a manual `workflow_dispatch` on a `production-*` tag, nothing else |
+| Environment | `production`: a deployment rule that admits only `production-*` tags and no branch, no reviewers, no wait timer. A late run of `main` cannot put an earlier version live |
 | Concurrency | `two-web-next-production`; one run at a time and up to 100 waiting, in the order they [began to wait for the lock](../runbook.md#deploy-and-record-the-rollback-pointer); a run that arrives when 100 are waiting is cancelled; 15-minute timeout |
 | Result | a `deploy / production` commit status on the deployed commit |
 | Migrations | applied by the deploy, expand-only: `Check` fails a PR that drops or renames a table or column or adds a `NOT NULL` column without a default ([db-migrations](../db-migrations.md#apply-web-migrations)) |
@@ -106,7 +114,7 @@ Versions are calendar based (`YYYY.MMDD.N`). Package manifests get the same vers
 ## One-time setup
 
 1. Keep **Allow GitHub Actions to create and approve pull requests** on under Settings > Actions > General. `finalize` opens the version pull request with the workflow's own token, so it needs no app or key.
-2. Create an environment named `production` whose only protection is a deployment branch policy admitting `main`. Give it `PRODUCTION_CLOUDFLARE_ACCOUNT_ID`, `PRODUCTION_CLOUDFLARE_API_TOKEN`, `PRODUCTION_DATABASE_URL` and `PRODUCTION_MIGRATION_IDENTITY_SHA256`.
+2. Create an environment named `production` whose only protection is a deployment rule that admits `production-*` tags and no branch. Give it `PRODUCTION_CLOUDFLARE_ACCOUNT_ID`, `PRODUCTION_CLOUDFLARE_API_TOKEN`, `PRODUCTION_DATABASE_URL` and `PRODUCTION_MIGRATION_IDENTITY_SHA256`.
 3. The `staging` environment holds the staging Cloudflare credentials the previews use. Its deployment branch policy admits `main` and `refs/pull/*/merge`.
 4. Optional: add `DISCORD_RELEASE_WEBHOOK_URL` for announcements.
 
