@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { Env } from "../src/env";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import { takeLoginReturn } from "../src/return-journey";
-import { createMemorySessionStore, type Sql } from "../src/sessions";
+import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
 import {
   EXPIRED_WRITE_COOKIE,
   expiredWriteCookie,
@@ -15,6 +15,7 @@ import {
 import { knownRoster } from "./helpers/known-roster";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import {
+  bearer,
   expectIssued,
   expectSentToJoin,
   prepareSignin,
@@ -221,6 +222,112 @@ it("signs a returning member in with one click", async () => {
   expect(calls.some((call) => call.startsWith("PUT ") && call.endsWith("/members/42"))).toBe(true);
 });
 
+describe("follow-up member lookup after an unanswered guild add", () => {
+  function rosterTable(initialMember: boolean) {
+    const row = {
+      id: "42",
+      username: "Before",
+      avatar: null as string | null,
+      member: initialMember,
+    };
+    const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      if (query.startsWith("SELECT id FROM users")) {
+        return values[0] === row.id ? [{ id: row.id }] : [];
+      }
+      if (query.includes("member = excluded.member")) {
+        row.username = String(values[1]);
+        row.avatar = (values[2] as string | null) ?? null;
+        row.member = Boolean(values[3]);
+      } else if (query.startsWith("INSERT INTO users")) {
+        row.username = String(values[1]);
+        row.avatar = (values[2] as string | null) ?? null;
+      }
+      return [];
+    };
+    return { sql: sql as unknown as Sql, row };
+  }
+
+  it.each([
+    ["rate limits the add (429)", 429],
+    ["returns an outage on add (503)", 503],
+  ])(
+    "clears saved membership when PUT %s and follow-up GET proves Unknown Member (10007)",
+    async (_why, putStatus) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const table = rosterTable(true);
+      const store = createMemorySessionStore();
+      const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: table.sql });
+      stubSigninDiscord(putStatus, [], () =>
+        Response.json({ message: "Unknown Member", code: 10007 }, { status: 404 }),
+      );
+      const response = await (await prepareSignin("oauth", env))();
+      expect(response.headers.get("location")).toBe("/?n=join_failed");
+      expect(table.row.username).toBe("Roster Member");
+      expect(table.row.member).toBe(false);
+    },
+  );
+
+  it.each([
+    ["rate limits the add (429)", 429],
+    ["returns an outage on add (503)", 503],
+  ])(
+    "saves membership as true without granting session access when PUT %s and follow-up GET confirms member",
+    async (_why, putStatus) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const table = rosterTable(false);
+      const store = createMemorySessionStore();
+      const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: table.sql });
+      stubSigninDiscord(putStatus, [], () =>
+        Response.json({ roles: [], joined_at: "2024-01-01T00:00:00Z" }),
+      );
+      const response = await (await prepareSignin("oauth", env))();
+      expect(response.headers.get("location")).toBe("/?n=join_failed");
+      expect(table.row.username).toBe("Roster Member");
+      expect(table.row.member).toBe(true);
+      const stored = await store.get(await hashToken(bearer(response)));
+      expect(stored?.member).toBe(false);
+    },
+  );
+
+  it("keeps saved membership as false when PUT is 503 and follow-up GET is inconclusive", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const table = rosterTable(false);
+    const store = createMemorySessionStore();
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: table.sql });
+    stubSigninDiscord(503, [], () => new Response(null, { status: 503 }));
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.headers.get("location")).toBe("/?n=join_failed");
+    expect(table.row.username).toBe("Roster Member");
+    expect(table.row.member).toBe(false);
+    const stored = await store.get(await hashToken(bearer(response)));
+    expect(stored?.member).toBe(false);
+  });
+
+  it.each([
+    [
+      "Unknown Guild (404 code 10004)",
+      () => Response.json({ message: "Unknown Guild", code: 10004 }, { status: 404 }),
+    ],
+    ["503 outage", () => new Response(null, { status: 503 })],
+    ["429 rate limit", () => new Response(null, { status: 429 })],
+    ["401 unauthorized", () => new Response(null, { status: 401 })],
+    ["200 member response", () => Response.json({ roles: [], joined_at: "2024-01-01T00:00:00Z" })],
+  ])(
+    "keeps saved membership when PUT is 503 and follow-up GET is %s",
+    async (_why, memberResponse) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const table = rosterTable(true);
+      const env = signinEnv({ SESSION_STORE: createMemorySessionStore(), ROSTER_STORE: table.sql });
+      stubSigninDiscord(503, [], memberResponse);
+      const response = await (await prepareSignin("oauth", env))();
+      expect(response.headers.get("location")).toBe("/?n=join_failed");
+      expect(table.row.username).toBe("Roster Member");
+      expect(table.row.member).toBe(true);
+    },
+  );
+});
+
 describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated schema)", () => {
   let fixture: MemberDataFixture;
   let sql: postgres.Sql;
@@ -249,6 +356,58 @@ describe.skipIf(!process.env.DATABASE_URL)("with a real users table (isolated sc
     expect(await users()).toBe(1);
 
     await expectIssued(await (await prepareSignin("oauth", env))(), "oauth", store);
+  });
+
+  it.each([
+    ["rate limits the request", 429, true],
+    ["is down", 503, true],
+    ["rejects our bot token", 401, true],
+    ["refuses the member", 403, false],
+    ["finds the member's server list full", 400, false],
+  ])("when Discord %s (%s), a member's saved membership is %s", async (_why, status, member) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await sql`INSERT INTO users (id, username, member) VALUES ('42', 'Before', true)
+      ON CONFLICT (id) DO UPDATE SET username = 'Before', member = true`;
+    const env = signinEnv({ SESSION_STORE: createMemorySessionStore(), ROSTER_STORE: sql });
+    stubSigninDiscord(status);
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.headers.get("location")).toBe("/?n=join_failed");
+    expect(await sql`SELECT username, member FROM users WHERE id = '42'`).toEqual([
+      { username: "Roster Member", member },
+    ]);
+  });
+
+  it("clears saved membership in Postgres when PUT is unanswered and GET returns Unknown Member (10007)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await sql`INSERT INTO users (id, username, member) VALUES ('42', 'Before', true)
+      ON CONFLICT (id) DO UPDATE SET username = 'Before', member = true`;
+    const env = signinEnv({ SESSION_STORE: createMemorySessionStore(), ROSTER_STORE: sql });
+    stubSigninDiscord(503, [], () =>
+      Response.json({ message: "Unknown Member", code: 10007 }, { status: 404 }),
+    );
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.headers.get("location")).toBe("/?n=join_failed");
+    expect(await sql`SELECT username, member FROM users WHERE id = '42'`).toEqual([
+      { username: "Roster Member", member: false },
+    ]);
+  });
+
+  it("saves membership as true in Postgres without widening the session when PUT is unanswered and GET confirms member", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await sql`INSERT INTO users (id, username, member) VALUES ('42', 'Before', false)
+      ON CONFLICT (id) DO UPDATE SET username = 'Before', member = false`;
+    const store = createMemorySessionStore();
+    const env = signinEnv({ SESSION_STORE: store, ROSTER_STORE: sql });
+    stubSigninDiscord(503, [], () =>
+      Response.json({ roles: [], joined_at: "2024-01-01T00:00:00Z" }),
+    );
+    const response = await (await prepareSignin("oauth", env))();
+    expect(response.headers.get("location")).toBe("/?n=join_failed");
+    expect(await sql`SELECT username, member FROM users WHERE id = '42'`).toEqual([
+      { username: "Roster Member", member: true },
+    ]);
+    const stored = await store.get(await hashToken(bearer(response)));
+    expect(stored?.member).toBe(false);
   });
 
   it.each([

@@ -252,15 +252,16 @@
                 : countText(row.going_count, capacity);
             }
             var spots = node.querySelector("[data-spots]");
-            if (capacity === null) {
-              if (spots) {
-                spots.hidden = true;
-                if (!node.getAttribute("data-seat-refresh") && typeof spots.remove === "function")
-                  spots.remove();
-              }
-            } else if (spots) {
-              spots.hidden = false;
-              spots.textContent = spotsLeftText(occupancy, capacity);
+            if (spots) {
+              var availability = node.querySelector("[data-availability]");
+              (availability || spots).hidden = capacity === null;
+              if (capacity !== null) spots.textContent = spotsLeftText(occupancy, capacity);
+              else if (
+                !availability &&
+                !node.getAttribute("data-seat-refresh") &&
+                typeof spots.remove === "function"
+              )
+                spots.remove();
             }
             var ann = node.querySelector("[data-announcement]");
             if (ann && state && !signedUp) {

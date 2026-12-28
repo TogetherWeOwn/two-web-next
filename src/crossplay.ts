@@ -183,7 +183,9 @@ export function crossplayResults(
     [entry.title, ...(entry.aliases ?? [])].map(searchKey);
   const selected = game
     ? catalog.find(({ slug }) => slug === game)
-    : query && catalog.find((entry) => titlesFor(entry).includes(query));
+    : query &&
+      (catalog.find(({ title }) => searchKey(title) === query) ??
+        catalog.find(({ aliases }) => aliases?.some((alias) => searchKey(alias) === query)));
   const candidates = selected
     ? [selected]
     : game

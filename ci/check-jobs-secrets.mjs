@@ -77,8 +77,8 @@ export function secretListArgs(envName = "") {
     "--format",
     "json",
   ];
-  if (envName === "") return args;
-  if (envName === "production") return [...args, "--env", "production"];
+  // An empty --env selects top-level staging even when CLOUDFLARE_ENV is set.
+  if (envName === "" || envName === "production") return [...args, "--env", envName];
   throw new Error(
     `Could not verify jobs Worker secrets: unknown environment ${JSON.stringify(envName)}`,
   );

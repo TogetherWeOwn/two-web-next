@@ -6,7 +6,13 @@ import { materializeMissingInstances } from "../admin/store";
 import { LEDGER_DB_LOCK_TIMEOUT_MS, LEDGER_DB_TIMEOUT_MS, SYNC_EVENT } from "./constants";
 import { queueExceptionClass } from "./queue-error";
 import { SYNC_RECONCILIATION_MARKER } from "./reconciliation";
-import type { EventStore, EventUpsert, StaleEventKeysPage, SyncAttempt, TxClient } from "./types";
+import type {
+  EventUpsert,
+  StaleEventKeysPage,
+  SyncAttempt,
+  TerminalEventStore,
+  TxClient,
+} from "./types";
 
 type AttemptRow = {
   idempotency_key: string;
@@ -80,7 +86,7 @@ export function pgEventStore(
     onSourceRead?: (report: SourceReadReport) => void;
     observeActiveClaims?: true;
   } = {},
-): EventStore {
+): TerminalEventStore {
   // Operational previews cannot combine a fresh timestamp with cached source reads.
   // https://developers.cloudflare.com/hyperdrive/concepts/query-caching/
   const readMarker = (client: ReturnType<typeof postgres> | TxClient = sql) =>
@@ -283,23 +289,16 @@ export function pgEventStore(
           and (terminal_reason is null or terminal_reason <> ${SYNC_RECONCILIATION_MARKER})`;
       });
     },
-    async failSync(idempotencyKey) {
-      const pool = sql as unknown as {
-        begin?: (fn: (tx: TxClient) => Promise<void>) => Promise<void>;
-      };
-      if (typeof pool.begin === "function") {
-        await pool.begin(async (tx) => {
-          await setSyncTimeouts(tx);
-          await tx`update event_sync_attempts set state = 'failed'
-            where idempotency_key = ${idempotencyKey}::uuid and state = 'pending'
-                and (terminal_reason is null or terminal_reason <> ${SYNC_RECONCILIATION_MARKER})`;
-        });
-        return;
-      }
-      await setSyncTimeouts(sql);
-      await sql`update event_sync_attempts set state = 'failed'
-        where idempotency_key = ${idempotencyKey}::uuid and state = 'pending'
-                and (terminal_reason is null or terminal_reason <> ${SYNC_RECONCILIATION_MARKER})`;
+    atomicTerminalReason: true,
+    async failSync(failure) {
+      const { idempotencyKey, reason } =
+        typeof failure === "string" ? { idempotencyKey: failure, reason: null } : failure;
+      return withSyncTimeout(async (tx) => {
+        await tx`update event_sync_attempts set state = 'failed',
+          terminal_reason = coalesce(terminal_reason, ${reason})
+          where idempotency_key = ${idempotencyKey}::uuid and state = 'pending'
+            and (terminal_reason is null or terminal_reason <> ${SYNC_RECONCILIATION_MARKER})`;
+      });
     },
     async noteTerminalIntent(idempotencyKey, reason) {
       const pool = sql as unknown as {

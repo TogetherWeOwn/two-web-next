@@ -130,10 +130,6 @@
   color: var(--two-color-text-secondary);
   font-size: var(--two-font-size-small);
 }
-.ember-tag[data-status="waitlisted"] {
-  --tag: var(--two-color-state-warn);
-  --tag-ground: var(--two-color-state-warn-bg);
-}
 
 /* Bands */
 .ember-home-main .band-head {

@@ -1,4 +1,4 @@
-import type { CalendarState } from "../../../src/islands/contracts";
+import type { CalendarState, OwnRsvpStatus } from "../../../src/islands/contracts";
 import type { SearchSegment } from "../../../src/events/search-context";
 
 /**
@@ -36,6 +36,8 @@ export interface CalendarPersistedCard extends CalendarCardBase {
   goingCount: number;
   goingOccupancy: number;
   capacity: number | null;
+  /** The member's own answer, or "open" when they can still give one. */
+  rsvp?: OwnRsvpStatus | "open";
 }
 
 export interface CalendarTransientCard extends CalendarCardBase {

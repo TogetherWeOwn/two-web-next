@@ -53,7 +53,9 @@ export async function submitEventCreate(c: Context<QueuePreviewVars>) {
     return c.html(renderSitePage({ kind: "admin-event-new", values, errors }), 422);
   }
 
-  const { row } = await createEvent(db, c.get("adminActor"), input!, recurrence ?? null);
+  const { row } = await createEvent(db, c.get("adminActor"), input!, recurrence ?? null, {
+    retrySafe: true,
+  });
   return c.redirect(
     `/admin/events/${row.eventKey}${row.status === "draft" ? "?saved=1" : ""}`,
     303,
