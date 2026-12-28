@@ -552,13 +552,31 @@ describe("web secret updates", () => {
   it.each([
     ["an ID older than a day", updateId(25 * 60 * 60 * 1000), "24 hours"],
     ["an ID from the future", updateId(-60 * 60 * 1000), "24 hours"],
-    ["an ID that is not a time", "20261399T000000Z", "must look like"],
-    ["a value typed as the ID", VALUE, "must look like"],
+    ["an ID that is not a time", "20261399T000000Z", "looks like"],
+    ["a value typed as the ID", VALUE, "looks like"],
   ])("refuses %s", (_case, id, reason) => {
     const attempt = () =>
       webSecretUpdates(stored({ SESSION_SECRET: VALUE }, id), "SESSION_SECRET", id);
     expect(attempt).toThrow(reason);
     expect(attempt).not.toThrow(VALUE);
+  });
+
+  // `Date.parse` reads each of these as the time in the second column.
+  it.each([
+    ["20260230T120000Z", "2026-03-02T12:00:00Z"],
+    ["20270229T120000Z", "2027-03-01T12:00:00Z"],
+    ["20260431T120000Z", "2026-05-01T12:00:00Z"],
+    ["20260301T240000Z", "2026-03-02T00:00:00Z"],
+  ])("refuses the ID %s, which is not a real time", (id, now) => {
+    const attempt = (typed) => () =>
+      webSecretUpdates(
+        stored({ SESSION_SECRET: VALUE }, typed),
+        "SESSION_SECRET",
+        typed,
+        Date.parse(now),
+      );
+    expect(attempt(id)).toThrow("must be a real UTC time");
+    expect(attempt(now.replace(/[-:]/g, ""))()).toEqual({ SESSION_SECRET: VALUE });
   });
 
   it.each([`{"SESSION_SECRET":"${VALUE}"`, `{"${VALUE}":"SESSION_SECRET"}`, `"${VALUE}"`])(

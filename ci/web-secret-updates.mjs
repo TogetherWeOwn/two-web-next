@@ -37,7 +37,10 @@ function assertUpdateId(id, now) {
   const [, ...part] = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(id ?? "") ?? [];
   const [year, month, day, hour, minute, second] = part;
   const made = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
-  if (Number.isNaN(made)) throw new Error("update_id must look like 20260131T235959Z");
+  // `Date.parse` turns February 30 into March 2, so the time must give the same ID back.
+  if (Number.isNaN(made) || new Date(made).toISOString().replace(/[-:]|\.000/g, "") !== id) {
+    throw new Error("update_id must be a real UTC time that looks like 20260131T235959Z");
+  }
   if (now - made > ID_LIFETIME_MS || made - now > CLOCK_SKEW_MS) {
     throw new Error(
       "update_id is not from the last 24 hours. Store the update again with a new one",
