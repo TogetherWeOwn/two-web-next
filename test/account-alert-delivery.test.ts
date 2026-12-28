@@ -110,9 +110,11 @@ describe("a transaction that is lost around the message", () => {
         await work({ execute: async () => rows.shift() ?? lost() });
       },
     } as unknown as Parameters<typeof delivery.alertDeliveryStore>[0];
+    const checkedAt = new Date(NOW).toISOString();
+    const quote = { igdbId: 1, steamAppId: "10", cents: 1999, checkedAt };
     const result = delivery
       .alertDeliveryStore(db)
-      .deliver("1", [{ igdbId: 1, steamAppId: "10", cents: 1999 }], send)
+      .deliver("1", [quote], send)
       .catch((error: Error) => error.message);
     await vi.runAllTimersAsync();
     vi.useRealTimers();
