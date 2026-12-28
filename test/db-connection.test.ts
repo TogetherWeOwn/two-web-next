@@ -216,6 +216,22 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(calls).toEqual(["reserve", "unsafe:begin", "release"]);
   });
 
+  it("bounds a transaction too, and rejects with the error of its body", async () => {
+    const calls: string[] = [];
+    const tx = Object.assign(async () => calls.push("body"), {
+      unsafe: async (query: string) => calls.push(query),
+    });
+    const begin = (run: (sql: Sql) => Promise<unknown>) => run(tx as unknown as Sql);
+    const client = { ...reserveDouble(calls), begin };
+    const bounded = withPerRequestStatementBound(client as unknown as Sql);
+    await bounded.begin!(async (sql) => {
+      await sql`UPDATE t SET x = 1`;
+    });
+    expect(calls).toEqual([PER_REQUEST_STATEMENT_TIMEOUT_LOCAL, "body"]);
+    const error = new Error("synthetic failure");
+    await expect(bounded.begin!(() => Promise.reject(error))).rejects.toBe(error);
+  });
+
   it("leaves minimal doubles without reserve unmodified", () => {
     const bare = Object.assign(async () => [], { unsafe: async () => [] });
     expect(withPerRequestStatementBound(bare as unknown as Sql)).toBe(bare);
