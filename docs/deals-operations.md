@@ -164,10 +164,9 @@ Worker logs as well as the pages.
    ten minutes and fetches 20 games per run, so the 27 launch games take two
    runs. They are queued ahead of the 1,000 games from migration `1051`, which
    take about 8.5 hours.
-   Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
-   `cutover_profile=catalog`. After the [release gate](operations/03_release.md#production-release-gate),
-   dispatch `deploy-production` in `catalog` mode with the candidate SHA,
-   isolated proof pin, serving Auth-on rollback UUID and manifest digest.
+   The Web Worker's catalog settings are operator-owned: change them through the
+   [release gate](operations/03_release.md#production-release-gate). The isolated
+   catalog rehearsal and the `deploy-production` `catalog` mode no longer exist.
 4. Confirm the live privacy policy covers affiliate links and that pages with
    affiliate offers place the disclosure above the fold. Verify `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
