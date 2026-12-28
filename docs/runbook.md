@@ -927,12 +927,6 @@ required a whole-version rollback or a source revert.
 
 #### Production
 
-[Clear the production queue](#clear-the-production-queue-before-recovery) first. Then run
-`npx wrangler rollback <version-id> --name two-web-next-production --yes` with the recorded
-known-good Worker Version ID, and [verify the recovery](#verify-the-recovery). A failed
-promotion in `scripts/deploy.sh` tries to roll back, but that can fail, so
-[check the live version](#check-the-live-version).
-
 The one-click `rollback-production.yml` workflow was
 [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 Its checks no longer run, so before you roll back:
@@ -946,6 +940,10 @@ Its checks no longer run, so before you roll back:
 3. Confirm that the target is still restorable with the deployable versions check above.
    Nothing checks that the target still has every required secret. The old workflow refused
    a target that lacked one.
+
+Then run `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the
+recorded known-good Worker Version ID. A failed promotion in `scripts/deploy.sh` tries to roll
+back by itself, but that can fail, so [check the live version](#check-the-live-version) then too.
 
 Afterwards, [verify the recovery](#verify-the-recovery), including
 [Check the live version](#check-the-live-version) (the target must serve alone at 100%, and
@@ -963,8 +961,8 @@ the session-free public API also fail on `/api/public/events` and `/openapi.json
 A failed smoke does not undo the rollback: the restored version stays live.
 
 A rollback does **not** undo Postgres migrations, data writes, Discord side effects, queue
-messages or external-resource changes. The next merge deploys `main` again, so merge the fix
-or the revert first. Record the rollback deployment and the previous and current version IDs.
+messages or external-resource changes. The next deploy ships `main` again, so merge the fix
+or the revert before you start one. Record the rollback deployment and the previous and current version IDs.
 
 #### What a production deploy checks
 

@@ -80,8 +80,8 @@ for (const { file, text } of workflows) {
 // The names under `on:`, in any of the forms that GitHub accepts. An inline mapping also returns its inner keys.
 function triggers(text) {
   const [, inline, block] = /^["']?on["']?:(.*)\n((?:(?: .*)?\n)*)/m.exec(text);
-  const names = inline.replace(/#.*/, "").match(/\w+/g);
-  if (names) return names;
+  const flow = inline.replace(/#.*/, "").trim();
+  if (flow) return `${flow}\n${block.replace(/#.*/g, "")}`.match(/\w+/g) ?? [];
   const indent = /^ +/.exec(block)[0];
   return [...block.matchAll(new RegExp(`^${indent}(?:- *)?["']?(\\w+)`, "gm"))].map((m) => m[1]);
 }
@@ -107,6 +107,8 @@ test("the manual-run rule sees an automatic trigger in every form", () => {
     "on:\n  workflow_run: # after CI\n    workflows: [CI]\n",
     "on:\n  - workflow_dispatch\n  - push\n",
     "on: [push, workflow_dispatch]\n",
+    "on: [workflow_dispatch,\n  push]\n",
+    "on: [\n  workflow_dispatch, push]\n",
     "on: push\n",
     "on: { push: { branches: [main] } }\n",
   ]) {
@@ -115,6 +117,13 @@ test("the manual-run rule sees an automatic trigger in every form", () => {
   assert.deepEqual(triggers("on:\n  workflow_dispatch:\n    inputs:\n      push:\n        type: string\n\njobs:\n"), [
     "workflow_dispatch",
   ]);
+});
+
+test("a run that stops before it deploys leaves the production status of its commit alone", () => {
+  const publish = jobs(workflow("deploy-production.yml"));
+  const step = steps(publish["deploy_production"]).find((text) => text.includes("createCommitStatus"));
+  assert.match(step, /^ {8}if: .*always\(\).*steps\.deploy\.outcome != '' && steps\.deploy\.outcome != 'skipped'/m);
+  assert.ok(steps(publish["deploy_production"]).some((text) => /^(?: {8})?id: deploy$/m.test(text)));
 });
 
 test("a release stops unless its commit is the head of main with a passed Check", (t) => {
