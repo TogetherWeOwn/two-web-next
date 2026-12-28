@@ -36,7 +36,7 @@ PRs, logs or command arguments.
   [production-jobs-handoff.md](./production-jobs-handoff.md)).
   For the site, [`scripts/deploy.sh`](../scripts/deploy.sh) prepares the upload
   configuration from [`web/wrangler.production.jsonc`](../web/wrangler.production.jsonc).
-  On a merge to `main`, [`deploy-production.yml`](../.github/workflows/deploy-production.yml)
+  When a maintainer starts it, [`deploy-production.yml`](../.github/workflows/deploy-production.yml)
   runs `scripts/deploy.sh` on the `production` Environment, which admits only
   `main` and has no reviewers. The script applies this commit's migrations,
   uploads a Version and promotes it 5/50/100% with smoke checks, rolling back on
