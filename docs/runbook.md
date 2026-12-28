@@ -568,7 +568,10 @@ route ownership.
 
 The default `deploy` operation leaves the route alone.
 After the reviewed release reaches 100%, tag the commit that production serves and
-dispatch `deploy-production.yml` on that tag with `operation=privacy-edge-attach`:
+dispatch `deploy-production.yml` on that tag with `operation=privacy-edge-attach`.
+The tag needs the same `GH_TOKEN` as [a deploy](operations/03_release.md). The workflow runs as it is in
+the tagged commit. If production serves a commit from before the workflow took tags, deploy once first:
+the old version skips the job.
 
 ```sh
 tag=production-$(date -u +%Y%m%d-%H%M%S)

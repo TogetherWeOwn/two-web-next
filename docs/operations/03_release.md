@@ -1,6 +1,6 @@
 # Release runbook
 
-How TWO web ships. **A merge to `main` changes nothing in production.** Start a deploy of the head of `main` once its `Check` is green. Give the commit a `production-` tag of its own, then run the workflow on that tag. Only the release app can create such a tag:
+How TWO web ships. **A merge to `main` changes nothing in production.** Start a deploy of the head of `main` once its `Check` is green. Give the commit a `production-` tag of its own, then run the workflow on that tag. Only the GitHub App `togetherweown` and organization owners can create such a tag. `gh` uses `GH_TOKEN`, so set it to an installation token of that app first, or sign in as an owner:
 
 ```sh
 tag=production-$(date -u +%Y%m%d-%H%M%S)
