@@ -26,7 +26,7 @@ one cron owner.
 ## Least-required secrets (Operator step, names only)
 
 Provision on `two-web-jobs` with `wrangler secret put --config
-wrangler.jobs.jsonc`, never in a file, PR, log or argv value:
+wrangler.jobs.jsonc --env=""`, never in a file, PR, log or argv value:
 
 - `BOT_ENDPOINT_URL`, `BOT_KEY_ID`, `BOT_SHARED_SECRET` — required for
   delivery. A missing value fails every bot job terminally (`BotTerminalError`,
@@ -80,6 +80,12 @@ The guild must be the one the bot is in. Delivery asks Discord whether
 each member is still in that guild before it sends. Use the staging guild on
 staging and the production guild on production, never both.
 
+Alerts use the Game Data API price unless the deals sync has a newer US price
+for the same Steam app. The Worker checks again before each message and ignores
+local offers outside their validity window or while Steam is paused. The Game
+Data API has no price for a free game, so such an alert needs a current zero
+price from the deals sync.
+
 ### Email delivery
 
 The hourly email pass uses the same account flags, GDA settings and
@@ -99,6 +105,14 @@ from the profile and from the unsubscribe link, and a later pass without a
 send after withdrawal. The profile must still allow withdrawal if the relay is
 unbound while the game lists are on.
 
+**Keep email signup closed in production.** No Worker passes `addressExpiry` to
+`pgPruneStores` yet, so nothing deletes an unconfirmed address after its seven
+days, even with `ACCOUNT_GAME_RETENTION_ENABLED=true`. The code does not refuse
+signup in that state. Leave `PRICE_ALERT_MAILER` unbound on the production Kit
+web Worker until a release passes the recorded decisions and a staging pass with
+synthetic accounts shows that a 167-hour address stays, a 168-hour address goes
+and a stop holds. The 12-month prune does not depend on this.
+
 ### Before flag-on
 
 The cron owner must have Workers Logs enabled and automatic traces disabled.
@@ -111,17 +125,80 @@ bot. Use a test member to confirm the DM and stop link, and verify that the
 log entries contain only the documented fields. For error logs, also search
 the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
+### Establish the account retention start
+
+**Before merging, deploying to production or seeding any production dates,**
+Release Reviewer must verify that the live Privacy Policy discloses the
+recorded sign-in date, in HTML and Markdown, and that Privacy & Legal has
+signed off on that disclosure. Versions 16 to 18 do not contain it. Record the
+served versions, verification time and sign-off privately. Hold the rollout if
+any evidence is missing. Merging to `main` deploys automatically.
+
+Each successful PostgreSQL sign-in records a date even with cleanup disabled,
+without a roster update and without any saved items. Keep that date solely
+for inactivity cleanup until member erasure. Disabling cleanup does not stop
+collection. This release gate is independent of permission to activate pruning.
+
+Apply migration 1060 before updating sign-in, erasure or Jobs. It leaves the
+start empty. Keep account cleanup disabled. An old roster date cannot prove
+inactivity because sign-in can succeed without updating the roster. Never
+infer a start from a migration, roster, session sweep, deployment log or first
+observed sign-in.
+
+1. Release Reviewer records the candidate, schema and serving versions for
+   every sign-in path. Confirm OAuth, join and any enabled QA issuer use the
+   atomic date write for both new and replacement sessions. Drain old versions
+   and in-flight requests. Verify with synthetic accounts on the isolated
+   candidate that a blocked roster refresh succeeds, a failed date write issues
+   no session, and expiry removes the session while preserving the date.
+   Record the last possible old issuance in UTC. Wait **more than 24 hours**
+   after that point for all old session lineages to expire, then drain requests
+   they authorized, including first saves. Rotation preserves the original
+   session start. Reverify every issuer. If coverage was uncertain during
+   the wait, restart the wait from the last possible old issuance.
+2. Recheck the live notice and sign-off. Only after continuous coverage
+   is verified, an authorized operator runs
+   [the start statement](operations/account-retention-start.sql) once with the
+   reviewed schema and a bounded transaction. It uses the database statement
+   time and seeds missing dates for owners of existing lists, editions or email
+   registrations in the same commit. Zero owners is a valid result. The
+   runtime role can only read the start. Retain the UTC start, seeded count
+   and release evidence privately. The statement refuses to start while a
+   live session lacks a date covering its creation. A null result without an
+   existing start means stop and investigate, even if the seed count is zero.
+   Verify exactly one row with that start and no interruption. A rolled-back
+   attempt changes nothing. After an uncertain commit, check the stored
+   row. Retrying preserves the first committed start
+   and never fills in a later missing date.
+3. Before activation verify continuous coverage since that instant and check
+   aggregate counts of owners without dates for each table. Investigate gaps
+   without guessing dates. An absent start, recorded interruption or missing
+   owner date blocks inactivity deletion. Both dates and the individual save,
+   alert or confirmation must be strictly older than 12 UTC calendar months.
+   The seven-day expiry of unconfirmed addresses is independent of these dates.
+4. Before rolling back to an older issuer, stop account cleanup, drain active
+   prunes and record the interruption before restoring traffic. An old issuer
+   cannot signal a gap automatically. If coverage breaks or becomes uncertain,
+   keep cleanup off and have the operator record the interruption once with
+   `UPDATE account_retention_start SET interrupted_at = statement_timestamp() WHERE interrupted_at IS NULL`.
+   Verify the original start remains unchanged. Leave both tables in place.
+   Require a separate reviewed recovery before resuming. Never clear the
+   interruption or move the start on retry.
+
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
-independently of the send flag. Exercise it with synthetic old and recent
-accounts in staging. Include a saved edition without a wishlist entry and
+independently of the send flag. Use the [isolated retention drill](operations/retention-drill.md)
+with synthetic old and recent accounts. Include a saved edition without a wishlist entry and
 verify the [same 12 UTC calendar month cutoff](retention-ledger.md) for both.
-Production activation requires the published v13 alert retention text,
+Include a successful login with a blocked roster refresh. Sweep its expired
+session, then run another prune and verify the saved data survives.
+Production activation requires the approved retention disclosure to be published,
 [member-data release evidence](config.md#member-data-release-evidence) in the
 release PR for wishlist and saved edition retention and delivery logging, and
 the [production release gate](operations/03_release.md#production-release-gate).
-Record the exact candidate, staging results, verified backup and restore
-rehearsal before the first production prune. Use the protected workflow for
-the current production cron owner. The [production handoff](production-jobs-handoff.md)
+Before activation record isolated hosted staging results on the exact protected
+main candidate, separate proof of real sign-in coverage, and a verified backup
+and restore rehearsal. The synthetic Jobs drill cannot prove issuer coverage.
+Use the protected workflow for the current production cron owner. The [production handoff](production-jobs-handoff.md)
 records how to verify ownership. Disable the retention flag to stop future
 prunes and use the rehearsed recovery if already-deleted rows need restoring.
 
@@ -187,13 +264,29 @@ new key.
 ### Turn delivery off
 
 Set `ACCOUNT_PRICE_ALERTS_ENABLED` (or `GDA_ENABLED`) to exactly `"false"` in
-`wrangler.jobs.jsonc` and deploy. Do not just remove the var: `keep_vars`
-retains the deployed value. Confirm the value on the active version in the
-Cloudflare dashboard (the Worker's Settings, Variables and Secrets). To stop new alert passes without a deploy, delete
-the jobs copy of the token. The new version serves later invocations; a pass
-already running keeps the token it read and may send DMs for up to its
-10-minute budget:
-`npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
+`wrangler.jobs.jsonc` and deploy. This stops Discord and email.
+
+| | Setting | Jobs Worker | Wrangler option |
+| --- | --- | --- | --- |
+| Staging | top-level `vars` | `two-web-jobs` | `--env=""` |
+| Production | `env.production.vars` | `two-web-jobs-production` | `--env production` |
+
+On production, `Deploy production` ships the setting. Do not just remove the var:
+`keep_vars` retains the deployed value. Confirm the value on the active version in the
+Cloudflare dashboard (the Worker's Settings, Variables and Secrets).
+
+A pass already running keeps the settings and secrets it read, and may send for up
+to 10 minutes after its cron handler started. Wait 15 minutes after the new version is
+active before you rely on the pause.
+
+**Before `ALERT_STOP_SECRET` changes, `ACCOUNT_PRICE_ALERTS_ENABLED="false"` is the
+required pause.** Both channels sign their links with that secret.
+
+To stop only Discord, without a deploy, delete the jobs copy of the token:
+`npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`,
+or with `--env production` on production. The same 10 minutes apply. Email does not
+read that token, so it keeps sending links signed with the current `ALERT_STOP_SECRET`.
+Never use this as the pause for changing that secret.
 
 ## Readiness (jobs has no fetch handler)
 
@@ -218,7 +311,7 @@ agreement between the people who can change staging.
 
 These workflows can run during the hold:
 
-- `deploy-production.yml` runs on every merge to `main`. It changes only the
+- `deploy-production.yml` runs when a maintainer starts it. It changes only the
   production Workers, queues and database.
 - `preview.yml` deploys a separate Worker for each labeled PR. A preview can add
   messages to the staging queues, but it consumes none and has no cron schedule.
@@ -280,7 +373,7 @@ npx --no-install wrangler queues pause-delivery two-internal-action
 # Run these from the exact-SHA checkout whose full CI passed.
 npm ci --prefix web --include=dev --no-audit --no-fund
 npm run build --prefix web
-npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"
+npx wrangler deploy --config web/wrangler.staging.jsonc --env="" --tag "$DEPLOY_SHA"
 for q in two-sync-event two-internal-action; do
   # Capture before grepping: a failed list piped into grep reads as "no
   # consumer" without pipefail, and the attach then collides with the
@@ -297,7 +390,7 @@ npx --no-install wrangler queues consumer list two-internal-action
 # Both lists are empty; messages accumulate, none are lost.
 
 # 3. Attach: deploy the jobs Worker with consumers and both crons.
-npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"
+npx wrangler deploy --config wrangler.jobs.jsonc --env="" --tag "$DEPLOY_SHA"
 npx --no-install wrangler queues consumer list two-sync-event
 npx --no-install wrangler queues consumer list two-internal-action
 # Each list shows exactly worker:two-web-jobs, once.
@@ -327,7 +420,7 @@ Worker ran with: `max_retries` 10, batch 10, timeout 5).
 First keep staging still until the cause is fixed. No workflow deploys staging,
 so there is none to disable or cancel. What can undo this rollback is a manual
 deploy: while `main` still carries the moved consumers and crons,
-`npx wrangler deploy --config wrangler.jobs.jsonc` attaches `two-web-jobs` again.
+`npx wrangler deploy --config wrangler.jobs.jsonc --env=""` attaches `two-web-jobs` again.
 Before anything else:
 
 1. Extend the [coordinated hold](#coordinated-hold-required-before-any-handoff-mutation),
@@ -346,8 +439,8 @@ queues and the live schedules, and apply the moves below against the original
 pre-handoff pointers.
 
 Release the hold only after the cause is fixed and the revert or fix is on
-`main`. Merging it does not change staging, so it cannot replace the steps below.
-It does deploy production, like every merge. In that revert, leave
+`main`. Merging it deploys nothing, so it cannot replace the steps below. The next
+production deploy that a maintainer starts carries it. In that revert, leave
 `env.production` of `wrangler.jobs.jsonc` alone: it owns the production consumers
 and crons.
 

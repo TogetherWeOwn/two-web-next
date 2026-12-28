@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
-const { readdirSync, readFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
@@ -21,6 +23,7 @@ function jobs(text) {
   return found;
 }
 
+const workflow = (file) => workflows.find((w) => w.file === file).text;
 const header = (block) => block.split(/^ {4}steps:\n/m)[0];
 const steps = (block) => block.split(/^ {6}- /m).slice(1);
 const canWrite = (block) =>
@@ -73,6 +76,252 @@ for (const { file, text } of workflows) {
     });
   }
 }
+
+// The names under `on:`, in any of the forms that GitHub accepts. An inline mapping also returns its inner keys.
+function triggers(text) {
+  const [, inline, block] = /^["']?on["']?:(.*)\n((?:(?: .*)?\n)*)/m.exec(text);
+  const flow = inline.replace(/#.*/, "").trim();
+  if (flow) return `${flow}\n${block.replace(/#.*/g, "")}`.match(/\w+/g) ?? [];
+  const indent = /^ +/.exec(block)[0];
+  return [...block.matchAll(new RegExp(`^${indent}(?:- *)?["']?(\\w+)`, "gm"))].map((m) => m[1]);
+}
+
+// A job reaches production through the environment that holds its credentials, or by starting a workflow that does.
+const reachesProduction = (text) =>
+  Object.values(jobs(text)).some((block) =>
+    /production|\$\{\{/i.test(/^ {4}environment:(.*\n(?: {6}.*\n)*)/m.exec(block)?.[1] ?? ""),
+  ) || /(?:workflow run|workflows\/|workflow_id:) *["']?deploy-[\w-]*production/.test(text);
+
+test("only a manual run starts a workflow that can reach production", () => {
+  const reaching = workflows.filter(({ text }) => reachesProduction(text));
+  assert.ok(reaching.some(({ file }) => file === "deploy-production.yml"), "deploy-production.yml is not recognized");
+  for (const { file, text } of reaching) {
+    assert.deepEqual(triggers(text), ["workflow_dispatch"], `${file} can reach production without a manual run`);
+  }
+});
+
+// Evaluates the `if` of a job or step, on one line or several, for one run.
+const starts = (text, ref, operation, repository = "TogetherWeOwn/two-web-next") => {
+  const [, raw] = /^(?: {4}| {8})if:(.*\n(?: {6,}(?! |[\w-]+:).*\n)*)/m.exec(text) ?? [null, "true"];
+  const expression = raw
+    .replace(/^\s*[>|]-?\s*\n/, "")
+    .replace(/\$\{\{|\}\}/g, "")
+    .trim();
+  return Boolean(
+    new Function("github", "inputs", "startsWith", `return (${expression})`)(
+      { ref, ref_protected: true, repository, event_name: "workflow_dispatch" },
+      { operation },
+      (value, prefix) => value.startsWith(prefix),
+    ),
+  );
+};
+const environmentName = (block) => {
+  const [, inline, nested] = /^ {4}environment:(.*)\n((?: {6}.*\n)*)/m.exec(block) ?? [null, "", ""];
+  return inline.trim() || (/^ {6}name:(.*)$/m.exec(nested)?.[1] ?? nested);
+};
+// A name that is an expression can be `production`, whatever the rest of the file says.
+const productionJobs = (all) =>
+  all.flatMap(({ file, text }) =>
+    Object.entries(jobs(text))
+      .filter(([, block]) => /production|\$\{\{/i.test(environmentName(block)))
+      .map(([name, block]) => ({ name: `${file} ${name}`, block })),
+  );
+const operations = /^ {8}options: \[(.+)\]$/m.exec(workflow("deploy-production.yml"))[1].split(", ");
+const productionTag = "refs/tags/production-20261228-050000";
+
+test("a job gets the production environment only on a production- tag", () => {
+  for (const [environment, count] of [
+    [" production", 1],
+    ["\n      name: production", 1],
+    [" { name: production }", 1],
+    [" ${{ inputs.environment }}", 1],
+    ["\n      url: https://example.com\n      name: ${{ inputs.environment }}", 1],
+    [" staging", 0],
+    ["\n      name: staging\n      url: ${{ steps.x.outputs.url }}", 0],
+  ]) {
+    const text = `on: workflow_dispatch\njobs:\n  new:\n    environment:${environment}\n    steps:\n      - run: true\n`;
+    assert.equal(productionJobs([{ file: "new.yml", text }]).length, count, environment);
+  }
+  const found = productionJobs(workflows);
+  assert.deepEqual(
+    found.map(({ name }) => name),
+    ["deploy-production.yml deploy_production"],
+  );
+  assert.deepEqual(operations, ["deploy", "rotate-web-secrets", "privacy-edge-attach", "privacy-edge-detach"]);
+  for (const { name, block } of found) {
+    for (const operation of operations) {
+      assert.equal(starts(block, productionTag, operation), true, `${name} refuses the tag for ${operation}`);
+      assert.equal(starts(block, productionTag, operation, "someone/fork"), false, `${name} runs in a fork`);
+      for (const ref of [
+        "refs/heads/main",
+        "refs/heads/production-x",
+        "refs/tags/main",
+        "refs/tags/v2026.1228.0",
+        "refs/tags/preproduction-1",
+      ]) {
+        assert.equal(starts(block, ref, operation), false, `${name} gets production on ${ref} for ${operation}`);
+      }
+    }
+  }
+});
+
+test("the deploy migrates production only from a production- tag, staging only from main", async () => {
+  const { assertMigrationAdmission } = await import("../../ci/migration-admission.mjs");
+  const admits = (MIGRATION_TARGET, GITHUB_REF) => {
+    try {
+      assertMigrationAdmission({ MIGRATION_TARGET, GITHUB_REF, STAGING_MIGRATION_HOLD: "false" });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  assert.equal(admits("production", productionTag), true);
+  for (const ref of [undefined, "refs/heads/main", "refs/heads/production-x", "refs/tags/v2026.1228.0"]) {
+    assert.equal(admits("production", ref), false, `production migrates on ${ref}`);
+  }
+  assert.equal(admits("staging", "refs/heads/main"), true);
+  for (const ref of [undefined, productionTag, "refs/heads/x"]) {
+    assert.equal(admits("staging", ref), false, `staging migrates on ${ref}`);
+  }
+});
+
+test("the manual-run rule sees an automatic trigger in every form", () => {
+  for (const on of [
+    "on:\n  push:\n    branches:\n      - main\n  workflow_dispatch:\n",
+    "on:\n  workflow_dispatch:\n  schedule:\n    - cron: \"17 9 * * *\"\n",
+    "on:\n  workflow_run: # after CI\n    workflows: [CI]\n",
+    "on:\n  - workflow_dispatch\n  - push\n",
+    "on: [push, workflow_dispatch]\n",
+    "on: [workflow_dispatch,\n  push]\n",
+    "on: [\n  workflow_dispatch, push]\n",
+    "on: push\n",
+    "on: { push: { branches: [main] } }\n",
+  ]) {
+    assert.notDeepEqual(triggers(`name: x\n\n${on}\njobs:\n`), ["workflow_dispatch"], on);
+  }
+  assert.deepEqual(triggers("on:\n  workflow_dispatch:\n    inputs:\n      push:\n        type: string\n\njobs:\n"), [
+    "workflow_dispatch",
+  ]);
+});
+
+test("a run that stops before it deploys leaves the production status of its commit alone", () => {
+  const publish = jobs(workflow("deploy-production.yml"));
+  const step = steps(publish["deploy_production"]).find((text) => text.includes("createCommitStatus"));
+  assert.match(step, /^ {8}if: .*always\(\).*steps\.deploy\.outcome != '' && steps\.deploy\.outcome != 'skipped'/m);
+  assert.ok(steps(publish["deploy_production"]).some((text) => /^(?: {8})?id: deploy$/m.test(text)));
+});
+
+test("a release stops unless its commit is the head of main with a passed Check", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "release-gate-"));
+  t.after(() => rmSync(bin, { recursive: true }));
+  writeFileSync(
+    join(bin, "gh"),
+    '#!/usr/bin/env bash\ncase $2 in\n  */commits/main) cat "$MAIN" ;;\n  */check-runs\\?check_name=Check*) echo "$CHECKS"; [[ -z $NEXT ]] || echo "$NEXT" > "$MAIN" ;;\n  *) exit 1 ;;\nesac\n',
+    { mode: 0o755 },
+  );
+  const sha = "a".repeat(40);
+  // `next` is where main moves to while the gate reads the Check.
+  const gateWhile = (next, main, ...check_runs) => {
+    writeFileSync(join(bin, "main"), main && JSON.stringify({ sha: main }));
+    return spawnSync("bash", [join(__dirname, "release-gate.sh")], {
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: "o/r",
+        GITHUB_SHA: sha,
+        MAIN: join(bin, "main"),
+        NEXT: next && JSON.stringify({ sha: next }),
+        CHECKS: JSON.stringify({ check_runs }),
+      },
+    });
+  };
+  const gate = (...answers) => gateWhile("", ...answers);
+  const passed = { status: "completed", conclusion: "success" };
+  assert.equal(gate(sha, passed).status, 0);
+  const moved = gate("b".repeat(40), passed);
+  assert.equal(moved.status, 1);
+  assert.match(moved.stdout, /main is at b{40}/);
+  assert.equal(gateWhile("b".repeat(40), sha, passed).status, 1, "main moved while the gate read the Check");
+  for (const [name, stopped] of Object.entries({
+    failed: gate(sha, { status: "completed", conclusion: "failure" }),
+    "still running": gate(sha, { status: "in_progress", conclusion: null }),
+    "one of two failed": gate(sha, passed, { status: "completed", conclusion: "failure" }),
+    missing: gate(sha),
+    "unreadable main": gate("", passed),
+  })) {
+    assert.notEqual(stopped.status, 0, `a release starts with a Check that is ${name}`);
+  }
+});
+
+// The gate counts only as a step of its own that runs for every deploy and whose failure stops the job. The privacy
+// operations deploy no commit: attach checks its own conditions, and a detach must work while `main` is red.
+const deploys = "        if: inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'\n";
+const everyDeploy = (step) => step.replace(deploys, "");
+const gateStep = (step) =>
+  /^ {8}run: bash \.github\/scripts\/release-gate\.sh$/m.test(step) &&
+  !/^(?: {8})?(?:if|continue-on-error):/m.test(everyDeploy(step));
+
+function ungatedJobs(text) {
+  return Object.entries(jobs(text))
+    .filter(([, block]) => {
+      const all = steps(block);
+      const secret = all.findIndex((step) => /secrets\./.test(step));
+      const gate = all.findIndex(gateStep);
+      return /^ {4}continue-on-error:/m.test(header(block)) || (secret >= 0 && (gate < 0 || gate >= secret));
+    })
+    .map(([name]) => name);
+}
+
+test("each production job checks its commit before it reads a secret", () => {
+  const text = workflow("deploy-production.yml");
+  assert.deepEqual(ungatedJobs(text), []);
+  const run = "        run: bash .github/scripts/release-gate.sh\n";
+  for (const broken of [
+    "",
+    `        if: false\n${run}`,
+    // A secret rotation deploys the commit too, so a gate for one of the two is not enough.
+    `        if: inputs.operation == 'deploy'\n${run}`,
+    `        if: inputs.operation == 'rotate-web-secrets'\n${run}`,
+    `        continue-on-error: true\n${run}`,
+    `${run}        env:\n          TOKEN: \${{ secrets.TOKEN }}\n`,
+  ]) {
+    assert.notDeepEqual(ungatedJobs(text.replace(run, broken)), [], broken || "the gate removed");
+  }
+});
+
+test("each operation checks its commit once, before a step reads a secret", () => {
+  const all = steps(jobs(workflow("deploy-production.yml")).deploy_production);
+  const early = all.slice(
+    0,
+    all.findIndex((step) => /secrets\./.test(step)),
+  );
+  for (const operation of operations) {
+    const checks = early
+      .filter((step) => starts(step, productionTag, operation) && !/continue-on-error/.test(step))
+      .flatMap((step) => /^ {8}run: bash \.github\/scripts\/(release-gate|on-main)\.sh$/m.exec(step)?.[1] ?? []);
+    assert.deepEqual(checks, [operation.startsWith("privacy-edge-") ? "on-main" : "release-gate"], operation);
+  }
+});
+
+test("a privacy operation stops unless its commit is on main", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "on-main-"));
+  t.after(() => rmSync(bin, { recursive: true }));
+  const sha = "a".repeat(40);
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env bash\n[[ $2 == "repos/o/r/compare/${sha}...refs/heads/main?per_page=1" && -n $ANSWER ]] || exit 1\necho "$ANSWER"\n`,
+    { mode: 0o755 },
+  );
+  const run = (answer) =>
+    spawnSync("bash", [join(__dirname, "on-main.sh")], {
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_SHA: sha, ANSWER: answer },
+    }).status;
+  for (const status of ["identical", "ahead"]) assert.equal(run(JSON.stringify({ status })), 0, status);
+  for (const answer of ['{"status":"behind"}', '{"status":"diverged"}', "{}", "not JSON", ""]) {
+    assert.notEqual(run(answer), 0, `a run starts on ${answer || "no answer"}`);
+  }
+});
 
 test("every job that checks out code does not keep the token unless it pushes", () => {
   for (const { file, text } of workflows) {

@@ -59,6 +59,7 @@ let {
   island = false,
   weeks,
   zone,
+  discordZone = zone,
   now,
 }: {
   state: CalendarState;
@@ -86,6 +87,7 @@ let {
   island?: boolean;
   weeks: CalendarGridProps["weeks"];
   zone: string;
+  discordZone?: string;
   now: Date;
 } = $props();
 let searching = $derived(calendarSearching(state));
@@ -129,6 +131,7 @@ let showPartial = $derived(
   <div data-cal-zone="content" data-testid={EVENTS_CONTENT_TESTID}>
     <p class="schedule-clock">
       {#if state.view === "list"}Schedule days use <strong>{zone}</strong>. Individual events show their own time zone.
+      {:else if discordZone !== zone}Events appear on their local dates. Today and This month use <strong>{zone}</strong>. Discord events without a time zone use <strong>{discordZone}</strong>.
       {:else}Events appear on their local dates. Today, This month and Discord events without a time zone use <strong>{zone}</strong>.{/if}
     </p>
     {#if showPartial}

@@ -1,11 +1,7 @@
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
-import {
-  type gameReviewStore,
-  parseReviewInput,
-  REVIEW_REPORT_REASONS,
-  type ReviewReportReason,
-} from "./reviews";
+import { REVIEW_REPORT_REASONS, type ReviewReportReason } from "./review-view";
+import { type gameReviewStore, parseReviewInput } from "./reviews";
 import { dealsHubLinked } from "./routes";
 
 export const gameReviewsEnabled = (env: Pick<Env, "GAME_REVIEWS_ENABLED" | "IGDB_GAMES_ENABLED">) =>
@@ -22,6 +18,8 @@ function route(method: string, path: string, id: string) {
     reads: "public",
     dynamic: {
       id,
+      encoding: "literal",
+      literalReason: "Catalog game review endpoints match only canonical unencoded slugs.",
       matches: (raw: string, decoded: string) => {
         const match = raw === decoded ? reviewPath.exec(raw) : null;
         return match !== null && (match[2] ?? "") === id.slice("/game-reviews/[slug]".length);
