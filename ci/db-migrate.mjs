@@ -42,6 +42,7 @@ const isStagingEndpoint = (url) =>
   branchIdOf(url.username) === PLANETSCALE_STAGING_BRANCH_ID;
 
 class MigrationError extends Error {}
+class HistoryRefusal extends MigrationError {}
 const refuse = (message) => {
   throw new MigrationError(message);
 };
@@ -183,12 +184,46 @@ function pendingAfterPrefix(applied, migrations) {
       Number(row.created_at) !== migration.folderMillis ||
       row.hash !== migration.hash
     ) {
-      refuse(
+      throw new HistoryRefusal(
         "Migration history is not an exact prefix of this release; coordinate with web/bot owners, do not repair automatically.",
       );
     }
   }
   return migrations.slice(applied.length);
+}
+
+async function readLedger(connection, migrations) {
+  const lockHeld = async () => {
+    const [lock] = await connection`select exists (
+      select from pg_catalog.pg_locks
+      where locktype = 'advisory' and granted and objsubid = 1
+        and database = (select oid from pg_catalog.pg_database where datname = current_database())
+        and classid::bigint = 0 and objid::bigint = ${webMigrationLockKey}
+    ) as held`;
+    return lock.held;
+  };
+  // Before the ledger: Postgres releases the lock only after the commit is visible, so a
+  // free lock means the ledger shows how that apply ended. After it: another apply can
+  // take the lock while the ledger read waits.
+  const heldBefore = await lockHeld();
+  const pending = await pendingMigrations(connection, migrations);
+  return { held: heldBefore || (await lockHeld()), pending };
+}
+
+// Settles an apply that lost its connection. An apply commits all its pending
+// migrations in one transaction, so its last tag answers for the whole batch.
+async function reportLedger({ held, pending }, migrations, tag, summary) {
+  const applied = migrations.length - pending.length;
+  await summary(
+    `Ledger end: ${migrations[applied - 1]?.tag ?? "empty"} (${applied} of ${migrations.length} migrations in this checkout).`,
+  );
+  const committed = !pending.some((entry) => entry.tag === tag);
+  if (!committed && held)
+    refuse(
+      `Ledger result: UNDECIDED. ${tag} is not in the ledger, but a session held the migration lock during this read and can commit it. Read again after it ends.`,
+    );
+  await summary(`Ledger result: ${committed ? "COMMITTED" : "NOT COMMITTED"} (${tag}).`);
+  return pending;
 }
 
 export async function assertMigrationPrefix(client, tag) {
@@ -288,9 +323,13 @@ export function migrationClient(config, { onclose, readOnly = false } = {}) {
 }
 
 export async function runMigration(mode, env = process.env, options = {}) {
-  if (!["plan", "apply", "verify"].includes(mode)) refuse("Mode must be plan, apply or verify.");
+  if (!["plan", "apply", "verify", "read-ledger"].includes(mode))
+    refuse("Mode must be plan, apply, verify or read-ledger.");
   const config = migrationConfig(env, options);
   const migrations = journal();
+  const tag = env.MIGRATION_LEDGER_TAG;
+  if (mode === "read-ledger" && !migrations.some((entry) => entry.tag === tag))
+    refuse("MIGRATION_LEDGER_TAG must name one migration in this checkout's journal.");
   const report = options.report ?? console.log;
   const summary = async (text) => {
     await report(text);
@@ -301,6 +340,7 @@ export async function runMigration(mode, env = process.env, options = {}) {
   };
   let connectionLost = false;
   const client = migrationClient(config, {
+    readOnly: mode === "read-ledger",
     onclose: () => {
       connectionLost = true;
     },
@@ -325,6 +365,25 @@ export async function runMigration(mode, env = process.env, options = {}) {
     return pending;
   };
   try {
+    if (mode === "read-ledger") {
+      // Read committed, so the ledger read cannot reuse a snapshot from before the lock read.
+      const state = await client
+        .begin("isolation level read committed read only", async (transaction) => {
+          await assertProductionIdentity(transaction, config, summary);
+          return readLedger(transaction, migrations);
+        })
+        .catch((error) => {
+          if (error instanceof HistoryRefusal)
+            refuse(
+              "Ledger result: NOT A KNOWN PREFIX. The ledger does not match this checkout's journal. Do not deploy or repair it; escalate to the authorized database operator.",
+            );
+          if (error instanceof MigrationError) throw error;
+          refuse(
+            "Ledger result: UNREADABLE. The read failed, which says nothing about the migration; database details withheld.",
+          );
+        });
+      return await reportLedger(state, migrations, tag, summary);
+    }
     if (mode !== "apply") {
       const pending =
         config.target === "production"

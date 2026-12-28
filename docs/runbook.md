@@ -411,7 +411,8 @@ undo it: a deploy puts its own commit live, and an attach restores the `/privacy
 
 `Deploy production` runs share the `two-web-next-production` lock. A manual
 `wrangler rollback` runs outside it, so the lock neither delays the rollback nor
-protects it from the next run.
+protects it from the next run. A `Read migration ledger` run takes the same lock for a
+minute or two. It applies nothing, and the list below does not show it.
 
 1. **Hold new runs.** Ask everyone to pause merges to `main`, manual dispatches and
    reruns of old runs. Keep this hold until [the recovery is
@@ -482,15 +483,17 @@ Use the first row that matches:
 | --- | --- |
 | `jobs` is empty, or the `Deploy production` step is `skipped` | Never started. |
 | The log has `Web migrations: production / apply` and, after it, `Post-check: zero pending web migrations.` | Transaction finished. This does not prove that the schema changed: `Pending: 0` after the apply line means that there was nothing to apply. |
+| The log has `Web migrations: production / apply` and, after it, `Pending: 0`, but no post-check line | Nothing to apply. The ledger already had every migration of that commit. |
 | The whole log is there, has no `Web migrations: production / apply` line, and the step ended by itself with `Process completed with exit code` | Stopped before apply. |
-| Anything else: an apply line without the post-check line, a step cancelled before the apply line, or a missing or incomplete job record or log | **Uncertain.** |
+| Anything else: any other apply line without the post-check line, a step cancelled before the apply line, or a missing or incomplete job record or log | **Uncertain.** |
 
 A step cancelled before the apply line is uncertain because a cancel stops the step's
 shell, not the script. The script can go on to migrate after the log stops.
 
 **Uncertain migration.** Keep the hold: no merge, rerun or manual deploy, during the
 verification and after it, until an authorized operator has read the migration ledger.
-No workflow does that read now. Follow the stop rules in
+[The ledger workflow](../.github/workflows/read-migration-ledger.yml) does that read and
+applies nothing. Follow its steps and the stop rules in
 [Migration rollback and recovery](#migration-rollback-and-recovery) and the
 [shared production window](#shared-production-window-with-two-bot). You can still roll
 back the Worker. That does not undo a migration, and the older version works with the
@@ -700,7 +703,7 @@ mark that migration with a `-- contract: <what stopped using it>` comment.
 - Apply only this repo's web SQL, including the two grandfathered bootstraps. The
   selftest (`npm run db:migrate:selftest`) uses a disposable database.
 - Provision `PRODUCTION_DATABASE_URL` and `PRODUCTION_MIGRATION_IDENTITY_SHA256`
-  only on the `production` Environment, which admits only `main`. Production is
+  only on the `production` Environment, which admits only `production-*` tags. Production is
   PlanetScale Postgres on its own branch and host (direct
   `<id>.pg.psdb.cloud:5432` endpoint, never the pooled `6432` port). The runner
   pins each target's host and branch id in code, so a URL for the other target
@@ -861,13 +864,50 @@ history stays intact. On connection loss, do not infer commit success. For
 production, do not replay apply to resolve an uncertain commit. Every deploy
 applies migrations first, so stop merges, reruns and manual deploys too.
 
-**Gap:** no procedure reads the production ledger on its own today. The
-`db-migrate.yml` read-back was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520),
-and [#3771](https://github.com/TogetherWeOwn/two-web-next/issues/3771) tracks a replacement.
-Until then, keep the failed run's log, which holds the pre-migration PITR
-timestamp, and escalate to the authorized database operator. If the ledger turns
-out to be earlier, later or non-canonical, reconcile it with that evidence. Do not
-change the identity pin or replay to force a result.
+> **After a secret leak**, use this section only to settle the migration. Then go back to
+> [leak recovery](#recover-a-failed-rotation-after-a-leak), and do not start `operation=deploy`.
+
+**Read the ledger first.** This applies nothing. It runs only on a `production-*` tag whose
+commit is on `main`, so it needs the same `GH_TOKEN` as [a deploy](operations/03_release.md):
+
+1. [Clear the production queue](#clear-the-production-queue-before-recovery) and keep the
+   hold. The read shares the deploy lock, so it waits for an active deploy and for every
+   deploy that was queued before it. Those deploys apply migrations.
+2. Keep the failed run's log, which holds the pre-migration PITR timestamp. Find the
+   `Pending: <n> (<tags>)` line under `production / apply`, not the one under
+   `production / plan`, and pick the tag:
+
+   | Log of the failed run | Migration tag to read |
+   |---|---|
+   | `Pending: <n> (<tags>)` under `production / apply` | The last tag. An apply commits all its pending migrations or none, so that tag answers for all of them. |
+   | `Pending: 0` under `production / apply` | None. The ledger already had every migration of that commit, so nothing was uncertain. Skip the read. |
+   | No such line, or no log | The last migration of the run's commit: `git show <head-sha>:drizzle/meta/_journal.json \| jq -r '.entries[-1].tag'`. Here only `COMMITTED` settles the run. |
+
+3. Give the head of `main` a new `production-` tag and start
+   [the read](../.github/workflows/read-migration-ledger.yml) on it. The tag deploys nothing,
+   and `main` may be red. An older commit can give `NOT A KNOWN PREFIX`, because its
+   journal lacks newer migrations. `<migration-tag>` is the tag from step 2.
+
+   ```sh
+   ref=production-$(date -u +%Y%m%d-%H%M%S)
+   gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$ref" -f sha="$(gh api 'repos/{owner}/{repo}/commits/main' --jq .sha)"
+   gh workflow run read-migration-ledger.yml --ref "$ref" -f tag=<migration-tag>
+   ```
+
+   If the job is skipped or stops before `Read the ledger`, the ref is not such a tag or
+   its commit is not on `main`. That says nothing about the migration.
+4. Act on the `Ledger result` line:
+
+| Result | Run | Meaning and next step |
+|---|---|---|
+| `COMMITTED` | green | The migrations are in. If no other run is uncertain, deploys can resume. The next apply skips these migrations. |
+| `NOT COMMITTED`, and the log had the `Pending` line with tags | green | That apply ended and nothing from it is in. If no other run is uncertain, fix the cause, then deploy again. A new deploy applies the same migrations. |
+| `NOT COMMITTED`, and the log had no such line | green | Not settled. The script may have outlived its run and can still start to migrate. Keep the hold and escalate to the authorized database operator. |
+| `UNDECIDED` | red | A session held the migration lock during the read. Read again after it ends. If it stays, escalate. |
+| `NOT A KNOWN PREFIX` | red | The ledger does not match the journal of the tagged commit. If that was not the head of `main`, read again on it. Do not deploy. Escalate, and reconcile it with the failed run's log. |
+| `UNREADABLE`, or no result | red or skipped | You know nothing new. Do not deploy. Escalate if a second read fails too, or if the journal on `main` no longer has the tag. |
+
+Do not change the identity pin, edit the ledger or replay to force a result.
 
 For staging, re-plan and verify under the approved recovery procedure before retrying.
 After a successful but harmful migration, prefer a reviewed forward repair.
