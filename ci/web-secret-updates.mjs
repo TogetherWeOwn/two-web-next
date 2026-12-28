@@ -55,8 +55,9 @@ function rotation(version) {
   return id && { id, names: names.trim() ? splitNames(names) : [...WEB_SECRETS] };
 }
 
-// Every version that can still go live, the oldest first. `wrangler versions list` asks for the
-// same list and shows only the last 10, but a rollback can go back 100.
+// Every version that can still go live, the oldest first. Cloudflare answers with the newest first,
+// up to 100 and without pages. `wrangler versions list` asks for the same list and shows only the
+// last 10, but a rollback can go back 100.
 async function deployableVersions(worker, { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN }) {
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${worker}/versions?deployable=true`,
@@ -67,7 +68,7 @@ async function deployableVersions(worker, { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_AP
   );
   if (!response.ok) throw new Error(`the list of Worker versions answers ${response.status}`);
   const { result } = await readResponseJson(response);
-  return result.items.sort((a, b) => a.metadata.created_on.localeCompare(b.metadata.created_on));
+  return result.items.sort((a, b) => a.number - b.number);
 }
 
 export function assertHistory([versions, deployments], rotating, typedNames, typedId) {

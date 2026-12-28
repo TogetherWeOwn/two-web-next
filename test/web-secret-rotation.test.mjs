@@ -106,7 +106,7 @@ globalThis.fetch = async (url, { headers }) => {
   if (headers.authorization !== "Bearer synthetic") return new Response("", { status: 403 });
   if (process.env.VERSIONS_STATUS) return new Response("", { status: Number(process.env.VERSIONS_STATUS) });
   const items = JSON.parse(readFileSync(process.env.STATE, "utf8")).versions.map((version, i) => ({
-    ...version, metadata: { created_on: new Date(i * 1000).toISOString() },
+    ...version, number: i + 1,
   }));
   return Response.json({ success: true, result: { items: items.slice(-100).reverse() } });
 };
