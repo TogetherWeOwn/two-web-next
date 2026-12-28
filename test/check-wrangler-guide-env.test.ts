@@ -254,6 +254,96 @@ describe("wrangler guide env guard", () => {
     ["secret bulk without env or name", "`npx wrangler secret bulk secrets.json`"],
     ["secret list without env or name", "`npx wrangler secret list`"],
     ["rollback without env or name", "`npx wrangler rollback abc123`"],
+    [
+      "list-item fenced block with blank line",
+      "- ```sh\n  echo setup\n\n  npx wrangler deploy --config tail/wrangler.jsonc\n  ```",
+    ],
+    [
+      "ordered list-item fenced block",
+      "1. ```sh\n   echo setup\n\n   npx wrangler deploy --config tail/wrangler.jsonc\n   ```",
+    ],
+    [
+      "blockquote list-item fenced block",
+      "> - ```sh\n>   echo setup\n>\n>   npx wrangler deploy --config tail/wrangler.jsonc\n>   ```",
+    ],
+    [
+      "list-item tilde fence",
+      "* ~~~sh\n  echo setup\n\n  npx wrangler deploy --config tail/wrangler.jsonc\n  ~~~",
+    ],
+    [
+      'quoted "wrangler" executable',
+      '```sh\nnpx "wrangler" deploy --config tail/wrangler.jsonc\n```',
+    ],
+    [
+      "single-quoted 'wrangler' executable",
+      "```sh\nnpx 'wrangler' deploy --config tail/wrangler.jsonc\n```",
+    ],
+    [
+      "backslash-escaped wrangler executable",
+      "```sh\nnpx \\wrangler deploy --config tail/wrangler.jsonc\n```",
+    ],
+    [
+      "quoted path to wrangler.js",
+      '```sh\n"$PWD/node_modules/wrangler/bin/wrangler.js" deploy --config tail/wrangler.jsonc\n```',
+    ],
+    [
+      'dynamic --env "$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env "$TARGET"\n```',
+    ],
+    [
+      'dynamic --env="$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env="$TARGET"\n```',
+    ],
+    [
+      'dynamic -e "$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc -e "$TARGET"\n```',
+    ],
+    [
+      'dynamic -e="$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc -e="$TARGET"\n```',
+    ],
+    [
+      "dynamic --env=${TARGET}",
+      "```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=${TARGET}\n```",
+    ],
+    [
+      'dynamic --env="$(cmd)"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env="$(echo staging)"\n```',
+    ],
+    [
+      "dynamic --env=$(cmd)",
+      "```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=$(echo staging)\n```",
+    ],
+    [
+      "dynamic --env=`cmd`",
+      "```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=`echo staging`\n```",
+    ],
+    [
+      'dynamic --env=""$(cmd)',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=""$(echo staging)\n```',
+    ],
+    [
+      'literal --env="" overridden by dynamic --env "$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env="" --env "$TARGET"\n```',
+    ],
+    [
+      'dynamic --name "$WORKER" on rollback',
+      '```sh\nnpx wrangler rollback abc123 --name "$WORKER"\n```',
+    ],
+    [
+      'dynamic --name="$WORKER" on secret put',
+      '```sh\nnpx wrangler secret put KEY --name="$WORKER"\n```',
+    ],
+    ["dynamic positional worker on tail", '```sh\nnpx wrangler tail "$WORKER" --format json\n```'],
+    ['dynamic --env "$TARGET" on tail', '```sh\nnpx wrangler tail --env "$TARGET"\n```'],
+    [
+      'quoted option "--env=" refused as non-plain form',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc "--env="\n```',
+    ],
+    [
+      "command substitution inside --message caught",
+      '```sh\nnpx wrangler versions upload --env="" --message "$(npx wrangler deploy --config tail/wrangler.jsonc)"\n```',
+    ],
   ];
 
   it.each(refusedCases)("refuses %s", (_, markdown) => {
@@ -298,6 +388,26 @@ describe("wrangler guide env guard", () => {
     ["non-worker subcommand dev", "`npx wrangler dev --local`"],
     ["commented fenced command", "```sh\n# wrangler deploy --config tail/wrangler.jsonc\n```"],
     ["config filename mention", "Edit `wrangler.jsonc` carefully."],
+    [
+      'list-item fenced block with --env=""',
+      '- ```sh\n  echo setup\n\n  npx wrangler deploy --config tail/wrangler.jsonc --env=""\n  ```',
+    ],
+    [
+      'backtick command substitution with valid --env=""',
+      '```sh\nout=`npx wrangler deployments status --config wrangler.jobs.jsonc --env=""`\n```',
+    ],
+    [
+      'command substitution $() with valid --env=""',
+      '```sh\nout=$(npx wrangler deployments status --config wrangler.jobs.jsonc --env="")\n```',
+    ],
+    [
+      "rollback with placeholder --name <worker>",
+      "`npx wrangler rollback <previous-id> --name <worker>`",
+    ],
+    [
+      'quoted "wrangler" with literal --env=""',
+      '```sh\nnpx "wrangler" deploy --config tail/wrangler.jsonc --env=""\n```',
+    ],
   ];
 
   it.each(validCases)("allows %s", (_, markdown) => {
