@@ -161,7 +161,8 @@ async function readDeals<D extends Deal>(
   }
   const outcome: DealsReadOutcome =
     idsByRegion.size === 0 ? "local_only" : usedFallback ? "upstream_fallback" : "upstream_success";
-  return { deals: served, quoteChanges, tally, outcome };
+  const us = batches.get("us");
+  return { deals: served, quoteChanges, tally, outcome, usPrices: us?.ok ? us.data : undefined };
 }
 
 function log(
@@ -183,14 +184,9 @@ function log(
   });
 }
 
-async function readGamePriceBlock(
-  client: GdaClient,
-  appId: string,
-  deals: readonly Deal[],
-  deadline: number,
-): Promise<GamePriceBlock | null> {
-  const quote = await client.steamPrices(appId, "us");
-  const entry = quote.ok ? quote.data.prices[0] : undefined;
+function historyQuote(quote: GdaSteamPrices | null | undefined, deals: readonly Deal[]) {
+  if (!quote) return null;
+  const entry = quote.prices[0];
   if (
     (entry?.status !== "priced" && entry?.status !== "no_price") ||
     (entry.price && (entry.price.currency !== "USD" || entry.price.exponent !== 2))
@@ -205,13 +201,38 @@ async function readGamePriceBlock(
     deals.some(
       (deal) =>
         deal.currency === "USD" &&
-        dealSteamId(deal) === appId &&
+        dealSteamId(deal) === quote.productId &&
         (entry.status === "no_price" || Date.parse(deal.observedAt) > checkedAt),
     )
   )
     return null;
+  return { entry, checkedAt, changedAt };
+}
+
+async function readGamePriceBlock(
+  client: GdaClient,
+  appId: string,
+  local: readonly Deal[],
+  dealRead: ReturnType<typeof readDeals>,
+  deadline: number,
+): Promise<GamePriceBlock | null> {
+  const single = client.steamPrices(appId, "us").then((quote) => (quote.ok ? quote.data : null));
+  const batch = dealRead.then(({ usPrices }) => usPrices?.get(appId));
+  // Start history on the first usable quote so a slow lookup can't spend its budget.
+  const quotes = [single, batch];
+  if (
+    !historyQuote(await Promise.race(quotes), local) &&
+    !(await Promise.all(quotes)).some((quote) => historyQuote(quote, local))
+  )
+    return null;
   const history = await client.steamUsHistory(appId, deadline - performance.now());
   if (!history.ok || performance.now() >= deadline) return null;
+  const { deals } = await dealRead;
+  const direct = historyQuote(await single, deals);
+  const grouped = historyQuote(await batch, deals);
+  const current = grouped && (!direct || grouped.checkedAt >= direct.checkedAt) ? grouped : direct;
+  if (!current) return null;
+  const { entry, changedAt } = current;
   const newest = history.data[0];
   if (
     newest?.status !== entry.status ||
@@ -360,12 +381,13 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
         const body = await client.gamePrices(gameId, asked.region, deadline - performance.now());
         return body.ok ? selectedOffer(body.data, { gameId, ...asked }) : null;
       });
+    const dealRead = readDeals(client, local.deals);
     const [remote, ranked, { deals, tally }, prices, selected] = await Promise.all([
       lookup,
       rank,
-      readDeals(client, local.deals),
+      dealRead,
       /^[1-9][0-9]{0,9}$/.test(appId)
-        ? readGamePriceBlock(client, appId, local.deals, deadline)
+        ? readGamePriceBlock(client, appId, local.deals, dealRead, deadline)
         : null,
       offer,
     ]);
