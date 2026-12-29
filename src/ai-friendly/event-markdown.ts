@@ -7,7 +7,15 @@ import { canonicalEventKey, eventKeyAllowed } from "../events/keys";
 import { getPublicEvent, listFeed } from "../events/reads";
 import { checkPublicReadBudget } from "../events/routes-shared";
 import { EVENT_MARKDOWN_PATH, EVENTS_MARKDOWN_PATH } from "./kit-event-markdown-routes";
-import { FEED_MD_CACHE, MARKDOWN_MIME, mdEvent, mdEventGone, mdEvents, type MdEvent } from "./md";
+import {
+  FEED_MD_CACHE,
+  FEED_MD_MAX_AGE,
+  MARKDOWN_MIME,
+  mdEvent,
+  mdEventGone,
+  mdEvents,
+  type MdEvent,
+} from "./md";
 import { markdownOk } from "./response";
 
 const NOINDEX = "noindex, nofollow";
@@ -91,13 +99,18 @@ async function detail(request: Request, env: Env, requestId: string | undefined,
     );
     return gone instanceof Response ? gone : mdError(gone, 410);
   }
+  const remainingMs = e.endsAt.getTime() - Date.now();
+  const event = toMdEvent(e);
+  if (remainingMs <= 0) event.status = "past";
+  const cache =
+    event.status === "published" && remainingMs < FEED_MD_MAX_AGE * 1000
+      ? `public, max-age=${Math.floor(remainingMs / 1000)}`
+      : FEED_MD_CACHE;
   const robots = e.status === "past" ? NOINDEX : undefined;
   const built = await mdRead(request, EVENT_MARKDOWN_PATH, requestId, async () =>
-    mdEvent(env.APP_URL, toMdEvent(e)),
+    mdEvent(env.APP_URL, event),
   );
-  return built instanceof Response
-    ? built
-    : markdownOk(request, env.APP_URL, built, FEED_MD_CACHE, robots);
+  return built instanceof Response ? built : markdownOk(request, env.APP_URL, built, cache, robots);
 }
 
 export async function readEventMarkdown(
