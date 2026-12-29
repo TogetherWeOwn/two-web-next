@@ -258,7 +258,7 @@ function isScratchRoot(scope, expression, seen = new Set(), at = expression?.sta
   if (node?.type === "Identifier") {
     if (seen.has(node.name)) return false;
     seen.add(node.name);
-    const bindings = bindingsAt(scope, node.name, at);
+    const bindings = pathInitializers(scope, node, at);
     return (
       bindings.length > 0 && bindings.every((init) => isScratchRoot(scope, init, new Set(seen), at))
     );
@@ -316,6 +316,24 @@ function bindingsAt(scope, name, at) {
   return bindings.filter((init) => init.start === lastStart);
 }
 
+function pathInitializers(scope, node, at) {
+  if (!scope.providerBindings) return bindingsAt(scope, node.name, at);
+
+  // A later assignment may never run. Check the declaration and every write
+  // to this binding, including writes in closures.
+  const binding = scope.providerBindings.get(node);
+  if (!binding?.path.isVariableDeclarator()) return [];
+  const { id, init } = binding.path.node;
+  if (id.type !== "Identifier" || !init) return [];
+  const values = [init];
+  for (const write of binding.constantViolations) {
+    if (!write.isAssignmentExpression({ operator: "=" }) || !write.get("left").isIdentifier())
+      return [];
+    values.push(write.node.right);
+  }
+  return values;
+}
+
 function isTemporaryOutput(
   scope,
   expression,
@@ -327,7 +345,7 @@ function isTemporaryOutput(
   if (node?.type === "Identifier") {
     if (seen.has(node.name)) return false;
     seen.add(node.name);
-    const bindings = bindingsAt(scope, node.name, at);
+    const bindings = pathInitializers(scope, node, at);
     return (
       bindings.length > 0 &&
       bindings.every((init) => isTemporaryOutput(scope, init, new Set(seen), at))
@@ -453,9 +471,12 @@ function verifyBundleProvider(ctx, scope, key) {
   )
     throw new Error(`${scope.file}: unverified bundle provider for ${key}`);
 
-  const builder = ctx.load(ctx.resolve(scope.file, source));
+  const builder = { ...ctx.load(ctx.resolve(scope.file, source)), providerBindings: new Map() };
   const outputs = [];
   traverse(builder.ast, {
+    ReferencedIdentifier(path) {
+      builder.providerBindings.set(path.node, path.scope.getBinding(path.node.name));
+    },
     ReturnStatement(path) {
       const fn = path.getFunctionParent();
       if (fn?.node.id?.name === build && fn.parentPath.isExportNamedDeclaration())
@@ -3450,6 +3471,31 @@ async function selftest() {
       [],
       2,
       ["must be a temporary bundle"],
+    );
+    const conditionalProvider = (initial) => ({
+      ...injected,
+      "test/source.mjs": 'import { it } from "vitest"; it("from source", () => {}, 1471);',
+      "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"].replace(
+        'return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
+        [
+          `let outfile = ${initial};`,
+          'if (process.env.BUILD_PAGES) outfile = join(dir, "pages.js");',
+          "return { url: pathToFileURL(outfile).href, cleanup };",
+        ].join("\n"),
+      ),
+    });
+    check(
+      "conditional bundle assignment cannot hide a source file",
+      conditionalProvider('join(process.cwd(), "test/source.mjs")'),
+      [],
+      2,
+      ["sitePages must be a temporary bundle"],
+    );
+    check(
+      "conditional bundle assignment accepts two temporary outputs",
+      conditionalProvider('join(dir, "cached.js")'),
+      [],
+      0,
     );
     check(
       "shadowed inject fails closed",
