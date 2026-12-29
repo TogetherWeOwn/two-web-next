@@ -1686,10 +1686,11 @@ function usesVitestGlobal(path, discoveryRoot, seen = new Set()) {
   const parent = path.parent;
   if (parent.object === path.node) {
     const key = keyName(parent.property, parent.computed);
-    return (
-      API_GLOBALS.has(key) ||
-      (key === undefined && (discoveryRoot || path.parentPath.parent.callee === parent))
-    );
+    // Generated serializers instantiate typed arrays with new globalThis[type]().
+    // A computed call or alias can still be a test registration.
+    const use = path.parentPath.parent;
+    if (!discoveryRoot && use.type === "NewExpression" && use.callee === parent) return false;
+    return key === undefined || API_GLOBALS.has(key);
   }
   if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier") {
     const binding = path.scope.getBinding(parent.id.name);
@@ -3857,6 +3858,16 @@ async function selftest() {
       "dist/worker.js": 'export { default } from "./chunk.js";',
       "dist/chunk.js": 'export default typeof globalThis === "object" ? import(runtime) : null;',
     };
+    check(
+      "a dynamic constructor in an imported build is not a test registration",
+      {
+        ...buildOutput,
+        "dist/chunk.js":
+          "const view = new globalThis[type](buffer); export default import(runtime);",
+      },
+      [],
+      0,
+    );
     check("a global object in unrelated build output is not a test API", buildOutput, [], 0);
     check(
       "a suite import still checks the same build output",
