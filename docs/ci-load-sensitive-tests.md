@@ -68,11 +68,12 @@ checks the list. Install both packages with `make deps`, then run
   URL query or fragment. Discovery follows paths inside URLs and template
   strings with constant substitutions. For computed paths it also traces
   possible registrations back to dynamic imports, `require` and locally named
-  `createRequire` loaders.
-  It follows bindings and assignments for callbacks, numeric limits and
-  options, even when one dynamic import supplies both the API and its options.
-  The usual non-literal import check still applies. This conservative check
-  can flag a limit in a helper even if a particular build leaves it out.
+  `createRequire` loaders. It matches the names read from these loaders
+  against Vitest APIs and repository re-exports, even when a caller forwards
+  the arguments or constructs options at runtime. It also checks callbacks,
+  numeric limits and imported options. The usual non-literal import check
+  still applies. This conservative scan can flag an unrelated loader that
+  uses the same export name or a helper that a particular build leaves out.
   Remove unused limits. For an intentional limit, make the source reachable
   from the suite through an ordinary import or include before adding its pin.
   The ledger does not execute builders or interpret arbitrary JavaScript

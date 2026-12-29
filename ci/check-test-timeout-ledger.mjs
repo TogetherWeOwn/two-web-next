@@ -1681,7 +1681,7 @@ function possibleRequireAlias(callee, scope) {
 
 // Follow the expressions and lexical bindings that can supply a value.
 // The same binding can feed several imports or refer back to itself.
-function inputNodes(paths, { nested = true, stopAtCalls = false } = {}) {
+function inputNodes(paths, { nested = true, stopAtCalls = false, loaders } = {}) {
   const queue = [...paths];
   const nodes = [];
   const seen = new Set();
@@ -1691,18 +1691,35 @@ function inputNodes(paths, { nested = true, stopAtCalls = false } = {}) {
     const binding = path.scope.getBinding(path.node.name);
     if (!binding || seen.has(binding)) return;
     seen.add(binding);
-    if (binding.path.isVariableDeclarator()) queue.push(binding.path.get("init"));
+    function assigned(pattern, value) {
+      if (loaders && pattern.type === "ObjectPattern")
+        for (const prop of pattern.properties)
+          if (patternNames(prop.value ?? prop).includes(path.node.name)) nodes.push(prop);
+      queue.push(value);
+    }
+    if (binding.path.isVariableDeclarator())
+      assigned(binding.path.node.id, binding.path.get("init"));
     if (binding.path.isFunctionDeclaration() || binding.kind === "module") queue.push(binding.path);
     for (const write of binding.constantViolations)
-      if (write.isAssignmentExpression()) queue.push(write.get("right"));
+      if (write.isAssignmentExpression()) assigned(write.node.left, write.get("right"));
   }
   for (let path of queue) {
     if (!path.node) continue;
     while (unwrap(path.node) !== path.node) path = path.get("expression");
     input(path);
-    if (!nested || path.isFunction() || (stopAtCalls && CALL.has(path.node.type))) continue;
+    // A loader's arguments describe the path, not exports read by the caller.
+    if (
+      !nested ||
+      path.isFunction() ||
+      loaders?.has(path.node) ||
+      (stopAtCalls && CALL.has(path.node.type))
+    )
+      continue;
     path.traverse({
-      enter: input,
+      enter(inner) {
+        input(inner);
+        if (loaders?.has(inner.node)) inner.skip();
+      },
       Function(inner) {
         inner.skip();
       },
@@ -1711,9 +1728,24 @@ function inputNodes(paths, { nested = true, stopAtCalls = false } = {}) {
   return nodes;
 }
 
-function mayCallLoadedTest(call, loaders) {
-  if (!inputNodes([call.get("callee")]).some((node) => loaders.has(node))) return false;
+function mayCallLoadedTest(call, loaders, exportsUsed) {
+  const callee = inputNodes([call.get("callee")], { loaders });
+  if (!callee.some((node) => loaders.has(node))) return false;
   const args = call.get("arguments").slice(0, 3);
+  // A runtime path can select any fixture. Match the registration against
+  // its possible exports even if the caller forwards opaque arguments.
+  if (
+    args.length === 3 ||
+    args.some((arg) => arg.isSpreadElement()) ||
+    callee.some((node) => keyName(node.property, node.computed) === "setConfig")
+  ) {
+    for (const node of callee) {
+      if (node.type === "MemberExpression" || node.type === "OptionalMemberExpression")
+        exportsUsed.add(keyName(node.property, node.computed));
+      if (node.type === "ObjectProperty" || node.type === "RestElement")
+        exportsUsed.add(keyName(node.key, node.computed));
+    }
+  }
   if (args.length === 3) {
     const second = inputNodes([args[1]], { nested: false });
     const third = inputNodes([args[2]], { nested: false });
@@ -1740,6 +1772,11 @@ function mayCallLoadedTest(call, loaders) {
 function bundleSources(ctx, scanned) {
   const sources = new Set();
   const consumers = new Map();
+  const byExport = new Map();
+  function addConsumer(index, key, file) {
+    if (!index.has(key)) index.set(key, new Set());
+    index.get(key).add(file);
+  }
   for (const file of repositoryModules(ctx.root)) {
     const ast = scanned.has(file)
       ? ctx.load(file).ast
@@ -1752,9 +1789,7 @@ function bundleSources(ctx, scanned) {
       if (typeof specifier !== "string") return;
       if (specifier === "vitest") sources.add(file);
       const target = ctx.resolve(file, specifier);
-      if (!target) return;
-      if (!consumers.has(target)) consumers.set(target, new Set());
-      consumers.get(target).add(file);
+      if (target) addConsumer(consumers, target, file);
     }
     traverse(ast, {
       enter(path) {
@@ -1803,26 +1838,31 @@ function bundleSources(ctx, scanned) {
     // Find paths inside URLs and other expressions. If the path is computed
     // entirely at runtime, trace calls with a possible limit back to the loader.
     for (const node of inputNodes(specifiers)) recordSpecifier(staticString(node));
-    if (
-      loaders.size &&
-      !sources.has(file) &&
-      calls.some((call) => mayCallLoadedTest(call, loaders))
-    )
+    if (!loaders.size || sources.has(file)) continue;
+    const exportsUsed = new Set();
+    if (calls.some((call) => mayCallLoadedTest(call, loaders, exportsUsed))) {
       sources.add(file);
+      continue;
+    }
+    for (const name of exportsUsed) {
+      if (name === undefined || API_GLOBALS.has(name)) sources.add(file);
+      else addConsumer(byExport, name, file);
+    }
   }
   // Iterate to a fixed point so re-export chains and cycles retain their callers.
   for (const file of sources) {
-    if (!consumers.has(file)) continue;
     const module = ctx.load(file);
-    const exposesApi =
-      module.stars.length ||
-      [...module.exports.keys()].some((name) =>
-        moduleExportValues(ctx, file, name, new Set()).some(
-          (value) => value.vitest || value.source || value.literal || value.global,
-        ),
+    let exposesApi = module.stars.length > 0;
+    for (const name of module.exports.keys()) {
+      if (!byExport.has(name) && (exposesApi || !consumers.has(file))) continue;
+      const exposed = moduleExportValues(ctx, file, name, new Set()).some(
+        (value) => value.vitest || value.source || value.literal || value.global,
       );
-    if (!exposesApi) continue;
-    for (const consumer of consumers.get(file)) sources.add(consumer);
+      if (!exposed) continue;
+      exposesApi = true;
+      for (const consumer of byExport.get(name) ?? []) sources.add(consumer);
+    }
+    if (exposesApi) for (const consumer of consumers.get(file) ?? []) sources.add(consumer);
   }
   return sources;
 }
@@ -3771,14 +3811,22 @@ async function selftest() {
         ["test/ledger-hop.mjs:2 (1739 ms)"],
       );
     }
-    for (const options of ["opts", "{ ...opts }", "opts ?? {}"]) {
+    for (const options of [
+      "opts",
+      "{ ...opts }",
+      "opts ?? {}",
+      "structuredClone(opts)",
+      "{ [key]: 1861 }",
+      "JSON.parse(process.env.REVIEW_OPTIONS)",
+    ]) {
       check(
-        `bundle discovery follows ${options} from the same dynamic import as the test API`,
+        `bundle discovery checks a dynamically loaded test API with ${options}`,
         {
           ...reexport,
           "test/api.ts": 'export * from "./fixture"; export const opts = { timeout: 1861 };',
           "test/ledger-hop.mjs": [
             "const { run, opts } = await import(process.env.FIXTURE);",
+            'const key = "timeout";',
             `run("marker", ${options}, () => {});`,
           ].join("\n"),
         },
@@ -3788,6 +3836,21 @@ async function selftest() {
       );
     }
     for (const [label, consumer] of [
+      [
+        "renamed re-export with forwarded arguments",
+        [
+          "const { run: register } = await import(process.env.FIXTURE);",
+          "function apply(args) { register.only(...args); }",
+        ],
+      ],
+      [
+        "namespace alias with forwarded arguments",
+        [
+          "const api = await import(process.env.FIXTURE);",
+          "const alias = api;",
+          "function apply(args) { alias.run(...args); }",
+        ],
+      ],
       [
         "aliased createRequire",
         [
@@ -3919,6 +3982,9 @@ async function selftest() {
           "const worker = await import(process.env.WORKER);",
           'worker.send("ping", data, callback); console.log("count", data, 42);',
           'worker.send("ping", worker.encode(data), callback);',
+          'function publish(worker) { worker.run("event", data, callback); }',
+          'const { send: run, run: unused } = worker; run("ping", data, callback);',
+          'const tool = await import(paths.run); tool.send("ping", data, callback);',
           'const options = { retries: 2 }; worker.send("ping", data, options);',
           'const factory = makeService(); const send = factory(key); send("ping", () => {}, 50);',
         ].join("\n"),
