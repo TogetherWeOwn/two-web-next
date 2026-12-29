@@ -1651,9 +1651,7 @@ function usesVitestGlobal(path, seen = new Set()) {
   return parent.type !== "TSModuleDeclaration" && !CALL.has(parent.type);
 }
 
-function possibleRequire(callee, scope) {
-  if (callee.name === "require" || keyName(callee.property, callee.computed) === "require")
-    return true;
+function possibleRequireAlias(callee, scope) {
   // A local loader returned by createRequire can have any name.
   if (callee.type !== "Identifier") return false;
   const binding = scope.getBinding(callee.name);
@@ -1661,6 +1659,45 @@ function possibleRequire(callee, scope) {
   return (
     CALL.has(binding.path.node.init?.type) ||
     binding.constantViolations.some((write) => CALL.has(write.node.right?.type))
+  );
+}
+
+// Follow the expressions and lexical bindings that can supply a value.
+// The same binding can feed several imports or refer back to itself.
+function inputNodes(paths) {
+  const queue = [...paths];
+  const nodes = [];
+  const seen = new Set();
+  function input(path) {
+    nodes.push(path.node);
+    if (!path.isReferencedIdentifier()) return;
+    const binding = path.scope.getBinding(path.node.name);
+    if (!binding || seen.has(binding)) return;
+    seen.add(binding);
+    if (binding.path.isVariableDeclarator()) queue.push(binding.path.get("init"));
+    for (const write of binding.constantViolations)
+      if (write.isAssignmentExpression()) queue.push(write.get("right"));
+  }
+  for (const path of queue) {
+    if (!path.node || path.isFunction()) continue;
+    input(path);
+    path.traverse({
+      enter: input,
+      Function(inner) {
+        inner.skip();
+      },
+    });
+  }
+  return nodes;
+}
+
+function mayCallLoadedTest(call, loaders) {
+  if (!inputNodes([call.get("callee")]).some((node) => loaders.has(node))) return false;
+  if (unwrap(call.node.arguments[2])?.type === "NumericLiteral") return true;
+  return inputNodes(call.get("arguments").slice(0, 3)).some(
+    (node) =>
+      (node.type === "ObjectProperty" || node.type === "ObjectMethod") &&
+      ["timeout", "testTimeout"].includes(keyName(node.key, node.computed)),
   );
 }
 
@@ -1673,31 +1710,10 @@ function bundleSources(ctx, scanned) {
     const ast = scanned.has(file)
       ? ctx.load(file).ast
       : syntax(readFileSync(join(ctx.root, file), "utf8"), file);
-    // Collect possible edges only. moduleScope still rejects nonliteral loads.
-    const seen = new Set();
-    function recordSource(expression, scope) {
-      const node = unwrap(expression);
-      if (!node) return;
-      if (node.type === "Identifier") {
-        const binding = scope.getBinding(node.name);
-        if (!binding || seen.has(binding)) return;
-        seen.add(binding);
-        recordSource(binding.path.node.init, binding.path.scope);
-        for (const write of binding.constantViolations)
-          if (write.isAssignmentExpression()) recordSource(write.node.right, write.scope);
-        return;
-      }
-      if (node.type === "ConditionalExpression") {
-        recordSource(node.consequent, scope);
-        recordSource(node.alternate, scope);
-        return;
-      }
-      if (node.type === "LogicalExpression") {
-        recordSource(node.left, scope);
-        recordSource(node.right, scope);
-        return;
-      }
-      const specifier = staticString(node);
+    const specifiers = [];
+    const loaders = new Set();
+    const calls = [];
+    function recordSpecifier(specifier) {
       if (typeof specifier !== "string") return;
       if (specifier === "vitest") sources.add(file);
       const target = ctx.resolve(file, specifier);
@@ -1706,16 +1722,22 @@ function bundleSources(ctx, scanned) {
       consumers.get(target).add(file);
     }
     traverse(ast, {
-      enter({ node, scope }) {
-        const source = node.source ?? (CALL.has(node.type) ? node.arguments[0] : undefined);
+      enter(path) {
+        const { node, scope } = path;
+        const call = CALL.has(node.type);
+        if (call && node.arguments.length) calls.push(path);
+        const source = node.source ?? (call ? node.arguments[0] : undefined);
         if (!source) return;
+        const literal = staticString(source);
+        if (literal !== undefined) return recordSpecifier(literal);
         if (
-          node.source ||
           dynamicImportSource(node) ||
-          staticString(source) !== undefined ||
-          possibleRequire(node.callee, scope)
+          node.callee?.name === "require" ||
+          keyName(node.callee?.property, node.callee?.computed) === "require"
         )
-          recordSource(source, scope);
+          loaders.add(node);
+        else if (!call || !possibleRequireAlias(node.callee, scope)) return;
+        specifiers.push(path.get(node.source ? "source" : "arguments.0"));
       },
       ReferencedIdentifier(path) {
         const name = path.node.name;
@@ -1724,6 +1746,15 @@ function bundleSources(ctx, scanned) {
         if (API_GLOBALS.has(name) || usesVitestGlobal(path)) sources.add(file);
       },
     });
+    // Find paths inside URLs and other expressions. If the path is computed
+    // entirely at runtime, trace calls with a possible limit back to the loader.
+    for (const node of inputNodes(specifiers)) recordSpecifier(staticString(node));
+    if (
+      loaders.size &&
+      !sources.has(file) &&
+      calls.some((call) => mayCallLoadedTest(call, loaders))
+    )
+      sources.add(file);
   }
   // Iterate to a fixed point so re-export chains and cycles retain their callers.
   for (const file of sources) {
@@ -3614,10 +3645,13 @@ async function selftest() {
         [],
         0,
       );
-      for (const [label, argument] of [
-        ["literal", '"./fixture.mjs"'],
-        ["constant", "fixture"],
-        ["alias", "alias"],
+      for (const [label, declaration, argument, timeout] of [
+        ["literal", "", '"./fixture.mjs"', 1643],
+        ["constant", 'const fixture = "./fixture.mjs";', "fixture", 1643],
+        ["alias", 'const fixture = "./fixture.mjs"; const alias = fixture;', "alias", 1643],
+        ["URL", 'const fixture = new URL("./fixture.mjs", import.meta.url);', "fixture.href", 1739],
+        ["object", 'const fixture = { href: "./fixture.mjs" };', "fixture.href", 1739],
+        ["computed path", 'const stem = "fixture";', "`./${stem}.mjs`", 1739],
       ]) {
         const literal = label === "literal";
         check(
@@ -3626,9 +3660,9 @@ async function selftest() {
             ...files,
             "test/fixture.mjs": 'export { it as run } from "vitest";',
             "test/ledger-hop.mjs": [
-              'const fixture = "./fixture.mjs"; const alias = fixture;',
+              declaration,
               `const { run } = await import(/* @vite-ignore */ ${argument});`,
-              'run("through fixture", () => {}, 1643);',
+              `run("through fixture", () => {}, ${timeout});`,
             ].join("\n"),
           },
           [],
@@ -3646,6 +3680,31 @@ async function selftest() {
       "test/api.ts": 'export * from "./fixture";',
       "test/fixture.ts": 'export { test as run } from "vitest";',
     };
+    check(
+      "bundle discovery follows a nested URL even without a registration in the consumer",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs":
+          'const url = new URL("./api.ts", import.meta.url); await import(url.href);',
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle discovery traces options on an API loaded from a computed path",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs": [
+          "const api = await import(process.env.FIXTURE);",
+          "const options = { timeout: 1739 };",
+          'api.run("marker", options, () => {});',
+        ].join("\n"),
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
     check(
       "bundle discovery follows assignments and cyclic aliases through createRequire",
       {
@@ -3669,6 +3728,8 @@ async function selftest() {
         "test/unrelated.mjs": [
           'const path = "./api"; console.log(path);',
           'async function read() { const path = "./other"; return import(path); }',
+          "const worker = await import(process.env.WORKER);",
+          'worker.send("ping", data, callback); console.log("count", data, 42);',
         ].join("\n"),
       },
       [],

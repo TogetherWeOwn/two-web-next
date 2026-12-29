@@ -62,8 +62,10 @@ checks the list. Install both packages with `make deps`, then run
   also looks for Vitest imports and globals in repository JavaScript and
   TypeScript modules, follows consumers of re-exported test APIs, and scans
   those modules and their dependencies under the same rules. Discovery follows
-  local path bindings and their assignments to find consumers. A path held in
-  a variable still triggers the usual non-literal import check. This conservative
+  paths inside expressions such as `new URL("./fixture.mjs", import.meta.url)`,
+  including local bindings and assignments. For computed paths it also traces
+  calls with a numeric third argument or timeout options back to dynamic imports
+  and `require`. These consumers get the usual non-literal import check. This conservative
   check can flag a limit in a helper even if a particular build leaves it out.
   Remove unused limits. For an intentional limit, make the source reachable
   from the suite through an ordinary import or include before adding its pin.
