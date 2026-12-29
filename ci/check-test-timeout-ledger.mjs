@@ -1651,6 +1651,19 @@ function usesVitestGlobal(path, seen = new Set()) {
   return parent.type !== "TSModuleDeclaration" && !CALL.has(parent.type);
 }
 
+function possibleRequire(callee, scope) {
+  if (callee.name === "require" || keyName(callee.property, callee.computed) === "require")
+    return true;
+  // A local loader returned by createRequire can have any name.
+  if (callee.type !== "Identifier") return false;
+  const binding = scope.getBinding(callee.name);
+  if (!binding) return false;
+  return (
+    CALL.has(binding.path.node.init?.type) ||
+    binding.constantViolations.some((write) => CALL.has(write.node.right?.type))
+  );
+}
+
 // A generated module can load repository code without a literal import in
 // its producer. Find possible Vitest consumers independently of that path.
 function bundleSources(ctx, scanned) {
@@ -1660,27 +1673,50 @@ function bundleSources(ctx, scanned) {
     const ast = scanned.has(file)
       ? ctx.load(file).ast
       : syntax(readFileSync(join(ctx.root, file), "utf8"), file);
-    const scope = { ast };
-    visit(ast, (node) => {
-      // Include literal calls through local createRequire aliases.
-      const source = node.source ?? (CALL.has(node.type) ? node.arguments[0] : undefined);
-      const specifier = staticString(source);
-      if (specifier === "vitest") sources.add(file);
-      if (
-        source?.type === "Identifier" &&
-        (dynamicImportSource(node) || node.callee?.name === "require")
-      ) {
-        const binding = referenceBinding(scope, source);
-        if (staticString(binding?.path.node.init) === "vitest") sources.add(file);
+    // Collect possible edges only. moduleScope still rejects nonliteral loads.
+    const seen = new Set();
+    function recordSource(expression, scope) {
+      const node = unwrap(expression);
+      if (!node) return;
+      if (node.type === "Identifier") {
+        const binding = scope.getBinding(node.name);
+        if (!binding || seen.has(binding)) return;
+        seen.add(binding);
+        recordSource(binding.path.node.init, binding.path.scope);
+        for (const write of binding.constantViolations)
+          if (write.isAssignmentExpression()) recordSource(write.node.right, write.scope);
+        return;
       }
+      if (node.type === "ConditionalExpression") {
+        recordSource(node.consequent, scope);
+        recordSource(node.alternate, scope);
+        return;
+      }
+      if (node.type === "LogicalExpression") {
+        recordSource(node.left, scope);
+        recordSource(node.right, scope);
+        return;
+      }
+      const specifier = staticString(node);
       if (typeof specifier !== "string") return;
+      if (specifier === "vitest") sources.add(file);
       const target = ctx.resolve(file, specifier);
       if (!target) return;
       if (!consumers.has(target)) consumers.set(target, new Set());
       consumers.get(target).add(file);
-    });
-    if (sources.has(file)) continue;
+    }
     traverse(ast, {
+      enter({ node, scope }) {
+        const source = node.source ?? (CALL.has(node.type) ? node.arguments[0] : undefined);
+        if (!source) return;
+        if (
+          node.source ||
+          dynamicImportSource(node) ||
+          staticString(source) !== undefined ||
+          possibleRequire(node.callee, scope)
+        )
+          recordSource(source, scope);
+      },
       ReferencedIdentifier(path) {
         const name = path.node.name;
         if (!API_GLOBALS.has(name) && !GLOBAL_OBJECTS.has(name)) return;
@@ -3578,14 +3614,71 @@ async function selftest() {
         [],
         0,
       );
+      for (const [label, argument] of [
+        ["literal", '"./fixture.mjs"'],
+        ["constant", "fixture"],
+        ["alias", "alias"],
+      ]) {
+        const literal = label === "literal";
+        check(
+          `${name} imports a re-export via ${label}`,
+          {
+            ...files,
+            "test/fixture.mjs": 'export { it as run } from "vitest";',
+            "test/ledger-hop.mjs": [
+              'const fixture = "./fixture.mjs"; const alias = fixture;',
+              `const { run } = await import(/* @vite-ignore */ ${argument});`,
+              'run("through fixture", () => {}, 1643);',
+            ].join("\n"),
+          },
+          [],
+          literal ? 1 : 2,
+          [
+            literal
+              ? "test/ledger-hop.mjs:3 (1643 ms)"
+              : "test/ledger-hop.mjs: dynamic module specifier is not statically verifiable",
+          ],
+        );
+      }
     }
+    const reexport = {
+      ...dataEntry,
+      "test/api.ts": 'export * from "./fixture";',
+      "test/fixture.ts": 'export { test as run } from "vitest";',
+    };
+    check(
+      "bundle discovery follows assignments and cyclic aliases through createRequire",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs": [
+          'import { createRequire } from "node:module";',
+          "const load = createRequire(import.meta.url);",
+          "let path; const alias = path;",
+          'if (process.env.ENABLED) path = alias || "./api";',
+          'load(path).run("marker", () => {}, 1721);',
+        ].join("\n"),
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "unrelated calls and shadowed fixture names do not imply a Vitest load",
+      {
+        ...reexport,
+        "test/unrelated.mjs": [
+          'const path = "./api"; console.log(path);',
+          'async function read() { const path = "./other"; return import(path); }',
+        ].join("\n"),
+      },
+      [],
+      0,
+    );
     check(
       "bundle input calls a re-exported test API",
       {
-        ...dataEntry,
+        ...reexport,
         "test/ledger-hop.mjs": 'import { run } from "./api"; run("marker", () => {}, 1721);',
-        "test/api.ts": 'export * from "./fixture";',
-        "test/fixture.ts": 'export { test as run } from "vitest";',
       },
       [],
       1,
