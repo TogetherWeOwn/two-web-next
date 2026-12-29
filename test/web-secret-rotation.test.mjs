@@ -6,10 +6,11 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { assertHistory, WEB_SECRETS, webSecretUpdates } from "../ci/web-secret-updates.mjs";
 
@@ -34,13 +35,25 @@ afterEach(() => {
 // Runs the real scripts/deploy.sh. Commands that build, reach a database or reach
 // Cloudflare are replaced, and record what they were given. `npx wrangler` keeps the
 // versions and the traffic, so one test can run several deploys after each other.
-function production(secrets = ["SESSION_SECRET", "DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN"]) {
+function production(
+  secrets = ["SESSION_SECRET", "DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN"],
+  jobsExports,
+) {
   const dir = mkdtempSync(join(tmpdir(), "web-secret-rotation-"));
   temporary.push(dir);
   const bin = join(dir, "bin");
   const calls = join(dir, "calls.jsonl");
   const state = join(dir, "state.json");
   mkdirSync(bin);
+  let script = "scripts/deploy.sh";
+  if (jobsExports) {
+    mkdirSync(join(dir, "scripts"));
+    symlinkSync(resolve(script), join(dir, script));
+    symlinkSync(resolve("ci"), join(dir, "ci"));
+    script = join(dir, script);
+    const jobs = { name: "two-web-jobs-production", exports: jobsExports };
+    writeFileSync(join(dir, "wrangler.jobs.jsonc"), JSON.stringify({ env: { production: jobs } }));
+  }
   const old = { id: PREV, values: {}, annotations: { "workers/tag": `${"b".repeat(40)}-41-1` } };
   writeFileSync(state, JSON.stringify({ secrets, versions: [old], traffic: { [PREV]: 100 } }));
   const command = (name, body) => {
@@ -107,10 +120,21 @@ process.exit(Number(process.env.NPM_STATUS ?? 0));
   writeFileSync(
     join(dir, "cloudflare.mjs"),
     `import { readFileSync } from "node:fs";
-globalThis.fetch = async (url, { headers }) => {
+globalThis.fetch = async (url, { headers, method = "GET" }) => {
+  if (method !== "GET" || headers.authorization !== "Bearer synthetic") return new Response("", { status: 403 });
+  const namespaces = "https://api.cloudflare.com/client/v4/accounts/synthetic/workers/durable_objects/namespaces";
+  if (url.startsWith(namespaces + "?")) {
+    if (process.env.NAMESPACES_STATUS) return new Response("", { status: Number(process.env.NAMESPACES_STATUS) });
+    const script = "two-web-jobs-production";
+    const pages = JSON.parse(process.env.NAMESPACE_PAGES ?? "null") ?? [[{ script, class: "LiveHub" }]];
+    const page = Number(new URL(url).searchParams.get("page") ?? 1);
+    const result = pages[page - 1];
+    return Response.json({ success: true, result, result_info: {
+      page, count: result.length, total_pages: pages.length, total_count: pages.flat().length,
+    } });
+  }
   const path = "/accounts/synthetic/workers/scripts/two-web-next-production/versions?deployable=true";
   if (url !== "https://api.cloudflare.com/client/v4" + path) throw new Error("unexpected " + url);
-  if (headers.authorization !== "Bearer synthetic") return new Response("", { status: 403 });
   if (process.env.VERSIONS_STATUS) return new Response("", { status: Number(process.env.VERSIONS_STATUS) });
   const items = JSON.parse(readFileSync(process.env.STATE, "utf8")).versions.map((version, i) => ({
     ...version, number: i + 1,
@@ -137,7 +161,7 @@ case "$1" in
       jobs) shift 5; exec "$@" ;;
     esac
     exit 0 ;;
-  ci/web-secret-updates.mjs) exec "${process.execPath}" --import "${dir}/cloudflare.mjs" "$@" ;;
+  ci/web-secret-updates.mjs|ci/check-jobs-classes.mjs) exec "${process.execPath}" --import "${dir}/cloudflare.mjs" "$@" ;;
   -e | ci/check-production-secrets.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
   bin/smoke.mjs) echo "smoke $*"; exit "\${SMOKE_STATUS:-0}" ;;
   ci/db-migrate.mjs) exit "\${MIGRATE_STATUS:-0}" ;;
@@ -172,7 +196,7 @@ esac
   return {
     shell: (script) => run(["-euo", "pipefail", "-c", script]),
     deploy: (env) =>
-      run(["scripts/deploy.sh", COMMIT], {
+      run([script, COMMIT], {
         CLOUDFLARE_API_TOKEN: "synthetic",
         CLOUDFLARE_ACCOUNT_ID: "synthetic",
         PRODUCTION_DATABASE_URL: "synthetic",
@@ -196,6 +220,65 @@ const rotateLater = {
   WEB_SECRET_UPDATE_ID: LATER_ID,
   WEB_SECRET_UPDATES: stored({ SESSION_SECRET: `${VALUE}-later` }, LATER_ID),
 };
+
+describe("production Jobs Durable Object classes", () => {
+  const object = { type: "durable-object", storage: "sqlite" };
+  const script = "two-web-jobs-production";
+  const live = { script, class: "LiveHub" };
+
+  it.each([
+    ["adds", { LiveHub: object, Extra: object }],
+    [
+      "renames",
+      { LiveHub: { type: "durable-object", state: "renamed", renamed_to: "Hub" }, Hub: object },
+    ],
+    ["removes", {}],
+    ["deletes", { LiveHub: { type: "durable-object", state: "deleted" } }],
+  ])("stops before any upload when the release %s a class", (_, exports) => {
+    const run = production(undefined, exports).deploy({});
+    expect(run.upload).toBeUndefined();
+    expect(run.status).toBe(1);
+    expect(run.output).toMatch(/Jobs Durable Object classes.*LiveHub/);
+  });
+
+  it("stops a rotation before uploading if a later page has another live class", () => {
+    const run = deploy({
+      ...rotate,
+      NAMESPACE_PAGES: JSON.stringify([[live], [{ script, class: "Other" }]]),
+    });
+    expect(run.upload).toBeUndefined();
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("Other");
+  });
+
+  it("uploads when the same classes appear in another order across pages", () => {
+    const run = production(undefined, {
+      Extra: object,
+      LiveHub: object,
+      Api: { type: "worker" },
+    }).deploy({
+      NAMESPACE_PAGES: JSON.stringify([
+        [live, { script: "two-web-jobs", class: "Staging" }],
+        [
+          { script, class: "Extra" },
+          { script, class: "Preview", preview: { id: "test" } },
+        ],
+      ]),
+    });
+    expect(run.status, run.output).toBe(0);
+    expect(run.upload).toBeDefined();
+  });
+
+  it.each([
+    [{ NAMESPACES_STATUS: "403" }, "403"],
+    [{ NAMESPACE_PAGES: JSON.stringify([[live, { script }]]) }, "class"],
+  ])("stops before uploading and explains an unreadable list %j", (env, reason) => {
+    const run = deploy(env);
+    expect(run.upload).toBeUndefined();
+    expect(run.status).toBe(1);
+    expect(run.output).toContain(reason);
+  });
+});
 
 describe("operation=rotate-web-secrets", () => {
   it("ships the new value in a version that keeps the commit tag, then promotes it", () => {
