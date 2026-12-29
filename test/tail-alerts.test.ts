@@ -999,7 +999,11 @@ describe("Production Tail pager wiring", () => {
     expect(production?.tail_consumers).toBeUndefined();
     expect(production?.workers_dev).toBe(false);
     expect(tail.observability).toEqual({ enabled: true, traces: { enabled: false } });
-    expect(production?.observability).toEqual(tail.observability);
+    expect(production?.observability).toEqual({
+      enabled: true,
+      issues: { enabled: true },
+      traces: { enabled: false },
+    });
   });
 
   it("the production prober targets the apex /up, never the staging URL", () => {
