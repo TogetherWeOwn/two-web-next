@@ -40,7 +40,7 @@ const PRODUCT_PREFIX_RE =
 const TEST_FILE_RE = /^(?:test|e2e|tier0)\/|\.(?:test|spec)\.|selftest/;
 
 const SENSITIVE_PATH_RE =
-  /(?:privacy|erasure|erase|retention|deletion|gdpr|optout|opt-out|consent|prune|purge|policy|auth|authz|session|signin|sign-in|signout|sign-out|logout|log-out|login|oauth|join|cookie|csrf|role|moderator|guard|protected|permission|access-control|member-read|member-access|access-log|price|deal|alert|offer|gda|edition|steam|discount|wishlist|saved-game|account-list)/i;
+  /(?:privacy|erasure|erase|retention|deletion|gdpr|optout|opt-out|consent|prune|purge|policy|auth|authz|session|signin|sign-in|signout|sign-out|logout|log-out|login|oauth|join|cookie|csrf|role|moderator|guard|protected|permission|access-control|member-read|member-access|access-log|price|deal|alert|offer|gda|edition|steam|discount|wishlist|saved-game|account-list|grants?|agent-events\/(?:grants|ingress|dispatch|route|shield|rate-limit|idempotency|service)|api\/agent-events\/|server\/(?:agent-events|game-reviews|event-write|profile-write)\.ts|same-origin|trust-hosts|hooks\.server|route-ownership|signer|signature|store-access|read-access|source-evidence|queue-preview|queue-redispatch|ops-overrides|kit-reconciliation-write|kit-serving|routes\/admin\/|members-directory|kit-members|account-member|member-page|profiles\/(?:kit-write|kit|patch-core|routes-admission)|routes\/profile\/|routes\/members\/|events\/(?:routes-writes|routes-rsvp|kit-detail|kit-event-write-(?:fetch|routes))|review-handler|throttle|src\/discord\.ts|discord-live\/(?:route|hub)|staging-voice-move)/i;
 
 const HTTP_REFUSAL_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422, 429, 500, 503]);
 
@@ -3538,7 +3538,7 @@ function selftest() {
     assert.equal(classifySensitivity(["src/games/deals-hub.ts"]), "sensitive");
     assert.equal(classifySensitivity(["src/jobs/retention.ts"]), "sensitive");
     assert.equal(classifySensitivity(["src/events/calendar-screen-state.ts"]), "standard");
-    assert.equal(classifySensitivity(["src/agent-events/service.ts"]), "standard");
+    assert.equal(classifySensitivity(["src/agent-events/service.ts"]), "sensitive");
   });
 
   check("generateAstMutantsForFile generates valid non-overlapping behavioral edits", () => {
