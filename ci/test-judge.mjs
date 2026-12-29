@@ -3538,7 +3538,7 @@ function selftest() {
     assert.equal(classifySensitivity(["src/games/deals-hub.ts"]), "sensitive");
     assert.equal(classifySensitivity(["src/jobs/retention.ts"]), "sensitive");
     assert.equal(classifySensitivity(["src/events/calendar-screen-state.ts"]), "standard");
-    assert.equal(classifySensitivity(["src/agent-events/service.ts"]), "standard");
+    assert.equal(classifySensitivity(["src/agent-events/service.ts"]), "sensitive");
   });
 
   check("generateAstMutantsForFile generates valid non-overlapping behavioral edits", () => {
