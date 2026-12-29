@@ -753,6 +753,11 @@ function moduleScope(file, source, bundles) {
   return scope;
 }
 
+// Strip URL suffixes only on relative paths. A leading # denotes a package import.
+function relativeImportPath(specifier) {
+  return /^\.\.?\//.test(specifier) ? specifier.split(/[?#]/, 1)[0] : undefined;
+}
+
 function project(root, { workers, globalSetup } = {}) {
   const bundles = globalSetup && new Set();
   const modules = new Map();
@@ -797,8 +802,9 @@ function project(root, { workers, globalSetup } = {}) {
         )
           return join(KIT_PACKAGE, server);
       }
-      if (!/^\.\.?\//.test(specifier)) return undefined;
-      const base = normalize(join(dirname(from), specifier.replace(/\?.*$/, "")));
+      const path = relativeImportPath(specifier);
+      if (!path) return undefined;
+      const base = normalize(join(dirname(from), path));
       return [
         base,
         base.replace(/\.([cm]?)js(x?)$/, ".$1ts$2"),
@@ -1638,6 +1644,7 @@ function* repositoryModules(root, dir = "") {
       if (
         entry.name !== "node_modules" &&
         entry.name !== ".git" &&
+        file !== "dist" &&
         file !== join("web", ".svelte-kit")
       )
         yield* repositoryModules(root, file);
@@ -1674,7 +1681,7 @@ function possibleRequireAlias(callee, scope) {
 
 // Follow the expressions and lexical bindings that can supply a value.
 // The same binding can feed several imports or refer back to itself.
-function inputNodes(paths, { nested = true } = {}) {
+function inputNodes(paths, { nested = true, stopAtCalls = false } = {}) {
   const queue = [...paths];
   const nodes = [];
   const seen = new Set();
@@ -1693,7 +1700,7 @@ function inputNodes(paths, { nested = true } = {}) {
     if (!path.node) continue;
     while (unwrap(path.node) !== path.node) path = path.get("expression");
     input(path);
-    if (!nested || path.isFunction()) continue;
+    if (!nested || path.isFunction() || (stopAtCalls && CALL.has(path.node.type))) continue;
     path.traverse({
       enter: input,
       Function(inner) {
@@ -1712,13 +1719,12 @@ function mayCallLoadedTest(call, loaders) {
     const third = inputNodes([args[2]], { nested: false });
     if (second.some((node) => isFunction(node))) return true;
     if (third.some((node) => node.type === "NumericLiteral")) return true;
-    // Imported options can hide the timeout from this module's AST.
-    if (second.some((node) => isModuleSpecifier(node))) return true;
+    // Options can come from the same import as the test API. A call to an
+    // imported helper, however, does not make its return value an import.
     if (
-      second.some(
-        (node) => node.type === "MemberExpression" || node.type === "OptionalMemberExpression",
-      ) &&
-      inputNodes([args[1]]).some((node) => isModuleSpecifier(node))
+      inputNodes([args[1]], { stopAtCalls: true }).some(
+        (node) => isModuleSpecifier(node) || loaders.has(node) || dynamicImportSource(node),
+      )
     )
       return true;
   }
@@ -1830,9 +1836,8 @@ function scanScope(ctx, files, setupFiles, globalSetupFiles = [], known = new Se
     const module = ctx.load(file);
     for (const specifier of module.loads) {
       const target = ctx.resolve(file, specifier);
-      const resource = /^\.\.?\//.test(specifier)
-        ? resolve(ctx.root, dirname(file), specifier.replace(/\?.*$/, ""))
-        : undefined;
+      const path = relativeImportPath(specifier);
+      const resource = path && resolve(ctx.root, dirname(file), path);
       if (
         !target &&
         !(resource && existsSync(resource) && !CODE.test(resource)) &&
@@ -3734,19 +3739,54 @@ async function selftest() {
       "test/api.ts": 'export * from "./fixture";',
       "test/fixture.ts": 'export { test as run } from "vitest";',
     };
-    const generatedChunk = "web/.svelte-kit/cloudflare-tmp/worker/server/chunks/site-shell.js";
-    const output = {
-      ...dataEntry,
-      [generatedChunk]: 'import { it } from "vitest"; it("generated", () => {}, 1931);',
-    };
-    check("unreferenced Kit build output is outside discovery", output, [], 0);
-    check(
-      "explicit imports of Kit output are still checked",
-      { ...output, "test/read.test.ts": `import "../${generatedChunk}";` },
-      [],
-      1,
-      [`${generatedChunk}:1 (1931 ms)`],
-    );
+    for (const generatedChunk of [
+      "web/.svelte-kit/cloudflare-tmp/worker/server/chunks/site-shell.js",
+      "dist/worker.js",
+    ]) {
+      const output = {
+        ...dataEntry,
+        [generatedChunk]: 'import { it } from "vitest"; it("generated", () => {}, 1931);',
+      };
+      check(`unreferenced ${generatedChunk} is outside discovery`, output, [], 0);
+      check(
+        `explicit imports of ${generatedChunk} are still checked`,
+        { ...output, "test/read.test.ts": `import "../${generatedChunk}";` },
+        [],
+        1,
+        [`${generatedChunk}:1 (1931 ms)`],
+      );
+    }
+    for (const suffix of ["", "?variant", "#variant"]) {
+      check(
+        `bundle discovery follows a fixture import with ${suffix || "no suffix"}`,
+        {
+          ...reexport,
+          "test/ledger-hop.mjs": [
+            `import { run } from "./api.ts${suffix}";`,
+            'run("marker", () => {}, 1739);',
+          ].join("\n"),
+        },
+        [],
+        1,
+        ["test/ledger-hop.mjs:2 (1739 ms)"],
+      );
+    }
+    for (const options of ["opts", "{ ...opts }", "opts ?? {}"]) {
+      check(
+        `bundle discovery follows ${options} from the same dynamic import as the test API`,
+        {
+          ...reexport,
+          "test/api.ts": 'export * from "./fixture"; export const opts = { timeout: 1861 };',
+          "test/ledger-hop.mjs": [
+            "const { run, opts } = await import(process.env.FIXTURE);",
+            `run("marker", ${options}, () => {});`,
+          ].join("\n"),
+        },
+        [],
+        2,
+        ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+      );
+    }
     for (const [label, consumer] of [
       [
         "aliased createRequire",
@@ -3878,6 +3918,7 @@ async function selftest() {
           'async function read() { const path = "./other"; return import(path); }',
           "const worker = await import(process.env.WORKER);",
           'worker.send("ping", data, callback); console.log("count", data, 42);',
+          'worker.send("ping", worker.encode(data), callback);',
           'const options = { retries: 2 }; worker.send("ping", data, options);',
           'const factory = makeService(); const send = factory(key); send("ping", () => {}, 50);',
         ].join("\n"),
