@@ -14,13 +14,13 @@ import { safeRequestId } from "./request-log";
 
 export const HOME_GUEST_CACHE_TTL_MS = 60_000;
 
-type UpcomingEntry = {
+type ReadOrder = { gen: number; sequence: number };
+type UpcomingEntry = ReadOrder & {
   value: HomeUpcomingMerged;
   expiresAt: number;
-  gen: number;
   eventsRev: string | undefined;
 };
-type FeaturedEntry = { value: PublishedFeatured[]; expiresAt: number; gen: number };
+type FeaturedEntry = ReadOrder & { value: PublishedFeatured[]; expiresAt: number };
 
 const upcomingByUrl = new Map<string, UpcomingEntry>();
 const featuredByUrl = new Map<string, FeaturedEntry>();
@@ -28,6 +28,20 @@ const upcomingByDb = new WeakMap<object, UpcomingEntry>();
 const featuredByDb = new WeakMap<object, FeaturedEntry>();
 
 let generation = 0;
+let nextSequence = 0;
+
+function trackRead() {
+  // Retirements count from the miss, but transaction setup can reorder the selects.
+  const order = { gen: generation, sequence: 0 };
+  function onSelect() {
+    order.sequence = ++nextSequence;
+  }
+  return { order, onSelect };
+}
+
+function canPublish(order: ReadOrder, current: ReadOrder | undefined): boolean {
+  return order.gen === generation && order.sequence > (current?.sequence ?? 0);
+}
 
 type EnvWithAdminDb = Env & { ADMIN_DB?: Db };
 
@@ -92,12 +106,13 @@ function storeUpcomingMemory(
   injected: Db | undefined,
   value: HomeUpcomingMerged,
   eventsRev: string | undefined,
-  genAtStart?: number,
+  order: ReadOrder,
 ): void {
   if (value.unavailable || value.discordFailed) return;
-  if (genAtStart !== undefined && genAtStart !== generation) return;
+  const current = injected ? upcomingByDb.get(injected) : upcomingByUrl.get(key);
+  if (!canPublish(order, current)) return;
   const expiresAt = Date.now() + HOME_GUEST_CACHE_TTL_MS;
-  const entry = { value, expiresAt, gen: generation, eventsRev };
+  const entry = { value, expiresAt, ...order, eventsRev };
   if (injected) upcomingByDb.set(injected, entry);
   else upcomingByUrl.set(key, entry);
 }
@@ -116,11 +131,12 @@ function storeFeaturedMemory(
   key: string,
   injected: Db | undefined,
   value: PublishedFeatured[],
-  genAtStart?: number,
+  order: ReadOrder,
 ): void {
   if (value.length === 0) return;
-  if (genAtStart !== undefined && genAtStart !== generation) return;
-  const entry = { value, expiresAt: Date.now() + HOME_GUEST_CACHE_TTL_MS, gen: generation };
+  const current = injected ? featuredByDb.get(injected) : featuredByUrl.get(key);
+  if (!canPublish(order, current)) return;
+  const entry = { value, expiresAt: Date.now() + HOME_GUEST_CACHE_TTL_MS, ...order };
   if (injected) featuredByDb.set(injected, entry);
   else featuredByUrl.set(key, entry);
 }
@@ -145,15 +161,15 @@ export async function cachedHomeUpcoming(
     const hit = readUpcomingMemory(key, injected, eventsRev);
     if (hit) return hit;
   } catch {}
-  const genAtStart = generation;
+  const { order, onSelect } = trackRead();
   let value: HomeUpcomingMerged;
   try {
-    value = await loadHomeUpcomingMerged(openDb, getDiscordSource, now, requestId);
+    value = await loadHomeUpcomingMerged(openDb, getDiscordSource, now, requestId, onSelect);
   } catch {
     return { items: [], unavailable: true, discordFailed: false };
   }
   try {
-    storeUpcomingMemory(key, injected, value, eventsRev, genAtStart);
+    storeUpcomingMemory(key, injected, value, eventsRev, order);
   } catch {}
   return value;
 }
@@ -183,12 +199,12 @@ export async function cachedFeatured(
     const hit = readFeaturedMemory(key, injected);
     if (hit) return visibleAt(hit);
   } catch {}
-  const genAtStart = generation;
+  const { order, onSelect } = trackRead();
   let value: PublishedFeatured[];
   try {
     const db = await openDb();
     const status = { saturated: false };
-    value = db ? await listPublishedFeatured(db, now, status) : [];
+    value = db ? await listPublishedFeatured(db, now, status, onSelect) : [];
     if (db && status.saturated) return await listVisibleFeatured(db, now, true);
   } catch {
     console.warn("Home featured unavailable; serving the fallback.", {
@@ -198,7 +214,7 @@ export async function cachedFeatured(
     return [];
   }
   try {
-    storeFeaturedMemory(key, injected, value, genAtStart);
+    storeFeaturedMemory(key, injected, value, order);
   } catch {}
   return visibleAt(value);
 }

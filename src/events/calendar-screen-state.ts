@@ -26,6 +26,7 @@ export interface CalendarScreenStateInput {
   pastMayBeTruncated?: boolean;
   monthReadMayBeIncomplete?: boolean;
   zone: string;
+  discordZone?: string;
   now: Date;
   totalPages: number;
   emptyState: CalendarEmptyState;
@@ -51,6 +52,7 @@ export function deriveCalendarScreenState({
   pastMayBeTruncated = past.length >= EVENTS_PAST_DRAWER_LIMIT,
   monthReadMayBeIncomplete = false,
   zone,
+  discordZone = zone,
   now,
   totalPages,
   emptyState,
@@ -88,7 +90,7 @@ export function deriveCalendarScreenState({
         pushDay(day, e);
       }
     } else {
-      pushDay(wallDateIso(e.startsAt, rowZone(e, zone)), e);
+      pushDay(wallDateIso(e.startsAt, rowZone(e, discordZone)), e);
     }
   }
   if (showPast) {

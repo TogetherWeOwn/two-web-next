@@ -87,7 +87,7 @@ Legacy-only aliases ([TOG-11156](/TOG/issues/TOG-11156)); request proof:
 `test/legacy-redirects.test.ts`. Post-cutover vanity aliases; request proof:
 `test/vanity-redirects.test.ts`. GET and automatic HEAD share this behavior.
 
-| Legacy method + Hono pattern | Status | Location | Query policy |
+| Legacy method + path pattern | Status | Location | Query policy |
 |---|---|---|---|
 | `GET /admin/events/create` | 301 | `/admin/events/new` | Drop all |
 | `GET /admin/events/:key/edit` | 301 | `/admin/events/:key` | Drop all |

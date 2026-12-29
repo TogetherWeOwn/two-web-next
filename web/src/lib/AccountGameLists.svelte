@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { AccountGameLists, SavedEdition } from "../../../src/games/account-lists";
-import { gameOfferHref } from "../../../src/games/offer-selection";
+import { gameOfferHref } from "../../../src/games/offer-link";
 
 let {
   lists,
@@ -15,7 +15,7 @@ let {
   notSaved: boolean;
   alertsEnabled?: boolean;
   emailEnabled?: boolean;
-  emailStatus?: "off" | "pending" | "confirmed";
+  emailStatus?: "off" | "pending" | "expired" | "confirmed";
 } = $props();
 const canSelectEmail = $derived(emailEnabled && emailStatus === "confirmed");
 const dollars = (cents: number) => (cents / 100).toFixed(2);
@@ -53,6 +53,8 @@ const sections = $derived([
     <h3 id="alert-email-heading">Email price alerts</h3>
     {#if emailStatus === "pending"}
       <p class="profile-hint">Waiting for email confirmation. The link expires after seven days.</p>
+    {:else if emailStatus === "expired"}
+      <p class="profile-hint">The confirmation link expired. Turn off email price alerts to remove the saved address.</p>
     {:else if emailStatus === "confirmed"}
       <p class="profile-hint">{canSelectEmail ? "Email confirmed. Choose Email on the wishlist alerts you want to receive." : "Email confirmed. Email delivery is paused."}</p>
     {/if}
@@ -119,6 +121,7 @@ const sections = $derived([
             <a href="/games/{game.slug}">{game.name}</a>
             <form method="post" action="/account/games">
               <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
+              <input type="hidden" name="from" value={section.key} />
               <button type="submit" class="btn secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
             </form>
             {#if alertsEnabled && section.key === "wishlist"}
@@ -197,11 +200,20 @@ const sections = $derived([
     </ul>
   {/if}
   <h3 id="account-games-owned">Owned on Steam</h3>
-  {#if lists.owned.length === 0}
-    <p>No owned catalog games yet. Owned games come from Steam library sync.</p>
+  {#if lists.owned.complete}
+    {#if lists.owned.games.length === 0}
+      <p>No owned catalog games yet. Owned games come from Steam library sync.</p>
+    {:else}
+      <ul aria-labelledby="account-games-owned">
+        {#each lists.owned.games as game (game.igdbId)}
+          <li><a href="/games/{game.slug}">{game.name}</a></li>
+        {/each}
+      </ul>
+    {/if}
   {:else}
-    <ul aria-labelledby="account-games-owned">
-      {#each lists.owned as game (game.igdbId)}
+    <p id="account-games-owned-note" class="profile-hint">Showing the first {lists.owned.shown.length} games by playtime. More owned games are not shown.</p>
+    <ul aria-labelledby="account-games-owned" aria-describedby="account-games-owned-note">
+      {#each lists.owned.shown as game (game.igdbId)}
         <li><a href="/games/{game.slug}">{game.name}</a></li>
       {/each}
     </ul>

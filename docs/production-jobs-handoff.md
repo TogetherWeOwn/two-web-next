@@ -100,7 +100,8 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
     key and its origin, put the same way with `--env production`. Follow
     [Set, rotate and read back](./jobs-handoff.md#set-rotate-and-read-back)
     for rotation, and [Turn delivery off](./jobs-handoff.md#turn-delivery-off)
-    with `--env production` to stop delivery. Production Jobs leaves automatic
+    with `env.production.vars` and `--env production` to stop delivery. Deleting
+    `DISCORD_BOT_TOKEN` stops Discord only. Production Jobs leaves automatic
     Workers Traces disabled. Discord member and DM channel IDs appear in URL
     paths, so query-string redaction alone cannot protect them in fetch spans.
 
@@ -405,9 +406,9 @@ Later production trigger changes go through [runbook.md](./runbook.md)
 ("Production trigger reconciliation"), which reconciles only the changed
 trigger kind without touching the apex.
 
-Jobs deploys with every merge to `main`, after the
+Jobs deploys with every production deploy, after the
 [release gate](operations/03_release.md#production-release-gate). `deploy-production.yml`
-deploys it last. When the merge changes Jobs, record the run and the Jobs version before
+deploys it last. When the deploy changes Jobs, record the run and the Jobs version before
 and after, and watch Jobs and Web health for at least 30 minutes. The inputs named below belonged to
 `production-jobs-release.yml`, which was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 

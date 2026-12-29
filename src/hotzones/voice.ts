@@ -18,6 +18,14 @@ const read = cachedRead<VoiceHours>("hotzones.voice", { state: "unavailable" }, 
   return voiceHours(rows);
 });
 
+function coordinate(value: unknown, limit: number): number {
+  const n = typeof value === "string" && /^\d+(?:\.0+)?$/.test(value) ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= limit) {
+    throw new Error("VoiceHeatMalformed");
+  }
+  return n;
+}
+
 export function voiceHours(rows: Record<string, unknown>[]): VoiceHours {
   if (rows.length !== 168) throw new Error("VoiceHeatIncomplete");
   // The bot decides once for the whole grid, so every row says the same.
@@ -26,7 +34,9 @@ export function voiceHours(rows: Record<string, unknown>[]): VoiceHours {
     Array.from({ length: 24 }),
   );
   for (const row of rows) {
-    const [dow, hour, average] = [Number(row.dow), Number(row.hour), row.avg_in_voice];
+    const dow = coordinate(row.dow, 7);
+    const hour = coordinate(row.hour, 24);
+    const average = row.avg_in_voice;
     // The bot counts weekdays from Monday and this site counts them from Sunday.
     const day = cells[(dow + 1) % 7];
     if (day && typeof average === "number" && average >= 0) {

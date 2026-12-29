@@ -5,8 +5,7 @@ import {
   validParamName,
   validUtmValue,
 } from "./affiliate-options";
-import { httpsUrl, humbleImpactUrl, merchantProductUrl } from "./deal-links";
-import { DEAL_STORES } from "./deal-prices";
+import { DEAL_STORES, httpsUrl, humbleImpactUrl, merchantProductUrl } from "./deal-links";
 
 export type AffiliateConfig = Pick<
   typeof storeAffiliateConfigs.$inferSelect,

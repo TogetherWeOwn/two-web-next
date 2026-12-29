@@ -145,7 +145,7 @@ async function seed(sql: postgres.Sql) {
     await sql`INSERT INTO agent_event_grants
       (id, agent_id, company_id, guild_id, verifier_hash, max_events, expires_at, disabled_at, created_at, updated_at)
       VALUES (${event.grant_id}, ${`fixture-agent-${index}`}, 'fixture-company', 'fixture-guild',
-        ${String(index + 1).repeat(64)}, ${index + 1}, '2027-01-01T00:00:00Z',
+        ${String(index + 1).repeat(64)}, ${index + 1}, now() + interval '1 day',
         ${index === 2 ? "2026-02-01T00:00:00Z" : null}, ${event.created_at}, ${event.updated_at})`;
     await sql`INSERT INTO agent_events
       (event_key, agent_grant_id, proof_marker, agent_version, status, title, game, description,

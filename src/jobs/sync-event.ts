@@ -8,7 +8,14 @@ import {
 } from "./queue-error";
 import { admitRetryDelay, MAX_RETRY_DELAY_SECONDS } from "./retry-delay";
 import { BotTerminalError, BotTransportError, SyncRetryPersistenceError } from "./types";
-import type { BotClient, BotFailure, EventStore, SyncAttempt, UniqueLock } from "./types";
+import type {
+  BotClient,
+  BotFailure,
+  EventStore,
+  SyncAttempt,
+  TerminalEventStore,
+  UniqueLock,
+} from "./types";
 import { safeRequestId } from "../request-log";
 import {
   refusalRetryCode,
@@ -138,6 +145,16 @@ export async function dispatchSyncEvent(
     throw err;
   }
   return true;
+}
+
+export function settleSyncFailure(
+  events: EventStore | TerminalEventStore,
+  idempotencyKey: string,
+  reason: string,
+): Promise<void> {
+  return "atomicTerminalReason" in events
+    ? events.failSync({ idempotencyKey, reason })
+    : events.failSync(idempotencyKey);
 }
 
 /** Carrier tries and request tries are separate: retiring a carrier cannot resolve an ambiguous request. */

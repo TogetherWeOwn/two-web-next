@@ -1,7 +1,13 @@
 import { readResponseJson } from "../../lib/response-body.mjs";
 import type { JobsEnv } from "../env";
-import { httpsUrl, humbleImpactUrl, merchantHttpsUrl, merchantProductUrl } from "./deal-links";
-import type { DealStore, StorePrice } from "./deal-prices";
+import {
+  type DealStore,
+  httpsUrl,
+  humbleImpactUrl,
+  merchantHttpsUrl,
+  merchantProductUrl,
+} from "./deal-links";
+import type { StorePrice } from "./deal-prices";
 
 const LIMIT = 12;
 const MINUTES_30 = 30 * 60 * 1000;

@@ -72,8 +72,9 @@ export function missingRequiredSecrets(names) {
   return REQUIRED_PRODUCTION_SECRETS.filter((name) => !names.has(name));
 }
 
-export function checkProductionSecrets(stdout) {
-  const missing = missingRequiredSecrets(parseSecretNames(stdout));
+// `adding`: names that this deploy uploads, checked by ci/web-secret-updates.mjs.
+export function checkProductionSecrets(stdout, adding = []) {
+  const missing = missingRequiredSecrets(new Set([...parseSecretNames(stdout), ...adding]));
   if (missing.length > 0) {
     throw new Error(`Missing production Worker secret(s): ${missing.join(", ")}`);
   }
@@ -210,7 +211,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         await verifyOrdinaryLedger(JSON.parse(versionJson));
       console.log(`Rollback target version secrets present: ${present.join(", ")}`);
     } else {
-      const present = checkProductionSecrets(listProductionSecretJson());
+      const adding = process.argv[2] === "--adding" ? (process.argv[3] ?? "").split(/[\s,]+/) : [];
+      const present = checkProductionSecrets(listProductionSecretJson(), adding);
       console.log(`Production Worker secrets present: ${present.join(", ")}`);
     }
   } catch (error) {
