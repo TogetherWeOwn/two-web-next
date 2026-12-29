@@ -362,7 +362,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("hides a member the bot hides from event rows, ranks and counts for both scopes", async () => {
       const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
-      const GUILD = "326474832151838730";
+      const GUILD = "100000000000000001";
       try {
         await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
         await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
@@ -376,7 +376,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           DISCORD_GUILD_ID: GUILD,
           BOT_READS: bot.readDb(),
         } as never;
-        const board = async (scopeParam: string | null) => {
+        const board = async (scopeParam: string | null, viewer = MODERATOR.userId) => {
           let vouched: string | undefined;
           const response = await memberReadResponse(
             { method: "GET", route: "/leaderboards/members" },
@@ -384,14 +384,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
               resource: "leaderboard",
               action: "list",
               route: "leaderboards.members",
-              viewer: MODERATOR.userId,
+              viewer,
             },
             (entry) => recordAccess(fixture.db, entry),
             async () =>
               Response.json(
                 await loadMembersBoardData({
                   env,
-                  session: { status: "authenticated", userId: MODERATOR.userId, member: true },
+                  session: { status: "authenticated", userId: viewer, member: true },
                   seasonParam: null,
                   scopeParam,
                   activityParam: null,
@@ -406,9 +406,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
           );
           return { status: response.status, body: await response.text() };
         };
-        const rows = async (scope: string | null) =>
-          JSON.parse((await board(scope)).body).rows.map(
-            (row: { rank: number; username: string }) => [row.rank, row.username],
+        const rows = async (scope: string | null, viewer = MODERATOR.userId) =>
+          JSON.parse((await board(scope, viewer)).body).rows.map(
+            (row: { rank: number; username: string; count: number }) => [
+              row.rank,
+              row.username,
+              row.count,
+            ],
           );
 
         expect((await board(null)).status).toBe(503);
@@ -419,17 +423,46 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await board(null)).status).toBe(503);
         await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
         const both = [
-          [1, SUBJECT.username],
-          [2, MODERATOR.username],
+          [1, SUBJECT.username, 1],
+          [2, MODERATOR.username, 1],
         ];
         expect(await rows(null)).toEqual(both);
         expect(await rows("relative")).toEqual(both);
 
         await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
         for (const scope of [null, "relative"]) {
-          expect(await rows(scope)).toEqual([[1, MODERATOR.username]]);
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
           expect((await board(scope)).body).not.toContain(SUBJECT.userId);
         }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        // Overlapping bot hide and website opt-out: clearing either alone keeps the member hidden.
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: true })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        await bot.sql`delete from web_v1.leaderboard_hidden_members where member_id = ${SUBJECT.userId}`;
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: false })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        expect(await rows(null)).toEqual(both);
+        expect(await rows("relative", SUBJECT.userId)).toEqual(both);
       } finally {
         await bot.dispose();
       }
@@ -555,6 +588,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("ranks all-time Sparks after website opt-outs and membership checks without serializing IDs", async () => {
       const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const GUILD = "100000000000000001";
       const erased = "100000000000000109";
       try {
         await bot.sql`
@@ -564,7 +598,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         `;
         await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
         await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
-        await bot.sql`insert into web_v1.leaderboard_visibility values ('326474832151838730', false)`;
+        await bot.sql`insert into web_v1.leaderboard_visibility values (${GUILD}, false)`;
         await bot.sql`
           insert into web_v1.voice_seeding_leaderboard values
             ('all', ${MEMBER.userId}, 5), ('all', ${SUBJECT.userId}, 5),
@@ -576,7 +610,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .values({ userId: MODERATOR.userId, leaderboardOptOut: true });
         const web = observeMemberReads(fixture.db);
         const board = observeMemberReads(bot.readDb() as unknown as typeof web);
-        await expect(readSparksRanking(web, board, "326474832151838730")).rejects.toThrow(
+        await expect(readSparksRanking(web, board, GUILD)).rejects.toThrow(
           "Leaderboard hides are unknown",
         );
         await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
@@ -600,7 +634,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
                 activityParam: null,
                 setHeaders: () => {},
                 dbForFn: async () => web,
-                loadSparksRankingFn: () => readSparksRanking(web, board, "326474832151838730"),
+                loadSparksRankingFn: () => readSparksRanking(web, board, GUILD),
               }),
             ),
         );

@@ -176,7 +176,11 @@ per second, the ops-token shape in
 token takes an attempt before the digest comparison and a match refunds it,
 so only failures drain a client; an exhausted budget answers the same 404
 before any comparison runs. It is DB-free and is not a `web_throttle_hits`
-bucket, so it never appears in the bucket tables above.
+bucket, so it never appears in the bucket tables above. `GET /leaderboards/discord-sync`
+in [`src/leaderboards/discord-sync.ts`](../src/leaderboards/discord-sync.ts) uses the
+same DB-free per-client, per-isolate token-bucket shape (60 burst, refilling 2 per
+second) before opening either database client, returning 429 with `Retry-After` and
+`{ "list": null }` when exhausted.
 
 ## Prune and storage bound
 
