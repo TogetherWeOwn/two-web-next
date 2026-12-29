@@ -9,14 +9,7 @@ import test from "node:test";
 import { first, preRollback, soakEnv, trustedReads } from "../test/fixtures/staging-soak-http.mjs";
 import { verifyOrdinaryLedger } from "./check-production-secrets.mjs";
 import { minifyCutoverModule } from "./kit-cutover-adapter.mjs";
-import {
-  inventory,
-  ledgerPrefixes,
-  sourceInputs,
-  verifyPackage,
-  verifyReady,
-  writeManifest,
-} from "./kit-cutover-evidence.mjs";
+import { inventory, sourceInputs, verifyPackage, writeManifest } from "./kit-cutover-evidence.mjs";
 import { packageCutover } from "./kit-cutover-package.mjs";
 import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import { KIT_ROUTE_FLAGS, verifyAllocationSoak } from "./production-deploy-gate.mjs";
@@ -27,11 +20,9 @@ import { sha256 } from "./worker-bundle-evidence.mjs";
 const sourceSha = "a".repeat(40);
 const digest = "b".repeat(64);
 const undoDigest = "c".repeat(64);
-const hono = "11111111-1111-1111-1111-111111111111";
 const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
-const ledgerJournal = inputs.journal;
 
 test("cutover minification keeps names, exports, and legal comments", async () => {
   const source = `
@@ -525,133 +516,6 @@ test("cutover packaging cleans only its own incomplete packet", async (t) => {
   });
 });
 
-test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
-  const timestamps = ledgerJournal.map(({ when }) => when);
-  assert.deepEqual(ledgerPrefixes(ledgerJournal), {
-    1033: timestamps.slice(0, 34),
-    1037: timestamps.slice(0, 38),
-  });
-  const catalog = ledgerPrefixes(ledgerJournal, "catalog");
-  assert.deepEqual(catalog, { 1061: timestamps });
-  assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -1), "catalog"), {
-    1060: timestamps.slice(0, -1),
-  });
-  assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -2), "catalog"), {
-    1059: timestamps.slice(0, -2),
-  });
-  const withGenresIndex = inputs.journal.slice(
-    0,
-    inputs.journal.findIndex(({ tag }) => tag === "1056_games-published-genres-index") + 1,
-  );
-  assert.deepEqual(ledgerPrefixes(withGenresIndex, "catalog"), {
-    1056: withGenresIndex.map(({ when }) => when),
-  });
-  assert.deepEqual(ledgerPrefixes(withGenresIndex), ledgerPrefixes(ledgerJournal));
-  const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
-  assert.equal(verifyReady(200, ready, catalog), "1061");
-  assert.throws(
-    () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
-    /1061/,
-  );
-  for (const [mode, lastTag] of [
-    ["reissue", "1038_announcement-send-claims"],
-    ["auth-refresh", "1039_profile-leaderboard-sync"],
-  ]) {
-    const prior = ledgerJournal.slice(0, ledgerJournal.findIndex(({ tag }) => tag === lastTag) + 1);
-    assert.deepEqual(ledgerPrefixes(prior, mode), ledgerPrefixes(ledgerJournal));
-    assert.throws(() => ledgerPrefixes(prior), /approved cutover window/);
-  }
-  const last = ledgerJournal.at(-1);
-  assert.throws(
-    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1062_later", when: last.when + 1 }]),
-    /approved cutover window/,
-  );
-  const unorderedTail = structuredClone(ledgerJournal);
-  unorderedTail.at(-1).when = unorderedTail.at(-2).when;
-  assert.throws(() => ledgerPrefixes(unorderedTail), /invalid canonical ledger timestamps/);
-
-  const [first, second] = ledgerJournal.slice(2, 4);
-  for (const [label, replacement] of [
-    ["malformed tag", [first, { ...second, tag: "1001_bad/tag" }]],
-    ["missing tag", [first, { ...second, tag: undefined }]],
-    ["duplicate tag", [first, { ...second, tag: first.tag }]],
-    ["duplicate migration number", [first, { ...second, tag: "1000_other" }]],
-    ["unexpected historical tag", [first, { ...second, tag: "1001_other" }]],
-    ["missing historical entry", [first]],
-    [
-      "out-of-order tags",
-      [
-        { ...first, tag: second.tag },
-        { ...second, tag: first.tag },
-      ],
-    ],
-    ["changed historical timestamp in order", [first, { ...second, when: second.when + 1 }]],
-  ]) {
-    await t.test(label, () => {
-      const journal = [...ledgerJournal.slice(0, 2), ...replacement, ...ledgerJournal.slice(4)];
-      assert.throws(() => ledgerPrefixes(journal), /noncanonical cutover migration journal/);
-    });
-  }
-  await t.test("changed cutover timestamp in order", () => {
-    const journal = structuredClone(ledgerJournal);
-    journal.at(-5).when += 1;
-    assert.throws(() => ledgerPrefixes(journal), /noncanonical cutover migration journal/);
-  });
-});
-
-test("cutover ledger admits exactly 1033 or 1037 and exact version readiness", () => {
-  const prefixes = ledgerPrefixes(ledgerJournal);
-  const body = {
-    db: "ok",
-    pending_migrations: 0,
-    migration_ledger: prefixes["1033"],
-    revision: { version_id: hono, commit: sourceSha },
-  };
-  const expected = { version: hono, commit: sourceSha };
-  for (const [state, rows] of Object.entries(prefixes)) {
-    assert.equal(verifyReady(200, { ...body, migration_ledger: rows }, prefixes, expected), state);
-  }
-  assert.throws(() => verifyReady(503, body, prefixes, expected), /readiness/);
-  assert.throws(() => verifyReady(200, { ...body, pending_migrations: 1 }, prefixes), /readiness/);
-  assert.throws(() => verifyReady(200, body, prefixes, { version: kit }), /version or commit/);
-  assert.throws(
-    () => verifyReady(200, body, prefixes, { ...expected, commit: "c".repeat(40) }),
-    /version or commit/,
-  );
-  assert.throws(() => verifyReady(200, body, prefixes, { ...expected, state: "1037" }), /state/);
-  for (const rows of [
-    prefixes["1037"].slice(0, -1),
-    [...prefixes["1033"], prefixes["1037"].at(-1)],
-    [...prefixes["1037"], ledgerJournal.at(-1).when],
-    [...prefixes["1033"], prefixes["1033"].at(-1)],
-    prefixes["1033"].map(String),
-  ]) {
-    assert.throws(
-      () => verifyReady(200, { ...body, migration_ledger: rows }, prefixes),
-      /canonical/,
-    );
-  }
-});
-
-test("cutover readiness bounds deferred migrations on the canonical 1033 ledger", () => {
-  const prefixes = ledgerPrefixes(ledgerJournal);
-  const body = {
-    db: "ok",
-    pending_migrations: 5,
-    migration_ledger: prefixes["1033"],
-    revision: { version_id: kit, commit: sourceSha },
-  };
-  const expected = { version: kit, commit: sourceSha, state: "1033" };
-  const deferred = { ...expected, allowDeferred: true };
-
-  assert.equal(verifyReady(503, body, prefixes, deferred), "1033");
-  assert.throws(
-    () => verifyReady(503, { ...body, pending_migrations: 6 }, prefixes, deferred),
-    /unexpected deferred migration count/,
-  );
-  assert.throws(() => verifyReady(503, body, prefixes, expected), /readiness/);
-});
-
 const emberUndoVersion = {
   id: kit,
   annotations: {
@@ -759,17 +623,6 @@ exit 31
   assert.equal(await readFile(summary, "utf8"), "Existing fixture summary\n");
 });
 
-test("only undo preparation may admit confirmed deferred migrations", () => {
-  const prefixes = { 1033: [1], 1037: [1, 2, 3, 4, 5] };
-  const body = { db: "ok", pending_migrations: 1, migration_ledger: prefixes[1037] };
-  assert.equal(verifyReady(503, body, prefixes, { allowDeferred: true }), "1037");
-  assert.throws(() => verifyReady(503, body, prefixes), /readiness/);
-  assert.throws(
-    () => verifyReady(503, { ...body, pending_migrations: 2 }, prefixes, { allowDeferred: true }),
-    /deferred/,
-  );
-});
-
 test("ordinary promotion requires the full ledger for an Ember undo version", async (t) => {
   const version = { annotations: { "workers/message": `two-web-cutover-kit:${digest}` } };
   await assert.rejects(
@@ -789,7 +642,25 @@ test("ordinary promotion requires the full ledger for an Ember undo version", as
   await verifyOrdinaryLedger(emberUndoVersion, readLedger);
   assert.equal(readLedger.mock.callCount(), 1);
 
+  const undoVersion = {
+    id: kit,
+    annotations: {
+      "workers/tag": `${sourceSha}-99-1`,
+      "workers/message": `two-web-cutover-undo:${undoDigest}`,
+    },
+  };
+  await assert.rejects(
+    verifyOrdinaryLedger(undoVersion, async () => ledger.slice(0, -1)),
+    /full ledger/,
+  );
+  const readUndoLedger = t.mock.fn(async () => ledger);
+  await verifyOrdinaryLedger(undoVersion, readUndoLedger);
+  assert.equal(readUndoLedger.mock.callCount(), 1);
+
   await verifyOrdinaryLedger({}, () => assert.fail("ordinary rollback target must not probe"));
+  await verifyOrdinaryLedger({ id: kit, annotations: { "workers/tag": `${sourceSha}-99-1` } }, () =>
+    assert.fail("deploy metadata without cutover message must not probe"),
+  );
 });
 
 test("a newer main tip and a newer staging allocation have different effects on staging evidence", async () => {

@@ -11,6 +11,7 @@
     "typecheck": "node ci/build-leaf-css.mjs && node ci/build-events-css.mjs && tsc --noEmit && tsc --noEmit -p ci/tsconfig.json",
     "test": "npm run generate:first-party && vitest run",
     "test:unit": "node ci/test-unit.mjs",
+    "test:cutover-evidence": "node --test ci/kit-cutover-evidence.test.mjs",
     "e2e": "NODE_OPTIONS=--import=tsx playwright test",
     "e2e:staging": "playwright test --config playwright.staging.config.ts",
     "e2e:watch": "playwright test --config playwright.watch.config.ts",
