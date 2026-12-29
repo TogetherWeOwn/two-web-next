@@ -111,7 +111,9 @@ case "$*" in
 esac`,
   curl: `for url; do :; done
 case "$*" in
-  *--dump-header*) if [ -e "$T/gate" ] && [ "\${url#*com}" != "$BYPASS" ]; then printf 'HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n'
+  *--dump-header*) if [ -n "$CUSTOM_HEADERS" ]; then printf '%b' "$CUSTOM_HEADERS"
+    elif [ -e "$T/gate" ] && [ "\${url#*com}" != "$BYPASS" ]; then
+      printf 'HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n'
     else printf 'HTTP/2 302 \\r\\nlocation: /auth/discord\\r\\n'; fi ;;
   *'Cloudflare-Workers-Version-Overrides: two-web-next-production="${NEW}"'*/leaderboards/discord-sync)
     tail -1 "$T/steps" | grep -q "${NEW}@" && [ "$BOT" != down ] || exit 22
@@ -195,6 +197,107 @@ test("a deploy stops before the migration unless the gate answers every address"
     assert.deepEqual(stopped.steps, []);
   }
   assert.equal(run(t, ["scripts/leaderboard-gate.sh", "verify"]).ok, false);
+});
+
+test("verify rejects cached waiting/passed/withheld responses and cacheable passed responses", (t) => {
+  const rejected = [
+    [
+      "waiting with age",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nAge: 1\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "waiting with HIT",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: HIT\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "waiting with STALE",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: STALE\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "waiting with REVALIDATED",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: REVALIDATED\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "waiting with UPDATING",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: UPDATING\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "passed public max-age",
+      "HTTP/2 200 \\r\\nCache-Control: public, max-age=60\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "passed public s-maxage",
+      "HTTP/2 200 \\r\\nCache-Control: public, s-maxage=30\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    ["passed missing cache-control", "HTTP/2 200 \\r\\nX-Leaderboard-Gate: passed\\r\\n"],
+    [
+      "passed private max-age",
+      "HTTP/2 200 \\r\\nCache-Control: private, max-age=60\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "passed private no-store plus max-age",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store, max-age=1\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "passed split cache-control with public",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCache-Control: public\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "passed with age",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nAge: 5\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "passed with HIT",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: HIT\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "withheld with age",
+      "HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nAge: 1\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+    [
+      "withheld with HIT",
+      "HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: HIT\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+    [
+      "withheld with 200",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+    [
+      "withheld public",
+      "HTTP/2 503 \\r\\nCache-Control: public, max-age=60\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+    ["missing gate header", "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\n"],
+    [
+      "conflicting gate headers",
+      "HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: passed\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+  ];
+  for (const [label, headers] of rejected) {
+    const res = run(t, ["scripts/leaderboard-gate.sh", "verify"], { CUSTOM_HEADERS: headers });
+    assert.equal(res.ok, false, label);
+  }
+  const accepted = [
+    [
+      "passed private no-store",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "passed no-store private DYNAMIC",
+      "HTTP/2 200 \\r\\nCache-Control: no-store, private\\r\\nCF-Cache-Status: DYNAMIC\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "waiting private no-store BYPASS",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: BYPASS\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "withheld 503 private no-store MISS",
+      "HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: MISS\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+  ];
+  for (const [label, headers] of accepted) {
+    const res = run(t, ["scripts/leaderboard-gate.sh", "verify"], { CUSTOM_HEADERS: headers });
+    assert.equal(res.ok, true, `${label}: ${res.stderr}`);
+  }
 });
 
 test("no visitor gets a version until it reads the bot's proof that its boards are withheld", (t) => {

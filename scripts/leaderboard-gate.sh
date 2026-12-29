@@ -19,20 +19,53 @@ targets=(
   "/%6Ceaderboards/members"
 )
 
-# The gate marks every answer. One it withheld must also be a private 503. "waiting"
-# is an older app's answer before the bot's migration 0511, which no cache may keep.
+# Require every cache-control header to carry private and no-store, with no
+# shared/time-based caching directive.
+private_no_store() {
+  local headers="$1" lines line has_private has_no_store
+  lines="$(grep '^cache-control:' <<<"$headers" || true)"
+  [ -n "$lines" ] || return 1
+  has_private=0
+  has_no_store=0
+  while IFS= read -r line; do
+    line="${line#cache-control:}"
+    if grep -qE '(^|[[:space:],])(public|s-maxage|max-age|immutable)([[:space:],=]|$)' <<<"$line"; then
+      return 1
+    fi
+    if grep -qE '(^|[[:space:],])private([[:space:],]|$)' <<<"$line"; then
+      has_private=1
+    fi
+    if grep -qE '(^|[[:space:],])no-store([[:space:],]|$)' <<<"$line"; then
+      has_no_store=1
+    fi
+  done <<<"$lines"
+  [ "$has_private" -eq 1 ] && [ "$has_no_store" -eq 1 ]
+}
+
+# Reject any response served from or revalidated via a cache.
+uncached() {
+  local headers="$1"
+  ! grep -q '^age:' <<<"$headers" &&
+    ! grep -qE '^cf-cache-status:[[:space:]]*(hit|stale|revalidated|updating)([[:space:]]|$)' <<<"$headers"
+}
+
+# The gate marks every answer. Every response must be uncached and strictly
+# private, no-store; withheld answers must also be 503. Reject missing or
+# conflicting gate headers.
 gated() {
-  local headers
+  local headers gate_lines gate_value
   headers="$(curl --silent --show-error --max-time 10 --path-as-is \
     --output /dev/null --dump-header - "$site$1" | tr -d '\r' | tr '[:upper:]' '[:lower:]')" || return 1
-  if grep -qx 'x-leaderboard-gate: passed' <<<"$headers"; then return 0; fi
-  if grep -qx 'x-leaderboard-gate: waiting' <<<"$headers"; then
-    grep -qx 'cache-control: private, no-store' <<<"$headers"
-    return
-  fi
-  grep -qx 'x-leaderboard-gate: withheld' <<<"$headers" &&
-    grep -qE '^http/[0-9.]+ 503' <<<"$headers" &&
-    grep -qx 'cache-control: private, no-store' <<<"$headers"
+  uncached "$headers" || return 1
+  private_no_store "$headers" || return 1
+  gate_lines="$(grep '^x-leaderboard-gate:' <<<"$headers" || true)"
+  [ "$(printf '%s\n' "$gate_lines" | sed '/^$/d' | wc -l)" -eq 1 ] || return 1
+  gate_value="$(sed -E 's/^x-leaderboard-gate:[[:space:]]*//; s/[[:space:]]+$//' <<<"$gate_lines")"
+  case "$gate_value" in
+    passed|waiting) return 0 ;;
+    withheld) grep -qE '^http/[0-9.]+ 503([[:space:]]|$)' <<<"$headers" ;;
+    *) return 1 ;;
+  esac
 }
 
 verify() {

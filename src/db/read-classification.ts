@@ -13,7 +13,9 @@ const fixedStatements = {
   "search-widget":
     'select "normalized_query", count(*), max("occurred_at") from "event_search_logs" where "event_search_logs"."result_count" = $1 group by "event_search_logs"."normalized_query" order by count(*) desc, "event_search_logs"."normalized_query" asc limit $2',
   "leaderboard-hides":
-    "select known.guild_id, hidden.member_id from web_v1.leaderboard_visibility known left join web_v1.leaderboard_hidden_members hidden on true where known.support_hides_confirmed",
+    "select known.guild_id, rev.hides_revision, hidden.member_id from web_v1.leaderboard_visibility known join web_v1.leaderboard_hide_revision rev on true left join web_v1.leaderboard_hidden_members hidden on true where known.support_hides_confirmed",
+  "leaderboard-hides-revision":
+    "select known.guild_id, rev.hides_revision from web_v1.leaderboard_visibility known join web_v1.leaderboard_hide_revision rev on true where known.support_hides_confirmed",
   timeouts:
     "select set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)",
 };

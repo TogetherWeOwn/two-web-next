@@ -63,6 +63,24 @@ describe("validateNonSensitiveRead accepts each intended shape", () => {
     allows("search-widget", SEARCH_WIDGET);
   });
 
+  it("leaderboard-hides and leaderboard-hides-revision accept only their fixed reads", () => {
+    const hides =
+      "select known.guild_id, rev.hides_revision, hidden.member_id from web_v1.leaderboard_visibility known join web_v1.leaderboard_hide_revision rev on true left join web_v1.leaderboard_hidden_members hidden on true where known.support_hides_confirmed";
+    const revision =
+      "select known.guild_id, rev.hides_revision from web_v1.leaderboard_visibility known join web_v1.leaderboard_hide_revision rev on true where known.support_hides_confirmed";
+    allows("leaderboard-hides", hides);
+    allows("leaderboard-hides-revision", revision);
+    refuses(
+      "leaderboard-hides",
+      hides.replace(" join web_v1.leaderboard_hide_revision rev on true", ""),
+    );
+    refuses("leaderboard-hides-revision", hides);
+    refuses(
+      "leaderboard-hides-revision",
+      revision.replace("where known.support_hides_confirmed", ""),
+    );
+  });
+
   it("fixed statements match after whitespace normalization", () => {
     allows(
       "timeouts",
