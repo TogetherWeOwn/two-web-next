@@ -1,5 +1,8 @@
 import { readdirSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { build } from "esbuild";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
@@ -314,11 +317,16 @@ async function signedSessionCookie(
   return header.split(";")[0] ?? "";
 }
 
+const bundleDirs: string[] = [];
+
 async function bundleKitModule<T>(entryRel: string): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "visibility-regressions-"));
+  bundleDirs.push(dir);
+  const outfile = join(dir, "bundle.mjs");
   const webLibRoot = resolve("web/src/lib");
-  const { outputFiles } = await build({
+  await build({
     entryPoints: [resolve(entryRel)],
-    write: false,
+    outfile,
     bundle: true,
     format: "esm",
     platform: "node",
@@ -411,9 +419,7 @@ async function bundleKitModule<T>(entryRel: string): Promise<T> {
       },
     ],
   });
-  return (await import(
-    `data:text/javascript;base64,${Buffer.from(outputFiles[0]!.contents).toString("base64")}`
-  )) as T;
+  return (await import(pathToFileURL(outfile).href)) as T;
 }
 
 let hooksMod: KitHooksModule;
@@ -448,9 +454,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete globalState[ENV_KEY];
+  await Promise.all(bundleDirs.map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 describe("Kit server-route visibility completeness (M03: #1647/#3520)", () => {
+  it("resolves relative asset URLs from a file-backed bundle", async () => {
+    const { asset } = await bundleKitModule<{ asset: URL }>(
+      "test/fixtures/visibility-module-url.ts",
+    );
+    expect(asset.protocol).toBe("file:");
+  });
+
   it("classifies every Kit server route file bidirectionally with zero unclassified routes", () => {
     const routesRoot = resolve("web/src/routes");
     const actual = listKitServerFiles(routesRoot, routesRoot);

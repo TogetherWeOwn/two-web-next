@@ -1859,7 +1859,7 @@ export function checkLedger(root, output = console) {
   return 0;
 }
 
-function selftest() {
+async function selftest() {
   const suite = mkdtempSync(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "timeout-ledger-"),
   );
@@ -1914,6 +1914,7 @@ function selftest() {
       code === expected && missing.length === 0,
       `exit ${code} (want ${expected}), missing ${JSON.stringify(missing)}; ${messages.join("; ")}`,
     );
+    return root;
   };
 
   try {
@@ -3384,6 +3385,7 @@ function selftest() {
       ["web/src/hooks.ts:1 (600 ms)"],
     );
     const injected = {
+      "package.json": '{"type":"module"}',
       "vitest.config.ts":
         'export default { test: { include: ["test/**/*.test.ts"], testTimeout: 30000, globalSetup: "test/global-site-pages.ts" } };',
       "test/a.test.ts": 'import { inject } from "vitest"; await import(inject("sitePages"));',
@@ -3396,17 +3398,36 @@ function selftest() {
         "}",
       ].join("\n"),
       "test/helpers/site-pages.ts": [
-        'import { mkdtempSync } from "node:fs";',
+        'import { mkdtempSync, rmSync } from "node:fs";',
         'import { join } from "node:path";',
         'import { tmpdir } from "node:os";',
         'import { pathToFileURL } from "node:url";',
         "export async function buildSitePages() {",
         '  const dir = mkdtempSync(join(tmpdir(), "pages-"));',
+        "  const cleanup = () => rmSync(dir, { recursive: true, force: true });",
         '  return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
         "}",
       ].join("\n"),
     };
-    check("temporary global setup bundle", injected, [], 0);
+    const setupRoot = check("temporary global setup bundle", injected, [], 0);
+    const { tsImport } = await import("tsx/esm/api");
+    const { default: setup } = await tsImport(
+      join(setupRoot, "test/global-site-pages.ts"),
+      import.meta.url,
+    );
+    let bundleDir;
+    const teardown = await setup({
+      provide(key, url) {
+        if (key === "sitePages") bundleDir = dirname(fileURLToPath(url));
+      },
+    });
+    const created = bundleDir && existsSync(bundleDir);
+    await teardown();
+    report(
+      "global setup removes its temporary bundle",
+      created && !existsSync(bundleDir),
+      bundleDir,
+    );
     check(
       "injected bundle requires its own provider",
       {
@@ -4373,7 +4394,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error("Usage: node ci/check-test-timeout-ledger.mjs [--selftest]");
     process.exitCode = 2;
   } else if (process.argv[2] === "--selftest") {
-    process.exitCode = selftest();
+    process.exitCode = await selftest();
   } else {
     process.exitCode = checkLedger(repoRoot);
   }
