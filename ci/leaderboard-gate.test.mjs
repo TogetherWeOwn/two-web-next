@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -239,6 +247,14 @@ test("verify rejects cached waiting/passed/withheld responses and cacheable pass
       "HTTP/2 200 \\r\\nCache-Control: private, no-store, max-age=1\\r\\nX-Leaderboard-Gate: passed\\r\\n",
     ],
     [
+      "passed private no-store plus stale-while-revalidate",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store, stale-while-revalidate=60\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "passed private no-store plus stale-if-error",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store, stale-if-error=60\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
       "passed split cache-control with public",
       "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCache-Control: public\\r\\nX-Leaderboard-Gate: passed\\r\\n",
     ],
@@ -314,4 +330,139 @@ test("no visitor gets a version until it reads the bot's proof that its boards a
     assert.ok(stopped.gated);
   }
   assert.ok(run(t, deploy, { BOT: '{"list":"2026-12-20T09:00:00.000000Z"}' }).ok);
+});
+
+const systemTool = (name) =>
+  ["/usr/bin", "/bin"].map((dir) => join(dir, name)).find((path) => existsSync(path));
+
+function runMinimal(t, command, { omit = [], env = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "leaderboard-gate-min-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const bashPath = systemTool("bash");
+  assert.ok(bashPath, "bash must exist");
+  for (const name of ["bash", "dirname", "tr"]) {
+    if (omit.includes(name)) continue;
+    const found = systemTool(name);
+    assert.ok(found, `${name} must exist`);
+    symlinkSync(found, join(bin, name));
+  }
+  if (!omit.includes("curl")) {
+    writeFileSync(
+      join(bin, "curl"),
+      `#!${bashPath}
+echo "$*" >> "$T/curl-calls"
+if [ -n "$CUSTOM_HEADERS" ]; then
+  printf '%b' "$CUSTOM_HEADERS"
+  exit 0
+fi
+exit 22
+`,
+      { mode: 0o755 },
+    );
+  }
+  if (!omit.includes("sleep")) {
+    writeFileSync(join(bin, "sleep"), `#!${bashPath}\n`, { mode: 0o755 });
+  }
+  const result = spawnSync(bashPath, command, {
+    cwd: root,
+    encoding: "utf8",
+    env: {
+      PATH: bin,
+      T: dir,
+      ...env,
+    },
+  });
+  const callsPath = join(dir, "curl-calls");
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    curlCalls: existsSync(callsPath)
+      ? readFileSync(callsPath, "utf8").trim().split("\n").filter(Boolean).length
+      : 0,
+    gated: existsSync(join(dir, "gate")),
+  };
+}
+
+test("verify works with a minimal PATH (no sed, wc, or grep)", (t) => {
+  const accepted = [
+    [
+      "passed private no-store",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "waiting private no-store BYPASS",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: BYPASS\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "withheld 503 private no-store MISS",
+      "HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: MISS\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+  ];
+  for (const [label, headers] of accepted) {
+    const res = runMinimal(t, ["scripts/leaderboard-gate.sh", "verify"], {
+      env: { CUSTOM_HEADERS: headers },
+    });
+    assert.equal(res.status, 0, `${label}: ${res.stderr}`);
+  }
+
+  const rejected = [
+    [
+      "waiting with age",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nAge: 1\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "waiting with HIT",
+      "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nCF-Cache-Status: HIT\\r\\nX-Leaderboard-Gate: waiting\\r\\n",
+    ],
+    [
+      "passed public max-age",
+      "HTTP/2 200 \\r\\nCache-Control: public, max-age=60\\r\\nX-Leaderboard-Gate: passed\\r\\n",
+    ],
+    [
+      "conflicting gate headers",
+      "HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: passed\\r\\nX-Leaderboard-Gate: withheld\\r\\n",
+    ],
+  ];
+  for (const [label, headers] of rejected) {
+    const res = runMinimal(t, ["scripts/leaderboard-gate.sh", "verify"], {
+      env: { CUSTOM_HEADERS: headers },
+    });
+    assert.equal(res.status, 1, `${label}: ${res.stderr}`);
+  }
+});
+
+test("missing required tools fail closed immediately with exit 127 and zero curl calls", (t) => {
+  const cachedWaiting =
+    "HTTP/2 200 \\r\\nCache-Control: private, no-store\\r\\nAge: 1\\r\\nX-Leaderboard-Gate: waiting\\r\\n";
+  for (const tool of ["dirname", "curl", "tr", "sleep"]) {
+    const res = runMinimal(t, ["scripts/leaderboard-gate.sh", "verify"], {
+      omit: [tool],
+      env: { CUSTOM_HEADERS: cachedWaiting },
+    });
+    assert.equal(res.status, 127, `verify missing ${tool}`);
+    assert.match(
+      res.stderr,
+      new RegExp(`required tool not found: ${tool}`),
+      `verify missing ${tool}`,
+    );
+    assert.equal(res.curlCalls, 0, `verify missing ${tool} must not invoke curl`);
+  }
+
+  const attachMissing = runMinimal(t, ["scripts/leaderboard-gate.sh", "attach"], {
+    omit: [],
+  });
+  assert.equal(attachMissing.status, 127, "attach missing npx");
+  assert.match(attachMissing.stderr, /required tool not found: npx/);
+  assert.equal(attachMissing.gated, false);
+  assert.equal(attachMissing.curlCalls, 0);
+
+  const botMissing = runMinimal(t, ["scripts/leaderboard-gate.sh", "bot", NEW], {
+    omit: ["curl"],
+  });
+  assert.equal(botMissing.status, 127, "bot missing curl");
+  assert.match(botMissing.stderr, /required tool not found: curl/);
+  assert.equal(botMissing.curlCalls, 0);
 });
