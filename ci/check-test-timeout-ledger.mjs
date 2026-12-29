@@ -14,6 +14,7 @@
 import {
   globSync,
   readFileSync,
+  readdirSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -685,10 +686,11 @@ function moduleScope(file, source, bundles) {
     if (importSource !== undefined) {
       const specifier = keyName(importSource, true);
       if (specifier !== undefined) scope.loads.push(specifier);
-      else if (isGeneratedBundleImport(scope, importSource)) return;
+      else if (isGeneratedBundleImport(scope, importSource)) scope.generated = true;
       else {
         const key = bundles && injectedBundle(scope, importSource);
         if (key) {
+          scope.generated = true;
           bundles.add(key);
           return;
         }
@@ -900,8 +902,13 @@ function exportValues(ctx, scope, source, name, stack) {
   const file = ctx.resolve(scope.file, source);
   if (!file && !/^\.\.?\//.test(source))
     return BUILTIN_IMPORTS.has(source) ? [] : [{ external: source, name }];
+  if (!file) return [];
+  return moduleExportValues(ctx, file, name, stack);
+}
+
+function moduleExportValues(ctx, file, name, stack) {
   const key = `${file}\0export ${name}`;
-  if (!file || stack.has(key)) return [];
+  if (stack.has(key)) return [];
   stack.add(key);
   const target = ctx.load(file);
   const entry = target.exports.get(name);
@@ -1618,7 +1625,88 @@ function listTestFiles(root) {
   return suites;
 }
 
-function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
+function* repositoryModules(root, dir = "") {
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules" && entry.name !== ".git")
+        yield* repositoryModules(root, file);
+    } else if (CODE.test(file) && !/\.d\.[cm]?ts$/.test(file)) yield file;
+  }
+}
+
+function usesVitestGlobal(path, seen = new Set()) {
+  if (seen.has(path.node)) return false;
+  seen.add(path.node);
+  while (unwrap(path.parent) === path.node) path = path.parentPath;
+  const parent = path.parent;
+  if (parent.object === path.node) {
+    const key = keyName(parent.property, parent.computed);
+    return key === undefined || API_GLOBALS.has(key);
+  }
+  if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier") {
+    const binding = path.scope.getBinding(parent.id.name);
+    if (binding?.constant) return binding.referencePaths.some((ref) => usesVitestGlobal(ref, seen));
+  }
+  return parent.type !== "TSModuleDeclaration" && !CALL.has(parent.type);
+}
+
+// A generated module can load repository code without a literal import in
+// its producer. Find possible Vitest consumers independently of that path.
+function bundleSources(ctx, scanned) {
+  const sources = new Set();
+  const consumers = new Map();
+  for (const file of repositoryModules(ctx.root)) {
+    const ast = scanned.has(file)
+      ? ctx.load(file).ast
+      : syntax(readFileSync(join(ctx.root, file), "utf8"), file);
+    const scope = { ast };
+    visit(ast, (node) => {
+      // Include literal calls through local createRequire aliases.
+      const source = node.source ?? (CALL.has(node.type) ? node.arguments[0] : undefined);
+      const specifier = staticString(source);
+      if (specifier === "vitest") sources.add(file);
+      if (
+        source?.type === "Identifier" &&
+        (dynamicImportSource(node) || node.callee?.name === "require")
+      ) {
+        const binding = referenceBinding(scope, source);
+        if (staticString(binding?.path.node.init) === "vitest") sources.add(file);
+      }
+      if (typeof specifier !== "string") return;
+      const target = ctx.resolve(file, specifier);
+      if (!target) return;
+      if (!consumers.has(target)) consumers.set(target, new Set());
+      consumers.get(target).add(file);
+    });
+    if (sources.has(file)) continue;
+    traverse(ast, {
+      ReferencedIdentifier(path) {
+        const name = path.node.name;
+        if (!API_GLOBALS.has(name) && !GLOBAL_OBJECTS.has(name)) return;
+        if (path.scope.getBinding(name)) return;
+        if (API_GLOBALS.has(name) || usesVitestGlobal(path)) sources.add(file);
+      },
+    });
+  }
+  // Iterate to a fixed point so re-export chains and cycles retain their callers.
+  for (const file of sources) {
+    if (!consumers.has(file)) continue;
+    const module = ctx.load(file);
+    const exposesApi =
+      module.stars.length ||
+      [...module.exports.keys()].some((name) =>
+        moduleExportValues(ctx, file, name, new Set()).some(
+          (value) => value.vitest || value.source || value.literal || value.global,
+        ),
+      );
+    if (!exposesApi) continue;
+    for (const consumer of consumers.get(file)) sources.add(consumer);
+  }
+  return sources;
+}
+
+function scanScope(ctx, files, setupFiles, globalSetupFiles = [], known = new Set()) {
   const queue = [...files];
   const seen = new Set(queue);
   const setupReachable = new Set(setupFiles);
@@ -1639,7 +1727,7 @@ function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
         throw new Error(
           `${file}: ${setupReachable.has(file) ? "setupFiles module has " : ""}unresolved non-relative import ${specifier}`,
         );
-      if (target && !seen.has(target)) {
+      if (target && !seen.has(target) && !known.has(target)) {
         seen.add(target);
         queue.push(target);
       }
@@ -1795,6 +1883,8 @@ export function checkLedger(root, output = console) {
     return 2;
   }
   const scanned = new Map();
+  const direct = new Set();
+  const bundleRoots = new Map();
   try {
     for (const suite of suites) {
       const ctx = project(root, suite);
@@ -1804,6 +1894,16 @@ export function checkLedger(root, output = console) {
         suite.setupFiles,
         suite.globalSetup,
       );
+      for (const file of files) direct.add(file);
+      if (files.some((file) => ctx.load(file).generated)) {
+        const known = new Set(files);
+        // Only the Workers mapping changes resolution between suites.
+        if (!bundleRoots.has(suite.workers))
+          bundleRoots.set(suite.workers, bundleSources(ctx, known));
+        const roots = [...bundleRoots.get(suite.workers)].filter((file) => !known.has(file));
+        const extra = scanScope(ctx, roots, [], [], known);
+        files.push(...extra.scanned);
+      }
       for (const file of files) scanned.set(file, scanModule(ctx, ctx.load(file)));
       verifyGlobalSetupTimeouts(ctx, globalSetupReachable);
       verifyBundleProviders(ctx, suite.globalSetup, globalSetupReachable);
@@ -1834,7 +1934,7 @@ export function checkLedger(root, output = console) {
     }
   }
   for (const [rel, limits] of pins)
-    if (!scanned.has(rel) && tally(limits))
+    if (!direct.has(rel) && tally(limits))
       errors.push(`${rel}: ledger pins ${tally(limits)} but the file is not in the Vitest scope`);
   const pretty = errors.sort();
   for (const error of pretty) output.error(`timeout ledger: ${error}`);
@@ -2849,7 +2949,7 @@ async function selftest() {
       ["dynamic module specifier is not statically verifiable"],
     );
     check(
-      "temporary generated file URL bundle imports are not traversed",
+      "temporary generated file URLs allow default timeouts",
       {
         "test/a.test.ts": [
           'import { mkdtempSync } from "node:fs";',
@@ -2865,7 +2965,7 @@ async function selftest() {
       0,
     );
     check(
-      "async mkdtemp bundle imports are not traversed",
+      "async mkdtemp bundles allow default timeouts",
       {
         "test/a.test.ts": [
           'import { mkdtemp } from "node:fs/promises";',
@@ -3028,7 +3128,7 @@ async function selftest() {
       ["dynamic module specifier is not statically verifiable"],
     );
     check(
-      "generated data URL bundle imports are not traversed",
+      "generated data URL bundles allow default timeouts",
       {
         "test/a.test.ts": [
           'const bundled = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;',
@@ -3039,7 +3139,7 @@ async function selftest() {
       0,
     );
     check(
-      "inline generated data URL bundle imports are not traversed",
+      "inline generated data URL bundles allow default timeouts",
       {
         "test/a.test.ts":
           'await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);',
@@ -3398,6 +3498,125 @@ async function selftest() {
         "}",
       ].join("\n"),
     };
+    const marker = {
+      "test/ledger-hop.mjs": 'import "./ledger-origin.mjs";',
+      "test/ledger-origin.mjs": 'import { it } from "vitest"; it("marker", () => {}, 1687);',
+    };
+    const generatedEntry = [
+      'import { writeFileSync } from "node:fs";',
+      'import { pathToFileURL } from "node:url";',
+      'const target = pathToFileURL("test/ledger-hop.mjs").href;',
+      'const code = "import " + JSON.stringify(target);',
+    ].join("\n");
+    const temporary = [
+      generatedEntry,
+      'import { mkdtempSync } from "node:fs";',
+      'import { tmpdir } from "node:os";',
+      'import { join } from "node:path";',
+      'const dir = mkdtempSync(join(tmpdir(), "generated-"));',
+      'const path = join(dir, "bundle.mjs");',
+      "writeFileSync(path, code);",
+    ].join("\n");
+    const dataEntry = {
+      "test/a.test.ts":
+        generatedEntry +
+        '\nawait import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);',
+    };
+    for (const [name, files] of [
+      ["data URL", dataEntry],
+      [
+        "temporary file",
+        { "test/a.test.ts": temporary + "\nawait import(pathToFileURL(path).href);" },
+      ],
+      [
+        "sitePages",
+        {
+          ...injected,
+          "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"]
+            .replace("mkdtempSync, rmSync", "mkdtempSync, rmSync, writeFileSync")
+            .replace(
+              "  return { url:",
+              '  const target = pathToFileURL("test/ledger-hop.mjs").href;\n  writeFileSync(join(dir, "pages.js"), "import " + JSON.stringify(target));\n  return { url:',
+            ),
+        },
+      ],
+      [
+        "kitApp",
+        {
+          "vitest.config.ts": injected["vitest.config.ts"].replace(
+            "global-site-pages",
+            "global-kit-app",
+          ),
+          "test/a.test.ts": 'import { inject } from "vitest"; await import(inject("kitApp"));',
+          "test/global-kit-app.ts": [
+            'import { buildKitApp } from "../ci/kit-fixture-worker";',
+            "export default async function setup(project) {",
+            "  const { path, cleanup } = await buildKitApp();",
+            '  project.provide("kitApp", path);',
+            "  return cleanup;",
+            "}",
+          ].join("\n"),
+          "ci/kit-fixture-worker.ts":
+            temporary +
+            "\nexport async function buildKitApp() { const cleanup = () => {}; return { path, cleanup }; }",
+        },
+      ],
+    ]) {
+      check(`${name} transitive source timeout`, { ...files, ...marker }, [], 1, [
+        "test/ledger-origin.mjs:1 (1687 ms)",
+      ]);
+      check(
+        `${name} default timeout`,
+        {
+          ...files,
+          ...marker,
+          "test/ledger-origin.mjs": 'import { it } from "vitest"; it("marker", () => {});',
+        },
+        [],
+        0,
+      );
+    }
+    check(
+      "bundle input calls a re-exported test API",
+      {
+        ...dataEntry,
+        "test/ledger-hop.mjs": 'import { run } from "./api"; run("marker", () => {}, 1721);',
+        "test/api.ts": 'export * from "./fixture";',
+        "test/fixture.ts": 'export { test as run } from "vitest";',
+      },
+      [],
+      1,
+      ["test/ledger-hop.mjs:1 (1721 ms)"],
+    );
+    check(
+      "bundle input with unverifiable options fails closed",
+      {
+        ...dataEntry,
+        "test/ledger-hop.mjs":
+          'const api = globalThis; api.it("opaque", { timeout: pick() }, () => {});',
+      },
+      [],
+      2,
+      ["non-static test timeout value"],
+    );
+    check(
+      "bundle input with an indirect Vitest import fails closed",
+      {
+        ...dataEntry,
+        "test/ledger-hop.mjs":
+          'const id = "vitest"; const { it: run } = await import(id); run("hidden", () => {}, 800);',
+      },
+      [],
+      2,
+      ["dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle-only candidates cannot validate a stale pin",
+      { ...dataEntry, ...marker },
+      ["| `test/ledger-origin.mjs` (1× 1687 ms) | 1687 ms | Probe |"],
+      1,
+      ["test/ledger-origin.mjs: ledger pins 1× 1687 ms but the file is not in the Vitest scope"],
+    );
     const setupRoot = check("temporary global setup bundle", injected, [], 0);
     const { tsImport } = await import("tsx/esm/api");
     const { default: setup } = await tsImport(
@@ -3460,8 +3679,18 @@ async function selftest() {
       ["sitePages must be a temporary bundle"],
     );
     check(
-      "conditional bundle assignment accepts two temporary outputs",
+      "a generated entry cannot hide an unlisted Vitest source",
       conditionalProvider('join(dir, "cached.js")'),
+      [],
+      1,
+      ["test/source.mjs:1 (1471 ms)"],
+    );
+    check(
+      "conditional bundle assignment accepts two temporary outputs",
+      {
+        ...conditionalProvider('join(dir, "cached.js")'),
+        "test/source.mjs": 'import { it } from "vitest"; it("default", () => {});',
+      },
       [],
       0,
     );

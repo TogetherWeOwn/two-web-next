@@ -42,8 +42,8 @@ checks the list. Install both packages with `make deps`, then run
   or `await mkdtemp(join(root, ...))` (the `node:fs/promises` form),
   where `root` is `tmpdir()`, a harness-owned `process.env.PAPERCLIP_RUN_SCRATCH_DIR`
   or `process.env.PAPERCLIP_SCRATCH_DIR`, or an alias/`??`/`||` fallback containing
-  only those roots (temporary generated bundles are not traversed; arbitrary
-  environment roots and source-directory fallbacks fail closed), `data:text/javascript;base64,`
+  only those roots (arbitrary environment roots and source-directory
+  fallbacks fail closed), `data:text/javascript;base64,`
   template-literal specifiers, and a `createRequire` call inside a `__require` wrapper that throws
   unless its single argument is included in a literal array of Node built-ins
   and never reassigns or shadows that argument.
@@ -57,6 +57,16 @@ checks the list. Install both packages with `make deps`, then run
   mapping. It treats Kit's `$app/server` and two compiler entry points as
   dependencies. The `kitApp` and `sitePages` imports must use Vitest's `inject`
   and a matching global setup that provides a temporary build output.
+  A temporary path alone says nothing about the bundle's imports. When a suite
+  loads an injected bundle, temporary file or generated data URL, the checker
+  also looks for Vitest imports and globals in repository JavaScript and
+  TypeScript modules, follows consumers of re-exported test APIs, and scans
+  those modules and their dependencies under the same rules. This conservative
+  check can flag a limit in a helper even if a particular build leaves it out.
+  Remove unused limits. For an intentional limit, make the source reachable
+  from the suite through an ordinary import or include before adding its pin.
+  The ledger does not execute builders or interpret arbitrary JavaScript
+  synthesized at runtime.
   Other non-relative imports
   must be Node built-ins, `vitest`, or packages declared by a package manifest
   or present in the corresponding npm lockfile. Unsupported package-import aliases and packages absent
