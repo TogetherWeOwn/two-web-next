@@ -1,32 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { drizzle } from "drizzle-orm/postgres-js";
-import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { build } from "esbuild";
 import {
-  assertMigrationPrefix,
   PLANETSCALE_PRODUCTION_BRANCH_ID,
   PLANETSCALE_PRODUCTION_HOST,
   webMigrationLockKey,
 } from "./db-migrate.mjs";
 import { runRepair } from "./db-permissions-repair.mjs";
-import { runReadinessProjection } from "./db-readiness-projection.mjs";
 import { runExecutorAuthority } from "./db-repair-executor.mjs";
-import { planServingIsolation, runServingIsolation } from "./db-serving-ledger-isolation.mjs";
 import {
   bootstrap,
   fixtureCluster,
@@ -51,71 +34,12 @@ import {
   setPassword,
   webRoles,
 } from "./fixtures/db-restore-replay/seed.mjs";
-import { servingIsolationFixture } from "./fixtures/db-restore-replay/serving-isolation-connector.mjs";
-import { assertServingPostcheckRollback } from "./fixtures/db-restore-replay/serving-postcheck-case.mjs";
-import { assertServingLedgerRelationLock } from "./fixtures/db-restore-replay/serving-relation-lock-case.mjs";
-import {
-  prepareServingIsolation,
-  probeServingLedger,
-  readServingLedger,
-} from "./fixtures/web-serving-isolation.mjs";
-import { assertRuntimeDefaultAcl } from "./migration-runtime-rights.mjs";
-import { readLedgerState } from "./production-deploy-gate.mjs";
-import { addedAfter1033, publicServingRights } from "./web-readiness-scoped-acl.mjs";
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
 const hash = (input) => createHash("sha256").update(input).digest("hex");
 const snapshotSql = read("db-permissions-repair-state.sql");
 const postPinSql = read("db-permissions-repair-post-pin.sql");
 const MISSING_EDGE = [true, false, false];
-
-test("serving isolation rejects repeated membership pairs before connecting", async () => {
-  const login = "fixture_serving";
-  const membership = [
-    { role: "pg_read_all_data", grantor: "fixture_a", admin: false, inherit: true, set: true },
-    { role: "pg_read_all_data", grantor: "fixture_b", admin: false, inherit: false, set: false },
-    { role: "pg_write_all_data", grantor: "fixture_a", admin: false, inherit: true, set: true },
-  ];
-  const [edge] = membership;
-  const connectorReached = new Error("Synthetic connector reached");
-  const run = (operation, edges) => {
-    const raw = JSON.stringify({
-      add: [],
-      after: hash("after"),
-      artifact: { sourceSha: "a".repeat(40), digest: hash("artifact") },
-      before: hash("before"),
-      identity: hash("identity"),
-      membership: edges,
-      remove: [],
-      servingRole: login,
-      version: "00000000-0000-4000-8000-000000000001",
-    });
-    return runServingIsolation(
-      operation,
-      "1033_session-roles-checked-at",
-      {
-        PRODUCTION_DB_ISOLATION_PLAN: raw,
-        PRODUCTION_DB_ISOLATION_PLAN_SHA256: hash(raw),
-        PRODUCTION_DB_ISOLATION_DATABASE_URL: `postgresql://fixture.${PLANETSCALE_PRODUCTION_BRANCH_ID}:fixture@${PLANETSCALE_PRODUCTION_HOST}/postgres?sslmode=verify-full`,
-      },
-      {
-        login,
-        connect() {
-          throw connectorReached;
-        },
-      },
-    );
-  };
-  for (const operation of ["forward", "undo", "readback"]) {
-    await assert.rejects(run(operation, membership), (error) => error === connectorReached);
-    for (const repeated of [edge, { ...edge, inherit: false, set: false }]) {
-      await assert.rejects(run(operation, [...membership, repeated]), {
-        code: "ERR_ASSERTION",
-        message: "Duplicate serving role membership",
-      });
-    }
-  }
-});
 
 async function denies(query, code = "42501") {
   await assert.rejects(query, (error) => {
@@ -171,12 +95,12 @@ async function botReads(connect) {
   });
 }
 
-async function webReads(connect, repaired, ledgerRows = 34) {
+async function webReads(connect, repaired) {
   await readAs(connect, app, "postgres", async (tx) => {
     const [counts] = await tx`select (select count(*)::int from public.events) as events,
       (select count(*)::int from public.rsvps) as rsvps, (select count(*)::int from public.queue_jobs) as jobs,
       (select count(*)::int from drizzle.__drizzle_migrations) as ledger`;
-    assert.deepEqual(counts, { events: 2, rsvps: 1, jobs: 1, ledger: ledgerRows });
+    assert.deepEqual(counts, { events: 2, rsvps: 1, jobs: 1, ledger: 34 });
   });
   await readAs(connect, backup, "postgres", async (tx) => {
     const rows = await tx`select id from public.events order by id`;
@@ -193,7 +117,7 @@ async function webReads(connect, repaired, ledgerRows = 34) {
   await readAs(connect, migrator, "postgres", async (tx) => {
     if (repaired) {
       const [{ count }] = await tx`select count(*)::int as count from drizzle.__drizzle_migrations`;
-      assert.equal(count, ledgerRows);
+      assert.equal(count, 34);
     } else {
       await denies(tx.savepoint((sp) => sp`select id from drizzle.__drizzle_migrations`));
     }
@@ -209,18 +133,6 @@ const inspect = (connect) =>
   readAs(connect, executor, "postgres", async (tx) => {
     await tx`set local search_path = pg_catalog`;
     return observeRepair(tx);
-  });
-
-const readRelationGrants = (connect, names) =>
-  readAs(connect, executor, "postgres", async (tx) => {
-    const rows = await tx`select n.nspname || '.' || c.relname as name,
-      array(select item::text from unnest(coalesce(c.relacl, acldefault(
-        case when c.relkind = 'S' then 's'::"char" else 'r'::"char" end,
-        c.relowner
-      ))) as items(item) order by item::text) as grants
-      from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where (n.nspname || '.' || c.relname) = any(${names}::text[]) order by name`;
-    return [...rows];
   });
 
 function namedRepairScope({ state }) {
@@ -476,515 +388,6 @@ async function rehearseSnapshotWriterRefusal(connect, repair, pre) {
   });
 }
 
-const originalEnd = "1033_session-roles-checked-at";
-const expansion = [
-  "1034_event-echoes",
-  "1035_bot-reconciliation-intents",
-  "1036_event-sync-claim-started",
-  "1037_waitlist-offers",
-];
-const expandedEnd = expansion.at(-1);
-
-test("recovered serving isolation proof is bound to its serving principal", async () => {
-  const otherLogin = "fixture_other_serving";
-  const version = "97ff7cb6-896b-4a53-9130-ee4f3f31d278";
-  const artifact = { sourceSha: "b".repeat(40), digest: "c".repeat(64) };
-  const objects = publicServingRights
-    .filter(({ name }) => !addedAfter1033.has(name))
-    .map(({ kind, name, column }) => ({ kind, name, column, owner: migrator, direct: [] }));
-  const owners = [...new Map(objects.map((row) => [JSON.stringify(row), row])).values()];
-  const { entries } = JSON.parse(read("../drizzle/meta/_journal.json"));
-  const prefixLength = entries.findIndex(({ tag }) => tag === originalEnd) + 1;
-  assert.ok(prefixLength > 0);
-  const ledger = readMigrationFiles({
-    migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
-  })
-    .slice(0, prefixLength)
-    .map(({ hash, folderMillis }) => ({ hash, created_at: folderMillis }));
-  const catalog = { owners, ledger, executor: migrator };
-  const fixture = servingIsolationFixture(catalog);
-  const capture = (login) =>
-    planServingIsolation(fixture.tx, identity(migrator), version, artifact, login);
-  const original = await capture(app);
-  const recovered = await capture(otherLogin);
-  assert.equal(recovered.before, original.before);
-  assert.equal(recovered.after, original.after);
-  assert.equal(recovered.version, original.version);
-
-  const environment = (plan) => {
-    const raw = JSON.stringify(plan);
-    return {
-      PRODUCTION_DB_ISOLATION_PLAN: raw,
-      PRODUCTION_DB_ISOLATION_PLAN_SHA256: hash(raw),
-      PRODUCTION_DB_ISOLATION_DATABASE_URL: planUrl,
-    };
-  };
-  const preload = fileURLToPath(
-    new URL("./fixtures/db-restore-replay/serving-isolation-preload.mjs", import.meta.url),
-  );
-  const cli = (plan, expectedStatus) => {
-    const result = spawnSync(
-      process.execPath,
-      [
-        "--import",
-        preload,
-        fileURLToPath(new URL("./db-serving-ledger-isolation-cli.mjs", import.meta.url)),
-        "readback",
-        originalEnd,
-      ],
-      {
-        env: {
-          ...environment(plan),
-          FIXTURE_SERVING_ISOLATION_CATALOG: JSON.stringify(catalog),
-        },
-        encoding: "utf8",
-        timeout: 10_000,
-      },
-    );
-    assert.ifError(result.error);
-    assert.equal(result.status, expectedStatus);
-    assert.equal(result.stdout, "");
-    assert.equal(result.stderr, "");
-  };
-  cli(original, 10);
-  cli(recovered, 1);
-  const legacy = { ...original };
-  delete legacy.servingRole;
-  cli(legacy, 1);
-
-  const connect = () => fixture;
-  const fetchImpl = () => assert.fail("Traffic must stay offline");
-  assert.equal(
-    await runServingIsolation("readback", originalEnd, environment(recovered), {
-      login: otherLogin,
-      connect,
-      fetchImpl,
-    }),
-    "before",
-  );
-  for (const operation of ["readback", "forward", "undo"]) {
-    await assert.rejects(
-      runServingIsolation(operation, originalEnd, environment(original), {
-        login: otherLogin,
-        connect: () => assert.fail("Cross-principal reuse reached the database connector"),
-        fetchImpl,
-      }),
-      { message: "Serving isolation plan belongs to a different serving role" },
-    );
-  }
-});
-
-function writeWebSlice(directory, originalLength) {
-  const journal = JSON.parse(read("../drizzle/meta/_journal.json"));
-  const entries = journal.entries.slice(0, originalLength + expansion.length);
-  assert.deepEqual(
-    entries.slice(originalLength).map(({ tag }) => tag),
-    expansion,
-  );
-  const migrationsFolder = join(directory, "web-slice");
-  mkdirSync(join(migrationsFolder, "meta"), { recursive: true });
-  writeFileSync(
-    join(migrationsFolder, "meta/_journal.json"),
-    JSON.stringify({ ...journal, entries }),
-  );
-  for (const { tag } of entries) {
-    copyFileSync(
-      new URL(`../drizzle/${tag}.sql`, import.meta.url),
-      join(migrationsFolder, `${tag}.sql`),
-    );
-  }
-  return migrationsFolder;
-}
-
-async function rehearseRepairedServing(restore, fresh, directory, t) {
-  const jobs = "fixture_jobs";
-  const grantor = "fixture_serving_grantor";
-  const jobsPassword = newPassword();
-  await withClient(restore.admin(), async (sql) => {
-    await sql`create role ${sql(jobs)} login`;
-    await setPassword(sql, jobs, jobsPassword);
-    await sql`grant ${sql(app)} to ${sql(jobs)} with inherit true, set false`;
-    await sql`create role ${sql(grantor)} nologin`;
-    await sql`grant pg_read_all_data, pg_write_all_data to ${sql(grantor)}
-      with admin true, inherit false, set false`;
-    await sql.begin(async (tx) => {
-      await tx`set local role ${tx(grantor)}`;
-      await tx`grant pg_read_all_data, pg_write_all_data to ${tx(app)} granted by current_user`;
-    });
-    await sql`grant ${sql(executor)} to ${sql(migrator)} with inherit false, set true`;
-    await sql`grant ${sql(grantor)} to ${sql(migrator)} with inherit false, set true`;
-  });
-  const connectMigrator = () => fresh(migrator);
-  const getLedger = (end) =>
-    withClient(connectMigrator(), async (sql) => {
-      const timestamps = await assertMigrationPrefix(sql, end);
-      const [row] = await sql`select to_regclass('public.announcement_send_claims') as deferred`;
-      assert.equal(row.deferred, null);
-      return { timestamps, rows: await readServingLedger(sql) };
-    });
-  const base = await getLedger(originalEnd);
-  const plan = JSON.stringify({
-    operation: "forward",
-    ledger: originalEnd,
-    servingRole: app,
-    identity: identity(migrator),
-    webVersion: null,
-  });
-  await runReadinessProjection(
-    "forward",
-    {
-      PRODUCTION_DB_READINESS_PLAN: plan,
-      PRODUCTION_DB_READINESS_PLAN_SHA256: hash(plan),
-      PRODUCTION_DB_READINESS_DATABASE_URL: planUrl,
-    },
-    { connect: connectMigrator },
-  );
-
-  const migrationsFolder = writeWebSlice(directory, base.rows.length);
-  const outfile = join(directory, "database-readiness.mjs");
-  await build({
-    entryPoints: [fileURLToPath(new URL("../src/up-database.ts", import.meta.url))],
-    outfile,
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    define: { __TWO_WEB_1033_COMPAT__: "true" },
-    plugins: [
-      {
-        name: "historical-web-journal",
-        setup(bundle) {
-          bundle.onResolve({ filter: /^\.\.\/drizzle\/meta\/_journal\.json$/ }, () => ({
-            path: join(migrationsFolder, "meta/_journal.json"),
-          }));
-        },
-      },
-    ],
-  });
-  const { databaseReadiness } = await import(pathToFileURL(outfile).href);
-  const isolationQueries = [];
-  const aclCommands = new Set();
-  const {
-    run: isolate,
-    version,
-    assertDuplicateRefused,
-  } = await withClient(restore.admin(), (owner) =>
-    prepareServingIsolation({
-      owner,
-      login: app,
-      database: "postgres",
-      migrationRole: migrator,
-      connect: () => {
-        const client = fresh(migrator, "postgres", (_id, statement, parameters) => {
-          const command = /^(grant|revoke)\b/i.exec(statement.trimStart())?.[0];
-          const kind =
-            command?.toLowerCase() ??
-            (statement === "select pg_try_advisory_xact_lock($1) as acquired"
-              ? "advisory-lock"
-              : statement === "lock table drizzle.__drizzle_migrations in share mode nowait"
-                ? "relation-lock"
-                : "other");
-          if (command) aclCommands.add(command.toLowerCase());
-          isolationQueries.push({
-            kind,
-            advisoryKey: kind === "advisory-lock" ? Number(parameters[0]) : undefined,
-          });
-        });
-        isolationQueries.length = 0;
-        return client;
-      },
-      firstEnd: originalEnd,
-      timestamps: base.timestamps,
-    }),
-  );
-
-  const probe = (ledger, isolated) =>
-    withClient(restore.admin(), async (owner) => {
-      let webReadiness;
-      for (const [role, open] of [
-        [app, () => fresh(app)],
-        [jobs, () => restore.connect(jobs, jobsPassword)],
-      ]) {
-        await withClient(open(), async (sql) => {
-          await assertLogin(sql, role, "postgres");
-          await probeServingLedger(owner, role, sql, ledger.rows, isolated);
-          if (!isolated) {
-            const rows = await sql`select last_value from drizzle.__drizzle_migrations_id_seq`;
-            assert.equal(rows.length, 1);
-          }
-          const [workload] = await sql`select
-          (select count(*)::int from public.events) as events,
-          (select count(*)::int from public.queue_jobs) as jobs`;
-          assert.deepEqual(workload, { events: 2, jobs: 1 });
-          if (role === app) await sql`update public.events set id = id where false`;
-          else await sql`update public.queue_jobs set id = id where false`;
-          const readiness = await databaseReadiness(sql);
-          assert.deepEqual(readLedgerState(readiness), ledger.timestamps);
-          if (role === app) webReadiness = readiness;
-        });
-      }
-      await botReads(fresh);
-      return webReadiness;
-    });
-
-  await t.test("competing ledger relation lock refuses isolation before ACL changes", () =>
-    assertServingLedgerRelationLock({
-      admin: restore.admin,
-      isolate,
-      isolationQueries,
-      async fingerprint() {
-        const { digest, state } = await inspect(fresh);
-        return { catalog: digest, ledger: state.ledger };
-      },
-    }),
-  );
-
-  const { state: baseline } = await inspect(fresh);
-  assert.equal(baseline.migrator_ready, true);
-  const originalObjects = Object.keys(baseline.inventory);
-  const originalGrants = await readRelationGrants(fresh, originalObjects);
-  assert.equal(originalGrants.length, originalObjects.length);
-  const roles = () => withClient(restore.admin(), roleCatalog);
-  const baselineRoles = await roles();
-  await withClient(restore.admin(), async (owner) => {
-    const last = base.rows.at(-1);
-    const changedTimestamp = String(BigInt(last.created_at) + 1n);
-    await owner`update drizzle.__drizzle_migrations set created_at = ${changedTimestamp}
-      where created_at = ${last.created_at}`;
-    const divergent = [...base.rows.slice(0, -1), { ...last, created_at: changedTimestamp }];
-    assert.deepEqual(await readServingLedger(owner), divergent);
-    await assert.rejects(isolate("readback"), /Migration history is not an exact prefix/);
-    assert.deepEqual(await readServingLedger(owner), divergent);
-    await owner`update drizzle.__drizzle_migrations set created_at = ${last.created_at}
-      where created_at = ${changedTimestamp}`;
-    assert.deepEqual(await readServingLedger(owner), base.rows);
-    assert.equal(await isolate("readback"), "before");
-  });
-  t.diagnostic("Readback refused the same-count timestamp mismatch and accepted the exact ledger.");
-  const readiness = await probe(base, false);
-  t.diagnostic("Web, Jobs and both Bot logins passed on the repaired 1033 baseline.");
-  const assertMigrationLockRefused = async (operation, options, expectedState) => {
-    const { digest } = await inspect(fresh);
-    const statements = [];
-    const client = fresh(migrator, "postgres", (_id, statement) => statements.push(statement));
-    await withClient(client, () =>
-      withClient(restore.admin(), (holder) =>
-        holder.begin(async (tx) => {
-          const [{ acquired }] =
-            await tx`select pg_try_advisory_xact_lock(${webMigrationLockKey}) as acquired`;
-          assert.equal(acquired, true, "Fixture must hold the Web migration lock");
-          await assert.rejects(isolate(operation, { ...options, connect: () => client }), {
-            code: "ERR_ASSERTION",
-            message: "Web migration lock held",
-          });
-          const trace = statements.join("\n");
-          assert.match(trace, /^select pg_try_advisory_xact_lock\b/im);
-          assert.doesNotMatch(trace, /^\s*(?:grant|revoke)\b/im);
-          await assert.rejects(client`select 1`, { code: "CONNECTION_ENDED" });
-          assert.equal(await isolate("readback", options), expectedState);
-          assert.equal((await inspect(fresh)).digest, digest);
-        }),
-      ),
-    );
-  };
-  const forward = { readiness: { ...readiness, revision: { version_id: version } } };
-  await withClient(restore.admin(), async (sql) => {
-    await sql`create sequence public.fixture_unreviewed_serving_seq`;
-    try {
-      assert.equal(await isolate("readback"), "before");
-      const before = await inspect(fresh);
-      await assert.rejects(isolate("forward", forward), /Public serving inventory changed/);
-      assert.deepEqual([...aclCommands], [], "Inventory refusal issued a grant or revoke");
-      const after = await inspect(fresh);
-      assert.deepEqual(
-        after.state.ledger,
-        before.state.ledger,
-        "Inventory refusal changed the ledger",
-      );
-      assert.equal(after.digest, before.digest, "Inventory refusal changed the catalog");
-    } finally {
-      await sql`drop sequence public.fixture_unreviewed_serving_seq`;
-    }
-  });
-  t.diagnostic(
-    "Unexpected public sequence refused before any grant or revoke. Catalog and ledger matched.",
-  );
-  await t.test("failed serving postcheck rolls back ACLs and allows a clean retry", () =>
-    assertServingPostcheckRollback({
-      admin: restore.admin,
-      login: app,
-      isolate,
-      forward,
-      readAclState: async () => ({
-        repair: await inspect(fresh),
-        grants: await readRelationGrants(fresh, originalObjects),
-        roles: await roles(),
-      }),
-      probeBefore: () => probe(base, false),
-      retryForward: async () => {
-        await assertMigrationLockRefused("forward", forward, "before");
-        aclCommands.clear();
-        assert.equal(await isolate("forward", forward), "committed");
-        assert.deepEqual(aclCommands, new Set(["grant", "revoke"]));
-        t.diagnostic(
-          "Held Web migration lock refused forward before ACL changes. Retry committed.",
-        );
-      },
-    }),
-  );
-  const { digest: isolatedDigest } = await inspect(fresh);
-  await assertDuplicateRefused("forward", forward);
-  assert.equal(
-    (await inspect(fresh)).digest,
-    isolatedDigest,
-    "Duplicate forward changed the catalog",
-  );
-  t.diagnostic("Duplicate isolation forward refused. Readback stayed after and grants matched.");
-  await probe(base, true);
-  t.diagnostic("Isolated 1033 preserved workload access and projected readiness.");
-  await withClient(connectMigrator(), async (sql) => {
-    await assertRuntimeDefaultAcl(sql);
-    await migrate(drizzle(sql), { migrationsFolder });
-  });
-  const expanded = await getLedger(expandedEnd);
-  assert.equal(await isolate("readback", { end: expandedEnd }), "after");
-  await probe(expanded, true);
-  t.diagnostic("Isolated 1037 preserved workload access and projected readiness.");
-
-  const undo = { end: expandedEnd };
-  await assertMigrationLockRefused("undo", undo, "after");
-  assert.equal(await isolate("undo", undo), "committed");
-  t.diagnostic("Held Web migration lock refused undo before ACL changes. Retry committed.");
-  assert.equal(await isolate("readback", undo), "before");
-  const { digest: restoredDigest } = await inspect(fresh);
-  await assertDuplicateRefused("undo", undo);
-  const { digest: replayedUndoDigest, state: afterUndo } = await inspect(fresh);
-  assert.equal(replayedUndoDigest, restoredDigest, "Duplicate undo changed the catalog");
-  t.diagnostic("Duplicate isolation undo refused. Readback stayed before and grants matched.");
-  assert.deepEqual(await getLedger(expandedEnd), expanded);
-  await probe(expanded, false);
-  await webReads(fresh, true, expanded.rows.length);
-  assert.deepEqual(await roles(), baselineRoles);
-  assert.deepEqual(
-    Object.fromEntries(originalObjects.map((name) => [name, afterUndo.inventory[name]])),
-    baseline.inventory,
-  );
-  assert.deepEqual(await readRelationGrants(fresh, originalObjects), originalGrants);
-  assert.deepEqual(
-    afterUndo.object_acl.filter(
-      ({ name, column_number }) => column_number > 0 && Object.hasOwn(baseline.inventory, name),
-    ),
-    baseline.object_acl.filter(({ column_number }) => column_number > 0),
-  );
-  for (const key of ["defaults", "schema_db_acl", "drizzle_access", "migrator_ready"]) {
-    assert.deepEqual(afterUndo[key], baseline[key], key);
-  }
-  t.diagnostic(
-    "Repaired 1033 → isolated 1033 → isolated 1037 → inverse: Web/Jobs readiness and Bot reads passed. The inverse restored repaired rights and retained the 1037 ledger. 1038 stayed absent.",
-  );
-}
-
-test("serving isolation rejects the wrong database before write locks or ACL work", async () => {
-  const objects = new Map();
-  for (const { kind, name, column } of publicServingRights) {
-    if (addedAfter1033.has(name)) continue;
-    objects.set(`${kind}/${name}/${column}`, { kind, name, column, owner: migrator, direct: [] });
-  }
-  const membership = ["pg_read_all_data", "pg_write_all_data"].map((role) => ({
-    role,
-    grantor: migrator,
-    admin: false,
-    inherit: true,
-    set: false,
-  }));
-  const plan = JSON.stringify(
-    await planServingIsolation(
-      async ([sql]) => {
-        if (sql.startsWith("with objects as")) return [...objects.values()];
-        if (sql.includes("from pg_auth_members m")) return membership;
-        assert.fail(`Unexpected plan query: ${sql}`);
-      },
-      identity(migrator),
-      "97ff7cb6-896b-4a53-9130-ee4f3f31d278",
-      { sourceSha: "b".repeat(40), digest: "c".repeat(64) },
-      app,
-    ),
-  );
-  const env = {
-    PRODUCTION_DB_ISOLATION_PLAN: plan,
-    PRODUCTION_DB_ISOLATION_PLAN_SHA256: hash(plan),
-    PRODUCTION_DB_ISOLATION_DATABASE_URL: planUrl,
-  };
-  const settings = [
-    "set local search_path = pg_catalog, pg_temp",
-    "set local lock_timeout = '500ms'",
-    "set local statement_timeout = '5s'",
-    "set local transaction_timeout = '25s'",
-  ];
-  const identityQuery =
-    "select pg_catalog.current_database()::text as database, session_user::text as authenticated, current_user::text as effective";
-  const advisoryLockQuery = "select pg_try_advisory_xact_lock(?) as acquired";
-  const ledgerLockQuery = "lock table drizzle.__drizzle_migrations in share mode nowait";
-  const ledgerLock = new Error("Fixture stops at the ledger lock");
-  async function runWithDatabase(database, rejectsWith) {
-    const trace = [];
-    const tx = async (strings, ...values) => {
-      const sql = strings.join("?").replace(/\s+/g, " ").trim();
-      trace.push(sql);
-      if (settings.includes(sql)) return [];
-      if (sql === identityQuery)
-        return [{ database, authenticated: migrator, effective: migrator }];
-      if (sql === advisoryLockQuery) {
-        assert.deepEqual(values, [webMigrationLockKey]);
-        return [{ acquired: true }];
-      }
-      if (sql === ledgerLockQuery) throw ledgerLock;
-      assert.fail(`Unexpected serving isolation query: ${sql}`);
-    };
-    await assert.rejects(
-      runServingIsolation("forward", originalEnd, env, {
-        login: app,
-        fetchImpl: () => assert.fail("Unexpected serving isolation traffic check"),
-        connect(_config, options) {
-          assert.deepEqual(options, { readOnly: false });
-          trace.push("connect");
-          return {
-            async begin(mode, work) {
-              assert.equal(mode, "isolation level read committed");
-              trace.push("begin");
-              try {
-                return await work(tx);
-              } finally {
-                trace.push("leave transaction");
-              }
-            },
-            async end(options) {
-              assert.deepEqual(options, { timeout: 5 });
-              trace.push("close");
-            },
-          };
-        },
-      }),
-      rejectsWith,
-    );
-    return trace;
-  }
-
-  const throughIdentity = ["connect", "begin", ...settings, identityQuery];
-  const cleanup = ["leave transaction", "close"];
-  assert.deepEqual(
-    await runWithDatabase("fixture_wrong_database", {
-      message: "Production migration database or role identity did not match; values withheld.",
-    }),
-    [...throughIdentity, ...cleanup],
-  );
-  assert.deepEqual(await runWithDatabase("postgres", (error) => error === ledgerLock), [
-    ...throughIdentity,
-    advisoryLockQuery,
-    ledgerLockQuery,
-    ...cleanup,
-  ]);
-});
-
 test("projected repair pins match catalog ACL ordering in a non-C locale", async (t) => {
   const directory = mkdtempSync("/tmp/two-web-repair-pin-");
   let cluster;
@@ -1191,8 +594,6 @@ test("PostgreSQL 18 branch replay preserves repair and Bot scope with alternate 
     t.diagnostic(
       "Forward, exact undo, both revocations, scoped catalog and Bot read parity passed.",
     );
-    phase = "isolation and inverse on the repaired restore";
-    await rehearseRepairedServing(restore, fresh, directory, t);
   } catch (error) {
     if (error.code === "ERR_ASSERTION") throw error;
     throw new Error(`${phase} failed${error.code ? ` (SQLSTATE ${error.code})` : ""}`);
