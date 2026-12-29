@@ -1,0 +1,18 @@
+{
+  "attempt": 1,
+  "environment": "github-hosted-ubuntu-24.04",
+  "job_identity": "job-twoweb-3854-jobs-class-chang-a1-5d950e1becfa",
+  "mode": "patch",
+  "model": "gpt-6.3-astra",
+  "private_work": true,
+  "reasoning_effort": "high",
+  "ref_tag": "eng-queue-job-twoweb-3854-jobs-class-change-r1",
+  "repo": "TogetherWeOwn/two-web-next",
+  "require_environment_measurement": true,
+  "require_isolation_checks": false,
+  "revision": "d631b32f6de3626991133eeacb5144e1264dda2c",
+  "setup": "full",
+  "start_by": 1798533259,
+  "task": "job-twoweb-3854-jobs-class-change-r1",
+  "timeout_seconds": 3600
+}
