@@ -14,7 +14,6 @@
 import {
   globSync,
   readFileSync,
-  readdirSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -22,6 +21,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { builtinModules } from "node:module";
 import { join, resolve, dirname, normalize, relative, isAbsolute, sep } from "node:path";
@@ -1637,18 +1637,45 @@ function listTestFiles(root) {
   return suites;
 }
 
-function* repositoryModules(root, dir = "") {
-  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
-    const file = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (
-        entry.name !== "node_modules" &&
-        entry.name !== ".git" &&
-        file !== "dist" &&
-        file !== join("web", ".svelte-kit")
-      )
-        yield* repositoryModules(root, file);
-    } else if (CODE.test(file) && !/\.d\.[cm]?ts$/.test(file)) yield file;
+function ledgerGit(cwd, ...args) {
+  // Hooks can export paths into a different checkout, including its index.
+  const env = { ...process.env };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
+    delete env[key];
+  return execFileSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+}
+
+function repositoryModules(root) {
+  // Archives have no index. Use an empty one outside the source tree so
+  // Git still applies the checkout's ignore rules and skips nested repos.
+  const scratch = existsSync(join(root, ".git"))
+    ? undefined
+    : mkdtempSync(join(tmpdir(), "ledger-git-"));
+  try {
+    if (scratch) ledgerGit(root, "init", "--bare", "--quiet", scratch);
+    const files = ledgerGit(
+      root,
+      ...(scratch ? [`--git-dir=${scratch}`, `--work-tree=${resolve(root)}`] : []),
+      "ls-files",
+      "-z",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+    );
+    // Conflicts can list the same path at multiple stages. A tracked file
+    // removed from disk stays in the index until the deletion is staged.
+    return new Set(
+      files
+        .split("\0")
+        .filter(
+          (file) =>
+            CODE.test(file) &&
+            !/\.d\.[cm]?ts$/.test(file) &&
+            statSync(join(root, file), { throwIfNoEntry: false })?.isFile(),
+        ),
+    );
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
 }
 
@@ -1777,7 +1804,8 @@ function bundleSources(ctx, scanned) {
     if (!index.has(key)) index.set(key, new Set());
     index.get(key).add(file);
   }
-  for (const file of repositoryModules(ctx.root)) {
+  const modules = repositoryModules(ctx.root);
+  for (const file of modules) {
     const ast = scanned.has(file)
       ? ctx.load(file).ast
       : syntax(readFileSync(join(ctx.root, file), "utf8"), file);
@@ -1785,11 +1813,15 @@ function bundleSources(ctx, scanned) {
     const loaders = new Set();
     let loaderInitializers;
     const calls = [];
-    function recordSpecifier(specifier) {
+    function recordSpecifier(specifier, load = true) {
       if (typeof specifier !== "string") return;
       if (specifier === "vitest") sources.add(file);
       const target = ctx.resolve(file, specifier);
-      if (target) addConsumer(consumers, target, file);
+      if (!target) return;
+      addConsumer(consumers, target, file);
+      // Ignore rules select discovery roots only. A real import can still
+      // reach an ignored module that re-exports a test API.
+      if (load) modules.add(target);
     }
     traverse(ast, {
       enter(path) {
@@ -1798,24 +1830,21 @@ function bundleSources(ctx, scanned) {
         if (call && node.arguments.length) calls.push(path);
         const source = node.source ?? (call ? node.arguments[0] : undefined);
         if (!source) return;
-        const literal = staticString(source);
-        if (literal !== undefined) return recordSpecifier(literal);
-        if (
-          dynamicImportSource(node) ||
+        let load =
+          !!node.source ||
+          !!dynamicImportSource(node) ||
           node.callee?.name === "require" ||
-          keyName(node.callee?.property, node.callee?.computed) === "require"
-        )
-          loaders.add(node);
-        else {
-          if (!call || !possibleRequireAlias(node.callee, scope)) return;
+          keyName(node.callee?.property, node.callee?.computed) === "require";
+        if (!load && call && possibleRequireAlias(node.callee, scope)) {
           loaderInitializers ??= requireLoaders(ast).loaders;
-          if (
-            inputNodes([path.get("callee")], { nested: false }).some((init) =>
-              loaderInitializers.has(init),
-            )
-          )
-            loaders.add(node);
+          load = inputNodes([path.get("callee")], { nested: false }).some((init) =>
+            loaderInitializers.has(init),
+          );
         }
+        const literal = staticString(source);
+        if (literal !== undefined) return recordSpecifier(literal, load);
+        if (!load) return;
+        loaders.add(node);
         const specifier = path.get(node.source ? "source" : "arguments.0");
         if (specifier.isTemplateLiteral()) {
           const parts = specifier
@@ -2143,13 +2172,14 @@ async function selftest() {
     failures.push(name);
     console.error(`FAIL ${name}: ${detail}`);
   };
-  const check = (name, files, rows, expected, diagnostics = []) => {
+  const check = (name, files, rows, expected, diagnostics = [], prepare) => {
     const root = mkdtempSync(join(suite, "case-"));
     const tree = { "vitest.config.ts": defaultConfig, [LEDGER_REL]: ledger(rows), ...files };
     for (const [path, content] of Object.entries(tree)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
+    prepare?.(root);
     const messages = [];
     const code = checkLedger(root, {
       log() {},
@@ -3779,14 +3809,18 @@ async function selftest() {
       "test/api.ts": 'export * from "./fixture";',
       "test/fixture.ts": 'export { test as run } from "vitest";',
     };
+    const source = 'import { it } from "vitest"; it("generated", () => {}, 1931);';
+    const discovery = {
+      ...dataEntry,
+      ".gitignore": "/dist/\n/web/.svelte-kit/\n/.wrangler/\n/reports-*/\n",
+    };
     for (const generatedChunk of [
       "web/.svelte-kit/cloudflare-tmp/worker/server/chunks/site-shell.js",
       "dist/worker.js",
+      ".wrangler/tmp/dev-a/worker.js",
+      "reports-run/viewer.js",
     ]) {
-      const output = {
-        ...dataEntry,
-        [generatedChunk]: 'import { it } from "vitest"; it("generated", () => {}, 1931);',
-      };
+      const output = { ...discovery, [generatedChunk]: source };
       check(`unreferenced ${generatedChunk} is outside discovery`, output, [], 0);
       check(
         `explicit imports of ${generatedChunk} are still checked`,
@@ -3796,6 +3830,57 @@ async function selftest() {
         [`${generatedChunk}:1 (1931 ms)`],
       );
     }
+    check(
+      "a bundle consumer can import a test API from ignored output",
+      {
+        ...discovery,
+        "reports-run/api.mjs": 'export { it as run } from "vitest";',
+        "test/ledger-hop.mjs":
+          'import { run } from "../reports-run/api.mjs"; run("x", () => {}, 1932);',
+      },
+      [],
+      1,
+      ["test/ledger-hop.mjs:1 (1932 ms)"],
+    );
+    const checkout = (root) => {
+      ledgerGit(root, "init", "-q");
+      ledgerGit(root, "add", "-f", "removed.ts");
+      rmSync(join(root, "removed.ts"));
+      ledgerGit(root, "init", "-q", ".claude/worktrees/copy");
+    };
+    const workingFiles = {
+      ...discovery,
+      "removed.ts": source,
+      ".wrangler/tmp/dev-b/worker.js": source,
+      ".claude/worktrees/copy/test/other.ts": source,
+    };
+    check(
+      "checkout omits deleted, ignored and nested checkout files",
+      workingFiles,
+      [],
+      0,
+      [],
+      checkout,
+    );
+    check(
+      "checkout keeps new source in hidden directories with non-ASCII names",
+      { ...workingFiles, ".helpers/café test.mjs": source },
+      [],
+      1,
+      [".helpers/café test.mjs:1 (1931 ms)"],
+      checkout,
+    );
+    check(
+      "checkout keeps tracked source even when an ignore pattern matches",
+      { ...workingFiles, "reports-old/kept.mjs": source },
+      [],
+      1,
+      ["reports-old/kept.mjs:1 (1931 ms)"],
+      (root) => {
+        checkout(root);
+        ledgerGit(root, "add", "-f", "reports-old/kept.mjs");
+      },
+    );
     for (const suffix of ["", "?variant", "#variant"]) {
       check(
         `bundle discovery follows a fixture import with ${suffix || "no suffix"}`,

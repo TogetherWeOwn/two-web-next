@@ -61,9 +61,12 @@ checks the list. Install both packages with `make deps`, then run
   loads an injected bundle, temporary file or generated data URL, the checker
   also looks for Vitest imports and globals in repository JavaScript and
   TypeScript modules, follows consumers of re-exported test APIs, and scans
-  those modules and their dependencies under the same rules. The repository
-  walk skips build output in `web/.svelte-kit` and the repository's top-level
-  `dist`. Explicit imports from either directory still count.
+  those modules and their dependencies under the same rules. Discovery uses
+  Git to list tracked files still on disk and untracked files that Git does
+  not ignore. This leaves out nested worktrees and ignored build, dev server
+  and report output. Explicit imports and suite includes still count, even
+  in ignored directories. Source archives also need Git installed. The
+  checker uses a temporary empty index and applies the archive's ignore rules.
   The checker resolves relative imports to the same file with or without a
   URL query or fragment. Discovery follows paths inside URLs and template
   strings with constant substitutions. For computed paths it also traces
