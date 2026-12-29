@@ -9,7 +9,7 @@ export const trailingSlash = "ignore";
 
 export const GET: RequestHandler = async ({ request, locals }) => {
   if (!dealsHubLinked(env.DEALS_HUB_ENABLED)) return catalogNotFound(request);
-  const deals = await readDealsHub(env, {
+  const { deals } = await readDealsHub(env, {
     route: DEALS_MARKDOWN_PATH,
     requestId: locals.requestId,
   });

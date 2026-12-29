@@ -59,20 +59,22 @@ export async function alertEmailTablePresent(db: Pick<Db, "execute">) {
 
 export function alertEmailStore(db: Db) {
   return {
-    async status(memberId: string) {
+    async status(memberId: string, includeExpired = false) {
       try {
         const [row] = await keyedMemberRead(() =>
           db
-            .select({ memberId: emails.memberId, confirmedAt: emails.confirmedAt })
+            .select({
+              memberId: emails.memberId,
+              confirmedAt: emails.confirmedAt,
+              expiresAt: emails.expiresAt,
+            })
             .from(emails)
-            .where(
-              and(
-                eq(emails.memberId, memberId),
-                sql`(${emails.confirmedAt} IS NOT NULL OR ${emails.expiresAt} > statement_timestamp())`,
-              ),
-            ),
+            .where(eq(emails.memberId, memberId)),
         );
-        return row ? (row.confirmedAt ? "confirmed" : "pending") : "off";
+        if (!row) return "off";
+        if (row.confirmedAt) return "confirmed";
+        if (row.expiresAt.getTime() > Date.now()) return "pending";
+        return includeExpired ? "expired" : "off";
       } catch (error) {
         const failure = error as { code?: string; cause?: { code?: string } } | undefined;
         if (failure?.code === "42P01" || failure?.cause?.code === "42P01") return "unavailable";

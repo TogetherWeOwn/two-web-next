@@ -4,7 +4,8 @@ import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
 import { releaseFields } from "../release-tag";
 import { fetchStorePrices } from "./deal-feeds";
-import { DEAL_STORES, type DealStore, recordStorePrices } from "./deal-prices";
+import { DEAL_STORES, type DealStore } from "./deal-links";
+import { recordStorePrices } from "./deal-prices";
 
 function logOutcome(record: Record<string, string | number | null>) {
   try {

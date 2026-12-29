@@ -4,7 +4,7 @@ import { catalogPayloads } from "./fixtures/catalog";
 import { gdaRankCredit } from "./fixtures/gda-rank";
 import { cachedGame } from "./fixtures/igdb";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
-import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+import { createKitSsrRenderer, svelteClientImports } from "./helpers/kit-ssr-render";
 
 it("renders the official Steam link only in the empty store offers state", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
@@ -540,4 +540,10 @@ it("puts official offers and price history ahead of game information and media",
   } finally {
     cleanup();
   }
+});
+
+it("keeps packages and database code out of the game page's browser code", async () => {
+  const files = await svelteClientImports("web/src/routes/games/[slug]/+page.svelte");
+  expect(files).toContain("web/src/lib/GameReviews.svelte");
+  expect(files.filter((file) => /(?:^|\/)node_modules\/|^src\/db\//.test(file))).toEqual([]);
 });

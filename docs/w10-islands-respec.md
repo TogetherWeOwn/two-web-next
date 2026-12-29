@@ -150,7 +150,7 @@ Legacy: `PastEvents.php` + `past-events.blade.php` + `PastEventsArchiveTest.php`
   allow retry; back/forward re-reads without adding a history entry.
 - Count and page reads share the same archived-row predicate and captured clock.
   One grouped going-count aggregate serves the page; no viewer-answer lookup or N+1.
-- Drift tests execute the shipped binder and real Hono/Drizzle reads hermetically:
+- Drift tests execute the shipped binder and real SvelteKit/Drizzle reads hermetically:
   page-turn requests, both empty states, canonicals, per-page count, no RSVP control,
   no viewer-answer query, stale-response rejection, retry and back/forward. The W8
   agent-testdb/CI-service test also pins row eligibility and stable newest-first paging.

@@ -103,6 +103,8 @@ const stubs = {
 case "$*" in
   "wrangler deploy --config edge/wrangler.leaderboard-gate.jsonc") [ -z "$ATTACH_FAILS" ] || exit 1; touch "$T/gate" ;;
   *leaderboard-gate*|*delete*) rm -f "$T/gate" ;;
+  "wrangler deployments list"*) echo '[{"created_on":"2026-12-25","versions":[{"version_id":"${OLD}","percentage":100}]}]' ;;
+  "wrangler versions list"*) echo '[{"id":"${OLD}","annotations":{"workers/tag":"${"b".repeat(40)}-1-1"}}]' ;;
   "wrangler versions deploy"*) step "$(grep -oE '[0-9a-f-]{36}@[0-9]+' <<<"$*" | tr '\\n' ' ')" ;;
   "wrangler rollback"*) step "rollback ${OLD}" ;;
 esac`,
@@ -119,8 +121,9 @@ esac`,
 case "$*" in
   "-e "*) echo now ;;
   *"db-migrate.mjs apply") step migrate ;;
-  *"--capture-rollback-target") echo ${OLD} ;;
-  *"--resolve-tag"*) echo ${NEW} ;;
+  *"web-secret-updates.mjs"*|*"check-production-secrets.mjs"*|*"check-jobs-secrets.mjs"*) cat >/dev/null; exit 0 ;;
+  *"--capture-rollback-target") cat >/dev/null; echo ${OLD} ;;
+  *"--resolve-tag"*) cat >/dev/null; echo ${NEW} ;;
   "bin/smoke.mjs "*) ! { [ -n "$SMOKE_FAILS" ] && tail -1 "$T/steps" | grep -q "${NEW}@50"; } ;;
 esac`,
   npm: "",

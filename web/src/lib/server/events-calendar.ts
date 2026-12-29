@@ -33,6 +33,15 @@ function cardFields(e: CalRow, zone: string, now: Date, query: string, past: boo
   };
 }
 
+function ownRsvp(
+  { eventKey }: PublicEvent,
+  { availability }: ReturnType<typeof cardFields>,
+  answers: KitEventsLoadData["ownRsvps"],
+): CalendarPersistedCard["rsvp"] {
+  if (!answers || !availability || availability.state === "past") return undefined;
+  return answers.get(eventKey) ?? (availability.state === "paused" ? undefined : "open");
+}
+
 function persistedCard(
   e: PublicEvent,
   fields: ReturnType<typeof cardFields>,
@@ -54,7 +63,7 @@ function persistedCard(
 }
 
 export function projectEventsCalendar(data: KitEventsLoadData) {
-  const { state, zone, now } = data;
+  const { state, zone, discordZone = zone, now } = data;
   const { weeks, showPast, hasVisibleResults, outOfRange, pageUnreadable, searchMiss, monthEmpty } =
     deriveCalendarScreenState(data);
   const query = matchQuery(state.q) ?? "";
@@ -79,10 +88,12 @@ export function projectEventsCalendar(data: KitEventsLoadData) {
     searchMiss,
     monthEmpty,
     zone,
+    discordZone,
     now,
     upcoming: data.upcoming.map((e): CalendarListCard => {
-      const fields = cardFields(e, zone, now, query, false);
-      return isTransient(e) ? { ...fields, kind: "discord" } : persistedCard(e, fields);
+      const fields = cardFields(e, discordZone, now, query, false);
+      if (isTransient(e)) return { ...fields, kind: "discord" };
+      return { ...persistedCard(e, fields), rsvp: ownRsvp(e, fields, data.ownRsvps) };
     }),
     past: data.past.map((e) => persistedCard(e, cardFields(e, zone, now, "", true))),
     gapPast: data.past.slice(0, EVENTS_GAP_LIST_LIMIT).map((e) => ({
@@ -104,7 +115,7 @@ export function projectEventsCalendar(data: KitEventsLoadData) {
               key: rowKey(e),
               title: e.title,
               startsAt: e.startsAt,
-              zone: rowZone(e, zone),
+              zone: rowZone(e, discordZone),
               cancelled: !transient && e.status === "cancelled",
               availability: availability?.text ?? null,
               ongoing: inCurrentMonth && (availability?.ongoing ?? false),

@@ -218,7 +218,7 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
 
   it("prune uses the reserved pool and creates sessions before the first web request", async () => {
     await sql`insert into join_attempts (outcome, source, request_id, created_at)
-      values ('added', 'site', 'expired', now() - interval '91 days')`;
+      values ('added', 'site', 'expired', now() - interval '14 months')`;
     const send = vi.fn(async (_body: unknown) => {});
     await handleScheduled(controller(PRUNE_CRON), envFor(send));
     expect(await sql`select id from join_attempts`).toHaveLength(0);

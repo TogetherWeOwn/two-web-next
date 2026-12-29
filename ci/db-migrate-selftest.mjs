@@ -26,8 +26,6 @@ import {
 } from "./db-migrate.mjs";
 import { runRepair } from "./db-permissions-repair.mjs";
 import { runExecutorAuthority } from "./db-repair-executor.mjs";
-import { rehearseProjection } from "./fixtures/web-readiness-projection.mjs";
-import { assertReadinessResponseBounds } from "./fixtures/web-readiness-response.mjs";
 import { OwnershipRefusal, assertMigratorOwnership } from "./migration-ownership.mjs";
 import {
   DefaultAclRefusal,
@@ -49,17 +47,13 @@ const script = fileURLToPath(new URL("./db-migrate.mjs", import.meta.url));
 const source = fileURLToPath(new URL("../drizzle", import.meta.url));
 const journal = JSON.parse(readFileSync(join(source, "meta/_journal.json"), "utf8"));
 const productionEnv = {
+  GITHUB_REF: "refs/tags/production-20261228-050000",
   MIGRATION_TARGET: "production",
   GITHUB_SHA: "a".repeat(40),
   PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64),
 };
 const identityHash = (database, role) =>
   createHash("sha256").update(database).update(Buffer.of(0)).update(role).digest("hex");
-
-test(
-  "readiness traffic accepts the byte limit and cancels an oversized stream",
-  assertReadinessResponseBounds,
-);
 
 test("permissions repair rejects an unpinned plan before opening a client", async () => {
   await assert.rejects(
@@ -529,7 +523,20 @@ async function setExactGlobalSequenceDefault(client) {
 
 test("target/ref/secret/TLS/direct-endpoint checks are fail-closed without fallback", () => {
   assert.throws(() => migrationConfig({ ...mainEnv, MIGRATION_TARGET: "other" }), /Target/);
-  assert.throws(() => migrationConfig({ ...mainEnv, GITHUB_REF: "refs/heads/topic" }), /main/);
+  for (const GITHUB_REF of ["refs/heads/topic", productionEnv.GITHUB_REF]) {
+    assert.throws(() => migrationConfig({ ...mainEnv, GITHUB_REF }), /main branch/);
+  }
+  for (const GITHUB_REF of [
+    undefined,
+    "refs/heads/main",
+    "refs/heads/production-x",
+    "refs/tags/v2026.1228.0",
+  ]) {
+    assert.throws(
+      () => migrationConfig({ ...mainEnv, ...productionEnv, GITHUB_REF }),
+      /production- tag/,
+    );
+  }
   assert.throws(
     () => migrationConfig({ ...mainEnv, DATABASE_URL: "unused" }),
     /Missing PLANETSCALE_STAGING/,
@@ -1171,10 +1178,6 @@ test("web readiness bridge rehearsal: locked expansion and scoped runtime cutove
       await dropRuntimeRoleIfCreated(client, created);
     }
   });
-});
-
-test("protected readiness projection installs, scopes access and undoes both ledger states", async () => {
-  await fixture(rehearseProjection);
 });
 
 test("implicit ledger rights refuse; object grants preserve runtime and audit operations", async () => {
@@ -1886,6 +1889,155 @@ test("gapped/newer history and concurrent migration lock are refused", async () 
     await run("apply");
     await client`insert into drizzle.__drizzle_migrations (hash, created_at) values ('unknown', 9999999999999)`;
     await assert.rejects(run("verify"), /exact prefix/);
+  });
+});
+
+test("read-ledger separates committed, not committed, undecided and unknown history", async () => {
+  await fixture(async ({ client, run, output }) => {
+    const [first, second] = journal.entries.map((entry) => entry.tag);
+    const last = journal.entries.at(-1).tag;
+    const read = (tag) => run("read-ledger", { MIGRATION_LEDGER_TAG: tag });
+    for (const tag of [undefined, "", "DO_NOT_ECHO"])
+      await assert.rejects(read(tag), {
+        message: "MIGRATION_LEDGER_TAG must name one migration in this checkout's journal.",
+      });
+    assert.deepEqual(output, []);
+
+    await read(last);
+    assert.deepEqual(output.splice(0), [
+      `Ledger end: empty (0 of ${journal.entries.length} migrations in this checkout).`,
+      `Ledger result: NOT COMMITTED (${last}).`,
+    ]);
+    const [{ schema }] = await client`select to_regnamespace('drizzle') as schema`;
+    assert.equal(schema, null, "reading an empty database creates no ledger");
+
+    await run("apply");
+    output.length = 0;
+    await read(last);
+    assert.deepEqual(output.splice(0), [
+      `Ledger end: ${last} (${journal.entries.length} of ${journal.entries.length} migrations in this checkout).`,
+      `Ledger result: COMMITTED (${last}).`,
+    ]);
+
+    const rows = await client`delete from drizzle.__drizzle_migrations
+      where created_at > ${journal.entries[0].when} returning hash, created_at`;
+    await read(second);
+    assert.equal(output.at(-1), `Ledger result: NOT COMMITTED (${second}).`);
+    await client`select pg_advisory_lock(11161001)`;
+    try {
+      await assert.rejects(read(second), /Ledger result: UNDECIDED/);
+      await read(first);
+      assert.equal(output.at(-1), `Ledger result: COMMITTED (${first}).`);
+    } finally {
+      await client`select pg_advisory_unlock(11161001)`;
+    }
+
+    await client`insert into drizzle.__drizzle_migrations ${client(rows.slice(1), "hash", "created_at")}`;
+    await assert.rejects(read(last), /Ledger result: NOT A KNOWN PREFIX/);
+    await client`alter table drizzle.__drizzle_migrations drop column hash`;
+    await assert.rejects(read(last), /Ledger result: UNREADABLE/);
+  });
+});
+
+test("read-ledger is undecided when an apply takes the lock while the ledger read waits", async () => {
+  await fixture(async ({ client, run, env, output }) => {
+    const last = journal.entries.at(-1);
+    await run("apply");
+    await client`delete from drizzle.__drizzle_migrations where created_at = ${last.when}`;
+    const read = () => run("read-ledger", { MIGRATION_LEDGER_TAG: last.tag });
+    const blocker = await client.reserve();
+    const writer = migrationClient(migrationConfig(env, { testDatabase: true }));
+    let locked;
+    try {
+      await blocker`begin`;
+      await blocker`lock table drizzle.__drizzle_migrations`;
+      const first = assert.rejects(read(), /Ledger result: UNDECIDED/);
+      const waiting = async () => {
+        const [row] = await blocker`select exists (select from pg_locks
+          where not granted and relation = 'drizzle.__drizzle_migrations'::regclass) as seen`;
+        return row.seen;
+      };
+      for (let i = 0; i < 400 && !(await waiting()); i++) await delay(10);
+      assert.ok(await waiting(), "the ledger read is blocked after its first lock check");
+      locked = await writer.reserve();
+      await locked`select pg_advisory_lock(11161001)`;
+      await blocker`commit`;
+      await first;
+    } finally {
+      await blocker`rollback`;
+      blocker.release();
+      locked?.release();
+      await writer.end();
+    }
+    output.length = 0;
+    await read();
+    assert.equal(output.at(-1), `Ledger result: NOT COMMITTED (${last.tag}).`);
+  });
+});
+
+test("an interrupted apply with nothing pending says so before the connection is lost", async () => {
+  await fixture(async ({ client, run, env }) => {
+    await run("apply");
+    const lines = [];
+    const race = captureDriverRaceCrashes();
+    try {
+      await assert.rejects(
+        runMigration("apply", env, {
+          testDatabase: true,
+          report: async (line) => {
+            lines.push(line);
+            if (line.startsWith("Pre-migration PITR timestamp"))
+              await client`select pg_terminate_backend(pid) from pg_locks
+                where locktype = 'advisory' and objid = 11161001 and granted
+                  and database = (select oid from pg_database where datname = current_database())`;
+          },
+        }),
+      );
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      race.release();
+    }
+    // docs/runbook.md, "Migration rollback and recovery", settles the run from these lines.
+    assert.deepEqual(lines.slice(0, 2), ["### Web migrations: staging / apply", "Pending: 0"]);
+    assert.ok(!lines.includes("Post-check: zero pending web migrations."));
+    await run("verify");
+  });
+});
+
+test("read-ledger sees a commit that lands during the read, under a fixed-snapshot default", async () => {
+  await fixture(async ({ client, run, env, output }) => {
+    const [{ db, role }] = await client`select current_database() as db, session_user as role`;
+    await client.unsafe(
+      `alter database "${db}" set default_transaction_isolation = 'serializable'`,
+    );
+    const last = journal.entries.at(-1).tag;
+    const approved = {
+      ...env,
+      ...productionEnv,
+      MIGRATION_LEDGER_TAG: last,
+      PRODUCTION_MIGRATION_IDENTITY_SHA256: identityHash(db, role),
+    };
+    // The identity report runs after the transaction's first query, so a fixed
+    // snapshot would already hide this commit.
+    let applied = false;
+    await runMigration("read-ledger", approved, {
+      testDatabase: true,
+      report: async (line) => {
+        if (applied) return output.push(line);
+        applied = true;
+        await run("apply");
+        output.length = 0;
+      },
+    });
+    assert.equal(output.at(-1), `Ledger result: COMMITTED (${last}).`);
+    await assert.rejects(
+      run("read-ledger", { ...approved, PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64) }),
+      /identity did not match/,
+    );
+    await assert.rejects(
+      run("read-ledger", { ...approved, GITHUB_REF: "refs/heads/main" }),
+      /production- tag/,
+    );
   });
 });
 

@@ -83,7 +83,7 @@ describe("saved-event review read model", () => {
     expect(savedEventReview({ ...row, status: "published" }, now).isDraft).toBe(false);
   });
 
-  it.each(["stale", "location", "ended", "dates", "status"])(
+  it.each(["stale", "changed", "location", "ended", "dates", "status"])(
     "maps publish_error=%s to fixed copy",
     (code) => {
       const error = savedEventReview(row, now, `?review=1&publish_error=${code}`).error;

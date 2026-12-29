@@ -12,6 +12,7 @@ a row when you add a check.
 | --- | --- | --- |
 | Read a response body with a byte limit, through `lib/response-body.mjs`. | [`no-unbounded-response-read.grit`](../ci/biome/no-unbounded-response-read.grit) | `make lint` |
 | Close a database client with `closeClient`, so a failed close cannot replace finished work. | [`close-client-through-helper.grit`](../ci/biome/close-client-through-helper.grit) and `noRestrictedImports` in [`biome.json`](../biome.json) | `make lint` |
+| Use `statement_timestamp()` for current data in `src` SQL. Use `clock_timestamp()` after a wait within a statement. Explain any shared `transaction_timestamp()` beside the query. | [`no-frozen-sql-clock.grit`](../ci/biome/no-frozen-sql-clock.grit) | `make lint` |
 | Use the answer of a call that says whether a write was stored. | [`ignored-outcomes.test.ts`](../test/ignored-outcomes.test.ts) | `make test-unit` |
 | Say what the daily prune does with each account table after a member goes inactive. | `AFTER_INACTIVITY` in [`retention.ts`](../src/jobs/retention.ts) | `make typecheck` |
 | Delete what `AFTER_INACTIVITY` marks as deleted. | [`member-inactivity.test.ts`](../test/member-inactivity.test.ts) | `make test-unit` |
@@ -22,6 +23,7 @@ a row when you add a check.
 | Point script paths and doc links at files that exist. | [`check-script-paths.mjs`](../ci/check-script-paths.mjs) | `make lint` |
 | Keep generated critical CSS out of git. | [`leaf-css-build-time.test.ts`](../test/leaf-css-build-time.test.ts) | `make test-unit` |
 | Keep [`config.md`](config.md) in step with the code. | [`check-config-docs.mjs`](../ci/check-config-docs.mjs) | `npm run config:check` |
+| Require literal `--env` (or an exempt `--name`/worker) on guide Wrangler commands. | [`check-wrangler-guide-env.mjs`](../ci/check-wrangler-guide-env.mjs) | `npm run config:check` |
 | Write migrations that the previous release can run on. | [`check-migration-safety.cjs`](../.github/scripts/check-migration-safety.cjs) | `node .github/scripts/check-migration-safety.cjs` |
 
 CI runs all of these on every pull request, except that a change to docs alone
@@ -51,6 +53,10 @@ holds examples of what passes and what fails.
 The test reads `src/`, not `web/src/`. It finds an awaited boolean, or a value with
 a `persisted` flag. A promise that nothing awaits passes, such as
 `save().catch(log)`.
+
+### What the Wrangler guide rule misses
+
+A command that hides the word `wrangler` or its subcommand in a variable is not seen.
 
 ## Patch coverage CLI
 
