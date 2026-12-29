@@ -12,6 +12,7 @@ import {
   type IngressEffects,
 } from "../src/agent-events/service";
 import { signedEventReader } from "../src/bot/event-read";
+import { sha256Hex } from "../src/bot/signer";
 import type { Env } from "../src/env";
 import { ICS_SEQUENCE_BASE } from "../src/events/feeds";
 import type { QueueMessage } from "../src/jobs/types";
@@ -67,6 +68,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let effects: IngressEffects;
     const sent: TrackedSync[] = [];
     const sentStatuses: string[] = [];
+    const wbCalls: { eventKey: string; status: string }[] = [];
 
     const call = (
       op: string,
@@ -101,6 +103,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         rev: BigInt(r!.rev),
       };
     };
+    const okUpdateAudits = async (ek: string) =>
+      (
+        await sql`SELECT count(*)::int AS n FROM agent_event_audits WHERE event_key = ${ek} AND operation = 'update' AND result = 'ok'`
+      )[0]!.n as number;
 
     async function holdEventRow<T>(
       ek: string,
@@ -145,6 +151,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await resetAgentTables(sql);
       sent.length = 0;
       sentStatuses.length = 0;
+      wbCalls.length = 0;
       cred = `fixture-${randomUUID()}`;
       await insertGrant(sql, cred, { agentId: CALLER, guildId: STAGING });
       env = {
@@ -173,7 +180,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           },
         },
       } as unknown as Env;
-      effects = { writeBack: (wb) => dispatchWriteBack(env, wb) };
+      effects = {
+        writeBack: async (wb) => {
+          wbCalls.push(wb);
+          await dispatchWriteBack(env, wb);
+        },
+      };
     });
 
     it("refusal matrix, secret-free audits, lifecycle, 50-receipt window, race, and rate limits", async () => {
@@ -198,7 +210,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const r = await call(op, rest, opts);
         expect([r.status, r.body.reason]).toEqual([status, reason]);
       }
-      expect((await handleAgentEvent(sql, cfg, { op: "create" }, cred)).status).toBe(422);
+      const noIdem = await handleAgentEvent(sql, cfg, { op: "create", fields: FIELDS }, cred);
+      expect([noIdem.status, noIdem.body.reason]).toEqual([422, "validation_failed"]);
       const noOwned = await call("read");
       expect([noOwned.status, noOwned.body.reason, noOwned.body.message]).toEqual([
         404,
@@ -211,7 +224,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         )[0]!.n,
       ).toBe(0);
       const dump = JSON.stringify(await sql`SELECT * FROM agent_event_audits`);
-      for (const t of [cred, other!, prod!, exp!, dis!]) expect(dump).not.toContain(t);
+      for (const t of [cred, other!, prod!, exp!, dis!]) {
+        expect(dump).not.toContain(t);
+        expect(dump).not.toContain(await sha256Hex(t));
+      }
       expect((await sql`SELECT count(*)::int AS n FROM events`)[0]!.n).toBe(0);
 
       const k = randomUUID();
@@ -248,6 +264,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         fields: { ...FIELDS, title: "v2" },
       });
       expect([u1.status, u1.body.agent_version]).toEqual([200, 2]);
+      expect(wbCalls).toEqual([]);
       const rd = await call("read");
       expect(rd.status).toBe(200);
       expect(rd.body).toMatchObject({
@@ -378,9 +395,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((await rowOf(ek)).updatedAt).toBe("2035-01-01T00:00:00.124Z");
       await expect(
         transitionEvent(fixture.db, actor, ek, "published", reviewed),
-      ).rejects.toMatchObject({
-        fields: { reviewed_updated_at: expect.any(String) },
-      });
+      ).rejects.toMatchObject({ fields: { reviewed_updated_at: expect.any(String) } });
+      expect(wbCalls).toEqual([]);
       expect(sent).toHaveLength(0);
 
       await sql`UPDATE events SET updated_at = ${reviewed} WHERE event_key = ${ek}`;
@@ -545,6 +561,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           true,
         ]);
       }
+      expect(wbCalls).toEqual([]);
       expect((await sql`SELECT count(*)::int AS n FROM events`)[0]!.n).toBe(0);
 
       const ek = await create();
@@ -554,12 +571,31 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await sql`UPDATE events SET starts_at = ${FS}::timestamptz, ends_at = ${FE}::timestamptz WHERE event_key = ${ek}`;
       const ev = (await call("read", { event_key: ek })).body.event as Record<string, unknown>;
       expect(ev).toMatchObject({ starts_at: "2099-10-25 01:45", ends_at: "2099-10-25 01:15" });
-      expect((await upd(1, { ...ev, title: "Draft Fold" })).status).toBe(200);
+      const draftUpd = await upd(1, { ...ev, title: "Draft Fold" });
+      expect([draftUpd.status, draftUpd.body.agent_version]).toEqual([200, 2]);
+      expect(wbCalls).toEqual([]);
       expect(sent).toHaveLength(0);
-      expect(await rowOf(ek)).toMatchObject({ startsAt: FS, endsAt: FE, agentVersion: 2 });
+      expect(await rowOf(ek)).toMatchObject({
+        title: "Draft Fold",
+        startsAt: FS,
+        endsAt: FE,
+        status: "draft",
+        agentVersion: 2,
+      });
+      expect(await okUpdateAudits(ek)).toBe(1);
       expect((await call("publish", { event_key: ek })).status).toBe(200);
-      expect((await upd(2, { ...ev, title: "Pub Fold" })).status).toBe(200);
-      expect(await rowOf(ek)).toMatchObject({ startsAt: FS, endsAt: FE, agentVersion: 3 });
+      expect(wbCalls).toEqual([{ eventKey: ek, status: "published" }]);
+      const pubUpd = await upd(2, { ...ev, title: "Pub Fold" });
+      expect([pubUpd.status, pubUpd.body.agent_version]).toEqual([200, 3]);
+      expect(wbCalls).toHaveLength(2);
+      expect(await rowOf(ek)).toMatchObject({
+        title: "Pub Fold",
+        status: "published",
+        startsAt: FS,
+        endsAt: FE,
+        agentVersion: 3,
+      });
+      expect(await okUpdateAudits(ek)).toBe(2);
       expect((await upd(3, { ...ev, ends_at: "2099-10-25 02:15" })).status).toBe(200);
       expect(await rowOf(ek)).toMatchObject({ startsAt: FS, endsAt: "2099-10-25T02:15:00.000Z" });
 
@@ -577,21 +613,40 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const alEv = (await call("read", { event_key: ek })).body.event as Record<string, unknown>;
       const beforeBad = await rowOf(ek);
       const sentBefore = sent.length;
-      for (const ends_at of ["2099-07-01 20:00", "2099-07-01 19:30"]) {
+      const wbBefore = wbCalls.length;
+      const okAuditsBefore = await okUpdateAudits(ek);
+      for (const ends_at of [alEv.starts_at, "2099-07-01 19:30"]) {
         const r = await upd(6, { ...alEv, title: "No", ends_at });
         expect([r.status, r.body.reason]).toEqual([422, "validation_failed"]);
         expect(r.body.errors).toHaveProperty("ends_at");
       }
-      expect(
-        (await upd(6, { ...alEv, starts_at: "2030-03-31 01:30", ends_at: "2030-03-31 03:30" })).body
-          .errors,
-      ).toHaveProperty("starts_at");
-      expect((await upd(11, { ...alEv, title: "Stale" })).body.reason).toBe("stale_version");
+      const gapUpd = await upd(6, {
+        ...alEv,
+        starts_at: "2030-03-31 01:30",
+        ends_at: "2030-03-31 03:30",
+      });
+      expect(gapUpd.status).toBe(422);
+      expect(gapUpd.body.errors).toHaveProperty("starts_at");
+      const staleUpd = await upd(11, { ...alEv, title: "Stale" });
+      expect([staleUpd.status, staleUpd.body.reason, staleUpd.body.agent_version]).toEqual([
+        409,
+        "stale_version",
+        6,
+      ]);
       const fTok = `ff-${randomUUID()}`;
       await insertGrant(sql, fTok, { agentId: CALLER });
-      expect((await upd(6, { ...alEv, title: "Foreign" }, fTok)).body.reason).toBe("foreign_event");
+      const foreignUpd = await upd(6, { ...alEv, title: "Foreign" }, fTok);
+      expect([foreignUpd.status, foreignUpd.body.reason]).toEqual([403, "foreign_event"]);
       expect(await rowOf(ek)).toEqual(beforeBad);
-      expect(sent).toHaveLength(sentBefore);
+      expect([sent.length, wbCalls.length, await okUpdateAudits(ek)]).toEqual([
+        sentBefore,
+        wbBefore,
+        okAuditsBefore,
+      ]);
+
+      await sql`UPDATE events SET starts_at = ${FS}::timestamptz, ends_at = ${FE}::timestamptz WHERE event_key = ${ek}`;
+      expect((await call("cancel", { event_key: ek })).status).toBe(200);
+      expect(await rowOf(ek)).toMatchObject({ status: "cancelled", startsAt: FS, endsAt: FE });
 
       const ends = Date.UTC(2099, 6, 1, 22);
       const utcFields = { ...FIELDS, timezone: "UTC" };

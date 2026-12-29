@@ -121,7 +121,7 @@ timing check to fake timers; do not retry the job until it passes.
 | `test/counts-worker.test.ts` (4× 10 s) | 10 s per test | Bounds the miniflare counts Worker runs |
 | `test/remote-runner-isolation.test.ts:547` (1× 10 s) | 10 s; child exec 10 s | Asserts the runner's kill deadline |
 | `test/session-rotation-revocation-race.test.ts:230` (1× 10 s) | 10 s | Bounds the rotation/revocation race |
-| `test/agent-events-event-key-control-bytes.test.ts:908` | `expect.poll` 4 s | Waits for the blocked admission backend |
+| `test/agent-events-event-key-control-bytes.test.ts:1194` | `expect.poll` 4 s | Waits for the blocked admission backend |
 | `test/home-events-db.test.ts` | elapsed `< 1500` ms | Home page DB read budget |
 | `test/featured.test.ts:296` | elapsed `< 2000` ms | Featured rail fail-open budget |
 | `test/worker-runner.test.ts:720` | elapsed `< 5000` ms | Worker request deadline |

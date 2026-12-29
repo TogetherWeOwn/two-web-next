@@ -18,6 +18,7 @@ import {
   BASE_FIELDS,
   deepBody,
   expectBusyEnvelope,
+  expectPgSecretFree,
   insertGrant,
   REFUSAL_KEYS,
   resetAgentTables,
@@ -61,6 +62,8 @@ const svcCfg: IngressConfig = agentCfg({
 });
 const busyCfg: IngressConfig = { ...svcCfg, lockWaitMs: 300 };
 const embed = (ch: string) => `${"Z".repeat(12)}${ch}${"Z".repeat(13)}`;
+const parsePgMs = (s: string) =>
+  s.endsWith("ms") ? Number(s.slice(0, -2)) : Number(s.slice(0, -1)) * 1000;
 
 describe("Postgres containment guard", () => {
   it("refuses staging/production URLs before a driver can connect", () => {
@@ -254,7 +257,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("control-byte event_keys answer audited 404 with null event_key and leave owned events intact", async () => {
       for (const ch of ["\n", "\r", "\t", "\u007f"]) {
         const r = await http("read", { event_key: embed(ch) });
-        expect(r.status).toBe(404);
+        expect([r.status, r.body.reason]).toEqual([404, "event_not_found"]);
         await expectAudit(r, null, "denied", "event_not_found");
       }
       for (const ch of ["\n", "\t", "\u007f"])
@@ -269,7 +272,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           fields: FIELDS,
           event_key: `${ek.slice(0, 25)}\n`,
         });
-        expect(bad.status).toBe(404);
+        expect([bad.status, bad.body.reason]).toEqual([404, "event_not_found"]);
         await expectAudit(bad, null, "denied", "event_not_found");
         if (op !== "cancel") {
           const ok = await svc(op, {
@@ -314,7 +317,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
         expect((await svc("publish", {}, busyCfg)).status).toBe(503);
         const clean = await svc("publish", { event_key: "Z".repeat(26) }, busyCfg);
-        expect(clean.status).toBe(404);
+        expect([clean.status, clean.body.reason]).toEqual([404, "event_not_found"]);
         await expectAudit(clean, "Z".repeat(26), "denied", "event_not_found");
         expect((await svc("read", { event_key: ek }, busyCfg)).status).toBe(200);
       });
@@ -328,46 +331,74 @@ describe.skipIf(!process.env.DATABASE_URL)(
       );
     }, 15_000);
 
-    it("mounted route enforces capacity/key bounds and Postgres outer shield bursts, oracles, deep bodies, and prune", async () => {
+    it("mounted route enforces capacity/key bounds and Postgres outer shield bursts, anonymous 429, oracles, deep bodies, and prune", async () => {
       for (const cap of [MAX_CAP + 1, Number.MAX_SAFE_INTEGER, 1e20]) {
         const over = await http("create", {
           idempotency_key: "cap-r",
           fields: { ...FIELDS, capacity: cap },
         });
-        expect(over.status).toBe(422);
+        expect([over.status, over.body.reason]).toEqual([422, "validation_failed"]);
+        expect(over.body.errors).toHaveProperty("capacity");
         await expectAudit(over, null, "denied", "validation_failed");
       }
-      const created = await http("create", {
+      const createdNull = await http("create", {
         idempotency_key: "cap-r",
-        fields: { ...FIELDS, capacity: MAX_CAP },
-      });
-      expect([created.status, created.body.replayed]).toEqual([201, undefined]);
-      const ek = created.body.event_key as string;
-      expect((await sql`SELECT capacity FROM events WHERE event_key = ${ek}`)[0]!.capacity).toBe(
-        MAX_CAP,
-      );
-      expect(
-        (
-          await http("update", {
-            idempotency_key: "cap-u-bad",
-            event_key: ek,
-            version: 1,
-            fields: { ...FIELDS, capacity: MAX_CAP + 1 },
-          })
-        ).status,
-      ).toBe(422);
-      const capUpd = await http("update", {
-        idempotency_key: "cap-u-bad",
-        event_key: ek,
-        version: 1,
         fields: { ...FIELDS, capacity: null },
       });
-      expect(capUpd.body).toMatchObject({ event_key: ek, status: "draft", agent_version: 2 });
+      expect(createdNull.status).toBe(201);
+      expect(createdNull.body).not.toHaveProperty("replayed");
+      const ek = createdNull.body.event_key as string;
       expect((await sql`SELECT capacity FROM events WHERE event_key = ${ek}`)[0]!.capacity).toBe(
         null,
       );
+      for (const [ver, cap] of [
+        [1, 1],
+        [2, MAX_CAP],
+        [3, null],
+      ] as [number, number | null][]) {
+        const u = await http("update", {
+          event_key: ek,
+          version: ver,
+          fields: { ...FIELDS, capacity: cap },
+        });
+        expect(u.status).toBe(200);
+        expect(u.body).not.toHaveProperty("replayed");
+        expect(u.body).toMatchObject({ event_key: ek, status: "draft", agent_version: ver + 1 });
+        expect((await sql`SELECT capacity FROM events WHERE event_key = ${ek}`)[0]!.capacity).toBe(
+          cap,
+        );
+      }
+      const idemBefore = (
+        await sql`SELECT count(*)::int AS n FROM agent_event_idempotency_keys WHERE grant_id = ${grantId}`
+      )[0]!.n;
+      await sql`DELETE FROM agent_event_hits`;
+      for (const cap of [MAX_CAP + 1, Number.MAX_SAFE_INTEGER, 1e20]) {
+        const badU = await http("update", {
+          idempotency_key: "cap-u-bad",
+          event_key: ek,
+          version: 4,
+          fields: { ...FIELDS, capacity: cap },
+        });
+        expect([badU.status, badU.body.reason]).toEqual([422, "validation_failed"]);
+        expect(badU.body.errors).toHaveProperty("capacity");
+        await expectAudit(badU, ek, "denied", "validation_failed");
+      }
+      expect(
+        (
+          await sql`SELECT count(*)::int AS n FROM agent_event_idempotency_keys WHERE grant_id = ${grantId}`
+        )[0]!.n,
+      ).toBe(idemBefore);
+      const capUpd = await http("update", {
+        idempotency_key: "cap-u-bad",
+        event_key: ek,
+        version: 4,
+        fields: { ...FIELDS, capacity: MAX_CAP },
+      });
+      expect(capUpd.status).toBe(200);
+      expect(capUpd.body).not.toHaveProperty("replayed");
+      expect(capUpd.body).toMatchObject({ event_key: ek, status: "draft", agent_version: 5 });
 
-      for (const [k, ak] of [
+      const unknownKeys: [unknown, string | null][] = [
         ["Z".repeat(25), "Z".repeat(25)],
         ["Z".repeat(26), "Z".repeat(26)],
         ["Z".repeat(27), null],
@@ -377,15 +408,52 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ["Z\ud800", null],
         ["", null],
         [123, null],
-      ] as [unknown, string | null][])
-        await expectAudit(await http("read", { event_key: k }), ak, "denied", "event_not_found");
-      for (const fb of [undefined, null])
-        expect(
-          (await http("read", fb === undefined ? {} : { event_key: fb })).body.event,
-        ).toMatchObject({ event_key: ek });
+      ];
+      await sql`DELETE FROM agent_event_hits`;
+      for (const [k, ak] of unknownKeys) {
+        const r = await http("read", { event_key: k });
+        expect([r.status, r.body.reason]).toEqual([404, "event_not_found"]);
+        await expectAudit(r, ak, "denied", "event_not_found");
+      }
+      for (const op of ["update", "publish", "cancel"] as const) {
+        await sql`DELETE FROM agent_event_hits`;
+        for (const [k, ak] of [
+          [`${ek}Z`, null],
+          ["Z\u0000", null],
+          ["Z\ud800", null],
+          ["", null],
+          [123, null],
+        ] as [unknown, string | null][]) {
+          const r = await http(op, { event_key: k, version: 5, fields: FIELDS });
+          expect([r.status, r.body.reason]).toEqual([404, "event_not_found"]);
+          await expectAudit(r, ak, "denied", "event_not_found");
+        }
+      }
+      await sql`DELETE FROM agent_event_hits`;
+      const cancelRetryKey = randomUUID();
+      expect(
+        (await http("cancel", { idempotency_key: cancelRetryKey, event_key: `${ek}Z` })).status,
+      ).toBe(404);
+      expect((await sql`SELECT status FROM events WHERE event_key = ${ek}`)[0]!.status).toBe(
+        "draft",
+      );
+      for (const fb of [undefined, null]) {
+        const rdFb = await http("read", fb === undefined ? {} : { event_key: fb });
+        expect(rdFb.status).toBe(200);
+        expect(rdFb.body.event).toMatchObject({ event_key: ek });
+      }
       const other = await insertGrant(sql, "other-bounds", { agentId: CALLER });
       await sql`UPDATE events SET agent_grant_id = ${other.id} WHERE event_key = ${ek}`;
-      await expectAudit(await http("cancel", { event_key: ek }), ek, "denied", "foreign_event");
+      const fCan = await http("cancel", { event_key: ek });
+      expect([fCan.status, fCan.body.reason]).toEqual([403, "foreign_event"]);
+      await expectAudit(fCan, ek, "denied", "foreign_event");
+      expect((await sql`SELECT status FROM events WHERE event_key = ${ek}`)[0]!.status).toBe(
+        "draft",
+      );
+      await sql`UPDATE events SET agent_grant_id = ${grantId} WHERE event_key = ${ek}`;
+      const canOk = await http("cancel", { idempotency_key: cancelRetryKey, event_key: ek });
+      expect(canOk.status).toBe(200);
+      expect(canOk.body).not.toHaveProperty("replayed");
 
       const sh = (b: unknown, tok: string | null, rpm: number, ip = "127.0.0.1") =>
         handleAgentEvent(sql, { ...svcCfg, routePerMinute: rpm }, b, tok, ip);
@@ -409,22 +477,51 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       expect((await sh(shOp("create", { fields: FIELDS }), tokB, 2)).status).toBe(201);
       expect((await sh(shOp("read"), tokB, 2)).status).toBe(200);
-      expect((await sh(deepBody(), tokB, 2, "127.0.0.20")).status).toBe(429);
+      const deep429 = await sh(deepBody(), tokB, 2, "127.0.0.20");
+      expect([deep429.status, deep429.body.reason, deep429.headers?.["Retry-After"]]).toEqual([
+        429,
+        "rate_limited",
+        String(deep429.body.retry_after),
+      ]);
       expect((await sh(shOp("read", { event_key: bEk }), tokA, 60)).status).toBe(200);
+
+      const anonFlood = [
+        await sh(shOp("create"), null, 2, "198.51.100.88"),
+        await sh(shOp("create"), null, 2, "198.51.100.88"),
+        await sh(shOp("create"), null, 2, "198.51.100.88"),
+      ];
+      expect(anonFlood.map((a) => a.status)).toEqual([401, 401, 429]);
+      expect([anonFlood[2]!.body.reason, anonFlood[2]!.headers?.["Retry-After"]]).toEqual([
+        "rate_limited",
+        String(anonFlood[2]!.body.retry_after),
+      ]);
 
       const [near, far] = [
         await sh(shOp("create", { fields: FIELDS }), "sh-near", 3),
         await sh(shOp("create", { fields: FIELDS }), "sh-far", 3),
       ];
-      expect([near.status, far.status, near.body.message === far.body.message]).toEqual([
-        401,
-        401,
-        true,
-      ]);
+      expect([
+        near.status,
+        near.body.reason,
+        far.status,
+        far.body.reason,
+        near.body.message === far.body.message,
+      ]).toEqual([401, "unauthenticated", 401, "unauthenticated", true]);
       expect(Object.keys(near.body).sort()).toEqual(REFUSAL_KEYS);
-      for (const st of [401, 401, 429])
-        expect((await sh(shOp("create"), "sh-near", 3)).status).toBe(st);
-      expect((await sh(shOp("create"), "sh-far", 3)).status).toBe(401);
+      expect(Object.keys(far.body).sort()).toEqual(REFUSAL_KEYS);
+      expect((await sh(shOp("create"), "sh-near", 3)).status).toBe(401);
+      expect((await sh(shOp("create"), "sh-near", 3)).status).toBe(401);
+      const near429 = await sh(shOp("create"), "sh-near", 3);
+      expect([near429.status, near429.body.reason, near429.headers?.["Retry-After"]]).toEqual([
+        429,
+        "rate_limited",
+        String(near429.body.retry_after),
+      ]);
+      const farAgain = await sh(shOp("create"), "sh-far", 3);
+      expect([farAgain.status, farAgain.body.reason]).toEqual([401, "unauthenticated"]);
+      const validTok = `sh-ok-${randomUUID()}`;
+      await insertGrant(sql, validTok, { agentId: CALLER });
+      expect((await sh(shOp("create", { fields: FIELDS }), validTok, 3)).status).toBe(201);
       expect(
         (
           await sql`SELECT count(*)::int AS n FROM agent_event_audits WHERE reason_code = 'unauthenticated'`
@@ -438,7 +535,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ]);
 
       await sql`INSERT INTO agent_event_hits (bucket, at) VALUES ('shield:stale', now() - interval '10 minutes')`;
-      expect((await sh(shOp("create"), null, 60, "127.0.0.22")).status).toBe(401);
+      const pruneTrig = await sh(shOp("create"), null, 60, "127.0.0.22");
+      expect([pruneTrig.status, pruneTrig.body.reason]).toEqual([401, "unauthenticated"]);
       expect(
         (
           await sql`SELECT count(*)::int AS n FROM agent_event_hits WHERE at < now() - interval '5 minutes'`
@@ -489,6 +587,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const [after] =
           await sql`SELECT count(*)::int AS n FROM agent_event_audits WHERE reason_code = 'operation_busy'`;
         expect(Number(after!.n) - Number(before!.n)).toBe(1);
+        await expectAudit(r, null, "error", "operation_busy");
       } finally {
         await holder.unsafe("ROLLBACK").catch(() => {});
         await holder.end();
@@ -504,6 +603,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         { bucket: "service-mutating", n: 1 },
         { bucket: "service-read", n: 1 },
       ]);
+      const hitsBeforeLim = await innerHits(grantId);
       const lim = await svc(
         "read",
         { event_key: ek },
@@ -514,6 +614,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         "rate_limited",
         String(lim.body.retry_after),
       ]);
+      expect(await innerHits(grantId)).toEqual(hitsBeforeLim);
 
       for (const [bKind, op, okSt] of [
         ["service-read", "read", 200],
@@ -522,8 +623,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ["mutating", "create", 201],
       ] as const) {
         const cred = op === "create" ? `ilb-${randomUUID()}` : TOKEN;
-        const gId =
-          op === "create" ? (await insertGrant(sql, cred, { agentId: CALLER })).id : grantId;
+        const gIns = op === "create" ? await insertGrant(sql, cred, { agentId: CALLER }) : null;
+        const gId = gIns ? gIns.id : grantId;
+        const verifier = gIns ? gIns.verifier : tokenHash;
         const bucket = bKind.startsWith("service-") ? bKind : `${bKind}:${gId}`;
         const [holder, measured] = [
           pruneClient(fixture.schemaName, "ilb_h"),
@@ -573,9 +675,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
             );
           expectBusyEnvelope(busy);
           expect(
-            await sql`SELECT result, reason_code, request_id, operation FROM agent_event_audits WHERE idempotency_key = ${ik}`,
+            await sql`SELECT grant_id, event_key, result, reason_code, request_id, operation FROM agent_event_audits WHERE idempotency_key = ${ik}`,
           ).toEqual([
             {
+              grant_id: gId,
+              event_key: null,
               result: "error",
               reason_code: "operation_busy",
               request_id: busy.body.request_id,
@@ -586,7 +690,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(
             await sql`SELECT key FROM agent_event_idempotency_keys WHERE grant_id = ${gId} AND key = ${ik}`,
           ).toHaveLength(0);
-          expect(JSON.stringify(await sql`SELECT * FROM agent_event_audits`)).not.toContain(cred);
         } finally {
           if (holderDone) await holderDone;
           else await holder.unsafe("ROLLBACK").catch(() => {});
@@ -602,6 +705,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             )
           ).status,
         ).toBe(okSt);
+        await expectPgSecretFree(sql, cred, verifier);
       }
 
       const clients: postgres.Sql[] = [];
@@ -649,15 +753,28 @@ describe.skipIf(!process.env.DATABASE_URL)(
               );
             },
           );
-          expect((await uP).status).toBe(200);
-          expect((await rP).body.reason).toBe("idempotency_conflict");
+          const uRes = await uP;
+          const rRes = await rP;
+          expect(uRes.status).toBe(200);
+          expect([rRes.status, rRes.body.reason]).toEqual([409, "idempotency_conflict"]);
           const recs =
-            await sql`SELECT operation, result, reason_code, request_id FROM agent_event_audits WHERE grant_id = ${grantId} AND idempotency_key = ${ik} ORDER BY id`;
-          expect(recs).toMatchObject([
-            { operation: "update", result: "ok", reason_code: null },
-            { operation: "read", result: "conflict", reason_code: "idempotency_conflict" },
+            await sql`SELECT event_key, operation, result, reason_code, request_id FROM agent_event_audits WHERE grant_id = ${grantId} AND idempotency_key = ${ik} ORDER BY id`;
+          expect(recs).toEqual([
+            {
+              event_key: ek,
+              operation: "update",
+              result: "ok",
+              reason_code: null,
+              request_id: uRes.body.request_id,
+            },
+            {
+              event_key: ek,
+              operation: "read",
+              result: "conflict",
+              reason_code: "idempotency_conflict",
+              request_id: rRes.body.request_id,
+            },
           ]);
-          expect(new Set(recs.map((r) => r.request_id)).size).toBe(2);
         }
 
         const [dh, dw1, dw2] = [mk("dh"), mk("dw1"), mk("dw2")];
@@ -680,8 +797,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await waitLock(dw2.name, /pg_advisory_xact_lock/, own.pid);
           },
         );
-        expect((await dup1).body.agent_version).toBe(4);
-        expect((await dup2).body).toMatchObject({ replayed: true, agent_version: 4 });
+        const d1 = await dup1;
+        const d2 = await dup2;
+        expect([d1.status, d1.body.agent_version, d1.body.replayed]).toEqual([200, 4, undefined]);
+        expect([d2.status, d2.body.replayed, d2.body.agent_version]).toEqual([200, true, 4]);
 
         for (const lockKind of ["key", "row"] as const) {
           const ik = `xop-to-${lockKind}`;
@@ -705,64 +824,193 @@ describe.skipIf(!process.env.DATABASE_URL)(
                 lw.name,
                 lockKind === "key" ? /pg_advisory_xact_lock/ : /SELECT \* FROM events .*FOR UPDATE/,
               );
-              expect((await p).body.reason).toBe("operation_busy");
+              const busyRes = await p;
+              expect([busyRes.status, busyRes.body.reason]).toEqual([503, "operation_busy"]);
+              expect(
+                await sql`SELECT key FROM agent_event_idempotency_keys WHERE grant_id = ${grantId} AND key = ${ik}`,
+              ).toHaveLength(0);
+              expect(
+                await sql`SELECT result, reason_code FROM agent_event_audits WHERE grant_id = ${grantId} AND idempotency_key = ${ik}`,
+              ).toEqual([{ result: "error", reason_code: "operation_busy" }]);
             },
           );
-          expect((await handleAgentEvent(lw.c, longCfg, req, TOKEN)).status).toBe(200);
+          const retryOk = await handleAgentEvent(lw.c, longCfg, req, TOKEN);
+          expect([retryOk.status, retryOk.body.agent_version, retryOk.body.replayed]).toEqual([
+            200,
+            5,
+            undefined,
+          ]);
           await sql`UPDATE events SET agent_version = 4 WHERE event_key = ${ek}`;
         }
 
         const oTok = `xg-${randomUUID()}`;
-        await insertGrant(sql, oTok, { agentId: CALLER });
+        const oGrant = await insertGrant(sql, oTok, { agentId: CALLER });
         await createOwned(oTok);
-        await withHeldLock(sql, `agent-event-idempotency:${grantId}:xg-k`, async () => {
-          expect(
-            (
-              await svc(
-                "update",
-                { idempotency_key: "xg-k", event_key: ek, version: 4, fields: FIELDS },
-                { ...svcCfg, lockWaitMs: 150 },
-              )
-            ).status,
-          ).toBe(503);
-          expect(
-            (await svc("read", { idempotency_key: "xg-k" }, { ...svcCfg, lockWaitMs: 200 }, oTok))
-              .status,
-          ).toBe(200);
-        });
+        const [xh, x1, x2] = [mk("xh"), mk("x1"), mk("x2")];
+        let g1P!: Promise<Answer>;
+        let g2Ans!: Answer;
+        await withTxLock(
+          xh.c,
+          (tx) => tx`SELECT event_key FROM events WHERE event_key = ${ek} FOR UPDATE`,
+          async (hPid) => {
+            g1P = handleAgentEvent(
+              x1.c,
+              longCfg,
+              {
+                op: "update",
+                idempotency_key: "xg-shared-key",
+                event_key: ek,
+                version: 4,
+                fields: FIELDS,
+              },
+              TOKEN,
+            );
+            await waitLock(x1.name, /SELECT \* FROM events .*FOR UPDATE/, hPid);
+            g2Ans = await handleAgentEvent(
+              x2.c,
+              { ...svcCfg, lockWaitMs: 300 },
+              { op: "read", idempotency_key: "xg-shared-key" },
+              oTok,
+            );
+          },
+        );
+        expect([(await g1P).status, g2Ans.status]).toEqual([200, 200]);
+        expect(
+          await sql`SELECT grant_id FROM agent_event_idempotency_keys WHERE key = 'xg-shared-key' ORDER BY grant_id`,
+        ).toEqual(
+          [{ grant_id: grantId }, { grant_id: oGrant.id }].sort((a, b) =>
+            a.grant_id.localeCompare(b.grant_id),
+          ),
+        );
       } finally {
         await Promise.all(clients.map((c) => c.end({ timeout: 2 })));
       }
     });
 
-    it("replay audit across 5 ops/races/double-encoded/locks and grant admission races across locks & boundaries", async () => {
+    it("replay audit across 5 ops/conflicts/races/shield/locks and grant admission races across all 7 grant faults", async () => {
       const writeBack = vi.fn(async () => {});
       const readEvent = vi.fn(async () => ({ ok: false as const, code: "fixture" }));
       const callW = (b: unknown, cfg = svcCfg, cl = sql, cred = TOKEN) =>
         handleAgentEvent(cl, cfg, b, cred, null, { writeBack, readEvent });
 
-      for (const req of [
-        { op: "create", fields: FIELDS },
-        { op: "read" },
-        { op: "update", version: 1, fields: { ...FIELDS, title: "v2" } },
-        { op: "publish" },
-        { op: "cancel" },
-      ]) {
+      let createdEk = "";
+      let expectedWbs = 0;
+      for (const [req, wantStatus, wbDelta] of [
+        [{ op: "create", fields: FIELDS }, 201, 0],
+        [{ op: "read" }, 200, 0],
+        [{ op: "update", version: 1, fields: { ...FIELDS, title: "v2" } }, 200, 0],
+        [{ op: "publish" }, 200, 1],
+        [{ op: "cancel" }, 200, 1],
+      ] as const) {
         const ik = randomUUID();
         const b = { ...req, idempotency_key: ik };
         const first = await callW(b);
-        const wb0 = writeBack.mock.calls.length;
+        expect(first.status).toBe(wantStatus);
+        if (req.op === "create") createdEk = first.body.event_key as string;
+        expectedWbs += wbDelta;
+        expect(writeBack).toHaveBeenCalledTimes(expectedWbs);
+        const hitsBefore = await innerHits(grantId);
+        const rdBefore = readEvent.mock.calls.length;
         const rep = await callW(b);
         expect([rep.status, rep.body.replayed]).toEqual([first.status, true]);
         expect(rep.body.request_id).not.toBe(first.body.request_id);
-        expect(writeBack).toHaveBeenCalledTimes(wb0);
+        expect([writeBack.mock.calls.length, readEvent.mock.calls.length]).toEqual([
+          expectedWbs,
+          rdBefore,
+        ]);
+        expect(await innerHits(grantId)).toEqual(hitsBefore);
         const aud =
-          await sql`SELECT result, reason_code, payload_digest FROM agent_event_audits WHERE grant_id = ${grantId} AND idempotency_key = ${ik} ORDER BY id`;
-        expect(aud.map((r) => [r.result, r.reason_code, r.payload_digest])).toEqual([
-          ["ok", null, await digest(b)],
-          ["replayed", null, await digest(b)],
+          await sql`SELECT event_key, operation, result, reason_code, payload_digest, request_id FROM agent_event_audits WHERE grant_id = ${grantId} AND idempotency_key = ${ik} ORDER BY id`;
+        expect(aud).toEqual([
+          {
+            event_key: createdEk,
+            operation: req.op,
+            result: "ok",
+            reason_code: null,
+            payload_digest: await digest(b),
+            request_id: first.body.request_id,
+          },
+          {
+            event_key: createdEk,
+            operation: req.op,
+            result: "replayed",
+            reason_code: null,
+            payload_digest: await digest(b),
+            request_id: rep.body.request_id,
+          },
         ]);
       }
+      expect(writeBack).toHaveBeenCalledTimes(2);
+      await expectPgSecretFree(sql, TOKEN, tokenHash);
+
+      const cfTok = `cf-${randomUUID()}`;
+      const cfGrant = await insertGrant(sql, cfTok, { agentId: CALLER });
+      const cfKey = randomUUID();
+      const cfBody = { op: "create", idempotency_key: cfKey, fields: FIELDS };
+      const cfFirst = await callW(cfBody, svcCfg, sql, cfTok);
+      const cfRep = await callW(cfBody, svcCfg, sql, cfTok);
+      const cfDiff = {
+        op: "create",
+        idempotency_key: cfKey,
+        fields: { ...FIELDS, title: "Other" },
+      };
+      const cfConflict = await callW(cfDiff, svcCfg, sql, cfTok);
+      expect([
+        cfFirst.status,
+        cfRep.status,
+        cfRep.body.replayed,
+        cfConflict.status,
+        cfConflict.body.reason,
+      ]).toEqual([201, 201, true, 409, "idempotency_conflict"]);
+      expect(
+        await sql`SELECT event_key, operation, result, reason_code, payload_digest, request_id FROM agent_event_audits WHERE grant_id = ${cfGrant.id} AND idempotency_key = ${cfKey} ORDER BY id`,
+      ).toEqual([
+        {
+          event_key: cfFirst.body.event_key,
+          operation: "create",
+          result: "ok",
+          reason_code: null,
+          payload_digest: await digest(cfBody),
+          request_id: cfFirst.body.request_id,
+        },
+        {
+          event_key: cfFirst.body.event_key,
+          operation: "create",
+          result: "replayed",
+          reason_code: null,
+          payload_digest: await digest(cfBody),
+          request_id: cfRep.body.request_id,
+        },
+        {
+          event_key: cfFirst.body.event_key,
+          operation: "create",
+          result: "conflict",
+          reason_code: "idempotency_conflict",
+          payload_digest: await digest(cfDiff),
+          request_id: cfConflict.body.request_id,
+        },
+      ]);
+      await expectPgSecretFree(sql, cfTok, cfGrant.verifier);
+
+      const shTok = `shr-${randomUUID()}`;
+      const shGrant = await insertGrant(sql, shTok, { agentId: CALLER });
+      const shCfg = { ...svcCfg, mutatingPerMinute: 1, routePerMinute: 3 };
+      const shBody = { op: "create", idempotency_key: randomUUID(), fields: FIELDS };
+      expect((await callW(shBody, shCfg, sql, shTok)).status).toBe(201);
+      expect((await callW(shBody, shCfg, sql, shTok)).body.replayed).toBe(true);
+      expect((await callW(shBody, shCfg, sql, shTok)).body.replayed).toBe(true);
+      const shAudBefore = (
+        await sql`SELECT count(*)::int AS n FROM agent_event_audits WHERE grant_id = ${shGrant.id}`
+      )[0]!.n;
+      const shHitBefore = await countBucket(`shield:${shGrant.verifier}`);
+      const shBlocked = await callW(shBody, shCfg, sql, shTok);
+      expect([shBlocked.status, shBlocked.body.reason]).toEqual([429, "rate_limited"]);
+      expect(
+        (
+          await sql`SELECT count(*)::int AS n FROM agent_event_audits WHERE grant_id = ${shGrant.id}`
+        )[0]!.n,
+      ).toBe(shAudBefore);
+      expect(await countBucket(`shield:${shGrant.verifier}`)).toBe(shHitBefore);
 
       const makeRaceProxy = (n: number) => {
         let [arrivals, raced] = [0, 0];
@@ -803,12 +1051,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const ans = await Promise.all(
         [0, 1, 2, 3, 4, 5].map(() => callW(rb, svcCfg, crRace.proxy, rTok)),
       );
+      expect(ans.every((a) => a.status === 201)).toBe(true);
+      expect(ans.filter((a) => a.body.replayed !== true)).toHaveLength(1);
       expect(crRace.raced()).toBe(5);
-      expect(
-        (
-          await sql`SELECT result FROM agent_event_audits WHERE grant_id = ${rGrant.id} AND idempotency_key = ${rk}`
-        ).filter((r) => r.result === "replayed"),
-      ).toHaveLength(5);
+      const raceAuds =
+        await sql`SELECT event_key, result, request_id FROM agent_event_audits WHERE grant_id = ${rGrant.id} AND idempotency_key = ${rk}`;
+      expect(raceAuds).toHaveLength(6);
+      expect(raceAuds.filter((r) => r.result === "replayed")).toHaveLength(5);
+      expect(new Set(raceAuds.map((r) => r.event_key)).size).toBe(1);
+      expect(new Set(raceAuds.map((r) => r.request_id))).toEqual(
+        new Set(ans.map((a) => a.body.request_id)),
+      );
 
       writeBack.mockClear();
       const pubRace = makeRaceProxy(3);
@@ -823,6 +1076,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         pubRace.raced(),
         writeBack.mock.calls.length,
       ]).toEqual([true, 2, 1]);
+      expect(
+        await sql`SELECT id FROM agent_event_audits WHERE grant_id = ${rGrant.id} AND idempotency_key = ${pk}`,
+      ).toHaveLength(3);
 
       const orig = ans.find((a) => !a.body.replayed)!;
       await sql`UPDATE agent_event_idempotency_keys SET body = ${JSON.stringify(JSON.stringify(orig.body))}::text::jsonb WHERE grant_id = ${rGrant.id} AND key = ${rk}`;
@@ -832,9 +1088,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
         replayed: true,
         request_id: dblRep.body.request_id,
       });
+      await sql`UPDATE agent_event_idempotency_keys SET body = '123'::jsonb WHERE grant_id = ${rGrant.id} AND key = ${rk}`;
+      const corruptRep = await callW(rb, svcCfg, sql, rTok);
+      expect([corruptRep.status, corruptRep.body.reason, corruptRep.body.replayed]).toEqual([
+        409,
+        "idempotency_conflict",
+        undefined,
+      ]);
+      expect(
+        await sql`SELECT event_key, result, reason_code FROM agent_event_audits WHERE request_id = ${corruptRep.body.request_id as string}`,
+      ).toEqual([
+        { event_key: orig.body.event_key, result: "conflict", reason_code: "idempotency_conflict" },
+      ]);
+      await sql`UPDATE agent_event_idempotency_keys SET body = ${JSON.stringify(orig.body)}::text::jsonb WHERE grant_id = ${rGrant.id} AND key = ${rk}`;
 
       for (const mode of ["grant", "audit"] as const) {
         const h = pruneClient(fixture.schemaName, `rl_${mode}`);
+        const audBefore = (
+          await sql`SELECT count(*)::int AS n FROM agent_event_audits WHERE idempotency_key = ${rk}`
+        )[0]!.n as number;
         try {
           await h.unsafe("BEGIN");
           if (mode === "grant")
@@ -848,11 +1120,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
           ]);
           if (mode === "grant") {
             expect(
-              await sql`SELECT grant_id, event_key, result, reason_code, payload_digest FROM agent_event_audits WHERE request_id = ${busy.body.request_id as string}`,
+              await sql`SELECT grant_id, event_key, operation, idempotency_key, result, reason_code, payload_digest FROM agent_event_audits WHERE request_id = ${busy.body.request_id as string}`,
             ).toEqual([
               {
                 grant_id: null,
                 event_key: orig.body.event_key,
+                operation: "create",
+                idempotency_key: rk,
                 result: "error",
                 reason_code: "operation_busy",
                 payload_digest: await digest(rb),
@@ -863,6 +1137,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await h.unsafe("ROLLBACK");
           await h.end();
         }
+        if (mode === "audit") {
+          expect(
+            (
+              await sql`SELECT count(*)::int AS n FROM agent_event_audits WHERE idempotency_key = ${rk}`
+            )[0]!.n,
+          ).toBe(audBefore);
+        }
+        const recovered = await callW(rb, svcCfg, sql, rTok);
+        expect([recovered.status, recovered.body.replayed]).toEqual([201, true]);
       }
 
       const appName = `gr-${randomUUID()}`;
@@ -871,6 +1154,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         pruneClient(fixture.schemaName, "gr_lkr"),
       ];
       const LOCK_LIKE = {
+        idempotency: "%pg_advisory_xact_lock%",
         operation: "%pg_advisory_xact_lock%",
         event: "%FOR UPDATE%",
         grant: "%FOR SHARE%",
@@ -879,14 +1163,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
         cred: string,
         gId: string,
         body: Record<string, unknown>,
-        bnd: "operation" | "event" | "grant",
+        bnd: "idempotency" | "operation" | "event" | "grant",
         change: (tx: postgres.TransactionSql) => Promise<unknown>,
       ) => {
         const [locked, rel] = [barrier(), barrier()];
         let held!: postgres.TransactionSql;
         const holding = lkr.begin(async (tx) => {
           held = tx;
-          if (bnd === "operation") {
+          if (bnd === "idempotency") {
+            await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`agent-event-idempotency:${gId}:${body.idempotency_key as string}`}, 0))`;
+          } else if (bnd === "operation") {
             const ln =
               body.op === "create" || body.op === "read"
                 ? `agent-event-grant:${gId}`
@@ -925,34 +1211,38 @@ describe.skipIf(!process.env.DATABASE_URL)(
         for (const [bnd, reason, op, passKey] of [
           ["operation", "grant_disabled", "create", false],
           ["operation", "grant_expired", "publish", true],
+          ["event", "grant_disabled", "read", false],
           ["event", "grant_disabled", "update", false],
+          ["event", "grant_expired", "publish", true],
           ["event", "grant_expired", "cancel", true],
           ["grant", "grant_disabled", "create", false],
           ["grant", "grant_expired", "create", false],
         ] as const) {
           const cred = `g-${randomUUID()}`;
-          const { id: gId } = await insertGrant(sql, cred, { agentId: CALLER });
+          const { id: gId, verifier } = await insertGrant(sql, cred, { agentId: CALLER });
           const ek = op === "create" ? undefined : await createOwned(cred);
+          if (ek && op === "read")
+            await sql`UPDATE events SET discord_event_id = 'disc-1' WHERE event_key = ${ek}`;
+          if (ek && op === "update")
+            await sql`UPDATE events SET status = 'published' WHERE event_key = ${ek}`;
+          const evBefore = ek
+            ? await sql`SELECT title, status, agent_version FROM events WHERE event_key = ${ek}`
+            : [];
           writeBack.mockClear();
           readEvent.mockClear();
-          const r = await waitMut(
-            cred,
-            gId,
-            {
-              op,
-              idempotency_key: randomUUID(),
-              fields: FIELDS,
-              version: 1,
-              ...(passKey && ek ? { event_key: ek } : {}),
-            },
-            bnd,
-            (tx) => {
-              const t = bnd === "grant" ? tx : sql;
-              return reason === "grant_disabled"
-                ? t`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${gId}`
-                : t`UPDATE agent_event_grants SET expires_at = clock_timestamp() WHERE id = ${gId}`;
-            },
-          );
+          const body = {
+            op,
+            idempotency_key: randomUUID(),
+            fields: { ...FIELDS, title: "Should Not Write" },
+            version: 1,
+            ...(passKey && ek ? { event_key: ek } : {}),
+          };
+          const r = await waitMut(cred, gId, body, bnd, (tx) => {
+            const t = bnd === "grant" ? tx : sql;
+            return reason === "grant_disabled"
+              ? t`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${gId}`
+              : t`UPDATE agent_event_grants SET expires_at = clock_timestamp() WHERE id = ${gId}`;
+          });
           expect([
             r.status,
             r.body.reason,
@@ -960,8 +1250,52 @@ describe.skipIf(!process.env.DATABASE_URL)(
             writeBack.mock.calls.length,
             readEvent.mock.calls.length,
           ]).toEqual([403, reason, undefined, 0, 0]);
-          await expectAudit(r, ek ?? null, "denied", reason);
+          expect(
+            await sql`SELECT grant_id, event_key, operation, idempotency_key, payload_digest, result, reason_code FROM agent_event_audits WHERE request_id = ${r.body.request_id as string}`,
+          ).toEqual([
+            {
+              grant_id: gId,
+              event_key: ek ?? null,
+              operation: op,
+              idempotency_key: body.idempotency_key,
+              payload_digest: await digest(body),
+              result: "denied",
+              reason_code: reason,
+            },
+          ]);
+          expect(
+            await sql`SELECT key FROM agent_event_idempotency_keys WHERE grant_id = ${gId} AND key = ${body.idempotency_key}`,
+          ).toHaveLength(0);
+          if (ek)
+            expect(
+              await sql`SELECT title, status, agent_version FROM events WHERE event_key = ${ek}`,
+            ).toEqual(evBefore);
+          await expectPgSecretFree(sql, cred, verifier);
         }
+
+        for (const [conflictPayload, reason, bnd] of [
+          [false, "grant_disabled", "grant"],
+          [false, "grant_expired", "idempotency"],
+          [true, "grant_disabled", "idempotency"],
+          [true, "grant_expired", "grant"],
+        ] as const) {
+          const cred = `gfr-${randomUUID()}`;
+          const { id: gId } = await insertGrant(sql, cred, { agentId: CALLER });
+          const ik = randomUUID();
+          const baseBody = { op: "create", idempotency_key: ik, fields: FIELDS };
+          expect((await callW(baseBody, svcCfg, sql, cred)).status).toBe(201);
+          const reqBody = conflictPayload
+            ? { ...baseBody, fields: { ...FIELDS, title: "Conflict While Revoked" } }
+            : baseBody;
+          const r = await waitMut(cred, gId, reqBody, bnd, (tx) => {
+            const t = bnd === "grant" ? tx : sql;
+            return reason === "grant_disabled"
+              ? t`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${gId}`
+              : t`UPDATE agent_event_grants SET expires_at = clock_timestamp() WHERE id = ${gId}`;
+          });
+          expect([r.status, r.body.reason, r.body.replayed]).toEqual([403, reason, undefined]);
+        }
+
         for (const bnd of ["operation", "event"] as const) {
           for (const offset of [-1, 0, 1]) {
             const cred = `gb-${bnd}-${offset}-${randomUUID()}`;
@@ -985,7 +1319,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
                   clk = vi.spyOn(Date, "now").mockReturnValue(expiry + offset);
                 },
               );
-              expect(r.status).toBe(offset >= 0 ? 403 : bnd === "operation" ? 201 : 200);
+              if (offset >= 0)
+                expect([r.status, r.body.reason, r.body.replayed]).toEqual([
+                  403,
+                  "grant_expired",
+                  undefined,
+                ]);
+              else expect(r.status).toBe(bnd === "operation" ? 201 : 200);
             } finally {
               clk?.mockRestore();
             }
@@ -998,14 +1338,28 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await sql`INSERT INTO agent_event_idempotency_keys (grant_id, key, payload_digest, status, body) VALUES (${gRc}, ${bRc.idempotency_key}, ${await digest(bRc)}, 201, ${JSON.stringify({ status: "draft" })}::text::jsonb)`;
           await sql`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${gRc}`;
         });
-        expect([aRc.status, aRc.body.reason]).toEqual([403, "grant_disabled"]);
-        const cInit = `gri-${randomUUID()}`;
-        const { id: gInit } = await insertGrant(sql, cInit, { agentId: CALLER });
-        const bInit = { op: "create", idempotency_key: randomUUID(), fields: FIELDS };
-        expect((await callW(bInit, svcCfg, sql, cInit)).status).toBe(201);
-        await sql`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${gInit}`;
-        const disInit = await callW(bInit, svcCfg, sql, cInit);
-        expect([disInit.status, disInit.body.reason]).toEqual([403, "grant_disabled"]);
+        expect([aRc.status, aRc.body.reason, aRc.body.replayed]).toEqual([
+          403,
+          "grant_disabled",
+          undefined,
+        ]);
+
+        for (const reason of ["grant_disabled", "grant_expired"] as const) {
+          const cInit = `gri-${reason}-${randomUUID()}`;
+          const { id: gInit } = await insertGrant(sql, cInit, { agentId: CALLER });
+          const bInit = { op: "create", idempotency_key: randomUUID(), fields: FIELDS };
+          expect((await callW(bInit, svcCfg, sql, cInit)).status).toBe(201);
+          if (reason === "grant_disabled")
+            await sql`UPDATE agent_event_grants SET disabled_at = clock_timestamp() WHERE id = ${gInit}`;
+          else
+            await sql`UPDATE agent_event_grants SET expires_at = clock_timestamp() - interval '1 second' WHERE id = ${gInit}`;
+          const disInit = await callW(bInit, svcCfg, sql, cInit);
+          expect([disInit.status, disInit.body.reason, disInit.body.replayed]).toEqual([
+            403,
+            reason,
+            undefined,
+          ]);
+        }
       } finally {
         await Promise.all([rSql.end(), lkr.end()]);
       }
@@ -1019,7 +1373,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ) as [postgres.Sql, postgres.Sql, postgres.Sql];
       const callM = (cl: postgres.Sql, b: unknown) =>
         handleAgentEvent(cl, sdCfg, b, TOKEN, null, { writeBack });
-      const assertReset = async () =>
+      const pid = (await measured`SELECT pg_backend_pid() AS pid`)[0]!.pid as number;
+      const assertReset = async () => {
         expect(
           (
             await within(
@@ -1028,8 +1383,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
             )
           )[0],
         ).toEqual({ st: "0", lt: "0" });
+        expect(
+          (
+            await sql`SELECT state, xact_start IS NULL AS idle FROM pg_stat_activity WHERE pid = ${pid}`
+          )[0],
+        ).toEqual({ state: "idle", idle: true });
+      };
       try {
-        const pid = (await measured`SELECT pg_backend_pid() AS pid`)[0]!.pid as number;
         await sql`INSERT INTO agent_event_hits (bucket, at) SELECT 'stale', now() - interval '10 minutes' FROM generate_series(1, 1005)`;
         await sql`INSERT INTO agent_event_hits (bucket, at) VALUES ('fresh', now() - interval '4 minutes')`;
         const g = {
@@ -1043,6 +1403,29 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect([await countBucket("stale"), await countBucket("fresh")]).toEqual([5, 1]);
         expect(await rateLimit(measured, sdCfg, g, "read")).toBeNull();
         expect([await countBucket("stale"), await countBucket("fresh")]).toEqual([0, 1]);
+
+        vi.spyOn(Math, "random").mockReturnValue(0);
+        await sql`INSERT INTO agent_event_hits (bucket) VALUES (${`shield:${tokenHash}`})`;
+        const audited429 = await shield(
+          measured,
+          { ...sdCfg, routePerMinute: 1 },
+          tokenHash,
+          "pg-429-req",
+          { kind: "credential", hash: tokenHash },
+        );
+        expect([audited429?.status, audited429?.body.request_id]).toEqual([429, "pg-429-req"]);
+        expect(
+          await sql`SELECT grant_id, result, reason_code, payload_digest FROM agent_event_audits WHERE request_id = 'pg-429-req'`,
+        ).toEqual([
+          {
+            grant_id: null,
+            result: "denied",
+            reason_code: "rate_limited",
+            payload_digest: tokenHash,
+          },
+        ]);
+        vi.restoreAllMocks();
+        await sql`TRUNCATE agent_event_hits`;
 
         for (const layer of ["outer", "inner"] as const) {
           const bucket = layer === "outer" ? `shield:${tokenHash}` : "service-mutating";
@@ -1068,6 +1451,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
             expect(obs.audits).toEqual([
               { inTx: true, lock: "73ms", statement: "73ms", requestId: ans.body.request_id },
             ]);
+            expect(obs.errors).toHaveLength(1);
+            expect(obs.errors[0]!.kind).toBe("audit");
             expect(["55P03", "57014"]).toContain(obs.errors[0]!.code);
             await assertReset();
           } finally {
@@ -1075,6 +1460,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await holder.unsafe("ROLLBACK");
             await blocker.unsafe("ROLLBACK");
           }
+          expect(
+            await sql`SELECT id FROM agent_event_audits WHERE idempotency_key = 'ba-l'`,
+          ).toHaveLength(0);
           await withTrigger(
             "agent_event_audits",
             "slow_busy_audit",
@@ -1084,12 +1472,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
               await blocker.unsafe("BEGIN");
               try {
                 await blocker`SELECT pg_advisory_xact_lock(hashtextextended(${`agent-event-hits:${bucket}`}, 0))`;
-                expectBusyEnvelope(
-                  await within(
-                    callM(obsStmt.sql, { op: "create", idempotency_key: "ba-s", fields: FIELDS }),
-                    2500,
-                  ),
+                const ansStmt = await within(
+                  callM(obsStmt.sql, { op: "create", idempotency_key: "ba-s", fields: FIELDS }),
+                  2500,
                 );
+                expectBusyEnvelope(ansStmt);
+                expect(obsStmt.audits).toEqual([
+                  {
+                    inTx: true,
+                    lock: "73ms",
+                    statement: "73ms",
+                    requestId: ansStmt.body.request_id,
+                  },
+                ]);
                 expect(obsStmt.errors).toContainEqual({ kind: "audit", code: "57014" });
                 await assertReset();
               } finally {
@@ -1098,6 +1493,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
               }
             },
           );
+          expect(
+            await sql`SELECT id FROM agent_event_audits WHERE idempotency_key = 'ba-s'`,
+          ).toHaveLength(0);
         }
 
         vi.spyOn(Math, "random").mockReturnValue(1);
@@ -1134,9 +1532,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
                   2500,
                 );
                 if (verdict.endsWith("admit")) expect(ans).toBeNull();
-                else expect(ans?.status).toBe(verdict === "inner-busy" ? 503 : 429);
+                else {
+                  expect([ans?.status, ans?.body.request_id]).toEqual([
+                    verdict === "inner-busy" ? 503 : 429,
+                    "cl-req",
+                  ]);
+                  if (verdict.endsWith("refuse"))
+                    expect(ans?.headers?.["Retry-After"]).toBe(String(ans?.body.retry_after));
+                }
+                expect(obsCl.deletes).toHaveLength(1);
                 expect(obsCl.deletes[0]).toMatchObject({ inTx: true, lock: "1ms" });
-                expect(obsCl.deletes[0]!.statement).toMatch(/^\d+ms$|^1s$/);
+                const stmtMs = parsePgMs(obsCl.deletes[0]!.statement);
+                expect(stmtMs).toBeGreaterThan(0);
+                expect(stmtMs).toBeLessThanOrEqual(1000);
                 expect(obsCl.errors).toContainEqual({ kind: "cleanup", code: "57014" });
                 expect([await countBucket("stale"), await countBucket("fresh")]).toEqual([1, 1]);
                 await assertReset();
@@ -1155,6 +1563,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           },
         );
         vi.restoreAllMocks();
+        expect(await rateLimit(measured, sdCfg, g, "read")).toBeNull();
+        expect([await countBucket("stale"), await countBucket("fresh")]).toEqual([0, 1]);
         await sql`TRUNCATE agent_event_hits`;
 
         const cBody = (ik: string) => ({ op: "create", idempotency_key: ik, fields: FIELDS });

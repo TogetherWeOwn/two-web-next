@@ -61,28 +61,46 @@ async function seedSetup(
   return { fake, obs, body, stored, effects, run };
 }
 
-function expectDenied(
+async function expectDenied(
   ans: Answer,
   s: Awaited<ReturnType<typeof seedSetup>>,
   status: number,
   reason: string,
+  reqBody: unknown = s.body,
   result = "denied",
   grantId: string | null = GRANT_ID,
 ) {
-  expect([ans.status, ans.body.reason, ans.body.replayed]).toEqual([status, reason, undefined]);
+  expect([ans.status, ans.body.reason]).toEqual([status, reason]);
+  expect(ans.body).not.toHaveProperty("replayed");
+  expect(typeof ans.body.request_id).toBe("string");
+  expect((ans.body.request_id as string).length).toBeGreaterThan(0);
   expect(s.fake.audits).toEqual([
     { grantId, operation: "create", result, reason, requestId: ans.body.request_id },
+  ]);
+  expect(s.obs.auditRows).toEqual([
+    {
+      grant_id: grantId,
+      operation: "create",
+      event_key: EVENT_KEY,
+      idempotency_key: s.body.idempotency_key,
+      payload_digest: await digest(reqBody),
+      request_id: ans.body.request_id,
+      result,
+      reason_code: reason,
+    },
   ]);
   expect([s.effects.writeBack.mock.calls.length, s.effects.readEvent.mock.calls.length]).toEqual([
     0, 0,
   ]);
+  await expectSecretFree(ans, s.obs.auditRows, CRED);
 }
 
 describe("agent-events ingress replay (DB-free kill)", () => {
   it("replays stored/raced receipts free of inner budget, throttles fresh creates, and creates without replay flag", async () => {
     const s = await seedSetup({ prespend: true });
+    const hits0 = innerHits(s.fake);
     const rep = await handleAgentEvent(s.fake.sql, cfg, s.body, CRED);
-    expect([rep.status, rep.body.replayed]).toEqual([201, true]);
+    expect([rep.status, rep.body.replayed, innerHits(s.fake)]).toEqual([201, true, hits0]);
 
     noFetch();
     const fSpent = makeFakeAgentDb();
@@ -119,7 +137,8 @@ describe("agent-events ingress replay (DB-free kill)", () => {
       { op: "create", idempotency_key: key(), fields: BASE_FIELDS },
       CRED,
     );
-    expect([fresh.status, fresh.body.replayed]).toEqual([201, undefined]);
+    expect(fresh.status).toBe(201);
+    expect(fresh.body).not.toHaveProperty("replayed");
   });
 });
 
@@ -128,111 +147,206 @@ describe("fast-replay grant revalidation and precedence", () => {
     const dis = await seedSetup({ prespend: true, obs: { afterIdemWait: "disabled" } });
     const hits0 = innerHits(dis.fake);
     const a1 = await dis.run();
-    expectDenied(a1, dis, 403, "grant_disabled");
+    await expectDenied(a1, dis, 403, "grant_disabled");
     const ord = dis.obs.order;
-    expect(ord.indexOf("idempotency-lock")).toBeLessThan(ord.indexOf("grant-check"));
     expect(ord.indexOf("idempotency-lock")).toBeLessThan(ord.indexOf("grant-lock"));
+    expect(ord.indexOf("grant-lock")).toBeLessThan(ord.indexOf("grant-check"));
     expect(ord.indexOf("grant-lock")).toBeLessThan(ord.indexOf("audit-insert"));
     expect(ord).not.toContain("operation-lock");
     expect(ord).not.toContain("idem-insert");
     expect(innerHits(dis.fake)).toBe(hits0);
-    await expectSecretFree(a1, dis.fake.audits, CRED);
     dis.obs.setAfterWait("live");
-    const { request_id: _r0, ...retriedRest } = (await dis.run()).body;
+    const retried = await dis.run();
+    expect(retried.status).toBe(201);
+    const { request_id: _r0, ...retriedRest } = retried.body;
     expect(retriedRest).toEqual({ ...dis.stored, replayed: true });
 
-    const rem = await seedSetup({ obs: { afterIdemWait: "removed" } });
+    const rem = await seedSetup({ prespend: true, obs: { afterIdemWait: "removed" } });
+    const remHits0 = innerHits(rem.fake);
     const a2 = await rem.run();
-    expectDenied(a2, rem, 403, "grant_disabled", "denied", null);
+    await expectDenied(a2, rem, 403, "grant_disabled", rem.body, "denied", null);
     expect(rem.obs.order.indexOf("idempotency-lock")).toBeLessThan(
       rem.obs.order.indexOf("grant-lock"),
     );
-    await expectSecretFree(a2, rem.fake.audits, CRED);
+    expect(rem.obs.order.indexOf("grant-lock")).toBeLessThan(rem.obs.order.indexOf("grant-check"));
+    expect(rem.obs.order).not.toContain("operation-lock");
+    expect(rem.obs.order).not.toContain("idem-insert");
+    expect(innerHits(rem.fake)).toBe(remHits0);
 
     const EXPIRY = Date.parse("2030-01-01T00:00:00.000Z");
     const clock = vi.spyOn(Date, "now").mockReturnValue(EXPIRY - 1);
     const exp = await seedSetup({
+      prespend: true,
       grant: { expires_at: new Date(EXPIRY) },
       obs: { afterIdemWait: "clock", onIdemWait: () => void clock.mockReturnValue(EXPIRY) },
     });
+    const expHits0 = innerHits(exp.fake);
     const a3 = await exp.run();
-    expectDenied(a3, exp, 403, "grant_expired");
-    await expectSecretFree(a3, exp.fake.audits, CRED);
+    await expectDenied(a3, exp, 403, "grant_expired");
+    expect(exp.obs.order.indexOf("grant-lock")).toBeLessThan(exp.obs.order.indexOf("grant-check"));
+    expect(exp.obs.order).not.toContain("operation-lock");
+    expect(exp.obs.order).not.toContain("idem-insert");
+    expect(innerHits(exp.fake)).toBe(expHits0);
 
     clock.mockReturnValue(EXPIRY - 1);
     const live = await seedSetup({
       grant: { expires_at: new Date(EXPIRY) },
       obs: { afterIdemWait: "clock" },
     });
-    expect((await live.run()).body.replayed).toBe(true);
-    expect(live.fake.audits[0]).toMatchObject({ result: "replayed", reason: null });
+    const liveAns = await live.run();
+    expect(liveAns.status).toBe(201);
+    const { request_id: liveRid, ...liveRest } = liveAns.body;
+    expect(liveRest).toEqual({ ...live.stored, replayed: true });
+    expect(live.fake.audits).toEqual([
+      {
+        grantId: GRANT_ID,
+        operation: "create",
+        result: "replayed",
+        reason: null,
+        requestId: liveRid,
+      },
+    ]);
+    expect(live.obs.auditRows).toEqual([
+      {
+        grant_id: GRANT_ID,
+        operation: "create",
+        event_key: EVENT_KEY,
+        idempotency_key: live.body.idempotency_key,
+        payload_digest: await digest(live.body),
+        request_id: liveRid,
+        result: "replayed",
+        reason_code: null,
+      },
+    ]);
 
-    const busy = await seedSetup({ obs: { fault: { site: "grant-lock", code: "55P03" } } });
+    const busy = await seedSetup({
+      prespend: true,
+      obs: { fault: { site: "grant-lock", code: "55P03" } },
+    });
+    const busyHits0 = innerHits(busy.fake);
     const a4 = await busy.run();
-    expectDenied(a4, busy, 503, "operation_busy", "error", null);
-    await expectSecretFree(a4, busy.fake.audits, CRED);
+    await expectDenied(a4, busy, 503, "operation_busy", busy.body, "error", null);
+    expect(busy.obs.order).not.toContain("idem-insert");
+    expect(innerHits(busy.fake)).toBe(busyHits0);
   });
 
   it("keeps admission precedence over digest conflict/corrupt receipts and preserves replay/conflict contracts", async () => {
     const EXPIRY = Date.parse("2030-01-01T00:00:00.000Z");
     const s1 = await seedSetup({ obs: { afterIdemWait: "disabled" } });
-    expectDenied(
-      await s1.run({ ...s1.body, fields: { ...BASE_FIELDS, title: "X" } }),
-      s1,
-      403,
-      "grant_disabled",
-    );
+    const s1Body = { ...s1.body, fields: { ...BASE_FIELDS, title: "X" } };
+    await expectDenied(await s1.run(s1Body), s1, 403, "grant_disabled", s1Body);
 
     const clock = vi.spyOn(Date, "now").mockReturnValue(EXPIRY - 1);
     const s2 = await seedSetup({
       grant: { expires_at: new Date(EXPIRY) },
       obs: { afterIdemWait: "clock", onIdemWait: () => void clock.mockReturnValue(EXPIRY) },
     });
-    expectDenied(
-      await s2.run({ ...s2.body, fields: { ...BASE_FIELDS, title: "X" } }),
-      s2,
-      403,
-      "grant_expired",
-    );
+    const s2Body = { ...s2.body, fields: { ...BASE_FIELDS, title: "X" } };
+    await expectDenied(await s2.run(s2Body), s2, 403, "grant_expired", s2Body);
 
     const s3 = await seedSetup({ storedBody: "not json {{{", obs: { afterIdemWait: "disabled" } });
-    expectDenied(await s3.run(), s3, 403, "grant_disabled");
+    await expectDenied(await s3.run(), s3, 403, "grant_disabled");
 
     const ctrl = await seedSetup({ prespend: true });
+    const ctrlHits0 = innerHits(ctrl.fake);
     const [r1, r2] = [await ctrl.run(), await ctrl.run()];
-    expect(r1.status).toBe(201);
+    expect([r1.status, r2.status, innerHits(ctrl.fake)]).toEqual([201, 201, ctrlHits0]);
     expect(r2.body.request_id).not.toBe(r1.body.request_id);
-    expect(ctrl.fake.audits[0]).toMatchObject({
-      grantId: GRANT_ID,
-      result: "replayed",
-      reason: null,
-      requestId: r1.body.request_id,
-    });
+    const { request_id: r1Id, ...r1Rest } = r1.body;
+    const { request_id: r2Id, ...r2Rest } = r2.body;
+    expect(r1Rest).toEqual({ ...ctrl.stored, replayed: true });
+    expect(r2Rest).toEqual({ ...ctrl.stored, replayed: true });
+    expect(ctrl.fake.audits).toHaveLength(2);
+    expect(ctrl.obs.auditRows).toEqual([
+      {
+        grant_id: GRANT_ID,
+        operation: "create",
+        event_key: EVENT_KEY,
+        idempotency_key: ctrl.body.idempotency_key,
+        payload_digest: await digest(ctrl.body),
+        request_id: r1Id,
+        result: "replayed",
+        reason_code: null,
+      },
+      {
+        grant_id: GRANT_ID,
+        operation: "create",
+        event_key: EVENT_KEY,
+        idempotency_key: ctrl.body.idempotency_key,
+        payload_digest: await digest(ctrl.body),
+        request_id: r2Id,
+        result: "replayed",
+        reason_code: null,
+      },
+    ]);
+    expect([
+      ctrl.effects.writeBack.mock.calls.length,
+      ctrl.effects.readEvent.mock.calls.length,
+    ]).toEqual([0, 0]);
     expect(ctrl.obs.order).not.toContain("event-insert");
     expect(ctrl.obs.order).not.toContain("idem-insert");
-    const conf = await ctrl.run({ ...ctrl.body, fields: { ...BASE_FIELDS, title: "Diff" } });
-    expect([conf.status, conf.body.reason, conf.body.replayed]).toEqual([
-      409,
-      "idempotency_conflict",
-      undefined,
-    ]);
-    expect(ctrl.fake.audits.at(-1)).toMatchObject({
+
+    const confBody = { ...ctrl.body, fields: { ...BASE_FIELDS, title: "Diff" } };
+    const conf = await ctrl.run(confBody);
+    expect([conf.status, conf.body.reason]).toEqual([409, "idempotency_conflict"]);
+    expect(conf.body).not.toHaveProperty("replayed");
+    expect(ctrl.obs.auditRows).toHaveLength(3);
+    expect(ctrl.obs.auditRows[2]).toEqual({
+      grant_id: GRANT_ID,
+      operation: "create",
+      event_key: EVENT_KEY,
+      idempotency_key: ctrl.body.idempotency_key,
+      payload_digest: await digest(confBody),
+      request_id: conf.body.request_id,
       result: "conflict",
-      reason: "idempotency_conflict",
+      reason_code: "idempotency_conflict",
     });
-    expect((await ctrl.run()).body).toMatchObject({ ...ctrl.stored, replayed: true });
+    expect(ctrl.obs.order).not.toContain("idem-insert");
+    const afterConf = await ctrl.run();
+    expect(afterConf.status).toBe(201);
+    const { request_id: _acId, ...afterConfRest } = afterConf.body;
+    expect(afterConfRest).toEqual({ ...ctrl.stored, replayed: true });
 
     for (const badBody of ["definitely not json {{{", JSON.stringify([1, 2])]) {
       const cor = await seedSetup({ storedBody: badBody });
       const [c1, c2] = [await cor.run(), await cor.run()];
-      expect([c1.status, c2.status]).toEqual([409, 409]);
+      expect([c1.status, c1.body.reason, c2.status, c2.body.reason]).toEqual([
+        409,
+        "idempotency_conflict",
+        409,
+        "idempotency_conflict",
+      ]);
+      expect(c1.body).not.toHaveProperty("replayed");
+      expect(c2.body).not.toHaveProperty("replayed");
       expect(c2.body.request_id).not.toBe(c1.body.request_id);
-      expect(cor.fake.audits.map((a) => [a.result, a.reason])).toEqual([
-        ["conflict", "idempotency_conflict"],
-        ["conflict", "idempotency_conflict"],
+      expect(cor.obs.auditRows).toEqual([
+        expect.objectContaining({
+          grant_id: GRANT_ID,
+          operation: "create",
+          event_key: EVENT_KEY,
+          request_id: c1.body.request_id,
+          result: "conflict",
+          reason_code: "idempotency_conflict",
+        }),
+        expect.objectContaining({
+          grant_id: GRANT_ID,
+          operation: "create",
+          event_key: EVENT_KEY,
+          request_id: c2.body.request_id,
+          result: "conflict",
+          reason_code: "idempotency_conflict",
+        }),
       ]);
       expect(cor.obs.order).not.toContain("event-insert");
       expect(cor.obs.order).not.toContain("idem-insert");
     }
+
+    const busyLookup = await seedSetup({
+      obs: { fault: { site: "replay-lookup", code: "57014" } },
+    });
+    const busyAns = await busyLookup.run();
+    expect([busyAns.status, busyAns.body.reason]).toEqual([503, "operation_busy"]);
+    expect(busyAns.body).not.toHaveProperty("replayed");
+    expect(busyLookup.obs.order).not.toContain("event-insert");
   });
 });

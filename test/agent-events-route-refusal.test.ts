@@ -143,10 +143,7 @@ describe("agent-events route refusal (DB-free kill)", () => {
 
     expect(
       ingressConfig({ AGENT_EVENTS_ENABLED: "1", AGENT_EVENTS_ROUTE_PER_MINUTE: "12" } as Env),
-    ).toMatchObject({
-      enabled: true,
-      routePerMinute: 12,
-    });
+    ).toMatchObject({ enabled: true, routePerMinute: 12 });
     expect(
       ingressConfig({
         AGENT_EVENTS_ENABLED: "true",
@@ -240,9 +237,11 @@ describe("pre-service request_id, body cap before admission, shield IP priority,
       admitted.res.status,
       admitted.body.reason,
       admitted.res.headers.get("x-request-id"),
-    ]).toEqual([403, "forbidden_action", RAY]);
+      typeof admitted.body.request_id,
+    ]).toEqual([403, "forbidden_action", RAY, "string"]);
     expect((await post(baseEnv, "{}", { "cf-ray": OTHER_RAY })).body.request_id).toBe(OTHER_RAY);
     const fg = await post(baseEnv, "{}", { "cf-ray": "bad-ray", "x-request-id": "forged-id" });
+    expect(fg.res.status).toBe(404);
     const gen = fg.res.headers.get("x-request-id")!;
     expect(gen).toMatch(ULID_RE);
     expect(fg.body.request_id).toBe(gen);
@@ -279,46 +278,44 @@ describe("pre-service request_id, body cap before admission, shield IP priority,
       }
     }
     const { fake, grant, obs, env } = await makeGrantedEnv();
-    expect((await post(env, "x".repeat(CAP + 1))).res.status).toBe(413);
+    const anonOver = await post(env, "x".repeat(CAP + 1));
+    expect(anonOver.res.status).toBe(413);
+    expect(anonOver.body).toMatchObject(ERR_413);
+    expect([obs.stmts.length, obs.scopes.length, fake.hits.length, fake.audits.length]).toEqual([
+      0, 0, 0, 0,
+    ]);
     fake.prespend(`shield:${await sha256Hex(CRED)}`);
     const n0 = fake.hits.length;
     const sp = await post(env, "x".repeat(CAP + 1), AUTH);
+    expect(sp.body).toMatchObject(ERR_413);
     expect([sp.res.status, obs.stmts.length, fake.hits.length, fake.audits.length]).toEqual([
       413,
       0,
       n0,
       0,
     ]);
-    expect((await post(env, mk("s429", { fields: BASE_FIELDS }), AUTH)).body.reason).toBe(
-      "rate_limited",
-    );
+    const sh429 = await post(env, mk("s429", { fields: BASE_FIELDS }), AUTH);
+    expect([sh429.res.status, sh429.body.reason]).toEqual([429, "rate_limited"]);
     expect(obs.stmts.length).toBeGreaterThan(0);
 
     const fresh = await makeGrantedEnv();
-    expect(
-      (
-        await post(fresh.env, mk("cap-u", { fields: BASE_FIELDS }), {
-          authorization: "Bearer cred-unknown",
-        })
-      ).body.reason,
-    ).toBe("unauthenticated");
+    const unk = await post(fresh.env, mk("cap-u", { fields: BASE_FIELDS }), {
+      authorization: "Bearer cred-unknown",
+    });
+    expect([unk.res.status, unk.body.reason]).toEqual([401, "unauthenticated"]);
     expect(fresh.fake.hits.length).toBeGreaterThan(0);
-    expect(
-      (
-        await post(
-          (
-            await makeGrantedEnv({ agent_id: "some-other-agent" })
-          ).env,
-          mk("cap-wc", { fields: BASE_FIELDS }),
-          AUTH,
-        )
-      ).body.reason,
-    ).toBe("wrong_caller");
-    expect(
-      (await post(fresh.env, { op: "delete", idempotency_key: "cap-forb" }, AUTH)).body.reason,
-    ).toBe("forbidden_action");
+    const wcEnv = await makeGrantedEnv({ agent_id: "some-other-agent" });
+    const wc = await post(wcEnv.env, mk("cap-wc", { fields: BASE_FIELDS }), AUTH);
+    expect([wc.res.status, wc.body.reason]).toEqual([403, "wrong_caller"]);
+    expect(wcEnv.obs.stmts.length).toBeGreaterThan(0);
+    const fb = await post(fresh.env, { op: "delete", idempotency_key: "cap-forb" }, AUTH);
+    expect([fb.res.status, fb.body.reason]).toEqual([403, "forbidden_action"]);
     expect(fresh.fake.audits.length).toBeGreaterThan(0);
-    expect((await post(fresh.env, `${" ".repeat(CAP - 2)}{}`, AUTH)).res.status).toBe(422);
+    const exactEnv = await makeGrantedEnv();
+    const exactRes = await post(exactEnv.env, `${" ".repeat(CAP - 2)}{}`, AUTH);
+    expect([exactRes.res.status, exactRes.body.reason]).toEqual([422, "validation_failed"]);
+    expect(exactEnv.obs.stmts.length).toBeGreaterThan(0);
+    expect(exactEnv.fake.hits.length).toBeGreaterThan(0);
     const repBody = mk("cap-rep", { fields: BASE_FIELDS });
     fresh.fake.seedReplay(grant.id, "cap-rep", {
       payload_digest: await digest(repBody),
@@ -326,12 +323,12 @@ describe("pre-service request_id, body cap before admission, shield IP priority,
       body: JSON.stringify({ event_key: "AAAAAAAAAAAAAAAAAAAAAAAAAA", status: "draft" }),
       event_key: "AAAAAAAAAAAAAAAAAAAAAAAAAA",
     });
-    expect((await post(fresh.env, repBody, AUTH)).body.replayed).toBe(true);
+    const repRes = await post(fresh.env, repBody, AUTH);
+    expect([repRes.res.status, repRes.body.replayed]).toEqual([201, true]);
     fresh.fake.prespend(`mutating:${grant.id}`);
     fresh.fake.prespend("service-mutating");
-    expect((await post(fresh.env, mk("cap-i429", { fields: BASE_FIELDS }), AUTH)).res.status).toBe(
-      429,
-    );
+    const i429 = await post(fresh.env, mk("cap-i429", { fields: BASE_FIELDS }), AUTH);
+    expect([i429.res.status, i429.body.reason]).toEqual([429, "rate_limited"]);
     expect((await post(hdEnv, "{}")).res.status).not.toBe(413);
     expect(pgState.connects).toBeGreaterThan(0);
     expect(pgState.queries.length).toBeGreaterThan(0);
@@ -343,23 +340,38 @@ describe("pre-service request_id, body cap before admission, shield IP priority,
     noFetch();
     const ipEnv = await makeGrantedEnv({}, { AGENT_EVENTS_ROUTE_PER_MINUTE: "2" });
     const ipPost = (k: string, h: Record<string, string> = {}) => post(ipEnv.env, mk(k), h);
-    await ipPost("ip1", {
-      "cf-connecting-ip": "198.51.100.9",
-      "x-forwarded-for": "2001:db8:1:3::1",
-    });
+    expect(
+      (
+        await ipPost("ip1", {
+          "cf-connecting-ip": "198.51.100.9",
+          "x-forwarded-for": "2001:db8:1:3::1",
+        })
+      ).res.status,
+    ).toBe(401);
     expect(ipEnv.fake.hits.at(-1)?.bucket).toBe("shield:ip:198.51.100.9");
-    await ipPost("ip2", { "x-forwarded-for": "2001:db8:1:3::1, 192.0.2.1" });
-    await ipPost("ip3", { "x-forwarded-for": "2001:db8:1:3::2, 192.0.2.2" });
+    expect(
+      (await ipPost("ip2", { "x-forwarded-for": "2001:db8:1:3::1, 192.0.2.1" })).res.status,
+    ).toBe(401);
+    expect(
+      (await ipPost("ip3", { "x-forwarded-for": "2001:db8:1:3::2, 192.0.2.2" })).res.status,
+    ).toBe(401);
+    const lim = await ipPost("ip4", { "x-forwarded-for": "2001:db8:1:3::3, 192.0.2.3" });
+    const lim2 = await ipPost("ip4b", { "x-forwarded-for": "2001:db8:1:3::4" });
+    expect([lim.res.status, lim.body.reason, lim2.res.status, lim2.body.reason]).toEqual([
+      429,
+      "rate_limited",
+      429,
+      "rate_limited",
+    ]);
+    expect(lim.res.headers.get("Retry-After")).toBe(String(lim.body.retry_after));
+    expect(lim.body.request_id).toMatch(ULID_RE);
+    expect(lim2.body.request_id).not.toBe(lim.body.request_id);
     expect(ipEnv.fake.hits.slice(1).map((h) => h.bucket)).toEqual([
       "shield:ip:2001:db8:1:3::/64",
       "shield:ip:2001:db8:1:3::/64",
     ]);
-    const lim = await ipPost("ip4", { "x-forwarded-for": "2001:db8:1:3::3" });
-    expect(lim.res.status).toBe(429);
-    expect(lim.res.headers.get("Retry-After")).toBe(String(lim.body.retry_after));
-    expect(lim.body.request_id).toMatch(ULID_RE);
     expect(ipEnv.obs.auditRows.filter((r) => r.reason_code === "rate_limited")).toHaveLength(0);
-    await ipPost("ip5");
+    expect((await ipPost("ip5")).res.status).toBe(401);
     expect(ipEnv.fake.hits.at(-1)?.bucket).toBe("shield:ip:unknown");
 
     const hEnv = await makeGrantedEnv(
@@ -367,20 +379,16 @@ describe("pre-service request_id, body cap before admission, shield IP priority,
       { AGENT_EVENTS_GUILD_ID: "12345", AGENT_EVENTS_PRODUCTION_GUILD_ID: "99999" },
       { pgTextNul: true },
     );
-    expect((await post(hEnv.env, mk("x\u0000y", { fields: BASE_FIELDS }), AUTH)).res.status).toBe(
-      422,
-    );
-    expect(
-      (
-        await post(
-          hEnv.env,
-          { op: "cre\u0000ate", idempotency_key: "r-op", fields: BASE_FIELDS },
-          AUTH,
-        )
-      ).res.status,
-    ).toBe(422);
-    expect((await post(hEnv.env, mk("x\u0000y", { fields: BASE_FIELDS }))).res.status).toBe(422);
-    expect((await post(baseEnv, mk("x\u0000y", { fields: BASE_FIELDS }))).res.status).toBe(404);
+    for (const [b, hdrs] of [
+      [mk("x\u0000y", { fields: BASE_FIELDS }), AUTH],
+      [{ op: "cre\u0000ate", idempotency_key: "r-op", fields: BASE_FIELDS }, AUTH],
+      [mk("x\u0000y", { fields: BASE_FIELDS }), {}],
+    ] as [Record<string, unknown>, Record<string, string>][]) {
+      const r = await post(hEnv.env, b, hdrs);
+      expect([r.res.status, r.body.reason]).toEqual([422, "validation_failed"]);
+    }
+    const disCtrl = await post(baseEnv, mk("x\u0000y", { fields: BASE_FIELDS }));
+    expect([disCtrl.res.status, disCtrl.body.reason]).toEqual([404, "ingress_disabled"]);
     for (const [i, badGuild] of [
       JSON.parse('{"toString":null,"valueOf":null}'),
       ["12345"],
@@ -392,6 +400,11 @@ describe("pre-service request_id, body cap before admission, shield IP priority,
         AUTH,
       );
       expect([badG.res.status, badG.body.reason]).toEqual([403, "wrong_guild"]);
+      expect(typeof badG.body.request_id).toBe("string");
+      expect(hEnv.fake.audits.at(-1)).toMatchObject({
+        reason: "wrong_guild",
+        requestId: badG.body.request_id,
+      });
     }
     expect(hEnv.fake.hits.filter((h) => !h.bucket.startsWith("shield:"))).toHaveLength(0);
     expect(

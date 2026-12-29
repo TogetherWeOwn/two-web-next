@@ -74,6 +74,11 @@ export async function expectSecretFree(answer: Answer, audits: unknown, credenti
   expect(dump).not.toContain(credential);
   expect(dump).not.toContain(await sha256Hex(credential));
 }
+export async function expectPgSecretFree(sql: postgres.Sql, credential: string, verifier?: string) {
+  const dump = JSON.stringify(await sql`SELECT * FROM agent_event_audits`);
+  expect(dump).not.toContain(credential);
+  expect(dump).not.toContain(verifier ?? (await sha256Hex(credential)));
+}
 
 export type TxScope = {
   id: number;
@@ -132,6 +137,7 @@ const SQL_KINDS: [RegExp, string][] = [
   [/insert into agent_event_hits/, "hit-insert"],
   [/count\(\*\).*agent_event_hits/, "hit-count"],
   [/update events set status/, "event-status-update"],
+  [/update events set/, "event-update"],
   [/select \* from events where agent_grant_id/, "owned-by-grant"],
   [/select \* from events where event_key/, "owned-by-key"],
   [/count\(\*\).*from events/, "event-count"],
@@ -147,6 +153,10 @@ export type ObserveOpts = {
   deleteGrantOnReplay?: string;
   afterIdemWait?: "live" | "disabled" | "removed" | "clock";
   onIdemWait?: () => void;
+  onGrantCheck?: (
+    checkNum: number,
+    sawGrantLock: boolean,
+  ) => "live" | "disabled" | "expired" | "removed";
   seededEvent?: SeededEventRow;
   delaySettingMs?: number;
   delayAuditMs?: number;
@@ -158,7 +168,14 @@ export function observeFakeDb(fake: FakeAgentDb, opts: ObserveOpts = {}) {
   const auditRows: Record<string, unknown>[] = [];
   const auditAttempts: { scope: TxScope | null; values: unknown[]; settled: boolean }[] = [];
   const order: string[] = [];
-  let [active, replayLookups, consumed, idemWaited] = [0, 0, false, false];
+  let [active, replayLookups, grantChecks, consumed, idemWaited, sawGrantLock] = [
+    0,
+    0,
+    0,
+    false,
+    false,
+    false,
+  ];
   let afterWait = opts.afterIdemWait ?? "live";
   const fErr = opts.fault
     ? (opts.fault.error ??
@@ -198,6 +215,7 @@ export function observeFakeDb(fake: FakeAgentDb, opts: ObserveOpts = {}) {
         const kind = classify(rawText.replace(/\s+/g, " ").toLowerCase());
         if (kind === "replay-lookup" && ++replayLookups === 1 && opts.deleteGrantOnReplay)
           fake.removeGrantById(opts.deleteGrantOnReplay);
+        if (kind === "grant-lock") sawGrantLock = true;
         if (kind === "lock") {
           const name = String(values[0] ?? "");
           scope?.locks.push(name);
@@ -242,17 +260,30 @@ export function observeFakeDb(fake: FakeAgentDb, opts: ObserveOpts = {}) {
         if (kind === "prune-delete" || kind === "setting") return Promise.resolve([]);
         if (kind === "grant-lock" && idemWaited && afterWait === "removed")
           return Promise.resolve([]);
-        if (kind === "grant-check" && idemWaited) {
-          if (afterWait === "removed") return Promise.resolve([]);
-          if (afterWait === "disabled")
-            return (Reflect.apply(target, target, args) as Promise<Record<string, unknown>[]>).then(
-              (rows) => rows.map((r) => ({ ...r, disabled: true })),
-            );
+        if (kind === "grant-check") {
+          const n = ++grantChecks;
+          const mode = opts.onGrantCheck?.(n, sawGrantLock);
+          if (mode === "removed") return Promise.resolve([]);
+          if (mode === "disabled")
+            return Promise.resolve([{ expires_at_ms: null, disabled: true }]);
+          if (mode === "expired")
+            return Promise.resolve([{ expires_at_ms: Date.now() - 1000, disabled: false }]);
+          if (idemWaited) {
+            if (afterWait === "removed") return Promise.resolve([]);
+            if (afterWait === "disabled")
+              return (
+                Reflect.apply(target, target, args) as Promise<Record<string, unknown>[]>
+              ).then((rows) => rows.map((r) => ({ ...r, disabled: true })));
+          }
         }
         if (opts.seededEvent) {
           const ev = opts.seededEvent;
           if (kind === "event-status-update") {
             ev.status = values[0] as SeededEventRow["status"];
+            ev.updates++;
+            return Promise.resolve([]);
+          }
+          if (kind === "event-update") {
             ev.updates++;
             return Promise.resolve([]);
           }
