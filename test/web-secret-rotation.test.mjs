@@ -120,14 +120,17 @@ process.exit(Number(process.env.NPM_STATUS ?? 0));
   writeFileSync(
     join(dir, "cloudflare.mjs"),
     `import { readFileSync } from "node:fs";
+let namespaceRead = 0;
 globalThis.fetch = async (url, { headers, method = "GET" }) => {
   if (method !== "GET" || headers.authorization !== "Bearer synthetic") return new Response("", { status: 403 });
   const namespaces = "https://api.cloudflare.com/client/v4/accounts/synthetic/workers/durable_objects/namespaces";
   if (url.startsWith(namespaces + "?")) {
     if (process.env.NAMESPACES_STATUS) return new Response("", { status: Number(process.env.NAMESPACES_STATUS) });
     const script = "two-web-jobs-production";
-    const pages = JSON.parse(process.env.NAMESPACE_PAGES ?? "null") ?? [[{ id: "a".repeat(32), script, class: "LiveHub" }]];
     const page = Number(new URL(url).searchParams.get("page") ?? 1);
+    if (page === 1) namespaceRead++;
+    const later = namespaceRead > 1 ? process.env.LATER_NAMESPACE_PAGES : undefined;
+    const pages = JSON.parse(later ?? process.env.NAMESPACE_PAGES ?? "null") ?? [[{ id: "a".repeat(32), script, class: "LiveHub" }]];
     const result = pages[page - 1];
     return Response.json({ success: true, result, result_info: {
       page, count: result.length, total_pages: pages.length, total_count: pages.flat().length,
@@ -275,6 +278,20 @@ describe("production Jobs Durable Object classes", () => {
     expect(run.output).toContain("namespace ID");
   });
 
+  it.each([
+    ["a new Jobs namespace", extra],
+    ["a replacement outside Jobs", { ...staging, id: extra.id }],
+    ["a transfer to Jobs", { ...extra, id: staging.id }],
+  ])("stops before uploading if a second read finds %s with the same total", (_, replacement) => {
+    const run = deploy({
+      NAMESPACE_PAGES: JSON.stringify([[staging], [live]]),
+      LATER_NAMESPACE_PAGES: JSON.stringify([[replacement], [live]]),
+    });
+    expect(run.upload).toBeUndefined();
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("namespace list changed");
+  });
+
   it("uploads with unique IDs and matching classes in another order across pages", () => {
     const run = production(undefined, {
       Extra: object,
@@ -284,6 +301,10 @@ describe("production Jobs Durable Object classes", () => {
       NAMESPACE_PAGES: JSON.stringify([
         [live, staging],
         [extra, preview],
+      ]),
+      LATER_NAMESPACE_PAGES: JSON.stringify([
+        [preview, extra],
+        [staging, live],
       ]),
     });
     expect(run.status, run.output).toBe(0);
