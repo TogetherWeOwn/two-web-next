@@ -7,7 +7,7 @@ export const invalidTargets = (stagingName) => [
   { triggers: {} },
   { migrations: [] },
   { name: stagingName },
-  { observability: { enabled: true, traces: { enabled: true } } },
+  { observability: { enabled: true, issues: { enabled: true }, traces: { enabled: true } } },
 ];
 
 export const mutationCases = [

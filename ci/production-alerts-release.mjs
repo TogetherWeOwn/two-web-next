@@ -23,7 +23,7 @@ export function assertAlertsTarget(config) {
     name: WORKER,
     workers_dev: false,
     preview_urls: false,
-    observability: { enabled: true, traces: { enabled: false } },
+    observability: { enabled: true, issues: { enabled: true }, traces: { enabled: false } },
     vars: { UPTIME_URL: "https://togetherweown.com/up" },
     triggers: { crons: ["* * * * *"] },
     durable_objects: { bindings: [{ name: "ALERT_AGGREGATOR", class_name: "AlertAggregator" }] },
