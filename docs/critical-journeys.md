@@ -121,77 +121,47 @@ legacy `ci/critical-journeys.json`/`tests/Browser/*` (legacy is frozen).
 
 ## Staging post-deploy journeys
 
-The `e2e-staging.yml` workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); nothing runs these journeys
-automatically now. It ran the deployed Worker end to end after
-every successful staging deploy (and on manual dispatch) with the
-`playwright.staging.config.ts` project against the staging origin. A
-change-scope gate (mirrored from `e2e.yml`, diffing the deployed head commit
-against its parent) skips the journeys when the deploy only touches prose
-that no gate, test or build reads, or only the `test/` unit tree the journeys
-never execute; manual dispatches always run. The same verdict also skips the
-two post-deploy smoke steps inside the old `deploy.yml` (now `scripts/deploy.sh staging`, run by the nightly [release.yml](../.github/workflows/release.yml)) (the full suite,
-including those tests, already ran in that job). The staging journeys use
-GitHub-hosted `ubuntu-latest` with Chromium, real Hyperdrive and queues.
-The token travels as the `staging` Environment
+The `e2e-staging.yml`, `deploy.yml` and `staging-e2e-supersession.yml` workflows
+were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520);
+nothing runs these journeys automatically now. `.github/workflows/release.yml`
+only cuts GitHub releases and deploys nothing, and staging deploys run manually
+via `scripts/deploy-staging.sh` (`npm run deploy`) without post-deploy browser
+smoke or automatic qualification. Historically, `e2e-staging.yml` ran the
+deployed Worker end to end after every successful staging deploy (and on manual
+dispatch) with the `playwright.staging.config.ts` project against the staging
+origin. A change-scope gate (mirrored from `e2e.yml`, diffing the deployed head
+commit against its parent) skipped the journeys when the deploy only touched
+prose that no gate, test or build reads, or only the `test/` unit tree the
+journeys never execute; manual dispatches always ran. The same verdict also
+skipped the two post-deploy smoke steps inside the old `deploy.yml` (the full
+suite, including those tests, already ran in that job). The staging journeys
+used GitHub-hosted `ubuntu-latest` with Chromium, real Hyperdrive and queues.
+The token traveled as the `staging` Environment
 secret `QA_AUTH_TOKEN` (secret name only here — never a value), masked in logs,
 sent only as the `X-TWO-QA-Auth` header next to an explicit staging `Origin`,
 and never printed or placed in a URL.
 
 ### Candidate identity and the qualification window
 
-The scope job resolves the exact `deploy <sha>` title from a successful,
-same-repository main deploy. The deploy workflow's API `head_sha` can be a
-later main tip; it is not candidate provenance. The candidate must be a main
-ancestor. Scope runs trusted workflow-revision code and diffs that candidate
-as data without checking it out. When the candidate differs from the workflow
-revision, scope runs qualification in full: the later tree's helper import
-inventory cannot justify skipping the candidate's journeys or passive set.
-Same-revision deploys retain the existing docs/test-only scope optimization.
-Passive and critical journey code, ZAP and
-quality checkers check out the candidate with cache writes disabled. A manual
-dispatch must target `main` and uses its exact dispatch SHA; it does not become
-automatic-promotion evidence.
+The staging-deploy, qualification, rollback-drill, `web-quality-origin` and
+`zap-staging` workflows—and their shared `deploy-staging` workflow concurrency
+group—were removed in [#3520](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+No workflow runs them today, and production deploys no longer read staging
+qualification results ([runbook](runbook.md#what-a-production-deploy-checks)).
 
-Before and after each qualification set, `ci/staging-provenance.mjs` reads
-staging `/version` once, without redirects or cache reuse. Missing, invalid
-or mismatched identity fails the job, as does a changed upload timestamp
-(including a same-SHA redeploy). The passive `commit` file is written from the
-validated served identity only after the passive set. Sanitized identity
-artifacts contain only SHA and upload time, never response bodies or secrets.
-A failed identity check is not retried into a pass or reduced to a passive
-ledger verdict. Promotion requires both passive identity files to name the
-candidate with the same valid upload timestamp; a matching `commit` file alone
-is insufficient. Historical artifacts are never rewritten or relabelled, and
-artifacts without the observations remain ineligible.
+What remains in `ci/`:
 
-The whole qualification workflow shares `deploy-staging` concurrency with
-the staging deploy job, ordinary staging rollbacks and the entire staging
-rollback drill (plan through restore). The drill's nested workflow and mutation
-jobs use run-specific groups because their caller already owns the shared mutex;
-they must not take `rollback-staging` inside `deploy-staging` and invert the lock
-order of an ordinary rollback. Every entry to the shared staging group sets
-[`queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
-so a qualification does not replace a pending deployment. GitHub retains at most
-100 pending entries and cancels new arrivals when full; ordering follows entry to
-the lock queue, not dispatch time. Overflow/cancellation is not qualification
-evidence. The shared rollback mutation job also preserves pending production
-entries; its static production group, non-cancellation and authorization gates
-remain unchanged. The required scope gate uses integrity-pinned actionlint
-1.7.12 plus `ci/workflow-lint.mjs`: the latter validates plain `single`/`max`
-queue values at workflow/job concurrency locations and refuses cancellation,
-expressions, flow mappings and alias/merge ambiguity. It then blanks only the
-validated extension, preserving source locations, and actionlint checks every
-other field with no ignored diagnostics. Invalid queue syntax fails closed;
-fixtures also prove unrelated actionlint errors still fail. Remove this
-compatibility projection when upstream actionlint supports the extension.
-Repository mutations therefore cannot replace the Worker during qualification,
-even by rolling away and back between samples. A deploy that wins the mutex
-before an older qualification makes the older candidate fail closed at `/version`.
-Two observations alone do not prove full-window stability against out-of-band
-Cloudflare changes; those mutations must remain excluded from the protected window. This change adds no staging
-startup, keep-alive, alarm or scheduler, and lifts no existing staging or
-production hold. All on-demand lifecycle, security, soak and release gates
-remain applicable.
+- `ci/staging-provenance.mjs` (imported by `ci/production-deploy-gate.mjs` and
+  `ci/staging-soak-receipt.mjs`) validates candidate SHAs and `deploy <sha>`
+  titles, reads staging `/version` once without redirects or cache reuse,
+  rejects mismatched SHAs or changed upload timestamps, bounds response reads,
+  and writes only `{ sha, deployedAt }`.
+- `ci/staging-reservation.mjs`, `ci/staging-reservation-store.mjs`,
+  `ci/staging-reservation-acquisition.mjs`, `ci/staging-lease-lifecycle.mjs`,
+  `ci/staging-mutation-admission.mjs` and
+  `ci/staging-e2e-reservation-receipt.mjs` hold the reservation and lease
+  helpers.
+- `ci/workflow-lint.mjs` remains for `queue: single|max` actionlint projection.
 
 Coverage reuses the CI journey logic with staging-safe setup:
 
@@ -230,20 +200,21 @@ database error fails the teardown loudly instead of claiming cleanup
 succeeded. The staging sweep allows four passes and
 at most four cancellation throttle waits within its five-minute sweep bound. An exhausted bound fails the run rather than claiming cleanup
 succeeded.
-On failure the job sweeps `test-results/`, `playwright-report/` and
-`staging-identity/`, but uploads only the derived journey ledger and the two
-SHA/timestamp identity files after the sweep completes; that artifact is
+On failure the removed `e2e-staging.yml` job swept `test-results/`, `playwright-report/` and
+`staging-identity/`, and uploaded only the derived journey ledger and the two
+SHA/timestamp identity files after the sweep completed; that artifact was
 retained for seven days. The repo is public, so uploaded artifacts are
 world-readable and log masking does not cover them. Playwright puts request headers (including `X-TWO-QA-Auth`) into a
 transport-level request error, so token-bearing requests go through
 `e2e/qa-request.mjs`, which rethrows a reason-only message, and the one browser
-test that sends the real token records no trace. A failure-only step
+test that sends the real token records no trace. A failure-only scrub script
 (`ci/scrub-qa-token.py`) is the backstop: it deletes any artifact file that
 still contains the token, looking inside every `*.zip` (traces hold request
 headers in `trace.trace` and `trace.network`) and inside the zip that
 `playwright-report/index.html` embeds as base64 (the report's copy of the error
-text; a plain search of the HTML finds nothing). It then fails the job, and the
-artifact upload runs only after a sweep that finished the whole tree. A token
+text; a plain search of the HTML finds nothing). It then fails the run, and in
+the removed workflow the artifact upload ran only after a sweep that finished
+the whole tree. A token
 found in an artifact is exposed: report it to the COO the same hour. Files the
 sweep could not fully inspect are withheld from the upload too (removed, job
 fails). A withheld-only run means the token was not seen in what could be
@@ -313,11 +284,11 @@ The staging config sets `retries: 0` (`playwright.staging.config.ts`), so a
 report from this config cannot legitimately contain `flaky`. A flaky row fails
 closed. Check for a `--retries` override or a report produced by another config;
 verify that provenance rather than trusting the row as a pass. Its first-attempt reason is a bounded, single-line
-summary in the derived ledger; it is not the raw Playwright report. The
-failure-only upload is gated on the existing QA-token scrub completing across
-`test-results/`, `playwright-report/` and `staging-identity/`; a failed or
-incomplete scrub uploads nothing. Both the separate ledger artifact and the
-`e2e-staging-failure-*` artifact, retained for seven days, use exactly four paths:
+summary in the derived ledger; it is not the raw Playwright report. In the removed `e2e-staging.yml` workflow, the failure-only upload was gated on
+the existing QA-token scrub completing across `test-results/`,
+`playwright-report/` and `staging-identity/`; a failed or incomplete scrub
+uploaded nothing. Both the separate ledger artifact and the
+`e2e-staging-failure-*` artifact, retained for seven days, used exactly four paths:
 `test-results/staging-journey-ledger.json`, `test-results/staging-journey-ledger.md`,
 `staging-identity/critical.before.json` and `staging-identity/critical.after.json`.
 The identity writer retains only the validated candidate SHA and canonical

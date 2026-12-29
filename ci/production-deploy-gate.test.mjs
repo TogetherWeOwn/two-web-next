@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { invalidTargets, mutationCases, wranglerFixture } from "./fixtures/alerts-release.mjs";
 import { assertAlertsTarget, updateAlerts } from "./production-alerts-release.mjs";
+import { productionKitConfig } from "./production-kit-config.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 import {
   AUTOMATIC_PROMOTION_EVENTS,
@@ -352,6 +353,26 @@ const repoText = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const kitPair = () => ({
   root: repoText("../wrangler.jsonc"),
   kit: readWranglerConfig(repoText("../web/wrangler.production.jsonc")),
+});
+
+test("production uploads and deployments enable Workers Issues", () => {
+  const { root, kit } = kitPair();
+  for (const config of [
+    productionKitConfig(kit),
+    readWranglerConfig(root).env.production,
+    readWranglerConfig(repoText("../wrangler.jobs.jsonc")).env.production,
+    readWranglerConfig(repoText("../tail/wrangler.jsonc")).env.production,
+  ]) {
+    assert.equal(config.observability.issues?.enabled, true, config.name);
+  }
+});
+
+test("Mailflare production release settings", () => {
+  const result = spawnSync("python3", ["-B", "-m", "unittest", "release_test"], {
+    cwd: new URL("../integrations/mailflare/", import.meta.url),
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("the reviewed Kit candidate passes; drift in name, flags, crons or bindings refuses", () => {
