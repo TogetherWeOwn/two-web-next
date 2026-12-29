@@ -1679,20 +1679,28 @@ function repositoryModules(root) {
   }
 }
 
-function usesVitestGlobal(path, seen = new Set()) {
+function usesVitestGlobal(path, discoveryRoot, seen = new Set()) {
   if (seen.has(path.node)) return false;
   seen.add(path.node);
   while (unwrap(path.parent) === path.node) path = path.parentPath;
   const parent = path.parent;
   if (parent.object === path.node) {
     const key = keyName(parent.property, parent.computed);
-    return key === undefined || API_GLOBALS.has(key);
+    return (
+      API_GLOBALS.has(key) ||
+      (key === undefined && (discoveryRoot || path.parentPath.parent.callee === parent))
+    );
   }
   if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier") {
     const binding = path.scope.getBinding(parent.id.name);
-    if (binding?.constant) return binding.referencePaths.some((ref) => usesVitestGlobal(ref, seen));
+    if (binding?.constant)
+      return binding.referencePaths.some((ref) => usesVitestGlobal(ref, discoveryRoot, seen));
   }
-  return parent.type !== "TSModuleDeclaration" && !CALL.has(parent.type);
+  // An unrelated build can use globalThis for feature detection. Require
+  // a named test API before treating an ignored dependency as a new root.
+  if (!discoveryRoot && parent.type === "VariableDeclarator" && parent.id.type === "ObjectPattern")
+    return parent.id.properties.some((prop) => API_GLOBALS.has(keyName(prop.key, prop.computed)));
+  return discoveryRoot && parent.type !== "TSModuleDeclaration" && !CALL.has(parent.type);
 }
 
 function possibleRequireAlias(callee, scope) {
@@ -1804,7 +1812,8 @@ function bundleSources(ctx, scanned) {
     if (!index.has(key)) index.set(key, new Set());
     index.get(key).add(file);
   }
-  const modules = repositoryModules(ctx.root);
+  const roots = repositoryModules(ctx.root);
+  const modules = new Set(roots);
   for (const file of modules) {
     const ast = scanned.has(file)
       ? ctx.load(file).ast
@@ -1861,7 +1870,7 @@ function bundleSources(ctx, scanned) {
         const name = path.node.name;
         if (!API_GLOBALS.has(name) && !GLOBAL_OBJECTS.has(name)) return;
         if (path.scope.getBinding(name)) return;
-        if (API_GLOBALS.has(name) || usesVitestGlobal(path)) sources.add(file);
+        if (API_GLOBALS.has(name) || usesVitestGlobal(path, roots.has(file))) sources.add(file);
       },
     });
     // Find paths inside URLs and other expressions. If the path is computed
@@ -3841,6 +3850,34 @@ async function selftest() {
       [],
       1,
       ["test/ledger-hop.mjs:1 (1932 ms)"],
+    );
+    const buildOutput = {
+      ...discovery,
+      "src/worker.ts": 'import adapter from "../dist/worker.js"; export default adapter;',
+      "dist/worker.js": 'export { default } from "./chunk.js";',
+      "dist/chunk.js": 'export default typeof globalThis === "object" ? import(runtime) : null;',
+    };
+    check("a global object in unrelated build output is not a test API", buildOutput, [], 0);
+    check(
+      "a suite import still checks the same build output",
+      { ...buildOutput, "test/read.test.ts": 'import "../src/worker";' },
+      [],
+      2,
+      ["dist/chunk.js: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "an explicit global test in an imported chunk still counts",
+      { ...buildOutput, "dist/chunk.js": 'globalThis.it("test", () => {}, 1933);' },
+      [],
+      1,
+      ["dist/chunk.js:1 (1933 ms)"],
+    );
+    check(
+      "an unverified computed global call in an imported chunk is refused",
+      { ...buildOutput, "dist/chunk.js": 'globalThis[key]("test", () => {}, 1933);' },
+      [],
+      2,
+      ["dynamic computed test API access"],
     );
     const checkout = (root) => {
       ledgerGit(root, "init", "-q");
