@@ -61,15 +61,16 @@ checks the list. Install both packages with `make deps`, then run
   loads an injected bundle, temporary file or generated data URL, the checker
   also looks for Vitest imports and globals in repository JavaScript and
   TypeScript modules, follows consumers of re-exported test APIs, and scans
-  those modules and their dependencies under the same rules. Discovery follows
-  paths inside expressions such as `new URL("./fixture.mjs", import.meta.url)`,
-  including local bindings and assignments. For computed paths it also traces
-  calls with timeout options or a numeric third argument back to dynamic imports
-  and `require`. It follows local bindings and assignments. A callback in the
-  second slot of a three-argument call also identifies a possible registration,
-  even when the limit is computed at runtime. These consumers get the usual
-  non-literal import check. This conservative
-  check can flag a limit in a helper even if a particular build leaves it out.
+  those modules and their dependencies under the same rules. The repository
+  walk skips the web build output in `web/.svelte-kit`. A suite that explicitly
+  imports a file there still brings it into the inventory.
+  Discovery follows paths inside URLs and template strings with constant
+  substitutions. For computed paths it also traces possible registrations back
+  to dynamic imports, `require` and locally named `createRequire` loaders.
+  It follows bindings and assignments, including imported options, callbacks
+  and numeric limits in three-argument calls. The usual non-literal import
+  check still applies. This conservative check can flag a limit in a helper
+  even if a particular build leaves it out.
   Remove unused limits. For an intentional limit, make the source reachable
   from the suite through an ordinary import or include before adding its pin.
   The ledger does not execute builders or interpret arbitrary JavaScript

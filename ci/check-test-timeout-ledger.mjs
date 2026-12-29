@@ -27,7 +27,7 @@ import { builtinModules } from "node:module";
 import { join, resolve, dirname, normalize, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
-import { isFunction, isNodesEquivalent } from "@babel/types";
+import { isFunction, isModuleSpecifier, isNodesEquivalent } from "@babel/types";
 import traverse from "@babel/traverse";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -506,34 +506,9 @@ function isKitCompilerImport(scope, node) {
   return matches && !referenceBinding(scope, node.object.callee);
 }
 
-function moduleScope(file, source, bundles) {
-  const ast = syntax(source, file);
-  const scope = {
-    file,
-    ast,
-    imports: new Map(),
-    bindings: new Map(),
-    exports: new Map(),
-    stars: [],
-    loads: [],
-  };
-  const bind = (name, init) =>
-    scope.bindings.set(name, [...(scope.bindings.get(name) ?? []), init]);
-  const bindPattern = (pattern, init) => {
-    if (pattern.type === "Identifier") bind(pattern.name, init);
-    else if (pattern.type === "AssignmentPattern") {
-      bindPattern(pattern.left, init);
-      bindPattern(pattern.left, pattern.right);
-    } else if (pattern.type === "ObjectPattern") {
-      for (const prop of pattern.properties) {
-        const key = prop.type === "ObjectProperty" ? keyName(prop.key, prop.computed) : undefined;
-        if (key !== undefined) bindPattern(prop.value, member(init, key));
-      }
-    } else if (pattern.type === "ArrayPattern") {
-      for (const [index, element] of pattern.elements.entries())
-        if (element) bindPattern(element, member(init, String(index)));
-    }
-  };
+// Discovery matches the factory call at the loader's lexical binding. The
+// normal module scan also needs the local names and rejects ambiguous uses.
+function requireLoaders(ast) {
   const createRequireNames = new Set();
   const createRequireNamespaces = new Set();
   for (const statement of ast.program.body) {
@@ -549,8 +524,8 @@ function moduleScope(file, source, bundles) {
         createRequireNamespaces.add(specifier.local.name);
     }
   }
-  const createRequireBindings = new Set();
-  scope.createRequireBindings = createRequireBindings;
+  const loaders = new Map();
+  let unverified = false;
   visit(ast, (node) => {
     if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && node.init) {
       const init = node.init.type === "AwaitExpression" ? node.init.argument : node.init;
@@ -595,7 +570,7 @@ function moduleScope(file, source, bundles) {
         )
           hasFactory = true;
       });
-      if (hasFactory) throw new Error(`${file}: createRequire source is not statically verifiable`);
+      if (hasFactory) unverified = true;
       const moduleObject =
         (init.type === "CallExpression" &&
           init.callee.type === "Identifier" &&
@@ -617,20 +592,51 @@ function moduleScope(file, source, bundles) {
       createRequireNames.add(target.name);
       return;
     }
-    if (init.type === "Identifier" && init.name === "createRequire")
-      throw new Error(`${file}: createRequire source is not statically verifiable`);
-    if (looksLikeCreateRequireFactory(init))
-      throw new Error(`${file}: createRequire source is not statically verifiable`);
+    if (looksLikeCreateRequireFactory(init)) unverified = true;
     if (!["CallExpression", "OptionalCallExpression"].includes(init.type)) return;
-    if (isCreateRequireFactory(init.callee)) createRequireBindings.add(target.name);
-    else if (looksLikeCreateRequireFactory(init.callee))
-      throw new Error(`${file}: createRequire source is not statically verifiable`);
+    if (isCreateRequireFactory(init.callee)) loaders.set(init, target.name);
+    else if (looksLikeCreateRequireFactory(init.callee)) unverified = true;
   };
   visit(ast, (node) => {
     if (node.type === "VariableDeclarator") markCreateRequireBinding(node.id, node.init);
     else if (node.type === "AssignmentExpression" && node.operator === "=")
       markCreateRequireBinding(node.left, node.right);
   });
+  return { loaders, unverified };
+}
+
+function moduleScope(file, source, bundles) {
+  const ast = syntax(source, file);
+  const scope = {
+    file,
+    ast,
+    imports: new Map(),
+    bindings: new Map(),
+    exports: new Map(),
+    stars: [],
+    loads: [],
+  };
+  const bind = (name, init) =>
+    scope.bindings.set(name, [...(scope.bindings.get(name) ?? []), init]);
+  const bindPattern = (pattern, init) => {
+    if (pattern.type === "Identifier") bind(pattern.name, init);
+    else if (pattern.type === "AssignmentPattern") {
+      bindPattern(pattern.left, init);
+      bindPattern(pattern.left, pattern.right);
+    } else if (pattern.type === "ObjectPattern") {
+      for (const prop of pattern.properties) {
+        const key = prop.type === "ObjectProperty" ? keyName(prop.key, prop.computed) : undefined;
+        if (key !== undefined) bindPattern(prop.value, member(init, key));
+      }
+    } else if (pattern.type === "ArrayPattern") {
+      for (const [index, element] of pattern.elements.entries())
+        if (element) bindPattern(element, member(init, String(index)));
+    }
+  };
+  const { loaders, unverified } = requireLoaders(ast);
+  if (unverified) throw new Error(`${file}: createRequire source is not statically verifiable`);
+  const createRequireBindings = new Set(loaders.values());
+  scope.createRequireBindings = createRequireBindings;
   const parents = new Map();
   visitWithParent(ast, (node, parent) => parents.set(node, parent));
   visitWithParent(ast, (node, parent) => {
@@ -1629,7 +1635,11 @@ function* repositoryModules(root, dir = "") {
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
     const file = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== "node_modules" && entry.name !== ".git")
+      if (
+        entry.name !== "node_modules" &&
+        entry.name !== ".git" &&
+        file !== join("web", ".svelte-kit")
+      )
         yield* repositoryModules(root, file);
     } else if (CODE.test(file) && !/\.d\.[cm]?ts$/.test(file)) yield file;
   }
@@ -1675,7 +1685,7 @@ function inputNodes(paths, { nested = true } = {}) {
     if (!binding || seen.has(binding)) return;
     seen.add(binding);
     if (binding.path.isVariableDeclarator()) queue.push(binding.path.get("init"));
-    if (binding.path.isFunctionDeclaration()) queue.push(binding.path);
+    if (binding.path.isFunctionDeclaration() || binding.kind === "module") queue.push(binding.path);
     for (const write of binding.constantViolations)
       if (write.isAssignmentExpression()) queue.push(write.get("right"));
   }
@@ -1698,10 +1708,18 @@ function mayCallLoadedTest(call, loaders) {
   if (!inputNodes([call.get("callee")]).some((node) => loaders.has(node))) return false;
   const args = call.get("arguments").slice(0, 3);
   if (args.length === 3) {
-    // A callback can identify a registration even when its limit is computed.
-    // Keep numbers inside unrelated options objects out of the third slot.
-    if (inputNodes([args[1]], { nested: false }).some((node) => isFunction(node))) return true;
-    if (inputNodes([args[2]], { nested: false }).some((node) => node.type === "NumericLiteral"))
+    const second = inputNodes([args[1]], { nested: false });
+    const third = inputNodes([args[2]], { nested: false });
+    if (second.some((node) => isFunction(node))) return true;
+    if (third.some((node) => node.type === "NumericLiteral")) return true;
+    // Imported options can hide the timeout from this module's AST.
+    if (second.some((node) => isModuleSpecifier(node))) return true;
+    if (
+      second.some(
+        (node) => node.type === "MemberExpression" || node.type === "OptionalMemberExpression",
+      ) &&
+      inputNodes([args[1]]).some((node) => isModuleSpecifier(node))
+    )
       return true;
   }
   return inputNodes(args).some(
@@ -1722,6 +1740,7 @@ function bundleSources(ctx, scanned) {
       : syntax(readFileSync(join(ctx.root, file), "utf8"), file);
     const specifiers = [];
     const loaders = new Set();
+    let loaderInitializers;
     const calls = [];
     function recordSpecifier(specifier) {
       if (typeof specifier !== "string") return;
@@ -1746,8 +1765,27 @@ function bundleSources(ctx, scanned) {
           keyName(node.callee?.property, node.callee?.computed) === "require"
         )
           loaders.add(node);
-        else if (!call || !possibleRequireAlias(node.callee, scope)) return;
-        specifiers.push(path.get(node.source ? "source" : "arguments.0"));
+        else {
+          if (!call || !possibleRequireAlias(node.callee, scope)) return;
+          loaderInitializers ??= requireLoaders(ast).loaders;
+          if (
+            inputNodes([path.get("callee")], { nested: false }).some((init) =>
+              loaderInitializers.has(init),
+            )
+          )
+            loaders.add(node);
+        }
+        const specifier = path.get(node.source ? "source" : "arguments.0");
+        if (specifier.isTemplateLiteral()) {
+          const parts = specifier
+            .get("expressions")
+            .map((part) => staticString(part.resolve().node));
+          if (parts.every((part) => typeof part === "string"))
+            recordSpecifier(
+              source.quasis.map((q, i) => q.value.cooked + (parts[i] ?? "")).join(""),
+            );
+        }
+        specifiers.push(specifier);
       },
       ReferencedIdentifier(path) {
         const name = path.node.name;
@@ -3696,6 +3734,70 @@ async function selftest() {
       "test/api.ts": 'export * from "./fixture";',
       "test/fixture.ts": 'export { test as run } from "vitest";',
     };
+    const generatedChunk = "web/.svelte-kit/cloudflare-tmp/worker/server/chunks/site-shell.js";
+    const output = {
+      ...dataEntry,
+      [generatedChunk]: 'import { it } from "vitest"; it("generated", () => {}, 1931);',
+    };
+    check("unreferenced Kit build output is outside discovery", output, [], 0);
+    check(
+      "explicit imports of Kit output are still checked",
+      { ...output, "test/read.test.ts": `import "../${generatedChunk}";` },
+      [],
+      1,
+      [`${generatedChunk}:1 (1931 ms)`],
+    );
+    for (const [label, consumer] of [
+      [
+        "aliased createRequire",
+        [
+          'import { createRequire } from "node:module";',
+          "const load = createRequire(import.meta.url);",
+          'const stem = "api"; const { run } = load(`./${stem}.ts`);',
+          'run("marker", () => {}, 1739);',
+        ],
+      ],
+      [
+        "imported test options",
+        [
+          'import { opts } from "./options";',
+          'const stem = "api"; const { run } = await import(`./${stem}.ts`);',
+          'run("marker", opts, () => {});',
+        ],
+      ],
+      [
+        "assigned loader and opaque path",
+        [
+          'import { createRequire as make } from "module";',
+          "let load; load = make(import.meta.url);",
+          'load(process.env.FIXTURE).run("marker", () => {}, 1739);',
+        ],
+      ],
+      [
+        "imported options and callback with opaque path",
+        [
+          'import { opts, body } from "./options";',
+          "const { run } = await import(process.env.FIXTURE);",
+          'run("marker", opts, body);',
+        ],
+      ],
+      [
+        "computed fixture without a local registration",
+        ['const stem = "api"; await import(`./${stem}.ts`);'],
+      ],
+    ]) {
+      check(
+        `bundle discovery checks ${label}`,
+        {
+          ...reexport,
+          "test/options.ts": "export const opts = {timeout: 1847}; export function body() {}",
+          "test/ledger-hop.mjs": consumer.join("\n"),
+        },
+        [],
+        2,
+        ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+      );
+    }
     check(
       "bundle discovery follows a nested URL even without a registration in the consumer",
       {
@@ -3777,6 +3879,7 @@ async function selftest() {
           "const worker = await import(process.env.WORKER);",
           'worker.send("ping", data, callback); console.log("count", data, 42);',
           'const options = { retries: 2 }; worker.send("ping", data, options);',
+          'const factory = makeService(); const send = factory(key); send("ping", () => {}, 50);',
         ].join("\n"),
       },
       [],
