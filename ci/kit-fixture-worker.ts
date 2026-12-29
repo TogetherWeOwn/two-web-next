@@ -3,18 +3,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 import { build, type Plugin } from "esbuild";
 
 const root = resolve(import.meta.dirname, "..");
 const web = join(root, "web");
 const kit = join(web, "node_modules/@sveltejs/kit/src");
 type Compile = (source: string, options: Record<string, unknown>) => { js: { code: string } };
-const { compile, compileModule } = createRequire(join(web, "package.json"))("svelte/compiler") as {
+const webRequire = createRequire(join(web, "package.json"));
+const { compile, compileModule } = webRequire("svelte/compiler") as {
   compile: Compile;
   compileModule: Compile;
 };
-const kitModule = <T>(path: string) => import(pathToFileURL(join(kit, path)).href) as Promise<T>;
 
 interface ManifestNode {
   component?: string;
@@ -55,16 +54,23 @@ const defines = {
 };
 
 async function generated() {
-  const { validate_config, process_config } = await kitModule<{
+  const { validate_config, process_config } = (await import(
+    new URL("../web/node_modules/@sveltejs/kit/src/core/config/index.js", import.meta.url).href
+  )) as {
     validate_config: (config: unknown) => unknown;
     process_config: (config: unknown, cwd: string) => { extensions: string[] };
-  }>("core/config/index.js");
-  const { default: createManifest } = await kitModule<{
+  };
+  const { default: createManifest } = (await import(
+    new URL(
+      "../web/node_modules/@sveltejs/kit/src/core/sync/create_manifest_data/index.js",
+      import.meta.url,
+    ).href
+  )) as {
     default: (
       config: unknown,
       root: string,
     ) => { nodes: ManifestNode[]; routes: ManifestRoute[]; params?: string };
-  }>("core/sync/create_manifest_data/index.js");
+  };
   const config = process_config(validate_config({ csrf: { trustedOrigins: ["*"] } }), web);
   const data = createManifest(config, web);
   // Keep filenames and route data out of JS source. Only numeric slots become import specifiers.

@@ -1,8 +1,5 @@
 import { readdirSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { build } from "esbuild";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
@@ -317,12 +314,11 @@ async function signedSessionCookie(
   return header.split(";")[0] ?? "";
 }
 
-async function bundleKitModule<T>(scratch: string, name: string, entryRel: string): Promise<T> {
-  const outfile = join(scratch, `${name}.mjs`);
+async function bundleKitModule<T>(entryRel: string): Promise<T> {
   const webLibRoot = resolve("web/src/lib");
-  await build({
+  const { outputFiles } = await build({
     entryPoints: [resolve(entryRel)],
-    outfile,
+    write: false,
     bundle: true,
     format: "esm",
     platform: "node",
@@ -415,10 +411,11 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
       },
     ],
   });
-  return (await import(pathToFileURL(outfile).href)) as T;
+  return (await import(
+    `data:text/javascript;base64,${Buffer.from(outputFiles[0]!.contents).toString("base64")}`
+  )) as T;
 }
 
-let scratch = "";
 let hooksMod: KitHooksModule;
 let profileLoad: KitLoadFn;
 let memberPageLoad: KitLoadFn;
@@ -428,38 +425,15 @@ let eventDetailJsonGet: KitRequestHandler;
 let queuePreviewGet: KitRequestHandler;
 
 beforeAll(async () => {
-  scratch = await mkdtemp(join(tmpdir(), "visibility-regressions-"));
   const [hooks, profile, memberPage, memberEndpoint, eventDetail, eventJson, queuePreview] =
     await Promise.all([
-      bundleKitModule<KitHooksModule>(scratch, "hooks", "web/src/hooks.server.ts"),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "profile",
-        "web/src/routes/profile/+page.server.ts",
-      ),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "member-page",
-        "web/src/routes/members/[user]/+page.server.ts",
-      ),
-      bundleKitModule<{ PATCH: KitRequestHandler }>(
-        scratch,
-        "member-patch",
-        "web/src/routes/members/[user]/+server.ts",
-      ),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "event-detail",
-        "web/src/routes/e/[key]/+page.server.ts",
-      ),
+      bundleKitModule<KitHooksModule>("web/src/hooks.server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/profile/+page.server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/members/[user]/+page.server.ts"),
+      bundleKitModule<{ PATCH: KitRequestHandler }>("web/src/routes/members/[user]/+server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/e/[key]/+page.server.ts"),
+      bundleKitModule<{ GET: KitRequestHandler }>("web/src/routes/events/[key]/+server.ts"),
       bundleKitModule<{ GET: KitRequestHandler }>(
-        scratch,
-        "event-json",
-        "web/src/routes/events/[key]/+server.ts",
-      ),
-      bundleKitModule<{ GET: KitRequestHandler }>(
-        scratch,
-        "queue-preview",
         "web/src/routes/admin/queue/failed/[id]/preview/+server.ts",
       ),
     ]);
@@ -474,7 +448,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete globalState[ENV_KEY];
-  if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
 describe("Kit server-route visibility completeness (M03: #1647/#3520)", () => {

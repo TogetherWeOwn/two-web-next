@@ -26,9 +26,13 @@ import { builtinModules } from "node:module";
 import { join, resolve, dirname, normalize, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
+import { isNodesEquivalent } from "@babel/types";
+import traverse from "@babel/traverse";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LEDGER_REL = "docs/ci-load-sensitive-tests.md";
+const WORKERS_HELPER = "test/helpers/cloudflare-workers.ts";
+const KIT_PACKAGE = "web/node_modules/@sveltejs/kit";
 const DEFAULT_TIMEOUT_MS = 30_000;
 // Vitest exports that take a per-test limit, and the `vi` utility (also
 // exported as `vitest`) whose setConfig() can lower it.
@@ -405,7 +409,114 @@ function isGeneratedBundleImport(scope, expression) {
   return bindings.length > 0 && bindings.every(isDataBundle);
 }
 
-function moduleScope(file, source) {
+function injectedBundle(scope, node) {
+  if (
+    node?.type !== "CallExpression" ||
+    node.callee.name !== "inject" ||
+    node.arguments.length !== 1 ||
+    !["kitApp", "sitePages"].includes(node.arguments[0].value)
+  )
+    return;
+  let key;
+  traverse(scope.ast, {
+    CallExpression(path) {
+      if (path.node !== node || !path.get("callee").referencesImport("vitest", "inject")) return;
+      const binding = path.scope.getBinding("inject");
+      if (
+        binding.constant &&
+        binding.path.node.importKind !== "type" &&
+        binding.path.parent.importKind !== "type"
+      )
+        key = node.arguments[0].value;
+    },
+  });
+  return key;
+}
+
+function verifyBundleProvider(ctx, scope, key) {
+  const site = key === "sitePages";
+  const field = site ? "url" : "path";
+  const build = site ? "buildSitePages" : "buildKitApp";
+  const source = site ? "./helpers/site-pages" : "../ci/kit-fixture-worker";
+  const setup = scope.ast.program.body.find(
+    (item) => item.type === "ExportDefaultDeclaration",
+  )?.declaration;
+  const expected = syntax(`async function setup(project) {
+    const { ${field}, cleanup } = await ${build}();
+    project.provide("${key}", ${field});
+    return cleanup;
+  }`).program.body[0];
+  if (
+    setup?.params?.[0]?.name !== "project" ||
+    !isNodesEquivalent(setup.body, expected.body) ||
+    importedName(scope, build, source) !== build
+  )
+    throw new Error(`${scope.file}: unverified bundle provider for ${key}`);
+
+  const builder = ctx.load(ctx.resolve(scope.file, source));
+  const outputs = [];
+  traverse(builder.ast, {
+    ReturnStatement(path) {
+      const fn = path.getFunctionParent();
+      if (fn?.node.id?.name === build && fn.parentPath.isExportNamedDeclaration())
+        outputs.push(path.node.argument);
+    },
+  });
+  const result = outputs[0];
+  const prop = result?.properties?.[0];
+  if (
+    outputs.length !== 1 ||
+    result?.type !== "ObjectExpression" ||
+    result.properties.length !== 2 ||
+    prop?.type !== "ObjectProperty" ||
+    prop.computed ||
+    prop.key.name !== field ||
+    result.properties[1].key?.name !== "cleanup" ||
+    !isTemporaryOutput(builder, site ? fileUrlPathArgument(builder, prop.value) : prop.value)
+  )
+    throw new Error(`${builder.file}: ${key} must be a temporary bundle`);
+}
+
+function verifyBundleProviders(ctx, globalSetup, reachable) {
+  if (!ctx.bundles.size) return;
+  const providers = new Set();
+  for (const file of reachable) {
+    const scope = ctx.load(file);
+    visit(scope.ast, (node) => {
+      if (!CALL.has(node.type) || keyName(node.callee.property, node.callee.computed) !== "provide")
+        return;
+      const key = keyName(node.arguments[0], true);
+      if (key !== undefined && !ctx.bundles.has(key)) return;
+      if (!globalSetup.has(file) || providers.has(key) || !key)
+        throw new Error(`${file}: ambiguous bundle provider`);
+      verifyBundleProvider(ctx, scope, key);
+      providers.add(key);
+    });
+  }
+  for (const key of ctx.bundles)
+    if (!providers.has(key)) throw new Error(`no verified globalSetup bundle provider for ${key}`);
+}
+
+function isKitCompilerImport(scope, node) {
+  if (scope.file !== "ci/kit-fixture-worker.ts") return false;
+  const matches = ["config", "sync/create_manifest_data"].some((part) =>
+    isNodesEquivalent(
+      node,
+      syntax(`new URL("../${KIT_PACKAGE}/src/core/${part}/index.js", import.meta.url).href`).program
+        .body[0].expression,
+    ),
+  );
+  if (!matches) return false;
+  let globalURL = false;
+  traverse(scope.ast, {
+    NewExpression(path) {
+      if (path.node === node.object) globalURL = !path.scope.getBinding("URL");
+    },
+  });
+  return globalURL;
+}
+
+function moduleScope(file, source, bundles) {
   const ast = syntax(source, file);
   const scope = {
     file,
@@ -587,6 +698,15 @@ function moduleScope(file, source) {
       if (specifier !== undefined) scope.loads.push(specifier);
       else if (isGeneratedBundleImport(scope, importSource)) return;
       else {
+        const key = bundles && injectedBundle(scope, importSource);
+        if (key) {
+          bundles.add(key);
+          return;
+        }
+        if (isKitCompilerImport(scope, importSource)) {
+          scope.loads.push("@sveltejs/kit");
+          return;
+        }
         const source = sourceFileURLSpecifier(scope, importSource);
         if (source) scope.loads.push(source);
         else throw new Error(`${file}: dynamic module specifier is not statically verifiable`);
@@ -636,17 +756,19 @@ function moduleScope(file, source) {
   return scope;
 }
 
-// Loads each repo module once, and resolves a relative specifier the way Vite
-// does here: the exact file, a .ts source written as .js, an extension-less
-// path, or a directory index. Only vitest itself among packages is an API.
-function project(root) {
+function project(root, { workers, globalSetup } = {}) {
+  const bundles = globalSetup && new Set();
   const modules = new Map();
   return {
     root,
+    bundles,
     load(file, source) {
       if (!modules.has(file)) {
         try {
-          modules.set(file, moduleScope(file, source ?? readFileSync(join(root, file), "utf8")));
+          modules.set(
+            file,
+            moduleScope(file, source ?? readFileSync(join(root, file), "utf8"), bundles),
+          );
         } catch (error) {
           throw new Error(`cannot read/parse ${file}: ${error.message}`);
         }
@@ -654,6 +776,30 @@ function project(root) {
       return modules.get(file);
     },
     resolve(from, specifier) {
+      if (workers && specifier === "cloudflare:workers") return WORKERS_HELPER;
+      if (specifier.startsWith("#lib/") && packageRoot(root, dirname(from)) === "web") {
+        const { imports } = JSON.parse(readFileSync(join(root, "web/package.json"), "utf8"));
+        if (
+          imports?.["#lib/*"] === "./src/lib/*" &&
+          Object.keys(imports).length === 1 &&
+          /^#lib\/(?:[\w-]+\/)*[\w-]+\.ts$/.test(specifier)
+        )
+          return join("web/src/lib", specifier.slice(5));
+      }
+      if (specifier === "#internal" && from.startsWith(`${KIT_PACKAGE}/src/`)) {
+        const { imports } = JSON.parse(
+          readFileSync(join(root, KIT_PACKAGE, "package.json"), "utf8"),
+        );
+        const server = "./src/exports/internal/server/index.js";
+        const internal = imports?.["#internal"];
+        if (
+          internal?.default === server &&
+          internal.workerd === server &&
+          internal.browser === "./src/exports/internal/client.js" &&
+          Object.keys(internal).length === 3
+        )
+          return join(KIT_PACKAGE, server);
+      }
       if (!/^\.\.?\//.test(specifier)) return undefined;
       const base = normalize(join(dirname(from), specifier.replace(/\?.*$/, "")));
       return [
@@ -727,6 +873,9 @@ function values(ctx, scope, expression, stack = new Set()) {
 }
 
 function literalMember(ctx, scope, literal, key, stack) {
+  const lookup = `${scope.file}\0member ${literal.start}:${key}`;
+  if (stack.has(lookup)) return [];
+  stack = new Set(stack).add(lookup);
   if (literal.type === "ArrayExpression") {
     const spread = literal.elements.some((element) => element?.type === "SpreadElement");
     return (spread ? literal.elements : [literal.elements[Number(key)]]).flatMap((element) =>
@@ -759,9 +908,9 @@ function nameValues(ctx, scope, name, stack) {
 
 function exportValues(ctx, scope, source, name, stack) {
   if (source === "vitest") return [{ vitest: name }];
-  if (!/^\.\.?\//.test(source))
-    return BUILTIN_IMPORTS.has(source) ? [] : [{ external: source, name }];
   const file = ctx.resolve(scope.file, source);
+  if (!file && !/^\.\.?\//.test(source))
+    return BUILTIN_IMPORTS.has(source) ? [] : [{ external: source, name }];
   const key = `${file}\0export ${name}`;
   if (!file || stack.has(key)) return [];
   stack.add(key);
@@ -1004,6 +1153,12 @@ const BUILTIN_IMPORTS = new Set([
 
 function isDeclaredExternalImport(root, file, specifier) {
   if (BUILTIN_IMPORTS.has(specifier)) return true;
+  if (
+    specifier === "$app/server" &&
+    file === "web/src/lib/server/site-page.ts" &&
+    packageRoot(root, dirname(file)) === "web"
+  )
+    return isDeclaredExternalImport(root, file, "@sveltejs/kit");
   if (specifier.startsWith("#")) return false;
   const packageName = specifier.startsWith("@")
     ? specifier.split("/").slice(0, 2).join("/")
@@ -1113,7 +1268,59 @@ function configRootMatchesPackage(root, config, base, ast, expression) {
   return configured === cwd;
 }
 
+function workersAlias(config, ast) {
+  if (!["vitest.config.ts", "tier0/vitest.config.ts"].includes(config)) return;
+  const tier0 = config === "tier0/vitest.config.ts";
+  const declared = (name, source) =>
+    ast.program.body.some(
+      (node) =>
+        node.type === "ImportDeclaration" &&
+        node.source.value === source &&
+        node.importKind !== "type" &&
+        node.specifiers.some(
+          (spec) =>
+            spec.type === "ImportSpecifier" &&
+            spec.importKind !== "type" &&
+            spec.local.name === name &&
+            spec.imported.name === name,
+        ),
+    );
+  if (!declared("resolve", "node:path") || !declared("defineConfig", "vitest/config")) return;
+  if (tier0) {
+    const root = syntax('const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");')
+      .program.body[0];
+    if (
+      !declared("dirname", "node:path") ||
+      !declared("fileURLToPath", "node:url") ||
+      !ast.program.body.some((node) => isNodesEquivalent(node, root))
+    )
+      return;
+  }
+  const call = ast.program.body.find(
+    (node) => node.type === "ExportDefaultDeclaration",
+  )?.declaration;
+  if (
+    call?.type !== "CallExpression" ||
+    call.callee.name !== "defineConfig" ||
+    call.arguments.length !== 1
+  )
+    return;
+  const options = call.arguments[0];
+  if (options.type !== "ObjectExpression") return;
+  const tests = options.properties.filter((prop) => keyName(prop.key, prop.computed) === "test");
+  if (tests.length !== 1 || tests[0].value?.type !== "ObjectExpression") return;
+  const resolutions = options.properties.filter(
+    (prop) => keyName(prop.key, prop.computed) === "resolve",
+  );
+  const expected = syntax(
+    `({ resolve: { alias: { "cloudflare:workers": resolve(${tier0 ? "repoRoot" : "import.meta.dirname"}, "${WORKERS_HELPER}") } } })`,
+  ).program.body[0].expression.properties[0];
+  if (resolutions.length === 1 && isNodesEquivalent(resolutions[0], expected))
+    return resolutions[0].value.properties[0];
+}
+
 function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
+  const alias = hasTestBlock && base === "." && workersAlias(config, ast);
   const importedNames = new Map();
   const importedNamespaces = new Map();
   const importedDefaults = new Map();
@@ -1233,7 +1440,8 @@ function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
       throw new Error(`${config}: computed config option keys must be static`);
     if (
       hasTestBlock &&
-      node.type === "ObjectProperty" &&
+      ["ObjectProperty", "ObjectMethod"].includes(node.type) &&
+      node !== alias &&
       keyName(node.key, node.computed) === "alias"
     )
       throw new Error(`${config}: resolve aliases are not statically supported`);
@@ -1250,12 +1458,11 @@ function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
     )
       throw new Error(`${config}: configured Vitest root must match the config package root`);
   });
+  return Boolean(alias);
 }
 
 function listTestFiles(root) {
-  const files = new Set();
-  const setupFileRoots = new Set();
-  const globalSetupRoots = new Set();
+  const suites = [];
   const discovered = configFiles(root);
   for (const config of discovered.files) {
     const ast = syntax(readFileSync(join(root, config), "utf8"), config);
@@ -1276,7 +1483,10 @@ function listTestFiles(root) {
       continue;
     }
     if (blocks.length === 0) throw new Error(`${config} has no literal test block`);
-    verifyConfigRoots(root, config, base, ast, true);
+    const workers = verifyConfigRoots(root, config, base, ast, true);
+    const files = new Set(workers ? [WORKERS_HELPER] : []);
+    const setupFileRoots = new Set();
+    const globalSetupRoots = new Set();
     const packagePath = resolve(root, base);
     for (const { block, parent } of blocks) {
       if (parent?.type === "ObjectExpression") {
@@ -1407,9 +1617,16 @@ function listTestFiles(root) {
       if (matched.length === 0) throw new Error(`${config}: test.include matches no file`);
       for (const file of matched) files.add(normalize(join(base, file)));
     }
+    suites.push({
+      workers,
+      files: [...files].sort(),
+      setupFiles: setupFileRoots,
+      globalSetup: globalSetupRoots,
+    });
   }
-  if (files.size === 0) throw new Error("no Vitest config with a test.include scope");
-  return { files: [...files].sort(), setupFiles: setupFileRoots, globalSetup: globalSetupRoots };
+  if (!suites.some((suite) => suite.files.length))
+    throw new Error("no Vitest config with a test.include scope");
+  return suites;
 }
 
 function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
@@ -1581,24 +1798,27 @@ export function checkLedger(root, output = console) {
     return 2;
   }
   const { pins, mentioned } = parseLedgerPins(ledgerText);
-  let scope;
+  let suites;
   try {
-    scope = listTestFiles(root);
+    suites = listTestFiles(root);
   } catch (error) {
     output.error(`timeout ledger: cannot enumerate Vitest scope: ${error.message}`);
     return 2;
   }
-  const ctx = project(root);
   const scanned = new Map();
   try {
-    const { scanned: files, globalSetupReachable } = scanScope(
-      ctx,
-      scope.files,
-      scope.setupFiles,
-      scope.globalSetup,
-    );
-    for (const file of files) scanned.set(file, scanModule(ctx, ctx.load(file)));
-    verifyGlobalSetupTimeouts(ctx, globalSetupReachable);
+    for (const suite of suites) {
+      const ctx = project(root, suite);
+      const { scanned: files, globalSetupReachable } = scanScope(
+        ctx,
+        suite.files,
+        suite.setupFiles,
+        suite.globalSetup,
+      );
+      for (const file of files) scanned.set(file, scanModule(ctx, ctx.load(file)));
+      verifyGlobalSetupTimeouts(ctx, globalSetupReachable);
+      verifyBundleProviders(ctx, suite.globalSetup, globalSetupReachable);
+    }
   } catch (error) {
     output.error(`timeout ledger: ${error.message}`);
     return 2;
@@ -1633,7 +1853,9 @@ export function checkLedger(root, output = console) {
     output.error(`timeout ledger: ${pretty.length} file(s) out of step with the ledger.`);
     return 1;
   }
-  output.log("timeout ledger: ok.");
+  output.log(
+    `timeout ledger: ok. Scanned ${scanned.size} files across ${suites.length} Vitest configs.`,
+  );
   return 0;
 }
 
@@ -3072,18 +3294,21 @@ function selftest() {
       1,
       ["test/setup.ts:1 (5000 ms)"],
     );
-    const workersConfig = (tier0, mapping) =>
-      [
+    const workersConfig = (tier0, mapping) => {
+      const base = tier0 ? "repoRoot" : "import.meta.dirname";
+      const workers = `"cloudflare:workers": resolve(${base}, "test/helpers/cloudflare-workers.ts")`;
+      return [
         'import { resolve, dirname } from "node:path";',
         'import { fileURLToPath } from "node:url";',
         'import { defineConfig } from "vitest/config";',
         tier0 ? 'const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");' : "",
         "export default defineConfig({",
         tier0 ? "root: repoRoot," : "",
-        `resolve: { alias: { ${mapping ?? `"cloudflare:workers": resolve(${tier0 ? "repoRoot" : "import.meta.dirname"}, "test/helpers/cloudflare-workers.ts")`} } },`,
+        `resolve: { alias: { ${mapping ?? workers} } },`,
         `test: { include: ["${tier0 ? "tier0" : "test"}/**/*.test.ts"], testTimeout: 30_000 }`,
         "});",
       ].join("\n");
+    };
     const workersSuites = {
       "vitest.config.ts": workersConfig(false),
       "tier0/vitest.config.ts": workersConfig(true),
@@ -3157,6 +3382,79 @@ function selftest() {
       [],
       1,
       ["web/src/hooks.ts:1 (600 ms)"],
+    );
+    const injected = {
+      "vitest.config.ts":
+        'export default { test: { include: ["test/**/*.test.ts"], testTimeout: 30000, globalSetup: "test/global-site-pages.ts" } };',
+      "test/a.test.ts": 'import { inject } from "vitest"; await import(inject("sitePages"));',
+      "test/global-site-pages.ts": [
+        'import { buildSitePages } from "./helpers/site-pages";',
+        "export default async function setup(project) {",
+        "  const { url, cleanup } = await buildSitePages();",
+        '  project.provide("sitePages", url);',
+        "  return cleanup;",
+        "}",
+      ].join("\n"),
+      "test/helpers/site-pages.ts": [
+        'import { mkdtempSync } from "node:fs";',
+        'import { join } from "node:path";',
+        'import { tmpdir } from "node:os";',
+        'import { pathToFileURL } from "node:url";',
+        "export async function buildSitePages() {",
+        '  const dir = mkdtempSync(join(tmpdir(), "pages-"));',
+        '  return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
+        "}",
+      ].join("\n"),
+    };
+    check("temporary global setup bundle", injected, [], 0);
+    check(
+      "injected bundle requires its own provider",
+      {
+        ...injected,
+        "vitest.config.ts": defaultConfig,
+      },
+      [],
+      2,
+      ["no verified globalSetup bundle provider"],
+    );
+    check(
+      "injected source path fails closed",
+      {
+        ...injected,
+        "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"].replace(
+          'join(dir, "pages.js")',
+          '"./helper.ts"',
+        ),
+      },
+      [],
+      2,
+      ["must be a temporary bundle"],
+    );
+    check(
+      "shadowed inject fails closed",
+      {
+        ...injected,
+        "test/a.test.ts":
+          'import { inject } from "vitest"; function run(inject) { return import(inject("sitePages")); }',
+      },
+      [],
+      2,
+      ["dynamic module specifier"],
+    );
+    check(
+      "worker alias preserves global setup restrictions",
+      {
+        ...workersSuites,
+        "vitest.config.ts": workersConfig(false).replace(
+          "include:",
+          'globalSetup: "test/start.ts", include:',
+        ),
+        "test/start.ts": 'import "cloudflare:workers";',
+        "test/helpers/nested.ts": "project.testTimeout = 1;",
+      },
+      [],
+      2,
+      ["globalSetup module must not reference testTimeout"],
     );
     check(
       "unresolved non-relative setup import fails closed",

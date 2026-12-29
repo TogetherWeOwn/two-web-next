@@ -13,13 +13,13 @@ const { compile } = webRequire("svelte/compiler") as {
 
 function svelteCompiler(
   generate: "server" | "client",
-  options: { css?: "injected"; sources?: Record<string, string> } = {},
+  options: { css?: "injected"; sources?: ReadonlyMap<string, string> } = {},
 ): Plugin {
   return {
     name: `kit-render-svelte-${generate}`,
     setup(plugin) {
       plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
-        const source = options.sources?.[args.path] ?? readFileSync(args.path, "utf8");
+        const source = options.sources?.get(args.path) ?? readFileSync(args.path, "utf8");
         const { js } = compile(source, {
           generate,
           dev: false,
@@ -56,7 +56,7 @@ export async function svelteClientImports(componentPath: string): Promise<string
 export async function svelteServerBundle(
   entry: string,
   outfile: string,
-  options: { css?: "injected"; sources?: Record<string, string> } = {},
+  options: { css?: "injected"; sources?: ReadonlyMap<string, string> } = {},
 ): Promise<void> {
   await build({
     entryPoints: [entry],
@@ -102,7 +102,7 @@ export function renderPage(data, props) {
     const outfile = join(scratch, "bundle.mjs");
     await svelteServerBundle(entry, outfile, {
       css: options.css,
-      sources: options.source === undefined ? undefined : { [component]: options.source },
+      sources: options.source === undefined ? undefined : new Map([[component, options.source]]),
     });
     const mod = (await import(pathToFileURL(outfile).href)) as unknown as {
       renderPage: RenderPage;

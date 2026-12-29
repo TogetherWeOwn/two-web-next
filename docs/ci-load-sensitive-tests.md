@@ -25,8 +25,8 @@ merge groups can use Boat during overflow. Other runs use GitHub-hosted
 The vitest defaults detect hangs; they are not performance budgets. Prefer the
 default to a per-test limit. Add a per-test limit only when the limit is the
 behavior under test, and list it below. `ci/check-test-timeout-ledger.mjs`
-checks the list (`npm run ledger:timeouts:selftest && npm run ledger:timeouts`);
-CI does not run it:
+checks the list. Install both packages with `make deps`, then run
+`npm run ledger:timeouts:selftest && npm run ledger:timeouts`. CI does not run it:
 
 - Scope: every Vitest config (`vitest.config.*`, `vitest.<name>.config.*`, a
   `vite.config.*` with a `test` block, and any `vitest --config` target in the
@@ -49,9 +49,17 @@ CI does not run it:
   and never reassigns or shadows that argument.
   Statically resolved source paths assigned from `fileURLToPath(new URL(...,
   import.meta.url).href)` to a local and passed through `pathToFileURL(...).href`
-  remain in the relative import walk. Non-relative imports
+  remain in the relative import walk.
+  The two Vitest configs map `cloudflare:workers` to
+  `test/helpers/cloudflare-workers.ts`. The checker verifies each mapping and
+  follows the helper and its exports. Other resolve aliases fail closed.
+  It follows the web package's `#lib/*.ts` imports and Kit's internal server
+  mapping. It treats Kit's `$app/server` and two compiler entry points as
+  dependencies. The `kitApp` and `sitePages` imports must use Vitest's `inject`
+  and a matching global setup that provides a temporary build output.
+  Other non-relative imports
   must be Node built-ins, `vitest`, or packages declared by a package manifest
-  or present in the corresponding npm lockfile; package-import aliases and packages absent
+  or present in the corresponding npm lockfile. Unsupported package-import aliases and packages absent
   from both fail closed because they could hide test APIs or helpers. Calls
   from declared or lockfile-resolved packages are treated as test APIs only
   when the resolved imported/member name exactly matches `it`, `test`,
