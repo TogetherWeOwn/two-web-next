@@ -25,8 +25,8 @@ async function liveClasses() {
   const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN } = process.env;
   const url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/durable_objects/namespaces`;
   const classes = [];
+  const namespaceIds = new Set();
   let total;
-  let seen = 0;
   for (let page = 1; ; page++) {
     const response = await fetch(`${url}?per_page=1000&page=${page}`, {
       headers: { authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` },
@@ -39,9 +39,18 @@ async function liveClasses() {
     if (data?.success !== true || !Array.isArray(data.result))
       throw new Error("Cloudflare did not return a namespace list");
 
+    // A repeated row from another Worker can hide a Jobs namespace in the total.
+    for (const ns of data.result) {
+      if (typeof ns?.id !== "string" || !/^[0-9a-f]{32}$/i.test(ns.id))
+        throw new Error(`missing or invalid Cloudflare namespace ID at page ${page}`);
+      const id = ns.id.toLowerCase();
+      if (namespaceIds.has(id)) throw new Error(`repeated Cloudflare namespace ID at page ${page}`);
+      namespaceIds.add(id);
+    }
+
     const info = data.result_info;
     total ??= info?.total_count;
-    seen += data.result.length;
+    const seen = namespaceIds.size;
     if (
       !Number.isSafeInteger(total) ||
       info?.page !== page ||

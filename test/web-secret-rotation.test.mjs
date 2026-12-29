@@ -260,7 +260,13 @@ describe("production Jobs Durable Object classes", () => {
     ["a short ID", [[live], [{ ...preview, id: "c".repeat(31) }]]],
     ["a non-hex ID", [[{ ...live, id: "z".repeat(32) }]]],
     ["a repeated ID on one page", [[live, staging, staging]]],
-    ["a repeated ID across pages", [[live, staging], [preview, staging]]],
+    [
+      "a repeated ID across pages",
+      [
+        [live, staging],
+        [preview, staging],
+      ],
+    ],
     ["a case variant of a live ID", [[live], [{ ...preview, id: live.id.toUpperCase() }]]],
   ])("stops before uploading when the namespace list has %s", (_, pages) => {
     const run = deploy({ NAMESPACE_PAGES: JSON.stringify(pages) });
