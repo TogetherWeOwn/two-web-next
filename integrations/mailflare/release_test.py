@@ -1,10 +1,25 @@
 import unittest
 from unittest.mock import patch
 
-from release import FIXTURE_BINDINGS, LIVE_DB, change, fixture_config, production, verify_fixture
+from release import FIXTURE_BINDINGS, LIVE_DB, change, fixture_config, production, production_config, sync_issues, verify_fixture
 
 
 class FixtureBoundary(unittest.TestCase):
+    def test_promotion_enables_issues_without_changing_other_settings(self):
+        source = dict.fromkeys("main no_bundle compatibility_date compatibility_flags rules assets durable_objects "
+                               "send_email r2_buckets services ai images ratelimits logfwdr upload_source_maps".split())
+        source.update(queues={"consumers": [{"queue": "mailflare-inbound"}]}, d1_databases=[{}],
+                      observability={"enabled": True, "traces": {"enabled": True}})
+        config = production_config(source)
+        self.assertIs(config["observability"]["issues"]["enabled"], True)
+        self.assertEqual(config["observability"], {**source["observability"], "issues": {"enabled": True}})
+
+        live = {"enabled": True, "traces": {"enabled": False}, "redact_query_string": True}
+        with patch("release.cloudflare", return_value={"observability": dict(live)}) as api:
+            sync_issues("workers/scripts/mailflare", config["observability"]["issues"])
+            api.assert_called_with("workers/scripts/mailflare/script-settings", "PATCH",
+                                   {"observability": {**live, "issues": {"enabled": True}}})
+
     def test_production_targets_and_bindings_are_rejected(self):
         name = "ts-two-web-next-mfproof-mailflare"
         origin = f"https://{name}.example.workers.dev"
