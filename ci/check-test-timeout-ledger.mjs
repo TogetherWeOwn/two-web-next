@@ -27,7 +27,7 @@ import { builtinModules } from "node:module";
 import { join, resolve, dirname, normalize, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
-import { isNodesEquivalent } from "@babel/types";
+import { isFunction, isNodesEquivalent } from "@babel/types";
 import traverse from "@babel/traverse";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -1664,7 +1664,7 @@ function possibleRequireAlias(callee, scope) {
 
 // Follow the expressions and lexical bindings that can supply a value.
 // The same binding can feed several imports or refer back to itself.
-function inputNodes(paths) {
+function inputNodes(paths, { nested = true } = {}) {
   const queue = [...paths];
   const nodes = [];
   const seen = new Set();
@@ -1675,12 +1675,15 @@ function inputNodes(paths) {
     if (!binding || seen.has(binding)) return;
     seen.add(binding);
     if (binding.path.isVariableDeclarator()) queue.push(binding.path.get("init"));
+    if (binding.path.isFunctionDeclaration()) queue.push(binding.path);
     for (const write of binding.constantViolations)
       if (write.isAssignmentExpression()) queue.push(write.get("right"));
   }
-  for (const path of queue) {
-    if (!path.node || path.isFunction()) continue;
+  for (let path of queue) {
+    if (!path.node) continue;
+    while (unwrap(path.node) !== path.node) path = path.get("expression");
     input(path);
+    if (!nested || path.isFunction()) continue;
     path.traverse({
       enter: input,
       Function(inner) {
@@ -1693,8 +1696,15 @@ function inputNodes(paths) {
 
 function mayCallLoadedTest(call, loaders) {
   if (!inputNodes([call.get("callee")]).some((node) => loaders.has(node))) return false;
-  if (unwrap(call.node.arguments[2])?.type === "NumericLiteral") return true;
-  return inputNodes(call.get("arguments").slice(0, 3)).some(
+  const args = call.get("arguments").slice(0, 3);
+  if (args.length === 3) {
+    // A callback can identify a registration even when its limit is computed.
+    // Keep numbers inside unrelated options objects out of the third slot.
+    if (inputNodes([args[1]], { nested: false }).some((node) => isFunction(node))) return true;
+    if (inputNodes([args[2]], { nested: false }).some((node) => node.type === "NumericLiteral"))
+      return true;
+  }
+  return inputNodes(args).some(
     (node) =>
       (node.type === "ObjectProperty" || node.type === "ObjectMethod") &&
       ["timeout", "testTimeout"].includes(keyName(node.key, node.computed)),
@@ -3652,6 +3662,12 @@ async function selftest() {
         ["URL", 'const fixture = new URL("./fixture.mjs", import.meta.url);', "fixture.href", 1739],
         ["object", 'const fixture = { href: "./fixture.mjs" };', "fixture.href", 1739],
         ["computed path", 'const stem = "fixture";', "`./${stem}.mjs`", 1739],
+        [
+          "computed path with a bound limit",
+          'const stem = "fixture"; const limit = 1739;',
+          "`./${stem}.mjs`",
+          "limit",
+        ],
       ]) {
         const literal = label === "literal";
         check(
@@ -3686,6 +3702,36 @@ async function selftest() {
         ...reexport,
         "test/ledger-hop.mjs":
           'const url = new URL("./api.ts", import.meta.url); await import(url.href);',
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle discovery recognizes a named callback with a runtime limit",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs": [
+          "const { run } = await import(process.env.FIXTURE);",
+          "function body() {}",
+          "const limit = Number(process.env.TEST_LIMIT);",
+          'run("marker", body, limit);',
+        ].join("\n"),
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle discovery follows a bound limit independently of the callback",
+      {
+        ...reexport,
+        "test/fixture.ts": 'export { test as run } from "vitest"; export function body() {}',
+        "test/ledger-hop.mjs": [
+          "const api = await import(process.env.FIXTURE);",
+          "const value = 1739; const limit = value;",
+          'api.run("marker", api.body, limit);',
+        ].join("\n"),
       },
       [],
       2,
@@ -3730,6 +3776,7 @@ async function selftest() {
           'async function read() { const path = "./other"; return import(path); }',
           "const worker = await import(process.env.WORKER);",
           'worker.send("ping", data, callback); console.log("count", data, 42);',
+          'const options = { retries: 2 }; worker.send("ping", data, options);',
         ].join("\n"),
       },
       [],
