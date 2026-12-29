@@ -3402,13 +3402,15 @@ async function selftest() {
     const workersSuites = {
       "vitest.config.ts": workersConfig(false),
       "tier0/vitest.config.ts": workersConfig(true),
-      "test/worker.test.ts": 'import "cloudflare:workers";',
+      "test/worker.test.ts":
+        'import { run } from "cloudflare:workers"; run("root", () => {}, 650);',
       "tier0/api.test.ts": 'import { run } from "cloudflare:workers"; run("case", () => {}, 800);',
       "test/helpers/cloudflare-workers.ts":
         'export { it as run } from "vitest"; import "./nested";',
       "test/helpers/nested.ts": "vi.setConfig({ testTimeout: 900 });",
     };
     check("both suites follow the Workers helper and its exports", workersSuites, [], 1, [
+      "test/worker.test.ts:1 (650 ms)",
       "tier0/api.test.ts:1 (800 ms)",
       "test/helpers/nested.ts:1 (900 ms)",
     ]);
@@ -3416,6 +3418,7 @@ async function selftest() {
       "shared helper pins count once",
       workersSuites,
       [
+        "| `test/worker.test.ts` (1× 650 ms) | 650 ms | Probe |",
         "| `tier0/api.test.ts` (1× 800 ms) | 800 ms | Probe |",
         "| `test/helpers/nested.ts` (1× 900 ms) | 900 ms | Probe |",
       ],
@@ -3659,14 +3662,14 @@ async function selftest() {
       2,
       ["must be a temporary bundle"],
     );
-    const conditionalProvider = (initial) => ({
+    const conditionalProvider = (initial, replacement = 'join(dir, "pages.js")') => ({
       ...injected,
       "test/source.mjs": 'import { it } from "vitest"; it("from source", () => {}, 1471);',
       "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"].replace(
         'return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
         [
           `let outfile = ${initial};`,
-          'if (process.env.BUILD_PAGES) outfile = join(dir, "pages.js");',
+          `if (process.env.BUILD_PAGES) outfile = ${replacement};`,
           "return { url: pathToFileURL(outfile).href, cleanup };",
         ].join("\n"),
       ),
@@ -3674,6 +3677,13 @@ async function selftest() {
     check(
       "conditional bundle assignment cannot hide a source file",
       conditionalProvider('join(process.cwd(), "test/source.mjs")'),
+      [],
+      2,
+      ["sitePages must be a temporary bundle"],
+    );
+    check(
+      "a later conditional write cannot redirect a temporary bundle to source",
+      conditionalProvider('join(dir, "cached.js")', 'join(process.cwd(), "test/source.mjs")'),
       [],
       2,
       ["sitePages must be a temporary bundle"],
