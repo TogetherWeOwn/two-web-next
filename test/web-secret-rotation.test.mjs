@@ -126,7 +126,7 @@ globalThis.fetch = async (url, { headers, method = "GET" }) => {
   if (url.startsWith(namespaces + "?")) {
     if (process.env.NAMESPACES_STATUS) return new Response("", { status: Number(process.env.NAMESPACES_STATUS) });
     const script = "two-web-jobs-production";
-    const pages = JSON.parse(process.env.NAMESPACE_PAGES ?? "null") ?? [[{ script, class: "LiveHub" }]];
+    const pages = JSON.parse(process.env.NAMESPACE_PAGES ?? "null") ?? [[{ id: "a".repeat(32), script, class: "LiveHub" }]];
     const page = Number(new URL(url).searchParams.get("page") ?? 1);
     const result = pages[page - 1];
     return Response.json({ success: true, result, result_info: {
@@ -224,7 +224,10 @@ const rotateLater = {
 describe("production Jobs Durable Object classes", () => {
   const object = { type: "durable-object", storage: "sqlite" };
   const script = "two-web-jobs-production";
-  const live = { script, class: "LiveHub" };
+  const live = { id: "a".repeat(32), script, class: "LiveHub" };
+  const staging = { id: "b".repeat(32), script: "two-web-jobs", class: "Staging" };
+  const preview = { id: "c".repeat(32), script, class: "Preview", preview: { id: "test" } };
+  const extra = { id: "d".repeat(32), script, class: "Extra" };
 
   it.each([
     ["adds", { LiveHub: object, Extra: object }],
@@ -244,25 +247,37 @@ describe("production Jobs Durable Object classes", () => {
   it("stops a rotation before uploading if a later page has another live class", () => {
     const run = deploy({
       ...rotate,
-      NAMESPACE_PAGES: JSON.stringify([[live], [{ script, class: "Other" }]]),
+      NAMESPACE_PAGES: JSON.stringify([[live], [extra]]),
     });
     expect(run.upload).toBeUndefined();
     expect(run.status).toBe(1);
-    expect(run.output).toContain("Other");
+    expect(run.output).toContain("Extra");
   });
 
-  it("uploads when the same classes appear in another order across pages", () => {
+  it.each([
+    ["a missing ID", [[live, { script: "unrelated", class: "Other" }]]],
+    ["a non-string ID", [[live, { ...staging, id: [staging.id] }]]],
+    ["a short ID", [[live], [{ ...preview, id: "c".repeat(31) }]]],
+    ["a non-hex ID", [[{ ...live, id: "z".repeat(32) }]]],
+    ["a repeated ID on one page", [[live, staging, staging]]],
+    ["a repeated ID across pages", [[live, staging], [preview, staging]]],
+    ["a case variant of a live ID", [[live], [{ ...preview, id: live.id.toUpperCase() }]]],
+  ])("stops before uploading when the namespace list has %s", (_, pages) => {
+    const run = deploy({ NAMESPACE_PAGES: JSON.stringify(pages) });
+    expect(run.upload).toBeUndefined();
+    expect(run.status).toBe(1);
+    expect(run.output).toContain("namespace ID");
+  });
+
+  it("uploads with unique IDs and matching classes in another order across pages", () => {
     const run = production(undefined, {
       Extra: object,
       LiveHub: object,
       Api: { type: "worker" },
     }).deploy({
       NAMESPACE_PAGES: JSON.stringify([
-        [live, { script: "two-web-jobs", class: "Staging" }],
-        [
-          { script, class: "Extra" },
-          { script, class: "Preview", preview: { id: "test" } },
-        ],
+        [live, staging],
+        [extra, preview],
       ]),
     });
     expect(run.status, run.output).toBe(0);
@@ -271,7 +286,7 @@ describe("production Jobs Durable Object classes", () => {
 
   it.each([
     [{ NAMESPACES_STATUS: "403" }, "403"],
-    [{ NAMESPACE_PAGES: JSON.stringify([[live, { script }]]) }, "class"],
+    [{ NAMESPACE_PAGES: JSON.stringify([[live, { id: extra.id, script }]]) }, "class"],
   ])("stops before uploading and explains an unreadable list %j", (env, reason) => {
     const run = deploy(env);
     expect(run.upload).toBeUndefined();
