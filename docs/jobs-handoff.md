@@ -256,8 +256,13 @@ Before the first web upload, production releases and web secret rotations read
 [Cloudflare's Durable Object namespaces](https://developers.cloudflare.com/api/durable-objects/namespaces/methods/list/)
 for `two-web-jobs-production`. The release stops with the reason if it cannot read
 the full list or if the class names differ from the production `exports` in
-`wrangler.jobs.jsonc`. Plan additions, renames and removals separately with
-Engineering. Recovery and rollback switch existing versions without this check.
+`wrangler.jobs.jsonc`. If the list spans multiple pages, the release reads it
+again and stops if the namespace IDs or Jobs classes change.
+
+The production workflow queues releases. It cannot lock out direct Cloudflare
+changes after the check. Plan class additions, renames and removals separately
+with Engineering, outside any running release or secret rotation. Recovery and
+rollback switch existing versions without this check.
 
 Every switch goes through `ci/traffic-gate.mjs`. It runs wrangler without the API
 token and passes its requests on. When wrangler asks to move traffic, the gate

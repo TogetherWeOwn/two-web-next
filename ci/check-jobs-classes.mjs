@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { readResponseJson } from "../lib/response-body.mjs";
 import { JOBS_SCRIPT } from "./check-production-triggers.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
@@ -21,7 +22,7 @@ function releaseClasses() {
     .sort();
 }
 
-async function liveClasses() {
+async function readNamespaces() {
   const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN } = process.env;
   const url = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/durable_objects/namespaces`;
   const classes = [];
@@ -76,17 +77,22 @@ async function liveClasses() {
         throw new Error("Cloudflare namespace missing its Jobs class");
       classes.push(ns.class);
     }
-    if (seen === total) return classes.sort();
+    if (seen === total) return { classes: classes.sort(), namespaceIds, pages: page };
   }
 }
 
 try {
   const release = releaseClasses();
-  const live = await liveClasses();
-  if (JSON.stringify(release) !== JSON.stringify(live))
+  const first = await readNamespaces();
+  const live = first.classes;
+  if (!isDeepStrictEqual(release, live))
     throw new Error(
       `production has ${JSON.stringify(live)}, release declares ${JSON.stringify(release)}. Jobs rollback would be unsafe.`,
     );
+  // Cloudflare paginates without a snapshot token. A replacement between pages
+  // can leave the total unchanged and all IDs unique.
+  if (first.pages > 1 && !isDeepStrictEqual(first, await readNamespaces()))
+    throw new Error("Cloudflare namespace list changed between reads");
   console.log(`Jobs Durable Object classes match production: ${JSON.stringify(live)}`);
 } catch (error) {
   console.error(`::error::Cannot verify Jobs Durable Object classes: ${error.message}`);
