@@ -59,6 +59,7 @@ def production_config(source):
             "d1_databases", "queues", "send_email", "r2_buckets", "services", "ai", "images", "ratelimits", "logfwdr",
             "observability", "upload_source_maps")
     config = {key: source[key] for key in keys}
+    config["observability"] = {**config["observability"], "issues": {"enabled": True}}
     inbound, = (row for row in config["queues"]["consumers"] if row["queue"] == "mailflare-inbound")
     inbound.update(max_retries=100, dead_letter_queue="mailflare-inbound-dlq")
     config["d1_databases"][0]["database_id"] = LIVE_DB
@@ -193,6 +194,14 @@ def rehearse(source, config, digest):
     print(f"Qualified {digest} at {candidate} after recovery, rollback to {previous}, and verified fixture cleanup")
 
 
+def sync_issues(path, issues):
+    # Wrangler versions upload omits Worker-wide settings.
+    settings = f"{path}/script-settings"
+    live = cloudflare(settings)["observability"] or {"enabled": False}
+    if live.get("issues") != issues:
+        cloudflare(settings, "PATCH", {"observability": {**live, "issues": issues}})
+
+
 def production(operation, expected, config=None, digest=None):
     path = f"workers/scripts/{WORKER}"
     deployment, live, _ = allocations(path)
@@ -209,6 +218,8 @@ def production(operation, expected, config=None, digest=None):
         require([row["cron"] for row in cloudflare(f"{path}/schedules")["schedules"]] == ["*/5 * * * *"], "Production cron drift")
         off = bindings(path, version).get("MAILFLARE_RUM_ENABLED", {}).get("text") != "true"
         smoke([f"https://{host}" for host in HOSTS], off)
+        if operation == "promote" and version != expected:
+            sync_issues(path, json.loads(config.read_text())["observability"]["issues"])
 
     if operation == "rollback":
         return change(path, expected, target, check, rollback=True, approved_deployment=deployment)
