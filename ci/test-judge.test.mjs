@@ -1320,3 +1320,11 @@ test("generateAstMutantsForFile skips child mutations inside loop-exit guards an
     assert.deepEqual(unsafeBreakEdits, []);
   }
 });
+
+test("CLI --selftest exits 0", () => {
+  const out = execFileSync(process.execPath, [join(REPO_ROOT, "ci/test-judge.mjs"), "--selftest"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  assert.match(out, /test-judge selftest: \d+ cases passed\./);
+});
