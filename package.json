@@ -41,6 +41,7 @@
     "ledger:timeouts:selftest": "node ci/check-test-timeout-ledger.mjs --selftest",
     "seed:staging": "node bin/seed-staging.mjs",
     "test:cutover": "node --test ci/cutover-check-selftest.mjs",
+    "test:deploy-checks": "node --test ci/check-production-secrets.test.mjs ci/production-deploy-gate.test.mjs",
     "mutation:sessions-join": "node ci/mutation-sessions-join.mjs",
     "mutation:sessions-join:selftest": "node ci/mutation-sessions-join.mjs --selftest",
     "floor-guard": "node ci/floor-guard.mjs",
