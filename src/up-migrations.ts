@@ -34,6 +34,7 @@ const optionalCutoverTags = new Set([
   "1057_game-steam-chart-state",
   "1058_member-game-editions",
   "1059_game-sitemap-slug-index",
+  "1061_alert-added-at",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {

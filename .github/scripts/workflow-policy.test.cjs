@@ -90,12 +90,22 @@ function triggers(text) {
 const reachesProduction = (text) =>
   Object.values(jobs(text)).some((block) =>
     /production|\$\{\{/i.test(/^ {4}environment:(.*\n(?: {6}.*\n)*)/m.exec(block)?.[1] ?? ""),
-  ) || /(?:workflow run|workflows\/|workflow_id:) *["']?deploy-[\w-]*production/.test(text);
+  ) || /(?:workflow run|workflows\/|workflow_id:) *["']?(?:deploy|recover)-[\w-]*production/.test(text);
 
-test("only a manual run starts a workflow that can reach production", () => {
-  const reaching = workflows.filter(({ text }) => reachesProduction(text));
+test("only a manual run can reach production except the pinned recovery schedule", () => {
+  const reaching = workflows.filter(({ file, text }) => file === "recover-production.yml" || reachesProduction(text));
   assert.ok(reaching.some(({ file }) => file === "deploy-production.yml"), "deploy-production.yml is not recognized");
   for (const { file, text } of reaching) {
+    if (file === "recover-production.yml") {
+      // Only this reviewed workflow can reconcile recorded decisions on a timer.
+      // Pin the entire file, including the gate, so no other step or trigger gets this permission.
+      const bytes = readFileSync(join(dir, file));
+      assert.equal(require("node:crypto").createHash("sha256").update(bytes).digest("hex"),
+        "7e7e20f813d0a1700a3fe74df6b632d434b30af6248cd7d79c15c07444a69fb5", "unexpected production recovery workflow");
+      assert.deepEqual(triggers(text), ["schedule", "workflow_dispatch"]);
+      assert.deepEqual(ungatedJobs(text), []);
+      continue;
+    }
     assert.deepEqual(triggers(text), ["workflow_dispatch"], `${file} can reach production without a manual run`);
   }
 });
@@ -108,10 +118,12 @@ const starts = (text, ref, operation, repository = "TogetherWeOwn/two-web-next")
     .replace(/\$\{\{|\}\}/g, "")
     .trim();
   return Boolean(
-    new Function("github", "inputs", "startsWith", `return (${expression})`)(
+    new Function("github", "inputs", "startsWith", "always", "needs", `return (${expression})`)(
       { ref, ref_protected: true, repository, event_name: "workflow_dispatch" },
       { operation },
       (value, prefix) => value.startsWith(prefix),
+      () => true,
+      { deploy_production: { result: "failure" } },
     ),
   );
 };
@@ -145,12 +157,18 @@ test("a job gets the production environment only on a production- tag", () => {
   const found = productionJobs(workflows);
   assert.deepEqual(
     found.map(({ name }) => name),
-    ["deploy-production.yml deploy_production", "read-migration-ledger.yml read_ledger"],
+    [
+      "deploy-production.yml deploy_production",
+      "deploy-production.yml recover_production",
+      "read-migration-ledger.yml read_ledger",
+      "recover-production.yml recover_production",
+    ],
   );
   assert.deepEqual(operations, ["deploy", "rotate-web-secrets", "privacy-edge-attach", "privacy-edge-detach"]);
   for (const { name, block } of found) {
     for (const operation of operations) {
-      assert.equal(starts(block, productionTag, operation), true, `${name} refuses the tag for ${operation}`);
+      const allowed = name !== "deploy-production.yml recover_production" || !operation.startsWith("privacy-");
+      assert.equal(starts(block, productionTag, operation), allowed, `${name} refuses the tag for ${operation}`);
       assert.equal(starts(block, productionTag, operation, "someone/fork"), false, `${name} runs in a fork`);
       for (const ref of [
         "refs/heads/main",
@@ -211,6 +229,29 @@ test("a run that stops before it deploys leaves the production status of its com
   assert.ok(steps(publish["deploy_production"]).some((text) => /^(?: {8})?id: deploy$/m.test(text)));
 });
 
+test("only recovery may use a checked ancestor after main advances", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "recovery-gate-"));
+  t.after(() => rmSync(bin, { recursive: true }));
+  writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
+case "$2" in
+  */check-runs*) echo "$CHECKS" ;;
+  */compare/*) echo "$COMPARE" ;;
+  */commits/main) echo '{"sha":"later"}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const result = (job, check, status) => spawnSync("bash", [join(__dirname, "release-gate.sh"), "--recovery"], {
+    env: {
+      PATH: `${bin}:${process.env.PATH}`, GITHUB_JOB: job, GITHUB_REPOSITORY: "o/r", GITHUB_SHA: "previous",
+      CHECKS: JSON.stringify({ check_runs: [{ conclusion: check }] }), COMPARE: JSON.stringify({ status }),
+    },
+  }).status;
+  assert.equal(result("recover_production", "success", "ahead"), 0);
+  assert.notEqual(result("recover_production", "failure", "ahead"), 0);
+  assert.notEqual(result("recover_production", "success", "diverged"), 0);
+  assert.notEqual(result("deploy_production", "success", "ahead"), 0);
+});
+
 test("a release stops unless its commit is the head of main with a passed Check", (t) => {
   const bin = mkdtempSync(join(tmpdir(), "release-gate-"));
   t.after(() => rmSync(bin, { recursive: true }));
@@ -266,7 +307,9 @@ function ungatedJobs(text) {
     .filter(([, block]) => {
       const all = steps(block);
       const secret = all.findIndex((step) => /secrets\./.test(step));
-      const gate = all.findIndex(gateStep);
+      const gate = all.findIndex((step) =>
+        gateStep(block.startsWith("  recover_production:\n") ? step.replace("release-gate.sh --recovery", "release-gate.sh") : step),
+      );
       return /^ {4}continue-on-error:/m.test(header(block)) || (secret >= 0 && (gate < 0 || gate >= secret));
     })
     .map(([name]) => name);

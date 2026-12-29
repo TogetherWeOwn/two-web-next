@@ -64,6 +64,13 @@ if (after("--secrets-file")) {
   call.secrets = JSON.parse(fs.readFileSync(call.file, "utf8"));
 }
 fs.appendFileSync(process.env.CALLS, JSON.stringify(call) + "\\n");
+// Jobs has a separate version history and never receives web secrets.
+if (after("--config") === "wrangler.jobs.jsonc") {
+  if (call.secrets) process.exit(1);
+  if (action === "upload") fs.writeFileSync(process.env.STATE + ".jobs", after("--tag"));
+  if (action === "list") console.log(JSON.stringify([{ id: "${version(99)}", annotations: { "workers/tag": fs.readFileSync(process.env.STATE + ".jobs", "utf8") } }]));
+  process.exit(0);
+}
 const versions = () => Object.entries(state.traffic).map(([version_id, percentage]) => ({ version_id, percentage }));
 if (topic === "versions" && action === "upload") {
   const id = String(state.versions.length + 1).padStart(8, "0") + "-1111-4111-8111-111111111111";
@@ -116,6 +123,20 @@ globalThis.fetch = async (url, { headers }) => {
     "node",
     `#!/bin/sh
 case "$1" in
+  ci/traffic-gate.mjs)
+    [ "$2" = production ] || exit 1
+    shift 2
+    if [ "$1" = --rotation-from ]; then shift 2; fi
+    [ "$1" = -- ] || exit 1
+    shift; exec "$@" ;;
+  ci/web-release.mjs)
+    case "$2" in
+      recover) [ -z "$RESTORE" ] || exec npx wrangler rollback "$RESTORE" ;;
+      step) echo "$5" > "$4"; shift 6; exec "$@" ;;
+      back) exec npx wrangler rollback "$(cat "$4")" --name two-web-next-production --yes ;;
+      jobs) shift 5; exec "$@" ;;
+    esac
+    exit 0 ;;
   ci/web-secret-updates.mjs) exec "${process.execPath}" --import "${dir}/cloudflare.mjs" "$@" ;;
   -e | ci/check-production-secrets.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
   bin/smoke.mjs) echo "smoke $*"; exit "\${SMOKE_STATUS:-0}" ;;
@@ -141,7 +162,9 @@ esac
       built: made.some(({ command }) => command === "npm"),
       upload: made.find(({ args }) => args.join(" ").startsWith("wrangler versions upload")),
       wrangler,
-      moves: wrangler.filter((line) => /versions deploy|rollback/.test(line)),
+      moves: wrangler.filter(
+        (line) => /versions deploy|rollback/.test(line) && !line.includes("wrangler.jobs.jsonc"),
+      ),
       traffic,
       live: versions.filter(({ id }) => traffic[id]).map(({ values }) => values),
     };
@@ -408,6 +431,8 @@ describe("recovery of a failed rotation after a leak", () => {
   });
 
   it("puts only the rotated version live with the runbook's commands, then rotates from it", () => {
+    expect(tryIt).toContain('node ci/traffic-gate.mjs production --rotation-from "$leaked" -- ');
+    expect(promote).toContain("node ci/traffic-gate.mjs production -- ");
     const site = split();
     const tried = site.shell(fill(PREV, 95, NEW));
     expect(tried.status, tried.output).toBe(0);
@@ -424,36 +449,54 @@ describe("recovery of a failed rotation after a leak", () => {
     expect(retry.traffic).toEqual({ [NEW]: 100 });
   });
 
-  // Such a run leaves no version to move forward to, so the commands above cannot help.
-  it.each([
-    ["the build", { NPM_STATUS: "1" }],
-    ["a migration", { MIGRATE_STATUS: "1" }],
-  ])("rotates again when %s failed before the upload", (_case, failure) => {
-    const [, noVersion] = section.split("**If no version has this ID,**");
-    const steps = (noVersion ?? "").split("\n3. ")[0].replace(/\s+/g, " ");
-    expect(steps).toContain("failed before the upload");
-    expect(steps).toContain("Do not start `operation=deploy`");
-    expect(steps).toContain("step 2 of **Rotate**, with a new ID");
-
-    const failed = (site) => {
-      const run = site.deploy({ ...rotate, ...failure });
-      expect(run.status).not.toBe(0);
-      expect([run.upload, run.moves, run.traffic]).toEqual([undefined, [], { [PREV]: 100 }]);
-      const listed = site.shell(/`(npx [^`]*wrangler versions list [^`]*)`/.exec(section)[1]);
-      expect(listed.output).toContain(PREV);
-      expect(listed.output).not.toContain(ID);
-      return site;
-    };
-    // Why the steps forbid an ordinary deploy: nothing stops it, and it keeps the leaked value.
-    const ordinary = failed(production()).deploy({ GITHUB_RUN_ID: "43" });
-    expect(ordinary.status, ordinary.output).toBe(0);
-    expect(ordinary.upload.secrets).toBeUndefined();
-
-    const again = failed(production()).deploy(rotateLater);
-    expect(again.status, again.output).toBe(0);
-    expect(again.upload.secrets).toEqual({ SESSION_SECRET: `${VALUE}-later` });
-    expect(again.traffic).toEqual({ [NEW]: 100 });
+  it("checks the rotation again if recovery restored a version before it", () => {
+    const site = production();
+    expect(site.deploy(rotate).status).toBe(0);
+    const run = site.deploy({ GITHUB_RUN_ID: "43", RESTORE: PREV });
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain("an earlier rotation of SESSION_SECRET is not live at 100%");
+    expect(run.traffic).toEqual({ [PREV]: 100 });
   });
+
+  it("keeps a failed migration off traffic after the rotation upload", () => {
+    const site = production();
+    const run = site.deploy({ ...rotate, MIGRATE_STATUS: "1" });
+    expect(run.status).not.toBe(0);
+    expect(run.upload.secrets).toEqual({ SESSION_SECRET: VALUE });
+    expect(run.moves).toEqual([]);
+    expect(site.deploy({ GITHUB_RUN_ID: "43" }).built).toBe(false);
+  });
+
+  // Such a run leaves no version to move forward to, so the commands above cannot help.
+  it.each([["the build", { NPM_STATUS: "1" }]])(
+    "rotates again when %s failed before the upload",
+    (_case, failure) => {
+      const [, noVersion] = section.split("**If no version has this ID,**");
+      const steps = (noVersion ?? "").split("\n3. ")[0].replace(/\s+/g, " ");
+      expect(steps).toContain("failed before the upload");
+      expect(steps).toContain("Do not start `operation=deploy`");
+      expect(steps).toContain("step 2 of **Rotate**, with a new ID");
+
+      const failed = (site) => {
+        const run = site.deploy({ ...rotate, ...failure });
+        expect(run.status).not.toBe(0);
+        expect([run.upload, run.moves, run.traffic]).toEqual([undefined, [], { [PREV]: 100 }]);
+        const listed = site.shell(/`(npx [^`]*wrangler versions list [^`]*)`/.exec(section)[1]);
+        expect(listed.output).toContain(PREV);
+        expect(listed.output).not.toContain(ID);
+        return site;
+      };
+      // Why the steps forbid an ordinary deploy: nothing stops it, and it keeps the leaked value.
+      const ordinary = failed(production()).deploy({ GITHUB_RUN_ID: "43" });
+      expect(ordinary.status, ordinary.output).toBe(0);
+      expect(ordinary.upload.secrets).toBeUndefined();
+
+      const again = failed(production()).deploy(rotateLater);
+      expect(again.status, again.output).toBe(0);
+      expect(again.upload.secrets).toEqual({ SESSION_SECRET: `${VALUE}-later` });
+      expect(again.traffic).toEqual({ [NEW]: 100 });
+    },
+  );
 
   it("can swap in a later rotated version without more traffic for the leaked one", () => {
     const site = split();

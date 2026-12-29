@@ -264,7 +264,8 @@ before any production rollout of the sign-in date or seeding. Migration `1060` i
 required even in the compatibility build because all PostgreSQL logins
 write the sign-in date. Both builds now reject projected ledgers ending
 at `1033` or `1037`. The previous optional suffix through `1059` cannot
-be skipped before this required entry.
+be skipped before this required entry. Only the compatibility build may omit
+the trailing alert list date migration `1061`.
 Before enabling `IGDB_GAMES_ENABLED`, verify the full catalog journal for the candidate build.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
@@ -447,7 +448,7 @@ nor a data rollback target. Use the reviewed procedures:
 
 - **Worker code:** [Worker rollback](runbook.md#worker-rollback) to a
   recorded known-good version ID; production uses
-  `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
+  `scripts/rollback.sh production web <version-id>`. It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
   The `Migration safety` job in `Check` runs a regex check
   (`.github/scripts/check-migration-safety.cjs`) on changed `drizzle/*.sql`

@@ -99,7 +99,7 @@ export async function stopPriceAlerts(db: Db, memberId: string) {
     const clear = (conn: Pick<Db, "execute">) =>
       conn.execute(sql`
       UPDATE ${memberGameLists} SET alert_email = false, alert_discord = false,
-        alert_below_cents = NULL, alert_set_at = NULL
+        alert_below_cents = NULL, alert_set_at = NULL, alert_added_at = NULL
       WHERE member_id = ${memberId} AND (alert_email OR alert_discord)
       RETURNING igdb_id`);
     const rows = (await alertEmailTablePresent(db))

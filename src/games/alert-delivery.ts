@@ -6,6 +6,8 @@ import { MAX_ALERT_CENTS } from "./account-lists";
 import type { GdaClient } from "./gda";
 
 const QUOTE_TTL_MS = 72 * 3_600_000;
+// Waits before each try to record a send whose transaction was lost.
+const RECORD_AGAIN_MS = [0, 1_000, 5_000, 20_000];
 const MAX_DM_CHARS = 2_000;
 
 export type DueGame = { igdbId: number; slug: string; name: string; steamAppId: string };
@@ -27,7 +29,7 @@ export type Fired = {
 const lists = memberGameLists;
 const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 const activeAlert = sql`l.list = 'wishlist'
-  AND l.alert_set_at > l.added_at
+  AND l.alert_added_at = l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
 // Check validity at each statement because an offer can expire during delivery.
 // Game Data API never prices a free game. As on /deals, a current zero from our check stands then.
@@ -101,11 +103,12 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
      * member's own saves and sign-in never wait on Discord. The clear applies
      * only to alerts still set as they were read: one changed or cleared during
      * the send stays as the member left it. `send` calls `current()` right
-     * before posting, to name only alerts still set as read. When `send`
-     * returns null, nothing changes. If the transaction rolls back after a
-     * send, the alerts stay active and the next run may send again. Callers
-     * open the DM channel before calling, so `send` is a short membership check
-     * and the message.
+     * before posting, to name only alerts still set at that check. A cancel that
+     * commits between that check and the post is not seen. When `send` returns
+     * null, nothing changes. If the transaction is lost after a send, the clear
+     * runs again on another connection. If that fails too, the alerts stay
+     * active and the next run may send again. Callers open the DM channel before
+     * calling, so `send` is a short membership check and the message.
      */
     async deliver(
       memberId: string,
@@ -117,7 +120,24 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
       ) => Promise<Fired[] | null>,
     ): Promise<number | null> {
       if (quotes.length === 0) return 0;
-      return redacted(() =>
+      let used = Promise.resolve<[number, string][]>([]);
+      const asRead = (pairs: [number, string][]) =>
+        sql`(VALUES ${sql.join(
+          pairs.map(([id, at]) => sql`(${id}::integer, ${at}::timestamptz)`),
+          sql`, `,
+        )}) AS s(igdb_id, set_at)`;
+      const still = sql`l.member_id = ${memberId} AND l.igdb_id = s.igdb_id
+        AND l.alert_set_at = s.set_at AND ${active}`;
+      const clear = async (conn: Pick<Db, "execute">, sent: [number, string][]) => {
+        const cleared = await conn.execute(sql`
+          UPDATE ${lists} AS l SET ${sendColumn} = false,
+            alert_below_cents = CASE WHEN l.${keepColumn} THEN l.alert_below_cents END,
+            alert_set_at = CASE WHEN l.${keepColumn} THEN l.alert_set_at END,
+            alert_added_at = CASE WHEN l.${keepColumn} THEN l.alert_added_at END
+          FROM ${asRead(sent)} WHERE ${still} RETURNING l.igdb_id`);
+        return cleared.length;
+      };
+      const work = () =>
         db.transaction(async (tx) => {
           const [claim] = await tx.execute<{ got: boolean }>(sql`
           SELECT pg_try_advisory_xact_lock(hashtextextended(${`price-alert:${memberId}`}, 0)) AS got`);
@@ -140,13 +160,6 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
           if (rows.length === 0) return 0;
           const read = new Map(rows.map((r) => [r.igdbId, r.setAt]));
           const fired = rows.map(({ setAt: _, ...f }) => f);
-          const asRead = (pairs: [number, string][]) =>
-            sql`(VALUES ${sql.join(
-              pairs.map(([id, at]) => sql`(${id}::integer, ${at}::timestamptz)`),
-              sql`, `,
-            )}) AS s(igdb_id, set_at)`;
-          const still = sql`l.member_id = ${memberId} AND l.igdb_id = s.igdb_id
-            AND l.alert_set_at = s.set_at AND ${active}`;
           const copies = (list: Fired[]) => list.map((f) => ({ ...f }));
           // Reads the price again too: the deals sync runs beside this one and can commit a rise.
           const current = async () => {
@@ -155,19 +168,27 @@ export function alertDeliveryStore(db: Db, channel: "discord" | "email" = "disco
               .filter((r) => read.get(r.igdbId) === r.setAt)
               .map(({ setAt: _, ...f }) => f);
           };
-          const sent = new Set(
-            (await send(copies(fired), current, recipient))?.map((f) => f.igdbId),
-          );
-          const used = [...read].filter(([id]) => sent.has(id));
-          if (used.length === 0) return null;
-          const cleared = await tx.execute(sql`
-          UPDATE ${lists} AS l SET ${sendColumn} = false,
-            alert_below_cents = CASE WHEN l.${keepColumn} THEN l.alert_below_cents END,
-            alert_set_at = CASE WHEN l.${keepColumn} THEN l.alert_set_at END
-          FROM ${asRead(used)} WHERE ${still} RETURNING l.igdb_id`);
-          return cleared.length;
-        }),
-      );
+          used = send(copies(fired), current, recipient).then((list) => {
+            const ids = new Set(list?.map((f) => f.igdbId));
+            return [...read].filter(([id]) => ids.has(id));
+          });
+          const sent = await used;
+          return sent.length ? clear(tx, sent) : null;
+        });
+      return redacted(async () => {
+        try {
+          return await work();
+        } catch (error) {
+          // A lost connection ends the transaction at once, even while `send` still runs.
+          const sent = await used.catch(() => []);
+          for (const ms of sent.length ? RECORD_AGAIN_MS : []) {
+            await new Promise((resolve) => setTimeout(resolve, ms));
+            const cleared = await clear(db, sent).catch(() => null);
+            if (cleared !== null) return cleared;
+          }
+          throw error;
+        }
+      });
     },
   };
 }

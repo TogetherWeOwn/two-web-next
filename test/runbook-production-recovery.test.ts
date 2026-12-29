@@ -30,7 +30,7 @@ function inOrder(text: string, parts: string[]) {
 
 const clearLink = "#clear-the-production-queue-before-recovery";
 const verifyLink = "#verify-the-recovery";
-const rollback = "npx wrangler rollback <version-id> --name";
+const rollback = "scripts/rollback.sh production web <version-id>";
 const clear = () => section("### Clear the production queue before recovery");
 const outcomes = () => section("#### Check what each stopped run did");
 const verify = () => section("#### Verify the recovery");
@@ -40,7 +40,7 @@ const flat = (text: string) => text.replace(/\s+/g, " ");
 describe("production recovery steps", () => {
   it("name the lock the deploy workflow uses, and say a manual rollback is outside it", () => {
     expect(clear()).toContain(`\`${workflow.concurrency.group}\` lock`);
-    expect(clear()).toMatch(/`wrangler rollback` runs outside it/);
+    expect(clear()).toMatch(/`scripts\/rollback.sh` runs outside it/);
     expect(clear()).toContain("actions/workflows/deploy-production.yml/runs");
     for (const paragraph of runbook.split("\n\n")) {
       if (paragraph.includes("production-worker-mutation")) {
@@ -88,7 +88,9 @@ describe("production recovery steps", () => {
       "wrangler versions deploy",
       'echo "$worker serves $new at 100%"',
       "wrangler deploy --config tail/",
-      "wrangler deploy --config wrangler.jobs.jsonc",
+      "ci/web-release.mjs jobs production",
+      "wrangler versions deploy --config wrangler.jobs.jsonc",
+      "wrangler triggers deploy --config wrangler.jobs.jsonc",
     ]);
   });
 
@@ -244,8 +246,9 @@ describe("production recovery steps", () => {
 
   it("call the automatic rollback an attempt, and check before a fix or a revert", () => {
     expect(read("scripts/deploy.sh")).toContain(
-      'if ! timeout 120 npx wrangler rollback "$prev" --name "$worker" --yes; then\n' +
+      'if ! timeout 300 node ci/web-release.mjs back production "$release"; then\n' +
         '      echo "The rollback failed. Traffic can be split between $prev and $NEW_VERSION." >&2\n' +
+        '      echo "Outside the workflow, run: node ci/web-release.mjs recover production $commit --wait" >&2\n' +
         "    fi",
     );
     const merge = flat(section("### Roll back a merge", release));
@@ -309,12 +312,12 @@ describe("production recovery steps", () => {
     ]);
   });
 
-  it("quote the promotion guard, which runs after the migration", () => {
+  it("quote the promotion guard, which runs before the migration", () => {
     const refusal =
       "refusing: latest production deployment is not a single-version 100% deployment";
     expect(live()).toContain(refusal);
     expect(read("ci/gradual-promote/gradual-promote.mjs")).toContain(refusal);
-    inOrder(read("scripts/deploy.sh"), ["ci/db-migrate.mjs apply", "--capture-rollback-target"]);
+    inOrder(read("scripts/deploy.sh"), ["--capture-rollback-target", "ci/db-migrate.mjs apply"]);
   });
 
   it("find a trusted prior version from records the deploy really makes", () => {

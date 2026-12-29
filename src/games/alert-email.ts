@@ -47,7 +47,8 @@ function clearEmailAlerts(db: Pick<Db, "execute">, memberId: string) {
   return db.execute(sql`
     UPDATE ${lists} SET alert_email = false,
       alert_below_cents = CASE WHEN alert_discord THEN alert_below_cents END,
-      alert_set_at = CASE WHEN alert_discord THEN alert_set_at END
+      alert_set_at = CASE WHEN alert_discord THEN alert_set_at END,
+      alert_added_at = CASE WHEN alert_discord THEN alert_added_at END
     WHERE member_id = ${memberId} AND alert_email`);
 }
 
