@@ -85,7 +85,7 @@ test("runnerForTestFile maps vitest, smoke node-test, tier0, ci, and playwright"
   assert.equal(runnerForTestFile(".github/scripts/pr-limits.test.cjs"), "node-test");
 });
 
-test("classifySensitivity distinguishes privacy, sign-in, guard, protected, price and deletion", () => {
+test("classifySensitivity distinguishes privacy, sign-in, grants, access-control, guard, protected, price and deletion", () => {
   for (const path of [
     "src/privacy-content.ts",
     "src/jobs/retention.ts",
@@ -97,16 +97,99 @@ test("classifySensitivity distinguishes privacy, sign-in, guard, protected, pric
     "src/games/gda-read.ts",
     "src/games/deals-hub.ts",
     "src/games/alert-send.ts",
+    "src/agent-events/grants.ts",
+    "src/agent-events/ingress.ts",
+    "src/agent-events/dispatch.ts",
+    "src/agent-events/idempotency.ts",
+    "src/agent-events/route.ts",
+    "src/agent-events/shield.ts",
+    "src/agent-events/rate-limit.ts",
+    "src/agent-events/service.ts",
+    "web/src/lib/server/agent-events.ts",
+    "web/src/routes/api/agent-events/+server.ts",
+    "src/same-origin.ts",
+    "src/http/same-origin.ts",
+    "src/http/trust-hosts.ts",
+    "web/src/hooks.server.ts",
+    "src/route-ownership.ts",
+    "src/bot/signer.ts",
+    "src/discord-live/signature.ts",
+    "src/admin/store-access.ts",
+    "src/admin/reconciliation-read-access.ts",
+    "src/admin/source-evidence.ts",
+    "src/admin/queue-preview.ts",
+    "src/admin/queue-redispatch.ts",
+    "src/admin/ops-overrides.ts",
+    "src/admin/kit-reconciliation-write.ts",
+    "src/admin/kit-serving.ts",
+    "web/src/routes/admin/+layout.server.ts",
+    "src/members-directory.server.ts",
+    "src/kit-members.ts",
+    "web/src/lib/server/account-member.ts",
+    "web/src/lib/server/member-page.ts",
+    "src/profiles/kit-write.ts",
+    "src/profiles/kit.ts",
+    "src/profiles/patch-core.ts",
+    "web/src/routes/profile/+page.server.ts",
+    "web/src/routes/members/[user]/+page.server.ts",
+    "src/events/routes-writes.ts",
+    "src/events/routes-rsvp.tsx",
+    "src/events/kit-detail.ts",
+    "src/games/review-handler.ts",
+    "src/throttle.ts",
+    "src/http/throttle.ts",
+    "src/discord.ts",
+    "src/discord-live/route.ts",
+    "src/discord-live/hub.ts",
+    "src/probes/staging-voice-move.ts",
   ]) {
     assert.equal(classifySensitivity([path]), "sensitive", path);
   }
   for (const path of [
     "src/events/keys.ts",
     "src/admin/table-list.ts",
-    "src/agent-events/service.ts",
+    "src/agent-events/payload.ts",
     "src/seo.ts",
   ]) {
     assert.equal(classifySensitivity([path]), "standard", path);
+  }
+});
+
+test("verifyResults requires two independent catches for agent-events grant, ingress, and dispatch faults", () => {
+  for (const file of [
+    "src/agent-events/grants.ts",
+    "src/agent-events/ingress.ts",
+    "src/agent-events/dispatch.ts",
+  ]) {
+    const sensitivity = classifySensitivity([file]);
+    assert.equal(sensitivity, "sensitive", `${file} must be classified sensitive`);
+    const base = {
+      complete: true,
+      results: [
+        {
+          id: `GRANT-${file}`,
+          kind: "ast-mutant",
+          sensitivity,
+          files: [file],
+          status: "caught",
+          catchingFiles: ["test/a.test.ts", "test/b.test.ts"],
+          catchingTests: { "test/a.test.ts": ["t1"], "test/b.test.ts": ["t2"] },
+        },
+      ],
+    };
+    const collapsed = {
+      complete: true,
+      results: [
+        {
+          ...base.results[0],
+          catchingFiles: ["test/a.test.ts"],
+          catchingTests: { "test/a.test.ts": ["t1", "t2"] },
+        },
+      ],
+    };
+    const verdict = verifyResults(base, collapsed);
+    assert.equal(verdict.ok, false, `${file} single-file catch must fail`);
+    assert.equal(verdict.regressions[0].rule, "SENSITIVE_NEEDS_TWO_INDEPENDENT_CATCHES");
   }
 });
 
@@ -1236,4 +1319,12 @@ test("generateAstMutantsForFile skips child mutations inside loop-exit guards an
     const unsafeBreakEdits = searchEdits.filter((e) => e.line === 25);
     assert.deepEqual(unsafeBreakEdits, []);
   }
+});
+
+test("CLI --selftest exits 0", () => {
+  const out = execFileSync(process.execPath, [join(REPO_ROOT, "ci/test-judge.mjs"), "--selftest"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  assert.match(out, /test-judge selftest: \d+ cases passed\./);
 });

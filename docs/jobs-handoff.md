@@ -246,14 +246,23 @@ traffic. It leaves the domain and the crons alone. With `jobs` it does the same 
 Jobs, and then sets the crons and queue consumers from `wrangler.jobs.jsonc`. It takes
 `--var NAME:value` last, and needs the same secrets as the rollback script.
 
-Both releases upload Jobs as a version and move the traffic in a request of its own. A
-full `wrangler deploy` of Jobs would do both in one request, because Jobs has a Durable
-Object class (`LiveHub`), and nothing could check or record that switch. Cloudflare
-[documents](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/#durable-object-class-lifecycle-changes)
-that a version which adds, renames or deletes such a class cannot be uploaded this way.
-A production release with such a change then stops at the upload, before the migration and
-before any traffic moves. No script here releases it. Bring it to Engineering as a
-decision of its own.
+Both releases upload Jobs as a version and switch traffic separately. A full
+`wrangler deploy` of Jobs would move traffic in the upload, past the traffic gate.
+[Cloudflare accepted a version that added a class](https://github.com/TogetherWeOwn/two-web-next/issues/3854).
+Switching to it created the class. Cloudflare then refused the switch back to
+the previous version with HTTP 400, code 100402, `orphaned_provisioned_namespace`.
+
+Before the first web upload, production releases and web secret rotations read
+[Cloudflare's Durable Object namespaces](https://developers.cloudflare.com/api/durable-objects/namespaces/methods/list/)
+for `two-web-jobs-production`. The release stops with the reason if it cannot read
+the full list or if the class names differ from the production `exports` in
+`wrangler.jobs.jsonc`. If the list spans multiple pages, the release reads it
+again and stops if the namespace IDs or Jobs classes change.
+
+The production workflow queues releases. It cannot lock out direct Cloudflare
+changes after the check. Plan class additions, renames and removals separately
+with Engineering, outside any running release or secret rotation. Recovery and
+rollback switch existing versions without this check.
 
 Every switch goes through `ci/traffic-gate.mjs`. It runs wrangler without the API
 token and passes its requests on. When wrangler asks to move traffic, the gate

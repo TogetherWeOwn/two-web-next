@@ -5,7 +5,7 @@ import { withThrottleTx } from "./helpers/throttle-tx-double";
 import app from "./app";
 import { htmlText } from "./helpers/html-text";
 import type { Env } from "../src/env";
-import { events } from "../src/db/admin-schema";
+import { events, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import {
   JOIN_RESULT_COOKIE,
@@ -500,6 +500,82 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
       startsAt: new Date("2099-11-04T20:00:00Z"),
       endsAt: new Date("2099-11-04T22:00:00Z"),
     });
+  });
+
+  it("returns a member to the next game without reopening the old room or carrying over an answer", async () => {
+    const env = envFor(createMemorySessionStore());
+    const userId = "100000000000000042";
+    mockDiscord({ joinStatus: 204, userId });
+    await db.insert(users).values({ id: userId, username: "returning-player", member: true });
+    const previousKey = "01J0AABBCCDDEEFFGGHHMMNNPQ";
+    const [previous] = await db
+      .insert(events)
+      .values({
+        eventKey: previousKey,
+        title: "Previous squad",
+        status: "published",
+        startsAt: new Date("2020-01-05T20:00:00Z"),
+        endsAt: new Date("2020-01-05T22:00:00Z"),
+        recurrenceIndex: 1,
+        join_url: "https://meet.example.test/old-room",
+        join_instructions: "Use the old lobby.",
+      })
+      .returning();
+    await db
+      .update(events)
+      .set({
+        parentEventId: previous!.id,
+        recurrenceIndex: 2,
+        join_url: "https://meet.example.test/current-room",
+      })
+      .where(eq(events.eventKey, KEY));
+    const answer = { eventId: previous!.id, userId, status: "going" };
+    await db.insert(rsvps).values(answer);
+
+    const oldPath = `/e/${previousKey}`;
+    const old = await (await app.request(oldPath, {}, env)).text();
+    const next = old.match(/href="([^"]+)">Next one:/)?.[1];
+    expect(next).toBe(`/e/${KEY}`);
+    const markdown = await (await app.request(`${oldPath}.md`, {}, env)).text();
+    expect.soft(markdown).toContain("- Status: past");
+    for (const page of [old, markdown]) {
+      expect.soft(page).not.toContain("old-room");
+      expect.soft(page).not.toContain("Use the old lobby.");
+    }
+
+    const guest = await (await app.request(next!, {}, env)).text();
+    const login = guest.match(/href="([^"]+)">Log in with Discord<\/a>/)?.[1];
+    expect(login).toBe(`/auth/discord?next=${encodeURIComponent(next!)}`);
+    const start = await startLogin(env, new URL(login!, APP_URL).search);
+    const callback = await finishLogin(env, start.state, start.jar);
+    expect(callback.headers.get("location")).toBe(next);
+    const cookie = sendJar(jarFrom(callback, start.jar));
+    const current = await app.request(next!, { headers: { cookie } }, env);
+    const html = await current.text();
+    expect(html).toContain('href="https://meet.example.test/current-room"');
+    expect(html).toContain('data-testid="rsvp-going"');
+    expect(await db.select().from(rsvps)).toMatchObject([answer]);
+  });
+
+  it("expires the cached joining link when the game ends", async () => {
+    const env = envFor(createMemorySessionStore());
+    const room = "https://meet.example.test/current-room";
+    await db.update(events).set({ join_url: room }).where(eq(events.eventKey, KEY));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2099-11-04T21:59:30Z"));
+      const live = await app.request(`/e/${KEY}.md`, {}, env);
+      expect(await live.text()).toContain(room);
+      expect(live.headers.get("cache-control")).toBe("public, max-age=30");
+      vi.setSystemTime(new Date("2099-11-04T22:00:00Z"));
+      for (const path of [`/e/${KEY}`, `/e/${KEY}.md`]) {
+        const ended = await app.request(path, {}, env);
+        expect(ended.status).toBe(200);
+        expect(await ended.text()).not.toContain(room);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("event page shows guests the join pitch carrying this page as next", async () => {
