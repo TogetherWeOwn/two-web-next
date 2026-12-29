@@ -3072,6 +3072,92 @@ function selftest() {
       1,
       ["test/setup.ts:1 (5000 ms)"],
     );
+    const workersConfig = (tier0, mapping) =>
+      [
+        'import { resolve, dirname } from "node:path";',
+        'import { fileURLToPath } from "node:url";',
+        'import { defineConfig } from "vitest/config";',
+        tier0 ? 'const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");' : "",
+        "export default defineConfig({",
+        tier0 ? "root: repoRoot," : "",
+        `resolve: { alias: { ${mapping ?? `"cloudflare:workers": resolve(${tier0 ? "repoRoot" : "import.meta.dirname"}, "test/helpers/cloudflare-workers.ts")`} } },`,
+        `test: { include: ["${tier0 ? "tier0" : "test"}/**/*.test.ts"], testTimeout: 30_000 }`,
+        "});",
+      ].join("\n");
+    const workersSuites = {
+      "vitest.config.ts": workersConfig(false),
+      "tier0/vitest.config.ts": workersConfig(true),
+      "test/worker.test.ts": 'import "cloudflare:workers";',
+      "tier0/api.test.ts": 'import { run } from "cloudflare:workers"; run("case", () => {}, 800);',
+      "test/helpers/cloudflare-workers.ts":
+        'export { it as run } from "vitest"; import "./nested";',
+      "test/helpers/nested.ts": "vi.setConfig({ testTimeout: 900 });",
+    };
+    check("both suites follow the Workers helper and its exports", workersSuites, [], 1, [
+      "tier0/api.test.ts:1 (800 ms)",
+      "test/helpers/nested.ts:1 (900 ms)",
+    ]);
+    check(
+      "shared helper pins count once",
+      workersSuites,
+      [
+        "| `tier0/api.test.ts` (1× 800 ms) | 800 ms | Probe |",
+        "| `test/helpers/nested.ts` (1× 900 ms) | 900 ms | Probe |",
+      ],
+      0,
+    );
+    for (const mapping of [
+      '"cloudflare:workers": resolve(import.meta.dirname, "test/other.ts")',
+      '"cloudflare:workers": resolve(import.meta.dirname, "test/helpers/cloudflare-workers.ts"), ...other',
+      '"cloudflare:workers": resolve(import.meta.dirname, "test/helpers/cloudflare-workers.ts"), second: "./other"',
+    ]) {
+      check(
+        `reject unsupported mapping ${mapping}`,
+        {
+          ...workersSuites,
+          "vitest.config.ts": workersConfig(false, mapping),
+        },
+        [],
+        2,
+        ["resolve aliases are not statically supported"],
+      );
+    }
+    check(
+      "aliases do not leak across configs",
+      {
+        ...workersSuites,
+        "vitest.config.ts": defaultConfig,
+      },
+      [],
+      2,
+      ["unresolved non-relative import cloudflare:workers"],
+    );
+    check(
+      "spread cycles still expose test APIs",
+      {
+        "test/a.test.ts": [
+          "const base = { run: it };",
+          "const group = { ...base };",
+          "function copy() { const base = { ...group }; return base; }",
+          'base.run("cycle", () => {}, 700);',
+        ].join("\n"),
+      },
+      [],
+      1,
+      ["test/a.test.ts:4 (700 ms)"],
+    );
+    check(
+      "web package imports follow local test APIs",
+      {
+        "test/a.test.ts": 'import "../web/src/hooks";',
+        "web/package.json": '{"imports":{"#lib/*":"./src/lib/*"}}',
+        "web/src/hooks.ts": 'import { check } from "#lib/check.ts"; check("x", () => {}, 600);',
+        "web/src/lib/check.ts": 'export { test as check } from "vitest";',
+      },
+      [],
+      1,
+      ["web/src/hooks.ts:1 (600 ms)"],
+    );
     check(
       "unresolved non-relative setup import fails closed",
       {
