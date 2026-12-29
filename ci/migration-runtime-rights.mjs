@@ -35,6 +35,9 @@ const RIGHTS_EXTENSIONS = {
       "UPDATE(alert_set_at)",
     ],
   },
+  "drizzle/1061_alert-added-at.sql": {
+    "public.member_game_lists": ["UPDATE(alert_added_at)"],
+  },
   "drizzle/1052_store-affiliate-methods.sql": {
     "public.store_affiliate_configs": [
       "INSERT",

@@ -8,12 +8,12 @@ gh api 'repos/{owner}/{repo}/git/refs' -f ref="refs/tags/$tag" -f sha="$(gh api 
 gh workflow run deploy-production.yml --ref "$tag" -f operation=deploy
 ```
 
-Nothing else starts `.github/workflows/deploy-production.yml`. `.github/scripts/release-gate.sh` stops the run before anything changes when `main` has moved on or its `Check` has not passed. Tag the new head and start again then; a rerun keeps the old commit. The deploy runs `scripts/deploy.sh`, which attaches the leaderboard gate, applies migrations, uploads a Worker version, checks it at 0% traffic against the bot, promotes it 5% → 50% → 100% with smoke and error-rate checks (on a failure it tries to restore the previous version, [which can fail too](#roll-back-a-merge)), then deploys the alert Tail Worker and the Jobs Worker. The deploy details are in [the runbook](../runbook.md#deploy-and-record-the-rollback-pointer).
+Nothing else starts `.github/workflows/deploy-production.yml`. `.github/scripts/release-gate.sh` stops the run before anything changes when `main` has moved on or its `Check` has not passed. Tag the new head and start again then; a rerun keeps the old commit. The deploy runs `scripts/deploy.sh`, which attaches the leaderboard gate, uploads web and Jobs versions, checks the fallback, applies migrations, checks web at 0% traffic against the bot, promotes web 5% → 50% → 100% with smoke and error-rate checks (on a failure it tries to restore the previous version, [which can fail too](#roll-back-a-merge)), then deploys the alert Tail Worker and the Jobs Worker. The deploy details are in [the runbook](../runbook.md#deploy-and-record-the-rollback-pointer).
 
 To put an earlier version back, no tag and no workflow is needed. [Clear the production queue](../runbook.md#clear-the-production-queue-before-recovery), then run this with the version [recorded before the deploy](../runbook.md#deploy-and-record-the-rollback-pointer) and [verify the recovery](../runbook.md#verify-the-recovery):
 
 ```sh
-npx wrangler rollback <version-id> --name two-web-next-production --yes
+scripts/rollback.sh production web <version-id>
 ```
 
 `.github/workflows/release.yml` deploys nothing. It tags a commit of `main` and publishes the GitHub release record. A tag does not prove that the commit is live; the `deploy / production` status on the commit shows a deploy.
@@ -52,7 +52,7 @@ What has to be true before production changes. It depends on how the change gets
 2. To take a bad web version out at once, first
    [clear the production queue](../runbook.md#clear-the-production-queue-before-recovery),
    because a deploy that is running or waiting can replace the version you restore. Then run
-   `npx wrangler rollback <version-id> --name two-web-next-production --yes` with the version
+   `scripts/rollback.sh production web <version-id>` with the version
    [recorded before the deploy](../runbook.md#deploy-and-record-the-rollback-pointer).
    This also brings back the settings that version had.
    [Verify the recovery](../runbook.md#verify-the-recovery) before you allow merges again.
@@ -80,6 +80,9 @@ for coverage, interruption, recovery and the separate activation decision.
 
 ## The deploy
 
+Only a manual run publishes a release. [Scheduled recovery](../jobs-handoff.md#when-a-release-fails)
+checks web and Jobs every 15 minutes and can restore an earlier decision. It cannot publish a new build.
+
 | Part | Where |
 | --- | --- |
 | Trigger | a manual `workflow_dispatch` on a `production-*` tag, nothing else |
@@ -88,7 +91,7 @@ for coverage, interruption, recovery and the separate activation decision.
 | Result | a `deploy / production` commit status on the deployed commit |
 | Migrations | applied by the deploy, expand-only: `Check` fails a PR that drops or renames a table or column or adds a `NOT NULL` column without a default ([db-migrations](../db-migrations.md#apply-web-migrations)) |
 
-To undo a deploy, follow [Roll back a merge](#roll-back-a-merge) before you merge a fix or a revert: a failed promotion tries to restore the previous version, but that can fail. `npx wrangler rollback <version-id> --name two-web-next-production --yes` puts a version back at once, after you [clear the production queue](../runbook.md#clear-the-production-queue-before-recovery).
+To undo a deploy, follow [Roll back a merge](#roll-back-a-merge) before you merge a fix or a revert: a failed promotion tries to restore the previous version, but that can fail. `scripts/rollback.sh production web <version-id>` puts a version back at once, after you [clear the production queue](../runbook.md#clear-the-production-queue-before-recovery).
 
 ## Previews
 

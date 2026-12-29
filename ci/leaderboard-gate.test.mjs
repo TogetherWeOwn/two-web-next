@@ -105,6 +105,7 @@ case "$*" in
   *leaderboard-gate*|*delete*) rm -f "$T/gate" ;;
   "wrangler deployments list"*) echo '[{"created_on":"2026-12-25","versions":[{"version_id":"${OLD}","percentage":100}]}]' ;;
   "wrangler versions list"*) echo '[{"id":"${OLD}","annotations":{"workers/tag":"${"b".repeat(40)}-1-1"}}]' ;;
+  "wrangler versions deploy --config wrangler.jobs.jsonc"*) step "jobs ${NEW}@100" ;;
   "wrangler versions deploy"*) step "$(grep -oE '[0-9a-f-]{36}@[0-9]+' <<<"$*" | tr '\\n' ' ')" ;;
   "wrangler rollback"*) step "rollback ${OLD}" ;;
 esac`,
@@ -121,6 +122,11 @@ esac`,
 case "$*" in
   "-e "*) echo now ;;
   *"db-migrate.mjs apply") step migrate ;;
+  *"clean-checkout.mjs"*|*"alert-writers.mjs"*) cat >/dev/null; exit 0 ;;
+  "ci/web-release.mjs step "*) echo "$5" > "$4"; shift 6; exec "$@" ;;
+  "ci/web-release.mjs back "*) exec npx wrangler rollback "$(cat "$4")" --name two-web-next-production --yes ;;
+  "ci/web-release.mjs jobs "*) shift 5; exec "$@" ;;
+  "ci/web-release.mjs "*) exit 0 ;;
   *"web-secret-updates.mjs"*|*"check-production-secrets.mjs"*|*"check-jobs-secrets.mjs"*) cat >/dev/null; exit 0 ;;
   *"--capture-rollback-target") cat >/dev/null; echo ${OLD} ;;
   *"--resolve-tag"*) cat >/dev/null; echo ${NEW} ;;
@@ -128,6 +134,7 @@ case "$*" in
 esac`,
   npm: "",
   sleep: "",
+  timeout: `shift; exec "$@"`,
 };
 
 function run(t, command, env = {}) {
@@ -167,7 +174,7 @@ test("a deploy attaches the gate before it migrates and leaves it through a roll
   ];
   const done = run(t, deploy);
   assert.ok(done.ok, done.stderr);
-  assert.deepEqual(done.steps, [...steps, `${NEW}@100  gated`]);
+  assert.deepEqual(done.steps, [...steps, `${NEW}@100  gated`, `jobs ${NEW}@100 gated`]);
   assert.ok(done.gated);
 
   const failed = run(t, deploy, { SMOKE_FAILS: "1" });

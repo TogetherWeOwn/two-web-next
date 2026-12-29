@@ -88,23 +88,23 @@ describe("wrangler guide env guard", () => {
       replacement: "`wrangler secret put --config\nwrangler.jobs.jsonc`",
     },
     {
-      name: "8. jobs-handoff staging web deploy (#3775)",
+      name: "8. jobs-handoff staging web triggers (#3775)",
       file: "docs/jobs-handoff.md",
       target:
-        'npx wrangler deploy --config web/wrangler.staging.jsonc --env="" --tag "$DEPLOY_SHA"',
-      replacement: 'npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"',
+        'npx --no-install wrangler triggers deploy --config web/wrangler.staging.jsonc --env=""',
+      replacement: "npx --no-install wrangler triggers deploy --config web/wrangler.staging.jsonc",
     },
     {
-      name: "9. jobs-handoff staging jobs deploy (#3775)",
+      name: "9. jobs-handoff staging jobs status (#3775)",
       file: "docs/jobs-handoff.md",
-      target: 'npx wrangler deploy --config wrangler.jobs.jsonc --env="" --tag "$DEPLOY_SHA"',
-      replacement: 'npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"',
+      target: 'wrangler deployments status --env="" --name two-web-jobs',
+      replacement: "wrangler deployments status",
     },
     {
-      name: "10. runbook-alerts staging web deploy (#3775)",
+      name: "10. runbook-alerts staging tail deploy (#3775)",
       file: "docs/runbook-alerts.md",
-      target: '`npx wrangler deploy --config web/wrangler.staging.jsonc --env=""`',
-      replacement: "`npx wrangler deploy --config web/wrangler.staging.jsonc`",
+      target: '`npx wrangler deploy --config tail/wrangler.jsonc --env=""`',
+      replacement: "`npx wrangler deploy --config tail/wrangler.jsonc`",
     },
   ];
 
@@ -116,6 +116,18 @@ describe("wrangler guide env guard", () => {
   });
 
   const refusedCases: Array<[string, string]> = [
+    [
+      "staging web without a target",
+      '`npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"`',
+    ],
+    [
+      "staging jobs without a target",
+      '`npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"`',
+    ],
+    [
+      "staging web without a tag or target",
+      "`npx wrangler deploy --config web/wrangler.staging.jsonc`",
+    ],
     [
       "finding 1: --dry-run false",
       "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run false`",

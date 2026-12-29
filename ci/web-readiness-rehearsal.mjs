@@ -149,39 +149,11 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       }
     };
     const cutoverUp = async (expected, relation) => {
-      const hasNewRequirement = webTags.some(
-        (tag) =>
-          tag.slice(0, 4) > "1038" &&
-          ![
-            "1039_profile-leaderboard-sync",
-            "1040_game-catalog",
-            "1041_deal-price-tracking",
-            "1042_member-steam",
-            "1043_steam-library-sync",
-            "1044_affiliate-program-writes",
-            "1045_launch-game-catalog",
-            "1046_game-details",
-            "1047_game-store-extras",
-            "1048_account-game-lists",
-            "1049_game-reviews",
-            "1050_account-price-alerts",
-            "1051_popular-game-catalog",
-            "1052_store-affiliate-methods",
-            "1053_affiliate-accounts",
-            "1054_game-review-decision-retention",
-            "1055_member-alert-emails",
-            "1056_games-published-genres-index",
-            "1057_game-steam-chart-state",
-            "1058_member-game-editions",
-            "1059_game-sitemap-slug-index",
-          ].includes(tag),
-      );
+      // Sign-in requires the entire prefix through 1060. The compatibility build
+      // can omit 1061 only as a trailing entry, never as a hole in a later ledger.
       const applied = new Set(expected?.map(({ tag }) => tag));
-      const pending = expected
-        ? hasNewRequirement
-          ? webTags.filter((tag) => !applied.has(tag)).length
-          : Number(!applied.has(old.history.at(-1).tag))
-        : null;
+      const required = webTags.at(-1) === "1061_alert-added-at" ? webTags.slice(0, -1) : webTags;
+      const pending = expected ? required.filter((tag) => !applied.has(tag)).length : null;
       for (const app of cutover.apps) {
         await checkUp(
           app,
