@@ -131,6 +131,7 @@ test("production deploy and privacy operations are mutually exclusive", () => {
   };
   const deploy = [
     "Check the release commit",
+    "Read when this release was requested",
     "Deploy production",
     "Smoke test production",
     "Publish production deploy commit status",

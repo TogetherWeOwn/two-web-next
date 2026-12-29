@@ -10,6 +10,10 @@ if [[ $checks != success ]]; then
   echo "::error::Check on $GITHUB_SHA is ${checks:-missing}, not success. Start a new run once it passes."
   exit 1
 fi
+# Recovery only restores a recorded decision. A later merge must not strand it.
+if [[ ${1:-} == --recovery && ${GITHUB_JOB:-} == recover_production ]]; then
+  exec bash "$(dirname "$0")/on-main.sh"
+fi
 # Read main last: it can move on while the Check is read.
 head=$(gh api "$api/main" | jq -er .sha)
 if [[ $head != "$GITHUB_SHA" ]]; then
