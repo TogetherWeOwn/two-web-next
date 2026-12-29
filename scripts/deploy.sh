@@ -121,14 +121,16 @@ deploy_production() {
   npm run check:worker-moderators-production
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
 
+  # Cloudflare accepts a Jobs version that adds a class. Switching to it creates
+  # the class and blocks rollback to the previous version (HTTP 400, code 100402).
+  node ci/check-jobs-classes.mjs
+
   # Uploading a version never changes routes, custom domains or cron triggers (a
   # full deploy retries domain provisioning on the apex and fails).
   node ci/production-kit-config.mjs web/wrangler.production.jsonc "$kit_config"
   upload_version "$kit_config" "$tag"
   rm -f "$kit_config"
-  # A full deploy of Jobs would give the new version all traffic in the same request,
-  # past the gate, because Jobs has a Durable Object class. If Cloudflare refuses this
-  # upload, nothing has moved yet.
+  # A full Jobs deploy would move traffic in the upload, past the traffic gate.
   npx wrangler versions upload --config wrangler.jobs.jsonc --env production --tag "$tag"
   # The build and the uploads took a while.
   node ci/clean-checkout.mjs "$commit"
