@@ -223,34 +223,36 @@ function fileUrlPathArgument(scope, expression) {
     keyName(node.property, node.computed) !== "href" ||
     node.object.type !== "CallExpression" ||
     node.object.callee.type !== "Identifier" ||
-    !scope.ast.program.body.some(
-      (statement) =>
-        statement.type === "ImportDeclaration" &&
-        ["node:url", "url"].includes(statement.source.value) &&
-        statement.specifiers.some(
-          (specifier) =>
-            specifier.local.name === node.object.callee.name &&
-            keyName(specifier.imported) === "pathToFileURL",
-        ),
-    ) ||
-    keyName(node.object.callee) !== node.object.callee.name
+    importedName(scope, node.object.callee, "node:url") !== "pathToFileURL"
   )
     return undefined;
   return node.object.arguments[0];
 }
 
-function importedName(scope, local, source) {
-  for (const statement of scope.ast.program.body) {
-    if (
-      statement.type !== "ImportDeclaration" ||
-      ![source, source.replace(/^node:/, "")].includes(statement.source.value)
-    )
-      continue;
-    for (const specifier of statement.specifiers)
-      if (specifier.local.name === local)
-        return specifier.type === "ImportSpecifier" ? keyName(specifier.imported) : "*";
+function referenceBinding(scope, node) {
+  if (!scope.references) {
+    scope.references = new Map();
+    traverse(scope.ast, {
+      ReferencedIdentifier(path) {
+        scope.references.set(path.node, path.scope.getBinding(path.node.name));
+      },
+    });
   }
-  return undefined;
+  return scope.references.get(node);
+}
+
+function importedName(scope, local, source) {
+  const binding = referenceBinding(scope, local);
+  if (!binding?.constant || binding.kind !== "module") return undefined;
+  const { node, parent } = binding.path;
+  if (
+    parent.type !== "ImportDeclaration" ||
+    parent.importKind === "type" ||
+    node.importKind === "type" ||
+    ![source, source.replace(/^node:/, "")].includes(parent.source.value)
+  )
+    return undefined;
+  return node.type === "ImportSpecifier" ? keyName(node.imported) : "*";
 }
 
 function isScratchRoot(scope, expression, seen = new Set(), at = expression?.start ?? Infinity) {
@@ -276,19 +278,18 @@ function isScratchRoot(scope, expression, seen = new Set(), at = expression?.sta
     node.object.type === "MemberExpression" &&
     keyName(node.object.property, node.object.computed) === "env" &&
     node.object.object.type === "Identifier" &&
-    node.object.object.name === "process"
+    node.object.object.name === "process" &&
+    (!referenceBinding(scope, node.object.object) ||
+      importedName(scope, node.object.object, "node:process") === "*")
   )
     return true;
   if (node?.type !== "CallExpression" || node.arguments.length !== 0) return false;
-  if (
-    node.callee.type === "Identifier" &&
-    importedName(scope, node.callee.name, "node:os") === "tmpdir"
-  )
+  if (node.callee.type === "Identifier" && importedName(scope, node.callee, "node:os") === "tmpdir")
     return true;
   return (
     node.callee.type === "MemberExpression" &&
     node.callee.object.type === "Identifier" &&
-    importedName(scope, node.callee.object.name, "node:os") === "*" &&
+    importedName(scope, node.callee.object, "node:os") === "*" &&
     keyName(node.callee.property, node.callee.computed) === "tmpdir"
   );
 }
@@ -317,11 +318,11 @@ function bindingsAt(scope, name, at) {
 }
 
 function pathInitializers(scope, node, at) {
-  if (!scope.providerBindings) return bindingsAt(scope, node.name, at);
+  if (!scope.isBundleProvider) return bindingsAt(scope, node.name, at);
 
   // A later assignment may never run. Check the declaration and every write
   // to this binding, including writes in closures.
-  const binding = scope.providerBindings.get(node);
+  const binding = referenceBinding(scope, node);
   if (!binding?.path.isVariableDeclarator()) return [];
   const { id, init } = binding.path.node;
   if (id.type !== "Identifier" || !init) return [];
@@ -352,7 +353,7 @@ function isTemporaryOutput(
     );
   }
   if (node?.type !== "CallExpression" || node.callee.type !== "Identifier") return false;
-  const callee = node.callee.name;
+  const callee = node.callee;
   const mkdtempCall =
     importedName(scope, callee, "node:fs") === "mkdtempSync" ||
     importedName(scope, callee, "node:fs/promises") === "mkdtemp";
@@ -361,7 +362,7 @@ function isTemporaryOutput(
     node.arguments.length === 1 &&
     node.arguments[0].type === "CallExpression" &&
     node.arguments[0].callee.type === "Identifier" &&
-    importedName(scope, node.arguments[0].callee.name, "node:path") === "join" &&
+    importedName(scope, node.arguments[0].callee, "node:path") === "join" &&
     isScratchRoot(scope, node.arguments[0].arguments[0]) &&
     node.arguments[0].arguments.slice(1).every(isSafePathSegment)
   )
@@ -384,19 +385,7 @@ function sourceFileURLSpecifier(scope, expression) {
   for (const candidate of candidates) {
     const init = unwrap(candidate);
     if (init?.type !== "CallExpression" || init.callee.type !== "Identifier") continue;
-    if (
-      !scope.ast.program.body.some(
-        (statement) =>
-          statement.type === "ImportDeclaration" &&
-          ["node:url", "url"].includes(statement.source.value) &&
-          statement.specifiers.some(
-            (specifier) =>
-              specifier.local.name === init.callee.name &&
-              keyName(specifier.imported) === "fileURLToPath",
-          ),
-      )
-    )
-      continue;
+    if (importedName(scope, init.callee, "node:url") !== "fileURLToPath") continue;
     const url = unwrap(init.arguments[0]);
     const href =
       url?.type === "MemberExpression" && keyName(url.property, url.computed) === "href"
@@ -406,6 +395,8 @@ function sourceFileURLSpecifier(scope, expression) {
       href?.type === "NewExpression" &&
       href.callee.type === "Identifier" &&
       href.callee.name === "URL" &&
+      (!referenceBinding(scope, href.callee) ||
+        importedName(scope, href.callee, "node:url") === "URL") &&
       href.arguments[0]?.type === "StringLiteral" &&
       isImportMetaUrl(href.arguments[1])
     )
@@ -435,20 +426,7 @@ function injectedBundle(scope, node) {
     !["kitApp", "sitePages"].includes(node.arguments[0].value)
   )
     return;
-  let key;
-  traverse(scope.ast, {
-    CallExpression(path) {
-      if (path.node !== node || !path.get("callee").referencesImport("vitest", "inject")) return;
-      const binding = path.scope.getBinding("inject");
-      if (
-        binding.constant &&
-        binding.path.node.importKind !== "type" &&
-        binding.path.parent.importKind !== "type"
-      )
-        key = node.arguments[0].value;
-    },
-  });
-  return key;
+  if (importedName(scope, node.callee, "vitest") === "inject") return node.arguments[0].value;
 }
 
 function verifyBundleProvider(ctx, scope, key) {
@@ -467,16 +445,13 @@ function verifyBundleProvider(ctx, scope, key) {
   if (
     setup?.params?.[0]?.name !== "project" ||
     !isNodesEquivalent(setup.body, expected.body) ||
-    importedName(scope, build, source) !== build
+    importedName(scope, setup.body.body[0].declarations[0].init.argument.callee, source) !== build
   )
     throw new Error(`${scope.file}: unverified bundle provider for ${key}`);
 
-  const builder = { ...ctx.load(ctx.resolve(scope.file, source)), providerBindings: new Map() };
+  const builder = { ...ctx.load(ctx.resolve(scope.file, source)), isBundleProvider: true };
   const outputs = [];
   traverse(builder.ast, {
-    ReferencedIdentifier(path) {
-      builder.providerBindings.set(path.node, path.scope.getBinding(path.node.name));
-    },
     ReturnStatement(path) {
       const fn = path.getFunctionParent();
       if (fn?.node.id?.name === build && fn.parentPath.isExportNamedDeclaration())
@@ -527,14 +502,7 @@ function isKitCompilerImport(scope, node) {
         .body[0].expression,
     ),
   );
-  if (!matches) return false;
-  let globalURL = false;
-  traverse(scope.ast, {
-    NewExpression(path) {
-      if (path.node === node.object) globalURL = !path.scope.getBinding("URL");
-    },
-  });
-  return globalURL;
+  return matches && !referenceBinding(scope, node.object.callee);
 }
 
 function moduleScope(file, source, bundles) {
@@ -3494,6 +3462,37 @@ async function selftest() {
     check(
       "conditional bundle assignment accepts two temporary outputs",
       conditionalProvider('join(dir, "cached.js")'),
+      [],
+      0,
+    );
+    for (const [name, local] of [
+      ["join", 'const join = (dir, file) => (process.env.PAGES_FIXTURES ?? "test") + "/" + file;'],
+      ["pathToFileURL", 'const pathToFileURL = () => new URL("../pages.js", import.meta.url);'],
+    ]) {
+      check(
+        `provider cannot shadow ${name} inside a block`,
+        {
+          ...injected,
+          "test/pages.js": 'import { it } from "vitest"; it("from source", () => {}, 1471);',
+          "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"].replace(
+            'return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
+            `{ ${local} $& }`,
+          ),
+        },
+        [],
+        2,
+        ["sitePages must be a temporary bundle"],
+      );
+    }
+    check(
+      "provider can call an aliased import beside a local join",
+      {
+        ...injected,
+        "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"]
+          .replace("{ join }", "{ join as makePath }")
+          .replaceAll("join(", "makePath(")
+          .replace("const dir =", "const join = () => 'test'; const dir ="),
+      },
       [],
       0,
     );
