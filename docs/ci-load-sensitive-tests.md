@@ -121,7 +121,7 @@ timing check to fake timers; do not retry the job until it passes.
 | `test/counts-worker.test.ts` (4× 10 s) | 10 s per test | Bounds the miniflare counts Worker runs |
 | `test/remote-runner-isolation.test.ts:547` (1× 10 s) | 10 s; child exec 10 s | Asserts the runner's kill deadline |
 | `test/session-rotation-revocation-race.test.ts:230` (1× 10 s) | 10 s | Bounds the rotation/revocation race |
-| `test/agent-events-grant-admission-race.test.ts:142` | `expect.poll` 4 s | Waits for the blocked admission backend |
+| `test/agent-events-event-key-control-bytes.test.ts:1194` | `expect.poll` 4 s | Waits for the blocked admission backend |
 | `test/home-events-db.test.ts` | elapsed `< 1500` ms | Home page DB read budget |
 | `test/featured.test.ts:296` | elapsed `< 2000` ms | Featured rail fail-open budget |
 | `test/worker-runner.test.ts:720` | elapsed `< 5000` ms | Worker request deadline |
@@ -129,12 +129,12 @@ timing check to fake timers; do not retry the job until it passes.
 | `test/event-ics-schema.test.ts` | 90 s; `drizzle-kit generate` 60 s | Spawns drizzle-kit, the slowest step on a loaded host |
 | `test/web-db-binding.test.ts:217` | 30 s | 31 sequential PATCH requests against the DB binding |
 | `test/admin-validation.property.test.ts` | hard 10 s | Seeded property suite; intentionally hard |
-| `test/agent-events-shield.test.ts` "admits a fresh credential while an unrelated stale row is locked" | elapsed `< 4000` ms | Proves the shield skips a locked stale row instead of waiting on it (`lockWaitMs: 50`); a stalled wait would answer 503 or hang |
-| `test/agent-events-shield.test.ts` "bounds the shield lock wait under contention" | elapsed `< 4000` ms | Proves the shield gives up on a held advisory lock with a retryable 503 (`lockWaitMs: 50`) instead of waiting for the holder |
+| `test/agent-events-event-key-control-bytes.test.ts` "admits a fresh credential while an unrelated stale row is locked" | elapsed `< 4000` ms | Proves the shield skips a locked stale row instead of waiting on it (`lockWaitMs: 50`); a stalled wait would answer 503 or hang |
+| `test/agent-events-event-key-control-bytes.test.ts` "bounds the shield lock wait under contention" | elapsed `< 4000` ms | Proves the shield gives up on a held advisory lock with a retryable 503 (`lockWaitMs: 50`) instead of waiting for the holder |
 | `test/jobs-postgres.test.ts` "flight body queries run on the reserved tx (no max:1 deadlock)" | 3 s race timer | Detects the `max: 1` pool deadlock; a passing run finishes in milliseconds |
 | `test/jobs-postgres.test.ts` "overlapping cron invocations single-flight…", "different jobs do not block each other" | 200 ms / 100 ms sleeps | Give the first flight time to take its lock before the second starts; a longer pause is safe, a shorter one can let the second flight win |
 | `test/rsvp-lock-busy.test.ts` (queued control) | `expect.poll` 4 s | Waits for the waiter backend to queue on the member advisory lock before releasing, proving the wait-then-judge path rather than a race past the holder |
-| `test/agent-events-inner-lock-busy.test.ts` (busy cases) | 8 s `pg_stat_activity` poll | Waits for the measured backend to block on the held inner advisory lock before starting the 1 s database-side self-release, so CI-load pre-lock latency cannot spend the magnitude window; an admitted verdict without any observed block fails as a stall, distinct from the magnitude failure |
+| `test/agent-events-event-key-control-bytes.test.ts` (inner-lock busy cases) | 8 s `pg_stat_activity` poll | Waits for the measured backend to block on the held inner advisory lock before starting the 1 s database-side self-release, so CI-load pre-lock latency cannot spend the magnitude window; an admitted verdict without any observed block fails as a stall, distinct from the magnitude failure |
 | `test/human-throttle-concurrency.test.ts` "uses post-lock time for expiry…" | 1.1 s held lock vs 2 s `WEB_THROTTLE_LOCK_TIMEOUT_MS` | The admission must acquire the held lock before the 2 s timeout so the post-lock expiry read still charges; a much slower host would refuse with no hit and break the row-count asserts |
 | `test/alert-probe-disposal-acceptance.test.ts` (5× 3 s) | 3 s per test (`it.each` trailing literal) | The disposal probes assert the probe's own 2 s `timeoutMs` budget with exactly-once disposal per mode; 3 s bounds the five disposal-mode `it.each` blocks without tripping the 30 s default on a loaded host |
 | `test/admin-editor-expiry-departure.test.ts` (4× 20 s) | 20 s per test | Browser-driven expiry/departure flows (reloads with 5 s Playwright caps, session-expired veto, recovery landing); 20 s bounds the Chromium round-trips |
@@ -143,7 +143,7 @@ timing check to fake timers; do not retry the job until it passes.
 | `test/admin-keyed-mounted.test.ts` (1× 15 s) | 15 s per test | Forced-overlap roster/join rendezvous behind gated sensitive reads; 15 s bounds the two-gate handshake |
 | `test/keyed-member-reads.test.ts` (1× 15 s) | 15 s per test | Forced-overlap reads rendezvous after distinct sensitive reads; 15 s bounds the gate handshake |
 | `test/agent-events-shared.test.ts` (1× 15 s) | 15 s per test | A queued human publish serialized behind a real agent cancellation; 15 s bounds the cross-flight gate handshake |
-| `test/agent-events-event-key-control-bytes.test.ts` (3× 15 s) | 15 s per test | Advisory-lock equivalence and wait proofs (same null-key lock, owned-lock wait, lock-name hygiene); 15 s bounds the lock-wait handshakes |
+| `test/agent-events-event-key-control-bytes.test.ts` (1× 15 s) | 15 s per test | Advisory-lock equivalence and wait proofs (same null-key lock, owned-lock wait, lock-name hygiene); 15 s bounds the lock-wait handshakes |
 | `test/jobs-isolation.test.ts` (3× 15 s) | 15 s per test | PR68 single-flight tests with blocking-holder handshakes; 15 s bounds the holder/release rendezvous (the 15 s `beforeEach`/`afterEach` hook limits are out of scope and uncounted) |
 | `test/session-revocation-rotation.test.ts` (2× 15 s) | 15 s per test | Rotation/revocation race windows with `pg_sleep`-backed expiry; 15 s bounds the race settlement |
 | `test/queue-settlement-released-acceptance.test.ts` (1× 15 s) | 15 s per test | The hung released-stamp case must stay bounded yet fail open to retry; 15 s bounds the hung clock |
