@@ -828,7 +828,10 @@ function values(ctx, scope, expression, stack = new Set()) {
     case "MemberExpression":
     case "OptionalMemberExpression": {
       const key = keyName(node.property, node.computed);
-      if (key === undefined) return [];
+      if (key === undefined)
+        return values(ctx, scope, node.object, stack).some((value) => value.global)
+          ? [{ computedGlobal: true }]
+          : [];
       return values(ctx, scope, node.object, stack).flatMap((value) => {
         if (value.global) return API_GLOBALS.has(key) ? [{ vitest: key }] : [];
         if (value.literal) return literalMember(ctx, value.scope, value.literal, key, stack);
@@ -859,6 +862,8 @@ function values(ctx, scope, expression, stack = new Set()) {
     case "AwaitExpression":
       return values(ctx, scope, node.argument, stack);
     case "AssignmentExpression":
+      if (["??=", "||=", "&&="].includes(node.operator))
+        return [node.left, node.right].flatMap((side) => values(ctx, scope, side, stack));
       return values(ctx, scope, node.right, stack);
     case "TaggedTemplateExpression":
       return values(ctx, scope, node.tag, stack);
@@ -1082,6 +1087,10 @@ function scanModule(ctx, scope) {
         `${scope.file}:${node.loc.start.line}: dynamic computed test API access is not statically verifiable`,
       );
     const callee = values(ctx, scope, node.callee);
+    if (node.callee.type === "Identifier" && callee.some((value) => value.computedGlobal))
+      throw new Error(
+        `${scope.file}:${node.loc.start.line}: dynamic computed test API access is not statically verifiable`,
+      );
     const testApi = callee.some((value) => TEST_API.has(value.vitest));
     const setConfig = callee.some((value) => value.vitest === SET_CONFIG);
     const configInvocation =
@@ -1679,6 +1688,29 @@ function repositoryModules(root) {
   }
 }
 
+// A generated dependency can use a computed global for shared state or
+// typed-array constructors. Follow local aliases before ruling out a call.
+function onlyStorageOrConstruction(path) {
+  const parent = path.parent;
+  if (parent.type === "NewExpression") return parent.callee === path.node;
+  const key = path.get("property").resolve();
+  if (
+    key.isCallExpression() &&
+    key.get("callee").matchesPattern("Symbol.for") &&
+    !key.scope.getBinding("Symbol")
+  )
+    return true;
+  if (parent.type !== "VariableDeclarator" || parent.id.type !== "Identifier") return false;
+  const binding = path.scope.getBinding(parent.id.name);
+  return (
+    binding?.constant &&
+    binding.referencePaths.length > 0 &&
+    binding.referencePaths.every(
+      (ref) => ref.parent.type === "NewExpression" && ref.parent.callee === ref.node,
+    )
+  );
+}
+
 function usesVitestGlobal(path, discoveryRoot, seen = new Set()) {
   if (seen.has(path.node)) return false;
   seen.add(path.node);
@@ -1686,11 +1718,8 @@ function usesVitestGlobal(path, discoveryRoot, seen = new Set()) {
   const parent = path.parent;
   if (parent.object === path.node) {
     const key = keyName(parent.property, parent.computed);
-    // Generated serializers instantiate typed arrays with new globalThis[type]().
-    // A computed call or alias can still be a test registration.
-    const use = path.parentPath.parent;
-    if (!discoveryRoot && use.type === "NewExpression" && use.callee === parent) return false;
-    return key === undefined || API_GLOBALS.has(key);
+    if (key !== undefined) return API_GLOBALS.has(key);
+    return discoveryRoot || !onlyStorageOrConstruction(path.parentPath);
   }
   if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier") {
     const binding = path.scope.getBinding(parent.id.name);
@@ -3868,6 +3897,32 @@ async function selftest() {
       [],
       0,
     );
+    check(
+      "shared symbol state and constructor aliases in a generated dependency",
+      {
+        ...buildOutput,
+        "dist/chunk.js": [
+          "const id = Symbol.for('cache'); const scope = globalThis;",
+          "const cache = scope[id] ??= {}; const View = globalThis[tag];",
+          "const view = new View(buffer); export default import(runtime);",
+        ].join(" "),
+      },
+      [],
+      0,
+    );
+    for (const code of [
+      "const Constructor = globalThis[key]; if (flag) new Constructor(); else Constructor('test', () => {}, 1934);",
+      "const Symbol = {for: () => 'it'}; const key = Symbol.for('cache'); globalThis[key]('test', () => {}, 1934);",
+      "const register = globalThis[key] ??= fallback; register('test', () => {}, 1934);",
+    ]) {
+      check(
+        "a computed global can still register tests in an imported chunk",
+        { ...buildOutput, "dist/chunk.js": code },
+        [],
+        2,
+        ["dynamic computed test API access"],
+      );
+    }
     check("a global object in unrelated build output is not a test API", buildOutput, [], 0);
     check(
       "a suite import still checks the same build output",
