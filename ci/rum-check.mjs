@@ -394,7 +394,7 @@ async function reportHostCollection(env, until) {
         result.kind ||
         !result.res.ok ||
         result.jsonFailed ||
-        (errors !== undefined && (!Array.isArray(errors) || errors.length > 0))
+        (errors !== undefined && errors !== null && (!Array.isArray(errors) || errors.length > 0))
       ) {
         return `| ${host} | **unavailable** | — | Analytics query failed |`;
       }

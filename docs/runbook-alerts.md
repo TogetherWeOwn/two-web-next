@@ -362,13 +362,13 @@ URL at `discord.com/api[/vN]/webhooks/<id>/<token>` is accepted. Invalid/unset
 configuration silently drops outbound work; it is not a successful probe.
 
 1. Deploy the Tail Worker **before** attaching the producer:
-   `npx wrangler deploy --config tail/wrangler.jsonc`.
+   `npx wrangler deploy --config tail/wrangler.jsonc --env=""`.
 2. The operator creates/selects the Discord channel/webhook out of band and,
    under the existing credential approval process, installs its secret with
-   `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`.
+   `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc --env=""`.
    Enter it through the secure prompt, never a command argument, repo file or
    issue comment. Do not create/rotate/export credentials to run this drill.
-3. Deploy the app to staging by hand with `npx wrangler deploy --config web/wrangler.staging.jsonc`
+3. Deploy the app to staging by hand with `npx wrangler deploy --config web/wrangler.staging.jsonc --env=""`
    after deploying the Tail Worker (staging no longer deploys on its own). That
    Kit staging config attaches `tail_consumers: [{ service:
    "two-web-next-alerts" }]`. Do not deploy the Kit preview config as
@@ -380,7 +380,7 @@ configuration silently drops outbound work; it is not a successful probe.
    webhook delivery evidence.
 
 Confirm the staging Alerts SHA tag, retained cron spans and isolated failure receipts with zero canary hits.
-Merging to `main` deploys production, and `scripts/deploy.sh` checks the Alerts Tail Worker before promoting and redeploys it afterwards. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+A production deploy runs `scripts/deploy.sh`, which checks the Alerts Tail Worker before promoting and redeploys it afterwards. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
 A probe `alerts.span` has `result`: `ok`, `timeout` (10 s deadline or aborted fetch), `transport_error`, `http_mismatch`, `wrong_origin` (`/up` only), `wrong_content_type` or `wrong_redirect` (`/login` only).
 Keep automatic tracing disabled to keep the webhook path out of logs.
@@ -514,7 +514,7 @@ source traces or receipt streams; they may contain the invocation envelope.
 ## Rollback and containment
 
 Record the previous app **and Tail Worker** version IDs before deployment.
-For a code rollback use `npx wrangler rollback <previous-id>` for the app and
+For a code rollback use `npx wrangler rollback <previous-id> --name <worker>` for the app and
 the protected `alerts` dispatch for the Tail Worker. Use the same green main SHA, the new version as
 `cutover_undo_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
 there is no previous Tail version: roll the app back to its recorded pre-Tail

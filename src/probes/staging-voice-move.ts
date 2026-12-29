@@ -28,14 +28,12 @@ export const KIT_STAGING_VOICE_ROUTES = [
     method: "POST",
     path: STAGING_VOICE_MOVE_PATH,
     enabled: true,
-    allowEncoded: true,
     reads: "public",
   },
   {
     method: "POST",
     path: STAGING_VOICE_SESSION_PATH,
     enabled: true,
-    allowEncoded: true,
     reads: "public",
   },
 ] as const;

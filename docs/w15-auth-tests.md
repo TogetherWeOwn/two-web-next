@@ -25,7 +25,7 @@ ported file is covered. Destinations are relative to this repository.
 ## Recorded Next divergences
 
 1. **POST QA login**, versus legacy GET: `docs/parity.md:33`. Test POST creates
-   a normal session; GET is absent (Hono 404, not Laravel 405); all failed POSTs
+   a normal session; GET is absent (404, not Laravel 405); all failed POSTs
    are identical 404s with no session. No redirect/query parameter carries the
    configured QA token.
 2. **120-minute sliding TTL**, same as the legacy session (the earlier 30-day
@@ -64,7 +64,7 @@ ported file is covered. Destinations are relative to this repository.
 | `Feature/Auth/DiscordModeratorRoleIdsTest.php` (75-108) | **Ported:** `test/auth-acceptance.test.ts` parser/multiple IDs/padding/blank/name rejection; `test/app.test.ts` bot role lookup and fail-closed moderator recompute. **Dropped:** PHP config-cache execution. |
 | `Feature/Auth/DiscordGuildIdTest.php` (67-81) | **Adapted:** `test/join.test.ts` configured snowflake widget and no-widget fallback. **Dropped:** PHP env default fallback; Next deployment vars supply the guild explicitly. Blank ordinary-login guild behavior is not represented as the legacy membership gate. |
 | `Feature/Auth/StagingQaLoginTest.php` (33-123) | **Adapted:** `test/auth-acceptance.test.ts`, `test/app.test.ts`, `test/e2e-db.test.ts`, `test/auth-worker.test.ts`: POST-only normal member/moderator sessions, missing/blank/wrong token, unknown identity, exact staging-origin gate, indistinguishable failures, no Discord calls. Existing admin/profile suites cover normal session authorization. |
-| `Unit/StagingQaRouteRegistrationTest.php` (7,47) | **Adapted:** observable 404 off staging in `test/auth-acceptance.test.ts`. **Dropped:** PHP route-collection/cached-route introspection; Hono mounts the POST route but its gate fails closed. |
+| `Unit/StagingQaRouteRegistrationTest.php` (7,47) | **Adapted:** observable 404 off staging in `test/auth-acceptance.test.ts`. **Dropped:** PHP route-collection/cached-route introspection; SvelteKit serves the POST route but its gate fails closed. |
 | `Feature/Auth/DiscordDuskSeamGuardTest.php` (20,30) | **Dropped:** local-only deterministic Socialite/Dusk provider does not exist in Next. Runtime tests bundle a test-only entry under `test/fixtures`; production entry remains `src/worker.ts`. QA-origin exclusion remains covered rather than dropped. |
 | `Feature/Auth/CheckDiscordModeratorsTest.php` (65-168) | **Dropped from W15 request tests / deferred:** deploy-time Artisan role-audit command belongs to W16 pre-flip verification (`docs/parity.md:98`); runtime role recompute is covered separately. |
 | `Feature/Join/OneClickJoinTest.php` (58-180) | **Adapted:** `test/join.test.ts`, `test/auth-worker.test.ts`: exact scopes, synchronous add, sign-in, source/outcome, safe next, invite recovery; no queued token. Moderator is recomputed, not blindly preserved. The legacy profile confirmation/re-invite UI is the `data-testid="join-result"` banner (added/already-member copy plus `data-testid="reinvite-link"`) pinned in `test/login-return.test.ts`. Expired-grant recovery copy is pinned by `test/oauth-failure.test.ts`. |

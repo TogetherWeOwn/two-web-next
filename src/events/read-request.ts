@@ -1,9 +1,15 @@
+import { alertRequestError } from "../alerts";
+import { isDatabaseUnavailable } from "../db/errors";
 import type { Env } from "../env";
-import { renderNotFoundDocument } from "../error-responses";
-import { databaseUnavailable, endpointFailure, unhandledEndpointError } from "../error-responses";
+import {
+  endpointFailure,
+  OUTAGE_RETRY_AFTER_SECONDS,
+  renderNotFoundDocument,
+} from "../error-responses";
+import { negotiateErrorAccept } from "../http/accepts";
 import { BRANDED_NOT_FOUND } from "../http/not-found";
 import { safeRequestId } from "../http/request-log";
-import { fetchPublicReadGuard } from "./routes-shared";
+import { fetchPublicReadGuard, unavailableFeed } from "./routes-shared";
 
 export interface EventReadWire {
   env: Env;
@@ -75,7 +81,11 @@ export async function fetchEventRead(
         status: BRANDED_NOT_FOUND.status,
         headers: withHeaders(BRANDED_NOT_FOUND.headers),
       }),
-    databaseUnavailable: () => endpointFailure(request, requestId, headers, true),
+    databaseUnavailable: () =>
+      format === "feed" &&
+      negotiateErrorAccept(request.headers.get("Accept")).type === "application/json"
+        ? unavailableFeed(input, "Events temporarily unavailable", OUTAGE_RETRY_AFTER_SECONDS)
+        : endpointFailure(request, requestId, headers, true),
     admit: () => fetchPublicReadGuard(request, env, requestId, format),
   };
   let response: Response;
@@ -83,7 +93,10 @@ export async function fetchEventRead(
     response = await read(input);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    response = await unhandledEndpointError(error, request, route, requestId, headers);
+    alertRequestError(error, { method: request.method, route, requestId });
+    response = isDatabaseUnavailable(error)
+      ? await input.databaseUnavailable()
+      : await endpointFailure(request, requestId, headers, false);
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
 }

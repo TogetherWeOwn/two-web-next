@@ -207,8 +207,13 @@ precision suite retains its full timestamp and audit-diff assertions with a vali
 moderator snowflake fixture.
 
 Write-route request-body limits are independent of member **response** streaming.
-The mounted limiter inventory follows Hono's composed-handler link when a local
-error handler wraps middleware; nested mounts are tested with actual cap+1 refusal.
+`test/body-limit.test.ts` covers the write routes in `siteRouteInventory()`. It
+fails when one is missing from its cap list, and tests actual cap+1 refusal. Agent
+events and CSP reports have their own cap tests. Kit-only routes added after the
+URL freeze are outside that inventory; `outsideFreeze` in
+`test/route-inventory.test.ts` lists them. One is `POST /account/games`, which caps
+its form at 512 bytes. It sends an oversized form back to the profile as not saved
+instead of answering 413 (`test/account-game-list-adapter.test.ts`).
 Neither those upload streams nor the 413 renderer add supported member streaming.
 Authorized legacy admin redirects use empty classified text buffers and fixed metadata, not a response
 classification bypass. Join pagination renders 100 rows but retrieves a 101st
@@ -222,9 +227,9 @@ The shared error renderer recognizes an active sensitive-read boundary before
 ordinary logging/alerts: a failed SELECT emits only the exception class, never SQL,
 bindings, messages or causes. The known branded not-found shell is explicitly
 buffered inside protected boundaries. If only the admin guard matches, it renders
-that shell directly rather than letting Hono's single-handler next callback clone
-the classified response. This is not a status-based exemption: prior unwrapped
-queries and arbitrary 404 replacements still refuse the whole response.
+that shell directly instead of calling the next handler. This is not a
+status-based exemption: prior unwrapped queries and arbitrary 404 replacements
+still refuse the whole response.
 
 - **Real PostgreSQL:** keyed/mounted suites execute actual SELECTs and INSERTs,
   prove real audit failures with isolated rollback-only DDL/check constraints,

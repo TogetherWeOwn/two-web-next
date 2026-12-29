@@ -120,53 +120,28 @@ describe("staging jobs handoff invariants", () => {
     expect(jobsDiffers.status, "jobs mismatch must exit 1").toBe(1);
   });
 
-  it("pins the rollback freeze and release on both automatic lanes", () => {
+  it("names only workflows that exist", () => {
+    const runbook = read("docs/jobs-handoff.md");
+    const named = [...runbook.matchAll(/[\w-]+\.ya?ml\b/g)].map(([file]) => file);
+    expect(named).toContain("ci.yml");
+    expect(named.filter((file) => !existsSync(join(".github/workflows", file)))).toEqual([]);
+    expect(runbook).not.toMatch(/gh workflow (?:disable|enable)/);
+  });
+
+  it("holds staging still before the rollback and keeps the step-0 record", () => {
     const runbook = read("docs/jobs-handoff.md");
     const rollbackSection = runbook.split("## Rollback")[1]!.split("### First install")[0]!;
-    expect(rollbackSection).toContain("gh workflow disable release.yml");
-    expect(rollbackSection).toContain("gh workflow disable db-migrate.yml");
-    expect(rollbackSection).toContain("gh workflow enable release.yml");
-    expect(rollbackSection).toContain("gh workflow enable db-migrate.yml");
-    expect(rollbackSection).toContain("after the cause is fixed");
-    expect(rollbackSection).toContain("gh workflow list");
-    expect(rollbackSection).toContain("gh run list");
-    expect(rollbackSection).toContain("--workflow release.yml");
-    expect(rollbackSection).toContain("--workflow ci.yml");
-    expect(rollbackSection).not.toMatch(/--workflow (?:deploy|release)(?!\.yml)/);
-    expect(rollbackSection).not.toMatch(/--workflow ci(?!\.yml)/);
-    expect(rollbackSection).toContain("pending");
-    expect(rollbackSection).toContain("gh run cancel");
-    expect(rollbackSection).toContain("rather than cancelling it mid-mutation");
-    expect(rollbackSection).toContain("--branch main");
-    expect(rollbackSection).toContain('.headBranch == "main"');
-    expect(rollbackSection).toContain("--json databaseId,status,headBranch");
-    expect(rollbackSection).toContain('select(.status != "completed" and .headBranch == "main")');
-    expect(rollbackSection).toContain(
-      "gh run list --workflow release.yml --branch main --json databaseId,status,headBranch",
-    );
-    expect(rollbackSection).toContain(
-      "gh run list --workflow ci.yml --branch main --json databaseId,status,headBranch",
-    );
-    expect(rollbackSection).not.toContain("--status");
-    expect(rollbackSection).toContain("except an in-progress deploy first");
-    expect(rollbackSection).toContain("Re-list");
-    expect(rollbackSection).toContain("only `completed` runs remain");
-    expect(rollbackSection.indexOf("except an in-progress deploy first")).toBeLessThan(
-      rollbackSection.indexOf("let the in-progress deploy finish"),
-    );
-    expect(rollbackSection.indexOf("Re-list")).toBeLessThan(
-      rollbackSection.indexOf("only then start the wrangler"),
+    expect(rollbackSection).toContain("Before anything else");
+    expect(rollbackSection).toContain("coordinated-hold-required-before-any-handoff-mutation");
+    expect(rollbackSection).toContain("rather than interrupting it mid-mutation");
+    expect(rollbackSection.indexOf("Ask everyone who can deploy staging to stop")).toBeLessThan(
+      rollbackSection.indexOf("only then start the wrangler commands"),
     );
     expect(rollbackSection).not.toContain("re-recording the step-0 pointers");
     expect(rollbackSection).toContain("stays immutable");
     expect(rollbackSection).toContain("never overwrite");
     expect(rollbackSection).toContain("separate incident names");
-    expect(rollbackSection).not.toContain("production is pre-cutover");
-    expect(rollbackSection).toContain("production is live");
-    expect(rollbackSection).toContain("freeze covers production");
-    expect(rollbackSection).toContain("Coordinate the window explicitly");
-    expect(rollbackSection).toContain("not a new approval gate");
-    expect(rollbackSection).toContain("or config authority changes");
+    expect(rollbackSection).toContain("after the cause is fixed");
   });
 
   it("pins the first-install rollback from the inert draft (no GOOD_JOBS_VERSION)", () => {
@@ -179,9 +154,6 @@ describe("staging jobs handoff invariants", () => {
     expect(runbook).toContain("fails the run instead of reading as empty");
     expect(runbook).toContain("only if paused");
     expect(runbook).toContain("skip the `wrangler rollback");
-    expect(runbook).toContain("freeze the deploy lane");
-    expect(runbook).toContain("before anything else");
-    expect(runbook).toContain("only after the manual rollback");
   });
 
   it("pins staging-only secret custody without values or substitution", () => {
@@ -257,7 +229,7 @@ describe("rollback fail-closed structure", () => {
     expect(rollbackSection).toContain("left untouched");
     expect(rollbackSection).toContain("explicit Operator decision");
     expect(rollbackSection).toContain("Re-confirm the");
-    expect(rollbackSection).toContain("re-run the `gh run list`");
+    expect(rollbackSection).toContain("re-run `deployments status` for both Workers");
     expect(rollbackSection).toContain("Never purge");
     expect(rollbackSection).toContain("delivery_paused");
     expect(rollbackSection).toContain("refusing to adopt");

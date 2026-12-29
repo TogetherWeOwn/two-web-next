@@ -4,7 +4,6 @@ import { chmod, copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -363,9 +362,8 @@ test("PR workflow caches restore shared inputs and only main saves them", async 
   }
 });
 
-test("the coverage gate keeps area floors and summary scopes for the high-blast-radius areas", async () => {
+test("the coverage gate keeps area floors for the high-blast-radius areas", async () => {
   const config = await readFile(new URL("../vitest.config.ts", import.meta.url), "utf8");
-  const summary = await readFile(new URL("./coverage-summary.mjs", import.meta.url), "utf8");
   for (const area of ["src/jobs", "src/bot", "src/agent-events", "src/profiles", "src/auth"]) {
     assert.match(
       config,
@@ -373,13 +371,11 @@ test("the coverage gate keeps area floors and summary scopes for the high-blast-
         `"${area}/\\*\\*": \\{ statements: [0-9.]+, branches: [0-9.]+, functions: [0-9.]+, lines: [0-9.]+ \\}`,
       ),
     );
-    assert.ok(summary.includes(`"${area}/"`), `coverage summary must report ${area}/`);
   }
   assert.match(
     config,
     /"src\/kit-\*": \{ statements: [0-9.]+, branches: [0-9.]+, functions: [0-9.]+, lines: [0-9.]+ \}/,
   );
-  assert.ok(summary.includes('"src/kit-*"'), "coverage summary must report src/kit-*");
   for (const file of [
     "src/invite.ts",
     "src/return-journey.ts",
@@ -393,54 +389,7 @@ test("the coverage gate keeps area floors and summary scopes for the high-blast-
         `"${file}": \\{ statements: [0-9.]+, branches: [0-9.]+, functions: [0-9.]+, lines: [0-9.]+ \\}`,
       ),
     );
-    assert.ok(summary.includes(`"${file}"`), `coverage summary must report ${file}`);
   }
-});
-
-test("the join coverage summary aggregates join and the shared throttle module", async (t) => {
-  const fixture = await mkdtemp(join(tmpdir(), "join-coverage-summary-"));
-  t.after(() => rm(fixture, { recursive: true, force: true }));
-  const coverage = (covered, total) =>
-    Object.fromEntries(
-      ["statements", "branches", "functions", "lines"].map((metric) => [
-        metric,
-        { covered, total, pct: (covered / total) * 100 },
-      ]),
-    );
-  const summary = { total: coverage(1, 1) };
-  for (const file of [
-    "admin/index.ts",
-    "events/index.ts",
-    "sessions.ts",
-    "jobs/index.ts",
-    "bot/index.ts",
-    "agent-events/index.ts",
-    "profiles/index.ts",
-    "auth/index.ts",
-    "invite.ts",
-    "return-journey.ts",
-    "write-recovery.tsx",
-    "kit-example.ts",
-    "counts.ts",
-    "seo.ts",
-    "http/throttle-extra.ts",
-  ]) {
-    summary[join(fixture, "src", file)] = coverage(1, 1);
-  }
-  summary[join(fixture, "src/join/service.ts")] = coverage(1, 1);
-  summary[join(fixture, "src/http/throttle.ts")] = coverage(1, 3);
-  const reportPath = join(fixture, "coverage.json");
-  await writeFile(reportPath, JSON.stringify(summary));
-  const script = new URL("./coverage-summary.mjs", import.meta.url);
-  const result = spawnSync(process.execPath, [fileURLToPath(script), reportPath], {
-    cwd: fixture,
-    encoding: "utf8",
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(
-    result.stdout.split("\n").find((line) => line.startsWith("| `src/join/")),
-    "| `src/join/ + src/http/throttle.ts` | 50% | 50% | 50% | 50% |",
-  );
 });
 
 test("patch coverage fails closed when its coverage input is missing", async () => {
@@ -516,7 +465,6 @@ const CHECK_CONTRACTS = "Check CI contracts and e2e safety";
 const COVERAGE = "Merge Vitest coverage with the repository thresholds";
 const TIER0 = "Tier-0 check (validators + authz + EXPLAIN)";
 const PATCH = "Patch coverage (WARN)";
-const SUMMARY = "Coverage job summary";
 const UPLOAD = "Upload coverage report";
 
 function evaluateGuard(guard, { jobFailed, scope, reportPresent, stepOutcomes }) {
@@ -683,7 +631,7 @@ test("check and coverage merge keep the guarded steps in order", () => {
   assert(!labels.includes(auditStep.label), "check must not repeat the lockfile audit");
   for (const [actual, expected] of [
     [labels, [ADMISSION, INSTALL, CHECK_CONTRACTS, TIER0]],
-    [mergeSteps.map((step) => step.label), [COVERAGE, PATCH, SUMMARY, UPLOAD]],
+    [mergeSteps.map((step) => step.label), [COVERAGE, PATCH, UPLOAD]],
   ])
     assert.deepEqual(
       actual.filter((label) => expected.includes(label)),
@@ -699,11 +647,9 @@ test("the Tier-0 check guard requires success and keeps the docs-only/draft scop
   );
 });
 
-test("the coverage summary and upload keep collecting evidence after a failure", () => {
-  for (const label of [SUMMARY, UPLOAD]) {
-    const guard = mergeSteps.find((step) => step.label === label)?.guard;
-    assert.equal(guard, "${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}");
-  }
+test("the coverage upload keeps collecting evidence after a failure", () => {
+  const guard = mergeSteps.find((step) => step.label === UPLOAD)?.guard;
+  assert.equal(guard, "${{ !cancelled() && hashFiles('coverage/coverage-summary.json') != '' }}");
 });
 
 for (const failing of [ADMISSION, INSTALL, CHECK_CONTRACTS]) {
@@ -728,19 +674,16 @@ test("Tier-0 and patch coverage run when every earlier step succeeded", () => {
   assert.equal(noReport.get(PATCH), "success");
 });
 
-test("a patch coverage failure on a good run does not hide the evidence steps", () => {
+test("a patch coverage failure on a good run does not hide the upload", () => {
   const outcomes = simulateCoverage({ failing: PATCH });
-  assert.equal(outcomes.get(SUMMARY), "success");
   assert.equal(outcomes.get(UPLOAD), "success");
 });
 
-test("the coverage summary and upload still run after a failed coverage run that wrote a report", () => {
+test("the coverage upload still runs after a failed coverage run that wrote a report", () => {
   const outcomes = simulateCoverage({ failing: COVERAGE });
   assert.equal(outcomes.get(PATCH), "skipped");
-  assert.equal(outcomes.get(SUMMARY), "success");
   assert.equal(outcomes.get(UPLOAD), "success");
   const noReport = simulateCoverage({ failing: COVERAGE, reportPresent: false });
-  assert.equal(noReport.get(SUMMARY), "skipped");
   assert.equal(noReport.get(UPLOAD), "skipped");
 });
 

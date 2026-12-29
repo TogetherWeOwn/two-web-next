@@ -40,11 +40,9 @@ serving together in production, with their acceptance and release gates met;
 merged code alone is not completion. Later expansion does not become a commitment
 merely because it appears in a backlog or historical proposal.
 
-The site uses one accepted page-rendering direction: SvelteKit with Svelte 5,
-with Hono retaining non-page APIs for now. The
-[renderer decision](docs/adr/0001-sveltekit-page-renderer.md) records that boundary
-and the retirement plan; this roadmap does not replace it or authorize further
-API migration.
+The site runs on SvelteKit with Svelte 5, for its pages and its other endpoints.
+The [renderer decision](docs/adr/0001-sveltekit-page-renderer.md) records how the
+earlier Hono app was retired; this roadmap does not replace it.
 
 ## Boundaries and non-goals
 

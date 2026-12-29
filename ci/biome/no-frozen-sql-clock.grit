@@ -1,0 +1,12 @@
+language js
+
+// Check the literal SQL between interpolations. The expressions inside them are JavaScript.
+or {
+  JsTemplateChunkElement(),
+  JsStringLiteralExpression()
+} as $text where {
+  $text <: r"(?is).*\b(?:now\s*\(\s*\)|current_date\b|current_timestamp\b|localtimestamp\b).*",
+  // A column default is part of the schema. Don't let it mask a second statement.
+  ! $text <: r"(?is)[^;]*\bdefault\s+\(?\s*(?:now|current_date|current_timestamp|localtimestamp)\b[^;]*;?\s*[\"']?",
+  register_diagnostic(span=$text, message="This SQL clock freezes at transaction start. Use statement_timestamp() for the query or clock_timestamp() after a wait within it. Use transaction_timestamp() only if statements must share one time and explain why beside the query.", severity="error")
+}

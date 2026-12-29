@@ -34,6 +34,8 @@ const ENDED = "An event that has already ended cannot be published. Update its d
 const FLOOR =
   "Capacity cannot be lower than the number of members already going. Occupied seats: 5.";
 const LOCATION = "Add a location before publishing.";
+const STAYS_CLOSED =
+  "This event has ended, and a new time does not reopen it. Create a new event instead.";
 const ACTOR = { id: "moderator", username: "mod" };
 
 describe("event mutation test containment", () => {
@@ -538,6 +540,72 @@ describe.skipIf(!process.env.DATABASE_URL)("event mutation invariants (agent-tes
     });
     expect(await fixture.db.select().from(activityLog)).toEqual([]);
     expect(sent).toEqual([]);
+  });
+
+  describe("an event the schedule already closed as past", () => {
+    const closed = (over: Partial<typeof events.$inferInsert> = {}) =>
+      seed({
+        status: "past",
+        startsAt: new Date(NOW.getTime() - 2 * 3600_000),
+        endsAt: new Date(NOW.getTime() - 3600_000),
+        ...over,
+      });
+    const later = { starts_at: "2026-10-07 20:00", ends_at: "2026-10-07 22:00" };
+
+    it.each(["json", "admin"] as const)(
+      "%s edit refuses a future time, says why and changes nothing",
+      async (path) => {
+        const row = await closed();
+        const before = await state(row.eventKey);
+        const response =
+          path === "json"
+            ? await json("PATCH", `/events/${row.eventKey}`, later)
+            : await browser(`/events/${row.eventKey}`, { ...form("8"), ...later });
+        expect(response.status).toBe(422);
+        if (path === "json")
+          expect(await response.json()).toMatchObject({ fields: { ends_at: STAYS_CLOSED } });
+        else {
+          const html = await response.text();
+          expect(html).toContain(STAYS_CLOSED);
+          expect(html).toContain('value="2026-10-07 22:00"');
+        }
+        expect(await state(row.eventKey)).toEqual(before);
+        expect(sent).toEqual([]);
+      },
+    );
+
+    it("still saves details and a corrected end that has passed", async () => {
+      const row = await closed();
+      const edits = { title: "Recap", ends_at: "2026-09-30 11:30" };
+      expect((await json("PATCH", `/events/${row.eventKey}`, edits)).status).toBe(200);
+      expect(await getEvent(fixture.db, row.eventKey)).toMatchObject({
+        title: "Recap",
+        status: "past",
+        endsAt: new Date("2026-09-30T11:30:00Z"),
+      });
+    });
+
+    it("still saves details of an event already left past with a future end", async () => {
+      const row = await closed({ endsAt: new Date(NOW.getTime() + 3600_000) });
+      const response = await json("PATCH", `/events/${row.eventKey}`, { title: "Recap" });
+      expect(response.status).toBe(200);
+    });
+
+    it("still moves later occurrences from an ended series parent", async () => {
+      const parent = await closed({ recurrenceFrequency: "weekly", recurrenceIndex: 1 });
+      const child = await seed({
+        status: "published",
+        startsAt: new Date("2026-10-07T10:00:00Z"),
+        endsAt: new Date("2026-10-07T11:00:00Z"),
+        parentEventId: parent.id,
+        recurrenceIndex: 2,
+      });
+      const moved = { starts_at: "2026-10-01 10:00", ends_at: "2026-10-01 11:00" };
+      expect((await json("PATCH", `/events/${parent.eventKey}`, moved)).status).toBe(200);
+      expect((await getEvent(fixture.db, child.eventKey))?.startsAt).toEqual(
+        new Date("2026-10-08T10:00:00Z"),
+      );
+    });
   });
 
   it("locks before counting: an edit queued behind a new going answer cannot strand the seat", async () => {

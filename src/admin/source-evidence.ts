@@ -17,6 +17,7 @@ const MIN_TOKEN_LENGTH = 32;
 const CANONICAL_STATEMENTS: ReadonlyArray<{ statement: SourceReadStatement; text: string }> = [
   {
     statement: "queue_failed_jobs_by_id",
+    // Match the single observation time shared by all reads in the replay preview.
     text: `select id, left(kind, 64) as kind, left(key, 128) as key,
       failed_at, transaction_timestamp() as observed_at, clock_timestamp() as preview_read_at
       from queue_failed_jobs where id = \${failureId} limit 1`,
