@@ -388,8 +388,10 @@ What web serves then depends on how far the release was:
 - **Not yet moving web** nothing changes.
 - **Below 100%** web goes back to the version from before the release, unless your move
   already serves.
-- **At 100%** web keeps the new version until your move serves. Going back could replace
-  your move.
+- **At 100%** web keeps the new version until your move serves if the final step was
+  confirmed before your move. If the requests overlap or Cloudflare cannot show what
+  the final step replaced, the release keeps its rollback record. Recovery uses the
+  deployment history to restore your move if the final step landed over it.
 
 A move of Jobs stops the release in the same way, so below 100% web goes back then too.
 Jobs keeps the version that it serves, or your move of it.

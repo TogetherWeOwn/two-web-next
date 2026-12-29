@@ -186,6 +186,16 @@ const step = (environment, file, fallback) => ({
     release.steps.at(-1).deployment = deployment;
     writeRelease(file, release);
   },
+  async confirmed(sql, id) {
+    // Even an apparently adjacent pair can hide an operator deployment that
+    // Cloudflare has not listed yet. Its claim predates the request it sent.
+    const release = readRelease(file);
+    const last = release.steps.at(-1);
+    if (last.deployment !== id || !last.traffic.endsWith("@100")) return;
+    if ((await movesByHand(sql, release)).some((move) => move.worker === "web")) return;
+    last.uncontested = true;
+    writeRelease(file, release);
+  },
   rejected: (claim) => reject(environment, claim),
 });
 
@@ -234,8 +244,9 @@ function goTo(environment, version, move, name = "web") {
  * deletes a way back without an answer. `reopen` and every look at a release that is over
  * record one, and from then on that release has failed.
  *
- * A later move by hand stops the deploy here too, but web stays as it is: it serves one
- * version, and a way back could land over that move. The Jobs deploy does not follow.
+ * A manual move after a confirmed promotion stops Jobs but leaves web alone. If the
+ * last step may have overwritten that move, keep the way back so recovery can tell
+ * that this release never finished, even after a retry or a lost rollback reply.
  */
 async function finish(environment, file) {
   const release = readRelease(file);
@@ -243,6 +254,15 @@ async function finish(environment, file) {
   if (release.id) writeRelease(file, { ...release, way: "given up" });
   await withDatabase(databaseConfig(environment), async (sql) => {
     if (release.id) {
+      if (!release.steps.at(-1).uncontested) {
+        const web = (await movesByHand(sql, release)).find((move) => move.worker === "web");
+        if (web) {
+          // Leave reconciliation to recovery. Do not send the old fallback over
+          // an operator decision, or erase the record on a retry of finish.
+          writeRelease(file, { ...release, way: "withdrawn" });
+          throw stopped(web);
+        }
+      }
       await sql`DELETE FROM drizzle.worker_switches WHERE claim = ${release.id} AND answer IS NULL`;
       const kept = await sql`SELECT 1 FROM drizzle.worker_switches WHERE claim = ${release.id}`;
       if (kept.length)
@@ -427,7 +447,9 @@ const withdraw = (environment, file, release) =>
   withDatabase(databaseConfig(environment), async (sql) => {
     const [step] = await sql`SELECT 1 FROM drizzle.worker_switches
       WHERE release = ${release.id} AND claim <> ${release.id} AND deployment IS NULL LIMIT 1`;
-    if (step) return;
+    // A contested finish already gave up sending this fallback. The last step
+    // may still be missing from the list, but the fallback itself cannot land.
+    if (step && release.way !== "withdrawn") return;
     // First: once it is recorded as never sent, nobody expects it to land.
     writeRelease(file, { ...release, way: "withdrawn" });
     await sql`UPDATE drizzle.worker_switches SET deployment = 'never sent' WHERE claim = ${release.id}`;

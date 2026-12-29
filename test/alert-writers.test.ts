@@ -2639,6 +2639,58 @@ echo "node $1 $2" >> "$STUB_LOG"
     await looksEndAt(2, []);
   }, 60_000);
 
+  it.each([
+    "empty list",
+    "lost rollback reply and missing final step",
+    "missing operator deployment",
+  ])(
+    "restores the operator rollback overwritten by the in-flight 100 percent step (%s)",
+    async (scenario) => {
+      watch();
+      const makes = onSwitch;
+      let blind = false;
+      lists = (all, query) => {
+        const visible = asAsked(all, query);
+        if (!blind) return visible;
+        return scenario === "empty list"
+          ? []
+          : visible.filter(
+              ({ versions }) =>
+                shown(versions) !==
+                (scenario === "missing operator deployment" ? "2@100" : STEPS[2]),
+            );
+      };
+      onSwitch = async (versions) => {
+        if (versions === STEPS[2]) {
+          if (scenario !== "lost rollback reply and missing final step") await operatorMovesTo(2);
+          else {
+            status = 502;
+            const move = await rollback("web", 2, current());
+            status = 200;
+            expect(move.output).toContain("did not confirm the switch");
+          }
+          expect(served()).toBe("2@100");
+          blind = true;
+        }
+        return makes(versions);
+      };
+      healthy = () => {
+        blind = false;
+        return true;
+      };
+      const r = await release();
+      expect(r.status).toBe(1);
+      expect(r.output).toContain(BY_HAND);
+      expect(r.log).not.toContain("deploy wrangler.jobs.jsonc");
+      expect((await recover(NEW, "--wait")).status).toBe(0);
+      expect(served()).toBe("2@100");
+      expect(await openSwitches(fixture.client)).toEqual([]);
+      await minutesPass(16);
+      await looksEndAt(2, []);
+    },
+    60_000,
+  );
+
   it("keeps a rollback that was made before the delete of the release's record arrived", async () => {
     watch();
     const { through, arrives } = await breakingNetwork();

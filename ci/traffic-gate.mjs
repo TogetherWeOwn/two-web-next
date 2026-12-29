@@ -134,7 +134,8 @@ export function withClaim(body, claim) {
 /**
  * Runs `command` behind the gate. `move.admit` decides on a switch and returns
  * its recorded claim, `move.accepted` hears which deployment Cloudflare made of it,
- * `move.rejected` that Cloudflare did not make it.
+ * `move.rejected` that Cloudflare did not make it. `move.confirmed` runs only
+ * when the list also shows the expected predecessor immediately before it.
  * With `after`, the id of the deployment the decision was based on, it fails if
  * another one came in between: Cloudflare has no switch on a condition. `replaces`
  * is that id for a move that does not fail then. It is recorded if none came between.
@@ -196,8 +197,10 @@ export async function runGated(environment, move, command) {
         if (listed)
           await record(environment, async (sql) => {
             await recordLanded(sql, [[claim, id]]);
-            if (replaces && listed.before?.id === replaces)
+            if (replaces && listed.before?.id === replaces) {
               await recordReplaced(sql, claim, replaces);
+              await move.confirmed?.(sql, id);
+            }
           });
         if (after && listed?.before && listed.before.id !== after) {
           failed = true;
