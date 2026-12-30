@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -141,11 +141,11 @@ test("requires a production Environment with reviewers and no self-review", () =
 
 const dispatchSha = "a".repeat(40);
 const otherSha = "b".repeat(40);
-function ciEvidence() {
+function ciEvidence(sha = dispatchSha) {
   const run = {
     id: 42,
     run_attempt: 1,
-    head_sha: dispatchSha,
+    head_sha: sha,
     head_branch: "main",
     event: "push",
     path: ".github/workflows/ci.yml",
@@ -161,7 +161,7 @@ function ciEvidence() {
         name,
         run_id: run.id,
         run_attempt: run.run_attempt,
-        head_sha: dispatchSha,
+        head_sha: sha,
         status: "completed",
         conclusion: "success",
       })),
@@ -825,17 +825,19 @@ test("help CLI prints usage without running the gate or touching GITHUB_OUTPUT",
   for (const flag of [
     "--credentials",
     "--version-id",
+    "--rollback",
     "--already-live",
     "--check-migrations",
     "--ordinary-renderer",
   ]) {
     assert.ok(result.stdout.includes(flag), flag);
   }
+  assert.doesNotMatch(result.stdout, /--manual-rollback/);
   assert.equal(result.stderr, "");
   assert.ok(!existsSync(output));
 });
 
-for (const flag of ["--bogus", "--check-migration"]) {
+for (const flag of ["--bogus", "--check-migration", "--manual-rollback"]) {
   test(`unknown flag ${flag} refuses with usage instead of running the gate`, () => {
     const result = spawnSync(process.execPath, ["ci/production-deploy-gate.mjs", flag], {
       env: {},
@@ -1729,13 +1731,19 @@ test("pending migrations stop the promotion with a migrator-blocked error (CLI)"
   assert.match(gate, /least-privilege migrator/);
 });
 
-function spawnGateCli(args, env, stub) {
+function spawnGateCli(args, env, stub, nodeArgs = []) {
   const dir = mkdtempSync(join(tmpdir(), "gate-cli-"));
   const output = join(dir, "output");
   try {
     const result = spawnSync(
       process.execPath,
-      ["--import", "./ci/test-fetch-stub.mjs", "ci/production-deploy-gate.mjs", ...args],
+      [
+        "--import",
+        "./ci/test-fetch-stub.mjs",
+        ...nodeArgs,
+        "ci/production-deploy-gate.mjs",
+        ...args,
+      ],
       {
         env: {
           GITHUB_OUTPUT: output,
@@ -1749,6 +1757,82 @@ function spawnGateCli(args, env, stub) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function runWithGreenCi(args) {
+  // Match the gate's checkout lookup when the CI container runs as a different user.
+  const sha = execFileSync("git", ["-c", `safe.directory=${process.cwd()}`, "rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
+  const { runs, jobs, current } = ciEvidence(sha);
+  const stubs = [
+    { match: "/environments/production", body: protectedEnvironment },
+    { match: "/workflows/ci.yml/runs", body: runs },
+    { match: "/runs/42/jobs", body: jobs },
+    { match: "/runs/42", body: current },
+    { match: "/commits/", body: { commit: { committer: { date: "2025-12-01T00:00:00Z" } } } },
+    { match: "/workflows/e2e-staging.yml/runs", body: { total_count: 0, workflow_runs: [] } },
+    { match: "/up", body: { revision: { commit: sha } } },
+    { match: "/runs/99", status: 503 },
+  ];
+  const env = {
+    ...enabled,
+    DEPLOY_SHA: sha,
+    ROLLBACK_ENVIRONMENT: "production",
+    STAGING_E2E_RUN_ID: "99",
+  };
+  const trace = `
+    const stub = fetch;
+    globalThis.fetch = (...args) => {
+      console.error("FETCH");
+      return stub(...args);
+    };
+  `;
+  return spawnGateCli(args, env, stubs, [
+    "--import",
+    `data:text/javascript,${encodeURIComponent(trace)}`,
+  ]);
+}
+
+test("gate CLI accepts no arguments and a production rollback with matching CI", () => {
+  for (const [args, success] of [
+    [[], /^Production dispatch, .*exact-SHA CI checks passed/],
+    [["--rollback"], /^production rollback request and exact-SHA CI checks passed/],
+  ]) {
+    const result = runWithGreenCi(args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, success);
+    assert.match(result.stderr, /FETCH/);
+  }
+});
+
+test("gate CLI with one ledger directory reaches the pinned run lookup", () => {
+  const result = runWithGreenCi(["--fetch-passive-ledgers", "ledger dir"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Passive ledger lookup failed \(HTTP 503\)/);
+});
+
+for (const args of [
+  [""],
+  ["word"],
+  ["", "--manual-rollback"],
+  ["word", "--bogus"],
+  ["--help", ""],
+  ["--rollback", "--bogus"],
+  ["--already-live", "extra"],
+  ["--fetch-passive-ledgers"],
+  ["--fetch-passive-ledgers", ""],
+  ["--fetch-passive-ledgers", "--bogus"],
+  ["--fetch-passive-ledgers", "dir", "extra"],
+]) {
+  test(`gate CLI rejects ${JSON.stringify(args)} before reads or writes`, () => {
+    const result = runWithGreenCi(args);
+    assert.equal(result.status, 2, result.stdout || result.stderr);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /^Usage: node ci\/production-deploy-gate\.mjs/);
+    assert.doesNotMatch(result.stderr, /FETCH|::error::/);
+    assert.equal(result.written, "");
+  });
 }
 
 test("ordinary renderer CLI admits a Hono homepage and refuses Kit or unproven responses", () => {
