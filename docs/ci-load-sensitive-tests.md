@@ -25,8 +25,8 @@ merge groups can use Boat during overflow. Other runs use GitHub-hosted
 The vitest defaults detect hangs; they are not performance budgets. Prefer the
 default to a per-test limit. Add a per-test limit only when the limit is the
 behavior under test, and list it below. `ci/check-test-timeout-ledger.mjs`
-checks the list (`npm run ledger:timeouts:selftest && npm run ledger:timeouts`);
-CI does not run it:
+checks the list. Install both packages with `make deps`, then run
+`npm run ledger:timeouts:selftest && npm run ledger:timeouts`. CI does not run it:
 
 - Scope: every Vitest config (`vitest.config.*`, `vitest.<name>.config.*`, a
   `vite.config.*` with a `test` block, and any `vitest --config` target in the
@@ -42,16 +42,48 @@ CI does not run it:
   or `await mkdtemp(join(root, ...))` (the `node:fs/promises` form),
   where `root` is `tmpdir()`, a harness-owned `process.env.PAPERCLIP_RUN_SCRATCH_DIR`
   or `process.env.PAPERCLIP_SCRATCH_DIR`, or an alias/`??`/`||` fallback containing
-  only those roots (temporary generated bundles are not traversed; arbitrary
-  environment roots and source-directory fallbacks fail closed), `data:text/javascript;base64,`
+  only those roots (arbitrary environment roots and source-directory
+  fallbacks fail closed), `data:text/javascript;base64,`
   template-literal specifiers, and a `createRequire` call inside a `__require` wrapper that throws
   unless its single argument is included in a literal array of Node built-ins
   and never reassigns or shadows that argument.
   Statically resolved source paths assigned from `fileURLToPath(new URL(...,
   import.meta.url).href)` to a local and passed through `pathToFileURL(...).href`
-  remain in the relative import walk. Non-relative imports
+  remain in the relative import walk.
+  The two Vitest configs map `cloudflare:workers` to
+  `test/helpers/cloudflare-workers.ts`. The checker verifies each mapping and
+  follows the helper and its exports. Other resolve aliases fail closed.
+  It follows the web package's `#lib/*.ts` imports and Kit's internal server
+  mapping. It treats Kit's `$app/server` and two compiler entry points as
+  dependencies. The `kitApp` and `sitePages` imports must use Vitest's `inject`
+  and a matching global setup that provides a temporary build output.
+  A temporary path alone says nothing about the bundle's imports. When a suite
+  loads an injected bundle, temporary file or generated data URL, the checker
+  also looks for Vitest imports and globals in repository JavaScript and
+  TypeScript modules, follows consumers of re-exported test APIs, and scans
+  those modules and their dependencies under the same rules. Discovery uses
+  Git to list tracked files still on disk and untracked files that Git does
+  not ignore. This leaves out nested worktrees and ignored build, dev server
+  and report output. Explicit imports and suite includes still count, even
+  in ignored directories. Source archives also need Git installed. The
+  checker uses a temporary empty index and applies the archive's ignore rules.
+  The checker resolves relative imports to the same file with or without a
+  URL query or fragment. Discovery follows paths inside URLs and template
+  strings with constant substitutions. For computed paths it also traces
+  possible registrations back to dynamic imports, `require` and locally named
+  `createRequire` loaders. It matches the names read from these loaders
+  against Vitest APIs and repository re-exports, even when a caller forwards
+  the arguments or constructs options at runtime. It also checks callbacks,
+  numeric limits and imported options. The usual non-literal import check
+  still applies. This conservative scan can flag an unrelated loader that
+  uses the same export name or a helper that a particular build leaves out.
+  Remove unused limits. For an intentional limit, make the source reachable
+  from the suite through an ordinary import or include before adding its pin.
+  The ledger does not execute builders or interpret arbitrary JavaScript
+  synthesized at runtime.
+  Other non-relative imports
   must be Node built-ins, `vitest`, or packages declared by a package manifest
-  or present in the corresponding npm lockfile; package-import aliases and packages absent
+  or present in the corresponding npm lockfile. Unsupported package-import aliases and packages absent
   from both fail closed because they could hide test APIs or helpers. Calls
   from declared or lockfile-resolved packages are treated as test APIs only
   when the resolved imported/member name exactly matches `it`, `test`,

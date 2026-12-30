@@ -21,14 +21,19 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { builtinModules } from "node:module";
 import { join, resolve, dirname, normalize, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@babel/parser";
+import { isFunction, isModuleSpecifier, isNodesEquivalent } from "@babel/types";
+import traverse from "@babel/traverse";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LEDGER_REL = "docs/ci-load-sensitive-tests.md";
+const WORKERS_HELPER = "test/helpers/cloudflare-workers.ts";
+const KIT_PACKAGE = "web/node_modules/@sveltejs/kit";
 const DEFAULT_TIMEOUT_MS = 30_000;
 // Vitest exports that take a per-test limit, and the `vi` utility (also
 // exported as `vitest`) whose setConfig() can lower it.
@@ -219,34 +224,36 @@ function fileUrlPathArgument(scope, expression) {
     keyName(node.property, node.computed) !== "href" ||
     node.object.type !== "CallExpression" ||
     node.object.callee.type !== "Identifier" ||
-    !scope.ast.program.body.some(
-      (statement) =>
-        statement.type === "ImportDeclaration" &&
-        ["node:url", "url"].includes(statement.source.value) &&
-        statement.specifiers.some(
-          (specifier) =>
-            specifier.local.name === node.object.callee.name &&
-            keyName(specifier.imported) === "pathToFileURL",
-        ),
-    ) ||
-    keyName(node.object.callee) !== node.object.callee.name
+    importedName(scope, node.object.callee, "node:url") !== "pathToFileURL"
   )
     return undefined;
   return node.object.arguments[0];
 }
 
-function importedName(scope, local, source) {
-  for (const statement of scope.ast.program.body) {
-    if (
-      statement.type !== "ImportDeclaration" ||
-      ![source, source.replace(/^node:/, "")].includes(statement.source.value)
-    )
-      continue;
-    for (const specifier of statement.specifiers)
-      if (specifier.local.name === local)
-        return specifier.type === "ImportSpecifier" ? keyName(specifier.imported) : "*";
+function referenceBinding(scope, node) {
+  if (!scope.references) {
+    scope.references = new Map();
+    traverse(scope.ast, {
+      ReferencedIdentifier(path) {
+        scope.references.set(path.node, path.scope.getBinding(path.node.name));
+      },
+    });
   }
-  return undefined;
+  return scope.references.get(node);
+}
+
+function importedName(scope, local, source) {
+  const binding = referenceBinding(scope, local);
+  if (!binding?.constant || binding.kind !== "module") return undefined;
+  const { node, parent } = binding.path;
+  if (
+    parent.type !== "ImportDeclaration" ||
+    parent.importKind === "type" ||
+    node.importKind === "type" ||
+    ![source, source.replace(/^node:/, "")].includes(parent.source.value)
+  )
+    return undefined;
+  return node.type === "ImportSpecifier" ? keyName(node.imported) : "*";
 }
 
 function isScratchRoot(scope, expression, seen = new Set(), at = expression?.start ?? Infinity) {
@@ -254,7 +261,7 @@ function isScratchRoot(scope, expression, seen = new Set(), at = expression?.sta
   if (node?.type === "Identifier") {
     if (seen.has(node.name)) return false;
     seen.add(node.name);
-    const bindings = bindingsAt(scope, node.name, at);
+    const bindings = pathInitializers(scope, node, at);
     return (
       bindings.length > 0 && bindings.every((init) => isScratchRoot(scope, init, new Set(seen), at))
     );
@@ -272,19 +279,18 @@ function isScratchRoot(scope, expression, seen = new Set(), at = expression?.sta
     node.object.type === "MemberExpression" &&
     keyName(node.object.property, node.object.computed) === "env" &&
     node.object.object.type === "Identifier" &&
-    node.object.object.name === "process"
+    node.object.object.name === "process" &&
+    (!referenceBinding(scope, node.object.object) ||
+      importedName(scope, node.object.object, "node:process") === "*")
   )
     return true;
   if (node?.type !== "CallExpression" || node.arguments.length !== 0) return false;
-  if (
-    node.callee.type === "Identifier" &&
-    importedName(scope, node.callee.name, "node:os") === "tmpdir"
-  )
+  if (node.callee.type === "Identifier" && importedName(scope, node.callee, "node:os") === "tmpdir")
     return true;
   return (
     node.callee.type === "MemberExpression" &&
     node.callee.object.type === "Identifier" &&
-    importedName(scope, node.callee.object.name, "node:os") === "*" &&
+    importedName(scope, node.callee.object, "node:os") === "*" &&
     keyName(node.callee.property, node.callee.computed) === "tmpdir"
   );
 }
@@ -312,6 +318,24 @@ function bindingsAt(scope, name, at) {
   return bindings.filter((init) => init.start === lastStart);
 }
 
+function pathInitializers(scope, node, at) {
+  if (!scope.isBundleProvider) return bindingsAt(scope, node.name, at);
+
+  // A later assignment may never run. Check the declaration and every write
+  // to this binding, including writes in closures.
+  const binding = referenceBinding(scope, node);
+  if (!binding?.path.isVariableDeclarator()) return [];
+  const { id, init } = binding.path.node;
+  if (id.type !== "Identifier" || !init) return [];
+  const values = [init];
+  for (const write of binding.constantViolations) {
+    if (!write.isAssignmentExpression({ operator: "=" }) || !write.get("left").isIdentifier())
+      return [];
+    values.push(write.node.right);
+  }
+  return values;
+}
+
 function isTemporaryOutput(
   scope,
   expression,
@@ -323,14 +347,14 @@ function isTemporaryOutput(
   if (node?.type === "Identifier") {
     if (seen.has(node.name)) return false;
     seen.add(node.name);
-    const bindings = bindingsAt(scope, node.name, at);
+    const bindings = pathInitializers(scope, node, at);
     return (
       bindings.length > 0 &&
       bindings.every((init) => isTemporaryOutput(scope, init, new Set(seen), at))
     );
   }
   if (node?.type !== "CallExpression" || node.callee.type !== "Identifier") return false;
-  const callee = node.callee.name;
+  const callee = node.callee;
   const mkdtempCall =
     importedName(scope, callee, "node:fs") === "mkdtempSync" ||
     importedName(scope, callee, "node:fs/promises") === "mkdtemp";
@@ -339,7 +363,7 @@ function isTemporaryOutput(
     node.arguments.length === 1 &&
     node.arguments[0].type === "CallExpression" &&
     node.arguments[0].callee.type === "Identifier" &&
-    importedName(scope, node.arguments[0].callee.name, "node:path") === "join" &&
+    importedName(scope, node.arguments[0].callee, "node:path") === "join" &&
     isScratchRoot(scope, node.arguments[0].arguments[0]) &&
     node.arguments[0].arguments.slice(1).every(isSafePathSegment)
   )
@@ -362,19 +386,7 @@ function sourceFileURLSpecifier(scope, expression) {
   for (const candidate of candidates) {
     const init = unwrap(candidate);
     if (init?.type !== "CallExpression" || init.callee.type !== "Identifier") continue;
-    if (
-      !scope.ast.program.body.some(
-        (statement) =>
-          statement.type === "ImportDeclaration" &&
-          ["node:url", "url"].includes(statement.source.value) &&
-          statement.specifiers.some(
-            (specifier) =>
-              specifier.local.name === init.callee.name &&
-              keyName(specifier.imported) === "fileURLToPath",
-          ),
-      )
-    )
-      continue;
+    if (importedName(scope, init.callee, "node:url") !== "fileURLToPath") continue;
     const url = unwrap(init.arguments[0]);
     const href =
       url?.type === "MemberExpression" && keyName(url.property, url.computed) === "href"
@@ -384,6 +396,8 @@ function sourceFileURLSpecifier(scope, expression) {
       href?.type === "NewExpression" &&
       href.callee.type === "Identifier" &&
       href.callee.name === "URL" &&
+      (!referenceBinding(scope, href.callee) ||
+        importedName(scope, href.callee, "node:url") === "URL") &&
       href.arguments[0]?.type === "StringLiteral" &&
       isImportMetaUrl(href.arguments[1])
     )
@@ -405,34 +419,96 @@ function isGeneratedBundleImport(scope, expression) {
   return bindings.length > 0 && bindings.every(isDataBundle);
 }
 
-function moduleScope(file, source) {
-  const ast = syntax(source, file);
-  const scope = {
-    file,
-    ast,
-    imports: new Map(),
-    bindings: new Map(),
-    exports: new Map(),
-    stars: [],
-    loads: [],
-  };
-  const bind = (name, init) =>
-    scope.bindings.set(name, [...(scope.bindings.get(name) ?? []), init]);
-  const bindPattern = (pattern, init) => {
-    if (pattern.type === "Identifier") bind(pattern.name, init);
-    else if (pattern.type === "AssignmentPattern") {
-      bindPattern(pattern.left, init);
-      bindPattern(pattern.left, pattern.right);
-    } else if (pattern.type === "ObjectPattern") {
-      for (const prop of pattern.properties) {
-        const key = prop.type === "ObjectProperty" ? keyName(prop.key, prop.computed) : undefined;
-        if (key !== undefined) bindPattern(prop.value, member(init, key));
-      }
-    } else if (pattern.type === "ArrayPattern") {
-      for (const [index, element] of pattern.elements.entries())
-        if (element) bindPattern(element, member(init, String(index)));
-    }
-  };
+function injectedBundle(scope, node) {
+  if (
+    node?.type !== "CallExpression" ||
+    node.callee.name !== "inject" ||
+    node.arguments.length !== 1 ||
+    !["kitApp", "sitePages"].includes(node.arguments[0].value)
+  )
+    return;
+  if (importedName(scope, node.callee, "vitest") === "inject") return node.arguments[0].value;
+}
+
+function verifyBundleProvider(ctx, scope, key) {
+  const site = key === "sitePages";
+  const field = site ? "url" : "path";
+  const build = site ? "buildSitePages" : "buildKitApp";
+  const source = site ? "./helpers/site-pages" : "../ci/kit-fixture-worker";
+  const setup = scope.ast.program.body.find(
+    (item) => item.type === "ExportDefaultDeclaration",
+  )?.declaration;
+  const expected = syntax(`async function setup(project) {
+    const { ${field}, cleanup } = await ${build}();
+    project.provide("${key}", ${field});
+    return cleanup;
+  }`).program.body[0];
+  if (
+    setup?.params?.[0]?.name !== "project" ||
+    !isNodesEquivalent(setup.body, expected.body) ||
+    importedName(scope, setup.body.body[0].declarations[0].init.argument.callee, source) !== build
+  )
+    throw new Error(`${scope.file}: unverified bundle provider for ${key}`);
+
+  const builder = { ...ctx.load(ctx.resolve(scope.file, source)), isBundleProvider: true };
+  const outputs = [];
+  traverse(builder.ast, {
+    ReturnStatement(path) {
+      const fn = path.getFunctionParent();
+      if (fn?.node.id?.name === build && fn.parentPath.isExportNamedDeclaration())
+        outputs.push(path.node.argument);
+    },
+  });
+  const result = outputs[0];
+  const prop = result?.properties?.[0];
+  if (
+    outputs.length !== 1 ||
+    result?.type !== "ObjectExpression" ||
+    result.properties.length !== 2 ||
+    prop?.type !== "ObjectProperty" ||
+    prop.computed ||
+    prop.key.name !== field ||
+    result.properties[1].key?.name !== "cleanup" ||
+    !isTemporaryOutput(builder, site ? fileUrlPathArgument(builder, prop.value) : prop.value)
+  )
+    throw new Error(`${builder.file}: ${key} must be a temporary bundle`);
+}
+
+function verifyBundleProviders(ctx, globalSetup, reachable) {
+  if (!ctx.bundles.size) return;
+  const providers = new Set();
+  for (const file of reachable) {
+    const scope = ctx.load(file);
+    visit(scope.ast, (node) => {
+      if (!CALL.has(node.type) || keyName(node.callee.property, node.callee.computed) !== "provide")
+        return;
+      const key = keyName(node.arguments[0], true);
+      if (key !== undefined && !ctx.bundles.has(key)) return;
+      if (!globalSetup.has(file) || providers.has(key) || !key)
+        throw new Error(`${file}: ambiguous bundle provider`);
+      verifyBundleProvider(ctx, scope, key);
+      providers.add(key);
+    });
+  }
+  for (const key of ctx.bundles)
+    if (!providers.has(key)) throw new Error(`no verified globalSetup bundle provider for ${key}`);
+}
+
+function isKitCompilerImport(scope, node) {
+  if (scope.file !== "ci/kit-fixture-worker.ts") return false;
+  const matches = ["config", "sync/create_manifest_data"].some((part) =>
+    isNodesEquivalent(
+      node,
+      syntax(`new URL("../${KIT_PACKAGE}/src/core/${part}/index.js", import.meta.url).href`).program
+        .body[0].expression,
+    ),
+  );
+  return matches && !referenceBinding(scope, node.object.callee);
+}
+
+// Discovery matches the factory call at the loader's lexical binding. The
+// normal module scan also needs the local names and rejects ambiguous uses.
+function requireLoaders(ast) {
   const createRequireNames = new Set();
   const createRequireNamespaces = new Set();
   for (const statement of ast.program.body) {
@@ -448,8 +524,8 @@ function moduleScope(file, source) {
         createRequireNamespaces.add(specifier.local.name);
     }
   }
-  const createRequireBindings = new Set();
-  scope.createRequireBindings = createRequireBindings;
+  const loaders = new Map();
+  let unverified = false;
   visit(ast, (node) => {
     if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && node.init) {
       const init = node.init.type === "AwaitExpression" ? node.init.argument : node.init;
@@ -494,7 +570,7 @@ function moduleScope(file, source) {
         )
           hasFactory = true;
       });
-      if (hasFactory) throw new Error(`${file}: createRequire source is not statically verifiable`);
+      if (hasFactory) unverified = true;
       const moduleObject =
         (init.type === "CallExpression" &&
           init.callee.type === "Identifier" &&
@@ -516,20 +592,51 @@ function moduleScope(file, source) {
       createRequireNames.add(target.name);
       return;
     }
-    if (init.type === "Identifier" && init.name === "createRequire")
-      throw new Error(`${file}: createRequire source is not statically verifiable`);
-    if (looksLikeCreateRequireFactory(init))
-      throw new Error(`${file}: createRequire source is not statically verifiable`);
+    if (looksLikeCreateRequireFactory(init)) unverified = true;
     if (!["CallExpression", "OptionalCallExpression"].includes(init.type)) return;
-    if (isCreateRequireFactory(init.callee)) createRequireBindings.add(target.name);
-    else if (looksLikeCreateRequireFactory(init.callee))
-      throw new Error(`${file}: createRequire source is not statically verifiable`);
+    if (isCreateRequireFactory(init.callee)) loaders.set(init, target.name);
+    else if (looksLikeCreateRequireFactory(init.callee)) unverified = true;
   };
   visit(ast, (node) => {
     if (node.type === "VariableDeclarator") markCreateRequireBinding(node.id, node.init);
     else if (node.type === "AssignmentExpression" && node.operator === "=")
       markCreateRequireBinding(node.left, node.right);
   });
+  return { loaders, unverified };
+}
+
+function moduleScope(file, source, bundles) {
+  const ast = syntax(source, file);
+  const scope = {
+    file,
+    ast,
+    imports: new Map(),
+    bindings: new Map(),
+    exports: new Map(),
+    stars: [],
+    loads: [],
+  };
+  const bind = (name, init) =>
+    scope.bindings.set(name, [...(scope.bindings.get(name) ?? []), init]);
+  const bindPattern = (pattern, init) => {
+    if (pattern.type === "Identifier") bind(pattern.name, init);
+    else if (pattern.type === "AssignmentPattern") {
+      bindPattern(pattern.left, init);
+      bindPattern(pattern.left, pattern.right);
+    } else if (pattern.type === "ObjectPattern") {
+      for (const prop of pattern.properties) {
+        const key = prop.type === "ObjectProperty" ? keyName(prop.key, prop.computed) : undefined;
+        if (key !== undefined) bindPattern(prop.value, member(init, key));
+      }
+    } else if (pattern.type === "ArrayPattern") {
+      for (const [index, element] of pattern.elements.entries())
+        if (element) bindPattern(element, member(init, String(index)));
+    }
+  };
+  const { loaders, unverified } = requireLoaders(ast);
+  if (unverified) throw new Error(`${file}: createRequire source is not statically verifiable`);
+  const createRequireBindings = new Set(loaders.values());
+  scope.createRequireBindings = createRequireBindings;
   const parents = new Map();
   visitWithParent(ast, (node, parent) => parents.set(node, parent));
   visitWithParent(ast, (node, parent) => {
@@ -585,8 +692,18 @@ function moduleScope(file, source) {
     if (importSource !== undefined) {
       const specifier = keyName(importSource, true);
       if (specifier !== undefined) scope.loads.push(specifier);
-      else if (isGeneratedBundleImport(scope, importSource)) return;
+      else if (isGeneratedBundleImport(scope, importSource)) scope.generated = true;
       else {
+        const key = bundles && injectedBundle(scope, importSource);
+        if (key) {
+          scope.generated = true;
+          bundles.add(key);
+          return;
+        }
+        if (isKitCompilerImport(scope, importSource)) {
+          scope.loads.push("@sveltejs/kit");
+          return;
+        }
         const source = sourceFileURLSpecifier(scope, importSource);
         if (source) scope.loads.push(source);
         else throw new Error(`${file}: dynamic module specifier is not statically verifiable`);
@@ -636,17 +753,24 @@ function moduleScope(file, source) {
   return scope;
 }
 
-// Loads each repo module once, and resolves a relative specifier the way Vite
-// does here: the exact file, a .ts source written as .js, an extension-less
-// path, or a directory index. Only vitest itself among packages is an API.
-function project(root) {
+// Strip URL suffixes only on relative paths. A leading # denotes a package import.
+function relativeImportPath(specifier) {
+  return /^\.\.?\//.test(specifier) ? specifier.split(/[?#]/, 1)[0] : undefined;
+}
+
+function project(root, { workers, globalSetup } = {}) {
+  const bundles = globalSetup && new Set();
   const modules = new Map();
   return {
     root,
+    bundles,
     load(file, source) {
       if (!modules.has(file)) {
         try {
-          modules.set(file, moduleScope(file, source ?? readFileSync(join(root, file), "utf8")));
+          modules.set(
+            file,
+            moduleScope(file, source ?? readFileSync(join(root, file), "utf8"), bundles),
+          );
         } catch (error) {
           throw new Error(`cannot read/parse ${file}: ${error.message}`);
         }
@@ -654,8 +778,33 @@ function project(root) {
       return modules.get(file);
     },
     resolve(from, specifier) {
-      if (!/^\.\.?\//.test(specifier)) return undefined;
-      const base = normalize(join(dirname(from), specifier.replace(/\?.*$/, "")));
+      if (workers && specifier === "cloudflare:workers") return WORKERS_HELPER;
+      if (specifier.startsWith("#lib/") && packageRoot(root, dirname(from)) === "web") {
+        const { imports } = JSON.parse(readFileSync(join(root, "web/package.json"), "utf8"));
+        if (
+          imports?.["#lib/*"] === "./src/lib/*" &&
+          Object.keys(imports).length === 1 &&
+          /^#lib\/(?:[\w-]+\/)*[\w-]+\.ts$/.test(specifier)
+        )
+          return join("web/src/lib", specifier.slice(5));
+      }
+      if (specifier === "#internal" && from.startsWith(`${KIT_PACKAGE}/src/`)) {
+        const { imports } = JSON.parse(
+          readFileSync(join(root, KIT_PACKAGE, "package.json"), "utf8"),
+        );
+        const server = "./src/exports/internal/server/index.js";
+        const internal = imports?.["#internal"];
+        if (
+          internal?.default === server &&
+          internal.workerd === server &&
+          internal.browser === "./src/exports/internal/client.js" &&
+          Object.keys(internal).length === 3
+        )
+          return join(KIT_PACKAGE, server);
+      }
+      const path = relativeImportPath(specifier);
+      if (!path) return undefined;
+      const base = normalize(join(dirname(from), path));
       return [
         base,
         base.replace(/\.([cm]?)js(x?)$/, ".$1ts$2"),
@@ -679,7 +828,10 @@ function values(ctx, scope, expression, stack = new Set()) {
     case "MemberExpression":
     case "OptionalMemberExpression": {
       const key = keyName(node.property, node.computed);
-      if (key === undefined) return [];
+      if (key === undefined)
+        return values(ctx, scope, node.object, stack).some((value) => value.global)
+          ? [{ computedGlobal: true }]
+          : [];
       return values(ctx, scope, node.object, stack).flatMap((value) => {
         if (value.global) return API_GLOBALS.has(key) ? [{ vitest: key }] : [];
         if (value.literal) return literalMember(ctx, value.scope, value.literal, key, stack);
@@ -710,6 +862,8 @@ function values(ctx, scope, expression, stack = new Set()) {
     case "AwaitExpression":
       return values(ctx, scope, node.argument, stack);
     case "AssignmentExpression":
+      if (["??=", "||=", "&&="].includes(node.operator))
+        return [node.left, node.right].flatMap((side) => values(ctx, scope, side, stack));
       return values(ctx, scope, node.right, stack);
     case "TaggedTemplateExpression":
       return values(ctx, scope, node.tag, stack);
@@ -727,6 +881,9 @@ function values(ctx, scope, expression, stack = new Set()) {
 }
 
 function literalMember(ctx, scope, literal, key, stack) {
+  const lookup = `${scope.file}\0member ${literal.start}:${key}`;
+  if (stack.has(lookup)) return [];
+  stack = new Set(stack).add(lookup);
   if (literal.type === "ArrayExpression") {
     const spread = literal.elements.some((element) => element?.type === "SpreadElement");
     return (spread ? literal.elements : [literal.elements[Number(key)]]).flatMap((element) =>
@@ -759,11 +916,16 @@ function nameValues(ctx, scope, name, stack) {
 
 function exportValues(ctx, scope, source, name, stack) {
   if (source === "vitest") return [{ vitest: name }];
-  if (!/^\.\.?\//.test(source))
-    return BUILTIN_IMPORTS.has(source) ? [] : [{ external: source, name }];
   const file = ctx.resolve(scope.file, source);
+  if (!file && !/^\.\.?\//.test(source))
+    return BUILTIN_IMPORTS.has(source) ? [] : [{ external: source, name }];
+  if (!file) return [];
+  return moduleExportValues(ctx, file, name, stack);
+}
+
+function moduleExportValues(ctx, file, name, stack) {
   const key = `${file}\0export ${name}`;
-  if (!file || stack.has(key)) return [];
+  if (stack.has(key)) return [];
   stack.add(key);
   const target = ctx.load(file);
   const entry = target.exports.get(name);
@@ -925,6 +1087,10 @@ function scanModule(ctx, scope) {
         `${scope.file}:${node.loc.start.line}: dynamic computed test API access is not statically verifiable`,
       );
     const callee = values(ctx, scope, node.callee);
+    if (node.callee.type === "Identifier" && callee.some((value) => value.computedGlobal))
+      throw new Error(
+        `${scope.file}:${node.loc.start.line}: dynamic computed test API access is not statically verifiable`,
+      );
     const testApi = callee.some((value) => TEST_API.has(value.vitest));
     const setConfig = callee.some((value) => value.vitest === SET_CONFIG);
     const configInvocation =
@@ -1004,6 +1170,12 @@ const BUILTIN_IMPORTS = new Set([
 
 function isDeclaredExternalImport(root, file, specifier) {
   if (BUILTIN_IMPORTS.has(specifier)) return true;
+  if (
+    specifier === "$app/server" &&
+    file === "web/src/lib/server/site-page.ts" &&
+    packageRoot(root, dirname(file)) === "web"
+  )
+    return isDeclaredExternalImport(root, file, "@sveltejs/kit");
   if (specifier.startsWith("#")) return false;
   const packageName = specifier.startsWith("@")
     ? specifier.split("/").slice(0, 2).join("/")
@@ -1113,7 +1285,59 @@ function configRootMatchesPackage(root, config, base, ast, expression) {
   return configured === cwd;
 }
 
+function workersAlias(config, ast) {
+  if (!["vitest.config.ts", "tier0/vitest.config.ts"].includes(config)) return;
+  const tier0 = config === "tier0/vitest.config.ts";
+  const declared = (name, source) =>
+    ast.program.body.some(
+      (node) =>
+        node.type === "ImportDeclaration" &&
+        node.source.value === source &&
+        node.importKind !== "type" &&
+        node.specifiers.some(
+          (spec) =>
+            spec.type === "ImportSpecifier" &&
+            spec.importKind !== "type" &&
+            spec.local.name === name &&
+            spec.imported.name === name,
+        ),
+    );
+  if (!declared("resolve", "node:path") || !declared("defineConfig", "vitest/config")) return;
+  if (tier0) {
+    const root = syntax('const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");')
+      .program.body[0];
+    if (
+      !declared("dirname", "node:path") ||
+      !declared("fileURLToPath", "node:url") ||
+      !ast.program.body.some((node) => isNodesEquivalent(node, root))
+    )
+      return;
+  }
+  const call = ast.program.body.find(
+    (node) => node.type === "ExportDefaultDeclaration",
+  )?.declaration;
+  if (
+    call?.type !== "CallExpression" ||
+    call.callee.name !== "defineConfig" ||
+    call.arguments.length !== 1
+  )
+    return;
+  const options = call.arguments[0];
+  if (options.type !== "ObjectExpression") return;
+  const tests = options.properties.filter((prop) => keyName(prop.key, prop.computed) === "test");
+  if (tests.length !== 1 || tests[0].value?.type !== "ObjectExpression") return;
+  const resolutions = options.properties.filter(
+    (prop) => keyName(prop.key, prop.computed) === "resolve",
+  );
+  const expected = syntax(
+    `({ resolve: { alias: { "cloudflare:workers": resolve(${tier0 ? "repoRoot" : "import.meta.dirname"}, "${WORKERS_HELPER}") } } })`,
+  ).program.body[0].expression.properties[0];
+  if (resolutions.length === 1 && isNodesEquivalent(resolutions[0], expected))
+    return resolutions[0].value.properties[0];
+}
+
 function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
+  const alias = hasTestBlock && base === "." && workersAlias(config, ast);
   const importedNames = new Map();
   const importedNamespaces = new Map();
   const importedDefaults = new Map();
@@ -1233,7 +1457,8 @@ function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
       throw new Error(`${config}: computed config option keys must be static`);
     if (
       hasTestBlock &&
-      node.type === "ObjectProperty" &&
+      ["ObjectProperty", "ObjectMethod"].includes(node.type) &&
+      node !== alias &&
       keyName(node.key, node.computed) === "alias"
     )
       throw new Error(`${config}: resolve aliases are not statically supported`);
@@ -1250,12 +1475,11 @@ function verifyConfigRoots(root, config, base, ast, hasTestBlock) {
     )
       throw new Error(`${config}: configured Vitest root must match the config package root`);
   });
+  return Boolean(alias);
 }
 
 function listTestFiles(root) {
-  const files = new Set();
-  const setupFileRoots = new Set();
-  const globalSetupRoots = new Set();
+  const suites = [];
   const discovered = configFiles(root);
   for (const config of discovered.files) {
     const ast = syntax(readFileSync(join(root, config), "utf8"), config);
@@ -1276,7 +1500,10 @@ function listTestFiles(root) {
       continue;
     }
     if (blocks.length === 0) throw new Error(`${config} has no literal test block`);
-    verifyConfigRoots(root, config, base, ast, true);
+    const workers = verifyConfigRoots(root, config, base, ast, true);
+    const files = new Set(workers ? [WORKERS_HELPER] : []);
+    const setupFileRoots = new Set();
+    const globalSetupRoots = new Set();
     const packagePath = resolve(root, base);
     for (const { block, parent } of blocks) {
       if (parent?.type === "ObjectExpression") {
@@ -1407,12 +1634,308 @@ function listTestFiles(root) {
       if (matched.length === 0) throw new Error(`${config}: test.include matches no file`);
       for (const file of matched) files.add(normalize(join(base, file)));
     }
+    suites.push({
+      workers,
+      files: [...files].sort(),
+      setupFiles: setupFileRoots,
+      globalSetup: globalSetupRoots,
+    });
   }
-  if (files.size === 0) throw new Error("no Vitest config with a test.include scope");
-  return { files: [...files].sort(), setupFiles: setupFileRoots, globalSetup: globalSetupRoots };
+  if (!suites.some((suite) => suite.files.length))
+    throw new Error("no Vitest config with a test.include scope");
+  return suites;
 }
 
-function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
+function ledgerGit(cwd, ...args) {
+  // Hooks can export paths into a different checkout, including its index.
+  const env = { ...process.env };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
+    delete env[key];
+  return execFileSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+}
+
+function repositoryModules(root) {
+  // Archives have no index. Use an empty one outside the source tree so
+  // Git still applies the checkout's ignore rules and skips nested repos.
+  const scratch = existsSync(join(root, ".git"))
+    ? undefined
+    : mkdtempSync(join(tmpdir(), "ledger-git-"));
+  try {
+    if (scratch) ledgerGit(root, "init", "--bare", "--quiet", scratch);
+    const files = ledgerGit(
+      root,
+      ...(scratch ? [`--git-dir=${scratch}`, `--work-tree=${resolve(root)}`] : []),
+      "ls-files",
+      "-z",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+    );
+    // Conflicts can list the same path at multiple stages. A tracked file
+    // removed from disk stays in the index until the deletion is staged.
+    return new Set(
+      files
+        .split("\0")
+        .filter(
+          (file) =>
+            CODE.test(file) &&
+            !/\.d\.[cm]?ts$/.test(file) &&
+            statSync(join(root, file), { throwIfNoEntry: false })?.isFile(),
+        ),
+    );
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+// A generated dependency can use a computed global for shared state or
+// typed-array constructors. Follow local aliases before ruling out a call.
+function onlyStorageOrConstruction(path) {
+  const parent = path.parent;
+  if (parent.type === "NewExpression") return parent.callee === path.node;
+  const key = path.get("property").resolve();
+  if (
+    key.isCallExpression() &&
+    key.get("callee").matchesPattern("Symbol.for") &&
+    !key.scope.getBinding("Symbol")
+  )
+    return true;
+  if (parent.type !== "VariableDeclarator" || parent.id.type !== "Identifier") return false;
+  const binding = path.scope.getBinding(parent.id.name);
+  return (
+    binding?.constant &&
+    binding.referencePaths.length > 0 &&
+    binding.referencePaths.every(
+      (ref) => ref.parent.type === "NewExpression" && ref.parent.callee === ref.node,
+    )
+  );
+}
+
+function usesVitestGlobal(path, discoveryRoot, seen = new Set()) {
+  if (seen.has(path.node)) return false;
+  seen.add(path.node);
+  while (unwrap(path.parent) === path.node) path = path.parentPath;
+  const parent = path.parent;
+  if (parent.object === path.node) {
+    const key = keyName(parent.property, parent.computed);
+    if (key !== undefined) return API_GLOBALS.has(key);
+    return discoveryRoot || !onlyStorageOrConstruction(path.parentPath);
+  }
+  if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier") {
+    const binding = path.scope.getBinding(parent.id.name);
+    if (binding?.constant)
+      return binding.referencePaths.some((ref) => usesVitestGlobal(ref, discoveryRoot, seen));
+  }
+  // An unrelated build can use globalThis for feature detection. Require
+  // a named test API before treating an ignored dependency as a new root.
+  if (!discoveryRoot && parent.type === "VariableDeclarator" && parent.id.type === "ObjectPattern")
+    return parent.id.properties.some((prop) => API_GLOBALS.has(keyName(prop.key, prop.computed)));
+  return discoveryRoot && parent.type !== "TSModuleDeclaration" && !CALL.has(parent.type);
+}
+
+function possibleRequireAlias(callee, scope) {
+  // A local loader returned by createRequire can have any name.
+  if (callee.type !== "Identifier") return false;
+  const binding = scope.getBinding(callee.name);
+  if (!binding) return false;
+  return (
+    CALL.has(binding.path.node.init?.type) ||
+    binding.constantViolations.some((write) => CALL.has(write.node.right?.type))
+  );
+}
+
+// Follow the expressions and lexical bindings that can supply a value.
+// The same binding can feed several imports or refer back to itself.
+function inputNodes(paths, { nested = true, stopAtCalls = false, loaders } = {}) {
+  const queue = [...paths];
+  const nodes = [];
+  const seen = new Set();
+  function input(path) {
+    nodes.push(path.node);
+    if (!path.isReferencedIdentifier()) return;
+    const binding = path.scope.getBinding(path.node.name);
+    if (!binding || seen.has(binding)) return;
+    seen.add(binding);
+    function assigned(pattern, value) {
+      if (loaders && pattern.type === "ObjectPattern")
+        for (const prop of pattern.properties)
+          if (patternNames(prop.value ?? prop).includes(path.node.name)) nodes.push(prop);
+      queue.push(value);
+    }
+    if (binding.path.isVariableDeclarator())
+      assigned(binding.path.node.id, binding.path.get("init"));
+    if (binding.path.isFunctionDeclaration() || binding.kind === "module") queue.push(binding.path);
+    for (const write of binding.constantViolations)
+      if (write.isAssignmentExpression()) assigned(write.node.left, write.get("right"));
+  }
+  for (let path of queue) {
+    if (!path.node) continue;
+    while (unwrap(path.node) !== path.node) path = path.get("expression");
+    input(path);
+    // A loader's arguments describe the path, not exports read by the caller.
+    if (
+      !nested ||
+      path.isFunction() ||
+      loaders?.has(path.node) ||
+      (stopAtCalls && CALL.has(path.node.type))
+    )
+      continue;
+    path.traverse({
+      enter(inner) {
+        input(inner);
+        if (loaders?.has(inner.node)) inner.skip();
+      },
+      Function(inner) {
+        inner.skip();
+      },
+    });
+  }
+  return nodes;
+}
+
+function mayCallLoadedTest(call, loaders, exportsUsed) {
+  const callee = inputNodes([call.get("callee")], { loaders });
+  if (!callee.some((node) => loaders.has(node))) return false;
+  const args = call.get("arguments").slice(0, 3);
+  // A runtime path can select any fixture. Match the registration against
+  // its possible exports even if the caller forwards opaque arguments.
+  if (
+    args.length === 3 ||
+    args.some((arg) => arg.isSpreadElement()) ||
+    callee.some((node) => keyName(node.property, node.computed) === "setConfig")
+  ) {
+    for (const node of callee) {
+      if (node.type === "MemberExpression" || node.type === "OptionalMemberExpression")
+        exportsUsed.add(keyName(node.property, node.computed));
+      if (node.type === "ObjectProperty" || node.type === "RestElement")
+        exportsUsed.add(keyName(node.key, node.computed));
+    }
+  }
+  if (args.length === 3) {
+    const second = inputNodes([args[1]], { nested: false });
+    const third = inputNodes([args[2]], { nested: false });
+    if (second.some((node) => isFunction(node))) return true;
+    if (third.some((node) => node.type === "NumericLiteral")) return true;
+    // Options can come from the same import as the test API. A call to an
+    // imported helper, however, does not make its return value an import.
+    if (
+      inputNodes([args[1]], { stopAtCalls: true }).some(
+        (node) => isModuleSpecifier(node) || loaders.has(node) || dynamicImportSource(node),
+      )
+    )
+      return true;
+  }
+  return inputNodes(args).some(
+    (node) =>
+      (node.type === "ObjectProperty" || node.type === "ObjectMethod") &&
+      ["timeout", "testTimeout"].includes(keyName(node.key, node.computed)),
+  );
+}
+
+// A generated module can load repository code without a literal import in
+// its producer. Find possible Vitest consumers independently of that path.
+function bundleSources(ctx, scanned) {
+  const sources = new Set();
+  const consumers = new Map();
+  const byExport = new Map();
+  function addConsumer(index, key, file) {
+    if (!index.has(key)) index.set(key, new Set());
+    index.get(key).add(file);
+  }
+  const roots = repositoryModules(ctx.root);
+  const modules = new Set(roots);
+  for (const file of modules) {
+    const ast = scanned.has(file)
+      ? ctx.load(file).ast
+      : syntax(readFileSync(join(ctx.root, file), "utf8"), file);
+    const specifiers = [];
+    const loaders = new Set();
+    let loaderInitializers;
+    const calls = [];
+    function recordSpecifier(specifier, load = true) {
+      if (typeof specifier !== "string") return;
+      if (specifier === "vitest") sources.add(file);
+      const target = ctx.resolve(file, specifier);
+      if (!target) return;
+      addConsumer(consumers, target, file);
+      // Ignore rules select discovery roots only. A real import can still
+      // reach an ignored module that re-exports a test API.
+      if (load) modules.add(target);
+    }
+    traverse(ast, {
+      enter(path) {
+        const { node, scope } = path;
+        const call = CALL.has(node.type);
+        if (call && node.arguments.length) calls.push(path);
+        const source = node.source ?? (call ? node.arguments[0] : undefined);
+        if (!source) return;
+        let load =
+          !!node.source ||
+          !!dynamicImportSource(node) ||
+          node.callee?.name === "require" ||
+          keyName(node.callee?.property, node.callee?.computed) === "require";
+        if (!load && call && possibleRequireAlias(node.callee, scope)) {
+          loaderInitializers ??= requireLoaders(ast).loaders;
+          load = inputNodes([path.get("callee")], { nested: false }).some((init) =>
+            loaderInitializers.has(init),
+          );
+        }
+        const literal = staticString(source);
+        if (literal !== undefined) return recordSpecifier(literal, load);
+        if (!load) return;
+        loaders.add(node);
+        const specifier = path.get(node.source ? "source" : "arguments.0");
+        if (specifier.isTemplateLiteral()) {
+          const parts = specifier
+            .get("expressions")
+            .map((part) => staticString(part.resolve().node));
+          if (parts.every((part) => typeof part === "string"))
+            recordSpecifier(
+              source.quasis.map((q, i) => q.value.cooked + (parts[i] ?? "")).join(""),
+            );
+        }
+        specifiers.push(specifier);
+      },
+      ReferencedIdentifier(path) {
+        const name = path.node.name;
+        if (!API_GLOBALS.has(name) && !GLOBAL_OBJECTS.has(name)) return;
+        if (path.scope.getBinding(name)) return;
+        if (API_GLOBALS.has(name) || usesVitestGlobal(path, roots.has(file))) sources.add(file);
+      },
+    });
+    // Find paths inside URLs and other expressions. If the path is computed
+    // entirely at runtime, trace calls with a possible limit back to the loader.
+    for (const node of inputNodes(specifiers)) recordSpecifier(staticString(node));
+    if (!loaders.size || sources.has(file)) continue;
+    const exportsUsed = new Set();
+    if (calls.some((call) => mayCallLoadedTest(call, loaders, exportsUsed))) {
+      sources.add(file);
+      continue;
+    }
+    for (const name of exportsUsed) {
+      if (name === undefined || API_GLOBALS.has(name)) sources.add(file);
+      else addConsumer(byExport, name, file);
+    }
+  }
+  // Iterate to a fixed point so re-export chains and cycles retain their callers.
+  for (const file of sources) {
+    const module = ctx.load(file);
+    let exposesApi = module.stars.length > 0;
+    for (const name of module.exports.keys()) {
+      if (!byExport.has(name) && (exposesApi || !consumers.has(file))) continue;
+      const exposed = moduleExportValues(ctx, file, name, new Set()).some(
+        (value) => value.vitest || value.source || value.literal || value.global,
+      );
+      if (!exposed) continue;
+      exposesApi = true;
+      for (const consumer of byExport.get(name) ?? []) sources.add(consumer);
+    }
+    if (exposesApi) for (const consumer of consumers.get(file) ?? []) sources.add(consumer);
+  }
+  return sources;
+}
+
+function scanScope(ctx, files, setupFiles, globalSetupFiles = [], known = new Set()) {
   const queue = [...files];
   const seen = new Set(queue);
   const setupReachable = new Set(setupFiles);
@@ -1421,9 +1944,8 @@ function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
     const module = ctx.load(file);
     for (const specifier of module.loads) {
       const target = ctx.resolve(file, specifier);
-      const resource = /^\.\.?\//.test(specifier)
-        ? resolve(ctx.root, dirname(file), specifier.replace(/\?.*$/, ""))
-        : undefined;
+      const path = relativeImportPath(specifier);
+      const resource = path && resolve(ctx.root, dirname(file), path);
       if (
         !target &&
         !(resource && existsSync(resource) && !CODE.test(resource)) &&
@@ -1433,7 +1955,7 @@ function scanScope(ctx, files, setupFiles, globalSetupFiles = []) {
         throw new Error(
           `${file}: ${setupReachable.has(file) ? "setupFiles module has " : ""}unresolved non-relative import ${specifier}`,
         );
-      if (target && !seen.has(target)) {
+      if (target && !seen.has(target) && !known.has(target)) {
         seen.add(target);
         queue.push(target);
       }
@@ -1581,24 +2103,39 @@ export function checkLedger(root, output = console) {
     return 2;
   }
   const { pins, mentioned } = parseLedgerPins(ledgerText);
-  let scope;
+  let suites;
   try {
-    scope = listTestFiles(root);
+    suites = listTestFiles(root);
   } catch (error) {
     output.error(`timeout ledger: cannot enumerate Vitest scope: ${error.message}`);
     return 2;
   }
-  const ctx = project(root);
   const scanned = new Map();
+  const direct = new Set();
+  const bundleRoots = new Map();
   try {
-    const { scanned: files, globalSetupReachable } = scanScope(
-      ctx,
-      scope.files,
-      scope.setupFiles,
-      scope.globalSetup,
-    );
-    for (const file of files) scanned.set(file, scanModule(ctx, ctx.load(file)));
-    verifyGlobalSetupTimeouts(ctx, globalSetupReachable);
+    for (const suite of suites) {
+      const ctx = project(root, suite);
+      const { scanned: files, globalSetupReachable } = scanScope(
+        ctx,
+        suite.files,
+        suite.setupFiles,
+        suite.globalSetup,
+      );
+      for (const file of files) direct.add(file);
+      if (files.some((file) => ctx.load(file).generated)) {
+        const known = new Set(files);
+        // Only the Workers mapping changes resolution between suites.
+        if (!bundleRoots.has(suite.workers))
+          bundleRoots.set(suite.workers, bundleSources(ctx, known));
+        const roots = [...bundleRoots.get(suite.workers)].filter((file) => !known.has(file));
+        const extra = scanScope(ctx, roots, [], [], known);
+        files.push(...extra.scanned);
+      }
+      for (const file of files) scanned.set(file, scanModule(ctx, ctx.load(file)));
+      verifyGlobalSetupTimeouts(ctx, globalSetupReachable);
+      verifyBundleProviders(ctx, suite.globalSetup, globalSetupReachable);
+    }
   } catch (error) {
     output.error(`timeout ledger: ${error.message}`);
     return 2;
@@ -1625,7 +2162,7 @@ export function checkLedger(root, output = console) {
     }
   }
   for (const [rel, limits] of pins)
-    if (!scanned.has(rel) && tally(limits))
+    if (!direct.has(rel) && tally(limits))
       errors.push(`${rel}: ledger pins ${tally(limits)} but the file is not in the Vitest scope`);
   const pretty = errors.sort();
   for (const error of pretty) output.error(`timeout ledger: ${error}`);
@@ -1633,11 +2170,13 @@ export function checkLedger(root, output = console) {
     output.error(`timeout ledger: ${pretty.length} file(s) out of step with the ledger.`);
     return 1;
   }
-  output.log("timeout ledger: ok.");
+  output.log(
+    `timeout ledger: ok. Scanned ${scanned.size} files across ${suites.length} Vitest configs.`,
+  );
   return 0;
 }
 
-function selftest() {
+async function selftest() {
   const suite = mkdtempSync(
     join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "timeout-ledger-"),
   );
@@ -1672,13 +2211,14 @@ function selftest() {
     failures.push(name);
     console.error(`FAIL ${name}: ${detail}`);
   };
-  const check = (name, files, rows, expected, diagnostics = []) => {
+  const check = (name, files, rows, expected, diagnostics = [], prepare) => {
     const root = mkdtempSync(join(suite, "case-"));
     const tree = { "vitest.config.ts": defaultConfig, [LEDGER_REL]: ledger(rows), ...files };
     for (const [path, content] of Object.entries(tree)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
+    prepare?.(root);
     const messages = [];
     const code = checkLedger(root, {
       log() {},
@@ -1692,6 +2232,7 @@ function selftest() {
       code === expected && missing.length === 0,
       `exit ${code} (want ${expected}), missing ${JSON.stringify(missing)}; ${messages.join("; ")}`,
     );
+    return root;
   };
 
   try {
@@ -2637,7 +3178,7 @@ function selftest() {
       ["dynamic module specifier is not statically verifiable"],
     );
     check(
-      "temporary generated file URL bundle imports are not traversed",
+      "temporary generated file URLs allow default timeouts",
       {
         "test/a.test.ts": [
           'import { mkdtempSync } from "node:fs";',
@@ -2653,7 +3194,7 @@ function selftest() {
       0,
     );
     check(
-      "async mkdtemp bundle imports are not traversed",
+      "async mkdtemp bundles allow default timeouts",
       {
         "test/a.test.ts": [
           'import { mkdtemp } from "node:fs/promises";',
@@ -2816,7 +3357,7 @@ function selftest() {
       ["dynamic module specifier is not statically verifiable"],
     );
     check(
-      "generated data URL bundle imports are not traversed",
+      "generated data URL bundles allow default timeouts",
       {
         "test/a.test.ts": [
           'const bundled = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;',
@@ -2827,7 +3368,7 @@ function selftest() {
       0,
     );
     check(
-      "inline generated data URL bundle imports are not traversed",
+      "inline generated data URL bundles allow default timeouts",
       {
         "test/a.test.ts":
           'await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);',
@@ -3071,6 +3612,753 @@ function selftest() {
       [],
       1,
       ["test/setup.ts:1 (5000 ms)"],
+    );
+    const workersConfig = (tier0, mapping) => {
+      const base = tier0 ? "repoRoot" : "import.meta.dirname";
+      const workers = `"cloudflare:workers": resolve(${base}, "test/helpers/cloudflare-workers.ts")`;
+      return [
+        'import { resolve, dirname } from "node:path";',
+        'import { fileURLToPath } from "node:url";',
+        'import { defineConfig } from "vitest/config";',
+        tier0 ? 'const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");' : "",
+        "export default defineConfig({",
+        tier0 ? "root: repoRoot," : "",
+        `resolve: { alias: { ${mapping ?? workers} } },`,
+        `test: { include: ["${tier0 ? "tier0" : "test"}/**/*.test.ts"], testTimeout: 30_000 }`,
+        "});",
+      ].join("\n");
+    };
+    const workersSuites = {
+      "vitest.config.ts": workersConfig(false),
+      "tier0/vitest.config.ts": workersConfig(true),
+      "test/worker.test.ts":
+        'import { run } from "cloudflare:workers"; run("root", () => {}, 650);',
+      "tier0/api.test.ts": 'import { run } from "cloudflare:workers"; run("case", () => {}, 800);',
+      "test/helpers/cloudflare-workers.ts":
+        'export { it as run } from "vitest"; import "./nested";',
+      "test/helpers/nested.ts": "vi.setConfig({ testTimeout: 900 });",
+    };
+    check("both suites follow the Workers helper and its exports", workersSuites, [], 1, [
+      "test/worker.test.ts:1 (650 ms)",
+      "tier0/api.test.ts:1 (800 ms)",
+      "test/helpers/nested.ts:1 (900 ms)",
+    ]);
+    check(
+      "shared helper pins count once",
+      workersSuites,
+      [
+        "| `test/worker.test.ts` (1× 650 ms) | 650 ms | Probe |",
+        "| `tier0/api.test.ts` (1× 800 ms) | 800 ms | Probe |",
+        "| `test/helpers/nested.ts` (1× 900 ms) | 900 ms | Probe |",
+      ],
+      0,
+    );
+    for (const mapping of [
+      '"cloudflare:workers": resolve(import.meta.dirname, "test/other.ts")',
+      '"cloudflare:workers": resolve(import.meta.dirname, "test/helpers/cloudflare-workers.ts"), ...other',
+      '"cloudflare:workers": resolve(import.meta.dirname, "test/helpers/cloudflare-workers.ts"), second: "./other"',
+    ]) {
+      check(
+        `reject unsupported mapping ${mapping}`,
+        {
+          ...workersSuites,
+          "vitest.config.ts": workersConfig(false, mapping),
+        },
+        [],
+        2,
+        ["resolve aliases are not statically supported"],
+      );
+    }
+    check(
+      "aliases do not leak across configs",
+      {
+        ...workersSuites,
+        "vitest.config.ts": defaultConfig,
+      },
+      [],
+      2,
+      ["unresolved non-relative import cloudflare:workers"],
+    );
+    check(
+      "spread cycles still expose test APIs",
+      {
+        "test/a.test.ts": [
+          "const base = { run: it };",
+          "const group = { ...base };",
+          "function copy() { const base = { ...group }; return base; }",
+          'base.run("cycle", () => {}, 700);',
+        ].join("\n"),
+      },
+      [],
+      1,
+      ["test/a.test.ts:4 (700 ms)"],
+    );
+    check(
+      "web package imports follow local test APIs",
+      {
+        "test/a.test.ts": 'import "../web/src/hooks";',
+        "web/package.json": '{"imports":{"#lib/*":"./src/lib/*"}}',
+        "web/src/hooks.ts": 'import { check } from "#lib/check.ts"; check("x", () => {}, 600);',
+        "web/src/lib/check.ts": 'export { test as check } from "vitest";',
+      },
+      [],
+      1,
+      ["web/src/hooks.ts:1 (600 ms)"],
+    );
+    const injected = {
+      "package.json": '{"type":"module"}',
+      "vitest.config.ts":
+        'export default { test: { include: ["test/**/*.test.ts"], testTimeout: 30000, globalSetup: "test/global-site-pages.ts" } };',
+      "test/a.test.ts": 'import { inject } from "vitest"; await import(inject("sitePages"));',
+      "test/global-site-pages.ts": [
+        'import { buildSitePages } from "./helpers/site-pages";',
+        "export default async function setup(project) {",
+        "  const { url, cleanup } = await buildSitePages();",
+        '  project.provide("sitePages", url);',
+        "  return cleanup;",
+        "}",
+      ].join("\n"),
+      "test/helpers/site-pages.ts": [
+        'import { mkdtempSync, rmSync } from "node:fs";',
+        'import { join } from "node:path";',
+        'import { tmpdir } from "node:os";',
+        'import { pathToFileURL } from "node:url";',
+        "export async function buildSitePages() {",
+        '  const dir = mkdtempSync(join(tmpdir(), "pages-"));',
+        "  const cleanup = () => rmSync(dir, { recursive: true, force: true });",
+        '  return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
+        "}",
+      ].join("\n"),
+    };
+    const marker = {
+      "test/ledger-hop.mjs": 'import "./ledger-origin.mjs";',
+      "test/ledger-origin.mjs": 'import { it } from "vitest"; it("marker", () => {}, 1687);',
+    };
+    const generatedEntry = [
+      'import { writeFileSync } from "node:fs";',
+      'import { pathToFileURL } from "node:url";',
+      'const target = pathToFileURL("test/ledger-hop.mjs").href;',
+      'const code = "import " + JSON.stringify(target);',
+    ].join("\n");
+    const temporary = [
+      generatedEntry,
+      'import { mkdtempSync } from "node:fs";',
+      'import { tmpdir } from "node:os";',
+      'import { join } from "node:path";',
+      'const dir = mkdtempSync(join(tmpdir(), "generated-"));',
+      'const path = join(dir, "bundle.mjs");',
+      "writeFileSync(path, code);",
+    ].join("\n");
+    const dataEntry = {
+      "test/a.test.ts":
+        generatedEntry +
+        '\nawait import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);',
+    };
+    for (const [name, files] of [
+      ["data URL", dataEntry],
+      [
+        "temporary file",
+        { "test/a.test.ts": temporary + "\nawait import(pathToFileURL(path).href);" },
+      ],
+      [
+        "sitePages",
+        {
+          ...injected,
+          "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"]
+            .replace("mkdtempSync, rmSync", "mkdtempSync, rmSync, writeFileSync")
+            .replace(
+              "  return { url:",
+              '  const target = pathToFileURL("test/ledger-hop.mjs").href;\n  writeFileSync(join(dir, "pages.js"), "import " + JSON.stringify(target));\n  return { url:',
+            ),
+        },
+      ],
+      [
+        "kitApp",
+        {
+          "vitest.config.ts": injected["vitest.config.ts"].replace(
+            "global-site-pages",
+            "global-kit-app",
+          ),
+          "test/a.test.ts": 'import { inject } from "vitest"; await import(inject("kitApp"));',
+          "test/global-kit-app.ts": [
+            'import { buildKitApp } from "../ci/kit-fixture-worker";',
+            "export default async function setup(project) {",
+            "  const { path, cleanup } = await buildKitApp();",
+            '  project.provide("kitApp", path);',
+            "  return cleanup;",
+            "}",
+          ].join("\n"),
+          "ci/kit-fixture-worker.ts":
+            temporary +
+            "\nexport async function buildKitApp() { const cleanup = () => {}; return { path, cleanup }; }",
+        },
+      ],
+    ]) {
+      check(`${name} transitive source timeout`, { ...files, ...marker }, [], 1, [
+        "test/ledger-origin.mjs:1 (1687 ms)",
+      ]);
+      check(
+        `${name} default timeout`,
+        {
+          ...files,
+          ...marker,
+          "test/ledger-origin.mjs": 'import { it } from "vitest"; it("marker", () => {});',
+        },
+        [],
+        0,
+      );
+      for (const [label, declaration, argument, timeout] of [
+        ["literal", "", '"./fixture.mjs"', 1643],
+        ["constant", 'const fixture = "./fixture.mjs";', "fixture", 1643],
+        ["alias", 'const fixture = "./fixture.mjs"; const alias = fixture;', "alias", 1643],
+        ["URL", 'const fixture = new URL("./fixture.mjs", import.meta.url);', "fixture.href", 1739],
+        ["object", 'const fixture = { href: "./fixture.mjs" };', "fixture.href", 1739],
+        ["computed path", 'const stem = "fixture";', "`./${stem}.mjs`", 1739],
+        [
+          "computed path with a bound limit",
+          'const stem = "fixture"; const limit = 1739;',
+          "`./${stem}.mjs`",
+          "limit",
+        ],
+      ]) {
+        const literal = label === "literal";
+        check(
+          `${name} imports a re-export via ${label}`,
+          {
+            ...files,
+            "test/fixture.mjs": 'export { it as run } from "vitest";',
+            "test/ledger-hop.mjs": [
+              declaration,
+              `const { run } = await import(/* @vite-ignore */ ${argument});`,
+              `run("through fixture", () => {}, ${timeout});`,
+            ].join("\n"),
+          },
+          [],
+          literal ? 1 : 2,
+          [
+            literal
+              ? "test/ledger-hop.mjs:3 (1643 ms)"
+              : "test/ledger-hop.mjs: dynamic module specifier is not statically verifiable",
+          ],
+        );
+      }
+    }
+    const reexport = {
+      ...dataEntry,
+      "test/api.ts": 'export * from "./fixture";',
+      "test/fixture.ts": 'export { test as run } from "vitest";',
+    };
+    const source = 'import { it } from "vitest"; it("generated", () => {}, 1931);';
+    const discovery = {
+      ...dataEntry,
+      ".gitignore": "/dist/\n/web/.svelte-kit/\n/.wrangler/\n/reports-*/\n",
+    };
+    for (const generatedChunk of [
+      "web/.svelte-kit/cloudflare-tmp/worker/server/chunks/site-shell.js",
+      "dist/worker.js",
+      ".wrangler/tmp/dev-a/worker.js",
+      "reports-run/viewer.js",
+    ]) {
+      const output = { ...discovery, [generatedChunk]: source };
+      check(`unreferenced ${generatedChunk} is outside discovery`, output, [], 0);
+      check(
+        `explicit imports of ${generatedChunk} are still checked`,
+        { ...output, "test/read.test.ts": `import "../${generatedChunk}";` },
+        [],
+        1,
+        [`${generatedChunk}:1 (1931 ms)`],
+      );
+    }
+    check(
+      "a bundle consumer can import a test API from ignored output",
+      {
+        ...discovery,
+        "reports-run/api.mjs": 'export { it as run } from "vitest";',
+        "test/ledger-hop.mjs":
+          'import { run } from "../reports-run/api.mjs"; run("x", () => {}, 1932);',
+      },
+      [],
+      1,
+      ["test/ledger-hop.mjs:1 (1932 ms)"],
+    );
+    const buildOutput = {
+      ...discovery,
+      "src/worker.ts": 'import adapter from "../dist/worker.js"; export default adapter;',
+      "dist/worker.js": 'export { default } from "./chunk.js";',
+      "dist/chunk.js": 'export default typeof globalThis === "object" ? import(runtime) : null;',
+    };
+    check(
+      "a dynamic constructor in an imported build is not a test registration",
+      {
+        ...buildOutput,
+        "dist/chunk.js":
+          "const view = new globalThis[type](buffer); export default import(runtime);",
+      },
+      [],
+      0,
+    );
+    check(
+      "shared symbol state and constructor aliases in a generated dependency",
+      {
+        ...buildOutput,
+        "dist/chunk.js": [
+          "const id = Symbol.for('cache'); const scope = globalThis;",
+          "const cache = scope[id] ??= {}; const View = globalThis[tag];",
+          "const view = new View(buffer); export default import(runtime);",
+        ].join(" "),
+      },
+      [],
+      0,
+    );
+    for (const code of [
+      "const Constructor = globalThis[key]; if (flag) new Constructor(); else Constructor('test', () => {}, 1934);",
+      "const Symbol = {for: () => 'it'}; const key = Symbol.for('cache'); globalThis[key]('test', () => {}, 1934);",
+      "const register = globalThis[key] ??= fallback; register('test', () => {}, 1934);",
+    ]) {
+      check(
+        "a computed global can still register tests in an imported chunk",
+        { ...buildOutput, "dist/chunk.js": code },
+        [],
+        2,
+        ["dynamic computed test API access"],
+      );
+    }
+    check("a global object in unrelated build output is not a test API", buildOutput, [], 0);
+    check(
+      "a suite import still checks the same build output",
+      { ...buildOutput, "test/read.test.ts": 'import "../src/worker";' },
+      [],
+      2,
+      ["dist/chunk.js: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "an explicit global test in an imported chunk still counts",
+      { ...buildOutput, "dist/chunk.js": 'globalThis.it("test", () => {}, 1933);' },
+      [],
+      1,
+      ["dist/chunk.js:1 (1933 ms)"],
+    );
+    check(
+      "an unverified computed global call in an imported chunk is refused",
+      { ...buildOutput, "dist/chunk.js": 'globalThis[key]("test", () => {}, 1933);' },
+      [],
+      2,
+      ["dynamic computed test API access"],
+    );
+    const checkout = (root) => {
+      ledgerGit(root, "init", "-q");
+      ledgerGit(root, "add", "-f", "removed.ts");
+      rmSync(join(root, "removed.ts"));
+      ledgerGit(root, "init", "-q", ".claude/worktrees/copy");
+    };
+    const workingFiles = {
+      ...discovery,
+      "removed.ts": source,
+      ".wrangler/tmp/dev-b/worker.js": source,
+      ".claude/worktrees/copy/test/other.ts": source,
+    };
+    check(
+      "checkout omits deleted, ignored and nested checkout files",
+      workingFiles,
+      [],
+      0,
+      [],
+      checkout,
+    );
+    check(
+      "checkout keeps new source in hidden directories with non-ASCII names",
+      { ...workingFiles, ".helpers/café test.mjs": source },
+      [],
+      1,
+      [".helpers/café test.mjs:1 (1931 ms)"],
+      checkout,
+    );
+    check(
+      "checkout keeps tracked source even when an ignore pattern matches",
+      { ...workingFiles, "reports-old/kept.mjs": source },
+      [],
+      1,
+      ["reports-old/kept.mjs:1 (1931 ms)"],
+      (root) => {
+        checkout(root);
+        ledgerGit(root, "add", "-f", "reports-old/kept.mjs");
+      },
+    );
+    for (const suffix of ["", "?variant", "#variant"]) {
+      check(
+        `bundle discovery follows a fixture import with ${suffix || "no suffix"}`,
+        {
+          ...reexport,
+          "test/ledger-hop.mjs": [
+            `import { run } from "./api.ts${suffix}";`,
+            'run("marker", () => {}, 1739);',
+          ].join("\n"),
+        },
+        [],
+        1,
+        ["test/ledger-hop.mjs:2 (1739 ms)"],
+      );
+    }
+    for (const options of [
+      "opts",
+      "{ ...opts }",
+      "opts ?? {}",
+      "structuredClone(opts)",
+      "{ [key]: 1861 }",
+      "JSON.parse(process.env.REVIEW_OPTIONS)",
+    ]) {
+      check(
+        `bundle discovery checks a dynamically loaded test API with ${options}`,
+        {
+          ...reexport,
+          "test/api.ts": 'export * from "./fixture"; export const opts = { timeout: 1861 };',
+          "test/ledger-hop.mjs": [
+            "const { run, opts } = await import(process.env.FIXTURE);",
+            'const key = "timeout";',
+            `run("marker", ${options}, () => {});`,
+          ].join("\n"),
+        },
+        [],
+        2,
+        ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+      );
+    }
+    for (const [label, consumer] of [
+      [
+        "renamed re-export with forwarded arguments",
+        [
+          "const { run: register } = await import(process.env.FIXTURE);",
+          "function apply(args) { register.only(...args); }",
+        ],
+      ],
+      [
+        "namespace alias with forwarded arguments",
+        [
+          "const api = await import(process.env.FIXTURE);",
+          "const alias = api;",
+          "function apply(args) { alias.run(...args); }",
+        ],
+      ],
+      [
+        "aliased createRequire",
+        [
+          'import { createRequire } from "node:module";',
+          "const load = createRequire(import.meta.url);",
+          'const stem = "api"; const { run } = load(`./${stem}.ts`);',
+          'run("marker", () => {}, 1739);',
+        ],
+      ],
+      [
+        "imported test options",
+        [
+          'import { opts } from "./options";',
+          'const stem = "api"; const { run } = await import(`./${stem}.ts`);',
+          'run("marker", opts, () => {});',
+        ],
+      ],
+      [
+        "assigned loader and opaque path",
+        [
+          'import { createRequire as make } from "module";',
+          "let load; load = make(import.meta.url);",
+          'load(process.env.FIXTURE).run("marker", () => {}, 1739);',
+        ],
+      ],
+      [
+        "imported options and callback with opaque path",
+        [
+          'import { opts, body } from "./options";',
+          "const { run } = await import(process.env.FIXTURE);",
+          'run("marker", opts, body);',
+        ],
+      ],
+      [
+        "computed fixture without a local registration",
+        ['const stem = "api"; await import(`./${stem}.ts`);'],
+      ],
+    ]) {
+      check(
+        `bundle discovery checks ${label}`,
+        {
+          ...reexport,
+          "test/options.ts": "export const opts = {timeout: 1847}; export function body() {}",
+          "test/ledger-hop.mjs": consumer.join("\n"),
+        },
+        [],
+        2,
+        ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+      );
+    }
+    check(
+      "bundle discovery follows a nested URL even without a registration in the consumer",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs":
+          'const url = new URL("./api.ts", import.meta.url); await import(url.href);',
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle discovery recognizes a named callback with a runtime limit",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs": [
+          "const { run } = await import(process.env.FIXTURE);",
+          "function body() {}",
+          "const limit = Number(process.env.TEST_LIMIT);",
+          'run("marker", body, limit);',
+        ].join("\n"),
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle discovery follows a bound limit independently of the callback",
+      {
+        ...reexport,
+        "test/fixture.ts": 'export { test as run } from "vitest"; export function body() {}',
+        "test/ledger-hop.mjs": [
+          "const api = await import(process.env.FIXTURE);",
+          "const value = 1739; const limit = value;",
+          'api.run("marker", api.body, limit);',
+        ].join("\n"),
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle discovery traces options on an API loaded from a computed path",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs": [
+          "const api = await import(process.env.FIXTURE);",
+          "const options = { timeout: 1739 };",
+          'api.run("marker", options, () => {});',
+        ].join("\n"),
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle discovery follows assignments and cyclic aliases through createRequire",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs": [
+          'import { createRequire } from "node:module";',
+          "const load = createRequire(import.meta.url);",
+          "let path; const alias = path;",
+          'if (process.env.ENABLED) path = alias || "./api";',
+          'load(path).run("marker", () => {}, 1721);',
+        ].join("\n"),
+      },
+      [],
+      2,
+      ["test/ledger-hop.mjs: dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "unrelated calls and shadowed fixture names do not imply a Vitest load",
+      {
+        ...reexport,
+        "test/unrelated.mjs": [
+          'const path = "./api"; console.log(path);',
+          'async function read() { const path = "./other"; return import(path); }',
+          "const worker = await import(process.env.WORKER);",
+          'worker.send("ping", data, callback); console.log("count", data, 42);',
+          'worker.send("ping", worker.encode(data), callback);',
+          'function publish(worker) { worker.run("event", data, callback); }',
+          'const { send: run, run: unused } = worker; run("ping", data, callback);',
+          'const tool = await import(paths.run); tool.send("ping", data, callback);',
+          'const options = { retries: 2 }; worker.send("ping", data, options);',
+          'const factory = makeService(); const send = factory(key); send("ping", () => {}, 50);',
+        ].join("\n"),
+      },
+      [],
+      0,
+    );
+    check(
+      "bundle input calls a re-exported test API",
+      {
+        ...reexport,
+        "test/ledger-hop.mjs": 'import { run } from "./api"; run("marker", () => {}, 1721);',
+      },
+      [],
+      1,
+      ["test/ledger-hop.mjs:1 (1721 ms)"],
+    );
+    check(
+      "bundle input with unverifiable options fails closed",
+      {
+        ...dataEntry,
+        "test/ledger-hop.mjs":
+          'const api = globalThis; api.it("opaque", { timeout: pick() }, () => {});',
+      },
+      [],
+      2,
+      ["non-static test timeout value"],
+    );
+    check(
+      "bundle input with an indirect Vitest import fails closed",
+      {
+        ...dataEntry,
+        "test/ledger-hop.mjs":
+          'const id = "vitest"; const { it: run } = await import(id); run("hidden", () => {}, 800);',
+      },
+      [],
+      2,
+      ["dynamic module specifier is not statically verifiable"],
+    );
+    check(
+      "bundle-only candidates cannot validate a stale pin",
+      { ...dataEntry, ...marker },
+      ["| `test/ledger-origin.mjs` (1× 1687 ms) | 1687 ms | Probe |"],
+      1,
+      ["test/ledger-origin.mjs: ledger pins 1× 1687 ms but the file is not in the Vitest scope"],
+    );
+    const setupRoot = check("temporary global setup bundle", injected, [], 0);
+    const { tsImport } = await import("tsx/esm/api");
+    const { default: setup } = await tsImport(
+      join(setupRoot, "test/global-site-pages.ts"),
+      import.meta.url,
+    );
+    let bundleDir;
+    const teardown = await setup({
+      provide(key, url) {
+        if (key === "sitePages") bundleDir = dirname(fileURLToPath(url));
+      },
+    });
+    const created = bundleDir && existsSync(bundleDir);
+    await teardown();
+    report(
+      "global setup removes its temporary bundle",
+      created && !existsSync(bundleDir),
+      bundleDir,
+    );
+    check(
+      "injected bundle requires its own provider",
+      {
+        ...injected,
+        "vitest.config.ts": defaultConfig,
+      },
+      [],
+      2,
+      ["no verified globalSetup bundle provider"],
+    );
+    check(
+      "injected source path fails closed",
+      {
+        ...injected,
+        "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"].replace(
+          'join(dir, "pages.js")',
+          '"./helper.ts"',
+        ),
+      },
+      [],
+      2,
+      ["must be a temporary bundle"],
+    );
+    const conditionalProvider = (initial, replacement = 'join(dir, "pages.js")') => ({
+      ...injected,
+      "test/source.mjs": 'import { it } from "vitest"; it("from source", () => {}, 1471);',
+      "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"].replace(
+        'return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
+        [
+          `let outfile = ${initial};`,
+          `if (process.env.BUILD_PAGES) outfile = ${replacement};`,
+          "return { url: pathToFileURL(outfile).href, cleanup };",
+        ].join("\n"),
+      ),
+    });
+    check(
+      "conditional bundle assignment cannot hide a source file",
+      conditionalProvider('join(process.cwd(), "test/source.mjs")'),
+      [],
+      2,
+      ["sitePages must be a temporary bundle"],
+    );
+    check(
+      "a later conditional write cannot redirect a temporary bundle to source",
+      conditionalProvider('join(dir, "cached.js")', 'join(process.cwd(), "test/source.mjs")'),
+      [],
+      2,
+      ["sitePages must be a temporary bundle"],
+    );
+    check(
+      "a generated entry cannot hide an unlisted Vitest source",
+      conditionalProvider('join(dir, "cached.js")'),
+      [],
+      1,
+      ["test/source.mjs:1 (1471 ms)"],
+    );
+    check(
+      "conditional bundle assignment accepts two temporary outputs",
+      {
+        ...conditionalProvider('join(dir, "cached.js")'),
+        "test/source.mjs": 'import { it } from "vitest"; it("default", () => {});',
+      },
+      [],
+      0,
+    );
+    for (const [name, local] of [
+      ["join", 'const join = (dir, file) => (process.env.PAGES_FIXTURES ?? "test") + "/" + file;'],
+      ["pathToFileURL", 'const pathToFileURL = () => new URL("../pages.js", import.meta.url);'],
+    ]) {
+      check(
+        `provider cannot shadow ${name} inside a block`,
+        {
+          ...injected,
+          "test/pages.js": 'import { it } from "vitest"; it("from source", () => {}, 1471);',
+          "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"].replace(
+            'return { url: pathToFileURL(join(dir, "pages.js")).href, cleanup };',
+            `{ ${local} $& }`,
+          ),
+        },
+        [],
+        2,
+        ["sitePages must be a temporary bundle"],
+      );
+    }
+    check(
+      "provider can call an aliased import beside a local join",
+      {
+        ...injected,
+        "test/helpers/site-pages.ts": injected["test/helpers/site-pages.ts"]
+          .replace("{ join }", "{ join as makePath }")
+          .replaceAll("join(", "makePath(")
+          .replace("const dir =", "const join = () => 'test'; const dir ="),
+      },
+      [],
+      0,
+    );
+    check(
+      "shadowed inject fails closed",
+      {
+        ...injected,
+        "test/a.test.ts":
+          'import { inject } from "vitest"; function run(inject) { return import(inject("sitePages")); }',
+      },
+      [],
+      2,
+      ["dynamic module specifier"],
+    );
+    check(
+      "worker alias preserves global setup restrictions",
+      {
+        ...workersSuites,
+        "vitest.config.ts": workersConfig(false).replace(
+          "include:",
+          'globalSetup: "test/start.ts", include:',
+        ),
+        "test/start.ts": 'import "cloudflare:workers";',
+        "test/helpers/nested.ts": "project.testTimeout = 1;",
+      },
+      [],
+      2,
+      ["globalSetup module must not reference testTimeout"],
     );
     check(
       "unresolved non-relative setup import fails closed",
@@ -3989,7 +5277,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error("Usage: node ci/check-test-timeout-ledger.mjs [--selftest]");
     process.exitCode = 2;
   } else if (process.argv[2] === "--selftest") {
-    process.exitCode = selftest();
+    process.exitCode = await selftest();
   } else {
     process.exitCode = checkLedger(repoRoot);
   }

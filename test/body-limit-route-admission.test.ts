@@ -1,4 +1,4 @@
-import type {} from "../web/src/app";
+import type {} from "../web/src/app.d.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import app from "./app";
