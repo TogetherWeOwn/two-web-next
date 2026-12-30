@@ -1325,9 +1325,15 @@ test("production hold: empty passes, active holds, expired passes, far-future an
       /ISO-8601 UTC/,
     );
   }
-  assert.throws(
-    () => assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2026-13-01T00:00:00Z" }, { nowMs: now }),
-    /valid UTC timestamp/,
+  for (const bad of ["2026-13-01T00:00:00Z", "2026-02-31T12:00Z", "2026-04-31T00:00:00Z"]) {
+    assert.throws(
+      () => assertProductionHold({ PRODUCTION_HOLD_UNTIL: bad }, { nowMs: now }),
+      /valid UTC timestamp/,
+      bad,
+    );
+  }
+  assert.doesNotThrow(() =>
+    assertProductionHold({ PRODUCTION_HOLD_UNTIL: "2024-02-29T12:00Z" }, { nowMs: now }),
   );
 });
 

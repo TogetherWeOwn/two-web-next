@@ -68,7 +68,9 @@ export function assertProductionHold(env, { nowMs = Date.now() } = {}) {
     );
   }
   const holdMs = Date.parse(raw);
-  if (!Number.isFinite(holdMs)) {
+  // Date.parse can roll an impossible date into the next month and treat the hold as expired.
+  const day = raw.slice(0, 10);
+  if (!Number.isFinite(holdMs) || new Date(day).toISOString().slice(0, 10) !== day) {
     throw new Error(
       "PRODUCTION_HOLD_UNTIL is not a valid UTC timestamp; clear it to resume promotion",
     );
