@@ -113,7 +113,10 @@ async function generated() {
           error: ({ status, message }) => status + " " + message,
         },
       };
-      export const get_hooks = () => import("./src/hooks.server.ts");`,
+      export const get_hooks = async () => ({
+        ...await import("./src/hooks.server.ts"),
+        ...await import("./src/hooks.ts"),
+      });`,
     "env/config.js":
       "export const variables = {}, dynamic_private_env = {}, explicit_public_env = {}, rendered_env = {}; export function set_env() {}",
     "app-manifest.js": "export const immutable = [], prerendered = [], assets = [], routes = [];",
