@@ -55,7 +55,7 @@ it("checks host and origin before assets or public misses", async () => {
     }
   }
   const rejected = await site.request(
-    "/fonts/test.woff2",
+    "/fonts/ember-home-sans-v1.woff2",
     { headers: { host: "invalid.example" } },
     bindings,
   );
@@ -67,13 +67,13 @@ it("preserves asset bodies and pinned font caching only on successful lookups", 
   const fetch = vi.fn(
     async (request: Request) =>
       new Response(request.method === "HEAD" ? null : "asset", {
-        status: request.url.includes("missing") ? 404 : 200,
+        status: request.url.includes("unavailable") ? 404 : 200,
         headers: { "content-type": "font/woff2" },
       }),
   );
   for (const method of ["GET", "HEAD"]) {
     const reply = await site.request(
-      "/fonts/test.woff2",
+      "/fonts/ember-home-sans-v1.woff2",
       { method },
       { ...env, ASSETS: { fetch } },
     );
@@ -81,7 +81,11 @@ it("preserves asset bodies and pinned font caching only on successful lookups", 
     expect(reply.headers.get("cache-control")).toBe(PINNED_ASSET_CACHE_CONTROL);
     expect(await reply.text()).toBe(method === "GET" ? "asset" : "");
   }
-  const miss = await site.request("/fonts/missing.woff2", {}, { ...env, ASSETS: { fetch } });
+  const miss = await site.request(
+    "/fonts/ember-home-sans-v1.woff2?unavailable",
+    {},
+    { ...env, ASSETS: { fetch } },
+  );
   expect(miss.status).toBe(404);
   expect(miss.headers.get("cache-control")).toContain("no-store");
   expect(fetch).toHaveBeenCalledTimes(3);

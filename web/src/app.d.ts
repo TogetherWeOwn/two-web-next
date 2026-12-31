@@ -10,6 +10,9 @@ declare global {
     interface Env extends AppEnv {}
   }
   namespace App {
+    interface Platform {
+      assetMiss?: Request;
+    }
     interface Locals {
       session?: KitLocals["session"];
       status?: KitLocals["status"];

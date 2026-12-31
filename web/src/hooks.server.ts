@@ -232,6 +232,10 @@ const serveLive: Handle = async ({ event, resolve }) =>
 const serveVisitor = sequence(admitCapture, serveLive, observeResponse, dispatchWithSecurity);
 
 export const handle: Handle = ({ event, resolve }) => {
+  const request = event.platform?.assetMiss;
+  if (request && !event.isSubRequest) {
+    return serveVisitor({ event: { ...event, request, url: new URL(request.url) }, resolve });
+  }
   const site = pendingSitePage(event.request);
   if (!site) return serveVisitor({ event, resolve });
   Object.assign(event.locals, site.locals, { sitePage: site.page });

@@ -96,7 +96,7 @@ it.each(["%2572svp", "%2Frsvp", "rsvp%3F", "rsvp%ZZ"])(
   },
 );
 
-it("checks assets before the branded GET miss and never serves one for a write", async () => {
+it("never serves an asset for RSVP misses or writes", async () => {
   const methods: string[] = [];
   const ASSETS = {
     async fetch(input: RequestInfo | URL) {
@@ -106,8 +106,12 @@ it("checks assets before the branded GET miss and never serves one for a write",
   };
   const bindings = { ...env, ASSETS };
   const read = await site.request(form, {}, bindings);
-  expect(read.status).toBe(200);
-  expect(await read.text()).toBe("asset");
+  expect(read.status).toBe(404);
+  expect(await read.text()).toContain("We cannot find that page");
+  expect(methods).toEqual([]);
+  const asset = await site.request("/styles.css", {}, bindings);
+  expect(asset.status).toBe(200);
+  expect(await asset.text()).toBe("asset");
   const write = await site.request(
     form,
     { method: "PUT", headers: { origin: env.APP_URL } },
