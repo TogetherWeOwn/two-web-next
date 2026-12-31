@@ -25,6 +25,9 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 import { knownRoster } from "./helpers/known-roster";
+import { useDiscordWidgetFixture } from "./helpers/discord-widget-fixture";
+
+useDiscordWidgetFixture();
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
