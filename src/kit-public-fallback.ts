@@ -32,6 +32,7 @@ import { decodeRouteParameter, decodeRoutePath } from "./http/path";
 import { fetchKitCspReports, KIT_CSP_REPORTS_ROUTE } from "./kit-csp-reports-fetch";
 import { KIT_SECURITY_TXT_ROUTE } from "./kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "./kit-seo-routes";
+import { isPublicAssetPath } from "./public-assets";
 import { withPinnedAssetCache } from "./pinned-assets";
 import { fetchKitStagingVoiceProbe, KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
 import {
@@ -123,7 +124,7 @@ async function publicMiss(
   const raw = new URL(request.url).pathname;
   const read = request.method === "GET" || request.method === "HEAD";
   const miss = async () => {
-    if (env.ASSETS && read) {
+    if (env.ASSETS && read && isPublicAssetPath(raw)) {
       const asset = await env.ASSETS.fetch(request);
       if (asset.status !== 404) {
         // A static file is not a classified member response.

@@ -20,8 +20,9 @@ const version = (n) => `${String(n).padStart(8, "0")}-1111-4111-8111-11111111111
 const PREV = version(1);
 const NEW = version(2);
 const VALUE = "synthetic-session-secret-0123456789";
-const updateId = (msAgo = 0) =>
-  new Date(Date.now() - msAgo).toISOString().replace(/[-:]|\.\d+/g, "");
+// Read once, so two IDs never become equal because the tests between them took long.
+const LOADED = Date.now();
+const updateId = (msAgo = 0) => new Date(LOADED - msAgo).toISOString().replace(/[-:]|\.\d+/g, "");
 const ID = updateId(60_000);
 const LATER_ID = updateId();
 const stored = (secrets, id = ID) => JSON.stringify({ UPDATE_ID: id, ...secrets });

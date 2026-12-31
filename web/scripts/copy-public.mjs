@@ -45,11 +45,6 @@ if (clashes.length > 0)
 const runtime = join(build, "cloudflare-tmp");
 const scratch = mkdtempSync(join(build, "cloudflare-layout-"));
 try {
-  writeFileSync(
-    join(client, "_worker.js"),
-    entry.replace(serverImport, "import { server } from '../cloudflare-tmp/worker/server.js';"),
-    { flag: "wx" },
-  );
   for (const name of files) {
     cpSync(join(src, name), join(client, name), {
       recursive: true,
@@ -57,14 +52,45 @@ try {
       errorOnExist: true,
     });
   }
-  const control = new Set(["_worker.js", "_headers", ".assetsignore"]);
+  const control = new Set(["_headers", ".assetsignore"]);
+  const kitPaths = [];
   for (const entry of readdirSync(client, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
     const name = relative(client, join(entry.parentPath, entry.name)).split(sep).join("/");
     const kit = name.startsWith("_app/") && !/\.html?$/i.test(name);
-    if (!kit && !control.has(name) && !existsSync(join(src, name)))
+    if (kit) kitPaths.push(`/${name}`);
+    else if (!control.has(name) && !existsSync(join(src, name)))
       throw new Error(`unreviewed edge asset in the Kit output: ${name}`);
   }
+  // The adapter treats every immutable URL as a hit. Only delegate files
+  // emitted by this build, in both the preview and deployed entry points.
+  const generated = /pathname === version_file \|\|\s+pathname\.startsWith\(immutable\)/;
+  assert.match(entry, generated, "unexpected Cloudflare adapter asset check");
+  const respond = "return await server.respond(req, {";
+  assert.ok(entry.includes(respond), "unexpected Cloudflare adapter request dispatch");
+  writeFileSync(
+    join(worker, "kit-assets.js"),
+    `export const kitAssets = new Set(${JSON.stringify(kitPaths.sort())});\n`,
+    { flag: "wx" },
+  );
+  // Kit classifies protocol suffixes before reroute. Give immutable misses
+  // a neutral route and keep the original Request for admission and logging.
+  const assetPath = String.raw`pathname.replace(/\/+/g, "/")`;
+  const adapter = entry
+    .replace(generated, `kitAssets.has(${assetPath})`)
+    .replace(
+      respond,
+      `const miss = (req.method === "GET" || req.method === "HEAD") && ${assetPath}.startsWith(immutable);
+		return await server.respond(miss ? new Request(new URL("/404", req.url), req) : req, {
+			platform: miss ? { assetMiss: req } : undefined,`,
+    )
+    .replace(serverImport, `${serverImport}\nimport { kitAssets } from './kit-assets.js';`);
+  writeFileSync(join(worker, "index.js"), adapter);
+  writeFileSync(
+    join(client, "_worker.js"),
+    adapter.replaceAll("from './", "from '../cloudflare-tmp/worker/"),
+    { flag: "wx" },
+  );
   if (lstatSync(runtime, { throwIfNoEntry: false })) {
     renameSync(runtime, join(scratch, "previous"));
   }
