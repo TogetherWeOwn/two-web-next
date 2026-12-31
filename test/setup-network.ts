@@ -33,27 +33,32 @@ globalThis.fetch = async (input, init: RequestInit & { dispatcher?: Dispatcher }
   return nativeFetch(input, guardedInit);
 };
 
-function report(attempts: Iterable<Error>) {
-  const errors = [...attempts];
-  if (errors.length)
-    throw new AggregateError(errors, errors.map((error) => error.message).join("\n"));
+async function reportAfter(run: () => Promise<void>, attempts: Iterable<Error>) {
+  const failures: unknown[] = [];
+  try {
+    await run();
+  } catch (error) {
+    failures.push(error);
+  }
+  const networkErrors = [...attempts];
+  if (networkErrors.length) {
+    throw new AggregateError(
+      [...failures, ...networkErrors],
+      networkErrors.map((error) => error.message).join("\n"),
+      failures.length ? { cause: failures[0] } : undefined,
+    );
+  }
+  if (failures.length) throw failures[0];
 }
 
 aroundEach(async (runTest, { task }) => {
   const attempts: Error[] = [];
   try {
-    await testScope.run({ name: task.name, attempts }, runTest);
+    await reportAfter(() => testScope.run({ name: task.name, attempts }, runTest), attempts);
   } finally {
     for (const error of attempts) unreported.delete(error);
-    report(attempts);
   }
 });
 
 // Check suite hooks, module initialization and work that outlives its test.
-aroundAll(async (runSuite) => {
-  try {
-    await runSuite();
-  } finally {
-    report(unreported);
-  }
-});
+aroundAll((runSuite) => reportAfter(runSuite, unreported));
