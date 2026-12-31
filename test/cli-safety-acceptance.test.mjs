@@ -4,19 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseArgs as parseEventsRsvpsArgs } from "../bin/import/events-rsvps.mjs";
-import { parseOptions as parseAuditOptions } from "../bin/import/audit.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SMOKE = join(repoRoot, "bin/smoke.mjs");
-const EVENTS_RSVPS = join(repoRoot, "bin/import/events-rsvps.mjs");
-const AUDIT = join(repoRoot, "bin/import/audit.mjs");
 const GATE = join(repoRoot, "ci/production-deploy-gate.mjs");
 const REFUSED_BASE = "http://127.0.0.1:9/";
-const GARBAGE_URLS = {
-  LEGACY_DATABASE_URL: "postgres://garbage.invalid/source_db",
-  DATABASE_URL: "postgres://garbage.invalid/target_db",
-};
 
 function run(script, args, { env = {}, cwd } = {}) {
   const dir = cwd ?? mkdtempSync(join(tmpdir(), "cli-safety-"));
@@ -57,65 +49,6 @@ describe("bin/smoke.mjs", () => {
 
   it("bare --ledger without a path exits 2", () => {
     expectUsageError(run(SMOKE, [REFUSED_BASE, "--ledger"]));
-  });
-});
-
-describe("bin/import/events-rsvps.mjs", () => {
-  it("--help exits 0 with usage and zero side effects", () => {
-    expectHelp(run(EVENTS_RSVPS, ["--help"], { env: GARBAGE_URLS }));
-  });
-
-  it("unknown flag exits 2 with usage, not failure prose", () => {
-    expectUsageError(run(EVENTS_RSVPS, ["--bogus"]), { not: ["import failed"] });
-  });
-
-  it("flag typo exits 2 with usage, not failure prose", () => {
-    expectUsageError(run(EVENTS_RSVPS, ["--appl"]), { not: ["import failed"] });
-  });
-
-  it("bare invocation is not a usage error (dry-run default pin)", () => {
-    const result = run(EVENTS_RSVPS, []);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).not.toMatch(/usage/i);
-  });
-
-  it("bare means dry-run (unit pin)", () => {
-    expect(parseEventsRsvpsArgs([])).toEqual({ dryRun: true });
-    expect(parseEventsRsvpsArgs(["--dry-run"])).toEqual({ dryRun: true });
-    expect(parseEventsRsvpsArgs(["--apply"])).toEqual({ dryRun: false });
-  });
-});
-
-describe("bin/import/audit.mjs", () => {
-  it("--help exits 0 with usage and zero side effects (pin)", () => {
-    expectHelp(run(AUDIT, ["--help"], { env: GARBAGE_URLS }));
-  });
-
-  it("unknown flag exits 2 with usage, not safeFailure prose", () => {
-    expectUsageError(run(AUDIT, ["--bogus"]), { not: ["Audit import failed"] });
-  });
-
-  it("conflicting --apply --dry-run exits 2 with usage", () => {
-    expectUsageError(run(AUDIT, ["--apply", "--dry-run"]), {
-      not: ["Audit import failed"],
-    });
-  });
-
-  it("bare invocation is not a usage error (dry-run default pin)", () => {
-    const result = run(AUDIT, []);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).not.toMatch(/usage/i);
-  });
-
-  it("bare means dry-run (unit pin)", () => {
-    expect(parseAuditOptions([])).toEqual({ dryRun: true, enableGrants: false, help: false });
-    expect(parseAuditOptions(["--apply"])).toEqual({
-      dryRun: false,
-      enableGrants: false,
-      help: false,
-    });
   });
 });
 

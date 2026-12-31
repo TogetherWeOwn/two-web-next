@@ -522,6 +522,23 @@ describe.skipIf(!process.env.DATABASE_URL)("RSVP waitlist (agent-testdb)", () =>
     expect(hit!.n).toBe(1);
   });
 
+  it("ranks and promotes equal-time waiters by their stored bigint legacy IDs", async () => {
+    const ev = await fullWithLine();
+    await client`update rsvps set legacy_id = 9007199254740994
+      where event_id = ${ev.id} and user_id = 'waiter-1'`;
+    await client`update rsvps set legacy_id = 9007199254740993
+      where event_id = ${ev.id} and user_id = 'waiter-2'`;
+
+    expect(await waitlistPosition(db, ev.id, "waiter-1")).toBe(2);
+    expect(await waitlistPosition(db, ev.id, "waiter-2")).toBe(1);
+    expect((await withdraw(ev.eventKey, "holder")).status).toBe(204);
+    expect((await rows(ev.id)).map((row) => [row.userId, row.status])).toEqual([
+      ["waiter-1", "waitlisted"],
+      ["waiter-2", "going"],
+    ]);
+    expect(await waitlistPosition(db, ev.id, "waiter-1")).toBe(1);
+  });
+
   it("leaving the line compacts positions without disturbing the holder", async () => {
     const ev = await fullWithLine();
     await withdraw(ev.eventKey, "waiter-1");
