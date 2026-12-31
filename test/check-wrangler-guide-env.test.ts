@@ -130,6 +130,14 @@ describe("wrangler guide env guard", () => {
     ["quoted echo", '~~~sh\necho "npx -p wrangler wrangler deploy"\n~~~'],
     ["unquoted echo", "~~~sh\necho npx -p wrangler wrangler deploy\n~~~"],
     ["npx package with a different executable", "~~~sh\nnpx -p wrangler echo wrangler deploy\n~~~"],
+    [
+      "printed text with env",
+      "~~~sh\nenv -u WRANGLER_CONFIG echo npx -p wrangler wrangler deploy\n~~~",
+    ],
+    ["printed text with command", "~~~sh\ncommand echo npx -p wrangler wrangler deploy\n~~~"],
+    ["command lookup", "~~~sh\ncommand -v wrangler deploy\n~~~"],
+    ["shell operand after option terminator", '~~~sh\nbash -- -c "wrangler deploy"\n~~~'],
+    ["escaped substitution", '~~~sh\necho "result=\\$(npx -p wrangler wrangler deploy)"\n~~~'],
     ["printf", "~~~sh\nprintf '%s\\n' 'npx --package wrangler wrangler deploy'\n~~~"],
     ["literal heredoc", "~~~sh\ncat <<'EOF'\nnpx -p wrangler wrangler deploy\nEOF\n~~~"],
     [
@@ -142,6 +150,11 @@ describe("wrangler guide env guard", () => {
 
   it.each([
     ["quoted command substitution", '~~~sh\necho "$(npx -p wrangler wrangler deploy)"\n~~~'],
+    [
+      "quoted substitution with a prefix",
+      '~~~sh\necho "result=$(npx -p wrangler wrangler deploy)"\n~~~',
+    ],
+    ["nested shell wrapper", '~~~sh\nsudo -E bash -lc "wrangler deploy"\n~~~'],
     ["expanding heredoc", "~~~sh\ncat <<EOF\n$(npx --package wrangler wrangler deploy)\nEOF\n~~~"],
     [
       "command after a literal heredoc",

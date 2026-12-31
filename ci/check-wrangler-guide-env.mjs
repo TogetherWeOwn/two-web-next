@@ -23,17 +23,57 @@ const VALUE_OPTIONS = new Set(
 );
 const SHELL_FENCE = /^(?:sh|bash|dash|zsh|ksh|shell|shell-session|console)?$/i;
 const SHELL_PREFIX = /^(?:\$|!|if|then|elif|else|while|until|do|[A-Za-z_][\w]*=.*)$/;
-const COMMAND_WRAPPER =
-  /^(?:npx|npm|pnpm|yarn|bun|bunx|sudo|env|node|xargs|command|exec|time|timeout|nice|nohup)$/;
+const COMMAND_RUNNER = /^(?:npx|npm|pnpm|yarn|bun|bunx|node)$/;
+const WRAPPER_OPTIONS = new Map([
+  [
+    "sudo",
+    "-u --user -g --group -h --host -p --prompt -r --role -t --type -C --close-from -R --chroot -D --chdir",
+  ],
+  ["env", "-u --unset -C --chdir -P --path -a --argv0"],
+  [
+    "xargs",
+    "-n --max-args -P --max-procs -I --replace -L --max-lines -s --max-chars -d --delimiter -a --arg-file -E --eof",
+  ],
+  ["exec", "-a"],
+  ["command", ""],
+  ["time", "-o --output -f --format"],
+  ["timeout", "-s --signal -k --kill-after"],
+  ["nice", "-n --adjustment"],
+  ["nohup", ""],
+]);
 const NPX_VALUE_OPTIONS = new Set(
   "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel".split(" "),
 );
 const TOK_RE =
-  /\\\n|\n|[ \t]+|'(?:[^']*)'|"(?:\\[\s\S]|[^"\\])*"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|[^\s'"\\;|&()<>`])+/g;
+  /\\\n|\n|[ \t]+|'(?:[^']*)'|"(?:\\[\s\S]|[^"\\])*"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
 const nl = (s) => (s.match(/\n/g) ?? []).length;
+
+function commandStart(tokens) {
+  let index = 0;
+  while (tokens[index]) {
+    const token = tokens[index];
+    if (SHELL_PREFIX.test(token.raw)) {
+      index++;
+      continue;
+    }
+
+    const wrapper = token.value.split("/").at(-1);
+    if (!WRAPPER_OPTIONS.has(wrapper)) return index;
+    const options = WRAPPER_OPTIONS.get(wrapper).split(" ");
+    index++;
+    while (tokens[index] && isOpt(tokens[index])) {
+      const option = tokens[index].value;
+      if (wrapper === "command" && /^-[pvV]*[vV][pvV]*$/.test(option)) return -1;
+      index += options.includes(option) ? 2 : 1;
+      if (option === "--") break;
+    }
+    if (wrapper === "timeout") index++;
+  }
+  return -1;
+}
 
 function extractSpans(text) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n"),
@@ -93,15 +133,19 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
     hereDocOperator = null;
   const flush = () => {
     if (toks.length && (!substitutionsOnly || substitutionDepth || inBacktick)) {
-      const start = toks.findIndex(({ raw }) => !SHELL_PREFIX.test(raw));
+      const start = commandStart(toks);
       const entry = toks[start];
       if (entry) {
         const command = entry.value.split("/").at(-1);
-        if (WRANGLER_EXE.test(entry.value) || COMMAND_WRAPPER.test(command)) {
+        if (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command)) {
           segs.push({ line: cmdLine, tokens: toks.slice(start) });
         } else if (command === "eval" || /^(?:sh|bash|dash|zsh|ksh)$/.test(command)) {
           const args = toks.slice(start + 1);
-          const flag = args.findIndex(({ value }) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(value));
+          const firstOperand = args.findIndex(
+            ({ value }) => !value.startsWith("-") || value === "--",
+          );
+          const options = firstOperand === -1 ? args : args.slice(0, firstOperand);
+          const flag = options.findIndex(({ value }) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(value));
           const script =
             command === "eval" ? args.map(({ value }) => value).join(" ") : args[flag + 1]?.value;
           if ((command === "eval" || flag >= 0) && script && WRANGLER_WORD.test(script))
