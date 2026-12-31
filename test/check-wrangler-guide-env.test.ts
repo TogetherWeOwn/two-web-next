@@ -179,6 +179,9 @@ describe("wrangler guide env guard", () => {
     ["npm package call with -c", "npx --package=wrangler -c 'wrangler deploy'"],
     ["npm package call with --call", "npx -p wrangler --call 'wrangler deploy'"],
     ["npm package call with --call=", "npx --package=wrangler --call='wrangler deploy'"],
+    ["npm exec call script", "npm exec --package=wrangler --call='wrangler deploy'"],
+    ["npm exec package executable", "npm exec --package wrangler -- wrangler deploy"],
+    ["npm call continued after equals", "npx --package=wrangler --call=\\\n'wrangler deploy'"],
     ["substitution with a shell comment", 'echo "$(\n# 1) deploy\nwrangler deploy\n)"'],
     ["quoted Bash script from stdin", "bash <<'EOF'\nwrangler deploy\nEOF"],
     [
@@ -192,6 +195,7 @@ describe("wrangler guide env guard", () => {
     ["command after a mixed-quote delimiter", "cat <<E'OF'\nhello\nEOF\nwrangler deploy"],
     ["script with a mixed-quote delimiter", 'bash <<-E"OF"\n\twrangler deploy\n\tEOF'],
     ["command after an escaped delimiter", "cat <<E\\OF\nhello\nEOF\nwrangler deploy"],
+    ["command after a continued closing delimiter", "cat <<EOF\nhello\nE\\\nOF\nwrangler deploy"],
   ])("checks %s", (_, command) => {
     const result = checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md");
     expect(result.commandsChecked).toBe(1);
@@ -205,9 +209,15 @@ describe("wrangler guide env guard", () => {
     ["non-stdin descriptor", "bash 2<<'EOF'\nwrangler deploy\nEOF"],
     ["package-selected print", "npx -p wrangler sh -c \"echo 'wrangler deploy'\""],
     ["npm package call printing only", "npx -p wrangler -c \"echo 'wrangler deploy'\""],
+    ["npm exec call printing only", "npm exec -c \"echo 'wrangler deploy'\""],
     ["quoted delimiter preserves the escape", "bash <<'EOF'\necho \"\\$(wrangler deploy)\"\nEOF"],
     ["data consumer retains an escaped dollar", 'cat <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
     ["mixed-quote delimiter suppresses expansion", "cat <<E'OF'\n$(wrangler deploy)\nEOF"],
+    ["quoted heredoc preserves closing continuation", "cat <<'EOF'\nE\\\nOF\nwrangler deploy\nEOF"],
+    [
+      "a doubled escape leaves physical lines separate",
+      "cat <<EOF\nE\\\\\nOF\nwrangler deploy\nEOF",
+    ],
   ])("ignores a shell %s with inert text", (_, command) => {
     expect(checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md")).toEqual({
       commandsChecked: 0,

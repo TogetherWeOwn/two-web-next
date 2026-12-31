@@ -78,8 +78,11 @@ function commandStart(tokens) {
   return -1;
 }
 
-function npxInvocation(tokens, npx) {
-  let index = npx + 1;
+function npmPackageInvocation(tokens, start) {
+  const runner = tokens[start]?.value.split("/").at(-1);
+  let index = start + 1;
+  if (runner === "npm" && tokens[index]?.value === "exec") index++;
+  else if (runner !== "npx") return undefined;
   while (tokens[index] && isOpt(tokens[index])) {
     const option = tokens[index];
     const call = /^(?:-c|--call)(=|$)/.exec(option.value);
@@ -239,8 +242,7 @@ function tokenizeSegments(text, startLine) {
       const entry = toks[start];
       if (entry) {
         const runner = entry.value.split("/").at(-1);
-        const { index: executable, script } =
-          runner === "npx" ? npxInvocation(toks, start) : { index: start };
+        const { index: executable, script } = npmPackageInvocation(toks, start) ?? { index: start };
         const command = toks[executable]?.value.split("/").at(-1);
         if (script !== undefined || command === "eval" || SHELL_COMMAND.test(command)) {
           const args = toks.slice(executable + 1);
@@ -268,14 +270,26 @@ function tokenizeSegments(text, startLine) {
     for (const { delimiter, stripTabs, expand, execute } of hereDocs) {
       const start = re.lastIndex;
       const firstLine = line;
+      let closingLineStart = start;
+      let logicalLine = "";
       while (re.lastIndex < text.length) {
         const lineStart = re.lastIndex;
         const newline = text.indexOf("\n", lineStart);
         const value = text.slice(lineStart, newline < 0 ? text.length : newline);
         re.lastIndex = newline < 0 ? text.length : newline + 1;
         if (newline >= 0) line++;
-        if ((stripTabs ? value.replace(/^\t+/, "") : value) !== delimiter) continue;
-        let body = text.slice(start, lineStart);
+        const trailingEscapes = /\\+$/.exec(value)?.[0].length ?? 0;
+        if (expand && newline >= 0 && trailingEscapes % 2 === 1) {
+          logicalLine += value.slice(0, -1);
+          continue;
+        }
+        logicalLine += value;
+        if ((stripTabs ? logicalLine.replace(/^\t+/, "") : logicalLine) !== delimiter) {
+          closingLineStart = re.lastIndex;
+          logicalLine = "";
+          continue;
+        }
+        let body = text.slice(start, closingLineStart);
         if (expand) {
           const { segments, remainder } = expandCommandSubstitutions(body, firstLine);
           segs.push(...segments);
@@ -312,10 +326,13 @@ function tokenizeSegments(text, startLine) {
       }
       continue;
     }
-    if (raw === "\\\n" || /^[ \t]+$/.test(raw)) {
+    if (raw === "\\\n") {
+      line++;
+      continue;
+    }
+    if (/^[ \t]+$/.test(raw)) {
       join = false;
-      if (raw !== "\\\n") delimiterDoc = null;
-      line += raw === "\\\n" ? 1 : 0;
+      delimiterDoc = null;
       continue;
     }
     if (!join && !delimiterDoc && raw[0] === "#") {
@@ -388,7 +405,9 @@ export function checkMarkdownText(text, fileLabel) {
     for (const seg of tokenizeSegments(span.text, span.line)) {
       const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
       let wi = seg.tokens.findIndex((token) => WRANGLER_EXE.test(token.value));
-      if (npx >= 0 && (wi < 0 || npx < wi)) wi = npxInvocation(seg.tokens, npx).index;
+      const npm = npmPackageInvocation(seg.tokens, 0);
+      if (npm) wi = npm.index;
+      else if (npx > 0 && (wi < 0 || npx < wi)) wi = npmPackageInvocation(seg.tokens, npx).index;
       if (!WRANGLER_EXE.test(seg.tokens[wi]?.value ?? "")) continue;
       let hasEnv = false,
         badEnv = false,
