@@ -45,7 +45,9 @@ const WRAPPER_OPTIONS = new Map([
   ["nohup", ""],
 ]);
 const NPX_VALUE_OPTIONS = new Set(
-  "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel".split(" "),
+  "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel --script-shell".split(
+    " ",
+  ),
 );
 const TOK_RE =
   /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
@@ -54,8 +56,8 @@ const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
 const nl = (s) => (s.match(/\n/g) ?? []).length;
 
-function commandStart(tokens) {
-  let index = 0;
+function commandStart(tokens, start = 0) {
+  let index = start;
   while (tokens[index]) {
     const token = tokens[index];
     if (SHELL_PREFIX.test(token.raw)) {
@@ -242,7 +244,8 @@ function tokenizeSegments(text, startLine) {
       const entry = toks[start];
       if (entry) {
         const runner = entry.value.split("/").at(-1);
-        const { index: executable, script } = npmPackageInvocation(toks, start) ?? { index: start };
+        const { index: selected, script } = npmPackageInvocation(toks, start) ?? { index: start };
+        const executable = commandStart(toks, selected);
         const command = toks[executable]?.value.split("/").at(-1);
         if (script !== undefined || command === "eval" || SHELL_COMMAND.test(command)) {
           const args = toks.slice(executable + 1);
@@ -406,8 +409,10 @@ export function checkMarkdownText(text, fileLabel) {
       const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
       let wi = seg.tokens.findIndex((token) => WRANGLER_EXE.test(token.value));
       const npm = npmPackageInvocation(seg.tokens, 0);
-      if (npm) wi = npm.index;
-      else if (npx > 0 && (wi < 0 || npx < wi)) wi = npmPackageInvocation(seg.tokens, npx).index;
+      if (npm) wi = commandStart(seg.tokens, npm.index);
+      else if (npx > 0 && (wi < 0 || npx < wi)) {
+        wi = commandStart(seg.tokens, npmPackageInvocation(seg.tokens, npx).index);
+      }
       if (!WRANGLER_EXE.test(seg.tokens[wi]?.value ?? "")) continue;
       let hasEnv = false,
         badEnv = false,
