@@ -115,6 +115,16 @@ describe("wrangler guide env guard", () => {
     expect(checkMarkdownText(mutated, file).errors).toHaveLength(1);
   });
 
+  it.each(["-p", "--package"])("checks the Wrangler executable after npx %s", (option) => {
+    const command = `npx ${option} wrangler wrangler deploy --config tail/wrangler.jsonc`;
+    const refused = checkMarkdownText(`\`${command}\``, "fixture.md");
+    expect(refused.commandsChecked).toBe(1);
+    expect(refused.errors).toHaveLength(1);
+    const allowed = checkMarkdownText(`\`${command} --env=staging\``, "fixture.md");
+    expect(allowed.commandsChecked).toBe(1);
+    expect(allowed.errors).toEqual([]);
+  });
+
   const refusedCases: Array<[string, string]> = [
     [
       "staging web without a target",

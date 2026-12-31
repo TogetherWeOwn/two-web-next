@@ -145,7 +145,12 @@ export function checkMarkdownText(text, fileLabel) {
   let commandsChecked = 0;
   for (const span of extractSpans(text)) {
     for (const seg of tokenizeSegments(span.text, span.line)) {
-      const wi = seg.tokens.findIndex((t) => WRANGLER_EXE.test(t.value));
+      const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
+      const wi = seg.tokens.findIndex((token, index) => {
+        if (!WRANGLER_EXE.test(token.value)) return false;
+        const previous = seg.tokens[index - 1]?.value;
+        return npx === -1 || index <= npx || (previous !== "-p" && previous !== "--package");
+      });
       if (wi === -1) continue;
       let hasEnv = false,
         badEnv = false,

@@ -56,7 +56,7 @@ a `persisted` flag. A promise that nothing awaits passes, such as
 
 ### What the Wrangler guide rule misses
 
-A command that hides the word `wrangler` or its subcommand in a variable is not seen.
+A command that hides the word `wrangler` or its subcommand in a variable is not seen. The guard reads fenced blocks and inline backticks. Use those for deployment examples so the guard can check them. Indented Markdown code blocks and HTML `<code>` or `<pre>` blocks are outside its coverage.
 
 ## Patch coverage CLI
 
