@@ -88,7 +88,13 @@ function commandStart(tokens, start = 0) {
 function packageInvocation(tokens, start) {
   const runner = tokens[start]?.value.split("/").at(-1);
   let index = start + 1;
-  if ((runner === "pnpm" || runner === "yarn") && tokens[index]?.value === "exec") {
+  if (/^(?:pnpm|yarn)(?:@[\w.^~+-]+)?$/.test(runner)) {
+    while (tokens[index] && isOpt(tokens[index])) {
+      const option = tokens[index].value;
+      if (option === "--") break;
+      index += /^(?:-C|--dir|-F|--filter|--filter-prod)$/.test(option) ? 2 : 1;
+    }
+    if (tokens[index]?.value !== "exec") return undefined;
     index++;
     if (tokens[index]?.value === "--") index++;
     return { index };
@@ -108,6 +114,16 @@ function packageInvocation(tokens, start) {
     if (option.value === "--") break;
   }
   return { index };
+}
+
+function resolveInvocation(tokens, start = 0) {
+  let index = commandStart(tokens, start);
+  for (;;) {
+    const invocation = packageInvocation(tokens, index);
+    if (!invocation) return { index };
+    if (invocation.script !== undefined) return invocation;
+    index = commandStart(tokens, invocation.index);
+  }
 }
 
 function shellScriptInput(args) {
@@ -243,44 +259,37 @@ function tokenizeSegments(text, startLine) {
     line = startLine,
     cmdLine = startLine,
     join = false,
-    skip = false,
-    inBacktick = false,
+    redirectWord = null,
     hereDocOperator = null,
     delimiterDoc = null,
     hereString = null,
     stdinDoc = null,
     stdinString = null;
   const flush = () => {
-    if (toks.length) {
-      const start = commandStart(toks);
-      const entry = toks[start];
-      if (entry) {
-        const runner = entry.value.split("/").at(-1);
-        const { index: selected, script } = packageInvocation(toks, start) ?? { index: start };
-        const executable = commandStart(toks, selected);
-        const command = toks[executable]?.value.split("/").at(-1);
-        if (script !== undefined || command === "eval" || SHELL_COMMAND.test(command)) {
-          const args = toks.slice(executable + 1);
-          const input =
-            script !== undefined
-              ? { text: script }
-              : command === "eval"
-                ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
-                : shellScriptInput(args);
-          const text = input.stdin && stdinString ? stdinString.text : input.text;
-          if (text && WRANGLER_WORD.test(text)) {
-            segs.push(...tokenizeSegments(text, cmdLine));
-          }
-          if (input.stdin && stdinDoc) stdinDoc.execute = true;
-        } else if (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(runner)) {
-          segs.push({ line: cmdLine, tokens: toks.slice(start) });
-        }
+    const { index, script } = resolveInvocation(toks);
+    const entry = toks[index];
+    const command = entry?.value.split("/").at(-1);
+    if (script !== undefined || command === "eval" || SHELL_COMMAND.test(command)) {
+      const args = toks.slice(index + 1);
+      const input =
+        script !== undefined
+          ? { text: script }
+          : command === "eval"
+            ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
+            : shellScriptInput(args);
+      const text = input.stdin && stdinString ? stdinString.text : input.text;
+      if (text && WRANGLER_WORD.test(text)) {
+        segs.push(...tokenizeSegments(text, cmdLine));
       }
+      if (input.stdin && stdinDoc) stdinDoc.execute = true;
+    } else if (entry && (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command))) {
+      segs.push({ line: cmdLine, tokens: toks.slice(index) });
     }
     toks = [];
     hereDocOperator = delimiterDoc = null;
     hereString = stdinDoc = stdinString = null;
-    join = skip = false;
+    redirectWord = null;
+    join = false;
   };
   const consumeHereDocs = () => {
     for (const { delimiter, stripTabs, expand, execute } of hereDocs) {
@@ -322,20 +331,25 @@ function tokenizeSegments(text, startLine) {
   };
   for (let m; (m = re.exec(text)) !== null; ) {
     let raw = m[0];
+    let substituted = false;
     if (raw === '"') {
       const end = doubleQuoteEnd(text, re.lastIndex);
       if (end === -1) continue;
       re.lastIndex = end + 1;
       raw = text.slice(m.index, re.lastIndex);
+    } else if (raw === "$(" || raw === "`") {
+      // Check the child command without ending the outer word or its redirection.
+      const start = re.lastIndex;
+      const end = commandSubstitutionEnd(text, start, raw);
+      if (end !== -1) {
+        re.lastIndex = end + 1;
+        raw = text.slice(m.index, re.lastIndex);
+        substituted = !hereDocOperator && !delimiterDoc;
+        if (substituted) segs.push(...tokenizeSegments(text.slice(start, end), line));
+      }
     }
     if (raw === "\n" || SEP_RE.test(raw)) {
-      if (join && toks.length && (raw === "$(" || (raw === "`" && !inBacktick))) {
-        toks.at(-1).value += raw;
-        toks.at(-1).raw += raw;
-        toks.at(-1).scriptValue += SHELL_EXPANSION;
-      }
       flush();
-      if (raw === "`") inBacktick = !inBacktick;
       if (raw === "\n") {
         line++;
         consumeHereDocs();
@@ -350,16 +364,23 @@ function tokenizeSegments(text, startLine) {
       join = false;
       delimiterDoc = null;
       if (hereString?.started) hereString = null;
+      if (redirectWord === "joined") redirectWord = null;
       continue;
     }
-    if (!join && !delimiterDoc && !hereString?.started && raw[0] === "#") {
+    if (
+      raw[0] === "#" &&
+      !join &&
+      !delimiterDoc &&
+      !hereString?.started &&
+      redirectWord !== "joined"
+    ) {
       const end = text.indexOf("\n", re.lastIndex);
       re.lastIndex = end === -1 ? text.length : end;
       continue;
     }
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
       join = false;
-      skip = !/[<>]&[\d-]/.test(raw);
+      redirectWord = /[<>]&[\d-]/.test(raw) ? null : "awaiting";
       delimiterDoc = null;
       hereString = null;
       if (/^0?</.test(raw)) stdinDoc = stdinString = null;
@@ -367,8 +388,9 @@ function tokenizeSegments(text, startLine) {
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
     }
-    const val =
-      raw[0] === "'"
+    const val = substituted
+      ? SHELL_EXPANSION
+      : raw[0] === "'"
         ? raw.slice(1, -1)
         : raw[0] === '"'
           ? unquoteDouble(raw.slice(1, -1))
@@ -389,7 +411,7 @@ function tokenizeSegments(text, startLine) {
       delimiterDoc.delimiter += val;
       delimiterDoc.expand &&= !/['"\\]/.test(raw);
       line += nl(raw);
-      skip = false;
+      redirectWord = null;
       continue;
     }
     let scriptValue = val;
@@ -402,11 +424,11 @@ function tokenizeSegments(text, startLine) {
     if (hereString) {
       hereString.text += scriptValue;
       hereString.started = true;
-      skip = false;
+      redirectWord = null;
       continue;
     }
-    if (skip) {
-      skip = join = false;
+    if (redirectWord) {
+      redirectWord = "joined";
       continue;
     }
     if (join && toks.length) {
@@ -430,11 +452,7 @@ export function checkMarkdownText(text, fileLabel) {
     for (const seg of tokenizeSegments(span.text, span.line)) {
       const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
       let wi = seg.tokens.findIndex((token) => WRANGLER_EXE.test(token.value));
-      const packageCommand = packageInvocation(seg.tokens, 0);
-      if (packageCommand) wi = commandStart(seg.tokens, packageCommand.index);
-      else if (npx > 0 && (wi < 0 || npx < wi)) {
-        wi = commandStart(seg.tokens, packageInvocation(seg.tokens, npx).index);
-      }
+      if (npx > 0 && (wi < 0 || npx < wi)) wi = resolveInvocation(seg.tokens, npx).index;
       if (!WRANGLER_EXE.test(seg.tokens[wi]?.value ?? "")) continue;
       let hasEnv = false,
         badEnv = false,

@@ -213,8 +213,16 @@ describe("wrangler guide env guard", () => {
     ["expanded Bash script from stdin", "bash <<EOF\nwrangler deploy\nEOF"],
     ["Bash script on explicit stdin", "bash -s 0<<'EOF'\nwrangler deploy\nEOF"],
     ["Corepack package executable", "corepack pnpm exec wrangler deploy"],
+    ["Corepack with a package manager version", "corepack pnpm@10.0.0 exec wrangler deploy"],
+    ["Corepack with a package manager option", "corepack pnpm -C . exec wrangler deploy"],
+    ["nested pnpm and npx execution", "pnpm exec npx wrangler deploy"],
+    ["nested Yarn and npx execution", "yarn exec npx wrangler deploy"],
+    ["nested pnpm and npm execution", "pnpm exec npm exec -- wrangler deploy"],
     ["Bash script from a here-string", 'bash <<< "wrangler deploy"'],
     ["Bash script from adjacent quoted fragments", "bash 0<<<'wrangler 'deploy"],
+    ["Bash here-string with joined error path", "bash <<< 'wrangler deploy' 2>\"./\"error"],
+    ["Bash here-string overriding a joined input path", "bash <'input'.txt <<< 'wrangler deploy'"],
+    ["Bash here-string after a parent substitution", "bash <<< $(printf :)'; wrangler deploy'"],
     ["Bash child expands an escaped dollar", 'bash <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
     ["Bash child expands an escaped backtick", 'bash <<EOF\necho "\\`wrangler deploy\\`"\nEOF'],
     ["command after a mixed-quote delimiter", "cat <<E'OF'\nhello\nEOF\nwrangler deploy"],
@@ -244,6 +252,14 @@ describe("wrangler guide env guard", () => {
     ["here-string consumed as data", 'cat <<< "wrangler deploy"'],
     ["here-string on a non-stdin descriptor", "bash 2<<<'wrangler deploy'"],
     ["here-string supplied to a separate script", "bash example.sh <<<'wrangler deploy'"],
+    [
+      "here-string overridden after a substitution",
+      "bash <<< 'wrangler deploy '$(printf '') <input.sh",
+    ],
+    [
+      "here-string with a subsequent script filename",
+      "bash <<< 'wrangler deploy '$(printf '') example.sh",
+    ],
     ["quoted delimiter preserves the escape", "bash <<'EOF'\necho \"\\$(wrangler deploy)\"\nEOF"],
     ["data consumer retains an escaped dollar", 'cat <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
     ["mixed-quote delimiter suppresses expansion", "cat <<E'OF'\n$(wrangler deploy)\nEOF"],
@@ -261,6 +277,11 @@ describe("wrangler guide env guard", () => {
 
   it("allows a literal target in an npm package call", () => {
     const markdown = "~~~bash\nnpx --package=wrangler --call='wrangler deploy --env=staging'\n~~~";
+    expect(checkMarkdownText(markdown, "guide.md")).toEqual({ commandsChecked: 1, errors: [] });
+  });
+
+  it("retains a literal target in nested package execution", () => {
+    const markdown = "~~~bash\npnpm exec npx wrangler deploy -e staging\n~~~";
     expect(checkMarkdownText(markdown, "guide.md")).toEqual({ commandsChecked: 1, errors: [] });
   });
 
