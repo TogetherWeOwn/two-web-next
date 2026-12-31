@@ -186,15 +186,6 @@
       "formatter": { "enabled": false }
     },
     {
-      "includes": [
-        "test/import-audit.test.ts",
-        "test/import-events-rsvps.test.ts",
-        "test/import-events-target-separation.test.ts",
-        "test/import-backfill-portable.test.ts"
-      ],
-      "formatter": { "lineWidth": 140 }
-    },
-    {
       "includes": ["web/src/**/*.svelte"],
       "linter": {
         "rules": {

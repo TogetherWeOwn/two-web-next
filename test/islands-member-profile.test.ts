@@ -302,7 +302,13 @@ describe("member-profile states rendered", () => {
     expect(profileFocusTarget("cancelled")).toBe("profile-name");
   });
   it("avatar: CDN srcset or null for the initial fallback; joined month", () => {
-    expect(profileAvatarSrcset(ALICE, "abc")?.srcset).toContain("size=256 3x");
+    const base = `https://cdn.discordapp.com/avatars/${ALICE}`;
+    expect(profileAvatarSrcset(ALICE, "abc123")).toEqual({
+      src: `${base}/abc123.png?size=128`,
+      srcset: `${base}/abc123.png?size=64 1x, ${base}/abc123.png?size=128 2x, ${base}/abc123.png?size=256 3x`,
+    });
+    expect(profileAvatarSrcset(ALICE, "a_abc123")?.src).toBe(`${base}/a_abc123.png?size=128`);
+    expect(profileAvatarSrcset(ALICE, null)).toBeNull();
     expect(profileAvatarSrcset(ALICE, "../x")).toBeNull();
     expect(profileJoinedMonth(new Date("2024-03-15T00:00:00Z"))).toBe("March 2024");
   });
