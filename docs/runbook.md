@@ -1015,10 +1015,11 @@ or the revert before you start one. Record the rollback deployment and the previ
 #### What a production deploy checks
 
 [Deploy and record the rollback pointer](#deploy-and-record-the-rollback-pointer) lists the
-steps of a deploy. Before the merge, the PR gates are the required `Check` job, the review
-(`pr-verdict`), CodeQL (no errors or high-severity security alerts) and resolved review
-threads. During the deploy, the script stops if a build, secret name, moderator, migration,
-smoke or error-rate check fails. An error-rate check with fewer than 20 requests lets the
+steps of a deploy. Before the merge, the PR gates are the required `Check` job, independent
+review of the current head, all required GitHub statuses, CodeQL (no errors or
+high-severity security alerts) and resolved review threads. During the deploy, the script
+stops if a build, secret name, moderator, migration, smoke or error-rate check fails.
+An error-rate check with fewer than 20 requests lets the
 promotion continue. After the web Worker reaches 100%, the script deploys the alert Tail
 Worker and the Jobs Worker, and the workflow requests `/up`. If the Tail or Jobs Worker
 deploy or that `/up` request fails, the run is red, the new web version stays at 100% and
