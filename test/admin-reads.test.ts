@@ -158,7 +158,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
         outcome: "added",
         source: "native",
         requestId: "bootstrap-req",
-        discordId: "123456789012345678",
+        discordId: modId,
       });
       const columns = await bootstrap<{ column_name: string }[]>`
       select column_name from information_schema.columns
@@ -172,7 +172,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
         outcome: "added",
         source: "native",
         requestId: "bootstrap-req",
-        discordId: "123456789012345678",
+        discordId: modId,
         createdAt: expect.any(Date),
       });
       expect(await joinFunnelStats(bootstrapDb)).toEqual({ added: 1 });
