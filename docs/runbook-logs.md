@@ -1,11 +1,14 @@
 # Request correlation in Workers Logs
 
-The SvelteKit hook emits a single-line JSON `http.request` record for each
-request it handles, including unknown paths. The hook calls
-`observeHttpRequest` in `src/http/request-observation.ts` outside the security headers and the routes, so
+Visitor requests that reach the SvelteKit observation hook emit a single-line
+JSON `http.request` record, including requests for unknown paths.
+`observeHttpRequest` in `src/http/request-observation.ts` runs outside the security headers and the routes, so
 redirects, denials, 404s, handled 500s and downstream response replacements
 have the same log/header contract. The record carries the registered route and
 the request ID sent in the response.
+
+Earlier handlers can return directly, including the Discord live handler at
+`/api/discord-live/v1`.
 
 When the timezone planner edge cache is attached, its hit path writes the
 record in `src/timezone-planner-edge.ts` with `route: "/tools/timezone-planner"`
