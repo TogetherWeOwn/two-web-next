@@ -683,9 +683,31 @@ migration holds the shared window for the migration step only.
 
 ### Timezone planner edge cache
 
-No workflow attaches or detaches this route. #3527 removed
+The planner gateway route is detached in production. #3527 retired
 `deploy-timezone-planner-edge.yml`. The gateway code and
 `edge/wrangler.timezone-planner.jsonc` remain.
+
+The staged cache is scoped to clean anonymous HTTPS GETs for the exact
+`/tools/timezone-planner` document URL. Requests with a query string, cookies,
+or authorization bypass it. Shareable responses live for up to 300 seconds in
+the Cloudflare data center that stored them. Entries are keyed by Worker
+version ID and the default Saturday date in America/Chicago. A new version
+or the start of Sunday in America/Chicago selects a new key even if an old
+entry is still within its TTL. A hit is private in the browser for up to
+300 seconds and uses `private, no-store` when that window would cross the
+date rollover.
+
+The cached response emits the usual `http.request` record with route
+`/tools/timezone-planner` and `planner_cache: "hit"`. Its request ID matches
+the response's `x-request-id`. Misses and bypasses emit their request record
+through SvelteKit.
+
+Count hit records to measure observed cache hits. To calculate a classified
+hit rate, use responses carrying an explicit `x-two-planner-cache` hit or miss
+marker. Count each visitor request once and exclude bypasses, revalidations
+and responses without a classification. A request record without
+`planner_cache` does not identify a miss. An origin retry can emit two
+observations, sometimes with different request IDs.
 
 ### Neon web schema migrations (separate operator action)
 

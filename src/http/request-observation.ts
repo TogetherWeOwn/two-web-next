@@ -1,15 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sanitizeExceptionClass } from "../exception-class";
-import { releaseFields, type ReleaseFields, type VersionMetadata } from "../release-tag";
-import { selectRequestId } from "./request-log";
+import { releaseFields, type VersionMetadata } from "../release-tag";
+import { durationSince, type HttpResult, logHttpRequest, selectRequestId } from "./request-log";
 
-export type HttpResult = ReleaseFields & {
-  request_id: string;
-  route: string;
-  status: number;
-  duration_ms: number;
-  error_class: string | null;
-};
+export { durationSince, type HttpResult } from "./request-log";
 
 const GAME_DETAIL_ROUTE = "/games/[slug]";
 const GAME_DETAIL_PHASES = ["catalog", "game_data", "reviews"] as const;
@@ -143,10 +137,6 @@ export function observeHttpError(
   return true;
 }
 
-export function durationSince(started: number): number {
-  return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
-}
-
 export async function measureGameDetailPhase<T>(
   request: Request,
   phase: GameDetailPhase,
@@ -266,30 +256,21 @@ export async function observeHttpRequest(
         ...releaseFields(metadata),
       };
       references.set(request, { id, result });
-      const colo = (request.cf as { colo?: unknown } | undefined)?.colo;
-      console.log(
-        JSON.stringify({
-          event: "http.request",
-          ...result,
-          method: request.method,
-          colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
-          ...(active.error ? { stack: active.error.stack } : {}),
-          ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
-          ...(active.route === GAME_DETAIL_ROUTE && active.gameDetailPhases
-            ? { game_detail_phase_ms: active.gameDetailPhases }
-            : {}),
-          ...(active.sponsoredDealOutcome
-            ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
-            : {}),
-          ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
-          ...(active.route === "/deals" && active.dealsRead
-            ? { deals_read: active.dealsRead }
-            : {}),
-          ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
-          ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
-          ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
-        }),
-      );
+      logHttpRequest(request, result, {
+        ...(active.error ? { stack: active.error.stack } : {}),
+        ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+        ...(active.route === GAME_DETAIL_ROUTE && active.gameDetailPhases
+          ? { game_detail_phase_ms: active.gameDetailPhases }
+          : {}),
+        ...(active.sponsoredDealOutcome
+          ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
+          : {}),
+        ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
+        ...(active.route === "/deals" && active.dealsRead ? { deals_read: active.dealsRead } : {}),
+        ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
+        ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
+        ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
+      });
       for (const emit of active.onCompletion.splice(0)) {
         try {
           emit(result);
