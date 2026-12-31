@@ -727,10 +727,9 @@ describe("performance CI", () => {
 
   it("pins the patched Puppeteer graph only under Lighthouse", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    expect(pkg.devDependencies["@lhci/cli"]).toBe("0.16.1");
-    // chrome-launcher 1.x drops the rimraf 3 -> glob 7 -> minimatch 3 chain
-    // (GHSA-g3hv-75wg-m249); uuid 11.1.1 fixes GHSA-w5hq-g745-h8pq. LHCI only
-    // calls Launcher.getInstallations() and uuid.v4(), both unchanged.
+    expect(pkg.devDependencies["@lhci/cli"]).toBe("0.18.0");
+    // Keep the existing scoped pins. LHCI still calls Launcher.getInstallations(),
+    // and no longer declares tmp, uuid or @puppeteer/browsers.
     expect(pkg.overrides["@lhci/cli"]).toEqual({
       tmp: "0.2.7",
       "@puppeteer/browsers": "3.2.3",
@@ -764,43 +763,70 @@ describe("performance CI", () => {
       import { createRequire } from "node:module";
       import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
       import { tmpdir } from "node:os";
-      import { dirname, join } from "node:path";
+      import { basename, dirname, join } from "node:path";
       import { pathToFileURL } from "node:url";
       const require = createRequire(import.meta.url);
       const lhciRequire = createRequire(require.resolve("@lhci/cli/package.json"));
-      assert.equal(require("@lhci/cli/package.json").version, "0.16.1");
-      // Retain the patched override if the dependency returns; do not resolve an
-      // unrelated hoisted copy when LHCI no longer declares the edge.
-      assert.equal(Object.hasOwn(lhciRequire("./package.json").dependencies, "tmp"), false);
-      assert.equal(require("./package.json").overrides["@lhci/cli"].tmp, "0.2.7");
+      const lhci = lhciRequire("./package.json");
+      assert.equal(lhci.version, "0.18.0");
+      assert.equal(lhci.dependencies["@lhci/utils"], "0.18.0");
+      const lhciUtils = lhciRequire("@lhci/utils/package.json");
+      assert.equal(lhciUtils.version, "0.18.0");
+      for (const pkg of [lhci, lhciUtils]) {
+        for (const name of ["tmp", "uuid", "@puppeteer/browsers", "isomorphic-fetch"]) {
+          for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+            assert.equal(Object.hasOwn(pkg[field] ?? {}, name), false, pkg.name + " " + field + " " + name);
+          }
+        }
+        assert.equal(pkg.dependencies.lighthouse, "13.9.0");
+      }
+      assert.equal(lhci.dependencies["chrome-launcher"], "^1.2.3");
       // The overridden chrome-launcher is ESM; the CommonJS LHCI consumer must
       // still load it (require(esm) on the Node floor) and find the API it uses.
       assert.equal(lhciRequire("chrome-launcher/package.json").version, "1.2.2");
       assert.equal(typeof lhciRequire("chrome-launcher").Launcher.getInstallations, "function");
-      assert.equal(lhciRequire("uuid/package.json").version, "11.1.1");
-      assert.match(lhciRequire("uuid").v4(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-      // Exercise LHCI 0.16's actual flags-file creation and cleanup without
-      // launching Chrome or relying on a hoisted temporary-file package.
+      const { determineChromePath } = lhciRequire("./src/utils.js");
+      assert.equal(await determineChromePath({ chromePath: "/fixture/chrome" }), "/fixture/chrome");
+      const lighthouseRequire = createRequire(lhciRequire.resolve("lighthouse/package.json"));
+      const lighthouse = lighthouseRequire("./package.json");
+      assert.equal(lighthouse.version, "13.9.0");
+      assert.equal(lighthouse.dependencies["chrome-launcher"], "^1.2.3");
+      assert.equal(lighthouseRequire("chrome-launcher/package.json").version, "1.2.3");
+      assert.equal(lighthouse.dependencies["puppeteer-core"], "^26.2.0");
+      const { getFlags } = await import(pathToFileURL(lighthouseRequire.resolve("./cli/cli-flags.js")).href);
+      // Exercise the real runner and Lighthouse argument parser without launching Chrome.
       const cwd = process.cwd();
       const scratch = mkdtempSync(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir(), "lhci-flags-"));
       try {
         process.chdir(scratch);
         const Runner = lhciRequire("./src/collect/node-runner.js");
-        const { args, cleanupFn } = Runner.computeArgumentsAndCleanup("http://127.0.0.1/", { settings: { formFactor: "mobile" } });
-        const flagsPath = args[args.indexOf("--cli-flags-path") + 1];
+        const url = "http://127.0.0.1/";
+        const settings = { formFactor: "mobile", chromeFlags: "--disable-dev-shm-usage" };
+        const reserved = {
+          auditMode: true, gatherMode: true, output: "html", outputPath: "fixture.html",
+          channel: "fixture", listAllAudits: true, listAllCategories: true, printConfig: true,
+        };
+        const { args, cleanupFn } = Runner.computeArgumentsAndCleanup(url, { settings: { ...settings, ...reserved } });
+        const flagsPath = args[6];
         try {
-          assert.ok(flagsPath.startsWith(join(scratch, ".lighthouseci") + "/"));
-          assert.ok(flagsPath.endsWith(".json"));
-          assert.equal(JSON.parse(readFileSync(flagsPath, "utf8")).formFactor, "mobile");
-          assert.ok(existsSync(flagsPath));
+          assert.deepEqual(args, [url, "--output", "json", "--output-path", "stdout", "--cli-flags-path", flagsPath]);
+          assert.equal(dirname(flagsPath), join(scratch, ".lighthouseci"));
+          assert.match(basename(flagsPath), /^flags-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]json$/);
+          assert.deepEqual(JSON.parse(readFileSync(flagsPath, "utf8")), {
+            ...settings, chromeFlags: "--disable-dev-shm-usage --headless=new",
+          });
+          const flags = getFlags(args, { noExitOnFailure: true });
+          assert.deepEqual(flags._, [url]);
+          assert.deepEqual(flags.output, ["json"]);
+          assert.equal(flags.outputPath, "stdout");
+          assert.equal(flags.formFactor, "mobile");
+          assert.throws(() => getFlags([...args, "--output", "invalid"], { noExitOnFailure: true }), /not a valid 'output' value/);
         } finally { cleanupFn(); }
         assert.equal(existsSync(flagsPath), false);
       } finally {
         process.chdir(cwd);
         rmSync(scratch, { recursive: true, force: true });
       }
-      const lighthouseRequire = createRequire(lhciRequire.resolve("lighthouse/package.json"));
-      assert.equal(lhciRequire("lighthouse/package.json").version, "13.6.0");
       const puppeteer = lighthouseRequire("puppeteer-core/package.json");
       assert.equal(puppeteer.version, "25.16.0");
       assert.equal(puppeteer.dependencies["@puppeteer/browsers"], "3.2.6");
@@ -828,31 +854,27 @@ describe("performance CI", () => {
         assert.throws(() => parser.BrowsingContext.parseNavigateParams(invalid),
           error => error.error === "invalid argument");
       }
-      // Only traverse declared dependency edges. Hoisting can make proxy-agent
-      // resolvable from Puppeteer even though Puppeteer no longer depends on it.
-      let req = lhciRequire;
-      for (const name of ["proxy-agent", "pac-proxy-agent", "get-uri"]) {
-        assert.equal(typeof req("./package.json").dependencies[name], "string");
-        // get-uri 8 does not export its package.json subpath.
-        req = createRequire(join(dirname(dirname(req.resolve(name))), "package.json"));
+      // Traverse both declared proxy-agent paths, including the browser helper's peer.
+      assert.equal(lhci.dependencies["proxy-agent"], "^8.0.2");
+      assert.equal(typeof lhciRequire("./src/fetch.js"), "function");
+      const browsersRequire = createRequire(puppeteerRequire.resolve("@puppeteer/browsers/package.json"));
+      assert.equal(browsersRequire("./package.json").peerDependencies["proxy-agent"], ">=8.0.1");
+      for (const consumerRequire of [lhciRequire, browsersRequire]) {
+        assert.equal(typeof consumerRequire("proxy-agent").ProxyAgent, "function");
+        let req = consumerRequire;
+        for (const [name, version, dependency] of [
+          ["proxy-agent", "8.0.2", "pac-proxy-agent"],
+          ["pac-proxy-agent", "9.1.0", "get-uri"],
+          ["get-uri", "8.0.1", "basic-ftp"],
+        ]) {
+          // get-uri 8 does not export its package.json subpath.
+          req = createRequire(join(dirname(dirname(req.resolve(name))), "package.json"));
+          assert.equal(req("./package.json").version, version);
+          assert.equal(typeof req("./package.json").dependencies[dependency], "string");
+        }
+        assert.equal(req("basic-ftp/package.json").version, "6.2.4");
+        assert.equal(typeof req("basic-ftp").Client, "function");
       }
-      assert.equal(req("./package.json").version, "8.0.1");
-      assert.equal(typeof req("./package.json").dependencies["basic-ftp"], "string");
-      assert.equal(req("basic-ftp/package.json").version, "6.2.4");
-      assert.equal(typeof req("basic-ftp").Client, "function");
-      // The browser helper declares proxy-agent as a peer, not a dependency.
-      req = createRequire(puppeteerRequire.resolve("@puppeteer/browsers/package.json"));
-      assert.equal(typeof req("./package.json").peerDependencies["proxy-agent"], "string");
-      req = createRequire(join(dirname(dirname(req.resolve("proxy-agent"))), "package.json"));
-      assert.equal(typeof req("./package.json").dependencies["pac-proxy-agent"], "string");
-      req = createRequire(join(dirname(dirname(req.resolve("pac-proxy-agent"))), "package.json"));
-      assert.equal(typeof req("./package.json").dependencies["get-uri"], "string");
-      // get-uri 8 exposes its entry point but not its package.json subpath.
-      req = createRequire(join(dirname(dirname(req.resolve("get-uri"))), "package.json"));
-      assert.equal(req("./package.json").version, "8.0.1");
-      assert.equal(typeof req("./package.json").dependencies["basic-ftp"], "string");
-      assert.equal(req("basic-ftp/package.json").version, "6.2.4");
-      assert.equal(typeof req("basic-ftp").Client, "function");
     `,
       ],
       { encoding: "utf8", timeout: 20000 },
