@@ -18,12 +18,20 @@ const env = { DISCORD_GUILD_ID: GUILD, BOT_KEY_ID: KEY.id, BOT_SHARED_SECRET: KE
 function hubWith(viewers: Array<string | null> = [], settings: LiveHubEnv = env) {
   const pages = viewers.map((viewerId) => {
     const heard: Array<{ rev: string; ageMs: number | null }> = [];
+    let notify = () => {};
+    const nextMessage = () =>
+      new Promise<void>((resolve) => {
+        notify = resolve;
+      });
     const socket = {
       deserializeAttachment: () => viewerId,
-      send: (text: string) => heard.push(JSON.parse(text)),
+      send(text: string) {
+        heard.push(JSON.parse(text));
+        notify();
+      },
       close: vi.fn(),
     };
-    return { heard, socket };
+    return { heard, socket, nextMessage };
   });
   const ctx = { getWebSockets: () => pages.map(({ socket }) => socket) };
   const hub = new LiveHub(ctx as never, settings);
@@ -98,9 +106,13 @@ it("ages, freezes and drops the picture when the bot goes quiet, then recovers",
   await post(botFeed());
   await vi.advanceTimersByTimeAsync(FRESH_MS);
   expect(await hub.read(null)).toMatchObject({ freshness: "aging", ageMs: FRESH_MS });
+  const frozen = pages[0]!.nextMessage();
   await vi.advanceTimersByTimeAsync(FROZEN_MS - FRESH_MS);
+  await frozen;
   expect(await hub.read(null)).toMatchObject({ freshness: "frozen" });
+  const dropped = pages[0]!.nextMessage();
   await vi.advanceTimersByTimeAsync(DROPPED_MS - FROZEN_MS);
+  await dropped;
   expect(await hub.read(null)).toMatchObject({ facts: null });
 
   // Fresh, frozen, dropped: the open page heard about each one by itself.
