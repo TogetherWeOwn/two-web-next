@@ -129,9 +129,9 @@ describe("staging jobs handoff invariants", () => {
   });
 
   it("stops the pasted handoff block when the secret check refuses", () => {
-    const commands = read("docs/jobs-handoff.md")
-      .match(/^node ci\/check-jobs-secrets\.mjs.*\nnpx --no-install wrangler deployments status.*$/m)
-      ?.[0];
+    const commands = read("docs/jobs-handoff.md").match(
+      /^node ci\/check-jobs-secrets\.mjs.*\nnpx --no-install wrangler deployments status.*$/m,
+    )?.[0];
     expect(commands).toBeDefined();
     for (const [result, output] of [
       [0, "deployment status checked"],
