@@ -352,26 +352,28 @@ test("unit gate reports the shipped routes without a parity journey (no network)
   const output = lines.join("");
   assert.equal(code, 1, output);
   assert.match(output, /\[passed\] unit: good fixture passes/);
+  const expectedGaps = [
+    ...LOGIN_JOURNEYS.map(({ name }) => name),
+    ...[
+      "/privacy",
+      "/rules",
+      "/terms",
+      "/admin",
+      "/admin/featured",
+      "/admin/featured/new",
+      "/admin/featured/:id",
+      "/admin/activity-log",
+      "/hotzones/:signal",
+    ].map((path) => `uncovered Kit-native route (GET ${path})`),
+  ];
+  assert.equal((output.match(/^ - \[failed\] /gm) ?? []).length, expectedGaps.length, output);
   assert.deepEqual(
     [
       ...output.matchAll(
         /^ - \[failed\] parity: (.+?) — .*no executed parity journey covers it$/gm,
       ),
     ].map(([, name]) => name),
-    [
-      ...LOGIN_JOURNEYS.map(({ name }) => name),
-      ...[
-        "/privacy",
-        "/rules",
-        "/terms",
-        "/admin",
-        "/admin/featured",
-        "/admin/featured/new",
-        "/admin/featured/:id",
-        "/admin/activity-log",
-        "/hotzones/:signal",
-      ].map((path) => `uncovered Kit-native route (GET ${path})`),
-    ],
+    expectedGaps,
   );
   assert.equal(
     readShippedManifest().some(({ path }) => path === "/admin/attendance"),
