@@ -17,6 +17,9 @@ import { renderSitePage } from "../src/site-page";
 const renderRecovery = (recovery: RecoveryModel) => renderSitePage({ kind: "recovery", recovery });
 import { recoveryOutcome, type RecoveryModel } from "../src/recovery-outcome";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
+import { useDiscordWidgetFixture } from "./helpers/discord-widget-fixture";
+
+useDiscordWidgetFixture();
 
 const SITE_SUFFIX = "— Together We Own";
 

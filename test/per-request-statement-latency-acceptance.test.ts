@@ -29,6 +29,9 @@ import {
   testDatabaseUrl,
   type MemberDataFixture,
 } from "./helpers/member-data-db";
+import { useDiscordWidgetFixture } from "./helpers/discord-widget-fixture";
+
+useDiscordWidgetFixture();
 
 const runtime = vi.hoisted(() => ({
   enabled: false,
