@@ -953,7 +953,10 @@ test("critical-journeys guide explains flaky fail-closed accounting with zero re
     "guide must keep the retries:0 provenance note",
   );
   assert.match(normalizedSection, /--retries.*override|report produced by another config/i);
-  assert.match(normalizedGuide, /[Kk]eep the raw JSON report, HTML and traces in restricted local storage/);
+  assert.match(
+    normalizedGuide,
+    /[Kk]eep the raw JSON report, HTML and traces in restricted local storage/,
+  );
   assert.match(normalizedGuide, /documented host-flake loop/);
   assert.match(guide, /[Nn]ever rerun-until-green/);
 });
@@ -1109,7 +1112,9 @@ test("writes only local derived receipts and keeps raw failure evidence in the i
   const rawEvidence = "fixture-original-playwright-evidence";
   const report = {
     ...reportWith([passingSpec(), statusSpec("failed journey", "unexpected")]),
-    errors: [{ message: `runner stopped at https://example.test/${rawEvidence}/${diagnosticCanary}` }],
+    errors: [
+      { message: `runner stopped at https://example.test/${rawEvidence}/${diagnosticCanary}` },
+    ],
     metadata: { trace: rawEvidence },
   };
   const raw = JSON.stringify(report);
@@ -1126,7 +1131,13 @@ test("writes only local derived receipts and keeps raw failure evidence in the i
   const { ledger, json, markdown, step } = diagnosticReceipt(run);
   assert.equal(ledger.verdict, "fail");
   assertDiagnostic(ledger, "runner_error", 1);
-  for (const [name, output] of Object.entries({ json, markdown, step, stdout: run.stdout, stderr: run.stderr })) {
+  for (const [name, output] of Object.entries({
+    json,
+    markdown,
+    step,
+    stdout: run.stdout,
+    stderr: run.stderr,
+  })) {
     assert.ok(!output.includes(rawEvidence), `${name} must exclude the raw report canary`);
     assert.ok(!output.includes(diagnosticCanary), `${name} must exclude the QA token canary`);
   }
