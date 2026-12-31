@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -517,25 +517,6 @@ test("a backslash before a pipe stays one escaped cell", () => {
   assert.equal((row ?? "").split(/(?<!\\)\|/).length, 6);
 });
 
-test("the always-run ledger upload ships only derived files, never the raw report", () => {
-  const workflow = readFileSync(
-    new URL("../../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
-  );
-  const step = workflow
-    .split(/\n {6}- name: /)
-    .find((s) => s.startsWith("Journey ledger artifact"));
-  assert.ok(step, "Journey ledger artifact step exists");
-  assert.doesNotMatch(step, /if: always\(\)/);
-  assert.match(
-    step,
-    /if: \$\{\{ !cancelled\(\) && \(steps\.scrub\.outcome == 'skipped' \|\| steps\.scrub\.outputs\.swept == 'true'\) \}\}/,
-  );
-  assert.doesNotMatch(step, /staging-journeys\.json/);
-  assert.match(step, /staging-journey-ledger\.json/);
-  assert.match(step, /staging-journey-ledger\.md/);
-});
-
 function statusSpec(title, status) {
   return {
     title,
@@ -832,76 +813,6 @@ test("gate removes whole URLs and host cookie values on every diagnostic path an
   }
 });
 
-test("both artifact uploads have exactly the derived ledger and identity paths", () => {
-  const workflow = readFileSync(
-    new URL("../../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
-  );
-  const uploads = workflow
-    .split(/\n {6}- name: /)
-    .filter((step) => step.includes("uses: actions/upload-artifact@"));
-  const ledgers = uploads.filter((step) => step.includes("staging-journey-ledger.json"));
-  assert.equal(ledgers.length, 2);
-  for (const step of ledgers) {
-    const pathBlock = step.match(/\n {10}path: \|\n([\s\S]*?)(?=\n {0,10}\S|$)/)?.[1];
-    assert.ok(pathBlock, "upload must use an explicit path list");
-    assert.deepEqual(
-      pathBlock
-        .split("\n")
-        .map((path) => path.trim())
-        .filter(Boolean),
-      [
-        "test-results/staging-journey-ledger.json",
-        "test-results/staging-journey-ledger.md",
-        "staging-identity/critical.before.json",
-        "staging-identity/critical.after.json",
-      ],
-      "no raw directories, extra files or globs may be uploaded",
-    );
-  }
-  const passive = uploads.filter((step) => !step.includes("staging-journey-ledger.json"));
-  assert.equal(passive.length, 1, "only the passive ledger upload stands beside the pair");
-  assert.match(passive[0], /^Staging passive ledger artifact\n/);
-  assert.match(passive[0], /\n {10}path: passive\/\n/);
-  assert.match(passive[0], /\n {10}if-no-files-found: warn\n/);
-  assert.doesNotMatch(passive[0], /secrets\./);
-});
-
-test("flaky evidence uploads only via the scrubbed failure path, never raw before scrub", () => {
-  const workflow = readFileSync(
-    new URL("../../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
-  );
-  const steps = workflow.split(/\n {6}- name: /);
-  const scrub = steps.find((s) => s.startsWith("Scrub QA token from failure artifacts"));
-  assert.ok(scrub, "scrub step exists");
-  assert.match(scrub, /if: failure\(\)/, "scrub runs when the gate fails (flaky exits 1)");
-  const failure = steps.find((s) =>
-    s.startsWith("Failure traces and report (sanitized ledger only)"),
-  );
-  assert.ok(failure, "failure upload step exists");
-  assert.match(
-    failure,
-    /if: failure\(\) && steps\.scrub\.outputs\.swept == 'true'/,
-    "failure upload waits for a swept tree",
-  );
-  assert.match(failure, /staging-journey-ledger\.json/);
-  assert.match(failure, /staging-journey-ledger\.md/);
-  assert.doesNotMatch(failure, /staging-journeys\.json|playwright-report\/|trace\.zip|\.html/i);
-  const gateStep = steps.find((s) => s.startsWith("Journey ledger (pass/skip/fail accounting)"));
-  assert.ok(gateStep, "journey ledger gate exists");
-  assert.match(gateStep, /QA_AUTH_TOKEN: \$\{\{ secrets\.QA_AUTH_TOKEN \}\}/);
-  const ledgerStep = steps.find((s) => s.startsWith("Journey ledger artifact"));
-  assert.ok(ledgerStep, "ledger artifact step exists");
-  assert.match(ledgerStep, /staging-journey-ledger\.json/);
-  assert.match(ledgerStep, /staging-journey-ledger\.md/);
-  assert.doesNotMatch(
-    ledgerStep,
-    /staging-journeys\.json|playwright-report\/|test-results\/$|trace\.zip|\.html/i,
-    "ledger artifact never ships raw reports, traces, or HTML",
-  );
-});
-
 test("expected, failed, skipped and unknown keep explicit reasons and exit codes", () => {
   const failedSpec = {
     title: "failed journey",
@@ -1042,7 +953,7 @@ test("critical-journeys guide explains flaky fail-closed accounting with zero re
     "guide must keep the retries:0 provenance note",
   );
   assert.match(normalizedSection, /--retries.*override|report produced by another config/i);
-  assert.match(normalizedGuide, /`e2e-staging-failure-\*` artifact, retained for seven days/);
+  assert.match(normalizedGuide, /[Kk]eep the raw JSON report, HTML and traces in restricted local storage/);
   assert.match(normalizedGuide, /documented host-flake loop/);
   assert.match(guide, /[Nn]ever rerun-until-green/);
 });
@@ -1193,6 +1104,33 @@ function diagnosticReceipt(run) {
   );
   return { ledger, json, markdown, step };
 }
+
+test("writes only local derived receipts and keeps raw failure evidence in the input", (t) => {
+  const rawEvidence = "fixture-original-playwright-evidence";
+  const report = {
+    ...reportWith([passingSpec(), statusSpec("failed journey", "unexpected")]),
+    errors: [{ message: `runner stopped at https://example.test/${rawEvidence}/${diagnosticCanary}` }],
+    metadata: { trace: rawEvidence },
+  };
+  const raw = JSON.stringify(report);
+  const run = diagnosticRun(t, { raw });
+  assert.equal(run.status, 1);
+  assert.deepEqual(readdirSync(run.paths.dir).sort(), [
+    "effect-fence.cjs",
+    "staging-journey-ledger.json",
+    "staging-journey-ledger.md",
+    "staging-journeys.json",
+    "step-summary.md",
+  ]);
+  assert.equal(readFileSync(run.paths.reportPath, "utf8"), raw);
+  const { ledger, json, markdown, step } = diagnosticReceipt(run);
+  assert.equal(ledger.verdict, "fail");
+  assertDiagnostic(ledger, "runner_error", 1);
+  for (const [name, output] of Object.entries({ json, markdown, step, stdout: run.stdout, stderr: run.stderr })) {
+    assert.ok(!output.includes(rawEvidence), `${name} must exclude the raw report canary`);
+    assert.ok(!output.includes(diagnosticCanary), `${name} must exclude the QA token canary`);
+  }
+});
 
 for (const [label, specs, verdict, exit, counts] of [
   ["clean", [passingSpec()], "pass", 0, diagnosticCounts],

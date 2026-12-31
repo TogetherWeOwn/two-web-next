@@ -67,6 +67,9 @@ jobs:
       - name: Test workflow scripts
         run: node --test .github/scripts/*.test.cjs
 
+      - name: Test staging journey receipts
+        run: node --test e2e/staging/journey-ledger.test.mjs e2e/staging/journey-receipt.test.mjs
+
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
 

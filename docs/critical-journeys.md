@@ -232,11 +232,11 @@ with no queue or Discord path.
 Journey accounting: Playwright exits 0 when every journey skips, so an
 all-skipped run looks green unless something counts outcomes. The staging
 config also writes a JSON report (`test-results/staging-journeys.json`), and a
-follow-up step (`node ci/check-staging-journeys.mjs`, logic in
-`e2e/staging/journey-ledger.mjs`) ledgers every journey as passed, failed or
-skipped with its reason, appends that table to the step summary, and uploads
-the ledger as an artifact (on a green run, or after the token scrub finished
-the whole tree; never the raw report). When nothing passed — all skipped, or no journeys
+local receipt command (`node ci/check-staging-journeys.mjs`, logic in
+`e2e/staging/journey-ledger.mjs`) records every journey as passed, failed or
+skipped with its reason and writes a JSON and Markdown receipt. It also appends
+the table when `GITHUB_STEP_SUMMARY` is set. When nothing passed, whether all
+journeys skipped or none were
 recorded at all — the gate fails loud (exit 2) with every skipped journey and
 its reason named. Never add a quiet `test.skip` precondition for an empty
 staging fixture without a reason string: the ledger surfaces that reason as
@@ -283,21 +283,18 @@ any deploy gate is relaxed by this diagnostic accounting.
 The staging config sets `retries: 0` (`playwright.staging.config.ts`), so a
 report from this config cannot legitimately contain `flaky`. A flaky row fails
 closed. Check for a `--retries` override or a report produced by another config;
-verify that provenance rather than trusting the row as a pass. Its first-attempt reason is a bounded, single-line
-summary in the derived ledger; it is not the raw Playwright report. In the removed `e2e-staging.yml` workflow, the failure-only upload was gated on
-the existing QA-token scrub completing across `test-results/`,
-`playwright-report/` and `staging-identity/`; a failed or incomplete scrub
-uploaded nothing. Both the separate ledger artifact and the
-`e2e-staging-failure-*` artifact, retained for seven days, used exactly four paths:
-`test-results/staging-journey-ledger.json`, `test-results/staging-journey-ledger.md`,
-`staging-identity/critical.before.json` and `staging-identity/critical.after.json`.
-The identity writer retains only the validated candidate SHA and canonical
-upload timestamp, never extra response fields. Identity files stay outside
+verify that provenance rather than trusting the row as a pass. Its first-attempt
+reason is a bounded, single-line summary in the derived ledger. Keep the raw
+JSON report, HTML and traces in restricted local storage. The receipt command
+writes `test-results/staging-journey-ledger.json` and
+`test-results/staging-journey-ledger.md` by default and has no upload step.
+The separate staging provenance check writes
+`staging-identity/critical.before.json` and `staging-identity/critical.after.json`
+when run with the `staging-identity/critical` prefix. Those files retain the
+validated candidate SHA and canonical upload timestamp. Keep them outside
 Playwright's output directory so startup cleanup cannot erase the before sample.
-No directory or glob is uploaded; the raw report, HTML report and traces are
-not published as artifacts. For a failed run on `main`, follow the [documented host-flake loop](rum-web-vitals.md):
-it reruns once, then opens a private main-red card for the Web Engineer if it
-fails again. Never rerun-until-green to clear a failure. Production deploys no
+Follow the [documented host-flake loop](rum-web-vitals.md) for a failed run on
+`main`. Never rerun-until-green to clear a failure. Production deploys no
 longer read staging results
 ([runbook](runbook.md#what-a-production-deploy-checks)), so nothing else stops a
 commit that failed these journeys.
