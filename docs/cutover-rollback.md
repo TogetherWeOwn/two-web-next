@@ -85,15 +85,11 @@ steps against `togetherweown.com`, `www`, or
   validate the host/attachment inventory and procedure before use. The
   staging legacy origin answered 522 for `next.*`; that is not proof that
   the production legacy origin is ready ([runbook](runbook.md#before-the-production-flip)).
-- **Import re-run is not a general undo.** Corrected same-key upserts can
-  repair values only where the importer update rules permit; identical
-  rows are no-ops and destination IDs are preserved. Wrong identities or
-  keys, extra rows and lost overwritten state need separately approved
-  backup/repair recovery under writer holds. Re-running does not delete
-  rows absent from the source, and newer destination users may be retained.
-  See [import-users-profiles.md](import-users-profiles.md) and
-  [import-events-rsvps.md](import-events-rsvps.md). Never perform ad hoc
-  row deletion or reconstruct/delete ledger rows by hand.
+- **Data recovery:** the [legacy import is retired](runbook.md#final-import-and-reconcile).
+  Wrong identities or keys, extra rows and lost overwritten state need
+  [separately approved backup/repair recovery](db-migrations.md#rollback)
+  under writer holds. Never perform ad hoc row deletion or reconstruct/delete
+  ledger rows by hand.
 - **Queue containment is environment-specific.** The runbook's commands
   target staging queues `two-sync-event` and `two-internal-action` only.
   A production incident must hold the relevant producers/writers and
@@ -123,9 +119,10 @@ schedules and adds or updates its reviewed queue consumers (it does not remove
 consumers dropped from config); manual trigger reconciliation in the
 [runbook](runbook.md#production-trigger-reconciliation-manual-domain-safe) is
 only for remaining drift.
-Before any traffic-bearing deployment, legacy writes must be paused, the
-import destination quiescent, and migration/import verification complete under
-those holds. A route-free or consumer-free preparation path would need a
+For the historical cutover, before any traffic-bearing deployment,
+legacy writes must be paused, the import destination quiescent, and
+migration/import verification complete under those holds.
+A route-free or consumer-free preparation path would need a
 separately reviewed implementation; this document does not supply one.
 
 The evidence column states what actually ran; the result table below
