@@ -125,6 +125,34 @@ describe("wrangler guide env guard", () => {
     expect(allowed.errors).toEqual([]);
   });
 
+  it.each([
+    ["JavaScript string", '~~~js\nconst note = "npx -p wrangler wrangler deploy";\n~~~'],
+    ["quoted echo", '~~~sh\necho "npx -p wrangler wrangler deploy"\n~~~'],
+    ["unquoted echo", "~~~sh\necho npx -p wrangler wrangler deploy\n~~~"],
+    ["npx package with a different executable", "~~~sh\nnpx -p wrangler echo wrangler deploy\n~~~"],
+    ["printf", "~~~sh\nprintf '%s\\n' 'npx --package wrangler wrangler deploy'\n~~~"],
+    ["literal heredoc", "~~~sh\ncat <<'EOF'\nnpx -p wrangler wrangler deploy\nEOF\n~~~"],
+    [
+      "literal heredoc substitution",
+      "~~~sh\ncat <<-'EOF'\n\t$(npx -p wrangler wrangler deploy)\n\tEOF\n~~~",
+    ],
+  ])("ignores an inert %s example", (_, markdown) => {
+    expect(checkMarkdownText(markdown, "guide.md")).toEqual({ commandsChecked: 0, errors: [] });
+  });
+
+  it.each([
+    ["quoted command substitution", '~~~sh\necho "$(npx -p wrangler wrangler deploy)"\n~~~'],
+    ["expanding heredoc", "~~~sh\ncat <<EOF\n$(npx --package wrangler wrangler deploy)\nEOF\n~~~"],
+    [
+      "command after a literal heredoc",
+      "~~~sh\ncat <<'EOF'\nnpx -p wrangler wrangler deploy\nEOF\nnpx -p wrangler wrangler deploy\n~~~",
+    ],
+  ])("checks an executable %s", (_, markdown) => {
+    const result = checkMarkdownText(markdown, "guide.md");
+    expect(result.commandsChecked).toBe(1);
+    expect(result.errors).toHaveLength(1);
+  });
+
   const refusedCases: Array<[string, string]> = [
     [
       "staging web without a target",

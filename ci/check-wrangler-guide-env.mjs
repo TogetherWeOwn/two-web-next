@@ -21,10 +21,17 @@ const VALUE_OPTIONS = new Set(
     " ",
   ),
 );
+const SHELL_FENCE = /^(?:sh|bash|dash|zsh|ksh|shell|shell-session|console)?$/i;
+const SHELL_PREFIX = /^(?:\$|!|if|then|elif|else|while|until|do|[A-Za-z_][\w]*=.*)$/;
+const COMMAND_WRAPPER =
+  /^(?:npx|npm|pnpm|yarn|bun|bunx|sudo|env|node|xargs|command|exec|time|timeout|nice|nohup)$/;
+const NPX_VALUE_OPTIONS = new Set(
+  "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel".split(" "),
+);
 const TOK_RE =
-  /\\\n|\n|[ \t]+|'(?:[^']*)'|"(?:\\[\s\S]|[^"\\])*"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|[^\s'"\\;|&()<>`])+/g;
+  /\\\n|\n|[ \t]+|'(?:[^']*)'|"(?:\\[\s\S]|[^"\\])*"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|[^\s'"\\;|&()<>`])+/g;
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
-const REDIR_RE = /^\d*(?:<<<|<<|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
+const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
 const nl = (s) => (s.match(/\n/g) ?? []).length;
 
@@ -43,11 +50,13 @@ function extractSpans(text) {
         len: m[2].length,
         bq: (m[1].match(/>/g) ?? []).length,
         start: i + 2,
+        shell: SHELL_FENCE.test(line.slice(m[0].length).trim().split(/\s+/, 1)[0]),
         body: [],
       };
       prose.push("");
     } else if (fence && m && m[2][0] === fence.ch && m[2].length >= fence.len) {
-      spans.push({ kind: "fenced", line: fence.start, text: fence.body.join("\n") });
+      if (fence.shell)
+        spans.push({ kind: "fenced", line: fence.start, text: fence.body.join("\n") });
       fence = null;
       prose.push("");
     } else if (fence) {
@@ -57,7 +66,7 @@ function extractSpans(text) {
       prose.push("");
     } else prose.push(line);
   });
-  if (fence) spans.push({ kind: "fenced", line: fence.start, text: fence.body.join("\n") });
+  if (fence?.shell) spans.push({ kind: "fenced", line: fence.start, text: fence.body.join("\n") });
   const masked = prose.join("\n");
   for (const m of masked.matchAll(/(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g)) {
     if (!/\n[ \t]*(?:>[ \t]*)*\n/.test(m[2]))
@@ -70,19 +79,55 @@ function extractSpans(text) {
   return spans;
 }
 
-function tokenizeSegments(text, startLine) {
+function tokenizeSegments(text, startLine, substitutionsOnly = false) {
   const segs = [],
     re = new RegExp(TOK_RE.source, "g");
+  const hereDocs = [];
   let toks = [],
     line = startLine,
     cmdLine = startLine,
     join = false,
     skip = false,
-    inBacktick = false;
+    inBacktick = false,
+    substitutionDepth = 0,
+    hereDocOperator = null;
   const flush = () => {
-    if (toks.length) segs.push({ line: cmdLine, tokens: toks });
+    if (toks.length && (!substitutionsOnly || substitutionDepth || inBacktick)) {
+      const start = toks.findIndex(({ raw }) => !SHELL_PREFIX.test(raw));
+      const entry = toks[start];
+      if (entry) {
+        const command = entry.value.split("/").at(-1);
+        if (WRANGLER_EXE.test(entry.value) || COMMAND_WRAPPER.test(command)) {
+          segs.push({ line: cmdLine, tokens: toks.slice(start) });
+        } else if (command === "eval" || /^(?:sh|bash|dash|zsh|ksh)$/.test(command)) {
+          const args = toks.slice(start + 1);
+          const flag = args.findIndex(({ value }) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(value));
+          const script =
+            command === "eval" ? args.map(({ value }) => value).join(" ") : args[flag + 1]?.value;
+          if ((command === "eval" || flag >= 0) && script && WRANGLER_WORD.test(script))
+            segs.push(...tokenizeSegments(script, cmdLine));
+        }
+      }
+    }
     toks = [];
     join = skip = false;
+  };
+  const consumeHereDocs = () => {
+    for (const { delimiter, stripTabs, expand } of hereDocs) {
+      const start = re.lastIndex;
+      const firstLine = line;
+      while (re.lastIndex < text.length) {
+        const lineStart = re.lastIndex;
+        const newline = text.indexOf("\n", lineStart);
+        const value = text.slice(lineStart, newline < 0 ? text.length : newline);
+        re.lastIndex = newline < 0 ? text.length : newline + 1;
+        if (newline >= 0) line++;
+        if ((stripTabs ? value.replace(/^\t+/, "") : value) !== delimiter) continue;
+        if (expand) segs.push(...tokenizeSegments(text.slice(start, lineStart), firstLine, true));
+        break;
+      }
+    }
+    hereDocs.length = 0;
   };
   for (let m; (m = re.exec(text)) !== null; ) {
     const raw = m[0];
@@ -91,9 +136,14 @@ function tokenizeSegments(text, startLine) {
         toks.at(-1).value += raw;
         toks.at(-1).raw += raw;
       }
-      if (raw === "`") inBacktick = !inBacktick;
       flush();
-      line += raw === "\n" ? 1 : 0;
+      if (raw === "`") inBacktick = !inBacktick;
+      if (raw === "$(" || (raw === "(" && substitutionDepth)) substitutionDepth++;
+      if (raw === ")" && substitutionDepth) substitutionDepth--;
+      if (raw === "\n") {
+        line++;
+        consumeHereDocs();
+      }
       continue;
     }
     if (raw === "\\\n" || /^[ \t]+$/.test(raw)) {
@@ -109,6 +159,7 @@ function tokenizeSegments(text, startLine) {
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
       join = false;
       skip = !/[<>]&[\d-]/.test(raw);
+      if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
     }
     const val =
@@ -120,8 +171,16 @@ function tokenizeSegments(text, startLine) {
               .replace(/\\\n/g, "")
               .replace(/\\(["\\$`])/g, "$1")
           : raw.replace(/\\(.)/g, "$1");
-    if ((raw[0] === "'" || raw[0] === '"') && val !== text && WRANGLER_WORD.test(val))
-      segs.push(...tokenizeSegments(val, line));
+    if (hereDocOperator) {
+      hereDocs.push({
+        delimiter: val,
+        stripTabs: hereDocOperator.endsWith("-"),
+        expand: !/['"\\]/.test(raw),
+      });
+      hereDocOperator = null;
+    } else if (raw[0] === '"' && WRANGLER_WORD.test(val)) {
+      segs.push(...tokenizeSegments(raw.slice(1, -1), line, true));
+    }
     line += nl(raw);
     if (skip) {
       skip = join = false;
@@ -146,12 +205,16 @@ export function checkMarkdownText(text, fileLabel) {
   for (const span of extractSpans(text)) {
     for (const seg of tokenizeSegments(span.text, span.line)) {
       const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
-      const wi = seg.tokens.findIndex((token, index) => {
-        if (!WRANGLER_EXE.test(token.value)) return false;
-        const previous = seg.tokens[index - 1]?.value;
-        return npx === -1 || index <= npx || (previous !== "-p" && previous !== "--package");
-      });
-      if (wi === -1) continue;
+      let wi = seg.tokens.findIndex((token) => WRANGLER_EXE.test(token.value));
+      if (npx >= 0 && (wi < 0 || npx < wi)) {
+        wi = npx + 1;
+        while (seg.tokens[wi] && isOpt(seg.tokens[wi])) {
+          const option = seg.tokens[wi].value;
+          wi += NPX_VALUE_OPTIONS.has(option) ? 2 : 1;
+          if (option === "--") break;
+        }
+      }
+      if (!WRANGLER_EXE.test(seg.tokens[wi]?.value ?? "")) continue;
       let hasEnv = false,
         badEnv = false,
         hasName = false,
