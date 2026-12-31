@@ -8,9 +8,11 @@
   var hist = history;
   var main = doc.getElementById("main");
   if (!main) return;
+  var style = main.style;
   var DEADLINE_MS = 10000;
   var HEAD =
     'title,meta[name="description"],meta[name^="twitter:"],meta[property^="og:"],link[rel="canonical"],link[type="text/markdown"]';
+  var FRESH = "script[data-fresh]";
   var DATA = 'script[type="application/ld+json"]';
   var pages = new Map();
   var pending = null;
@@ -23,6 +25,10 @@
   doc.body.append(status);
   var notice = doc.createElement("p");
   notice.className = "notice";
+
+  var frame = (callback) => requestAnimationFrame(callback);
+
+  var COMPLETE = "complete";
 
   function address() {
     return loc.pathname + loc.search;
@@ -37,8 +43,7 @@
   // back, and the page clock can stop during sleep. A view that fails either is dropped.
   function keep(path, page, wall, run) {
     if (pages.size > 20) pages.clear();
-    var tag = page.querySelector("script[data-fresh]");
-    var ms = tag ? tag.getAttribute("data-fresh") * 1000 : 0;
+    var ms = page.querySelector(FRESH)?.getAttribute("data-fresh") * 1000;
     pages.set(path, { page: page, wall: wall, run: run, ms: ms });
   }
 
@@ -53,20 +58,26 @@
   function filterPath(href) {
     var url = new URL(href, loc.href);
     var params = url.searchParams;
-    if (url.origin !== loc.origin || url.pathname !== "/deals" || url.hash) return null;
-    if (params.has("out") || params.has("view")) return null;
+    if (
+      url.origin !== loc.origin ||
+      url.pathname !== "/deals" ||
+      url.hash ||
+      params.has("out") ||
+      params.has("view")
+    )
+      return null;
     if (!params.has("price") && !params.has("price_max")) params.set("price", "");
     return url.pathname + url.search;
   }
 
   function settle() {
-    if (pending) pending.abort();
+    pending?.abort();
     pending = null;
     removeEventListener("beforeunload", leave);
     status.textContent = "";
     notice.remove();
     main.removeAttribute("aria-busy");
-    main.style.cssText = "";
+    style.cssText = "";
   }
 
   function show(page, control) {
@@ -104,7 +115,7 @@
     if (!response.ok || response.redirected) return;
     var page = new DOMParser().parseFromString(await response.text(), "text/html");
     // Only filter pages carry this script.
-    if (!page.querySelector("script[data-fresh]")) return;
+    if (!page.querySelector(FRESH)) return;
     keep(path, page, wall, run);
     return page;
   }
@@ -122,11 +133,12 @@
   // Back has already moved the address: its answer may be shown, but must not load a page.
   function leave() {
     opening = true;
-    if (!pending || pending.control) settle();
+    if (!pending || pending.pick) settle();
   }
 
-  function offerRetry(path) {
+  function offerRetry(path, picked) {
     var link = doc.createElement("a");
+    link.resume = !picked; // This link retries the current history entry.
     link.href = path;
     link.textContent = "Try again";
     notice.textContent = status.textContent = "These deals did not load. ";
@@ -141,24 +153,26 @@
     removeEventListener("load", findPlace);
     if (opening) stop();
     opening = false;
-    place = null;
+    // Retrying a history read keeps the destination entry and its saved place.
+    if (!control?.resume) place = null;
     void go(path, control);
   }
 
-  // control is the link or button that was used; Back and Forward pass none.
+  // An explicit retry still supplies a link for focus after the page is replaced.
   async function go(path, control) {
+    var picked = control && !control.resume;
     settle();
     var page = kept(path);
     if (!page) {
       var request = new AbortController();
-      request.control = control;
+      request.pick = picked;
       request.again = () => void go(path, control);
       pending = request;
       // Not every phone browser sends this. It is heard only while loading, because a page
       // that always listens may not be kept for Back.
       addEventListener("beforeunload", leave);
       main.setAttribute("aria-busy", "true");
-      main.style.opacity = "0.6";
+      style.opacity = "0.6";
       status.textContent = "Loading deals";
       var timer = setTimeout(() => request.abort(), DEADLINE_MS);
       var lost = false;
@@ -166,6 +180,8 @@
         page = await read(path, request.signal);
       } catch {
         lost = !request.signal.aborted;
+        // A fast failure can arrive before the history position is captured.
+        if (style.minHeight) await new Promise(frame);
       }
       clearTimeout(timer);
       if (pending !== request || doc.hidden) return;
@@ -173,14 +189,14 @@
       if (!page) {
         // Firefox and Safari cancel a read when the visitor leaves, which looks the same as
         // a lost connection. Loading a page then would bring them back here.
-        if (lost || opening) offerRetry(path);
+        if (lost || opening) offerRetry(path, picked);
         // Any other answer, or none in time, becomes the page load it would have been.
-        else if (control) loc.assign(path);
+        else if (picked) loc.assign(path);
         else loc.reload();
         return;
       }
     }
-    if (control) {
+    if (picked) {
       if (path !== address()) hist.pushState(null, "", path);
       else mark(null);
       scrollTo(0, 0);
@@ -206,27 +222,25 @@
     if (request) {
       place = saved;
       if (place === null) {
-        main.style.minHeight = "9999999px";
+        style.minHeight = "9999999px";
         // Without this, Firefox scrolls within the old height.
         main.getBoundingClientRect();
       }
-    } else if (doc.readyState !== "complete") {
+    } else if (doc.readyState !== COMPLETE) {
       addEventListener("load", findPlace, { once: true });
     }
-    requestAnimationFrame(() => {
+    frame(() => {
       if (pending !== request) return;
-      if (!request) {
-        if (hist.state === saved) {
-          scrollTo(0, saved);
-          if (doc.readyState === "complete") mark(null);
-        }
-      } else {
+      if (request) {
         if (place === null && scrollY !== from) {
           place = scrollY;
           mark(place);
         }
         scrollTo(0, from);
-        main.style.minHeight = "";
+        style.minHeight = "";
+      } else if (hist.state === saved) {
+        scrollTo(0, saved);
+        if (doc.readyState === COMPLETE) mark(null);
       }
     });
   }
@@ -236,8 +250,16 @@
 
   doc.addEventListener("click", (event) => {
     var link = event.target.closest("a[href]");
-    if (event.defaultPrevented || event.button || !link) return;
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (
+      event.defaultPrevented ||
+      event.button ||
+      !link ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
     var path = main.contains(link) && filterPath(link.href);
     if (!path) {
       leave();

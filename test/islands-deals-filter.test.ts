@@ -22,7 +22,14 @@ class Node {
   childNodes: Node[] = [];
   attributes = new Map<string, string>();
   style = new Style();
-  textContent = "";
+  private text = "";
+  get textContent() {
+    return this.text;
+  }
+  set textContent(value: string) {
+    this.text = value;
+    this.replaceChildren();
+  }
   className = "";
   tabIndex = 0;
   focused = false;
@@ -832,13 +839,58 @@ describe("deals filter island", () => {
       expect([view.title(), view.scroll.y]).toEqual(["Long", 900]);
     });
 
-    it("leaves no empty room behind when the read is lost", async () => {
+    it("restores the saved place after repeated retry failures and a tab return", async () => {
+      const view = start(LOW, [ALL]);
+      view.back(ALL, 2500);
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        view.reads[attempt]!.lose();
+        await settled();
+        expect(view.retry()?.href).toBe(ALL);
+        view.click(view.retry()!);
+      }
+
+      view.setHidden(true);
+      view.setHidden(false);
+      expect(view.reads.map((read) => read.path)).toEqual([ALL, ALL, ALL, ALL]);
+      view.reads[2]!.answer(dealsPage("Interrupted", false));
+      await settled();
+      expect(view.title()).toBe("Start");
+      view.reads[3]!.answer(LONG);
+      await settled();
+      expect([view.title(), view.scroll.y, view.pushed, view.assigned]).toEqual([
+        "Long",
+        2500,
+        [],
+        [],
+      ]);
+    });
+
+    it("starts at the top after retrying a failed filter click during Back", async () => {
+      const view = start(LOW, [FREE]);
+      view.back(ALL, 2500);
+      view.click(FREE);
+      view.reads[1]!.lose();
+      await settled();
+      expect(view.retry()?.href).toBe(FREE);
+      view.click(view.retry()!);
+      view.reads[2]!.answer(LONG);
+      await settled();
+      expect([view.title(), view.scroll.y, view.pushed]).toEqual(["Long", 0, [FREE]]);
+    });
+
+    it("captures the place when Back fails before the first frame", async () => {
       const view = start(LOW, []);
       view.back(ALL, 2500, false);
       view.reads[0]!.lose();
       await settled();
       view.frame();
+      await settled();
       expect([view.retry()?.href, view.main.style.minHeight]).toEqual([ALL, ""]);
+      view.click(view.retry()!);
+      view.reads[1]!.answer(LONG);
+      await settled();
+      expect([view.title(), view.scroll.y]).toEqual(["Long", 2500]);
     });
   });
 
