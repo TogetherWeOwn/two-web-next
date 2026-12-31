@@ -73,16 +73,11 @@ describe("ci/production-deploy-gate.mjs", () => {
     expect(result.stderr).not.toMatch(/deployment disabled/);
   });
 
-  it("bare invocation still enters the gate (pin)", () => {
-    const result = run(GATE, [], {
-      env: {
-        PRODUCTION_DEPLOY_ENABLED: "",
-        GITHUB_EVENT_NAME: "workflow_dispatch",
-        GITHUB_REF: "refs/heads/main",
-      },
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toMatch(/deployment disabled/);
+  it("bare invocation refuses the retired gate before request validation", () => {
+    const result = run(GATE, []);
+    expectUsageError(result, { not: ["::error::", "deployment disabled"] });
+    expect(result.stderr).toMatch(/CLI gates are retired/);
+    expect(readdirSync(result.cwd)).toEqual([]);
   });
 });
 
