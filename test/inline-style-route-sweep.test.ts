@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import type { Env } from "../src/env";
 import { LEAF_CRITICAL_CSS, LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
-import { useDiscordWidgetFixture } from "./helpers/discord-widget-fixture";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
 
-useDiscordWidgetFixture();
+useDiscordFixtures();
 
 const env: Env = {
   APP_URL: "https://next.example.test",

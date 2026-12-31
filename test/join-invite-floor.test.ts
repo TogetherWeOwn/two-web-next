@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
 import { FALLBACK_INVITE } from "../src/invite";
-import { useDiscordWidgetFixture } from "./helpers/discord-widget-fixture";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
 
-useDiscordWidgetFixture();
+useDiscordFixtures();
 
 const env: Env = {
   APP_URL: "https://next.example.test",

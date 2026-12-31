@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import app from "./helpers/site-app";
 import { securityHeadersFor } from "../src/headers";
 import type { Env } from "../src/env";
-import { useDiscordWidgetFixture } from "./helpers/discord-widget-fixture";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
 
-useDiscordWidgetFixture();
+useDiscordFixtures();
 
 const env: Env = {
   APP_URL: "https://next.example.test",
