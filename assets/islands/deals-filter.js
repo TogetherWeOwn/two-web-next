@@ -1,8 +1,8 @@
 // Swaps the server-rendered <main> of /deals between filters. Loaded only on URLs
 // that carry price or price_max; every history entry it creates carries one too, so
 // a reloaded or restored entry always has this script to handle Back.
+"use strict";
 (function () {
-  "use strict";
   var doc = document;
   var loc = location;
   var hist = history;
@@ -28,6 +28,7 @@
 
   var frame = (callback) => requestAnimationFrame(callback);
 
+  var BEFORE_UNLOAD = "beforeunload";
   var COMPLETE = "complete";
 
   function address() {
@@ -73,7 +74,7 @@
   function settle() {
     pending?.abort();
     pending = null;
-    removeEventListener("beforeunload", leave);
+    removeEventListener(BEFORE_UNLOAD, leave);
     status.textContent = "";
     notice.remove();
     main.removeAttribute("aria-busy");
@@ -97,7 +98,7 @@
       var same =
         control &&
         !control.closest("nav") &&
-        Array.from(main.querySelectorAll("search a, search button")).find(
+        [...main.querySelectorAll("search a, search button")].find(
           (node) => node.getAttribute("href") === control.getAttribute("href"),
         );
       heading.tabIndex = -1;
@@ -139,6 +140,11 @@
   function offerRetry(path, picked) {
     var link = doc.createElement("a");
     link.resume = !picked; // This link retries the current history entry.
+    // The browser may have restored the same offset before the notice moves it.
+    if (!picked && place === null) {
+      place = scrollY;
+      mark(place);
+    }
     link.href = path;
     link.textContent = "Try again";
     notice.textContent = status.textContent = "These deals did not load. ";
@@ -170,7 +176,7 @@
       pending = request;
       // Not every phone browser sends this. It is heard only while loading, because a page
       // that always listens may not be kept for Back.
-      addEventListener("beforeunload", leave);
+      addEventListener(BEFORE_UNLOAD, leave);
       main.setAttribute("aria-busy", "true");
       style.opacity = "0.6";
       status.textContent = "Loading deals";

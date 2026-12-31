@@ -127,6 +127,33 @@ describe("deals filter history in Chromium", {
         await expect(heading(page)).toHaveText("Free deals");
         await expect.poll(() => offset(page)).toBe(300);
       });
+
+      it(`restores 900px after a failed ${direction} between entries at the same offset at ${width}px`, async (t) => {
+        const { page, responses, paths, documents } = await open(t, width);
+        const back = direction === "Back";
+        await page.goto(ORIGIN + (back ? LONG : SHORT));
+        await scroll(page, 900);
+        await page.getByRole("link", { name: back ? "Free" : "All", exact: true }).click();
+        await expect(heading(page)).toHaveText(back ? "Free deals" : "All deals");
+        await scroll(page, 900);
+        if (!back) {
+          await page.goBack();
+          await expect(heading(page)).toHaveText("Free deals");
+          await expect.poll(() => offset(page)).toBe(900);
+        }
+
+        responses.push(() => false);
+        const firstRead = paths.length;
+        await (back ? page.goBack() : page.goForward());
+        await expect(retry(page)).toBeVisible();
+        await retry(page).click();
+        await expect(heading(page)).toHaveText("All deals");
+        assert.equal(await offset(page), 900);
+        await expect(heading(page)).toBeFocused();
+        assert.equal(await page.evaluate(() => history.state), null);
+        assert.deepEqual(paths.slice(firstRead), [LONG, LONG]);
+        assert.equal(documents(), 1);
+      });
     }
   }
 
