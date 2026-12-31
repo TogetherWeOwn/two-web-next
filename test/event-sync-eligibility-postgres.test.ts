@@ -72,6 +72,29 @@ describe.skipIf(!process.env.DATABASE_URL)("event sync eligibility (native Postg
     fixture = undefined;
   });
 
+  it("preserves the migrated event-sync and RSVP compatibility columns", async () => {
+    const columns = await sql`SELECT table_name, column_name, data_type, is_nullable
+      FROM information_schema.columns WHERE table_schema = ${fixture!.schemaName}
+      AND ((table_name = 'events' AND column_name IN ('discord_sync_failed_at', 'discord_sync_failure_code'))
+        OR (table_name = 'rsvps' AND column_name = 'legacy_id'))
+      ORDER BY table_name, column_name`;
+    expect([...columns]).toEqual([
+      {
+        table_name: "events",
+        column_name: "discord_sync_failed_at",
+        data_type: "timestamp with time zone",
+        is_nullable: "YES",
+      },
+      {
+        table_name: "events",
+        column_name: "discord_sync_failure_code",
+        data_type: "text",
+        is_nullable: "YES",
+      },
+      { table_name: "rsvps", column_name: "legacy_id", data_type: "bigint", is_nullable: "YES" },
+    ]);
+  });
+
   async function seed(status = "published", ended = false) {
     const [row] = await sql`insert into events (event_key, title, starts_at, ends_at, status)
       values (${eventKey}, 'Original immutable title', now() - interval '1 hour',
