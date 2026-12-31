@@ -75,6 +75,57 @@ function commandStart(tokens) {
   return -1;
 }
 
+function shellScriptArgument(args) {
+  for (let index = 0; index < args.length; index++) {
+    const option = args[index].value;
+    if (!option.startsWith("-") || option === "--" || option === "-") break;
+    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) return args[index + 1]?.scriptValue;
+    if (/^-[a-zA-Z]*[oO]$/.test(option) || /^(--rcfile|--init-file)$/.test(option)) index++;
+  }
+}
+
+function commandSubstitutionEnd(text, start, opener) {
+  if (opener === "`") {
+    const tokens = /\\[\s\S]|`/g;
+    tokens.lastIndex = start;
+    for (let match; (match = tokens.exec(text)) !== null; )
+      if (match[0] === "`") return match.index;
+    return -1;
+  }
+  const tokens = new RegExp(TOK_RE.source, "g");
+  tokens.lastIndex = start;
+  let depth = 1;
+  for (let match; (match = tokens.exec(text)) !== null; ) {
+    if (match[0] === "$(" || match[0] === "(") depth++;
+    if (match[0] === ")" && --depth === 0) return match.index;
+  }
+  return -1;
+}
+
+// Quotes in expandable text are data until a substitution opens a shell.
+function expandCommandSubstitutions(text, line) {
+  const openers = /\\[\s\S]|\$\(|`/g;
+  const segments = [];
+  let from = 0;
+  let remainder = "";
+  for (let match; (match = openers.exec(text)) !== null; ) {
+    const opener = match[0];
+    if (opener.startsWith("\\")) continue;
+    const start = openers.lastIndex;
+    const end = commandSubstitutionEnd(text, start, opener);
+    if (end === -1) break;
+    segments.push(...tokenizeSegments(text.slice(start, end), line + nl(text.slice(0, start))));
+    remainder += text.slice(from, match.index) + "__shell_expansion__";
+    from = end + 1;
+    openers.lastIndex = from;
+  }
+  return { segments, remainder: remainder + text.slice(from) };
+}
+
+function unquoteDouble(text) {
+  return text.replace(/\\\n/g, "").replace(/\\(["\\$`])/g, "$1");
+}
+
 function extractSpans(text) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n"),
     spans = [],
@@ -119,7 +170,7 @@ function extractSpans(text) {
   return spans;
 }
 
-function tokenizeSegments(text, startLine, substitutionsOnly = false) {
+function tokenizeSegments(text, startLine) {
   const segs = [],
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
@@ -129,10 +180,9 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
     join = false,
     skip = false,
     inBacktick = false,
-    substitutionDepth = 0,
     hereDocOperator = null;
   const flush = () => {
-    if (toks.length && (!substitutionsOnly || substitutionDepth || inBacktick)) {
+    if (toks.length) {
       const start = commandStart(toks);
       const entry = toks[start];
       if (entry) {
@@ -141,15 +191,11 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
           segs.push({ line: cmdLine, tokens: toks.slice(start) });
         } else if (command === "eval" || /^(?:sh|bash|dash|zsh|ksh)$/.test(command)) {
           const args = toks.slice(start + 1);
-          const firstOperand = args.findIndex(
-            ({ value }) => !value.startsWith("-") || value === "--",
-          );
-          const options = firstOperand === -1 ? args : args.slice(0, firstOperand);
-          const flag = options.findIndex(({ value }) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(value));
           const script =
-            command === "eval" ? args.map(({ value }) => value).join(" ") : args[flag + 1]?.value;
-          if ((command === "eval" || flag >= 0) && script && WRANGLER_WORD.test(script))
-            segs.push(...tokenizeSegments(script, cmdLine));
+            command === "eval"
+              ? args.map(({ scriptValue }) => scriptValue).join(" ")
+              : shellScriptArgument(args);
+          if (script && WRANGLER_WORD.test(script)) segs.push(...tokenizeSegments(script, cmdLine));
         }
       }
     }
@@ -167,7 +213,11 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
         re.lastIndex = newline < 0 ? text.length : newline + 1;
         if (newline >= 0) line++;
         if ((stripTabs ? value.replace(/^\t+/, "") : value) !== delimiter) continue;
-        if (expand) segs.push(...tokenizeSegments(text.slice(start, lineStart), firstLine, true));
+        if (expand) {
+          segs.push(
+            ...expandCommandSubstitutions(text.slice(start, lineStart), firstLine).segments,
+          );
+        }
         break;
       }
     }
@@ -179,11 +229,10 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
       if (join && toks.length && (raw === "$(" || (raw === "`" && !inBacktick))) {
         toks.at(-1).value += raw;
         toks.at(-1).raw += raw;
+        toks.at(-1).scriptValue += "__shell_expansion__";
       }
       flush();
       if (raw === "`") inBacktick = !inBacktick;
-      if (raw === "$(" || (raw === "(" && substitutionDepth)) substitutionDepth++;
-      if (raw === ")" && substitutionDepth) substitutionDepth--;
       if (raw === "\n") {
         line++;
         consumeHereDocs();
@@ -210,11 +259,9 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
       raw[0] === "'"
         ? raw.slice(1, -1)
         : raw[0] === '"'
-          ? raw
-              .slice(1, -1)
-              .replace(/\\\n/g, "")
-              .replace(/\\(["\\$`])/g, "$1")
+          ? unquoteDouble(raw.slice(1, -1))
           : raw.replace(/\\(.)/g, "$1");
+    let scriptValue = val;
     if (hereDocOperator) {
       hereDocs.push({
         delimiter: val,
@@ -223,7 +270,9 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
       });
       hereDocOperator = null;
     } else if (raw[0] === '"' && WRANGLER_WORD.test(val)) {
-      segs.push(...tokenizeSegments(raw.slice(1, -1), line, true));
+      const { segments, remainder } = expandCommandSubstitutions(raw.slice(1, -1), line);
+      segs.push(...segments);
+      scriptValue = unquoteDouble(remainder);
     }
     line += nl(raw);
     if (skip) {
@@ -233,9 +282,10 @@ function tokenizeSegments(text, startLine, substitutionsOnly = false) {
     if (join && toks.length) {
       toks.at(-1).value += val;
       toks.at(-1).raw += raw;
+      toks.at(-1).scriptValue += scriptValue;
     } else {
       if (!toks.length) cmdLine = line;
-      toks.push({ value: val, raw });
+      toks.push({ value: val, raw, scriptValue });
     }
     join = true;
   }
@@ -300,7 +350,10 @@ export function checkMarkdownText(text, fileLabel) {
       const match = SUBCOMMANDS.find((s) => s.parts.every((p, idx) => pos[idx] === p));
       if (
         !match ||
-        (span.kind === "inline" && wi === 0 && seg.tokens.length === 1 + match.parts.length)
+        (span.kind === "inline" &&
+          wi === 0 &&
+          seg.tokens.length === 1 + match.parts.length &&
+          span.text.trim().replace(/[ \t]+/g, " ") === seg.tokens.map(({ raw }) => raw).join(" "))
       )
         continue;
       commandsChecked++;

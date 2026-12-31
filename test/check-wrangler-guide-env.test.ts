@@ -166,6 +166,26 @@ describe("wrangler guide env guard", () => {
     expect(result.errors).toHaveLength(1);
   });
 
+  it.each([
+    ["inline sudo", "`sudo wrangler deploy`"],
+    ["inline command", "`command wrangler deploy`"],
+    ["inline env", "`env wrangler deploy`"],
+    ["nested shell option operand", '~~~sh\nsudo bash -o pipefail -c "wrangler deploy"\n~~~'],
+    [
+      "single quotes inside expandable text",
+      "~~~sh\necho \"result='$(npx -p wrangler wrangler deploy)'\"\n~~~",
+    ],
+    [
+      "quotes inside an expanding heredoc",
+      "~~~sh\ncat <<EOF\n'$(npx --package wrangler wrangler deploy)'\nEOF\n~~~",
+    ],
+    ["substitution before a nested shell", '~~~sh\nsudo bash -lc "echo $(wrangler deploy)"\n~~~'],
+  ])("counts exactly one invocation in %s", (_, markdown) => {
+    const result = checkMarkdownText(markdown, "guide.md");
+    expect(result.commandsChecked).toBe(1);
+    expect(result.errors).toHaveLength(1);
+  });
+
   const refusedCases: Array<[string, string]> = [
     [
       "staging web without a target",
