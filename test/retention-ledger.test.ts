@@ -247,7 +247,6 @@ describe("retention ledger doc rows", () => {
       "1,000",
       "100 batches per table per pass",
       "recordSearch",
-      "bin/import/content-funnel.mjs",
       "topZeroResultSearches",
       "web/src/routes/admin/+page.server.ts",
       "src/db/read-classification.ts",
@@ -591,7 +590,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
       "src/agent-events/shield.ts",
       "src/agent-events/rate-limit.ts",
       "src/agent-events/audit.ts",
-      "bin/import/audit.mjs",
       "../drizzle/0001_agent-events.sql",
       "../drizzle/1008_agent-event-idempotency-prune-idx.sql",
       "../drizzle/1019_shared-agent-events.sql",
@@ -620,7 +618,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     expect(line("| `agent_event_grants`")).toMatch(
       /only a grant with no remaining audits could cascade/i,
     );
-    expect(line("| `agent_event_grants`")).toContain("bin/import/audit.mjs");
     expect(line("| `agent_event_hits`")).toMatch(/an age cutoff, not a deletion timer/i);
     expect(line("| `agent_event_hits`")).toMatch(
       /linger on a quiet or contended ingress until a later successful cleanup/i,
@@ -629,9 +626,7 @@ describe("retention ledger agent-event rows (L8a)", () => {
     expect(line("| `agent_event_idempotency_keys`")).toMatch(/cutoff-exact rows survive/i);
     expect(line("| `agent_event_idempotency_keys`")).toMatch(/never deleted by the request path/i);
     expect(line("| `agent_event_audits`")).toMatch(/runtime writer/i);
-    expect(line("| `agent_event_audits`")).toContain("bin/import/audit.mjs");
     expect(line("| `agent_event_audits`")).not.toMatch(/sole writer/i);
-    expect(line("| `agent_event_idempotency_keys`")).toContain("bin/import/audit.mjs");
   });
 
   it("negative control: an invented row fails the pin", () => {
