@@ -440,11 +440,14 @@ with `target: production`, behind the `production` Environment:
 Next and legacy do not share a database. Per the [Topology](#topology-target)
 table, Next staging and production use PlanetScale Postgres; legacy
 `two-web` / `two-bot` data lives in the separate VPS Postgres named in the
-introduction. The cutover import copied legacy data into Next one way (the
-`bin/import/` importers read legacy only in read-only transactions), and
-nothing in this repository copies Next writes back. Legacy VPS data is
-therefore not interchangeable with Next data: it is neither a backup of Next
-nor a data rollback target. Use the reviewed procedures:
+introduction. The cutover copied legacy data into Next one way. Legacy VPS
+data represents its own system and must stay outside Next backup and data
+recovery procedures.
+
+The legacy import and verifier are retired. The tools and historical recipes
+are archived at [6f0273f9d66ca5ffcc4fa826e5deaa93d78aa6c6](https://github.com/TogetherWeOwn/two-web-next/commit/6f0273f9d66ca5ffcc4fa826e5deaa93d78aa6c6).
+
+Use the reviewed procedures:
 
 - **Worker code:** [Worker rollback](runbook.md#worker-rollback) to a
   recorded known-good version ID; production uses
