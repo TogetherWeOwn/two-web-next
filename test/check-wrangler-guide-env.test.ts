@@ -176,6 +176,9 @@ describe("wrangler guide env guard", () => {
 
   it.each([
     ["package-selected shell", "npx -p wrangler sh -c 'wrangler deploy'"],
+    ["npm package call with -c", "npx --package=wrangler -c 'wrangler deploy'"],
+    ["npm package call with --call", "npx -p wrangler --call 'wrangler deploy'"],
+    ["npm package call with --call=", "npx --package=wrangler --call='wrangler deploy'"],
     ["substitution with a shell comment", 'echo "$(\n# 1) deploy\nwrangler deploy\n)"'],
     ["quoted Bash script from stdin", "bash <<'EOF'\nwrangler deploy\nEOF"],
     [
@@ -186,6 +189,9 @@ describe("wrangler guide env guard", () => {
     ["Bash script on explicit stdin", "bash -s 0<<'EOF'\nwrangler deploy\nEOF"],
     ["Bash child expands an escaped dollar", 'bash <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
     ["Bash child expands an escaped backtick", 'bash <<EOF\necho "\\`wrangler deploy\\`"\nEOF'],
+    ["command after a mixed-quote delimiter", "cat <<E'OF'\nhello\nEOF\nwrangler deploy"],
+    ["script with a mixed-quote delimiter", 'bash <<-E"OF"\n\twrangler deploy\n\tEOF'],
+    ["command after an escaped delimiter", "cat <<E\\OF\nhello\nEOF\nwrangler deploy"],
   ])("checks %s", (_, command) => {
     const result = checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md");
     expect(result.commandsChecked).toBe(1);
@@ -198,13 +204,20 @@ describe("wrangler guide env guard", () => {
     ["command argument", "bash -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
     ["non-stdin descriptor", "bash 2<<'EOF'\nwrangler deploy\nEOF"],
     ["package-selected print", "npx -p wrangler sh -c \"echo 'wrangler deploy'\""],
+    ["npm package call printing only", "npx -p wrangler -c \"echo 'wrangler deploy'\""],
     ["quoted delimiter preserves the escape", "bash <<'EOF'\necho \"\\$(wrangler deploy)\"\nEOF"],
     ["data consumer retains an escaped dollar", 'cat <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
+    ["mixed-quote delimiter suppresses expansion", "cat <<E'OF'\n$(wrangler deploy)\nEOF"],
   ])("ignores a shell %s with inert text", (_, command) => {
     expect(checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md")).toEqual({
       commandsChecked: 0,
       errors: [],
     });
+  });
+
+  it("allows a literal target in an npm package call", () => {
+    const markdown = "~~~bash\nnpx --package=wrangler --call='wrangler deploy --env=staging'\n~~~";
+    expect(checkMarkdownText(markdown, "guide.md")).toEqual({ commandsChecked: 1, errors: [] });
   });
 
   it.each([

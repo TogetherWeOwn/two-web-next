@@ -78,14 +78,21 @@ function commandStart(tokens) {
   return -1;
 }
 
-function npxCommandIndex(tokens, npx) {
+function npxInvocation(tokens, npx) {
   let index = npx + 1;
   while (tokens[index] && isOpt(tokens[index])) {
-    const option = tokens[index].value;
-    index += NPX_VALUE_OPTIONS.has(option) ? 2 : 1;
-    if (option === "--") break;
+    const option = tokens[index];
+    const call = /^(?:-c|--call)(=|$)/.exec(option.value);
+    if (call) {
+      const script = call[1]
+        ? option.scriptValue.slice(call[0].length)
+        : (tokens[index + 1]?.scriptValue ?? "");
+      return { index, script };
+    }
+    index += NPX_VALUE_OPTIONS.has(option.value) ? 2 : 1;
+    if (option.value === "--") break;
   }
-  return index;
+  return { index };
 }
 
 function shellScriptInput(args) {
@@ -224,6 +231,7 @@ function tokenizeSegments(text, startLine) {
     skip = false,
     inBacktick = false,
     hereDocOperator = null,
+    delimiterDoc = null,
     stdinDoc = null;
   const flush = () => {
     if (toks.length) {
@@ -231,14 +239,17 @@ function tokenizeSegments(text, startLine) {
       const entry = toks[start];
       if (entry) {
         const runner = entry.value.split("/").at(-1);
-        const executable = runner === "npx" ? npxCommandIndex(toks, start) : start;
+        const { index: executable, script } =
+          runner === "npx" ? npxInvocation(toks, start) : { index: start };
         const command = toks[executable]?.value.split("/").at(-1);
-        if (command === "eval" || SHELL_COMMAND.test(command)) {
+        if (script !== undefined || command === "eval" || SHELL_COMMAND.test(command)) {
           const args = toks.slice(executable + 1);
           const input =
-            command === "eval"
-              ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
-              : shellScriptInput(args);
+            script !== undefined
+              ? { text: script }
+              : command === "eval"
+                ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
+                : shellScriptInput(args);
           if (input.text && WRANGLER_WORD.test(input.text)) {
             segs.push(...tokenizeSegments(input.text, cmdLine));
           }
@@ -249,6 +260,7 @@ function tokenizeSegments(text, startLine) {
       }
     }
     toks = [];
+    hereDocOperator = delimiterDoc = null;
     stdinDoc = null;
     join = skip = false;
   };
@@ -302,10 +314,11 @@ function tokenizeSegments(text, startLine) {
     }
     if (raw === "\\\n" || /^[ \t]+$/.test(raw)) {
       join = false;
+      if (raw !== "\\\n") delimiterDoc = null;
       line += raw === "\\\n" ? 1 : 0;
       continue;
     }
-    if (!join && raw[0] === "#") {
+    if (!join && !delimiterDoc && raw[0] === "#") {
       const end = text.indexOf("\n", re.lastIndex);
       re.lastIndex = end === -1 ? text.length : end;
       continue;
@@ -313,6 +326,7 @@ function tokenizeSegments(text, startLine) {
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
       join = false;
       skip = !/[<>]&[\d-]/.test(raw);
+      delimiterDoc = null;
       if (/^0?</.test(raw)) stdinDoc = null;
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
@@ -323,18 +337,27 @@ function tokenizeSegments(text, startLine) {
         : raw[0] === '"'
           ? unquoteDouble(raw.slice(1, -1))
           : raw.replace(/\\(.)/g, "$1");
-    let scriptValue = val;
     if (hereDocOperator) {
-      const doc = {
-        delimiter: val,
+      delimiterDoc = {
+        delimiter: "",
         stripTabs: hereDocOperator.endsWith("-"),
-        expand: !/['"\\]/.test(raw),
+        expand: true,
         execute: false,
       };
-      hereDocs.push(doc);
-      if (/^0?<<-?$/.test(hereDocOperator)) stdinDoc = doc;
+      hereDocs.push(delimiterDoc);
+      if (/^0?<<-?$/.test(hereDocOperator)) stdinDoc = delimiterDoc;
       hereDocOperator = null;
-    } else if (raw[0] === '"') {
+    }
+    if (delimiterDoc) {
+      // Quote removal applies to the whole word, including adjacent fragments.
+      delimiterDoc.delimiter += val;
+      delimiterDoc.expand &&= !/['"\\]/.test(raw);
+      line += nl(raw);
+      skip = false;
+      continue;
+    }
+    let scriptValue = val;
+    if (raw[0] === '"') {
       const { segments, remainder } = expandCommandSubstitutions(raw.slice(1, -1), line);
       segs.push(...segments);
       scriptValue = unquoteDouble(remainder);
@@ -365,7 +388,7 @@ export function checkMarkdownText(text, fileLabel) {
     for (const seg of tokenizeSegments(span.text, span.line)) {
       const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
       let wi = seg.tokens.findIndex((token) => WRANGLER_EXE.test(token.value));
-      if (npx >= 0 && (wi < 0 || npx < wi)) wi = npxCommandIndex(seg.tokens, npx);
+      if (npx >= 0 && (wi < 0 || npx < wi)) wi = npxInvocation(seg.tokens, npx).index;
       if (!WRANGLER_EXE.test(seg.tokens[wi]?.value ?? "")) continue;
       let hasEnv = false,
         badEnv = false,
