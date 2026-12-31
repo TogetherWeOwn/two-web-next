@@ -46,12 +46,12 @@ const WRAPPER_OPTIONS = new Map([
   ["nohup", ""],
 ]);
 const NPX_VALUE_OPTIONS = new Set(
-  "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel --script-shell".split(
+  "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel --script-shell --shell --fetch-retries --fetch-retry-factor --fetch-retry-mintimeout --fetch-retry-maxtimeout --fetch-timeout".split(
     " ",
   ),
 );
 const TOK_RE =
-  /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
+  /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
@@ -86,16 +86,26 @@ function commandStart(tokens, start = 0) {
 }
 
 function packageInvocation(tokens, start) {
-  const runner = tokens[start]?.value.split("/").at(-1);
+  const runner = tokens[start]?.value
+    .split("/")
+    .at(-1)
+    .replace(/@[\w.^~+-]+$/, "");
   let index = start + 1;
-  if (/^(?:pnpm|yarn)(?:@[\w.^~+-]+)?$/.test(runner)) {
+  if (runner === "pnpm" || runner === "yarn") {
     while (tokens[index] && isOpt(tokens[index])) {
       const option = tokens[index].value;
       if (option === "--") break;
       index += /^(?:-C|--dir|-F|--filter|--filter-prod)$/.test(option) ? 2 : 1;
     }
-    if (tokens[index]?.value !== "exec") return undefined;
+    const subcommand = tokens[index]?.value;
+    if (subcommand !== "exec" && subcommand !== "dlx") return undefined;
     index++;
+    if (subcommand === "dlx") {
+      while (tokens[index] && isOpt(tokens[index]) && tokens[index].value !== "--") {
+        const option = tokens[index].value;
+        index += option === "--package" || option === "-p" ? 2 : 1;
+      }
+    }
     if (tokens[index]?.value === "--") index++;
     return { index };
   }

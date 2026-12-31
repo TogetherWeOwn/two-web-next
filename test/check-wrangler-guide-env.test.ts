@@ -236,6 +236,20 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    "npx --package=wrangler --shell /bin/bash wrangler deploy",
+    "npx --package=wrangler --fetch-retries 2 wrangler deploy",
+    "corepack pnpm@10.0.0 dlx wrangler deploy",
+    "corepack npm@11.0.0 exec -- wrangler deploy",
+    "corepack yarn@4.0.0 dlx --package wrangler wrangler deploy",
+  ])("checks and accepts literal targets in %s", (command) => {
+    const audit = (line: string) => checkMarkdownText(`~~~bash\n${line}\n~~~`, "guide.md");
+    const missing = audit(command);
+    expect(missing.commandsChecked).toBe(1);
+    expect(missing.errors).toHaveLength(1);
+    expect(audit(`${command} --env staging`)).toEqual({ commandsChecked: 1, errors: [] });
+  });
+
+  it.each([
     ["file argument", "bash example.sh <<'EOF'\nwrangler deploy\nEOF"],
     ["file redirection", "bash <<'EOF' < example.sh\nwrangler deploy\nEOF"],
     ["command argument", "bash -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
@@ -260,6 +274,18 @@ describe("wrangler guide env guard", () => {
       "here-string with a subsequent script filename",
       "bash <<< 'wrangler deploy '$(printf '') example.sh",
     ],
+    [
+      "here-string overridden after a combined output redirect",
+      "bash <<< 'wrangler deploy '$(printf '') &>out <input.sh",
+    ],
+    [
+      "here-string with a script filename after a combined append redirect",
+      "bash <<< 'wrangler deploy '$(printf '') &>>out example.sh",
+    ],
+    [
+      "package download with a different executable",
+      "corepack yarn dlx --package wrangler echo wrangler deploy",
+    ],
     ["quoted delimiter preserves the escape", "bash <<'EOF'\necho \"\\$(wrangler deploy)\"\nEOF"],
     ["data consumer retains an escaped dollar", 'cat <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
     ["mixed-quote delimiter suppresses expansion", "cat <<E'OF'\n$(wrangler deploy)\nEOF"],
@@ -273,6 +299,13 @@ describe("wrangler guide env guard", () => {
       commandsChecked: 0,
       errors: [],
     });
+  });
+
+  it("counts a Bash here-string and a subsequent command across a combined output redirect", () => {
+    const markdown = "~~~bash\nbash <<< 'wrangler deploy' &>out && wrangler deploy -e staging\n~~~";
+    const result = checkMarkdownText(markdown, "guide.md");
+    expect(result.commandsChecked).toBe(2);
+    expect(result.errors).toHaveLength(1);
   });
 
   it("allows a literal target in an npm package call", () => {
