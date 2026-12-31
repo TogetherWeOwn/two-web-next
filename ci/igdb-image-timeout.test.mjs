@@ -24,6 +24,7 @@ const imageHeaders = { "Content-Type": "image/jpeg" };
 function fixture(t, ...replies) {
   const attempts = [];
   const stored = new Map();
+  const cacheWrites = [];
   const work = [];
   t.mock.method(globalThis, "fetch", async (url, { method, redirect, signal }) => {
     const reply = replies[attempts.length];
@@ -36,13 +37,14 @@ function fixture(t, ...replies) {
       return stored.get(key.url)?.clone();
     },
     async put(key, response) {
-      // Consume the cache branch while it is still subject to the upstream deadline.
+      cacheWrites.push(key.url);
       stored.set(key.url, new Response(await response.arrayBuffer(), response));
     },
   };
   return {
     attempts,
     stored,
+    cacheWrites,
     work,
     serve: (path = cover, method = "GET", signal) =>
       serveIgdbImage(
@@ -352,7 +354,7 @@ test("caller cancellation after recovery headers cancels the upstream body and c
   const reason = new Error("caller disconnected");
   let upstream;
   let cancelledWith;
-  const { attempts, stored, work, serve } = fixture(
+  const { attempts, stored, cacheWrites, work, serve } = fixture(
     t,
     stall,
     () =>
@@ -384,4 +386,17 @@ test("caller cancellation after recovery headers cancels the upstream body and c
   assert.equal(cancelledWith, reason);
   assert.equal(attempts[1].signal.aborted, true);
   assert.equal(stored.size, 0);
+  assert.equal(cacheWrites.length, 0);
+});
+
+test("streams images above the cache buffer limit without publishing a cache entry", async (t) => {
+  const size = 2 * 1024 * 1024 + 1;
+  const { cacheWrites, work, serve } = fixture(
+    t,
+    () => new Response(new Uint8Array(size), { headers: imageHeaders }),
+  );
+  const response = await serve();
+  assert.equal((await response.arrayBuffer()).byteLength, size);
+  await Promise.all(work);
+  assert.equal(cacheWrites.length, 0);
 });

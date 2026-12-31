@@ -290,7 +290,9 @@ After four seconds without upstream headers, the proxy can start one recovery.
 Both attempts share the original eight-second deadline. Each Worker isolate
 allows four simultaneous recoveries, including transfers of winning bodies.
 The Web Worker enables `Request.signal` so a client disconnect cancels both
-attempts and any incomplete image transfer.
+attempts and any incomplete image transfer. Cache writes begin only after the
+upstream body completes. Images above the 2 MiB cache buffer limit keep
+streaming to the caller and skip the cache write.
 
 A failed compact cover (`t_cover_small_2x`) is logged with status 307,
 because it redirects to the large cover, and `error_class` null. Find it by

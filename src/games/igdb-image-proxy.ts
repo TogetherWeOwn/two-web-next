@@ -8,6 +8,7 @@ import { IGDB_IMAGE_PATH, IGDB_IMAGE_UPSTREAM, parseIgdbImagePath } from "./igdb
 const cacheControl = "public, max-age=2592000, immutable";
 const upstreamTimeout = 8_000;
 const recoveryDelay = 4_000;
+const maxCachedImageBytes = 2 * 1024 * 1024;
 // Cap recovery fetches and their upstream body transfers per Worker isolate.
 const maxConcurrentRecoveries = 4;
 let activeRecoveries = 0;
@@ -32,6 +33,43 @@ function cacheFailure(error: unknown) {
   console.warn("IGDB image cache unavailable", {
     exception: error instanceof Error ? error.name : "unknown",
   });
+}
+
+async function cacheCompleteImage(
+  cache: Pick<Cache, "put">,
+  key: Request,
+  response: Response,
+): Promise<void> {
+  const reader = response.body?.getReader();
+  if (!reader) return;
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  let complete = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        complete = true;
+        break;
+      }
+      bytes += value.byteLength;
+      if (bytes > maxCachedImageBytes) return;
+      chunks.push(value);
+    }
+  } finally {
+    if (!complete) void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+
+  // Publish only after EOF. A rejected Cache.put can leave a partial entry
+  // if it receives an upstream stream that later errors or is aborted.
+  const body = new Uint8Array(bytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  await cache.put(key, new Response(body, response));
 }
 
 async function fetchImage(
@@ -180,6 +218,12 @@ export async function serveIgdbImage(
     waitUntil(upstream.body.cancel().catch(() => undefined));
   }
   const response = new Response(method === "HEAD" ? null : upstream.body, { headers });
-  if (method === "GET") waitUntil(cache.put(key, response.clone()).catch(cacheFailure));
+  if (method === "GET") {
+    waitUntil(
+      cacheCompleteImage(cache, key, response.clone()).catch((error) => {
+        if (!request.signal.aborted) cacheFailure(error);
+      }),
+    );
+  }
   return response;
 }
