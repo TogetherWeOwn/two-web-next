@@ -77,7 +77,7 @@ it("does not cache a partial IGDB recovery after a real Worker disconnect", asyn
     expect(origin.hostname).toBe(host);
     const url = new URL("/igdb-images/t_cover_big/co1234.jpg", origin);
     const state = async () => (await fetch(new URL("/state", origin))).json();
-    const client = httpRequest(url, { agent: false });
+    const client = httpRequest(url.href, { agent: false });
     client.on("error", () => {});
     try {
       const headers = once(client, "response", { signal: AbortSignal.timeout(10_000) });
@@ -115,4 +115,4 @@ it("does not cache a partial IGDB recovery after a real Worker disconnect", asyn
   } finally {
     await runtime.dispose();
   }
-}, 25_000);
+});

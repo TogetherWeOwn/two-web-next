@@ -1,3 +1,4 @@
+import { readResponseBytes, ResponseTooLargeError } from "../../lib/response-body.mjs";
 import {
   durationSince,
   type IgdbImageObservation,
@@ -40,35 +41,9 @@ async function cacheCompleteImage(
   key: Request,
   response: Response,
 ): Promise<void> {
-  const reader = response.body?.getReader();
-  if (!reader) return;
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  let complete = false;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        complete = true;
-        break;
-      }
-      bytes += value.byteLength;
-      if (bytes > maxCachedImageBytes) return;
-      chunks.push(value);
-    }
-  } finally {
-    if (!complete) void reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
-
   // Publish only after EOF. A rejected Cache.put can leave a partial entry
   // if it receives an upstream stream that later errors or is aborted.
-  const body = new Uint8Array(bytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const body = await readResponseBytes(response, maxCachedImageBytes);
   await cache.put(key, new Response(body, response));
 }
 
@@ -221,7 +196,9 @@ export async function serveIgdbImage(
   if (method === "GET") {
     waitUntil(
       cacheCompleteImage(cache, key, response.clone()).catch((error) => {
-        if (!request.signal.aborted) cacheFailure(error);
+        if (!(error instanceof ResponseTooLargeError) && !request.signal.aborted) {
+          cacheFailure(error);
+        }
       }),
     );
   }

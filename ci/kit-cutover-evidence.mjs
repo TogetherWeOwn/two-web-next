@@ -24,15 +24,19 @@ export async function sourceInputs(root = ".", { catalog = false } = {}) {
   const jobsBytes = catalog ? await readFile(path("wrangler.jobs.jsonc")) : undefined;
   const jobs = jobsBytes && readWranglerConfig(jobsBytes.toString());
   const production = { ...rootConfig, ...rootConfig.env.production };
-  for (const key of [
-    "compatibility_date",
-    "compatibility_flags",
-    "observability",
-    "placement",
-    "keep_vars",
-  ]) {
+  for (const key of ["compatibility_date", "observability", "placement", "keep_vars"]) {
     assert.deepEqual(kit[key], production[key], `unexpected Kit production ${key}`);
   }
+  // Kit uses the request signal to stop the IGDB image stream on disconnect.
+  const productionFlags = production.compatibility_flags ?? [];
+  const kitFlags = productionFlags.includes("enable_request_signal")
+    ? productionFlags
+    : [...productionFlags, "enable_request_signal"];
+  assert.deepEqual(
+    kit.compatibility_flags,
+    kitFlags,
+    "unexpected Kit production compatibility_flags",
+  );
   assert.equal(kit.main, ".svelte-kit/cloudflare/_worker.js");
   assert.equal(production.main, "src/worker.ts");
   const lock = JSON.parse(await readFile(path("package-lock.json"), "utf8"));

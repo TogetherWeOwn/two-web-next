@@ -60,6 +60,7 @@ test("packaging refuses installed Kit asset drift after parity", async (t) => {
     "web/wrangler.production.jsonc": {
       name,
       main: ".svelte-kit/cloudflare/_worker.js",
+      compatibility_flags: ["enable_request_signal"],
       vars: Object.fromEntries(KIT_ROUTE_FLAGS.map((flag) => [flag, "false"])),
       triggers: { crons: [] },
       workers_dev: false,
@@ -294,6 +295,7 @@ test("cutover packet publishes its digest after the summary", async (t) => {
   const kitConfig = {
     name,
     main: ".svelte-kit/cloudflare/_worker.js",
+    compatibility_flags: ["enable_request_signal"],
     assets: { directory: ".svelte-kit/cloudflare", run_worker_first: true },
     workers_dev: false,
     preview_urls: false,
@@ -320,6 +322,12 @@ test("cutover packet publishes its digest after the summary", async (t) => {
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, body);
   }
+  const kitConfigPath = join(repo, "web/wrangler.production.jsonc");
+  for (const compatibility_flags of [[], ["enable_request_signal", "unexpected_flag"]]) {
+    await writeFile(kitConfigPath, JSON.stringify({ ...kitConfig, compatibility_flags }));
+    await assert.rejects(sourceInputs(repo), /unexpected Kit production compatibility_flags/);
+  }
+  await writeFile(kitConfigPath, JSON.stringify(kitConfig));
   const stub = join(repo, "node_modules/.bin/wrangler");
   await mkdir(dirname(stub));
   await writeFile(
@@ -416,6 +424,7 @@ test("cutover packaging cleans only its own incomplete packet", async (t) => {
     "web/wrangler.production.jsonc": JSON.stringify({
       name,
       main: ".svelte-kit/cloudflare/_worker.js",
+      compatibility_flags: ["enable_request_signal"],
       assets: { directory: ".svelte-kit/cloudflare", run_worker_first: true },
       vars: Object.fromEntries(KIT_ROUTE_FLAGS.map((flag) => [flag, "false"])),
       triggers: { crons: [] },
@@ -543,6 +552,7 @@ test("failed Hono dry run removes build scratch without publishing a packet dige
     "web/wrangler.production.jsonc": {
       name,
       main: ".svelte-kit/cloudflare/_worker.js",
+      compatibility_flags: ["enable_request_signal"],
       vars: Object.fromEntries(KIT_ROUTE_FLAGS.map((flag) => [flag, "false"])),
       triggers: { crons: [] },
       workers_dev: false,
