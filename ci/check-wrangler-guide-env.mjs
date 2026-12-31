@@ -7,6 +7,8 @@ const WRANGLER_EXE = /(?:^|\/)wrangler(?:\.js)?(?:@[\w.^~+-]+)?$/;
 const WRANGLER_WORD = /\bwrangler(?:\.js)?(?:@[\w.^~+-]+)?\b/;
 const LITERAL_ENV = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const LITERAL_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*|<[A-Za-z0-9._-]+>)$/;
+// Keep an unknown expansion nonliteral when scanning an assembled child script.
+const SHELL_EXPANSION = "$?";
 const NEED = {
   none: "literal --env/-e",
   name: "literal --env/-e or --name",
@@ -45,7 +47,7 @@ const NPX_VALUE_OPTIONS = new Set(
   "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel".split(" "),
 );
 const TOK_RE =
-  /\\\n|\n|[ \t]+|'(?:[^']*)'|"(?:\\[\s\S]|[^"\\])*"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
+  /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
@@ -84,6 +86,21 @@ function shellScriptArgument(args) {
   }
 }
 
+// A command substitution has its own quote boundaries inside double quotes.
+function doubleQuoteEnd(text, start) {
+  const specials = /\\[\s\S]|\$\(|`|"/g;
+  specials.lastIndex = start;
+  for (let match; (match = specials.exec(text)) !== null; ) {
+    const raw = match[0];
+    if (raw === '"') return match.index;
+    if (raw.startsWith("\\")) continue;
+    const end = commandSubstitutionEnd(text, specials.lastIndex, raw);
+    if (end === -1) return -1;
+    specials.lastIndex = end + 1;
+  }
+  return -1;
+}
+
 function commandSubstitutionEnd(text, start, opener) {
   if (opener === "`") {
     const tokens = /\\[\s\S]|`/g;
@@ -96,8 +113,16 @@ function commandSubstitutionEnd(text, start, opener) {
   tokens.lastIndex = start;
   let depth = 1;
   for (let match; (match = tokens.exec(text)) !== null; ) {
-    if (match[0] === "$(" || match[0] === "(") depth++;
-    if (match[0] === ")" && --depth === 0) return match.index;
+    const raw = match[0];
+    if (raw === '"' || raw === "`") {
+      const end =
+        raw === '"'
+          ? doubleQuoteEnd(text, tokens.lastIndex)
+          : commandSubstitutionEnd(text, tokens.lastIndex, raw);
+      if (end === -1) return -1;
+      tokens.lastIndex = end + 1;
+    } else if (raw === "$(" || raw === "(") depth++;
+    else if (raw === ")" && --depth === 0) return match.index;
   }
   return -1;
 }
@@ -115,7 +140,7 @@ function expandCommandSubstitutions(text, line) {
     const end = commandSubstitutionEnd(text, start, opener);
     if (end === -1) break;
     segments.push(...tokenizeSegments(text.slice(start, end), line + nl(text.slice(0, start))));
-    remainder += text.slice(from, match.index) + "__shell_expansion__";
+    remainder += text.slice(from, match.index) + SHELL_EXPANSION;
     from = end + 1;
     openers.lastIndex = from;
   }
@@ -224,12 +249,18 @@ function tokenizeSegments(text, startLine) {
     hereDocs.length = 0;
   };
   for (let m; (m = re.exec(text)) !== null; ) {
-    const raw = m[0];
+    let raw = m[0];
+    if (raw === '"') {
+      const end = doubleQuoteEnd(text, re.lastIndex);
+      if (end === -1) continue;
+      re.lastIndex = end + 1;
+      raw = text.slice(m.index, re.lastIndex);
+    }
     if (raw === "\n" || SEP_RE.test(raw)) {
       if (join && toks.length && (raw === "$(" || (raw === "`" && !inBacktick))) {
         toks.at(-1).value += raw;
         toks.at(-1).raw += raw;
-        toks.at(-1).scriptValue += "__shell_expansion__";
+        toks.at(-1).scriptValue += SHELL_EXPANSION;
       }
       flush();
       if (raw === "`") inBacktick = !inBacktick;
@@ -269,7 +300,7 @@ function tokenizeSegments(text, startLine) {
         expand: !/['"\\]/.test(raw),
       });
       hereDocOperator = null;
-    } else if (raw[0] === '"' && WRANGLER_WORD.test(val)) {
+    } else if (raw[0] === '"') {
       const { segments, remainder } = expandCommandSubstitutions(raw.slice(1, -1), line);
       segs.push(...segments);
       scriptValue = unquoteDouble(remainder);

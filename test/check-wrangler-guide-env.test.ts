@@ -149,6 +149,32 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    ['echo "$(wrangler deploy --config "tail/wrangler.jsonc")"', 1],
+    ['echo "$(npx -p wrangler wrangler deploy --message "a ) inside the message")"', 1],
+    ['echo "$(printf "%s" "$(wrangler deploy --config "tail/wrangler.jsonc")")"', 1],
+    ['bash -c "wrangler deploy --env=stage$(date)"', 1],
+    ["bash -c 'wrangler deploy --env=\"stage$(date)\"'", 1],
+    ['bash -c "wrangler deploy --env=stage$(wrangler deploy --env=dev)"', 2],
+    ['bash -c "wrangler delete --name=stage$(date)"', 1],
+    ['bash -c "wrangler tail stage$(date)"', 1],
+  ])("rejects a missing or computed target in %s", (command, commandsChecked) => {
+    const result = checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md");
+    expect(result.commandsChecked).toBe(commandsChecked);
+    expect(result.errors).toHaveLength(1);
+  });
+
+  it.each([
+    'echo "$(wrangler deploy --config "tail/wrangler.jsonc" --env=staging)"',
+    'bash -c "wrangler deploy --env=staging --message=tag$(date)"',
+    'echo "$(wrangler deploy --env=stage__shell_expansion__)"',
+  ])("allows a literal target when other arguments expand in %s", (command) => {
+    expect(checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md")).toEqual({
+      commandsChecked: 1,
+      errors: [],
+    });
+  });
+
+  it.each([
     ["quoted command substitution", '~~~sh\necho "$(npx -p wrangler wrangler deploy)"\n~~~'],
     [
       "quoted substitution with a prefix",
