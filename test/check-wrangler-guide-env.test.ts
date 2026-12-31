@@ -184,6 +184,8 @@ describe("wrangler guide env guard", () => {
     ],
     ["expanded Bash script from stdin", "bash <<EOF\nwrangler deploy\nEOF"],
     ["Bash script on explicit stdin", "bash -s 0<<'EOF'\nwrangler deploy\nEOF"],
+    ["Bash child expands an escaped dollar", 'bash <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
+    ["Bash child expands an escaped backtick", 'bash <<EOF\necho "\\`wrangler deploy\\`"\nEOF'],
   ])("checks %s", (_, command) => {
     const result = checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md");
     expect(result.commandsChecked).toBe(1);
@@ -196,6 +198,8 @@ describe("wrangler guide env guard", () => {
     ["command argument", "bash -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
     ["non-stdin descriptor", "bash 2<<'EOF'\nwrangler deploy\nEOF"],
     ["package-selected print", "npx -p wrangler sh -c \"echo 'wrangler deploy'\""],
+    ["quoted delimiter preserves the escape", "bash <<'EOF'\necho \"\\$(wrangler deploy)\"\nEOF"],
+    ["data consumer retains an escaped dollar", 'cat <<EOF\necho "\\$(wrangler deploy)"\nEOF'],
   ])("ignores a shell %s with inert text", (_, command) => {
     expect(checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md")).toEqual({
       commandsChecked: 0,

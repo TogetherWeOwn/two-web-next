@@ -267,7 +267,10 @@ function tokenizeSegments(text, startLine) {
         if (expand) {
           const { segments, remainder } = expandCommandSubstitutions(body, firstLine);
           segs.push(...segments);
-          body = remainder;
+          // An expanding heredoc removes escapes before the child shell reads it.
+          body = remainder.replace(/\\(\n|[$`\\])/g, (_, escaped) =>
+            escaped === "\n" ? "" : escaped,
+          );
         }
         if (execute) segs.push(...tokenizeSegments(body, firstLine));
         break;
