@@ -8,7 +8,7 @@ import { IGDB_IMAGE_PATH, IGDB_IMAGE_UPSTREAM, parseIgdbImagePath } from "./igdb
 const cacheControl = "public, max-age=2592000, immutable";
 const upstreamTimeout = 8_000;
 const recoveryDelay = 4_000;
-// Cap duplicate in-flight requests in each Worker isolate during an outage.
+// Cap recovery fetches and their upstream body transfers per Worker isolate.
 const maxConcurrentRecoveries = 4;
 let activeRecoveries = 0;
 
@@ -36,14 +36,15 @@ function cacheFailure(error: unknown) {
 
 async function fetchImage(
   suffix: string,
-  method: string,
+  request: Request,
   isUsable: (response: Response) => boolean,
   waitUntil: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
-  const deadline = AbortSignal.timeout(upstreamTimeout);
+  if (request.signal.aborted) return null;
+  const deadline = AbortSignal.any([request.signal, AbortSignal.timeout(upstreamTimeout)]);
   const attempt = (controller: AbortController) =>
     fetch(IGDB_IMAGE_UPSTREAM + suffix, {
-      method,
+      method: request.method,
       redirect: "manual",
       signal: AbortSignal.any([deadline, controller.signal]),
     }).catch(() => null);
@@ -62,6 +63,12 @@ async function fetchImage(
   // Give the first attempt its full budget. Only a usable recovery can beat
   // an unusable first response. Both bodies keep the original deadline.
   activeRecoveries++;
+  let slotHeld = true;
+  const release = () => {
+    if (!slotHeld) return;
+    slotHeld = false;
+    activeRecoveries--;
+  };
   try {
     const recoveryController = new AbortController();
     const recovery = attempt(recoveryController);
@@ -81,10 +88,27 @@ async function fetchImage(
     const loserController = winner.primary ? recoveryController : primaryController;
     const loser = winner.primary ? recovery : primary;
     loserController.abort();
-    waitUntil(loser.then((response) => response?.body?.cancel()).catch(() => undefined));
-    return winner.response;
-  } finally {
-    activeRecoveries--;
+    const cleanup = loser.then((response) => response?.body?.cancel()).catch(() => undefined);
+    if (winner.primary) {
+      waitUntil(cleanup.then(release));
+      return winner.response;
+    }
+
+    waitUntil(cleanup);
+    const response = winner.response;
+    if (!response?.body) {
+      release();
+      return response;
+    }
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    // The response and cache tee share this upstream transfer. Keep the slot
+    // until the source closes, errors, or is canceled.
+    const transfer = response.body.pipeTo(writable, { signal: deadline });
+    waitUntil(transfer.then(release, release));
+    return new Response(readable, response);
+  } catch (error) {
+    release();
+    throw error;
   }
 }
 
@@ -137,7 +161,7 @@ export async function serveIgdbImage(
     upstream.status === 200 &&
     upstream.headers.get("Content-Type") === image.type &&
     (method === "HEAD" || upstream.body !== null);
-  const upstream = await fetchImage(image.suffix, method, isUsable, waitUntil);
+  const upstream = await fetchImage(image.suffix, request, isUsable, waitUntil);
   const upstreamDuration = durationSince(upstreamStarted);
   const usable = upstream && isUsable(upstream);
   recordIgdbImage(request, {
@@ -152,6 +176,9 @@ export async function serveIgdbImage(
     return unavailableImage(image.suffix, upstream?.status === 404 ? 404 : 502);
   }
 
+  if (method === "HEAD" && upstream.body) {
+    waitUntil(upstream.body.cancel().catch(() => undefined));
+  }
   const response = new Response(method === "HEAD" ? null : upstream.body, { headers });
   if (method === "GET") waitUntil(cache.put(key, response.clone()).catch(cacheFailure));
   return response;

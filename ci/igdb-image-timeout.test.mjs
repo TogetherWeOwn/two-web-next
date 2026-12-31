@@ -44,9 +44,9 @@ function fixture(t, ...replies) {
     attempts,
     stored,
     work,
-    serve: (path = cover, method = "GET") =>
+    serve: (path = cover, method = "GET", signal) =>
       serveIgdbImage(
-        new Request(`https://fixture.invalid${path}`, { method }),
+        new Request(`https://fixture.invalid${path}`, { method, signal }),
         async () => cache,
         (task) => work.push(task),
       ),
@@ -254,4 +254,134 @@ test("stalled requests get at most four concurrent recoveries and release their 
   t.mock.timers.tick(4_000);
   assert.equal((await next).status, 502);
   await Promise.all(work);
+});
+
+test("recovery slots stay reserved while winning bodies stream and reopen on EOF", async (t) => {
+  useSyntheticDeadline(t);
+  const bodies = [];
+  const streamImage = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          bodies.push(controller);
+        },
+      }),
+      { headers: imageHeaders },
+    );
+  const { attempts, stored, work, serve } = fixture(
+    t,
+    ...Array(10).fill(stall),
+    ...Array(4).fill(streamImage),
+    () => new Response("later recovery", { headers: imageHeaders }),
+  );
+  const first = Array.from({ length: 4 }, () => serve());
+  await flush();
+  t.mock.timers.tick(1_000);
+  const second = Array.from({ length: 4 }, () => serve());
+  await flush();
+  t.mock.timers.tick(500);
+  const third = Array.from({ length: 2 }, () => serve());
+  await flush();
+  t.mock.timers.tick(2_500);
+  const responses = await Promise.all(first);
+  assert.equal(bodies.length, 4);
+  assert.equal(attempts.length, 14);
+  assert.equal(stored.size, 0);
+
+  t.mock.timers.tick(1_000);
+  await flush();
+  const attemptsWhileStreaming = attempts.length;
+  for (const [index, response] of responses.entries()) {
+    bodies[index].enqueue(new TextEncoder().encode("streamed recovery"));
+    bodies[index].close();
+    assert.equal(await response.text(), "streamed recovery");
+    if (index === 0) {
+      await flush();
+      t.mock.timers.tick(500);
+      await flush();
+    }
+  }
+  const attemptsAfterEof = attempts.length;
+  t.mock.timers.tick(4_000);
+  assert.ok((await Promise.all(second)).every(({ status }) => status === 502));
+  assert.equal(await (await third[0]).text(), "later recovery");
+  assert.equal((await third[1]).status, 502);
+  await Promise.all(work);
+  assert.equal(attemptsWhileStreaming, 14);
+  assert.equal(attemptsAfterEof, 15);
+});
+
+test("caller cancellation aborts both attempts and frees recovery slots for later requests", async (t) => {
+  useSyntheticDeadline(t);
+  const { attempts, work, serve } = fixture(
+    t,
+    ...Array(12).fill(stall),
+    ...Array.from(
+      { length: 4 },
+      () => () => new Response("fresh recovery", { headers: imageHeaders }),
+    ),
+  );
+  const callers = Array.from({ length: 4 }, () => new AbortController());
+  const cancelled = callers.map(({ signal }) => serve(cover, "GET", signal));
+  await flush();
+  t.mock.timers.tick(1_000);
+  const fresh = Array.from({ length: 4 }, () => serve());
+  await flush();
+  t.mock.timers.tick(3_000);
+  await flush();
+  assert.equal(attempts.length, 12);
+  for (const caller of callers) caller.abort();
+  await flush();
+  const abortedAttempts = attempts.filter(({ signal }) => signal.aborted).length;
+
+  t.mock.timers.tick(1_000);
+  await flush();
+  const admittedAttempts = attempts.length;
+  t.mock.timers.tick(4_000);
+  assert.ok((await Promise.all(cancelled)).every(({ status }) => status === 502));
+  assert.equal(abortedAttempts, 8);
+  assert.equal(admittedAttempts, 16);
+  for (const response of await Promise.all(fresh))
+    assert.equal(await response.text(), "fresh recovery");
+  await Promise.all(work);
+});
+
+test("caller cancellation after recovery headers cancels the upstream body and cache write", async (t) => {
+  useSyntheticDeadline(t);
+  const caller = new AbortController();
+  const reason = new Error("caller disconnected");
+  let upstream;
+  let cancelledWith;
+  const { attempts, stored, work, serve } = fixture(
+    t,
+    stall,
+    () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            upstream = controller;
+          },
+          cancel(error) {
+            cancelledWith = error;
+          },
+        }),
+        { headers: imageHeaders },
+      ),
+  );
+  t.mock.method(console, "warn", () => {});
+  const pending = serve(cover, "GET", caller.signal);
+  await flush();
+  t.mock.timers.tick(4_000);
+  const response = await pending;
+  const reader = response.body.getReader();
+  const bytes = new TextEncoder().encode("partial image");
+  upstream.enqueue(bytes);
+  assert.deepEqual(await reader.read(), { done: false, value: bytes });
+  const refused = assert.rejects(reader.read(), { message: reason.message });
+  caller.abort(reason);
+  await refused;
+  await Promise.all(work);
+  assert.equal(cancelledWith, reason);
+  assert.equal(attempts[1].signal.aborted, true);
+  assert.equal(stored.size, 0);
 });
