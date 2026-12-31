@@ -6,6 +6,8 @@ import {
 import { IGDB_IMAGE_PATH, IGDB_IMAGE_UPSTREAM, parseIgdbImagePath } from "./igdb-images";
 
 const cacheControl = "public, max-age=2592000, immutable";
+const upstreamTimeout = 8_000;
+const recoveryDelay = 4_000;
 
 function imageError(status: 404 | 502) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
@@ -27,6 +29,57 @@ function cacheFailure(error: unknown) {
   console.warn("IGDB image cache unavailable", {
     exception: error instanceof Error ? error.name : "unknown",
   });
+}
+
+async function fetchImage(
+  suffix: string,
+  method: string,
+  isUsable: (response: Response) => boolean,
+  waitUntil: (work: Promise<unknown>) => void,
+): Promise<Response | null> {
+  const deadline = AbortSignal.timeout(upstreamTimeout);
+  const attempt = (controller: AbortController) =>
+    fetch(IGDB_IMAGE_UPSTREAM + suffix, {
+      method,
+      redirect: "manual",
+      signal: AbortSignal.any([deadline, controller.signal]),
+    }).catch(() => null);
+
+  const primaryController = new AbortController();
+  const primary = attempt(primaryController);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), recoveryDelay);
+  });
+  const initial = await Promise.race([primary, stalled]);
+  clearTimeout(timer);
+  if (initial !== undefined) return initial;
+  if (deadline.aborted) return primary;
+
+  // Give the first attempt its full budget. Only a usable recovery can beat
+  // a response from the first attempt. Both bodies keep the original deadline.
+  const recoveryController = new AbortController();
+  const recovery = attempt(recoveryController);
+  const winner = await Promise.race([
+    primary.then(async (response) => {
+      if (response && (response.status === 404 || isUsable(response))) {
+        return { response, primary: true };
+      }
+      const fallback = await recovery;
+      if (fallback && isUsable(fallback)) return { response: fallback, primary: false };
+      return { response: response ?? fallback, primary: response !== null };
+    }),
+    recovery.then(async (response) => {
+      if (response && isUsable(response)) return { response, primary: false };
+      const original = await primary;
+      return original ? { response: original, primary: true } : { response, primary: false };
+    }),
+  ]);
+  const loserController = winner.primary ? recoveryController : primaryController;
+  const loser = winner.primary ? recovery : primary;
+  loserController.abort();
+  waitUntil(loser.then((response) => response?.body?.cancel()).catch(() => undefined));
+  return winner.response;
 }
 
 export async function serveIgdbImage(
@@ -74,16 +127,13 @@ export async function serveIgdbImage(
   }
 
   const upstreamStarted = performance.now();
-  const upstream = await fetch(IGDB_IMAGE_UPSTREAM + image.suffix, {
-    method,
-    redirect: "manual",
-    signal: AbortSignal.timeout(8_000),
-  }).catch(() => null);
-  const upstreamDuration = durationSince(upstreamStarted);
-  const usable =
-    upstream?.status === 200 &&
+  const isUsable = (upstream: Response) =>
+    upstream.status === 200 &&
     upstream.headers.get("Content-Type") === image.type &&
     (method === "HEAD" || upstream.body !== null);
+  const upstream = await fetchImage(image.suffix, method, isUsable, waitUntil);
+  const upstreamDuration = durationSince(upstreamStarted);
+  const usable = upstream && isUsable(upstream);
   recordIgdbImage(request, {
     cache: lookup,
     upstream: {
