@@ -64,7 +64,7 @@ test("planner cache hits, misses and bypasses each log one structured request", 
         },
       );
       Object.defineProperty(request, "cf", { value: { colo: "LHR", city: "fixture-city" } });
-      const response = await gateway.fetch(request, env);
+      const response = await gateway.fetch(request as Parameters<typeof gateway.fetch>[0], env);
       assert.equal(response.headers.get("x-two-planner-cache"), outcome);
       assert.equal(await response.text(), "planner");
       const requestId = response.headers.get("x-request-id") ?? "";
