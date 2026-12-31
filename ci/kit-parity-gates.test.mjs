@@ -217,6 +217,60 @@ test("expected marker follows GET ownership even when a write shares the path", 
   assert.throws(() => expectedMarkerFor(write, "/events/past"), /cannot derive/);
 });
 
+test("a Hotzones refusal route cannot supply the joins parity marker", () => {
+  const manifest = readShippedManifest();
+  assert.equal(expectedMarkerFor(manifest, "/hotzones/joins?season=2026"), "kit");
+  assert.throws(
+    () =>
+      expectedMarkerFor(
+        manifest.filter(({ path }) => path !== "/hotzones/joins"),
+        "/hotzones/joins",
+      ),
+    /cannot derive \/hotzones\/joins owner/,
+  );
+  assert.equal(expectedMarkerFor(manifest, "/admin/join-attempts/999999"), "kit");
+});
+
+test("pins the shipped parity ownership inventory including the administrator redirects", () => {
+  const reads = [
+    "/",
+    "/events/past",
+    "/events",
+    "/about",
+    "/privacy",
+    "/rules",
+    "/terms",
+    "/faq",
+    "/join",
+    "/admin",
+    "/admin/featured",
+    "/admin/featured/new",
+    "/admin/featured/:id",
+    "/admin/activity-log",
+    "/admin/events",
+    "/admin/events/new",
+    "/admin/events/create",
+    "/admin/events/:key",
+    "/admin/events/:key/edit",
+    "/admin/join-attempts",
+    "/admin/join-attempts/:id",
+    "/auth/recover",
+    "/profile",
+    "/members/:user",
+    "/hotzones",
+    "/hotzones/joins",
+    "/hotzones/voice",
+    "/hotzones/games",
+    "/hotzones/:signal",
+    "/leaderboards/members",
+    "/e/:key",
+  ];
+  assert.deepEqual(
+    readShippedManifest().map(({ method, path, enabled }) => ({ method, path, enabled })),
+    reads.map((path) => ({ method: "GET", path, enabled: true })),
+  );
+});
+
 test("expected marker derives the join owner from its own entry", () => {
   assert.equal(
     expectedMarkerFor('{ method: "GET", path: "/join", enabled: false }', "/join"),

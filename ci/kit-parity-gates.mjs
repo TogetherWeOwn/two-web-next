@@ -139,6 +139,7 @@ export const PARITY_ROUTES = [
   },
   {
     path: "/admin/join-attempts/999999",
+    manifestPath: "/admin/join-attempts/:id",
     label: "join-attempt detail missing",
     expectStatus: 404,
     expectMarker: "manifest",
@@ -210,18 +211,18 @@ export function validatePreviewPair(kitRaw, honoRaw) {
 
 export function expectedMarkerFor(manifestSource, path) {
   const base = path.split(/[?#]/)[0];
+  const declared = PARITY_ROUTES.find(
+    (route) => route.expectMarker === "manifest" && route.path.split(/[?#]/)[0] === base,
+  );
   const reads = parseManifestEntries(manifestSource).filter(
     (entry) => entry.method.toUpperCase() === "GET",
   );
+  const manifestPath = declared?.manifestPath ?? base;
   const route =
-    reads.find((entry) => entry.path === base) ??
-    reads.find((entry) => pathsMatchStructurally(entry.path, base));
+    reads.find((entry) => entry.path === manifestPath) ??
+    (declared ? undefined : reads.find((entry) => pathsMatchStructurally(entry.path, base)));
   if (route) return route.enabled ? "kit" : null;
-  if (
-    PARITY_ROUTES.some(
-      (route) => route.expectMarker === "manifest" && route.path.split(/[?#]/)[0] === base,
-    )
-  ) {
+  if (declared) {
     throw new Error(`kit-parity-gates: cannot derive ${base} owner from ROUTE_MANIFEST`);
   }
   return null;

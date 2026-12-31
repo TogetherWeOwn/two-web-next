@@ -353,8 +353,12 @@ Two modes, one assertion set per parity route:
   manifest disables ledger as skipped WITH reasons, loud and countable. The
   route-coverage catch-all considers any path listed in
   `PARITY_ROUTES` covered; that declaration is not proof of an executed
-  browser journey. The current manifest includes shipped reads for which
-  this gate has no journey, so the standalone command exits 1 and reports
+  browser journey. A declared parity route resolves its marker from its exact
+  ownership entry. The numeric join-attempt fixture names its parameterized
+  entry explicitly. The Node tests pin the shipped methods and paths, including
+  the legacy administrator redirects as distinct entries. The current
+  manifest includes shipped reads for which this gate has no journey,
+  so the standalone command exits 1 and reports
   those gaps. Game Picker is owned by the hook's `KIT_PUBLIC_TOOLS_FAMILY`
   and has an explicit Kit marker expectation in preview mode. The
   heavyweight SSR byte-comparison is in `ci/kit-preview-e2e.mjs`.
