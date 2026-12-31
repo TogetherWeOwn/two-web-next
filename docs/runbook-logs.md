@@ -1164,9 +1164,14 @@ when a later probe confirms the widget down (non-2xx) or the fetch throws.
 
 ## Privacy and boundaries
 
-Request logs allowlist only `event`, `request_id`, `method`, `route`, `status`,
+Every request record has `event`, `request_id`, `method`, `route`, `status`,
 `duration_ms`, `colo`, `error_class`, `build_sha` and `release`. The last two
-are the parsed 40-hex deploy commit or `null` — never the raw version tag.
+are the parsed 40-hex deploy commit or `null`. A valid Worker version UUID
+appears as `worker_version_id`. Planner edge hits add `planner_cache: "hit"`.
+The SvelteKit hook can also add sanitized `stack` frames and the applicable
+route observations `calendar_phase_ms`, `game_detail_phase_ms`,
+`sponsored_deal_outcome`, `igdb_image`, `deals_read`, `hotzones_read`,
+`past_archive_read` and `games_browse`.
 They never include headers, cookies, tokens, bodies,
 query strings, IPs, resolved URL paths or Discord IDs. Error alerts include the
 exception class, not its message or stack (which may contain SQL bindings or

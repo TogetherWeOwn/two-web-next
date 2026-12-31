@@ -702,6 +702,13 @@ The cached response emits the usual `http.request` record with route
 the response's `x-request-id`. Misses and bypasses emit their request record
 through SvelteKit.
 
+Count hit records to measure observed cache hits. To calculate a classified
+hit rate, use responses carrying an explicit `x-two-planner-cache` hit or miss
+marker. Count each visitor request once and exclude bypasses, revalidations
+and responses without a classification. A request record without
+`planner_cache` does not identify a miss. An origin retry can emit two
+observations, sometimes with different request IDs.
+
 ### Neon web schema migrations (separate operator action)
 
 Production migrations apply inside the production deploy: `scripts/deploy.sh`
