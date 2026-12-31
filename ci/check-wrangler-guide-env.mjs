@@ -39,6 +39,7 @@ const WRAPPER_OPTIONS = new Map([
   ],
   ["exec", "-a"],
   ["command", ""],
+  ["corepack", ""],
   ["time", "-o --output -f --format"],
   ["timeout", "-s --signal -k --kill-after"],
   ["nice", "-n --adjustment"],
@@ -75,14 +76,23 @@ function commandStart(tokens, start = 0) {
       index += options.includes(option) ? 2 : 1;
       if (option === "--") break;
     }
+    if (wrapper === "env") {
+      while (tokens[index] && /^[^=]+=/.test(tokens[index].value)) index++;
+    }
+    if (wrapper === "corepack" && !packageInvocation(tokens, index)) return -1;
     if (wrapper === "timeout") index++;
   }
   return -1;
 }
 
-function npmPackageInvocation(tokens, start) {
+function packageInvocation(tokens, start) {
   const runner = tokens[start]?.value.split("/").at(-1);
   let index = start + 1;
+  if ((runner === "pnpm" || runner === "yarn") && tokens[index]?.value === "exec") {
+    index++;
+    if (tokens[index]?.value === "--") index++;
+    return { index };
+  }
   if (runner === "npm" && tokens[index]?.value === "exec") index++;
   else if (runner !== "npx") return undefined;
   while (tokens[index] && isOpt(tokens[index])) {
@@ -237,14 +247,16 @@ function tokenizeSegments(text, startLine) {
     inBacktick = false,
     hereDocOperator = null,
     delimiterDoc = null,
-    stdinDoc = null;
+    hereString = null,
+    stdinDoc = null,
+    stdinString = null;
   const flush = () => {
     if (toks.length) {
       const start = commandStart(toks);
       const entry = toks[start];
       if (entry) {
         const runner = entry.value.split("/").at(-1);
-        const { index: selected, script } = npmPackageInvocation(toks, start) ?? { index: start };
+        const { index: selected, script } = packageInvocation(toks, start) ?? { index: start };
         const executable = commandStart(toks, selected);
         const command = toks[executable]?.value.split("/").at(-1);
         if (script !== undefined || command === "eval" || SHELL_COMMAND.test(command)) {
@@ -255,8 +267,9 @@ function tokenizeSegments(text, startLine) {
               : command === "eval"
                 ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
                 : shellScriptInput(args);
-          if (input.text && WRANGLER_WORD.test(input.text)) {
-            segs.push(...tokenizeSegments(input.text, cmdLine));
+          const text = input.stdin && stdinString ? stdinString.text : input.text;
+          if (text && WRANGLER_WORD.test(text)) {
+            segs.push(...tokenizeSegments(text, cmdLine));
           }
           if (input.stdin && stdinDoc) stdinDoc.execute = true;
         } else if (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(runner)) {
@@ -266,7 +279,7 @@ function tokenizeSegments(text, startLine) {
     }
     toks = [];
     hereDocOperator = delimiterDoc = null;
-    stdinDoc = null;
+    hereString = stdinDoc = stdinString = null;
     join = skip = false;
   };
   const consumeHereDocs = () => {
@@ -336,9 +349,10 @@ function tokenizeSegments(text, startLine) {
     if (/^[ \t]+$/.test(raw)) {
       join = false;
       delimiterDoc = null;
+      if (hereString?.started) hereString = null;
       continue;
     }
-    if (!join && !delimiterDoc && raw[0] === "#") {
+    if (!join && !delimiterDoc && !hereString?.started && raw[0] === "#") {
       const end = text.indexOf("\n", re.lastIndex);
       re.lastIndex = end === -1 ? text.length : end;
       continue;
@@ -347,7 +361,9 @@ function tokenizeSegments(text, startLine) {
       join = false;
       skip = !/[<>]&[\d-]/.test(raw);
       delimiterDoc = null;
-      if (/^0?</.test(raw)) stdinDoc = null;
+      hereString = null;
+      if (/^0?</.test(raw)) stdinDoc = stdinString = null;
+      if (/^0?<<<$/.test(raw)) hereString = stdinString = { text: "", started: false };
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
     }
@@ -383,6 +399,12 @@ function tokenizeSegments(text, startLine) {
       scriptValue = unquoteDouble(remainder);
     }
     line += nl(raw);
+    if (hereString) {
+      hereString.text += scriptValue;
+      hereString.started = true;
+      skip = false;
+      continue;
+    }
     if (skip) {
       skip = join = false;
       continue;
@@ -408,10 +430,10 @@ export function checkMarkdownText(text, fileLabel) {
     for (const seg of tokenizeSegments(span.text, span.line)) {
       const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
       let wi = seg.tokens.findIndex((token) => WRANGLER_EXE.test(token.value));
-      const npm = npmPackageInvocation(seg.tokens, 0);
-      if (npm) wi = commandStart(seg.tokens, npm.index);
+      const packageCommand = packageInvocation(seg.tokens, 0);
+      if (packageCommand) wi = commandStart(seg.tokens, packageCommand.index);
       else if (npx > 0 && (wi < 0 || npx < wi)) {
-        wi = commandStart(seg.tokens, npmPackageInvocation(seg.tokens, npx).index);
+        wi = commandStart(seg.tokens, packageInvocation(seg.tokens, npx).index);
       }
       if (!WRANGLER_EXE.test(seg.tokens[wi]?.value ?? "")) continue;
       let hasEnv = false,
