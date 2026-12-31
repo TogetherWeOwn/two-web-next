@@ -726,6 +726,12 @@ no-secret UNKNOWN stay silent by design.
 | `kit session bridge store unavailable` | The session store could not be acquired in `kitSessionBridge`, before any read ran (`console.warn` in `src/kit-session.ts`). | UNKNOWN with the return journey kept: public Kit pages render as guest, protected member contents are refused. | Same store check as the row above, joined by time window to `http.request` (Kit routes). A `store.get` failure instead warns once via the `kit session store unavailable` line above, never this one. | `exception` (class only, never the message, token, cookie, or member identity) |
 | `kit events session store unavailable` | The session store could not be acquired in `kitEventsSessionFor`, before any read ran (`console.warn` in `src/kit-session.ts`). | Null viewer bits: the native Kit events list renders as guest with no drafts. | Same store check as the rows above, joined by time window to `http.request` (the Kit events list). A `store.get` failure instead warns once via the `kit session store unavailable` line above, never this one. | `exception` (class only, never the message, token, cookie, or member identity) |
 
+### Events schedule RSVP read warning
+
+| Message | Meaning | Severity | First read-only check | Fields carried |
+| --- | --- | --- | --- | --- |
+| `Own RSVPs unavailable; serving the schedule without them.` | The signed-in viewer's own RSVP lookup failed in `src/kit-events.ts`. The schedule still renders and omits the RSVP column. | Warning. A failure in this optional read does not fail the schedule response. | Use the request reference to find the matching `http.request` record. Check whether the read fails again and consult the database health signals. | Validated `request_id` when available and exception class only. |
+
 ### Kit public-read 503 alerts
 
 Eight throw legs across four Kit public-read loads emit the leak-free
