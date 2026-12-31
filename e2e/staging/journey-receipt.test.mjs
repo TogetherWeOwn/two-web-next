@@ -54,6 +54,60 @@ function scratch(t) {
   };
 }
 
+function listReport() {
+  const projects = ["chromium", "mobile-375", "reduced-motion"].map((name) => ({
+    id: name,
+    name,
+    repeatEach: 1,
+  }));
+  const tests = projects.map(({ id, name }) => ({
+    projectId: id,
+    projectName: name,
+    status: "expected",
+  }));
+  return {
+    ...report([{ id: "list", file: "events-list.spec.ts", title: "calendar", tests }]),
+    config: { projects },
+    stats: { expected: 3, skipped: 0, unexpected: 0, flaky: 0 },
+  };
+}
+
+for (const fault of ["missing project row", "duplicate project replacing another"]) {
+  test(`journey accounting rejects a ${fault} and retains the actual rows`, (t) => {
+    const input = listReport();
+    const { tests } = input.suites[0].specs[0];
+    if (fault === "missing project row") tests.pop();
+    else tests[2] = { ...tests[1] };
+    const paths = scratch(t);
+    writeFileSync(paths.reportPath, JSON.stringify(input));
+    assert.equal(runGate(paths), 2);
+    const summary = JSON.parse(readFileSync(paths.ledgerJsonPath, "utf8"));
+    assert.equal(summary.verdict, "fail");
+    assert.ok(code(summary, "report_invalid_shape"));
+    assert.equal(summary.counts.passed, tests.length);
+    assert.equal(summary.counts.failed, 0);
+    assert.equal(summary.journeys.length, tests.length);
+  });
+}
+
+test("journey accounting follows the reported scope, skips and repeat count", () => {
+  const input = listReport();
+  const { tests } = input.suites[0].specs[0];
+  assert.equal(summarizeJourneys(input).verdict, "pass");
+  tests[1].status = "skipped";
+  input.stats.expected = 2;
+  input.stats.skipped = 1;
+  assert.equal(summarizeJourneys(input).verdict, "pass");
+  tests.splice(1);
+  input.stats.expected = 1;
+  input.stats.skipped = 0;
+  assert.equal(summarizeJourneys(input).verdict, "pass");
+  input.config.projects[0].repeatEach = 2;
+  tests.push({ ...tests[0] });
+  input.stats.expected = 2;
+  assert.equal(summarizeJourneys(input).verdict, "pass");
+});
+
 test("row cap retains bounded real rows and never gives a partial clean pass", () => {
   const summary = summarizeJourneys(
     report(
