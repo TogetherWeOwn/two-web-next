@@ -26,6 +26,7 @@ const VALUE_OPTIONS = new Set(
 const SHELL_FENCE = /^(?:sh|bash|dash|zsh|ksh|shell|shell-session|console)?$/i;
 const SHELL_PREFIX = /^(?:\$|!|if|then|elif|else|while|until|do|[A-Za-z_][\w]*=.*)$/;
 const COMMAND_RUNNER = /^(?:npx|npm|pnpm|yarn|bun|bunx|node)$/;
+const SHELL_COMMAND = /^(?:sh|bash|dash|zsh|ksh)$/;
 const WRAPPER_OPTIONS = new Map([
   [
     "sudo",
@@ -77,13 +78,27 @@ function commandStart(tokens) {
   return -1;
 }
 
-function shellScriptArgument(args) {
+function npxCommandIndex(tokens, npx) {
+  let index = npx + 1;
+  while (tokens[index] && isOpt(tokens[index])) {
+    const option = tokens[index].value;
+    index += NPX_VALUE_OPTIONS.has(option) ? 2 : 1;
+    if (option === "--") break;
+  }
+  return index;
+}
+
+function shellScriptInput(args) {
+  let stdin = false;
   for (let index = 0; index < args.length; index++) {
     const option = args[index].value;
-    if (!option.startsWith("-") || option === "--" || option === "-") break;
-    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) return args[index + 1]?.scriptValue;
-    if (/^-[a-zA-Z]*[oO]$/.test(option) || /^(--rcfile|--init-file)$/.test(option)) index++;
+    if (option === "--" || option === "-") return { stdin: stdin || index === args.length - 1 };
+    if (!option.startsWith("-") && !option.startsWith("+")) return { stdin };
+    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) return { text: args[index + 1]?.scriptValue };
+    if (/^-[a-zA-Z]*s[a-zA-Z]*$/.test(option)) stdin = true;
+    if (/^[-+][a-zA-Z]*[oO]$/.test(option) || /^(--rcfile|--init-file)$/.test(option)) index++;
   }
+  return { stdin: true };
 }
 
 // A command substitution has its own quote boundaries inside double quotes.
@@ -114,7 +129,10 @@ function commandSubstitutionEnd(text, start, opener) {
   let depth = 1;
   for (let match; (match = tokens.exec(text)) !== null; ) {
     const raw = match[0];
-    if (raw === '"' || raw === "`") {
+    if (raw.startsWith("#") && (match.index === start || /[\s;|&()]/.test(text[match.index - 1]))) {
+      const newline = text.indexOf("\n", tokens.lastIndex);
+      tokens.lastIndex = newline < 0 ? text.length : newline;
+    } else if (raw === '"' || raw === "`") {
       const end =
         raw === '"'
           ? doubleQuoteEnd(text, tokens.lastIndex)
@@ -205,30 +223,37 @@ function tokenizeSegments(text, startLine) {
     join = false,
     skip = false,
     inBacktick = false,
-    hereDocOperator = null;
+    hereDocOperator = null,
+    stdinDoc = null;
   const flush = () => {
     if (toks.length) {
       const start = commandStart(toks);
       const entry = toks[start];
       if (entry) {
-        const command = entry.value.split("/").at(-1);
-        if (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command)) {
-          segs.push({ line: cmdLine, tokens: toks.slice(start) });
-        } else if (command === "eval" || /^(?:sh|bash|dash|zsh|ksh)$/.test(command)) {
-          const args = toks.slice(start + 1);
-          const script =
+        const runner = entry.value.split("/").at(-1);
+        const executable = runner === "npx" ? npxCommandIndex(toks, start) : start;
+        const command = toks[executable]?.value.split("/").at(-1);
+        if (command === "eval" || SHELL_COMMAND.test(command)) {
+          const args = toks.slice(executable + 1);
+          const input =
             command === "eval"
-              ? args.map(({ scriptValue }) => scriptValue).join(" ")
-              : shellScriptArgument(args);
-          if (script && WRANGLER_WORD.test(script)) segs.push(...tokenizeSegments(script, cmdLine));
+              ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
+              : shellScriptInput(args);
+          if (input.text && WRANGLER_WORD.test(input.text)) {
+            segs.push(...tokenizeSegments(input.text, cmdLine));
+          }
+          if (input.stdin && stdinDoc) stdinDoc.execute = true;
+        } else if (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(runner)) {
+          segs.push({ line: cmdLine, tokens: toks.slice(start) });
         }
       }
     }
     toks = [];
+    stdinDoc = null;
     join = skip = false;
   };
   const consumeHereDocs = () => {
-    for (const { delimiter, stripTabs, expand } of hereDocs) {
+    for (const { delimiter, stripTabs, expand, execute } of hereDocs) {
       const start = re.lastIndex;
       const firstLine = line;
       while (re.lastIndex < text.length) {
@@ -238,11 +263,13 @@ function tokenizeSegments(text, startLine) {
         re.lastIndex = newline < 0 ? text.length : newline + 1;
         if (newline >= 0) line++;
         if ((stripTabs ? value.replace(/^\t+/, "") : value) !== delimiter) continue;
+        let body = text.slice(start, lineStart);
         if (expand) {
-          segs.push(
-            ...expandCommandSubstitutions(text.slice(start, lineStart), firstLine).segments,
-          );
+          const { segments, remainder } = expandCommandSubstitutions(body, firstLine);
+          segs.push(...segments);
+          body = remainder;
         }
+        if (execute) segs.push(...tokenizeSegments(body, firstLine));
         break;
       }
     }
@@ -283,6 +310,7 @@ function tokenizeSegments(text, startLine) {
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
       join = false;
       skip = !/[<>]&[\d-]/.test(raw);
+      if (/^0?</.test(raw)) stdinDoc = null;
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
     }
@@ -294,11 +322,14 @@ function tokenizeSegments(text, startLine) {
           : raw.replace(/\\(.)/g, "$1");
     let scriptValue = val;
     if (hereDocOperator) {
-      hereDocs.push({
+      const doc = {
         delimiter: val,
         stripTabs: hereDocOperator.endsWith("-"),
         expand: !/['"\\]/.test(raw),
-      });
+        execute: false,
+      };
+      hereDocs.push(doc);
+      if (/^0?<<-?$/.test(hereDocOperator)) stdinDoc = doc;
       hereDocOperator = null;
     } else if (raw[0] === '"') {
       const { segments, remainder } = expandCommandSubstitutions(raw.slice(1, -1), line);
@@ -331,14 +362,7 @@ export function checkMarkdownText(text, fileLabel) {
     for (const seg of tokenizeSegments(span.text, span.line)) {
       const npx = seg.tokens.findIndex((token) => /(?:^|\/)npx$/.test(token.value));
       let wi = seg.tokens.findIndex((token) => WRANGLER_EXE.test(token.value));
-      if (npx >= 0 && (wi < 0 || npx < wi)) {
-        wi = npx + 1;
-        while (seg.tokens[wi] && isOpt(seg.tokens[wi])) {
-          const option = seg.tokens[wi].value;
-          wi += NPX_VALUE_OPTIONS.has(option) ? 2 : 1;
-          if (option === "--") break;
-        }
-      }
+      if (npx >= 0 && (wi < 0 || npx < wi)) wi = npxCommandIndex(seg.tokens, npx);
       if (!WRANGLER_EXE.test(seg.tokens[wi]?.value ?? "")) continue;
       let hasEnv = false,
         badEnv = false,

@@ -175,6 +175,35 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    ["package-selected shell", "npx -p wrangler sh -c 'wrangler deploy'"],
+    ["substitution with a shell comment", 'echo "$(\n# 1) deploy\nwrangler deploy\n)"'],
+    ["quoted Bash script from stdin", "bash <<'EOF'\nwrangler deploy\nEOF"],
+    [
+      "packaged Bash script from stdin",
+      "npx --package=wrangler bash -s <<'EOF'\nwrangler deploy\nEOF",
+    ],
+    ["expanded Bash script from stdin", "bash <<EOF\nwrangler deploy\nEOF"],
+    ["Bash script on explicit stdin", "bash -s 0<<'EOF'\nwrangler deploy\nEOF"],
+  ])("checks %s", (_, command) => {
+    const result = checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md");
+    expect(result.commandsChecked).toBe(1);
+    expect(result.errors).toHaveLength(1);
+  });
+
+  it.each([
+    ["file argument", "bash example.sh <<'EOF'\nwrangler deploy\nEOF"],
+    ["file redirection", "bash <<'EOF' < example.sh\nwrangler deploy\nEOF"],
+    ["command argument", "bash -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
+    ["non-stdin descriptor", "bash 2<<'EOF'\nwrangler deploy\nEOF"],
+    ["package-selected print", "npx -p wrangler sh -c \"echo 'wrangler deploy'\""],
+  ])("ignores a shell %s with inert text", (_, command) => {
+    expect(checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md")).toEqual({
+      commandsChecked: 0,
+      errors: [],
+    });
+  });
+
+  it.each([
     ["quoted command substitution", '~~~sh\necho "$(npx -p wrangler wrangler deploy)"\n~~~'],
     [
       "quoted substitution with a prefix",
