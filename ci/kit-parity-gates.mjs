@@ -2,6 +2,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { KIT_HOTZONE_SIGNAL_ROUTE } from "../src/hotzones/kit-signal-route.ts";
 import { parseSeasonParam } from "../src/hotzones/season.ts";
 import { stripEmberDelta } from "./kit-archive-delta.mjs";
 import { sectionOf } from "./kit-section-contract.mjs";
@@ -64,7 +65,8 @@ export const PARITY_ROUTES = [
     cache: "public, max-age=3600",
     compareSection: null,
   },
-  { path: "/tools/game-picker", expectStatus: 200, expectMarker: "manifest", contract: "picker" },
+  // The hook dispatches this route through KIT_PUBLIC_TOOLS_FAMILY.
+  { path: "/tools/game-picker", expectStatus: 200, expectMarker: "kit", contract: "picker" },
   ...["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/games"].map((path) => ({
     path,
     expectStatus: 200,
@@ -208,28 +210,49 @@ export function validatePreviewPair(kitRaw, honoRaw) {
 
 export function expectedMarkerFor(manifestSource, path) {
   const base = path.split(/[?#]/)[0];
-  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match =
-    manifestSource.match(new RegExp(`path:\\s*"${escaped}"[^}]*enabled:\\s*(true|false)`)) ??
-    manifestSource.match(new RegExp(`enabled:\\s*(true|false)[^}]*path:\\s*"${escaped}"`));
-  if (match) return match[1] === "true" ? "kit" : null;
-  const structural = parseManifestEntries(manifestSource).find(
-    (entry) => entry.method.toUpperCase() === "GET" && pathsMatchStructurally(entry.path, base),
+  const reads = parseManifestEntries(manifestSource).filter(
+    (entry) => entry.method.toUpperCase() === "GET",
   );
-  if (structural) return structural.enabled ? "kit" : null;
-  if (PARITY_ROUTES.some((route) => route.path.split(/[?#]/)[0] === base)) {
+  const route =
+    reads.find((entry) => entry.path === base) ??
+    reads.find((entry) => pathsMatchStructurally(entry.path, base));
+  if (route) return route.enabled ? "kit" : null;
+  if (
+    PARITY_ROUTES.some(
+      (route) => route.expectMarker === "manifest" && route.path.split(/[?#]/)[0] === base,
+    )
+  ) {
     throw new Error(`kit-parity-gates: cannot derive ${base} owner from ROUTE_MANIFEST`);
   }
   return null;
 }
 
+export function readShippedManifest() {
+  const source = readFileSync(new URL("../src/route-ownership.ts", import.meta.url), "utf8");
+  const body = source.match(
+    /^export const ROUTE_MANIFEST: OwnedRoute\[\] = \[\n([\s\S]*?)^\];$/m,
+  )?.[1];
+  if (!body) throw new Error("kit-parity-gates: cannot locate ROUTE_MANIFEST");
+  return parseManifestEntries(body);
+}
+
 export function parseManifestEntries(manifestSource) {
+  if (Array.isArray(manifestSource)) return manifestSource;
   const entries = [];
   const len = manifestSource.length;
   let i = 0;
   while (i < len) {
     if (manifestSource[i] !== "{") {
-      i += 1;
+      const rest = manifestSource.slice(i);
+      const trivia = rest.match(/^(?:[\s,]+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)/)?.[0];
+      const signal = rest.match(/^KIT_HOTZONE_SIGNAL_ROUTE(?=\s*(?:,|$))/)?.[0];
+      if (signal) entries.push(KIT_HOTZONE_SIGNAL_ROUTE);
+      if (!trivia && !signal) {
+        throw new Error(
+          `kit-parity-gates: cannot parse ROUTE_MANIFEST entry ${rest.slice(0, 120)}`,
+        );
+      }
+      i += (trivia ?? signal).length;
       continue;
     }
     let depth = 0;
@@ -296,10 +319,9 @@ export function parseManifestEntries(manifestSource) {
       }
       j += 1;
     }
-    if (end === -1) break;
+    if (end === -1) throw new Error("kit-parity-gates: unterminated ROUTE_MANIFEST entry");
     const block = manifestSource.slice(i, end + 1);
     i = end + 1;
-    if (!/path:\s*"/.test(block)) continue;
     const method = block.match(/method:\s*"([^"]+)"/)?.[1];
     const path = block.match(/path:\s*"([^"]+)"/)?.[1];
     const enabled = block.match(/enabled:\s*(true|false)/)?.[1];
@@ -1087,8 +1109,7 @@ function headerMap(entries) {
 export function runUnitMode({ stdout = process.stdout, manifestSource: manifestOverride } = {}) {
   const journeys = [];
   const push = (name, status, reason = null) => journeys.push({ name, status, reason });
-  const manifestSource =
-    manifestOverride ?? readFileSync(new URL("../src/route-ownership.ts", import.meta.url), "utf8");
+  const manifestSource = manifestOverride ?? readShippedManifest();
   const marker = expectedMarkerFor(manifestSource, "/events/past");
   const eventsMarker = expectedMarkerFor(manifestSource, "/events");
   const joinMarker = expectedMarkerFor(manifestSource, "/join");
@@ -2180,10 +2201,7 @@ async function runPreviewMode(
   honoBase,
   { stdout = process.stdout, fetchImpl = fetch, qaToken = null } = {},
 ) {
-  const manifestSource = readFileSync(
-    new URL("../src/route-ownership.ts", import.meta.url),
-    "utf8",
-  );
+  const manifestSource = readShippedManifest();
   const journeys = [];
   const qaCookies = new Map();
   async function qaCookieFor(base, identity) {

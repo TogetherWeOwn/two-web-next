@@ -94,6 +94,14 @@ The migration used the following sequence. Check individual reports for
 execution evidence. The current [CI workflow](../.github/workflows/ci.yml)
 runs type checks and builds without scheduling the full browser sequence.
 
+The retired `.github/workflows/e2e.yml` has no workflow callers. Its
+`browser-smoke` visual ordering and generated-baseline guard, and the old
+`check` job's Kit benchmark and parity selftest steps, have no current
+workflow steps to assert. The `test` job runs `make test-smoke test-tier0`
+on shard 1, including the Kit event-detail rollback tests through
+`test:smoke`. The required `check` job aggregates the job results.
+The benchmark and Playwright runner commands below remain available.
+
 1. Kit workspace install + `svelte-check` (shell basics)
 2. `node ci/kit-preview-e2e.mjs` (Kit archive SSR with synthetic rows,
    pagination and empty states, plus the browser shell fixture)
@@ -334,7 +342,7 @@ After a passing replay, the same job uses locked Wrangler 4.164.0 with `versions
 
 Two modes, one assertion set per parity route:
 
-- **Unit mode** (default, CI): hermetic — no database, no browser, no
+- **Unit mode** (default): hermetic — no database, no browser, no
   network, no secrets. It validates the shipped manifest, proves every
   assertion helper passes on a good fixture AND fails on planted mutants
   (no-main, no-skip-link, no-canonical, signed-in chrome, bare CSRF text,
@@ -345,8 +353,11 @@ Two modes, one assertion set per parity route:
   manifest disables ledger as skipped WITH reasons, loud and countable. The
   route-coverage catch-all considers any path listed in
   `PARITY_ROUTES` covered; that declaration is not proof of an executed
-  browser journey. The heavyweight SSR
-  byte-comparison stays in `ci/kit-preview-e2e.mjs`, which runs right before.
+  browser journey. The current manifest includes shipped reads for which
+  this gate has no journey, so the standalone command exits 1 and reports
+  those gaps. Game Picker is owned by the hook's `KIT_PUBLIC_TOOLS_FAMILY`
+  and has an explicit Kit marker expectation in preview mode. The
+  heavyweight SSR byte-comparison is in `ci/kit-preview-e2e.mjs`.
 - **Preview mode** (`KIT_PREVIEW_URL` + `HONO_PREVIEW_URL`): fetches each
   `PARITY_ROUTES` entry from both Workers and applies the same helpers to
   both (Kit: manifest-derived marker, `HONO_PREVIEW_URL`: always null, so

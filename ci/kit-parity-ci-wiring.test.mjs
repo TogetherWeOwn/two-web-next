@@ -13,24 +13,13 @@ import {
   summarize,
 } from "./fixtures/kit-event-read-benchmark.mjs";
 import { stopCompletedWorkers, withWorkerCleanup } from "./fixtures/kit-worker-lifecycle.mjs";
+import { expectedMarkerFor, readShippedManifest } from "./kit-parity-gates.mjs";
 import { createDiscordReadRendezvous } from "./kit-discord-read-rendezvous.mjs";
 import { normalizeSection } from "./kit-section-contract.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
-const e2eWorkflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
-
-test("the hosted check runs the focused event benchmark after parity and uploads the receipt", () => {
-  const steps = job.split(/\n      - /);
-  const parity = steps.findIndex((step) => step.startsWith("name: Kit Worker runtime fixture "));
-  const benchmark = steps.findIndex((step) =>
-    step.startsWith("name: Native Kit event read benchmark "),
-  );
-  assert.ok(parity >= 0 && parity < benchmark);
-  assert.match(steps[benchmark], /run: node ci\/kit-worker-e2e\.mjs --event-read-benchmark\n/);
-  assert.match(steps[benchmark + 1], /path: artifacts\/kit-event-read-benchmark\.json\n/);
-});
 
 test("event benchmark estimates round trips from calibrated delay and flags unequal DB work", () => {
   const row = (injectedRttMs, calibratedRttMs, elapsedMs, sqlStatements = 4) => ({
@@ -208,42 +197,30 @@ test("the isolated Kit fixture config supplies every secret required by the /up 
   assert.match(worker, /CLOUDFLARE_INCLUDE_PROCESS_ENV: "false"/);
 });
 
-test("the Kit fixture owns the member board only on its loopback worker", () => {
-  const worker = readFileSync(new URL("./kit-worker-dev.mjs", import.meta.url), "utf8");
-  assert.match(worker, /KIT_PARITY_FIXTURE_MEMBER_BOARD: "true"/);
+test("the Kit browser fixture uses shipped ownership for member and public pages", () => {
+  const manifest = readShippedManifest();
+  for (const path of ["/leaderboards/members", "/e/sample-event", "/join", "/auth/recover"]) {
+    assert.equal(expectedMarkerFor(manifest, path), "kit", path);
+  }
+
   const hooks = readFileSync(new URL("../web/src/hooks.server.ts", import.meta.url), "utf8");
-  assert.match(hooks, /fixtureMemberBoard: env\.KIT_PARITY_FIXTURE_MEMBER_BOARD === "true"/);
-  assert.match(hooks, /afterMemberRead:/);
-  const ownership = readFileSync(new URL("../src/route-ownership.ts", import.meta.url), "utf8");
-  assert.match(ownership, /fixtureManifestFor/);
-  const deployed = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
-  assert.doesNotMatch(deployed, /KIT_PARITY_FIXTURE_MEMBER_BOARD/);
+  assert.match(hooks, /afterMemberRead: \(event, response\) =>\s*recordQueuedBoardView\(/);
+  assert.match(hooks, /eventDetailRotationFor: kitDocumentRotationFor\(env\)/);
+  assert.doesNotMatch(hooks, /fixtureMemberBoard|fixtureEventDetail|fixtureJoin/);
+  const worker = readFileSync(new URL("./kit-worker-dev.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(worker, /KIT_PARITY_FIXTURE_JOIN/);
+  for (const file of [
+    "wrangler.jsonc",
+    "web/wrangler.jsonc",
+    "web/wrangler.staging.jsonc",
+    "web/wrangler.production.jsonc",
+  ]) {
+    const deployed = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(deployed, /KIT_PARITY_FIXTURE_(?:MEMBER_BOARD|EVENT_DETAIL|JOIN)\b/, file);
+  }
   const spec = readFileSync(new URL("../e2e/kit-parity/parity.spec.ts", import.meta.url), "utf8");
   assert.match(spec, /kitFixtureOwnsMemberBoard/);
-});
-
-test("the Kit fixture owns the live event detail only on its loopback worker", () => {
-  const worker = readFileSync(new URL("./kit-worker-dev.mjs", import.meta.url), "utf8");
-  assert.match(worker, /KIT_PARITY_FIXTURE_EVENT_DETAIL: "true"/);
-  const hooks = readFileSync(new URL("../web/src/hooks.server.ts", import.meta.url), "utf8");
-  assert.match(hooks, /fixtureEventDetail: env\.KIT_PARITY_FIXTURE_EVENT_DETAIL === "true"/);
-  const ownership = readFileSync(new URL("../src/route-ownership.ts", import.meta.url), "utf8");
-  assert.match(ownership, /KIT_PARITY_FIXTURE_EVENT_DETAIL/);
-  const deployed = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
-  assert.doesNotMatch(deployed, /KIT_PARITY_FIXTURE_EVENT_DETAIL/);
-  const spec = readFileSync(new URL("../e2e/kit-parity/parity.spec.ts", import.meta.url), "utf8");
   assert.match(spec, /kitFixtureOwnsEventDetail/);
-  const helper = readFileSync(new URL("../e2e/kit-parity.ts", import.meta.url), "utf8");
-  assert.match(helper, /kitFixtureOwnsEventDetail/);
-});
-
-test("the Kit browser worker uses shipped join and recovery ownership", () => {
-  const worker = readFileSync(new URL("./kit-worker-dev.mjs", import.meta.url), "utf8");
-  const hooks = readFileSync(new URL("../web/src/hooks.server.ts", import.meta.url), "utf8");
-  const deployed = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
-  assert.doesNotMatch(worker, /KIT_PARITY_FIXTURE_JOIN/);
-  assert.match(hooks, /fixtureJoin: env\.KIT_PARITY_FIXTURE_JOIN === "true"/);
-  assert.doesNotMatch(deployed, /KIT_PARITY_FIXTURE_JOIN/);
 });
 
 test("Kit admin fixture flags are absent from deployed configuration", () => {
@@ -330,7 +307,7 @@ test("both loopback parity workers share the raised read budget", () => {
   assert.match(hono, /"E2E_PUBLIC_READ_BUDGET": "600"/);
 });
 
-test("Kit snapshot updates are pinned and generated Kit baselines fail the CI guard", () => {
+test("Kit parity snapshot updates and paths are pinned", () => {
   const config = readFileSync(
     new URL("../playwright.kit-parity.config.ts", import.meta.url),
     "utf8",
@@ -338,15 +315,6 @@ test("Kit snapshot updates are pinned and generated Kit baselines fail the CI gu
   assert.match(config, /^  updateSnapshots: "missing",$/m);
   assert.ok(
     config.includes('snapshotPathTemplate: "{testDir}/../visual/__screenshots-kit__/{arg}{ext}"'),
-  );
-  const e2e = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
-  const step = e2e
-    .split(/\n      - /)
-    .find((entry) => entry.startsWith("name: Uncommitted visual baselines\n"));
-  assert(step, "browser-smoke must reject uncommitted visual baselines");
-  assert.match(
-    step,
-    /git status --porcelain -- e2e\/visual\/__screenshots__ e2e\/visual\/__screenshots-kit__/,
   );
 });
 
@@ -423,26 +391,6 @@ test("visual tests re-seed and verify the board state after worker restarts", ()
   assert.match(visuals, /test\.setTimeout\(120_000\)/);
 });
 
-test("Kit visual baselines run on the clean seed before mutating browser journeys", () => {
-  const step = (name) => e2eWorkflow.indexOf(`- name: ${name}`);
-  const kitVisual = step("Kit visual regression");
-  const honoVisual = step("Visual regression");
-  const browserJourneys = step("Critical browser journeys");
-  const parityJourneys = step("Kit journey parity (Hono vs built Kit Worker)");
-  assert(kitVisual >= 0, "the dedicated Kit events-index visual step must exist");
-  assert(kitVisual < honoVisual, "Kit visual must run before Hono visual fixture setup");
-  assert(honoVisual < browserJourneys, "Hono visual must run before mutating journeys");
-  assert(browserJourneys < parityJourneys, "parity journeys remain after browser mutations");
-  assert.match(
-    e2eWorkflow,
-    /name: Kit visual regression\n\s+run: npx playwright test --config playwright\.kit-visual\.config\.ts/,
-  );
-  assert.match(
-    e2eWorkflow,
-    /name: Kit journey parity \(Hono vs built Kit Worker\)[\s\S]*?run: >-\n\s+npx playwright test --config playwright\.kit-parity\.config\.ts\s+e2e\/kit-parity\/parity\.spec\.ts/,
-  );
-});
-
 test("the ranked RSVP uses only the disposable database and cleans up its own row", () => {
   const spec = readFileSync(new URL("../e2e/kit-parity/parity.spec.ts", import.meta.url), "utf8");
   const db = spec.match(/async function withSessionDb<.*>[^\n]*\{([\s\S]*?)\n\}/)?.[1];
@@ -492,21 +440,21 @@ test("the ranked RSVP is established before the first cache-settling /events GET
   );
 });
 
-test("the required check runs the parity selftests in their own fail-closed step", () => {
-  const step = job
-    .split(/\n      - /)
-    .find((entry) => entry.startsWith("name: Kit parity gate selftests\n"));
-  assert(
-    step,
-    "check must run the parity gate selftests independently of its pinned coverage command",
-  );
+test("CI runs the smoke checks and requires the Test job result", () => {
+  const tests = workflow.split("\n  test:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
   assert.match(
-    step,
-    /^        if: \(needs\.scope\.outputs\.docs_only != 'true' && needs\.scope\.outputs\.draft != 'true'\)$/m,
+    tests,
+    /name: Smoke and tier-0 tests\n\s+if: \$\{\{ matrix\.shard == 1 \}\}\n\s+run: make test-smoke test-tier0/,
   );
-  assert.doesNotMatch(step, /continue-on-error:/);
-  assert.equal(
-    step.match(/^        run: (.+)$/m)?.[1],
-    "node --test ci/kit-parity-gates.test.mjs ci/kit-parity-origin.test.mjs ci/check-kit-parity.test.mjs ci/check-kit-perf.test.mjs ci/budget-fragments.test.mjs ci/bundle-inventory-acceptance.test.mjs ci/kit-visual-accept.test.mjs ci/kit-parity-ci-wiring.test.mjs ci/kit-section-normalization.test.mjs",
+  assert.doesNotMatch(tests, /^\s*continue-on-error:/m);
+  const makefile = readFileSync(new URL("../Makefile", import.meta.url), "utf8");
+  assert.match(makefile, /^test-smoke:\n\tnpm run test:smoke$/m);
+  const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(
+    scripts["test:smoke"],
+    /\bnode --test .*\bci\/kit-event-detail-rollback\.test\.mjs\b/,
   );
+  assert.match(job, /^    if: \$\{\{ always\(\) \}\}$/m);
+  assert.match(job, /    needs:\s*\[[^\]]*\btest,/);
+  assert.match(job, /name: Require every job to pass/);
 });
