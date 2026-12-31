@@ -63,7 +63,9 @@ test("recovers a stalled GET with a valid image, cancels the first attempt and c
   const started = performance.now();
   const response = await serve();
   const elapsed = Math.round(performance.now() - started);
-  t.diagnostic(`HTTP ${response.status} after ${elapsed} ms, ${attempts.length} upstream attempt(s)`);
+  t.diagnostic(
+    `HTTP ${response.status} after ${elapsed} ms, ${attempts.length} upstream attempt(s)`,
+  );
   assert.equal(response.status, 200);
   assert.ok(elapsed < 8_000);
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=2592000, immutable");
@@ -117,7 +119,9 @@ test("two stalled compact HEAD attempts share the original deadline and preserve
   const started = performance.now();
   const response = await serve(compact, "HEAD");
   const elapsed = Math.round(performance.now() - started);
-  t.diagnostic(`HTTP ${response.status} after ${elapsed} ms, ${attempts.length} upstream attempt(s)`);
+  t.diagnostic(
+    `HTTP ${response.status} after ${elapsed} ms, ${attempts.length} upstream attempt(s)`,
+  );
   assert.ok(elapsed >= 7_900 && elapsed < 9_000, `elapsed ${elapsed} ms`);
   assert.equal(response.status, 307);
   assert.equal(response.headers.get("Location"), cover);
@@ -155,7 +159,10 @@ test("rejects prompt redirects, partial responses, wrong media and bodyless GETs
     new Response("wrong format", { headers: { "Content-Type": "image/png" } }),
     new Response(null, { headers: imageHeaders }),
   ];
-  const { attempts, stored, work, serve } = fixture(t, ...invalid.map((response) => () => response));
+  const { attempts, stored, work, serve } = fixture(
+    t,
+    ...invalid.map((response) => () => response),
+  );
   for (const _ of invalid) {
     const response = await serve();
     assert.equal(response.status, 502);
