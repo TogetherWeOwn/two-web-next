@@ -307,7 +307,7 @@ section.events-page {
   color: var(--two-color-text-secondary);
   font: 11px / 1.4 var(--two-font-data);
 }
-.events-page .schedule-badge + p {
+.events-page .schedule-badge + p:not(.schedule-text) {
   margin-left: 8px;
 }
 .events-page .schedule-info :is(h3, h4) .schedule-badge {
