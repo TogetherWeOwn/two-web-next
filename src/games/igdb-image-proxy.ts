@@ -8,6 +8,9 @@ import { IGDB_IMAGE_PATH, IGDB_IMAGE_UPSTREAM, parseIgdbImagePath } from "./igdb
 const cacheControl = "public, max-age=2592000, immutable";
 const upstreamTimeout = 8_000;
 const recoveryDelay = 4_000;
+// Cap duplicate in-flight requests in each Worker isolate during an outage.
+const maxConcurrentRecoveries = 4;
+let activeRecoveries = 0;
 
 function imageError(status: 404 | 502) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
@@ -54,32 +57,35 @@ async function fetchImage(
   const initial = await Promise.race([primary, stalled]);
   clearTimeout(timer);
   if (initial !== undefined) return initial;
-  if (deadline.aborted) return primary;
+  if (deadline.aborted || activeRecoveries >= maxConcurrentRecoveries) return primary;
 
   // Give the first attempt its full budget. Only a usable recovery can beat
-  // a response from the first attempt. Both bodies keep the original deadline.
-  const recoveryController = new AbortController();
-  const recovery = attempt(recoveryController);
-  const winner = await Promise.race([
-    primary.then(async (response) => {
-      if (response && (response.status === 404 || isUsable(response))) {
-        return { response, primary: true };
-      }
-      const fallback = await recovery;
-      if (fallback && isUsable(fallback)) return { response: fallback, primary: false };
-      return { response: response ?? fallback, primary: response !== null };
-    }),
-    recovery.then(async (response) => {
-      if (response && isUsable(response)) return { response, primary: false };
-      const original = await primary;
-      return original ? { response: original, primary: true } : { response, primary: false };
-    }),
-  ]);
-  const loserController = winner.primary ? recoveryController : primaryController;
-  const loser = winner.primary ? recovery : primary;
-  loserController.abort();
-  waitUntil(loser.then((response) => response?.body?.cancel()).catch(() => undefined));
-  return winner.response;
+  // an unusable first response. Both bodies keep the original deadline.
+  activeRecoveries++;
+  try {
+    const recoveryController = new AbortController();
+    const recovery = attempt(recoveryController);
+    const winner = await Promise.race([
+      primary.then(async (response) => {
+        if (response && isUsable(response)) return { response, primary: true };
+        const fallback = await recovery;
+        if (fallback && isUsable(fallback)) return { response: fallback, primary: false };
+        return { response: response ?? fallback, primary: response !== null };
+      }),
+      recovery.then(async (response) => {
+        if (response && isUsable(response)) return { response, primary: false };
+        const original = await primary;
+        return original ? { response: original, primary: true } : { response, primary: false };
+      }),
+    ]);
+    const loserController = winner.primary ? recoveryController : primaryController;
+    const loser = winner.primary ? recovery : primary;
+    loserController.abort();
+    waitUntil(loser.then((response) => response?.body?.cancel()).catch(() => undefined));
+    return winner.response;
+  } finally {
+    activeRecoveries--;
+  }
 }
 
 export async function serveIgdbImage(

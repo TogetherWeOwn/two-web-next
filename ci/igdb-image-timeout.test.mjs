@@ -54,6 +54,17 @@ function fixture(t, ...replies) {
 }
 
 const stall = (signal) => delay(30_000, null, { signal });
+const flush = () => new Promise(setImmediate);
+
+function useSyntheticDeadline(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(AbortSignal, "timeout", (milliseconds) => {
+    assert.equal(milliseconds, 8_000);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("Timed out", "TimeoutError")), milliseconds);
+    return controller.signal;
+  });
+}
 
 test("recovers a stalled GET with a valid image, cancels the first attempt and caches the winner", async (t) => {
   const { attempts, stored, work, serve } = fixture(t, stall, async (signal) => {
@@ -67,7 +78,6 @@ test("recovers a stalled GET with a valid image, cancels the first attempt and c
     `HTTP ${response.status} after ${elapsed} ms, ${attempts.length} upstream attempt(s)`,
   );
   assert.equal(response.status, 200);
-  assert.ok(elapsed < 8_000);
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=2592000, immutable");
   assert.equal(response.headers.get("Content-Type"), "image/jpeg");
   assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
@@ -115,14 +125,21 @@ test("keeps a slow valid first response when recovery returns invalid media", as
 });
 
 test("two stalled compact HEAD attempts share the original deadline and preserve the fallback", async (t) => {
+  useSyntheticDeadline(t);
   const { attempts, stored, work, serve } = fixture(t, stall, stall);
-  const started = performance.now();
-  const response = await serve(compact, "HEAD");
-  const elapsed = Math.round(performance.now() - started);
-  t.diagnostic(
-    `HTTP ${response.status} after ${elapsed} ms, ${attempts.length} upstream attempt(s)`,
-  );
-  assert.ok(elapsed >= 7_900 && elapsed < 9_000, `elapsed ${elapsed} ms`);
+  const pending = serve(compact, "HEAD");
+  await flush();
+  t.mock.timers.tick(3_999);
+  await flush();
+  assert.equal(attempts.length, 1);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(attempts.length, 2);
+  t.mock.timers.tick(3_999);
+  await flush();
+  assert.ok(attempts.every(({ signal }) => !signal.aborted));
+  t.mock.timers.tick(1);
+  const response = await pending;
   assert.equal(response.status, 307);
   assert.equal(response.headers.get("Location"), cover);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
@@ -192,4 +209,49 @@ test("an early upstream error after recovery starts still allows a usable recove
   assert.equal(await response.text(), "recovered cover");
   await Promise.all(work);
   assert.equal(attempts.length, 2);
+});
+
+test("a late primary 404 cannot cancel an in-flight recovery that returns an image", async (t) => {
+  useSyntheticDeadline(t);
+  const primary = Promise.withResolvers();
+  const recovery = Promise.withResolvers();
+  const { attempts, work, serve } = fixture(
+    t,
+    () => primary.promise,
+    () => recovery.promise,
+  );
+  const pending = serve();
+  await flush();
+  t.mock.timers.tick(4_000);
+  await flush();
+  assert.equal(attempts.length, 2);
+  primary.resolve(new Response(null, { status: 404 }));
+  await flush();
+  assert.equal(attempts[1].signal.aborted, false);
+  recovery.resolve(new Response("recovered cover", { headers: imageHeaders }));
+  assert.equal(await (await pending).text(), "recovered cover");
+  await Promise.all(work);
+});
+
+test("stalled requests get at most four concurrent recoveries and release their slots", async (t) => {
+  useSyntheticDeadline(t);
+  const { attempts, work, serve } = fixture(t, ...Array(11).fill(stall));
+  const pending = Array.from({ length: 5 }, () => serve());
+  await flush();
+  assert.equal(attempts.length, 5);
+  t.mock.timers.tick(4_000);
+  await flush();
+  assert.equal(attempts.length, 9);
+  t.mock.timers.tick(4_000);
+  assert.ok((await Promise.all(pending)).every(({ status }) => status === 502));
+
+  const next = serve();
+  await flush();
+  assert.equal(attempts.length, 10);
+  t.mock.timers.tick(4_000);
+  await flush();
+  assert.equal(attempts.length, 11);
+  t.mock.timers.tick(4_000);
+  assert.equal((await next).status, 502);
+  await Promise.all(work);
 });
