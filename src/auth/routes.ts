@@ -18,7 +18,7 @@ import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
 import { safeRequestId } from "../request-log";
 
 import { loginIntendedCookie, takeLoginReturn } from "../return-journey";
-import { parseModeratorRoleIds, recomputeModerator } from "../roles";
+import { checkModerator, parseModeratorRoleIds } from "../roles";
 import { hashToken, type SessionStore } from "../sessions";
 import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle } from "../throttle";
 
@@ -165,23 +165,46 @@ export async function completeDiscordLogin(
       kind: join,
     });
 
-  const moderator = botBlank
-    ? false
-    : await recomputeModerator({
+  const modCheck = botBlank
+    ? { moderator: false, membership: "unknown" as const }
+    : await checkModerator({
         guildId: env.DISCORD_GUILD_ID,
         userId: user.id,
         botToken: env.DISCORD_BOT_TOKEN,
         moderatorRoleIds: parseModeratorRoleIds(env.DISCORD_MODERATOR_ROLE_IDS),
       });
+  const moderator = modCheck.moderator;
 
-  await issueLoginSession({ request, env, requestId, appendCookie }, store, {
-    userId: user.id,
-    username: user.global_name ?? user.username,
-    avatar: user.avatar,
-    member: join === "joined" || join === "already_member",
-    moderator,
-  });
-  if (join !== "joined" && join !== "already_member") {
+  const member = join === "joined" || join === "already_member";
+  // Without an answer about this person, the session gets no member access, but the saved
+  // membership stays: price alerts, Steam sync and the leaderboard depend on it.
+  // A definitive follow-up lookup settles the saved membership without widening the session.
+  const joinUnanswered =
+    botBlank ||
+    join === "rate_limited" ||
+    join === "unauthorized" ||
+    join === "provider_outage" ||
+    join === "transport_failure";
+  const savedMember = joinUnanswered
+    ? modCheck.membership === "member"
+      ? true
+      : modCheck.membership === "not_member"
+        ? false
+        : null
+    : member;
+  await issueLoginSession(
+    { request, env, requestId, appendCookie },
+    store,
+    {
+      userId: user.id,
+      username: user.global_name ?? user.username,
+      avatar: user.avatar,
+      member,
+      moderator,
+    },
+    savedMember,
+  );
+  if (!member) {
     await keepForRetry();
     if (joinRetryAfter !== undefined) headers.set("Retry-After", String(joinRetryAfter));
     return redirect("/?n=join_failed");

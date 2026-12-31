@@ -20,7 +20,7 @@ export async function writeProfile(db: Pick<Db, "insert">, id: string, attrs: Pr
     .values({ userId: id, ...changes })
     .onConflictDoUpdate({
       target: profilesBeforeMirror.userId,
-      set: { ...changes, updatedAt: sql`now()` },
+      set: { ...changes, updatedAt: sql`statement_timestamp()` },
     });
 }
 

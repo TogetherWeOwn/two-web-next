@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { decodeRouteParameter } from "../http/path";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
 import { type ProtectedRead, serveProtectedRequest } from "../http/protected-request";
 import { renderSitePage } from "../site-page";
 import { eventEditUrl } from "./event-edit-url";
@@ -51,7 +51,8 @@ export function adminBookmark(env: Env, path: string, raw: string): ProtectedRea
 }
 
 export async function fetchKitFeaturedLegacy(request: Request, env: Env, requestId: string) {
-  const path = new URL(request.url).pathname;
+  const raw = new URL(request.url).pathname;
+  const path = decodeRoutePath(raw);
   if (
     (request.method !== "GET" && request.method !== "HEAD") ||
     (path !== index.path && path !== create.path && !matchKitFeaturedLegacyEdit(path))
@@ -64,6 +65,6 @@ export async function fetchKitFeaturedLegacy(request: Request, env: Env, request
     requestId,
     path,
     "moderator",
-    adminBookmark(env, path, path)!,
+    adminBookmark(env, path, raw)!,
   );
 }

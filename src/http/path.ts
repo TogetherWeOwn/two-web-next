@@ -12,6 +12,14 @@ function decodePath(value: string, decode: (value: string) => string): string {
   }
 }
 
+export function decodeSinglePath(path: string): string | null {
+  try {
+    return path.split("%25").map(decodeURI).join("%25");
+  } catch {
+    return null;
+  }
+}
+
 export const decodeRoutePath = (path: string): string =>
   decodePath(path.replaceAll("%25", "%2525"), decodeURI);
 

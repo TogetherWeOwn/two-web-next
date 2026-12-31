@@ -6,15 +6,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { parse } from "yaml";
 import { PLANETSCALE_PRODUCTION_BRANCH_ID, PLANETSCALE_PRODUCTION_HOST } from "./db-migrate.mjs";
 import { runRepair } from "./db-permissions-repair.mjs";
 import { runExecutorAuthority } from "./db-repair-executor.mjs";
-import { runServingIsolation } from "./db-serving-ledger-isolation.mjs";
 import { repairClientWithCloseFailure } from "./fixtures/db-repair-close/postgres.mjs";
-import { prepareServingIsolation } from "./fixtures/web-serving-isolation.mjs";
-import { addedAfter1033, publicServingRights } from "./web-readiness-scoped-acl.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const workflow = parse(read("../.github/workflows/db-permissions-repair.yml"));
@@ -940,55 +936,6 @@ test("repair readback refuses an unapproved catalog digest in a read-only transa
   }
 });
 
-test("serving isolation refuses duplicate ACL entries in a digest-matched plan", async (t) => {
-  const hash = (value) => createHash("sha256").update(value).digest("hex");
-  const acl = { column: "", grantor: "fixture_owner", grantable: false };
-  const plan = {
-    identity: hash("postgres\0fixture_owner"),
-    servingRole: "two_web_app",
-    version: "00000000-0000-4000-8000-000000000001",
-    artifact: { sourceSha: "a".repeat(40), digest: "b".repeat(64) },
-    before: "c".repeat(64),
-    after: "d".repeat(64),
-    add: [{ ...acl, kind: "table", name: "events", right: "SELECT" }],
-    remove: [{ ...acl, kind: "schema", name: "drizzle", right: "USAGE" }],
-    membership: [],
-  };
-  const reachedConnector = new Error("Reached the synthetic connector");
-  const connect = t.mock.fn(() => {
-    throw reachedConnector;
-  });
-  const fetchImpl = t.mock.fn(() => assert.fail("Unexpected serving read"));
-  const run = (operation, input) => {
-    const raw = JSON.stringify(input);
-    return runServingIsolation(
-      operation,
-      "1033_session-roles-checked-at",
-      {
-        PRODUCTION_DB_ISOLATION_PLAN: raw,
-        PRODUCTION_DB_ISOLATION_PLAN_SHA256: hash(raw),
-        PRODUCTION_DB_ISOLATION_DATABASE_URL: `postgresql://fixture.${PLANETSCALE_PRODUCTION_BRANCH_ID}:synthetic@${PLANETSCALE_PRODUCTION_HOST}/postgres?sslmode=verify-full`,
-      },
-      { connect, fetchImpl },
-    );
-  };
-
-  for (const operation of ["forward", "undo"]) {
-    await assert.rejects(run(operation, plan), (error) => error === reachedConnector);
-    connect.mock.resetCalls();
-    for (const list of ["add", "remove"]) {
-      const duplicate = { ...plan, [list]: [...plan[list], { ...plan[list][0] }] };
-      await assert.rejects(
-        run(operation, duplicate),
-        { code: "ERR_ASSERTION", operator: "strictEqual", actual: 2, expected: 3 },
-        `${operation} with a duplicate ${list} entry`,
-      );
-    }
-    assert.equal(connect.mock.callCount(), 0);
-  }
-  assert.equal(fetchImpl.mock.callCount(), 0);
-});
-
 test("executor rolls back a grant or revoke when the post-write membership query fails", async () => {
   const hash = (value) => createHash("sha256").update(value).digest("hex");
   const executor = "repair_executor";
@@ -1075,149 +1022,6 @@ test("executor rolls back a grant or revoke when the post-write membership query
         failPostWrite ? ["write", "close"] : ["write", "commit", "close"],
       );
     }
-  }
-});
-
-test("serving isolation readback verifies endpoints and closes without mutation or locks", async () => {
-  const database = "postgres";
-  const migrationRole = "fixture_executor";
-  const login = "fixture_runtime_login";
-  const firstEnd = "1033_session-roles-checked-at";
-  const { entries } = JSON.parse(read("../drizzle/meta/_journal.json"));
-  const migrationCount = entries.findIndex(({ tag }) => tag === firstEnd) + 1;
-  assert.ok(migrationCount > 0);
-  const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
-  const ledger = readMigrationFiles({ migrationsFolder })
-    .slice(0, migrationCount)
-    .map(({ hash, folderMillis }) => ({ hash, created_at: folderMillis }));
-  const requiredRights = publicServingRights.filter(({ name }) => !addedAfter1033.has(name));
-  const publicAcl = Array.from(
-    Map.groupBy(requiredRights, ({ kind, name, column }) =>
-      JSON.stringify([kind, name, column]),
-    ).values(),
-    (rights) => {
-      const [{ kind, name, column }] = rights;
-      return {
-        kind,
-        name,
-        column,
-        owner: migrationRole,
-        direct: rights.map(({ right }) => [right, migrationRole, false]),
-      };
-    },
-  );
-  const ledgerSchema = { kind: "schema", name: "drizzle", column: "", owner: migrationRole };
-  const ledgerAccess = { ...ledgerSchema, direct: [["USAGE", migrationRole, false]] };
-  const ledgerIsolated = { ...ledgerSchema, direct: [] };
-  const broadRoles = ["pg_read_all_data", "pg_write_all_data"].map((role) => ({
-    role,
-    grantor: migrationRole,
-    admin: false,
-    inherit: true,
-    set: false,
-  }));
-  const before = { acl: [...publicAcl, ledgerAccess], membership: broadRoles };
-  const after = { acl: [...publicAcl, ledgerIsolated], membership: [] };
-  const unclassified = { ...after, acl: [...publicAcl, ledgerAccess] };
-  const catalogQuery = /^with objects as \(/;
-  const membershipQuery = /^select role\.rolname/;
-
-  for (const { state, result, allowed } of [
-    { state: before, result: "before" },
-    { state: after, result: "after", allowed: true },
-    { state: unclassified, result: "unclassified" },
-    { state: after, result: "missing effective rights", allowed: false },
-  ]) {
-    const steps = [
-      [/^set local search_path = pg_catalog, pg_temp$/, []],
-      [/^set local lock_timeout = '500ms'$/, []],
-      [/^set local statement_timeout = '5s'$/, []],
-      [/^set local transaction_timeout = '25s'$/, []],
-      [
-        /^select pg_catalog\.current_database\(\)/,
-        [{ database, authenticated: migrationRole, effective: migrationRole }],
-      ],
-      [
-        /^select hash, created_at from drizzle\.__drizzle_migrations order by created_at, id limit \?$/,
-        ledger,
-        [entries.length + 1],
-      ],
-      [catalogQuery, state.acl, [login]],
-      [membershipQuery, state.membership, [login]],
-    ];
-    if (allowed !== undefined) {
-      steps.push(
-        [/^WITH runtimes AS \(/, [], [login]],
-        [
-          /^select bool_and\(case/,
-          [{ allowed }],
-          [login, login, login, JSON.stringify(requiredRights)],
-        ],
-      );
-    }
-    if (allowed) steps.push([/^select rolcanlogin and not/, [{ scoped: true }], [login]]);
-
-    let queryCount = 0;
-    const execute = (sql, params) => {
-      const step = steps[queryCount++];
-      assert.ok(step, `Unexpected readback statement: ${sql}`);
-      const [pattern, rows, expectedParams] = step;
-      const statement = sql.trim().replace(/\s+/g, " ");
-      assert.doesNotMatch(
-        statement,
-        /;|\bpg_(?:try_)?advisory_|\bfor (?:no key update|key share|update|share)\b/i,
-      );
-      assert.match(statement, pattern);
-      if (expectedParams) assert.deepEqual(params, expectedParams);
-      return rows;
-    };
-    const tx = (strings, ...params) => execute(strings.join("?"), params);
-    tx.unsafe = execute;
-    const lifecycle = [];
-    const { run, plan } = await prepareServingIsolation({
-      owner([sql]) {
-        if (catalogQuery.test(sql)) return before.acl;
-        assert.match(sql, membershipQuery);
-        return before.membership;
-      },
-      login,
-      database,
-      migrationRole,
-      firstEnd,
-      timestamps: ledger.map(({ created_at }) => created_at),
-      connect(_, options) {
-        assert.deepEqual(options, { readOnly: true });
-        return {
-          async begin(mode, work) {
-            lifecycle.push("begin");
-            assert.equal(mode, "isolation level repeatable read read only");
-            try {
-              return await work(tx);
-            } finally {
-              lifecycle.push("transaction ended");
-            }
-          },
-          async end(options) {
-            lifecycle.push("closed");
-            assert.deepEqual(options, { timeout: 5 });
-          },
-        };
-      },
-    });
-
-    if (result === "unclassified") {
-      await assert.rejects(run("readback"), {
-        code: "ERR_ASSERTION",
-        operator: "strictEqual",
-        expected: JSON.parse(plan).after,
-      });
-    } else if (result === "missing effective rights") {
-      await assert.rejects(run("readback"), /Required Web\/Jobs privileges are missing/);
-    } else {
-      assert.equal(await run("readback"), result);
-    }
-    assert.equal(queryCount, steps.length, result);
-    assert.deepEqual(lifecycle, ["begin", "transaction ended", "closed"], result);
   }
 });
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
+import { decodeRoutePath } from "../http/path";
 import {
   clearedCookieHeader,
   signedCookieHeader,
@@ -15,11 +16,10 @@ import {
   GUEST_GAMES_PATH,
   type GuestCopyAccount,
   type GuestGame,
-  guestGameFrom,
   guestGameKey,
 } from "./guest-games";
 import { MAX_GAME_NAME_CHARS } from "./igdb";
-import { gameOfferHref } from "./offer-selection";
+import { gameOfferHref } from "./offer-link";
 import { gameSlugFromPath } from "./routes";
 
 /**
@@ -36,6 +36,26 @@ export const GUEST_GAMES_TTL_SECONDS = 365 * 24 * 60 * 60;
 
 const cookieName = (game: Pick<GuestGame, "store" | "productId" | "region">) =>
   `${GUEST_GAME_COOKIE}${game.store}_${game.productId}_${game.region}`;
+
+const savedGame = z.object({
+  store: z.string().regex(/^[a-z]+$/),
+  productId: z.string().regex(/^[\w-]+$/),
+  region: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  edition: z.string().nullable(),
+  platform: z.string().nullable(),
+});
+
+/** One saved edition from its own cookie value, or null when it is not one. */
+function guestGameFrom(raw: string | null): GuestGame | null {
+  if (raw === null) return null;
+  try {
+    return savedGame.safeParse(JSON.parse(raw)).data ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** How long a save's landing address may report on it. Later the address says nothing. */
 const SAVE_RESULT_SECONDS = 60;
@@ -154,7 +174,7 @@ export async function handleGuestGames(
   const url = new URL(request.url);
   if (
     url.origin !== origin ||
-    url.pathname !== GUEST_GAMES_PATH ||
+    decodeRoutePath(url.pathname) !== GUEST_GAMES_PATH ||
     (url.protocol !== "https:" && !fixtureOrigin(env.APP_URL))
   )
     return reply(404);

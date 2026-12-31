@@ -33,8 +33,8 @@ describe("Kit privacy port: single policy source", () => {
     };
     walk(join(root, "web/src/routes/privacy"));
     expect(webHits).toEqual([]);
-    expect(POLICY_VERSION).toBe(18);
-    expect(POLICY_MARKDOWN.startsWith("# Privacy Policy\n\nLast updated: December 23, 2026")).toBe(
+    expect(POLICY_VERSION).toBe(19);
+    expect(POLICY_MARKDOWN.startsWith("# Privacy Policy\n\nLast updated: December 27, 2026")).toBe(
       true,
     );
   });

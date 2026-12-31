@@ -1,0 +1,63 @@
+name: Read migration ledger
+
+# Tells whether a production deploy that lost its database connection committed its
+# migrations. It applies nothing. Procedure: docs/runbook.md, "Migration rollback
+# and recovery".
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Last tag in the failed run's "Pending" line under "production / apply". No tag there? See the runbook.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# The deploy lock: no deploy can start, or be on its way to the migration lock, during
+# this read. A script that outlived its run ignores this lock, so ci/db-migrate.mjs
+# also reports UNDECIDED while any session holds the migration lock.
+concurrency:
+  group: two-web-next-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  read_ledger:
+    name: Read production ledger
+    # The production environment admits only production- tags, so no run of a branch can get in.
+    if: github.repository == 'TogetherWeOwn/two-web-next' && startsWith(github.ref, 'refs/tags/production-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Not the deploy gate: this read has to work while main is red or has moved on.
+      - name: Check that the tagged commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/on-main.sh
+
+      # No dependency cache: this job holds the production database URL, and a cache
+      # written by any branch must never feed it.
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --ignore-scripts
+
+      - name: Read the ledger
+        run: node ci/db-migrate.mjs read-ledger
+        env:
+          MIGRATION_TARGET: production
+          MIGRATION_LEDGER_TAG: ${{ inputs.tag }}
+          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
