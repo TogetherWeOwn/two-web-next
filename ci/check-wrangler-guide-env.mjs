@@ -437,15 +437,23 @@ function commandSubstitutionEnd(text, start, opener, closing) {
       }
     }
     if (raw === "\\\n") continue;
+    // A brace argument is ordinary data, even inside another brace group.
+    const braceToken =
+      commandPosition &&
+      (raw === "{" || raw === "}") &&
+      /^(?:$|[\s;|&()<>])/.test(text.slice(tokens.lastIndex));
     if (!/^[ \t]+$/.test(raw)) {
-      // In a case arm, "if)" or "case|other)" names a pattern, not a nested command.
-      const opensCompound =
-        commandPosition &&
-        compoundEnd.has(raw) &&
-        !(caseDepths.length && /^(?:[ \t]|\\\n)*[)|]/.test(text.slice(tokens.lastIndex)));
+      // A pattern can spell a keyword, including "esac" after | or (.
+      // A real esac can itself be followed by the closing ) of a substitution.
+      const pattern =
+        caseDepths.length &&
+        (raw !== "esac" || previousWord === "|" || previousWord === "(") &&
+        /^(?:[ \t]|\\\n)*[)|]/.test(text.slice(tokens.lastIndex));
+      const keyword = commandPosition && !pattern;
+      const opensCompound = keyword && compoundEnd.has(raw);
       if (opensCompound && raw === "case") caseDepths.push(depth);
-      if (commandPosition && raw === "esac") caseDepths.pop();
-      if (commandPosition && raw === endings.at(-1)) {
+      if (keyword && raw === "esac") caseDepths.pop();
+      if (keyword && raw === endings.at(-1)) {
         endings.pop();
         if (!endings.length) {
           closing.end = tokens.lastIndex;
@@ -454,7 +462,10 @@ function commandSubstitutionEnd(text, start, opener, closing) {
       } else if (endings.length && opensCompound) {
         endings.push(compoundEnd.get(raw));
       }
-      commandPosition = SEP_RE.test(raw) || (commandPosition && isGroupPrefix(raw, previousWord));
+      commandPosition =
+        raw === "{" || raw === "}"
+          ? braceToken
+          : SEP_RE.test(raw) || (commandPosition && isGroupPrefix(raw, previousWord));
       previousWord = raw;
     }
     if (raw.startsWith("#") && (match.index === start || /[\s;|&()]/.test(text[match.index - 1]))) {
@@ -467,9 +478,9 @@ function commandSubstitutionEnd(text, start, opener, closing) {
           : commandSubstitutionEnd(text, tokens.lastIndex, raw);
       if (end === -1) return -1;
       tokens.lastIndex = end + 1;
-    } else if (braces && raw === "{") {
+    } else if (braces && braceToken && raw === "{") {
       braces++;
-    } else if (braces && raw === "}") {
+    } else if (braces && braceToken && raw === "}") {
       if (--braces === 0) return match.index;
     } else if (raw === "$(" || raw === "(") {
       depth++;
@@ -724,7 +735,7 @@ function tokenizeSegments(
       !arithmetic &&
       !group &&
       ((raw === "(" && text[re.lastIndex] !== "(") ||
-        ((raw === "{" || compoundEnd.has(raw)) && /\s/.test(text[re.lastIndex]))) &&
+        ((raw === "{" || compoundEnd.has(raw)) && /[\s(]/.test(text[re.lastIndex]))) &&
       toks.every(({ raw }, i) => isGroupPrefix(raw, toks[i - 1]?.raw))
     ) {
       const closing = {};
