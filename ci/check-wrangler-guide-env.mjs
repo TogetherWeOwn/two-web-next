@@ -544,6 +544,7 @@ function packageInvocation(tokens, start) {
           scriptValue: token.scriptValue,
           origIndex: start + 1 + offset,
         }));
+  const isNpmExec = (value) => value === "exec" || value === "exe" || value === "x";
   let needsExec = runner === "npm";
   let pendingCall;
   let firstPositional;
@@ -552,7 +553,7 @@ function packageInvocation(tokens, start) {
     const option = args[i];
     if (!option.value.startsWith("-")) {
       if (needsExec) {
-        if (option.value !== "exec" && option.value !== "x") return undefined;
+        if (!isNpmExec(option.value)) return undefined;
         needsExec = false;
       } else {
         firstPositional ??= option.origIndex;
@@ -563,7 +564,7 @@ function packageInvocation(tokens, start) {
     if (option.value === "--") {
       i++;
       if (needsExec) {
-        if (!["exec", "x"].includes(args[i]?.value)) return undefined;
+        if (!isNpmExec(args[i]?.value)) return undefined;
         needsExec = false;
         i++;
       }
@@ -573,12 +574,21 @@ function packageInvocation(tokens, start) {
     const rawKey = (eq >= 0 ? option.value.slice(0, eq) : option.value).replace(/^-+/, "");
     const resolved = npmOption(rawKey);
     if (resolved.isCall) {
+      const next = args[i + 1];
+      const nextFlag = next !== undefined && /^-{1,2}[^-]+/.test(next.value);
+      const separate = eq < 0 && next !== undefined && !nextFlag && next.value !== "--";
+      // nopt sets a bare --call before "--" or EOF to "true", whereas --call= or -c ""
+      // produces an empty string that libnpmexec ignores in favor of positional args.
       const script =
         eq >= 0
           ? option.scriptValue.slice(option.scriptValue.indexOf("=") + 1)
-          : (args[i + 1]?.scriptValue ?? "");
-      pendingCall = { index: option.origIndex, script };
-      i += eq >= 0 ? 1 : 2;
+          : separate
+            ? next.scriptValue
+            : nextFlag
+              ? ""
+              : "true";
+      pendingCall = script ? { index: option.origIndex, script } : undefined;
+      i += separate ? 2 : 1;
       continue;
     }
     const next = args[i + 1]?.value;
