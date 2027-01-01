@@ -103,7 +103,7 @@ parity gate and CI wiring tests. The required `check` job aggregates the
 job results. The gate tests expect the three login journeys and nine
 other uncovered routes to remain visible until coverage changes.
 
-Five test files still read the missing `.github/workflows/e2e.yml` file.
+Six test files still reference the missing `.github/workflows/e2e.yml` file.
 Those assertions can fail when run separately. None of these readers
 starts the retired workflow, and this repair leaves their checks in place.
 
@@ -112,12 +112,18 @@ starts the retired workflow, and this repair leaves their checks in place.
 | `ci/kit-visual-accept.test.mjs` | `npm run kit-parity:test` |
 | `ci/kit-client-ratchet.test.mjs` | `npm run kit-client-ratchet:selftest` |
 | `ci/check-auth-perf.test.mjs` | `node --test ci/check-auth-perf.test.mjs` |
+| `ci/coverage-command.test.mjs` | `node --test ci/coverage-command.test.mjs` |
 | `e2e/qa-login-budget.test.mjs` | `npm run e2e:safety` |
 | `e2e/safety.test.mjs` | `npm run e2e:safety` |
 
-Use `git grep -n -F e2e.yml -- .github/workflows ci e2e` to check
-workflow references and test readers, including the filename list in
-the client ratchet test.
+Use `git grep -nE 'e2e\.yml|^[[:space:]]*"e2e",?$' -- .github/workflows '*.test.*'`
+to find literal filenames and the standalone workflow name. The coverage
+command test appends `.yml` to each name in its cache test. It currently
+fails earlier when loading the missing `kit-browser-fixture.yml`.
+
+The browser parity helpers still read `KIT_PARITY_FIXTURE_MEMBER_BOARD`
+and `KIT_PARITY_FIXTURE_EVENT_DETAIL` from the loopback worker. The wiring
+suite checks those flags separately from shipped route ownership.
 
 The benchmark and Playwright runner commands below remain available.
 

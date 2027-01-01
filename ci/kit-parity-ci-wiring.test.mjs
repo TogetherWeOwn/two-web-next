@@ -197,6 +197,14 @@ test("the isolated Kit fixture config supplies every secret required by the /up 
   assert.match(worker, /CLOUDFLARE_INCLUDE_PROCESS_ENV: "false"/);
 });
 
+test("the browser parity helpers still require both loopback worker flags", () => {
+  const worker = readFileSync(new URL("./kit-worker-dev.mjs", import.meta.url), "utf8");
+  const vars = worker.match(/vars: \{([\s\S]*?)\n    \}/)?.[1];
+  assert(vars, "fixture vars must exist");
+  assert.match(vars, /^\s*KIT_PARITY_FIXTURE_MEMBER_BOARD: "true",/m);
+  assert.match(vars, /^\s*KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",/m);
+});
+
 test("the Kit browser fixture uses shipped ownership for member and public pages", () => {
   const manifest = readShippedManifest();
   for (const path of ["/leaderboards/members", "/e/sample-event", "/join", "/auth/recover"]) {
