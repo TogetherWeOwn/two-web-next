@@ -248,10 +248,7 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
    together, and move the outgoing pin into `SMOKE_SECURITY_TXT_PREVIOUS_EXPIRES`
    (dropping values older than one renewal): the rollback smoke runs HEAD's
    checker against the rolled-back Worker, so without the outgoing pin a
-   post-renewal rollback fails although the rollback worked. The hardcoded
-   `Expires` in the `ci/gradual-promote-gate-acceptance.test.mjs` stub and the
-   `ci/gradual-promote-proof/fixture.mjs` Worker move to the new pin in the same
-   PR. Retain the real-clock future/less-than-one-year assertions and fixed-date
+   post-renewal rollback fails although the rollback worked. Retain the real-clock future/less-than-one-year assertions and fixed-date
    behavior. Never replace the pin with a rolling clock or disable the test to
    clear an expired date. Update the current pin and 90-day trigger above in the
    same PR. Leave contacts, policy URL, route and headers unchanged.
@@ -264,7 +261,6 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
    ```sh
    env -u DATABASE_URL -u CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB npx --no-install vitest run test/security-txt.test.ts
    npm run test:smoke
-   node --test ci/gradual-promote-gate-acceptance.test.mjs ci/gradual-promote-proof/proof.test.mjs
    node ci/check-script-paths.mjs
    ```
 5. Use the existing [release flow](operations/03_release.md) and

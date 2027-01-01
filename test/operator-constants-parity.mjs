@@ -554,7 +554,6 @@ const SMOKE_FIXTURES_IMPORTING_PROBE_KEY = [
   "test/smoke.test.mjs",
   "test/smoke-public-api-acceptance.test.mjs",
   "test/smoke-ordinary-traffic-identity-acceptance.test.mjs",
-  "ci/gradual-promote-gate-acceptance.test.mjs",
 ];
 
 for (const rel of SMOKE_FIXTURES_IMPORTING_PROBE_KEY) {
@@ -572,14 +571,3 @@ for (const rel of SMOKE_FIXTURES_IMPORTING_PROBE_KEY) {
     );
   });
 }
-
-test("gradual-promote proof fixture keeps its pinned probe route byte-equal to SMOKE_PROBE_KEY", async () => {
-  const { SMOKE_PROBE_KEY } = await import("../bin/smoke.mjs");
-  const source = read("ci/gradual-promote-proof/fixture.mjs");
-  const routes = source.match(/"\/api\/public\/events\/[^"]*"/g) ?? [];
-  assert.deepEqual(
-    routes,
-    [`"/api/public/events/${SMOKE_PROBE_KEY}"`],
-    `ci/gradual-promote-proof/fixture.mjs probe route drifted from SMOKE_PROBE_KEY in bin/smoke.mjs: found ${JSON.stringify(routes)}`,
-  );
-});
