@@ -263,6 +263,38 @@ describe.skipIf(!url)("postgres rotation eligibility", () => {
     expect(await store.get("phone-rotated")).toBeNull();
   });
 
+  it("answers signed out to both concurrent sign-out-everywhere requests without 503", async () => {
+    const bounded = createPostgresSessionStore(withPerRequestStatementBound(sql as unknown as Sql));
+    const env = { SESSION_SECRET: "test-session-secret-at-least-32-bytes-long" } as Env;
+    const press = (cookie: string) =>
+      signOut(
+        new Request("https://next.example.test/logout/everywhere", {
+          method: "POST",
+          headers: { cookie, accept: "application/json" },
+        }),
+        env,
+        async () => bounded,
+        "/logout/everywhere",
+      );
+
+    for (let run = 0; run < 20; run++) {
+      const tokens = [newSessionToken(), newSessionToken(), newSessionToken(), newSessionToken()];
+      const hashes = await Promise.all(tokens.map(hashToken));
+      for (const h of hashes) await store.create(session(h));
+      const [cookieA, cookieB] = await Promise.all(
+        tokens
+          .slice(0, 2)
+          .map(
+            async (t) =>
+              (await signedCookieHeader(SESSION_COOKIE, t, env.SESSION_SECRET)).split(";")[0]!,
+          ),
+      );
+      const [resA, resB] = await Promise.all([press(cookieA!), press(cookieB!)]);
+      expect([resA.status, resB.status]).toEqual([303, 303]);
+      for (const h of hashes) expect(await store.get(h)).toBeNull();
+    }
+  }, 15_000);
+
   it("does not deadlock with a page load that rotates an already rotated session", async () => {
     await store.create(session("chain-0"));
     expect(await store.rotate("chain-0", session("chain-1"))).toBe(true);

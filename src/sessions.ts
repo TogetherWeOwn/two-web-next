@@ -464,12 +464,16 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       // One transaction: if any pass fails, the caller's own session stays live too, so a
       // retried sign-out sweeps again. A caller's own transaction has no begin.
       const sweep = async (tx: Sql) => {
+        // Serialize concurrent sweeps for the same user so two simultaneous
+        // "Sign out everywhere" requests never deadlock on overlapping rows.
+        await tx`select pg_advisory_xact_lock(hashtextextended(${`web_sessions:revoke:${userId}`}, 0))`;
         // Rotation keeps the lineage key, so these keys also name successors we cannot see yet.
         // A sign-in that arrives later has another key and is left alone.
         const found = await tx<{ lineage: string }[]>`
           select distinct coalesce(status_hash, token_hash) as lineage from web_sessions
           where user_id = ${userId} and token_hash != ${exceptTokenHash}
             and revoked_at is null and expires_at > clock_timestamp()`;
+        if (found.length === 0) return;
         const lineages = found.map(({ lineage }) => lineage).join(",");
         // A rotation that already holds its row commits a successor that this statement's
         // snapshot misses. Repeat with a fresh snapshot until no live session is left.
