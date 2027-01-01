@@ -304,7 +304,6 @@ export async function listUpcomingForMonth(
         calendarVisible(opts),
         finiteEventWindow,
         notPastEventStatus,
-        ne(events.status, "cancelled"),
         gte(events.endsAt, now),
         lt(events.startsAt, to),
         gt(events.endsAt, from),
