@@ -366,7 +366,7 @@ function isGroupPrefix(raw, previous) {
 
 // Join unquoted keyword fragments without changing offsets in the source.
 function logicalWord(text, tokens, raw) {
-  if (raw === "{") {
+  if (raw === "{" || raw === "}") {
     while (text.startsWith("\\\n", tokens.lastIndex)) tokens.lastIndex += 2;
     return raw;
   }
@@ -398,7 +398,7 @@ function commandSubstitutionEnd(text, start, opener, closing) {
   const pending = [];
   let delimiterDoc = null;
   const endings = compoundEnd.has(opener) ? [compoundEnd.get(opener)] : [];
-  const caseDepths = opener === "case" ? [1] : [];
+  const cases = opener === "case" ? [{ depth: 1, phase: "subject" }] : [];
   let commandPosition = true;
   let previousWord;
   let braces = opener === "{" ? 1 : 0;
@@ -437,41 +437,66 @@ function commandSubstitutionEnd(text, start, opener, closing) {
       }
     }
     if (raw === "\\\n") continue;
-    // A brace argument is ordinary data, even inside another brace group.
-    const braceToken =
-      commandPosition &&
-      (raw === "{" || raw === "}") &&
-      /^(?:$|[\s;|&()<>])/.test(text.slice(tokens.lastIndex));
-    if (!/^[ \t]+$/.test(raw)) {
-      // A pattern can spell a keyword, including "esac" after | or (.
-      // A real esac can itself be followed by the closing ) of a substitution.
-      const pattern =
-        caseDepths.length &&
-        (raw !== "esac" || previousWord === "|" || previousWord === "(") &&
-        /^(?:[ \t]|\\\n)*[)|]/.test(text.slice(tokens.lastIndex));
-      const keyword = commandPosition && !pattern;
-      const opensCompound = keyword && compoundEnd.has(raw);
-      if (opensCompound && raw === "case") caseDepths.push(depth);
-      if (keyword && raw === "esac") caseDepths.pop();
-      if (keyword && raw === endings.at(-1)) {
-        endings.pop();
-        if (!endings.length) {
-          closing.end = tokens.lastIndex;
-          return match.index;
-        }
-      } else if (endings.length && opensCompound) {
-        endings.push(compoundEnd.get(raw));
-      }
-      commandPosition =
-        raw === "{" || raw === "}"
-          ? braceToken
-          : SEP_RE.test(raw) || (commandPosition && isGroupPrefix(raw, previousWord));
-      previousWord = raw;
-    }
+    if (/^[ \t]+$/.test(raw)) continue;
     if (raw.startsWith("#") && (match.index === start || /[\s;|&()]/.test(text[match.index - 1]))) {
       const newline = text.indexOf("\n", tokens.lastIndex);
       tokens.lastIndex = newline < 0 ? text.length : newline;
-    } else if (raw === '"' || raw === "`") {
+      continue;
+    }
+    // Only the arm body contains commands. Patterns may themselves spell
+    // reserved words or braces, with an optional leading parenthesis.
+    const current = cases.at(-1);
+    let keyword = commandPosition;
+    if (current?.depth === depth) {
+      if (current.phase === "subject") {
+        current.phase = "in";
+        keyword = false;
+      } else if (current.phase === "in") {
+        if (raw === "in") current.phase = "start";
+        keyword = false;
+      } else if (current.phase === "body") {
+        if (raw === ";" && /^[;&]/.test(text[tokens.lastIndex])) {
+          tokens.lastIndex += text.startsWith(";&", tokens.lastIndex) ? 2 : 1;
+          current.phase = "start";
+          continue;
+        }
+      } else if (current.phase === "start" && raw === "esac") {
+        keyword = true;
+      } else {
+        const first = current.phase === "start";
+        current.phase = "pattern";
+        if (first && raw === "(") continue;
+        if (raw === ")") {
+          current.phase = "body";
+          commandPosition = true;
+          previousWord = undefined;
+          continue;
+        }
+        keyword = false;
+      }
+    }
+    const braceToken =
+      keyword &&
+      (raw === "{" || raw === "}") &&
+      /^(?:$|[\s;|&()<>])/.test(text.slice(tokens.lastIndex));
+    const opensCompound = keyword && compoundEnd.has(raw);
+    if (opensCompound && raw === "case") cases.push({ depth, phase: "subject" });
+    if (keyword && raw === "esac") cases.pop();
+    if (keyword && raw === endings.at(-1)) {
+      endings.pop();
+      if (!endings.length) {
+        closing.end = tokens.lastIndex;
+        return match.index;
+      }
+    } else if (endings.length && opensCompound) {
+      endings.push(compoundEnd.get(raw));
+    }
+    commandPosition =
+      raw === "{" || raw === "}"
+        ? braceToken
+        : SEP_RE.test(raw) || (commandPosition && isGroupPrefix(raw, previousWord));
+    previousWord = raw;
+    if (raw === '"' || raw === "`") {
       const end =
         raw === '"'
           ? doubleQuoteEnd(text, tokens.lastIndex)
@@ -481,13 +506,14 @@ function commandSubstitutionEnd(text, start, opener, closing) {
     } else if (braces && braceToken && raw === "{") {
       braces++;
     } else if (braces && braceToken && raw === "}") {
-      if (--braces === 0) return match.index;
+      if (--braces === 0) {
+        closing.end = tokens.lastIndex;
+        return match.index;
+      }
     } else if (raw === "$(" || raw === "(") {
       depth++;
       if (!arithmeticDepth && text[tokens.lastIndex] === "(") arithmeticDepth = depth;
     } else if (raw === ")") {
-      // A case pattern can end with an unmatched ) at the case command's depth.
-      if (depth === caseDepths.at(-1)) continue;
       if (depth === arithmeticDepth) arithmeticDepth = 0;
       if (--depth === 0) return match.index;
     }
