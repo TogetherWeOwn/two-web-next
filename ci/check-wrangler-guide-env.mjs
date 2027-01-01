@@ -366,6 +366,10 @@ function isGroupPrefix(raw, previous) {
 
 // Join unquoted keyword fragments without changing offsets in the source.
 function logicalWord(text, tokens, raw) {
+  if (raw === "{") {
+    while (text.startsWith("\\\n", tokens.lastIndex)) tokens.lastIndex += 2;
+    return raw;
+  }
   if (!/^[a-zA-Z-]+$/.test(raw)) return raw;
   while (text.startsWith("\\\n", tokens.lastIndex)) {
     do tokens.lastIndex += 2;
@@ -434,7 +438,12 @@ function commandSubstitutionEnd(text, start, opener, closing) {
     }
     if (raw === "\\\n") continue;
     if (!/^[ \t]+$/.test(raw)) {
-      if (commandPosition && raw === "case") caseDepths.push(depth);
+      // In a case arm, "if)" or "case|other)" names a pattern, not a nested command.
+      const opensCompound =
+        commandPosition &&
+        compoundEnd.has(raw) &&
+        !(caseDepths.length && /^(?:[ \t]|\\\n)*[)|]/.test(text.slice(tokens.lastIndex)));
+      if (opensCompound && raw === "case") caseDepths.push(depth);
       if (commandPosition && raw === "esac") caseDepths.pop();
       if (commandPosition && raw === endings.at(-1)) {
         endings.pop();
@@ -442,7 +451,7 @@ function commandSubstitutionEnd(text, start, opener, closing) {
           closing.end = tokens.lastIndex;
           return match.index;
         }
-      } else if (endings.length && commandPosition && compoundEnd.has(raw)) {
+      } else if (endings.length && opensCompound) {
         endings.push(compoundEnd.get(raw));
       }
       commandPosition = SEP_RE.test(raw) || (commandPosition && isGroupPrefix(raw, previousWord));
