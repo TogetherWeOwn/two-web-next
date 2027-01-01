@@ -516,6 +516,9 @@ describe("wrangler guide env guard", () => {
     "cat <<'D' | { cat -u; } | bash\nCOMMAND\nD",
     "{ cat | cat; } <<'D' | bash\nCOMMAND\nD",
     "{ cat; } <<< 'COMMAND' | bash",
+    "cat <<'D' | { time -p cat </dev/null; cat; } | bash\nCOMMAND\nD",
+    "cat <<'D' | { env -i cat </dev/null; cat; } | bash\nCOMMAND\nD",
+    "cat <<'D' | { false && time -p cat >/dev/null; cat; } | bash\nCOMMAND\nD",
     "corepack pnpm COMMAND",
     "corepack pnpm@10.20.0 COMMAND",
     "corepack pnpm@10.0.0 -C . COMMAND",
@@ -614,6 +617,13 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    "corepack pnpm@10.20.0 --shell- exec",
+    "pnpm --shell- exec",
+    "pnpm --shell exec",
+    "pnpm --shel=true exec",
+    "pnpm --she exec",
+    "pnpm dlx --shell- --package=wrangler --",
+    "pnpm --no-shell=false exec",
     "corepack pnpm@10.20.0 --shell-m exec",
     "pnpm --shell-mo=true exec",
     "pnpm --shell-mod true exec",
@@ -725,7 +735,21 @@ describe("wrangler guide env guard", () => {
     ["grouped cat with input replaced", "{ cat </dev/null; } <<'D' | bash\nwrangler deploy\nD"],
     ["abbreviation disabled", "pnpm --shell-m=false exec 'wrangler deploy'"],
     ["abbreviation negated", "pnpm -c --no-shell-mod exec 'wrangler deploy'"],
-    ["ambiguous shell prefix", "pnpm --shell- exec 'wrangler deploy'"],
+    ["short shell prefix disabled", "pnpm --shell-=false exec 'wrangler deploy'"],
+    ["short shell prefix negated", "pnpm -c --no-shell exec 'wrangler deploy'"],
+    ["short flags take precedence", "pnpm --sh exec 'wrangler deploy'"],
+    [
+      "timed cat discards input",
+      "cat <<'D' | { time -p cat >/dev/null; cat; } | bash\nwrangler deploy\nD",
+    ],
+    [
+      "env cat discards input",
+      "cat <<'D' | { env -i cat >/dev/null; cat; } | bash\nwrangler deploy\nD",
+    ],
+    [
+      "wrapped cat discards input",
+      "cat <<'D' | { time -p -- env -i cat >/dev/null; cat; } | bash\nwrangler deploy\nD",
+    ],
     ["time drains input", "{ time cat; bash -s; } <<'D'\nwrangler deploy\nD"],
     ["negated cat drains input", "{ ! cat; bash -s; } <<'D'\nwrangler deploy\nD"],
     ["env cat drains input", "{ env cat; bash -s; } <<'D'\nwrangler deploy\nD"],

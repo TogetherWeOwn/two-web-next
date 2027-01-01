@@ -199,10 +199,12 @@ function packageInvocation(tokens, start) {
         const separate = inline === undefined && (next === "true" || next === "false");
         if (separate) index++;
         const enabled = (inline ?? (separate ? next : "true")) === "true";
-        // pnpm's nopt accepts unique prefixes. "shell-" also names shell-emulator.
-        const shellOption = /^--(?:no-no-)*(no-)?shell-m(?:o|od|ode)?$/.exec(name);
-        if (shellOption) shellMode = shellOption[1] ? !enabled : enabled;
-        else if (cluster && name.endsWith("c")) shellMode = enabled;
+        // exec and dlx expose shell-mode but not shell-emulator. nopt
+        // expands the s+h shorthand pair before checking long prefixes.
+        const shellOption = /^-+(?:no-no-)*(no-)?(she.*)$/.exec(name);
+        if (shellOption && "shell-mode".startsWith(shellOption[2])) {
+          shellMode = shellOption[1] ? !enabled : enabled;
+        } else if (cluster && name.endsWith("c")) shellMode = enabled;
       }
       if (runner === "pnpm" && tokens[index]?.value === "--") {
         terminated = true;
@@ -784,12 +786,12 @@ function tokenizeSegments(
       // Redirecting stdout still drains stdin but does not forward it.
       if (parentGroup && copiesInput && stdin && stdin === inheritedInput && !stdoutRedirected)
         parentGroup.forwardsInput = true;
+      // resolveInvocation has already consumed wrapper flags and their operands.
+      // Their count does not affect whether the foreground cat drains stdin.
       const directCat =
         command === "cat" &&
         copiesInput &&
-        (index === 0 ||
-          toks[0]?.value === "command" ||
-          (index === 1 && ["time", "!", "env"].includes(toks[0]?.value)));
+        (index === 0 || ["command", "time", "!", "env"].includes(toks[0]?.value.split("/").at(-1)));
       if (
         (currentGroup?.drained || directCat) &&
         stdin &&
