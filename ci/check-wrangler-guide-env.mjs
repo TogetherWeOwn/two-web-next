@@ -192,7 +192,8 @@ function packageInvocation(tokens, start) {
     if (subcommand === "dlx") {
       consumeOptions(runner === "pnpm" ? PNPM_DLX_VALUE_OPTIONS : YARN_DLX_VALUE_OPTIONS);
     }
-    if (!terminated && tokens[index]?.value === "--") index++;
+    // pnpm exec strips its own separator even after global option parsing ended.
+    if ((subcommand === "exec" || !terminated) && tokens[index]?.value === "--") index++;
     if (shellMode)
       return {
         index,
