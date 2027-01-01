@@ -39,6 +39,13 @@
     hist.replaceState(y, "");
   }
 
+  function hold() {
+    if (place === null) {
+      place = scrollY;
+      mark(place);
+    }
+  }
+
   // The server says how many seconds its offers stay valid (data-fresh). Age is counted
   // from when the page was asked for, on two clocks: the device can set the wall clock
   // back, and the page clock can stop during sleep. A view that fails either is dropped.
@@ -126,8 +133,13 @@
   function returned() {
     if (doc.hidden) return;
     pages.clear();
-    if (pending) pending.again();
-    else if (address() !== shown) void go(address());
+    if (pending) {
+      // Preserve the browser's restored offset if visibility returned before the capture frame.
+      if (style.minHeight) hold();
+      pending.again();
+    } else if (address() !== shown) {
+      void go(address());
+    }
   }
 
   // The visitor is going elsewhere, so a filter's late answer must not add a history entry.
@@ -141,10 +153,7 @@
     var link = doc.createElement("a");
     link.resume = !picked; // This link retries the current history entry.
     // Keep the current offset if no history position was captured before the notice.
-    if (!picked && place === null) {
-      place = scrollY;
-      mark(place);
-    }
+    if (!picked) hold();
     link.href = path;
     link.textContent = "Try again";
     notice.textContent = status.textContent = "These deals did not load. ";
@@ -239,10 +248,7 @@
       if (pending !== request) return;
       if (request) {
         // The destination may be at the same offset as the outgoing view.
-        if (place === null) {
-          place = scrollY;
-          mark(place);
-        }
+        hold();
         scrollTo(0, from);
         style.minHeight = "";
       } else if (hist.state === saved) {

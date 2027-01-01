@@ -786,6 +786,19 @@ describe("deals filter island", () => {
       expect([view.title(), view.scroll.y]).toEqual(["Long", 2500]);
     });
 
+    it("goes there when the page returns before the capture frame", async () => {
+      const view = start(LOW, []);
+      view.back(ALL, 2500, false);
+      view.setHidden(true);
+      view.setHidden(false);
+      // Clearing temporary height before the long page arrives clamps scroll to the outgoing page.
+      view.scroll.to(0, 900);
+      view.frame();
+      view.reads[1]!.answer(LONG);
+      await settled();
+      expect([view.title(), view.scroll.y]).toEqual(["Long", 2500]);
+    });
+
     it("goes to the last place when both come within one frame", async () => {
       const view = start(LOW, []);
       view.back(FREE, 700, false);
