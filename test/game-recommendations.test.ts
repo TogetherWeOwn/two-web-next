@@ -1,3 +1,4 @@
+import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AccountGame } from "../src/games/account-lists";
 import { recommendGames } from "../src/games/recommendations";
@@ -155,5 +156,15 @@ describe("private wishlist recommendations", () => {
     expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
     expect(recommendGames(second.memberId, second, catalog)?.evidence).toBe("complete");
     expect(recommendGames(missing.memberId, missing, catalog)?.evidence).toBe("partial");
+  });
+
+  it("blocks wiring the first page caller without account-switch and cache-isolation tests", () => {
+    const callers = globSync(["src/**/*.{ts,tsx,js,mjs}", "web/src/**/*.{ts,tsx,js,mjs,svelte}"])
+      .filter((file) => file !== "src/games/recommendations.ts")
+      .filter((file) => /\brecommendGames\b/.test(readFileSync(file, "utf8")));
+    expect(
+      callers,
+      "The first page or route calling recommendGames must add tests proving (1) a late response for a previous member after account switch or sign-out is not shown, and (2) no shared or browser cache serves one member's response to another (see #3751).",
+    ).toEqual([]);
   });
 });
