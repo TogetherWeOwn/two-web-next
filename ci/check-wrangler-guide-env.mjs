@@ -143,7 +143,9 @@ function packageInvocation(tokens, start) {
   let index = start + 1;
   if (runner === "pnpm" || runner === "yarn") {
     let shellMode = false;
+    let terminated = false;
     const consumeOptions = (valueOptions) => {
+      if (terminated) return;
       while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
         const option = tokens[index].value;
         if (valueOptions.has(option)) {
@@ -153,12 +155,24 @@ function packageInvocation(tokens, start) {
         index++;
         if (runner !== "pnpm") continue;
         const [name, inline] = option.split("=", 2);
+        // pnpm's nopt expands a cluster only if every letter is a shorthand.
+        // Only the last flag can consume an explicit operand.
+        const cluster = /^-[sdLrqhH?vflpgSDPEOwiCFc]+$/.test(name);
+        if (cluster && name.slice(1, -1).includes("c")) shellMode = true;
+        if (cluster && /[CF]$/.test(name)) {
+          if (inline === undefined) index++;
+          continue;
+        }
         const next = tokens[index]?.value;
         const separate = inline === undefined && (next === "true" || next === "false");
         if (separate) index++;
         const enabled = (inline ?? (separate ? next : "true")) === "true";
-        if (name === "-c" || name === "--shell-mode") shellMode = enabled;
+        if ((cluster && name.endsWith("c")) || name === "--shell-mode") shellMode = enabled;
         if (name === "--no-shell-mode") shellMode = !enabled;
+      }
+      if (runner === "pnpm" && tokens[index]?.value === "--") {
+        terminated = true;
+        index++;
       }
     };
     consumeOptions(PNPM_GLOBAL_VALUE_OPTIONS);
@@ -172,7 +186,7 @@ function packageInvocation(tokens, start) {
     if (subcommand === "dlx") {
       consumeOptions(runner === "pnpm" ? PNPM_DLX_VALUE_OPTIONS : YARN_DLX_VALUE_OPTIONS);
     }
-    if (tokens[index]?.value === "--") index++;
+    if (!terminated && tokens[index]?.value === "--") index++;
     if (shellMode)
       return {
         index,
