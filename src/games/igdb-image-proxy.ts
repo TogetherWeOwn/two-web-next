@@ -6,13 +6,14 @@ import {
 import { IGDB_IMAGE_PATH, IGDB_IMAGE_UPSTREAM, parseIgdbImagePath } from "./igdb-images";
 
 const cacheControl = "public, max-age=2592000, immutable";
+const compactCover = /^\/t_cover_small(?:_2x)?\//;
 
 function imageError(status: 404 | 502) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 function unavailableImage(suffix: string, status: 404 | 502) {
-  const fallback = suffix.replace(/^\/t_cover_small(?:_2x)?\//, "/t_cover_big/");
+  const fallback = suffix.replace(compactCover, "/t_cover_big/");
   if (fallback === suffix) return imageError(status);
   return new Response(null, {
     status: 307,
@@ -74,11 +75,16 @@ export async function serveIgdbImage(
   }
 
   const upstreamStarted = performance.now();
-  const upstream = await fetch(IGDB_IMAGE_UPSTREAM + image.suffix, {
-    method,
-    redirect: "manual",
-    signal: AbortSignal.timeout(8_000),
-  }).catch(() => null);
+  const fetchImage = (signal: AbortSignal) =>
+    fetch(IGDB_IMAGE_UPSTREAM + image.suffix, { method, redirect: "manual", signal }).catch(
+      () => null,
+    );
+  const deadline = AbortSignal.timeout(8_000);
+  const first = await fetchImage(deadline);
+  const upstream =
+    !first && deadline.aborted && !compactCover.test(image.suffix)
+      ? await fetchImage(AbortSignal.timeout(8_000))
+      : first;
   const upstreamDuration = durationSince(upstreamStarted);
   const usable =
     upstream?.status === 200 &&

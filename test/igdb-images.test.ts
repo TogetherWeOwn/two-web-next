@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { defaultTreeAdapter, parseFragment, serialize } from "parse5";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { serveIgdbImage } from "../src/games/igdb-image-proxy";
 import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE } from "../src/games/igdb-images";
 import { observeHttpRequest } from "../src/http/request-observation";
@@ -142,6 +142,65 @@ it("returns a bodyless HEAD on a miss without storing it as a GET", async () => 
   expect(cache.put).not.toHaveBeenCalled();
 });
 
+function mockImageTimeouts(fetcher: ReturnType<typeof fixture>["fetcher"], count: number) {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  onTestFinished(() => timeout.mockRestore());
+  for (let attempt = 0; attempt < count; attempt++) {
+    const deadline = new AbortController();
+    timeout.mockReturnValueOnce(deadline.signal);
+    fetcher.mockImplementationOnce(async () => {
+      deadline.abort(new DOMException("Synthetic IGDB deadline", "TimeoutError"));
+      throw deadline.signal.reason;
+    });
+  }
+  return timeout;
+}
+
+it.each([
+  ["GET", cover, "image/jpeg"],
+  ["HEAD", "/igdb-images/t_screenshot_med/co2345.webp", "image/webp"],
+])("recovers %s %s after the first IGDB deadline", async (method, path, type) => {
+  const { serve, cache, fetcher, work } = fixture();
+  const timeout = mockImageTimeouts(fetcher, 1);
+  fetcher.mockResolvedValueOnce(
+    new Response(method === "GET" ? "image bytes" : null, { headers: { "Content-Type": type } }),
+  );
+  const response = await serve(new Request(site + path, { method }));
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Content-Type")).toBe(type);
+  expect(response.headers.get("Cache-Control")).toBe("public, max-age=2592000, immutable");
+  if (method === "GET") expect(await response.text()).toBe("image bytes");
+  else expect(response.body).toBeNull();
+  await Promise.all(work);
+  expect(cache.put).toHaveBeenCalledTimes(method === "GET" ? 1 : 0);
+  if (method === "GET") expect(await cache.put.mock.calls[0]?.[1].text()).toBe("image bytes");
+  expect(timeout.mock.calls).toEqual([[8_000], [8_000]]);
+  expect(fetcher.mock.calls).toEqual(
+    timeout.mock.results.map(({ value: signal }) => [
+      cdn + path.slice("/igdb-images".length),
+      { method, redirect: "manual", signal },
+    ]),
+  );
+  expect(timeout.mock.results[1]?.value.aborted).toBe(false);
+});
+
+it.each([
+  [cover, 502, null, 2],
+  [retinaCardCover, 307, cover, 1],
+] as const)("bounds IGDB deadline handling for %s", async (path, status, location, attempts) => {
+  const { serve, cache, fetcher } = fixture();
+  mockImageTimeouts(fetcher, attempts);
+
+  const response = await serve(new Request(site + path));
+
+  expect(response.status).toBe(status);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(response.headers.get("Location")).toBe(location);
+  expect(fetcher).toHaveBeenCalledTimes(attempts);
+  expect(cache.put).not.toHaveBeenCalled();
+});
+
 it("redirects unavailable compact covers to the large image without caching the redirect", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   try {
@@ -189,6 +248,7 @@ it("refuses and never stores redirects, non-images, partial responses and origin
   expect(response.status).toBe(502);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   await Promise.all(work);
+  expect(fetcher).toHaveBeenCalledTimes(5);
   expect(cache.put).not.toHaveBeenCalled();
 });
 
