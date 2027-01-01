@@ -1263,6 +1263,20 @@ function tokenizeSegments(
       continue;
     }
     const opensArithmetic = raw === "(" && text[afterContinuations(text, re.lastIndex)] === "(";
+    const functionParams =
+      raw === "(" &&
+      !arithmeticDepth &&
+      !arithmetic &&
+      !group &&
+      toks.at(-1)?.raw !== "function" &&
+      toks.some(({ raw }) => raw === "function") &&
+      toks.every(({ raw }, i) => isGroupPrefix(raw, toks[i - 1]?.raw)) &&
+      /^(?:\\\n|[ \t])*\)/.exec(text.slice(re.lastIndex));
+    if (functionParams) {
+      line += nl(functionParams[0]);
+      re.lastIndex += functionParams[0].length;
+      continue;
+    }
     // Defer a compound command until its trailing redirects have selected stdin.
     if (
       !arithmeticDepth &&
