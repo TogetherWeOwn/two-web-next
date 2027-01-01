@@ -309,6 +309,35 @@ describe("silent read-leg warnings docs", () => {
     expect(section).toContain("Kit-served");
   });
 
+  function expectProfileFields(row: string | undefined, kind: "voice" | "stats") {
+    expect(row).toBeDefined();
+    const columns = row?.split(" | ") ?? [];
+    expect(columns).toHaveLength(7);
+    const fields = columns[5];
+    expect(fields).toContain("`exception`");
+    expect(fields).toContain("`aborted`");
+    if (kind === "voice") {
+      expect(fields).toContain("an optional validated `request_id`; Kit calls omit the ID");
+    } else {
+      expect(fields).toContain(
+        "A validated `request_id` is included when supplied; Kit calls omit it, and missing or invalid IDs are omitted",
+      );
+    }
+  }
+
+  it("rejects profile fields hidden in another column or claiming IDs are always included", () => {
+    const misleading =
+      "| message | `exception` `aborted` validated `request_id` Kit | impact | severity | check | Always includes `request_id` on Kit calls. | escalation |";
+    expect(() => expectProfileFields(misleading, "voice")).toThrow();
+    expect(() => expectProfileFields(misleading, "stats")).toThrow();
+    const wrongSemantics = misleading.replace(
+      "Always includes `request_id` on Kit calls.",
+      "`exception` `aborted` validated `request_id` is always included on Kit calls.",
+    );
+    expect(() => expectProfileFields(wrongSemantics, "voice")).toThrow();
+    expect(() => expectProfileFields(wrongSemantics, "stats")).toThrow();
+  });
+
   it("documents the seven optional warnings and profile field boundaries in their rows", () => {
     const section = runbookSection(OPTIONAL_HEADING);
     expect(section).toContain("Seven `console.warn` lines");
@@ -318,15 +347,8 @@ describe("silent read-leg warnings docs", () => {
     const stats = section
       .split("\n")
       .find((line) => line.startsWith("| `Member stats unavailable;"));
-    for (const row of [voice, stats]) {
-      expect(row).toBeDefined();
-      expect(row).toContain("`exception`");
-      expect(row).toContain("`aborted`");
-      expect(row).toContain("validated `request_id`");
-      expect(row).toContain("Kit");
-      expect(row?.split(" | ")).toHaveLength(7);
-    }
-    expect(stats).not.toContain("Neither carries `request_id`");
+    expectProfileFields(voice, "voice");
+    expectProfileFields(stats, "stats");
     const widget = section
       .split("\n")
       .find((line) => line.startsWith("| `discord widget unavailable;"));
