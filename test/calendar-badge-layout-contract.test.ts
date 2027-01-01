@@ -200,6 +200,16 @@ describe("calendar status badge structural CSS contract", () => {
     expect(checkEventsBadgeCss(weakenedConditionalWidth, "cond-width").join("\n")).toMatch(
       /weakens the calendar grid font-relative width/,
     );
+
+    const laterInlineSize = `${eventsCss}\n.events-page [data-testid="events-calendar-grid"] { inline-size: 100%; }`;
+    expect(checkEventsBadgeCss(laterInlineSize, "inline-size").join("\n")).toMatch(
+      /font-relative width floor/,
+    );
+
+    const laterMinInlineSize = `${eventsCss}\n.events-page [data-testid="events-calendar-grid"] { min-inline-size: 30rem; }`;
+    expect(checkEventsBadgeCss(laterMinInlineSize, "min-inline-size").join("\n")).toMatch(
+      /min-width \(30rem/,
+    );
   });
 
   it("keeps passing when unrelated styling, comments, or formatting change", () => {

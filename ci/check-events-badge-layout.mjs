@@ -12,6 +12,17 @@ const CELL_BORDER_PX = 1;
 const CHIP_BORDER_PX = 2;
 const BADGE_BORDER_PX = 2;
 
+const PROP_ALIASES = new Map([
+  ["inline-size", "width"],
+  ["min-inline-size", "min-width"],
+  ["max-inline-size", "max-width"],
+  ["word-wrap", "overflow-wrap"],
+]);
+
+function canonicalProp(prop) {
+  return PROP_ALIASES.get(prop) ?? prop;
+}
+
 const FORBIDDEN_BADGE_WRAP = new Map([
   ["overflow-wrap", new Set(["anywhere", "break-word"])],
   ["word-wrap", new Set(["anywhere", "break-word"])],
@@ -509,18 +520,18 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
 
       if (isBaseBadgeSelector(selector)) {
         for (const [prop, value] of rule.declarations) {
-          baseBadge.set(prop, value);
+          baseBadge.set(canonicalProp(prop), value);
           applyHorizontalPadding(badgePadding, prop, value);
         }
       }
       if (isGridBadgeSelector(selector)) {
         for (const [prop, value] of rule.declarations) {
-          gridBadge.set(prop, value);
+          gridBadge.set(canonicalProp(prop), value);
           applyHorizontalPadding(badgePadding, prop, value);
         }
       }
       if (isCalendarGridSelector(selector)) {
-        for (const [prop, value] of rule.declarations) calendarGrid.set(prop, value);
+        for (const [prop, value] of rule.declarations) calendarGrid.set(canonicalProp(prop), value);
       }
       if (selectorTargetsCell(selector)) {
         for (const [prop, value] of rule.declarations) {
