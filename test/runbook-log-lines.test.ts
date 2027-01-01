@@ -309,6 +309,30 @@ describe("silent read-leg warnings docs", () => {
     expect(section).toContain("Kit-served");
   });
 
+  it("documents the seven optional warnings and profile field boundaries in their rows", () => {
+    const section = runbookSection(OPTIONAL_HEADING);
+    expect(section).toContain("Seven `console.warn` lines");
+    const voice = section
+      .split("\n")
+      .find((line) => line.startsWith("| `Member voice seeding unavailable;"));
+    const stats = section
+      .split("\n")
+      .find((line) => line.startsWith("| `Member stats unavailable;"));
+    for (const row of [voice, stats]) {
+      expect(row).toBeDefined();
+      expect(row).toContain("`exception`");
+      expect(row).toContain("`aborted`");
+      expect(row).toContain("validated `request_id`");
+      expect(row).toContain("Kit");
+      expect(row?.split(" | ")).toHaveLength(7);
+    }
+    expect(stats).not.toContain("Neither carries `request_id`");
+    const widget = section
+      .split("\n")
+      .find((line) => line.startsWith("| `discord widget unavailable;"));
+    expect(widget).toContain("`name` property");
+  });
+
   it("sources emit the three warnings with the documented class-only fields", () => {
     const searchLog = readFileSync("src/events/search-log.ts", "utf8");
     const gapCall = `console.warn("${CONTENT_GAP_READ}"`;
