@@ -1203,6 +1203,14 @@ describe("wrangler guide env guard", () => {
       "named compound brace",
       "coproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait",
     ],
+    [
+      "single-quoted coprocess name",
+      "coproc 'worker' { wrangler deploy --config tail/wrangler.jsonc; }; wait",
+    ],
+    [
+      "double-quoted coprocess name",
+      'coproc "worker" { wrangler deploy --config tail/wrangler.jsonc; }; wait',
+    ],
     ["named subshell", "coproc worker ( wrangler deploy --config tail/wrangler.jsonc ); wait"],
     [
       "named conditional compound",
@@ -1243,6 +1251,19 @@ describe("wrangler guide env guard", () => {
     [
       "named coprocess inside bash -n",
       "bash -n <<'D'\ncoproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait\nD",
+    ],
+    [
+      "named coprocess output piped to bash",
+      "coproc worker { cat <<< 'wrangler deploy'; } | bash; wait",
+    ],
+    [
+      "unnamed coprocess output piped to bash",
+      "coproc { cat <<< 'wrangler deploy'; } | bash; wait",
+    ],
+    ["simple coprocess output piped to bash", "coproc cat <<< 'wrangler deploy' | bash; wait"],
+    [
+      "function definition output piped to bash",
+      "function publish() { cat <<< 'wrangler deploy'; } | bash",
     ],
   ])("ignores %s", (_, command) => {
     expect(checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md")).toEqual({

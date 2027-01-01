@@ -742,7 +742,7 @@ function isGroupPrefix(raw, previous) {
     (raw === "--" && (previous === "time" || previous === "-p")) ||
     (raw === "function" && previous !== "function") ||
     (previous === "function" && raw !== "function") ||
-    (previous === "coproc" && /^[A-Za-z_]\w*$/.test(raw))
+    (previous === "coproc" && raw !== "coproc")
   );
 }
 
@@ -1163,7 +1163,12 @@ function tokenizeSegments(
       segs.push({ line: cmdLine, tokens: toks.slice(index) });
     }
     const copiesInput = command === "cat" && catCopiesStdin(toks.slice(index + 1));
-    const output = currentGroup?.forwarded ?? (copiesInput ? stdin : null);
+    const isolatedOutput =
+      currentGroup?.isolated ||
+      (index > 0 && toks.slice(0, index).some(({ raw }) => raw === "coproc"));
+    const output = isolatedOutput
+      ? null
+      : (currentGroup?.forwarded ?? (copiesInput ? stdin : null));
     // resolveInvocation has already consumed wrapper flags and their operands.
     // Their count does not affect whether the foreground cat drains stdin.
     const directCat =
@@ -1292,10 +1297,11 @@ function tokenizeSegments(
       const closing = {};
       const end = commandSubstitutionEnd(text, re.lastIndex, raw, closing);
       if (end !== -1) {
+        const deferredBody = toks.some(({ raw }) => raw === "function" || raw === "coproc");
         group = {
           text: text.slice(re.lastIndex, end),
-          conditional:
-            compoundEnd.has(raw) || toks.some(({ raw }) => raw === "function" || raw === "coproc"),
+          conditional: compoundEnd.has(raw) || deferredBody,
+          isolated: deferredBody,
           patterns: closing.patterns,
         };
         cmdLine = line;
