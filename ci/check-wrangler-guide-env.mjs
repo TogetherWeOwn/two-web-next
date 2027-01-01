@@ -236,8 +236,8 @@ function packageInvocation(tokens, start) {
         if (separate) index++;
         const enabled = (inline ?? (separate ? next : "true")) === "true";
         // nopt expands bare sh as two flags before removing no- prefixes.
-        // After negation, sh uniquely abbreviates shell-mode.
-        const shellOption = /^-+(?:no-no-)*(no-)?(sh.*)$/.exec(name);
+        // Only negation ignores case. startsWith keeps the option name case-sensitive.
+        const shellOption = /^-+(?:no-no-)*(no-)?(sh.*)$/i.exec(name);
         if (!cluster && shellOption && "shell-mode".startsWith(shellOption[2])) {
           shellMode = shellOption[1] ? !enabled : enabled;
         } else if (cluster && name.endsWith("c")) shellMode = enabled;
