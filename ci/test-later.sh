@@ -20,7 +20,13 @@ is_intentional_real_clock() {
 }
 
 list_affected() {
-  local base="${1:-HEAD^1}" raw line changed
+  local base="${1:-HEAD^1}" shard="${2:-}" total="${3:-}" raw line changed
+  if [ -n "$shard" ] || [ -n "$total" ]; then
+    if ! [[ "$shard" =~ ^[1-9][0-9]*$ ]] || ! [[ "$total" =~ ^[1-9][0-9]*$ ]] || [ "$shard" -gt "$total" ]; then
+      echo "test-later: invalid shard '$shard' of '$total' (expected 1..total)." >&2
+      return 2
+    fi
+  fi
   git rev-parse --verify "${base}^{commit}" >/dev/null
   changed="$(git diff --name-only "$base" HEAD)"
   if [ -z "$changed" ]; then
@@ -31,15 +37,21 @@ list_affected() {
   if grep -qx 'ci/test-later.sh' <<<"$changed"; then
     raw="${raw}"$'\n'"test/test-later-contract.test.ts"
   fi
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    [ -f "$line" ] || continue
-    if is_intentional_real_clock "$line"; then
-      echo "test-later: skipping $line (intentional real-clock expiry reminder)." >&2
-      continue
-    fi
-    printf '%s\n' "$line"
-  done <<<"$raw" | sort -u
+  {
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      [ -f "$line" ] || continue
+      if is_intentional_real_clock "$line"; then
+        echo "test-later: skipping $line (intentional real-clock expiry reminder)." >&2
+        continue
+      fi
+      printf '%s\n' "$line"
+    done <<<"$raw"
+  } | sort -u | if [ -n "$shard" ]; then
+    awk -v shard="$shard" -v total="$total" '(NR - 1) % total == (shard - 1)'
+  else
+    cat
+  fi
 }
 
 run_affected() {
@@ -70,7 +82,7 @@ report_result() {
 
 case "${1:-}" in
   list)
-    list_affected "${2:-HEAD^1}"
+    list_affected "${2:-HEAD^1}" "${3:-}" "${4:-}"
     ;;
   run)
     run_affected "${2:-}"
@@ -79,7 +91,7 @@ case "${1:-}" in
     report_result "${2:-}" "${3:-1}"
     ;;
   *)
-    echo "Usage: ci/test-later.sh list [base] | run <file-list> | report <log-file> <exit-code>" >&2
+    echo "Usage: ci/test-later.sh list [base] [shard total] | run <file-list> | report <log-file> <exit-code>" >&2
     exit 2
     ;;
 esac

@@ -170,11 +170,15 @@ jobs:
   # Postgres clocks set 400 days ahead (#3861). Tests tied to real dates fail in
   # their own PR instead of breaking every PR months later. No secrets; read-only.
   test_later:
-    name: Test 400 days ahead
+    name: Test 400 days ahead (${{ matrix.shard }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     container:
       image: node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496 # 24.22.3-bookworm
       options: --privileged --pid=host
@@ -207,7 +211,7 @@ jobs:
       - name: Find affected tests
         id: affected
         run: |
-          bash ci/test-later.sh list HEAD^1 > "$RUNNER_TEMP/test-later-files"
+          bash ci/test-later.sh list HEAD^1 "${{ matrix.shard }}" 3 > "$RUNNER_TEMP/test-later-files"
           if [ -s "$RUNNER_TEMP/test-later-files" ]; then
             echo "has_tests=true" >> "$GITHUB_OUTPUT"
             echo "Affected tests ($(wc -l < "$RUNNER_TEMP/test-later-files")):"
@@ -242,6 +246,7 @@ jobs:
       # Capture test output to a file and print it only after restoring the clock.
       - name: Run affected tests 400 days ahead
         if: steps.affected.outputs.has_tests == 'true'
+        timeout-minutes: 25
         env:
           CI_VITEST_POSTGRES_WORKERS: "2"
         run: |
