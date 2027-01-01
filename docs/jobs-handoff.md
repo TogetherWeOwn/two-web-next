@@ -780,9 +780,9 @@ gh run list --workflow ci.yml --branch main --event push --commit "$(git rev-par
 ```
 
 ```bash
-# 0. Check the secret names, then record the rollback pointers and the backlog
-# (read-only). Stop here if the first command fails.
-node ci/check-jobs-secrets.mjs
+# 0. In a shell dedicated to this handoff, check the secret names before
+# recording the rollback pointers and backlog. A refusal exits the shell.
+node ci/check-jobs-secrets.mjs || exit $?
 npx --no-install wrangler deployments status --name two-web-next --json
 npx --no-install wrangler deployments status --name two-web-jobs --json
 npx --no-install wrangler queues consumer list two-sync-event
