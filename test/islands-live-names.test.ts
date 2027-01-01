@@ -195,6 +195,23 @@ describe.each(["/", "/e/night"])("names on an open page at %s", (path) => {
     expect(site.reads).toBe(2);
   });
 
+  it("leave within 42 seconds when repeated overtaken responses keep fetching", async () => {
+    const { shown, site, hear } = openPage(path, { names: ["ana"], count: 1 });
+    site.answer = { names: [], count: 2 };
+    for (let i = 2; i <= 14; i++) {
+      let release!: () => void;
+      site.waiting = new Promise((resolve) => {
+        release = resolve;
+      });
+      hear(`r${i}`);
+      await vi.advanceTimersByTimeAsync(0);
+      hear(`r${i + 1}`);
+      release();
+      await vi.advanceTimersByTimeAsync(3_000);
+    }
+    expect(shown.names).toEqual([]);
+  });
+
   it("leave within 40 seconds when the page hears nothing and cannot read", async () => {
     const { shown, site } = openPage(path, { names: ["ana"], count: 1 });
     site.answer = "offline";

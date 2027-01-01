@@ -1,4 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
+import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { events } from "../src/db/admin-schema";
@@ -49,7 +50,16 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
   const render: Record<string, RenderPage> = {};
   const cleanups: (() => void)[] = [];
   /** What the bot knows about hides, how old its picture is, and which hub release passes it on. */
-  let picture: { hidden_ids?: string[] | null; freshness?: "frozen"; oldHub?: true } = {};
+  let picture: {
+    hidden_ids?: string[] | null;
+    freshness?: "frozen";
+    oldHub?: true;
+    /** Authoritative Bot DB hides when different from the hub's cached picture. */
+    botHidden?: string[] | null;
+    botDown?: true;
+    driftDuringRead?: true;
+  } = {};
+  let botRevReads = 0;
 
   beforeAll(async () => {
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
@@ -88,6 +98,30 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
       APP_URL: APP,
       DISCORD_INVITE_URL: "https://discord.gg/example",
       ADMIN_DB: fixture.db,
+      BOT_READS: drizzle(async (statement) => {
+        if (picture.botDown) throw new Error("Bot DB unavailable");
+        const hidden = picture.botHidden !== undefined ? picture.botHidden : picture.hidden_ids;
+        if (hidden == null) return { rows: [] };
+        if (statement.includes("hidden.member_id")) {
+          botRevReads = 0;
+          const base = { guild_id: liveEnv(() => null).DISCORD_GUILD_ID, hides_revision: "1" };
+          return {
+            rows:
+              hidden.length === 0
+                ? [{ ...base, member_id: null }]
+                : hidden.map((member_id) => ({ ...base, member_id })),
+          };
+        }
+        botRevReads += 1;
+        return {
+          rows: [
+            {
+              guild_id: liveEnv(() => null).DISCORD_GUILD_ID,
+              hides_revision: picture.driftDuringRead && botRevReads >= 1 ? "2" : "1",
+            },
+          ],
+        };
+      }),
       ...liveEnv((viewerId) => {
         const { freshness = "fresh", oldHub, ...hides } = picture;
         const facts = factsFor(botFeed({ voice, ...hides }) as LiveFeed, viewerId);
@@ -207,6 +241,7 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
       ["the bot cannot tell who is hidden", { hidden_ids: null }],
       ["the picture is frozen", { hidden_ids: [], freshness: "frozen" as const }],
       ["the hub is a release behind", { oldHub: true as const }],
+      ["the bot DB is unavailable", { hidden_ids: [], botDown: true as const }],
     ])("names nobody while %s", async (_, unknown) => {
       picture = unknown;
       for (const page of [HOME, EVENT]) {
@@ -215,6 +250,58 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
         expectUnnamed(html, IN_VOICE);
         expect(logged).toEqual([]);
       }
+    });
+
+    it.each([
+      [HOME, [ME, ELSEWHERE]],
+      [EVENT, [ME]],
+    ])(
+      "%s excludes a member hidden in the bot DB even when the hub picture is stale",
+      async (page, shown) => {
+        picture = { hidden_ids: [], botHidden: [FRIEND] };
+        const { html, logged } = await open(page, "member", headers);
+        expect(html).toContain("4 people");
+        for (const { id, username } of IN_VOICE)
+          if (shown.includes(id)) expect(html).toContain(username);
+        expectUnnamed(
+          html,
+          IN_VOICE.filter(({ id }) => !shown.includes(id)),
+        );
+        expect(logged.sort()).toEqual([...shown].sort());
+      },
+    );
+
+    it("refuses the page with an empty audit log when bot hide revision drifts during name lookup", async () => {
+      picture = { hidden_ids: [], botHidden: [], driftDuringRead: true };
+      const url = new URL("/", APP);
+      const request = new Request(url, { headers });
+      const env = runtime.env as unknown as EnvWithAdminDb;
+      const homePanels = await prepareKitHomePanels(env, request, Promise.resolve(VIEWER));
+      const { load } = await vi.importActual<{ load: PageLoad }>(`../${HOME}.server.ts`);
+      const logged: string[] = [];
+      const response = await memberReadResponse(
+        { method: "GET", route: "home" },
+        { viewer: VIEWER, resource: "member", action: "list", route: "home" },
+        async (entry) => {
+          logged.push(...entry.subjectUserIds);
+          return true;
+        },
+        async () => {
+          const data = await load({
+            url,
+            request,
+            params: { key: EVENT_KEY },
+            locals: { ...viewers.member, homePanels },
+            cookies: { get: () => undefined, delete: () => {} },
+            setHeaders: () => {},
+          });
+          return new Response(render[HOME]!(data));
+        },
+      );
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expectUnnamed(await response.text(), IN_VOICE);
+      expect(logged).toEqual([]);
     });
   });
 });

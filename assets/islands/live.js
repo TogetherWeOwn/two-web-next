@@ -22,6 +22,10 @@ const NAMES_MS = 30_000;
 const REFRESH_GAP_MS = document.querySelector('[data-island="going-count"]') ? 8_000 : 0;
 
 const all = (selector) => document.querySelectorAll(selector);
+const now = () => performance.now();
+const clearNames = () => {
+  for (const names of all(NAMES)) names.remove();
+};
 const feed = document.querySelector("[data-live-rev]");
 let shownRev = feed.dataset.liveRev;
 let socket;
@@ -32,7 +36,8 @@ let fetching = false;
 let wanted;
 let askedAt = -REFRESH_GAP_MS;
 let ageMs = Number(feed.dataset.liveAge || NaN);
-let agedAt = performance.now();
+let agedAt = now();
+let confirmedAt = agedAt;
 
 function morph(from, to) {
   if (from.isEqualNode(to)) return;
@@ -59,12 +64,12 @@ function morph(from, to) {
 
 function setAge(value) {
   ageMs = Number(value ?? NaN);
-  agedAt = performance.now();
+  agedAt = now();
 }
 
 function showAge() {
   if (Number.isNaN(ageMs)) return;
-  const text = ageLabel(ageMs + performance.now() - agedAt);
+  const text = ageLabel(ageMs + now() - agedAt);
   for (const node of all("[data-live-age-text]"))
     if (node.textContent !== text) node.textContent = text;
 }
@@ -75,9 +80,9 @@ async function refresh(rev) {
   fetching = true;
   try {
     while (wanted !== shownRev) {
-      const wait = askedAt + REFRESH_GAP_MS - performance.now();
+      const wait = askedAt + REFRESH_GAP_MS - now();
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-      askedAt = performance.now();
+      askedAt = now();
       const target = wanted;
       const response = await fetch(location.href, {
         cache: "no-store",
@@ -88,14 +93,14 @@ async function refresh(rev) {
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
       // A newer notice makes this response unsafe to apply.
       if (target !== wanted) continue;
+      const latest = page.querySelector("[data-live-rev]");
       for (const part of all("[data-live]")) {
         const next = page.querySelector(`[data-live="${part.dataset.live}"]`);
         if (!part.isConnected) continue;
         if (next) morph(part, document.importNode(next, true));
         // For example the voice rooms of an event that has ended.
-        else part.replaceChildren();
+        else if (latest) part.replaceChildren();
       }
-      const latest = page.querySelector("[data-live-rev]");
       // Without it live data has been switched off, and the counts stay as they are.
       if (latest) {
         const row = JSON.parse(latest.dataset.liveGoing ?? "null");
@@ -105,13 +110,14 @@ async function refresh(rev) {
           );
       }
       shownRev = target;
+      confirmedAt = now();
       setAge(latest?.dataset.liveAge);
       showAge();
     }
   } catch {
     // The next frame or reconnect asks again. Until then nobody knows who still wants to be named.
     shownRev = null;
-    for (const names of all(NAMES)) names.remove();
+    clearNames();
   } finally {
     fetching = false;
   }
@@ -119,7 +125,9 @@ async function refresh(rev) {
 
 function everySecond() {
   showAge();
-  if (fetching || !all(NAMES).length || performance.now() - askedAt < NAMES_MS) return;
+  const stale = now() - confirmedAt;
+  if (stale >= NAMES_MS + FETCH_TIMEOUT_MS) clearNames();
+  if (fetching || !all(NAMES).length || stale < NAMES_MS) return;
   shownRev = null;
   void refresh(wanted);
 }
