@@ -9,6 +9,7 @@ const island = readFileSync(
 );
 const ORIGIN = "https://next.example.test";
 const FORM = ".title-search form";
+const TITLE = 'input[name="q"]';
 
 /** Enough of an element for the island: children, attributes and lookups by a given label. */
 class Node {
@@ -19,6 +20,7 @@ class Node {
   style: Record<string, string> = {};
   textContent = "";
   className = "";
+  value = "";
   focused = false;
   constructor(
     readonly label: string,
@@ -47,8 +49,8 @@ class Node {
   querySelectorAll(selector: string) {
     return this.childNodes.filter((child) => child.label === selector);
   }
-  closest(selector: string) {
-    return this.label === selector ? this : null;
+  closest(selector: string): Node | null {
+    return this.label === selector ? this : (this.parent?.closest(selector) ?? null);
   }
   getAttribute(name: string) {
     return this.attributes.get(name) ?? null;
@@ -68,8 +70,11 @@ class Node {
 }
 
 /** A games page with `count` results. `sheet` stands for the release that rendered it. */
-function gamesPage(count: number, sheet = "/theme.css") {
+function gamesPage(count: number, sheet = "/theme.css", title = "") {
   const main = new Node("main");
+  const form = new Node(FORM, [["platform", "Mac"]]);
+  form.prepend(Object.assign(new Node(TITLE), { value: title }));
+  main.append(form);
   main.append(...Array.from({ length: count }, () => new Node("#results > li")));
   const link = new Node('link[rel="stylesheet"]');
   link.setAttribute("href", sheet);
@@ -140,8 +145,9 @@ function start(path = "/games", saveData = false) {
         Object.assign(this, { form });
       }
       declare form: Node;
-      [Symbol.iterator]() {
-        return this.form.fields[Symbol.iterator]();
+      *[Symbol.iterator](): Generator<[string, string]> {
+        yield* this.form.fields;
+        yield ["q", this.form.querySelector(TITLE)!.value];
       }
     },
     addEventListener: (type: string, listener: () => void) => windowEvents.set(type, listener),
@@ -152,11 +158,8 @@ function start(path = "/games", saveData = false) {
     setTimeout,
     clearTimeout,
   });
-  const form = (q: string) =>
-    new Node(FORM, [
-      ["platform", "Mac"],
-      ["q", q],
-    ]);
+  const form = () => page.main.querySelector(FORM)!;
+  const title = () => form().querySelector(TITLE)!;
   const settled = () => vi.advanceTimersByTimeAsync(0);
   return {
     page,
@@ -169,9 +172,15 @@ function start(path = "/games", saveData = false) {
     status: () => page.body.childNodes.at(-1)?.textContent,
     /** Where the visible notice leads, or null without one. */
     offered: () => page.main.querySelector("p")?.childNodes.at(-1)?.getAttribute("href") ?? null,
-    type: (q: string) => page.main.listeners.get("input")?.({ target: form(q) }),
-    search(q: string) {
-      const event = { target: form(q), defaultPrevented: false, preventDefault: vi.fn() };
+    title,
+    type(q: string) {
+      const input = title();
+      input.value = q;
+      page.main.listeners.get("input")?.({ target: input });
+    },
+    search(q?: string) {
+      if (q !== undefined) title().value = q;
+      const event = { target: form(), defaultPrevented: false, preventDefault: vi.fn() };
       page.main.listeners.get("submit")?.(event);
       return event.preventDefault.mock.calls.length > 0;
     },
@@ -265,11 +274,14 @@ describe("games title search island", () => {
     async (saveData) => {
       const tab = start("/games", saveData);
       tab.search("Drift Vale");
-      tab.reads[0]!.answer({ page: gamesPage(1) });
+      const input = tab.title();
+      tab.reads[0]!.answer({ page: gamesPage(1, "/theme.css", "Drift Vale") });
       tab.type("Kestrel");
       await tab.settled();
+      expect(tab.title().value).toBe("Kestrel");
+      expect(tab.title()).toBe(input);
       expect(tab.history).toEqual(["/games"]);
-      expect(tab.page.main.childNodes).toHaveLength(24);
+      expect(tab.page.main.childNodes).toHaveLength(25);
       expect(tab.page.main.focused).toBe(false);
       expect(tab.page.main.getAttribute("aria-busy")).toBeNull();
       expect(tab.reads[0]!.signal.aborted).toBe(true);
@@ -277,7 +289,7 @@ describe("games title search island", () => {
       const revised = "/games?platform=Mac&q=Kestrel";
       await vi.advanceTimersByTimeAsync(300);
       expect(tab.reads.map(({ path }) => path)).toEqual(saveData ? [VALE] : [VALE, revised]);
-      tab.search("Kestrel");
+      tab.search();
       expect(tab.reads.map(({ path }) => path)).toEqual([VALE, revised]);
       tab.reads[1]!.answer({ page: gamesPage(2) });
       await tab.settled();
@@ -298,7 +310,7 @@ describe("games title search island", () => {
     await tab.settled();
     expect(tab.loads).toEqual([VALE]);
     expect(tab.history).toEqual(["/games"]);
-    expect(tab.page.main.childNodes).toHaveLength(24);
+    expect(tab.page.main.childNodes).toHaveLength(25);
   });
 
   it("loads an ordinary page when no answer comes in ten seconds", async () => {
@@ -324,7 +336,7 @@ describe("games title search island", () => {
     tab.reads[0]!.answer({ page: gamesPage(1) });
     await tab.settled();
     expect(tab.history).toEqual(["/games"]);
-    expect(tab.page.main.childNodes).toHaveLength(24);
+    expect(tab.page.main.childNodes).toHaveLength(25);
   });
 
   it("finishes the search when the visitor jumps within the page", async () => {
@@ -364,7 +376,7 @@ describe("games title search island", () => {
     it("never loads a page over the one the visitor asked for", async () => {
       const tab = await cutOff(() => {});
       expect(tab.offered()).toBe(path);
-      expect(tab.page.main.childNodes).toHaveLength(25);
+      expect(tab.page.main.childNodes).toHaveLength(26);
       expect(tab.page.main.getAttribute("aria-busy")).toBeNull();
       tab.search("Kestrel");
       expect(tab.offered()).toBeNull();
@@ -428,7 +440,7 @@ describe("games title search island", () => {
     tab.click();
     tab.reads.at(-1)!.answer({ page: gamesPage(24) });
     await tab.settled();
-    expect(tab.page.main.childNodes).toHaveLength(24);
+    expect(tab.page.main.childNodes).toHaveLength(25);
     expect(tab.scrolled).toEqual([0]);
     expect(tab.history).toHaveLength(2);
     await tab.back(VALE);
