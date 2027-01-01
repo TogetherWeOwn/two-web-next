@@ -26,7 +26,7 @@ make setup
 
 ## Test database
 
-Database suites skip unless `DATABASE_URL` is set, and `test/global-test-db-guard.ts` accepts only `agent-testdb` or the CI Postgres service. CI starts Postgres 17, runs `ci/disposable-runtime-role.sql` twice (it must be idempotent), applies migrations with `npm run db:migrate`, then runs the suite in shards.
+Database suites skip unless `DATABASE_URL` is set, and `test/global-test-db-guard.ts` accepts only `agent-testdb` or the CI Postgres service. CI starts Postgres 17, runs `ci/disposable-runtime-role.sql` twice (it must be idempotent), applies migrations with `npm run db:migrate`, then runs the suite in shards. For local full-suite runs on `agent-testdb`, create a fresh run-owned database named `two_web_next_tog<digits>` (never the shared `two_web_next` database), point `DATABASE_URL` at that database, and run `npm run db:migrate` before running the database tests.
 
 ## Product checks outside `make check`
 

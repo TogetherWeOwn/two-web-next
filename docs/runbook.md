@@ -2674,8 +2674,15 @@ CSP and robots policy with a fresh request ID and `Cache-Control: private, no-st
 It bypasses cookies, authorization, GPC, conditional and range requests,
 prefetches, and URLs or representations outside the exact HTML GET.
 
-For isolated acceptance, install the locked dependencies and build the exact
-candidate from the repository root with `npm --prefix web run build`. Use
+For isolated acceptance, choose a unique `<key>` for each acceptance run, even
+when qualifying the same commit, and use the same key in both Worker names.
+Use a separate worktree for each concurrent run, or serialize runs sharing a
+checkout from the start of the build through both Worker deployments. A later
+build overwrites `web/.svelte-kit/cloudflare/` and
+`web/.svelte-kit/cloudflare-tmp/`.
+
+Install the locked dependencies and build the exact candidate from the
+repository root with `npm --prefix web run build`. Use
 `web/.svelte-kit/cloudflare/_worker.js` as the entry point and
 `web/.svelte-kit/cloudflare/` as the `ASSETS` directory in an isolated
 `ts-two-web-next-<key>-kit` Worker. Keep the adjacent
