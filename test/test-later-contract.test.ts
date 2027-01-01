@@ -1,0 +1,46 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+describe("400-days-ahead test gate (#3861)", () => {
+  it("parses ci/test-later.sh cleanly and emits actionable guidance on failure", () => {
+    const syntax = spawnSync("bash", ["-n", "ci/test-later.sh"], { encoding: "utf8" });
+    expect(syntax.status, syntax.stderr).toBe(0);
+
+    const dir = mkdtempSync(join(tmpdir(), "test-later-"));
+    try {
+      const log = join(dir, "run.log");
+      writeFileSync(log, "FAIL test/sample.test.ts > breaks in 400 days\n");
+
+      const ok = spawnSync("bash", ["ci/test-later.sh", "report", log, "0"], { encoding: "utf8" });
+      expect(ok.status).toBe(0);
+      expect(ok.stdout).toContain("FAIL test/sample.test.ts");
+      expect(ok.stderr).toBe("");
+
+      const failed = spawnSync("bash", ["ci/test-later.sh", "report", log, "1"], {
+        encoding: "utf8",
+      });
+      expect(failed.status).toBe(1);
+      expect(failed.stdout).toContain("FAIL test/sample.test.ts");
+      expect(failed.stderr).toContain("400 days from now");
+      expect(failed.stderr).toContain("vi.useFakeTimers");
+      expect(failed.stderr).toContain("Date.now()");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("excludes test/security-txt.test.ts on purpose while keeping CI read-only and secret-free", () => {
+    const script = readFileSync("ci/test-later.sh", "utf8");
+    expect(script).toContain('"test/security-txt.test.ts"');
+
+    const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+    expect(workflow).toMatch(/^\s*test_later:/m);
+    expect(workflow).toContain("name: Test 400 days ahead");
+    expect(workflow).toContain("nsenter -t 1 -m -u -i -n -p -- date -s '-400 days'");
+    expect(workflow).toContain('test_later: ["test"]');
+    expect(workflow).not.toMatch(/secrets\./);
+  });
+});
