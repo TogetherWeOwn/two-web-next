@@ -124,7 +124,8 @@ function commandStart(tokens, start = 0) {
         tokens.splice(index, separate ? 2 : 1, ...words);
         continue;
       }
-      index += options.includes(option) ? 2 : 1;
+      const groupedFlockValue = wrapper === "flock" && /^-[sxunoF]+[wE]$/.test(option);
+      index += options.includes(option) || groupedFlockValue ? 2 : 1;
       if (option === "--") break;
     }
     if (wrapper === "env") {
@@ -397,7 +398,7 @@ function extractSpans(text) {
   return spans;
 }
 
-function tokenizeSegments(text, startLine) {
+function tokenizeSegments(text, startLine, inheritedInput = null) {
   const segs = [],
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
@@ -410,11 +411,8 @@ function tokenizeSegments(text, startLine) {
     hereDocOperator = null,
     delimiterDoc = null,
     hereString = null,
-    stdinDoc = null,
-    stdinString = null,
-    stdinRedirected = false,
-    stdoutRedirected = false,
-    pipedDoc = null;
+    stdin = inheritedInput,
+    stdoutRedirected = false;
   const finishRedirection = () => {
     if (!redirection) return;
     const { operator, operand } = redirection;
@@ -426,8 +424,7 @@ function tokenizeSegments(text, startLine) {
     }
     if (/^(?:0[<>]|<)/.test(operator)) {
       if (/^0?<$/.test(operator) && STDIN_PATHS.has(operand)) return;
-      stdinRedirected = true;
-      stdinDoc = stdinString = null;
+      stdin = null;
     }
     if (/^(?:&>|1?>|1<)/.test(operator)) stdoutRedirected = true;
   };
@@ -444,28 +441,30 @@ function tokenizeSegments(text, startLine) {
           : command === "eval"
             ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
             : shellScriptInput(args);
-      const text = input.stdin && stdinString ? stdinString.text : input.text;
-      if (text && WRANGLER_WORD.test(text)) {
-        segs.push(...tokenizeSegments(text, cmdLine));
+      if (input.stdin && stdin && !stdin.execute) {
+        // Here-documents are read after the command line, here-strings are ready now.
+        stdin.execute = true;
+        if (stdin.text) segs.push(...tokenizeSegments(stdin.text, cmdLine));
+      } else if (input.text && (stdin || WRANGLER_WORD.test(input.text))) {
+        // A literal shell script may launch a child shell that reads the same stdin.
+        segs.push(...tokenizeSegments(input.text, cmdLine, stdin));
       }
-      const doc = stdinRedirected ? stdinDoc : pipedDoc;
-      if (input.stdin && doc) doc.execute = true;
     } else if (entry && (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command))) {
       segs.push({ line: cmdLine, tokens: toks.slice(index) });
     }
-    pipedDoc =
-      (separator === "|" || separator === "|&") &&
-      command === "cat" &&
-      !stdoutRedirected &&
-      catCopiesStdin(toks.slice(index + 1))
-        ? stdinDoc
-        : null;
+    if (separator === "|" || separator === "|&") {
+      if (command !== "cat" || stdoutRedirected || !catCopiesStdin(toks.slice(index + 1))) {
+        stdin = null;
+      }
+    } else {
+      stdin = inheritedInput;
+    }
     toks = [];
     hereDocOperator = delimiterDoc = null;
-    hereString = stdinDoc = stdinString = null;
+    hereString = null;
     redirectWord = null;
     join = false;
-    stdinRedirected = stdoutRedirected = false;
+    stdoutRedirected = false;
   };
   const consumeHereDocs = () => {
     for (const { delimiter, stripTabs, expand, execute } of hereDocs) {
@@ -567,7 +566,7 @@ function tokenizeSegments(text, startLine) {
       hereString = null;
       redirection = { operator: raw, operand: "" };
       if (/^\d*(?:<<<|<<-?)$/.test(raw)) finishRedirection();
-      if (/^0?<<<$/.test(raw)) hereString = stdinString = { text: "", started: false };
+      if (/^0?<<<$/.test(raw)) hereString = stdin = { text: "", started: false, execute: false };
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
     }
@@ -586,7 +585,7 @@ function tokenizeSegments(text, startLine) {
         execute: false,
       };
       hereDocs.push(delimiterDoc);
-      if (/^0?<<-?$/.test(hereDocOperator)) stdinDoc = delimiterDoc;
+      if (/^0?<<-?$/.test(hereDocOperator)) stdin = delimiterDoc;
       hereDocOperator = null;
     }
     if (delimiterDoc) {

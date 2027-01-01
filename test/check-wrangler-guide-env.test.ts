@@ -293,6 +293,16 @@ describe("wrangler guide env guard", () => {
     "coproc COMMAND",
     "bash <<'EOF'\ncoproc COMMAND\nEOF",
     "flock /tmp/deploy.lock COMMAND",
+    "flock -xw 2 /tmp/l COMMAND",
+    "flock -xw2 /tmp/l COMMAND",
+    "flock -xE 75 /tmp/l COMMAND",
+    "flock -xw 2 /tmp/l -c 'COMMAND'",
+    "flock -xE 75 /tmp/l bash -s <<'EOF'\nCOMMAND\nEOF",
+    "flock /tmp/l -c 'bash -s' <<'EOF'\nCOMMAND\nEOF",
+    "bash -c 'bash -s' <<'EOF'\nCOMMAND\nEOF",
+    "cat <<'EOF' | flock /tmp/l -c 'bash -s'\nCOMMAND\nEOF",
+    "bash -c 'cat | bash -s' <<'EOF'\nCOMMAND\nEOF",
+    "bash -c 'bash -s' <<< 'COMMAND'",
     "flock -w 2 -E 75 /tmp/deploy.lock COMMAND",
     "flock -- /tmp/deploy.lock -c 'COMMAND'",
     "flock /tmp/deploy.lock --command 'COMMAND'",
@@ -389,6 +399,9 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    ["flock data consumer", "flock /tmp/l -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
+    ["inner file redirect", "bash -c 'bash -s <input' <<'EOF'\nwrangler deploy\nEOF"],
+    ["inner pipe overrides input", "bash -c 'echo ok | bash -s' <<< 'wrangler deploy'"],
     ["file argument", "bash example.sh <<'EOF'\nwrangler deploy\nEOF"],
     ["file redirection", "bash <<'EOF' < example.sh\nwrangler deploy\nEOF"],
     ["command argument", "bash -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
