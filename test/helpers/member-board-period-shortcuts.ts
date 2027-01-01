@@ -131,9 +131,6 @@ export function boardPeriodHarness(
   const db = drizzle(async (sql, params) => {
     statements.push({ sql, params: [...params] });
     if (!/from rsvps/i.test(sql) || options.state === "empty") return { rows: [] };
-    if (/select ranked\.user_id as user_id, ranked\.rank as rank/.test(sql)) {
-      return { rows: [{ user_id: VIEWER, rank: 7 }] as unknown as unknown[][] };
-    }
     return {
       rows: [
         { user_id: VIEWER, username: "Fixture viewer", count: 3, rank: 7 },
