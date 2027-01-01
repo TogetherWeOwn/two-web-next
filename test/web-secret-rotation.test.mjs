@@ -49,8 +49,9 @@ function production(
   let script = "scripts/deploy.sh";
   if (jobsExports) {
     mkdirSync(join(dir, "scripts"));
-    symlinkSync(resolve(script), join(dir, script));
-    symlinkSync(resolve("ci"), join(dir, "ci"));
+    for (const path of [script, "scripts/leaderboard-gate.sh", "ci", "lib"]) {
+      symlinkSync(resolve(path), join(dir, path));
+    }
     script = join(dir, script);
     const jobs = { name: "two-web-jobs-production", exports: jobsExports };
     writeFileSync(join(dir, "wrangler.jobs.jsonc"), JSON.stringify({ env: { production: jobs } }));
@@ -148,6 +149,18 @@ globalThis.fetch = async (url, { headers, method = "GET" }) => {
 `,
   );
   command(
+    "curl",
+    `#!/bin/sh
+case "$*" in
+  *--dump-header*) printf 'HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n' ;;
+  */leaderboards/discord-sync*)
+    ver="\${*#*production=\\"}"
+    ver="\${ver%%\\"*}"
+    printf 'HTTP/2 200 \\r\\nX-Worker-Version-Id: %s\\r\\n\\r\\n{"list":"2026-12-20T09:00:00.000000Z"}\\n' "$ver" ;;
+esac
+`,
+  );
+  command(
     "node",
     `#!/bin/sh
 case "$1" in
@@ -167,6 +180,7 @@ case "$1" in
     exit 0 ;;
   ci/web-secret-updates.mjs|ci/check-jobs-classes.mjs) exec "${process.execPath}" --import "${dir}/cloudflare.mjs" "$@" ;;
   -e | ci/check-production-secrets.mjs | ci/gradual-promote/gradual-promote.mjs) exec "${process.execPath}" "$@" ;;
+  ci/check-jobs-secrets.mjs) exit 0 ;;
   bin/smoke.mjs) echo "smoke $*"; exit "\${SMOKE_STATUS:-0}" ;;
   ci/db-migrate.mjs) exit "\${MIGRATE_STATUS:-0}" ;;
 esac
@@ -176,7 +190,13 @@ esac
     writeFileSync(calls, "");
     const result = spawnSync("bash", args, {
       encoding: "utf8",
-      env: { PATH: `${bin}:${process.env.PATH}`, CALLS: calls, STATE: state, ...env },
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        CALLS: calls,
+        STATE: state,
+        ...(jobsExports && { NODE_OPTIONS: "--preserve-symlinks-main" }),
+        ...env,
+      },
     });
     const made = readFileSync(calls, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
     const wrangler = made
@@ -310,6 +330,7 @@ describe("production Jobs Durable Object classes", () => {
     });
     expect(run.status, run.output).toBe(0);
     expect(run.upload).toBeDefined();
+    expect(run.moves[0]).toContain(`${PREV}@100 ${NEW}@0`);
   });
 
   it.each([
@@ -337,6 +358,7 @@ describe("operation=rotate-web-secrets", () => {
       ]),
     );
     expect(run.moves).toEqual([
+      expect.stringContaining(`${PREV}@100 ${NEW}@0`),
       expect.stringContaining(`${PREV}@95 ${NEW}@5`),
       expect.stringContaining(`${PREV}@50 ${NEW}@50`),
       expect.stringContaining(`${NEW}@100`),

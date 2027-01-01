@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import app from "./app";
+import { noHiddenMembers } from "./helpers/bot-reads";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { loadMembersBoardData } from "../src/kit-members";
@@ -67,6 +68,7 @@ function boardHarness(
     SESSION_SECRET,
     SESSION_STORE: sessions,
     ADMIN_DB: db as unknown as Db,
+    BOT_READS: noHiddenMembers(),
     DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
   } as unknown as Env;
 
@@ -319,7 +321,10 @@ describe("savable games: Kit member-board load (seam)", () => {
         expect.objectContaining({ boardKey: "members", resultCount: 3 }),
         undefined,
       );
-      expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+      expect(setHeaders).toHaveBeenCalledWith({
+        "cache-control": "private, no-store",
+        "x-leaderboard-hides": "website+discord+analytics+support",
+      });
     },
   );
 
@@ -380,7 +385,10 @@ describe("savable games: Kit member-board load (seam)", () => {
     expect(refusedRanking).not.toHaveBeenCalled();
     expect(queueBoardViewFn).not.toHaveBeenCalled();
     expect(setHeaders).toHaveBeenCalledTimes(1);
-    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    expect(setHeaders).toHaveBeenCalledWith({
+      "cache-control": "private, no-store",
+      "x-leaderboard-hides": "website+discord+analytics+support",
+    });
   });
 
   it("admits D&D but refuses control-bearing twins with 400 before any read", async () => {
@@ -419,6 +427,7 @@ describe("savable games: Kit member-board load (seam)", () => {
       expect(setHeaders, JSON.stringify(raw)).toHaveBeenCalledTimes(1);
       expect(setHeaders, JSON.stringify(raw)).toHaveBeenCalledWith({
         "cache-control": "private, no-store",
+        "x-leaderboard-hides": "website+discord+analytics+support",
       });
     }
   });

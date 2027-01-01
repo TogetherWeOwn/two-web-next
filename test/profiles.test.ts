@@ -7,14 +7,18 @@
 
 import { sql } from "drizzle-orm";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import type { Sql } from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { createWebV1Fixture } from "./helpers/web-v1-fixture";
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
-import { LEADERBOARD_SYNC_COPY } from "../src/profiles/leaderboard-preference";
+import mountedApp from "./app";
+import { confirmedDiscordList, KIT_DISCORD_SYNC_ROUTE } from "../src/leaderboards/discord-sync";
+import { LEADERBOARD_SYNC_PENDING } from "../src/profiles/leaderboard-preference";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
 import { writeKitProfile } from "../src/profiles/kit-write";
@@ -803,9 +807,14 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       BOT_SHARED_SECRET: "fixture-only-profile-bot-signing-key",
       LEADERBOARD_SYNC_ENABLED: "1",
     };
+    let botHides = false;
     const send = vi
       .fn<typeof fetch>()
-      .mockRejectedValueOnce(new Error("upstream transport failed"))
+      .mockImplementationOnce(async (_, init) => {
+        // Discord's side saves the hide and the reply never arrives.
+        botHides = JSON.parse(String(init?.body)).opted_out;
+        throw new Error("upstream transport failed");
+      })
       .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: true } }))
       .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: false } }));
     vi.stubGlobal("fetch", send);
@@ -848,7 +857,8 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         message,
       });
     };
-    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncPending);
+    await expectSyncStatus(LEADERBOARD_SYNC_PENDING);
+    expect(botHides).toBe(true);
     expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(true);
     const show = new URLSearchParams({
       _method: "PATCH",
@@ -874,19 +884,91 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
     expect(requests[1]?.nonce).not.toBe(requests[0]?.nonce);
     expect(requests[2]?.key).not.toBe(requests[1]?.key);
 
+    // Never applied this time, and the member reads the same words.
     send.mockResolvedValueOnce(
       Response.json(
         { ok: false, error: { code: "action_not_allowed", message: "Disabled", retryable: false } },
         { status: 403 },
       ),
     );
-    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
-    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
+    await expectSyncStatus(LEADERBOARD_SYNC_PENDING);
+    await expectSyncStatus(LEADERBOARD_SYNC_PENDING);
     await db.update(profiles).set({
       leaderboardSync: { optedOut: false, key: crypto.randomUUID(), expiresAt: 0 },
     });
     expect(await kit(hide)).toMatchObject({ status: 200 });
     expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it("stops vouching for Discord's list the moment a choice is saved, until a list holds it", async ({
+    onTestFinished,
+  }) => {
+    const { sessions } = await setup();
+    const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+    const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("bot unreachable"));
+    vi.stubGlobal("fetch", send);
+    onTestFinished(async () => {
+      vi.unstubAllGlobals();
+      await bot.dispose();
+    });
+    await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, web_list text, web_hides_digest text)`;
+    const list = "2026-12-20T00:00:00.000000Z";
+    const discordHolds = async (...ids: string[]) => {
+      await bot.sql`delete from web_v1.leaderboard_visibility`;
+      await bot.sql`insert into web_v1.leaderboard_visibility
+        values (${env.DISCORD_GUILD_ID}, ${list}, encode(sha256(convert_to(${ids.join()}, 'UTF8')), 'hex'))`;
+    };
+    const read = { begin: (run: (tx: unknown) => unknown) => run(bot.sql) } as unknown as Sql;
+    const confirmed = (guild = env.DISCORD_GUILD_ID) =>
+      confirmedDiscordList(fixture.client, read, guild);
+    const save = async (hide: boolean, direct: string) => {
+      const result = await writeKitProfile(
+        new Request(`${APP_URL}/members/${ALICE.userId}`, {
+          method: "PATCH",
+          headers: {
+            cookie: await cookieFor(sessions, ALICE),
+            origin: APP_URL,
+            accept: "application/json",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ games: [], leaderboard_opt_out: hide }),
+        }),
+        {
+          ...env,
+          ADMIN_DB: db,
+          SESSION_STORE: sessions,
+          BOT_ENDPOINT_URL: "https://bot.example.test",
+          BOT_KEY_ID: "profile-fixture",
+          BOT_SHARED_SECRET: "fixture-only-profile-bot-signing-key",
+          LEADERBOARD_SYNC_ENABLED: direct,
+        } as Env,
+        undefined,
+        { throttle: async () => ({ limited: false }) },
+      );
+      return (result as { status: number }).status;
+    };
+
+    for (const [direct, status] of [
+      ["", 200],
+      ["1", 503],
+    ] as const) {
+      await discordHolds();
+      expect(await confirmed()).toBe(list);
+      expect(await save(true, direct)).toBe(status);
+      expect(await confirmed()).toBeNull();
+      await discordHolds(ALICE.userId);
+      expect(await confirmed()).toBe(list);
+      await expect(confirmed("999999999999999999")).rejects.toThrow("not belong to this server");
+      expect(await save(false, "")).toBe(200);
+      expect(await confirmed()).toBeNull();
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+
+    // route-inventory: GET /leaderboards/discord-sync
+    const unread = await mountedApp.request(KIT_DISCORD_SYNC_ROUTE.path, {}, env);
+    expect(unread.status).toBe(503);
+    expect(unread.headers.get("cache-control")).toBe("no-store");
+    expect(await unread.json()).toEqual({ list: null, request_id: expect.any(String) });
   });
 
   it("a throwing sink with real profile rows refuses the read (503)", async () => {

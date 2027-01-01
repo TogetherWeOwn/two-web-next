@@ -6,6 +6,7 @@ import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
+import { noHiddenMembers } from "./helpers/bot-reads";
 import { events, rsvps } from "../src/db/admin-schema";
 import { joinAttempts, profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
@@ -233,6 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member leaderboard (agent-testdb)", 
         return db;
       },
       SESSION_STORE: store,
+      BOT_READS: noHiddenMembers(),
       DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
     } as unknown as Env;
   });

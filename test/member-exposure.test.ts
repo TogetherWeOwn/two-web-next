@@ -116,6 +116,7 @@ const OTHER_READS = [
   "/api/public/community",
   "/api/public/join",
   "/openapi.json",
+  "/leaderboards/discord-sync",
 ];
 function assertReadInventory(routes: readonly { method: string; path: string }[]) {
   const reads = routes

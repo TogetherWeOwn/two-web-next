@@ -313,6 +313,7 @@ What a run does, in order: builds the Kit Worker and the minified assets, checks
 Worker secret names and the moderator config, uploads web and Jobs versions without
 changing traffic, checks recovery and the fallback, applies migrations
 ([Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
+requires at 0% traffic that the [bot withholds its boards](#leaderboard-gate),
 promotes `two-web-next-production` 5% → 50% → 100% with a smoke check and a live error-rate check
 at every step, then deploys the alert Tail Worker and the Jobs Worker. If a promotion
 step or check fails, the script tries to restore the version that was live before. That
@@ -656,6 +657,78 @@ release that predates `PrivacyEdge`. Detach removes only the privacy edge Worker
 confirms the published policy still renders on the apex. If Cloudflare reports
 the Worker or route is already absent, detach logs that result and still runs
 the document check. Other deletion errors stop the step.
+
+### Leaderboard gate
+
+Web versions from before `src/leaderboards/gate.ts` show members who hid
+themselves in Discord, opted out of analytics or asked staff to hide them. The
+gate is a small Worker, `two-web-leaderboard-gate-production`, that stays on
+`togetherweown.com/leaderboards/members*` for good. It asks the app, and passes
+the answer only if that answer itself says that every kind of hide was applied.
+Anything else, including an error or no answer, becomes a private, uncached 503
+that names nobody and keeps the viewer signed in. There is one exception, until the
+bot's migration 0511: after each older answer the gate reads the bot's database, and
+passes that answer on only while 0511 has not run there. So the commit of 0511 closes
+the older boards of both services at once, and nothing in this site's database changes.
+It reads the whole answer first, so nothing looked up after that commit gets out. An answer over 2 MiB, or one that breaks off is withheld, and so is one whose database read fails or names another server. It does not look at which
+version is deployed, so an automatic rollback, `wrangler rollback`, a merged
+revert and a split between two versions need no extra step. The board returns by
+itself when a version that applies every hide answers.
+
+`scripts/deploy.sh` attaches the gate and checks it on the public site before the
+first migration and before any traffic moves. If that fails, the deploy stops
+there with the old version still live. `scripts/leaderboard-gate.sh verify`
+repeats the check at any time and changes nothing.
+
+The deploy then puts the new version at 0% traffic, where only a request that names
+it reaches it, and asks it for `/leaderboards/discord-sync`. The answer comes from this server's row in a
+bot view that cannot exist before the bot's migration 0511. From that migration on, no
+bot version, old or new, shows its boards without every hide. Without the answer the
+deploy stops, tries to restore the old version and moves no visitor traffic to the new one. Every
+deploy checks this, so one also stops while the bot's database cannot be read.
+
+Read `x-leaderboard-gate` on `curl -sI https://togetherweown.com/leaderboards/members`:
+
+| Value | Meaning |
+| --- | --- |
+| `passed` | The app vouched for this answer. It can still be the app's own 503 while hides are unknown. |
+| `waiting` | The app cannot vouch, and the bot's migration 0511 has not run. The board is as it was before the rollout. |
+| `withheld` | The app that answered cannot vouch, or before 0511 the gate cannot read the bot's database. Expected after a rollback. Roll forward. |
+| absent | The gate is not in front. The board may show hidden members. Run `scripts/leaderboard-gate.sh attach` from a checkout of `main`, and do not merge the bot until `verify` passes. |
+
+Never delete the gate Worker or its route. When another kind of hide is added,
+change the value in `src/leaderboards/gate.ts` in the same change, so that versions
+without it stay withheld.
+
+First rollout: merge and deploy this website first (on a `production-*` tag). **That deploy stops on purpose** with "The
+bot is not confirmed to withhold its leaderboards". The gate is then on and answers
+`waiting`, the old website still serves everyone, and both services are as they were.
+Merge and deploy the bot. Its 0511 closes the older boards of both in one commit. Let the
+operator apply its views and role plan, then tag and start `Deploy production` again. There is no
+deadline between these steps. Until the last one, every other deploy from `main` stops
+at the same place, so a website fix needed in between has to revert this change first.
+The gate stays on through that. Never move traffic to the new version by hand. Follow
+"Leaderboard hides" in the two-bot-next runbook for the whole order, and for rolling
+the bot back.
+
+If a deploy fails, leave the gate on. Check which version serves first. When the
+check or the promotion failed, the script tries to restore the old one; verify it rather
+than assuming it succeeded. When the runner died,
+two versions can still be deployed: put the old one back with `wrangler rollback`
+before you deploy again. When the Tail or Jobs step failed, the new one stays live, and
+its hides list may not run until the deploy passes.
+
+The gate covers this board only. The bot asks `/leaderboards/discord-sync` before
+every `/leaderboard` and `/rank`, and older website versions do not have it. While
+one serves, also for part of the traffic, Discord's boards answer "unavailable"
+and sending the list again does not help. They return when a version with that
+route serves everyone.
+
+Two other things make a leaderboard unavailable on purpose. The boards here stay
+withheld until staff confirm that earlier support hides are recorded ("Confirm
+support coverage" in the two-bot-next runbook). Discord's boards stay withheld while
+`/leaderboards/discord-sync` answers `{"list":null}` or fails, which means a choice
+saved here has not reached the bot. The next 10-minute run of the jobs Worker sends it.
 
 ### Shared production window with TWO bot
 

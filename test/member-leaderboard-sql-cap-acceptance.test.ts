@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
+import { noHiddenMembers } from "./helpers/bot-reads";
 import { events, rsvps } from "../src/db/admin-schema";
 import { adminSchema, schema } from "../src/db/index";
 import { profiles, users } from "../src/db/schema";
@@ -134,6 +135,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           return db;
         },
         SESSION_STORE: store,
+        BOT_READS: noHiddenMembers(),
         DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       } as unknown as Env;
 
@@ -225,7 +227,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("answers the ranking from a bounded GROUP BY + COUNT + LIMIT statement", async () => {
       queries = [];
-      const ranked = await loadMemberRanking(countedDb, sept(), null);
+      const ranked = await loadMemberRanking(countedDb, [], sept(), null);
       expect(ranked.length).toBeGreaterThan(0);
       const aggregated = queries.filter(
         (q) => /group\s+by/i.test(q) && /count\s*\(/i.test(q) && /\blimit\b/i.test(q),
@@ -235,7 +237,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("caps the ranking at 100 with the cap-boundary tie broken by user id", async () => {
-      const ranked = await loadMemberRanking(db, sept(), null);
+      const ranked = await loadMemberRanking(db, [], sept(), null);
       expect(ranked).toHaveLength(OVERALL_CAP);
       expect(ranked[0]).toEqual({ userId: memberId(0), username: memberName(0), count: 130 });
       for (let i = 1; i < ranked.length; i++) {
@@ -256,13 +258,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("keeps exact going-only, published-only, game-filtered counts (control)", async () => {
-      const ranked = await loadMemberRanking(db, sept(), null);
+      const ranked = await loadMemberRanking(db, [], sept(), null);
       const byId = new Map(ranked.map((r) => [r.userId, r]));
       expect(byId.get(memberId(0))?.count).toBe(130);
       expect(byId.get(memberId(5))?.count).toBe(125);
       expect(byId.has(OPTOUT_ID)).toBe(false);
       expect(byId.has(NONMEMBER_ID)).toBe(false);
-      const go = await loadMemberRanking(db, sept(), "go");
+      const go = await loadMemberRanking(db, [], sept(), "go");
       expect(go).toEqual([
         { userId: GO_IDS[0]!, username: "zxq-cap-go0", count: 2 },
         { userId: GO_IDS[1]!, username: "zxq-cap-go1", count: 1 },

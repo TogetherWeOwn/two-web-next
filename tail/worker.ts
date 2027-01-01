@@ -375,6 +375,7 @@ export const ALERT_ROUTES = new Set([
   "/join/callback",
   "/join/discord",
   "/join.md",
+  "/leaderboards/discord-sync",
   "/leaderboards/members",
   "/llms.txt",
   "/login",
@@ -404,7 +405,7 @@ export const ALERT_ROUTES = new Set([
   "/version",
 ]);
 const JOB_NAMES = new Set(["SyncEventToDiscord", "CallInternalAction", "AlertProbe"]);
-const SCHEDULED_JOBS = new Set(["events:reconcile", "model:prune"]);
+const SCHEDULED_JOBS = new Set(["events:reconcile", "leaderboard:hides", "model:prune"]);
 const EXCEPTION_CLASS = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export type AlertSummary = {

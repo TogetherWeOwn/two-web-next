@@ -11,6 +11,8 @@ export const PROFILE_ERROR_IDS: Record<ProfileField, string> = {
   timezone: "profile-timezone-error",
   leaderboard_opt_out: "profile-leaderboard-opt-out-error",
 };
+export const LEADERBOARD_HINT =
+  "Ticking this hides you from the leaderboards here and on Discord. Unticking clears only this choice. You may still be hidden if you hid yourself on Discord, opted out of analytics there, or a moderator hid you at your request. A saved change normally reaches Discord within about 10 minutes and can take longer.";
 export const PROFILE_TIMEZONE_HELP_ID = "profile-timezone-help";
 export const profileFieldForErrorKey = (key: string): ProfileField | null =>
   key === "bio"

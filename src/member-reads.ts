@@ -20,6 +20,8 @@ export type NonSensitiveRead =
   | "activity-log"
   | "affiliate-programs"
   | "join-funnel"
+  | "leaderboard-hides"
+  | "leaderboard-hides-revision"
   | "going-counts"
   | "roster-count"
   | "search-widget"

@@ -143,7 +143,7 @@ export async function createEmberCapture(input: {
     const joins = await loadJoinsGrid(fixture.db, all);
     assert.equal(joins.total, manifest.aggregates.joins.successfulAttempts);
     assert.equal(joins.eventCount, manifest.aggregates.joins.allTimeEventCount);
-    const leaderboard = await loadMemberRanking(fixture.db, all, null);
+    const leaderboard = await loadMemberRanking(fixture.db, [], all, null);
     assert.deepEqual(
       leaderboard.map(({ userId, count }) => ({ userId, count })),
       manifest.aggregates.leaderboard.allTime,

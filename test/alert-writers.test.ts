@@ -113,7 +113,7 @@ const world = (): World => ({
 });
 
 /** What the scripts deploy whole. Web and Jobs are never among them. */
-const DEPLOYS = ["tail/wrangler.jsonc"];
+const DEPLOYS = ["tail/wrangler.jsonc", "edge/wrangler.leaderboard-gate.jsonc"];
 const JOBS_CONFIG = "wrangler.jobs.jsonc";
 const stub = `#!${process.execPath}
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -194,6 +194,20 @@ url="\${!#}"
 for arg in "\${@:1:$#-1}"; do case "$arg" in http*) url=several; esac; done
 case "$url" in
   "$CLOUDFLARE_API_BASE_URL"/*) exec /usr/bin/curl "$@";;
+  https://togetherweown.com/leaderboards/discord-sync)
+    answer="$(/usr/bin/curl -s "$CLOUDFLARE_API_BASE_URL/leaderboard-bot")"
+    [ -n "$answer" ] || exit 22
+    ver=""
+    for arg in "$@"; do
+      case "$arg" in
+        Cloudflare-Workers-Version-Overrides:*) ver="\${arg#*production=\\"}"; ver="\${ver%%\\"*}" ;;
+      esac
+    done
+    printf 'HTTP/2 200 \\r\\nX-Worker-Version-Id: %s\\r\\n\\r\\n%s\\n' "$ver" "$answer"
+    exit 0;;
+  https://togetherweown.com/*)
+    printf 'HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n'
+    exit 0;;
 esac
 echo "curl $*" >> "$STUB_LIVE"
 exit 97
@@ -260,6 +274,7 @@ describe("the scripts that move a Worker version", () => {
   let healthy: (versions: string) => boolean | "killed" | Promise<boolean | "killed"> = () => true;
   /** Runs while the release applies its migrations. */
   let migrating: () => void | Promise<void>;
+  let botProbe: () => string | Promise<string> = () => '{"list":"2026-12-20T09:00:00.000000Z"}';
   /** Runs when the release has built the app, before the upload. */
   let built: () => void | Promise<void>;
   /** Runs when web has finished, before the Jobs deploy. */
@@ -283,11 +298,13 @@ describe("the scripts that move a Worker version", () => {
     onSwitch = () => {};
     healthy = () => true;
     migrating = built = webDone = looking = () => {};
+    botProbe = () => '{"list":"2026-12-20T09:00:00.000000Z"}';
     cloudflare = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const file = join(temp, "world.json");
       if (request.url === "/smoke") return response.end(String(await healthy(served())));
+      if (request.url === "/leaderboard-bot") return response.end(await botProbe());
       if (request.url === "/built") {
         await built();
         return response.end();
@@ -970,6 +987,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       return false;
     };
   };
+  const PROBE = "3@100 7@0";
   const STEPS = ["3@95 7@5", "3@50 7@50", "7@100"];
 
   /** Cloudflare makes a switch now that it had left without an answer. */
@@ -995,12 +1013,71 @@ echo "node $1 $2" >> "$STUB_LOG"
     const r = await release({ RUNNER_TEMP: temp });
     expect(r.status, r.output).toBe(0);
     // A 0% probe also writes the previous version at 100% and must use the release gate.
-    expect(r.log).not.toMatch(/past the gate: (?!deploy tail\/)/);
-    expect(switches).toEqual(STEPS);
+    expect(r.log).not.toMatch(/past the gate: (?!deploy (?:tail|edge)\/)/);
+    expect(r.log).toContain("deploy edge/wrangler.leaderboard-gate.jsonc");
+    expect(r.log).toContain("deploy tail/wrangler.jsonc");
+    expect(r.log).toContain("deploy wrangler.jobs.jsonc");
+    expect(r.log).toContain("triggers deploy wrangler.jobs.jsonc");
+    expect(r.log).toContain("node ci/alert-writers.mjs settle");
+    expect(switches).toEqual([PROBE, ...STEPS]);
     expect(await openSwitches(fixture.client)).toEqual([]);
     expect((await afterScript()).output).toContain("Nothing to take back");
     expect((await recover()).output).toContain("Nothing to take back");
     expect(served()).toBe("7@100");
+  }, 60_000);
+
+  it("refuses the 0% probe step after an operator rollback during migrations", async () => {
+    watch();
+    let gateAttached = false;
+    migrating = async () => {
+      // operatorMovesTo runs a nested stubbed command, which resets STUB_LOG.
+      gateAttached = readFileSync(join(temp, "log"), "utf8").includes(
+        "deploy edge/wrangler.leaderboard-gate.jsonc",
+      );
+      await operatorMovesTo(2);
+    };
+    const r = await release({ RUNNER_TEMP: temp });
+    expect(r.status).toBe(1);
+    expect(r.output).toContain("Another command has moved web since");
+    expect(switches).toEqual(["2@100"]);
+    expect(served()).toBe("2@100");
+    expect(await openSwitches(fixture.client)).toEqual([]);
+    expect(gateAttached).toBe(true);
+  }, 60_000);
+
+  it("withdraws instead of overwriting an operator rollback made during the 0% bot check", async () => {
+    watch();
+    let moved = false;
+    let gateAttached = false;
+    botProbe = async () => {
+      if (!moved) {
+        moved = true;
+        // operatorMovesTo runs a nested stubbed command, which resets STUB_LOG.
+        gateAttached = readFileSync(join(temp, "log"), "utf8").includes(
+          "deploy edge/wrangler.leaderboard-gate.jsonc",
+        );
+        await operatorMovesTo(2);
+      }
+      return "";
+    };
+    const r = await release({ RUNNER_TEMP: temp });
+    expect(r.status).toBe(1);
+    expect(r.output).toContain("Another command has moved web since");
+    expect(switches).toEqual([PROBE, "2@100"]);
+    expect(served()).toBe("2@100");
+    expect(await openSwitches(fixture.client)).toEqual([]);
+    expect(gateAttached).toBe(true);
+  }, 60_000);
+
+  it("rolls back the 0% probe step when the bot gate check fails and keeps the leaderboard gate", async () => {
+    watch();
+    botProbe = () => "";
+    const r = await release({ RUNNER_TEMP: temp });
+    expect(r.status).toBe(1);
+    expect(switches).toEqual([PROBE, "3@100"]);
+    expect(served()).toBe("3@100");
+    expect(await openSwitches(fixture.client)).toEqual([]);
+    expect(r.log).toContain("deploy edge/wrangler.leaderboard-gate.jsonc");
   }, 60_000);
 
   it.each([
@@ -1014,7 +1091,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       failsAt(share);
       const r = await release();
       expect(r.status).toBe(1);
-      expect(switches).toEqual([...STEPS.slice(0, steps), "3@100"]);
+      expect(switches).toEqual([PROBE, ...STEPS.slice(0, steps), "3@100"]);
       expect(served()).toBe("3@100");
       // Back again, the database learns from the deployment list what happened.
       link.returns();
@@ -1022,7 +1099,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       expect(again.status, again.output).toBe(0);
       expect((await resolve(current())).status).toBe(0);
       expect(await openSwitches(fixture.client)).toEqual([]);
-      expect(switches).toHaveLength(steps + 1);
+      expect(switches).toHaveLength(steps + 2);
     },
     60_000,
   );
@@ -1066,7 +1143,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       watch();
       failsAt(50);
       await release();
-      expect(switches).toEqual([...STEPS.slice(0, 2), "3@100"]);
+      expect(switches).toEqual([PROBE, ...STEPS.slice(0, 2), "3@100"]);
       link.returns();
       healthy = () => true;
       await nextRelease();
@@ -1087,7 +1164,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     const r = await release();
     expect(r.status).toBe(1);
     expect(r.output).toContain("Another command has moved web since");
-    expect(switches).toEqual(STEPS.slice(0, 2));
+    expect(switches).toEqual([PROBE, ...STEPS.slice(0, 2)]);
     expect((await recover()).status).toBe(0);
     expect(served()).toBe("2@100");
     expect(await openSwitches(fixture.client)).toEqual([]);
@@ -1099,7 +1176,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     failsAt(5);
     const r = await release({ STUB_MOVED: moved(2) });
     expect(r.output).toContain("Another command has moved web since");
-    expect(switches).toEqual([STEPS[0]]);
+    expect(switches).toEqual([PROBE, STEPS[0]]);
     expect(served()).toBe("2@100");
     link.returns();
     // The same for a release that died and is taken back later.
@@ -1130,7 +1207,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     };
     expect((await release()).status).toBe(1);
     // The version before serves by a decision of its own, so nothing is sent over it.
-    expect(switches).toEqual([STEPS[0]]);
+    expect(switches).toEqual([PROBE, STEPS[0]]);
     expect(served()).toBe("3@100");
   }, 60_000);
 
@@ -1153,7 +1230,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     failsAt(5);
     const r = await release();
     expect(r.status).toBe(1);
-    expect(switches).toEqual([STEPS[0], "3@100 answered 502"]);
+    expect(switches).toEqual([PROBE, STEPS[0], "3@100 answered 502"]);
     expect(served()).toBe("3@95 7@5");
     // The process is gone. A new one waits for the database, then takes web back once.
     watch();
@@ -1177,7 +1254,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     failsAt(50);
     const r = await release();
     expect(r.output).toContain(`web serves ${uuid(3)}`);
-    expect(switches).toEqual([...STEPS.slice(0, 2), "3@100"]);
+    expect(switches).toEqual([PROBE, ...STEPS.slice(0, 2), "3@100"]);
   }, 60_000);
 
   /** A release that died at 5 percent, for example with its machine. */
@@ -1230,7 +1307,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     const next = JSON.stringify(version(8, ""));
     const r = await release({ STUB_UPLOAD: next, ...requestedLast() }, current());
     expect(r.status, r.output).toBe(0);
-    expect(switches).toEqual(["3@100", "3@95 8@5", "3@50 8@50", "8@100"]);
+    expect(switches).toEqual(["3@100", "3@100 8@0", "3@95 8@5", "3@50 8@50", "8@100"]);
   }, 60_000);
 
   it("does not wait for a step that Cloudflare lists although its answer was lost", async () => {
@@ -1238,11 +1315,11 @@ echo "node $1 $2" >> "$STUB_LOG"
       status = versions === STEPS[0] ? 502 : 200;
     });
     expect((await release()).status).toBe(1);
-    expect(switches).toEqual([STEPS[0], "3@100"]);
+    expect(switches).toEqual([PROBE, STEPS[0], "3@100"]);
     const r = await recover(NEW, "--wait");
     expect(r.output).toContain("landed as deployment");
     expect(await openSwitches(fixture.client)).toEqual([]);
-    expect(switches).toHaveLength(2);
+    expect(switches).toHaveLength(3);
   }, 60_000);
 
   it.each([
@@ -1317,7 +1394,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     expect(at("\ndeploy wrangler.jobs.jsonc")).toBeLessThan(at("triggers deploy"));
     expect(r.log.match(/ci\/db-migrate\.mjs apply/g)).toHaveLength(1);
     expect(r.log).not.toMatch(/past the gate: --env/);
-    expect(switches).toEqual(STEPS);
+    expect(switches).toEqual([PROBE, ...STEPS]);
   }, 60_000);
 
   it("does not start over a move that was made during the migrations", async () => {
@@ -1492,7 +1569,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     watch();
     failsAt(50, false);
     await release({}, current());
-    expect(switches).toEqual([...STEPS.slice(0, 2), "3@100"]);
+    expect(switches).toEqual([PROBE, ...STEPS.slice(0, 2), "3@100"]);
     expect(await settlesSavedAlert()).toBe(true);
   }, 60_000);
 
@@ -1600,7 +1677,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       // The next step of the deploy job.
       const back = await afterScript();
       expect(back.status, back.output).toBe(0);
-      expect(switches).toEqual([...STEPS, "3@100"]);
+      expect(switches).toEqual([PROBE, ...STEPS, "3@100"]);
       await minutesPass(16);
       await looksEndAt(3, []);
       expect(await openSwitches(fixture.client)).toEqual([]);
@@ -1660,7 +1737,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       expect((await release({ RUNNER_TEMP: temp, ...network?.through })).status).toBe(1);
       await network?.arrives();
       expect((await afterScript()).status).toBe(1);
-      expect(switches).toEqual(STEPS);
+      expect(switches).toEqual([PROBE, ...STEPS]);
       link.returns();
       await minutesPass(16);
       await looksEndAt(last, moves);
@@ -1683,7 +1760,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       };
       expect((await afterScript()).status).toBe(0);
       if (when.startsWith("after")) await arrives();
-      expect(switches).toEqual([...STEPS, "3@100"]);
+      expect(switches).toEqual([PROBE, ...STEPS, "3@100"]);
       // Only the failed release came after the rollback was decided.
       await minutesPass(16);
       landsLate();
@@ -1740,7 +1817,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     // Without the database only the recorded way back can take web off the failed release.
     const back = await afterScript();
     expect(back.status, back.output).toBe(0);
-    expect(switches).toEqual([STEPS[0], STEPS[1], "2@100", "3@100"]);
+    expect(switches).toEqual([PROBE, STEPS[0], STEPS[1], "2@100", "3@100"]);
     link.returns();
     await minutesPass(16);
     await looksEndAt(2);
@@ -1781,7 +1858,7 @@ echo "node $1 $2" >> "$STUB_LOG"
         return true;
       };
       await staysStopped(await release({ RUNNER_TEMP: temp }));
-      expect(switches).toEqual(STEPS.slice(0, share === 5 ? 1 : 2));
+      expect(switches).toEqual([PROBE, ...STEPS.slice(0, share === 5 ? 1 : 2)]);
       await minutesPass(16);
       const look = await scheduledLook();
       expect(look.status, look.output).toBe(0);
@@ -1801,7 +1878,7 @@ echo "node $1 $2" >> "$STUB_LOG"
         return true;
       };
       await staysStopped(await release({ RUNNER_TEMP: temp }));
-      expect([served(), switches]).toEqual([STEPS[1], [STEPS[0]]]);
+      expect([served(), switches]).toEqual([STEPS[1], [PROBE, STEPS[0]]]);
       await minutesPass(16);
       await refuses("No release is known that did this");
     },
@@ -1820,7 +1897,7 @@ echo "node $1 $2" >> "$STUB_LOG"
         return true;
       };
       await staysStopped(await release({ RUNNER_TEMP: temp }));
-      expect(switches).toEqual([STEPS[0], `${n}@100`]);
+      expect(switches).toEqual([PROBE, STEPS[0], `${n}@100`]);
       await minutesPass(16);
       await looksEndAt(n, []);
     },
@@ -1863,8 +1940,8 @@ echo "node $1 $2" >> "$STUB_LOG"
       return dies ? "killed" : true;
     };
     if (MOMENTS.indexOf(moment) < 2) return [];
-    if (step === "7@100") return STEPS;
-    return [...STEPS.slice(0, STEPS.indexOf(step!) + 1), "3@100"];
+    if (step === "7@100") return [PROBE, ...STEPS];
+    return [PROBE, ...STEPS.slice(0, STEPS.indexOf(step!) + 1), "3@100"];
   };
 
   it.each(MOMENTS)(
@@ -1990,7 +2067,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     const r = await release({ RUNNER_TEMP: temp });
     expect(r.status).toBe(1);
     expect(r.output).toContain("Nobody can tell whether somebody moved web by hand.");
-    expect([served(), switches]).toEqual(["3@100", [STEPS[0], "2@100", "3@100"]]);
+    expect([served(), switches]).toEqual(["3@100", [PROBE, STEPS[0], "2@100", "3@100"]]);
     link.returns();
     lists = asAsked;
     await minutesPass(16);
@@ -2007,7 +2084,10 @@ echo "node $1 $2" >> "$STUB_LOG"
     await looksEndAt(3, []);
     healthy = () => true;
     await nextRelease();
-    expect([served(), switches]).toEqual(["8@100", ["3@95 8@5", "3@50 8@50", "8@100"]]);
+    expect([served(), switches]).toEqual([
+      "8@100",
+      ["3@100 8@0", "3@95 8@5", "3@50 8@50", "8@100"],
+    ]);
     expect(await openSwitches(fixture.client)).toMatchObject([{ version: uuid(2) }]);
     await minutesPass(16);
     landsLate();
@@ -2079,7 +2159,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       const r = await release({ RUNNER_TEMP: temp });
       expect(r.output).toContain("Another command has moved web since");
       expect((await afterScript()).status).toBe(0);
-      expect([served(), switches]).toEqual([`${n}@100`, [...STEPS.slice(0, 2), `${n}@100`]]);
+      expect([served(), switches]).toEqual([`${n}@100`, [PROBE, ...STEPS.slice(0, 2), `${n}@100`]]);
       await minutesPass(16);
       landsLate();
       await looksEndAt(n, moves);
@@ -2096,7 +2176,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     });
     const r = await release();
     expect(r.status, r.output).toBe(0);
-    expect(switches).toEqual(STEPS);
+    expect(switches).toEqual([PROBE, ...STEPS]);
   }, 60_000);
 
   it("stops at a rollback of Jobs without an answer", async () => {
@@ -2633,7 +2713,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     };
     const r = await release();
     expect(r.output).toContain(BY_HAND);
-    expect(switches).toEqual([STEPS[0], "2@100", STEPS[1], "3@100"]);
+    expect(switches).toEqual([PROBE, STEPS[0], "2@100", STEPS[1], "3@100"]);
     expect((await recover(NEW, "--wait")).status).toBe(0);
     await minutesPass(16);
     await looksEndAt(2, []);
@@ -2720,7 +2800,7 @@ echo "node $1 $2" >> "$STUB_LOG"
       expect((await release({ RUNNER_TEMP: temp })).output).toContain("moved web since");
       const back = await afterScript();
       expect(back.status, back.output).toBe(0);
-      expect(switches).toEqual([`${n}@100`]);
+      expect(switches).toEqual([PROBE, `${n}@100`]);
       // The step has a record for each of its two versions, and one for its way back.
       expect(await openSwitches(fixture.client)).toHaveLength(3);
       expect(JSON.parse(readFileSync(join(temp, "web-release.json"), "utf8")).way).toBe("open");
@@ -2742,7 +2822,7 @@ echo "node $1 $2" >> "$STUB_LOG"
   it("takes web off a split that its own step without an answer or a message made", async () => {
     stepGetsNoAnswer(STEPS[1]!, "now");
     expect((await release()).status).toBe(1);
-    expect([served(), switches]).toEqual(["3@100", [...STEPS.slice(0, 2), "3@100"]]);
+    expect([served(), switches]).toEqual(["3@100", [PROBE, ...STEPS.slice(0, 2), "3@100"]]);
     await minutesPass(16);
     await looksEndAt(3, []);
     await nextRelease();
@@ -2787,7 +2867,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     const r = await release();
     expect(r.status).toBe(1);
     expect(r.output).toContain("or a move by somebody else");
-    expect([served(), switches]).toEqual([STEPS[2], STEPS]);
+    expect([served(), switches]).toEqual([STEPS[2], [PROBE, ...STEPS]]);
     await minutesPass(16);
     await refuses("It has no message");
     status = 200;
@@ -2899,7 +2979,7 @@ echo "node $1 $2" >> "$STUB_LOG"
         await minutesPass(16);
         return scheduledLook();
       },
-      ["7@95 8@5", "7@100", "3@100"],
+      ["7@100 8@0", "7@95 8@5", "7@100", "3@100"],
       3,
       2,
     ],
@@ -3326,7 +3406,7 @@ echo "node $1 $2" >> "$STUB_LOG"
     };
     const r = await release();
     expect(r.status, r.output).toBe(0);
-    expect(switches).toEqual(STEPS);
+    expect(switches).toEqual([PROBE, ...STEPS]);
     expect([...new Set(seen)]).toEqual(STEPS);
     await looksEndAt(7, []);
   }, 60_000);

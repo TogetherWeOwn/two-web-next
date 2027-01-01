@@ -35,7 +35,8 @@ const RELATIVE_WINDOW_READ = `
       inner join users on users.id = rsvps.user_id left join profiles on profiles.user_id = rsvps.user_id
       where rsvps.status = 'going' and events.status in ('published', 'past') and users.member = true
         and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false)
-        and events.starts_at >= $2 and events.starts_at < $3 and lower(trim(events.game)) = $4
+        and rsvps.user_id <> all(string_to_array($2, ','))
+        and events.starts_at >= $3 and events.starts_at < $4 and lower(trim(events.game)) = $5
       group by rsvps.user_id, users.username
     ) grouped
   ) ranked where ranked.rank between ranked.viewer_rank - 5 and ranked.viewer_rank + 5
@@ -71,6 +72,24 @@ describe("validateNonSensitiveRead accepts each intended shape", () => {
 
   it("search-widget accepts its fixed aggregate", () => {
     allows("search-widget", SEARCH_WIDGET);
+  });
+
+  it("leaderboard-hides and leaderboard-hides-revision accept only their fixed reads", () => {
+    const hides =
+      "select known.guild_id, rev.hides_revision, hidden.member_id from web_v1.leaderboard_visibility known join web_v1.leaderboard_hide_revision rev on true left join web_v1.leaderboard_hidden_members hidden on true where known.support_hides_confirmed";
+    const revision =
+      "select known.guild_id, rev.hides_revision from web_v1.leaderboard_visibility known join web_v1.leaderboard_hide_revision rev on true where known.support_hides_confirmed";
+    allows("leaderboard-hides", hides);
+    allows("leaderboard-hides-revision", revision);
+    refuses(
+      "leaderboard-hides",
+      hides.replace(" join web_v1.leaderboard_hide_revision rev on true", ""),
+    );
+    refuses("leaderboard-hides-revision", hides);
+    refuses(
+      "leaderboard-hides-revision",
+      revision.replace("where known.support_hides_confirmed", ""),
+    );
   });
 
   it("fixed statements match after whitespace normalization", () => {
@@ -234,7 +253,7 @@ describe("rawMemberOwner", () => {
   it("returns user_id for the relative-board window with and without filters", () => {
     expect(rawMemberOwner(RELATIVE_WINDOW_READ)).toBe("user_id");
     const bare = RELATIVE_WINDOW_READ.replace(
-      "and events.starts_at >= $2 and events.starts_at < $3 and lower(trim(events.game)) = $4",
+      "and events.starts_at >= $3 and events.starts_at < $4 and lower(trim(events.game)) = $5",
       "",
     );
     expect(rawMemberOwner(bare)).toBe("user_id");

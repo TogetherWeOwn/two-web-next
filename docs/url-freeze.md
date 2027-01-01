@@ -262,6 +262,7 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /join/callback` | oauth-state | join: one-click callback |
 | `GET /join/discord` | public | join: OAuth start |
 | `GET /join.md` | public | ai-friendly-md: Discord-handoff Markdown alternate, static TTL, staging noindex |
+| `GET /leaderboards/discord-sync` | public | leaderboards: tells the bot whether its copy of the saved hides is current; no-store, no input, no member data |
 | `GET /leaderboards/members` | member | leaderboards: seasonal member board; guest 302 → OAuth, non-member 403, `?season=`/`?scope=overall\|relative`/`?activity=` else 400 |
 | `GET /llms.txt` | public | ai-friendly-md: assistant index of every Markdown alternate, static TTL, staging noindex |
 | `GET /members` | public | profiles: retired bare path, frozen 404 for every role |

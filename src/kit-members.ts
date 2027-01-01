@@ -13,9 +13,10 @@ import {
 import { parseSeasonParam, type SeasonWindow } from "./hotzones/season";
 import { safeNext } from "./join/service";
 import { SPARKS_FILTER_ERROR } from "./leaderboards/captions";
+import { HIDES_APPLIED } from "./leaderboards/gate";
+import { loadEventsRanking } from "./leaderboards/hidden";
 import {
   boardRows,
-  loadMemberRanking,
   parseActivityParam,
   parseScopeParam,
   type BoardRow,
@@ -37,7 +38,7 @@ export type LoadRanking = (
   game: string | null,
   scope?: "overall" | "relative",
   viewerId?: string,
-) => Promise<RankedMember[]>;
+) => Promise<RankedMember[] | null>;
 
 export type { BoardViewEntry, QueueBoardView, RecordBoardView };
 
@@ -138,7 +139,7 @@ function reportBoardFailure(err: unknown, args: MembersBoardArgs): never {
 }
 
 function refuseWithNoStore(args: MembersBoardArgs, err: Error & { status: number }): never {
-  args.setHeaders({ "cache-control": "private, no-store" });
+  args.setHeaders({ "cache-control": "private, no-store", ...HIDES_APPLIED });
   throw err;
 }
 
@@ -185,7 +186,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
     db = await args.dbForFn({ env: args.env });
     ranked = sparks
       ? await (args.loadSparksRankingFn ?? loadSparksRanking)(args.env, db)
-      : await (args.loadRankingFn ?? loadMemberRanking)(
+      : await (args.loadRankingFn ?? ((...ranking) => loadEventsRanking(args.env, ...ranking)))(
           db,
           season,
           activity.game,
@@ -219,7 +220,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
       args.requestId,
     );
   } catch {}
-  args.setHeaders({ "cache-control": "private, no-store" });
+  args.setHeaders({ "cache-control": "private, no-store", ...(ranked && HIDES_APPLIED) });
   return {
     sparks,
     season: season.label,

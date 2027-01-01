@@ -71,7 +71,7 @@ describe.skipIf(!process.env.DATABASE_URL)("year-0000 seasons resolve against Po
     "loadMemberRanking(%s) resolves empty, never 22008",
     async (raw) => {
       await fixture.reset();
-      await expect(loadMemberRanking(db, windowOf(raw), null)).resolves.toEqual([]);
+      await expect(loadMemberRanking(db, [], windowOf(raw), null)).resolves.toEqual([]);
     },
   );
 
@@ -109,12 +109,12 @@ describe.skipIf(!process.env.DATABASE_URL)("year-0000 seasons resolve against Po
     const joinsZero = await loadJoinsGrid(db, zero);
     expect(joinsZero.total).toBe(0);
     expect(joinsZero.eventCount).toBe(0);
-    await expect(loadMemberRanking(db, zero, null)).resolves.toEqual([]);
+    await expect(loadMemberRanking(db, [], zero, null)).resolves.toEqual([]);
     const one = windowOf("0001");
     const joinsOne = await loadJoinsGrid(db, one);
     expect(joinsOne.total).toBe(1);
     expect(joinsOne.eventCount).toBe(1);
-    const ranked = await loadMemberRanking(db, one, null);
+    const ranked = await loadMemberRanking(db, [], one, null);
     expect(ranked).toEqual([
       { userId: "100000000000000701", username: "zxq-y1k-member", count: 1 },
     ]);
@@ -125,7 +125,7 @@ describe.skipIf(!process.env.DATABASE_URL)("year-0000 seasons resolve against Po
     const { total, eventCount } = await loadJoinsGrid(db, windowOf("0099"));
     expect(total).toBe(0);
     expect(eventCount).toBe(0);
-    await expect(loadMemberRanking(db, windowOf("0099"), null)).resolves.toEqual([]);
+    await expect(loadMemberRanking(db, [], windowOf("0099"), null)).resolves.toEqual([]);
   });
 
   describe("past events keep counting", () => {
@@ -156,14 +156,14 @@ describe.skipIf(!process.env.DATABASE_URL)("year-0000 seasons resolve against Po
 
     it("counts a past event on the overall board", async () => {
       await seed(["past"]);
-      await expect(loadMemberRanking(db, season(), null)).resolves.toEqual([
+      await expect(loadMemberRanking(db, [], season(), null)).resolves.toEqual([
         { userId: MEMBER, username: "zxq-past-member", count: 1 },
       ]);
     });
 
     it("counts a past event on the relative board", async () => {
       await seed(["past"]);
-      await expect(loadMemberRanking(db, season(), null, "relative", MEMBER)).resolves.toEqual([
+      await expect(loadMemberRanking(db, [], season(), null, "relative", MEMBER)).resolves.toEqual([
         { userId: MEMBER, username: "zxq-past-member", count: 1, rank: 1 },
       ]);
     });
@@ -175,10 +175,10 @@ describe.skipIf(!process.env.DATABASE_URL)("year-0000 seasons resolve against Po
 
     it("counts published and past together, never draft or cancelled", async () => {
       await seed(["published", "past", "draft", "cancelled"]);
-      await expect(loadMemberRanking(db, season(), null)).resolves.toEqual([
+      await expect(loadMemberRanking(db, [], season(), null)).resolves.toEqual([
         { userId: MEMBER, username: "zxq-past-member", count: 2 },
       ]);
-      await expect(loadMemberRanking(db, season(), null, "relative", MEMBER)).resolves.toEqual([
+      await expect(loadMemberRanking(db, [], season(), null, "relative", MEMBER)).resolves.toEqual([
         { userId: MEMBER, username: "zxq-past-member", count: 2, rank: 1 },
       ]);
       expect((await loadJoinsGrid(db, season())).eventCount).toBe(2);

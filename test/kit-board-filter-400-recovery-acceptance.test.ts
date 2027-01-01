@@ -270,6 +270,7 @@ describe("Kit board-filter 400 (status kept, no read, no log)", () => {
       expect(setHeaders, filter.label).toHaveBeenCalledTimes(1);
       expect(setHeaders, filter.label).toHaveBeenCalledWith({
         "cache-control": "private, no-store",
+        "x-leaderboard-hides": "website+discord+analytics+support",
       });
     },
   );
@@ -403,7 +404,10 @@ describe("Kit board gating and grammar unchanged", () => {
         expect(setHeaders).not.toHaveBeenCalled();
       } else {
         expect(setHeaders).toHaveBeenCalledTimes(1);
-        expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+        expect(setHeaders).toHaveBeenCalledWith({
+          "cache-control": "private, no-store",
+          "x-leaderboard-hides": "website+discord+analytics+support",
+        });
       }
     }
   });
@@ -444,7 +448,10 @@ describe("Kit board gating and grammar unchanged", () => {
       expect.objectContaining({ boardKey: "members", resultCount: 2 }),
       undefined,
     );
-    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    expect(setHeaders).toHaveBeenCalledWith({
+      "cache-control": "private, no-store",
+      "x-leaderboard-hides": "website+discord+analytics+support",
+    });
   });
 
   it("still numbers the relative window around the viewer", async () => {

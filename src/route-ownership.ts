@@ -71,6 +71,7 @@ import { fetchPublicFallback, type ProtectedPageBoundary } from "./kit-public-fa
 import { PLANNER_PATH } from "./timezone-planner";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
+import { KIT_DISCORD_SYNC_ROUTE } from "./leaderboards/discord-sync";
 
 export type RouteOwner = "kit" | "unmatched";
 
@@ -1308,6 +1309,7 @@ export function kitCoreOpsFamily(appUrl: string): KitApiFamily {
     routes: [
       KIT_UP_ROUTE,
       KIT_VERSION_ROUTE,
+      KIT_DISCORD_SYNC_ROUTE,
       KIT_CSP_REPORTS_ROUTE,
       KIT_ALERT_PROBE_ROUTE,
       ...KIT_STAGING_VOICE_ROUTES,

@@ -715,6 +715,13 @@ const PARITY_CASES: readonly ParityCase[] = [
     skipLocationMatch: true,
   },
   {
+    id: "/leaderboards/discord-sync",
+    method: "GET",
+    plain: "/leaderboards/discord-sync",
+    encoded: "/%6ceaderboards/discord%2dsync",
+    expectedStatus: 503,
+  },
+  {
     id: "/leaderboards/members",
     method: "GET",
     plain: "/leaderboards/members",

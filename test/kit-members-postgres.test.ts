@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
+import gate from "../edge/leaderboard-gate-worker";
+import { GATE_MAX_BODY_BYTES } from "../src/leaderboards/gate";
 import { activityLog, boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
 import { createMemorySessionStore } from "../src/sessions";
@@ -30,6 +32,7 @@ import {
   queueMembersBoardView,
   recordQueuedMembersBoardView,
 } from "../src/kit-members";
+import { loadMemberRanking } from "../src/leaderboards/members";
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
@@ -319,6 +322,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             activityParam: null,
             setHeaders: () => {},
             dbForFn: async () => connection,
+            loadRankingFn: (db, ...board) => loadMemberRanking(db, [], ...board),
             queueBoardViewFn: (db, entry) => queueMembersBoardView(locals, db, entry),
           });
           return new Response(data.rows.map((row) => row.username).join(" "), { status: 200 });
@@ -343,8 +347,250 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ]);
     });
 
+    it("withholds the events board when Discord hides cannot be read", async () => {
+      const board = await loadMembersBoardData({
+        env: { APP_URL: "https://next.example.test" } as never,
+        session: { status: "authenticated", userId: MEMBER.userId, member: true },
+        seasonParam: null,
+        scopeParam: null,
+        activityParam: null,
+        setHeaders: () => {},
+        dbForFn: async () => fixture.db,
+      });
+      expect(board).toMatchObject({ available: false, rows: [] });
+    });
+
+    it("hides a member the bot hides from event rows, ranks and counts for both scopes", async () => {
+      const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const GUILD = "100000000000000001";
+      try {
+        await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
+        await bot.sql`create table web_v1.leaderboard_hide_revision (hides_revision bigint)`;
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (1)`;
+        await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+        await fixture.client`
+          insert into rsvps (event_id, user_id, status)
+          select event_id, ${MODERATOR.userId}, status from rsvps
+          where user_id = ${SUBJECT.userId} limit 1`;
+        const web = observeMemberReads(fixture.db);
+        const env = {
+          APP_URL: "https://next.example.test",
+          DISCORD_GUILD_ID: GUILD,
+          BOT_READS: bot.readDb(),
+        } as never;
+        const board = async (scopeParam: string | null, viewer = MODERATOR.userId) => {
+          let vouched: string | undefined;
+          const response = await memberReadResponse(
+            { method: "GET", route: "/leaderboards/members" },
+            {
+              resource: "leaderboard",
+              action: "list",
+              route: "leaderboards.members",
+              viewer,
+            },
+            (entry) => recordAccess(fixture.db, entry),
+            async () =>
+              Response.json(
+                await loadMembersBoardData({
+                  env,
+                  session: { status: "authenticated", userId: viewer, member: true },
+                  seasonParam: null,
+                  scopeParam,
+                  activityParam: null,
+                  setHeaders: (headers) => void (vouched = headers["x-leaderboard-hides"]),
+                  dbForFn: async () => web,
+                }),
+              ),
+          );
+          // The edge gate passes a board only with this, so it must never vouch for an unknown list.
+          expect(vouched).toBe(
+            response.status === 200 ? "website+discord+analytics+support" : undefined,
+          );
+          return { status: response.status, body: await response.text() };
+        };
+        const rows = async (scope: string | null, viewer = MODERATOR.userId) =>
+          JSON.parse((await board(scope, viewer)).body).rows.map(
+            (row: { rank: number; username: string; count: number }) => [
+              row.rank,
+              row.username,
+              row.count,
+            ],
+          );
+
+        expect((await board(null)).status).toBe(503);
+        await bot.sql`insert into web_v1.leaderboard_visibility values ('999999999999999999', true)`;
+        expect((await board(null)).status).toBe(503);
+        // Nobody is on the support list, and staff have not said that is complete.
+        await bot.sql`update web_v1.leaderboard_visibility set guild_id = ${GUILD}, support_hides_confirmed = false`;
+        expect((await board(null)).status).toBe(503);
+        await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
+        const both = [
+          [1, SUBJECT.username, 1],
+          [2, MODERATOR.username, 1],
+        ];
+        expect(await rows(null)).toEqual(both);
+        expect(await rows("relative")).toEqual(both);
+
+        await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        // Overlapping bot hide and website opt-out: clearing either alone keeps the member hidden.
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: true })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        await bot.sql`delete from web_v1.leaderboard_hidden_members where member_id = ${SUBJECT.userId}`;
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: false })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        expect(await rows(null)).toEqual(both);
+        expect(await rows("relative", SUBJECT.userId)).toEqual(both);
+      } finally {
+        await bot.dispose();
+      }
+    });
+
+    it("keeps an older board in front of visitors only until the bot's 0511 commits", async () => {
+      const name = `leaderboard_gate_${crypto.randomUUID().replaceAll("-", "")}`;
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
+      await fixture.client.unsafe(`create database ${name}`);
+      url.pathname = `/${name}`;
+      const bot = postgres(url.href, { max: 1, onnotice: () => {} });
+      const ask = async (guild = "1") => {
+        const response = await gate.fetch(
+          new Request("https://togetherweown.com/leaderboards/members"),
+          {
+            ORIGIN: { fetch: async () => new Response("board", { headers: { age: "1" } }) },
+            BOT_DB: { connectionString: url.href },
+            DISCORD_GUILD_ID: guild,
+          } as never,
+        );
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        return [response.status, response.headers.get("x-leaderboard-gate")];
+      };
+      const waiting = [200, "waiting"];
+      const withheld = [503, "withheld"];
+      try {
+        expect(await ask()).toEqual(withheld);
+        await bot.unsafe(`
+          create schema web_v1;
+          create table web_v1.contract_meta (guild_id text);
+          insert into web_v1.contract_meta values ('1');
+          create table member_leaderboard_opt_outs (member_id text)`);
+        expect(await ask()).toEqual(waiting);
+        expect(await ask("2")).toEqual(withheld);
+        await bot.unsafe(`
+          begin;
+          alter table member_leaderboard_opt_outs rename to leaderboard_hides;
+          create view member_leaderboard_opt_outs as table leaderboard_hides`);
+        expect(await ask()).toEqual(waiting);
+        await bot.unsafe("commit");
+        expect(await ask()).toEqual(withheld);
+        await bot.unsafe("drop view member_leaderboard_opt_outs");
+        expect(await ask()).toEqual(withheld);
+      } finally {
+        await bot.end({ timeout: 1 });
+        await fixture.client.unsafe(`drop database ${name} with (force)`);
+      }
+    });
+
+    it("passes an older board's exact bytes only once read whole, and withholds one too large or broken to read", async () => {
+      const name = `leaderboard_gate_${crypto.randomUUID().replaceAll("-", "")}`;
+      const url = testDatabaseUrl(process.env.DATABASE_URL!);
+      await fixture.client.unsafe(`create database ${name}`);
+      url.pathname = `/${name}`;
+      const bot = postgres(url.href, { max: 1, onnotice: () => {} });
+      const cookie = "session=renewed; Path=/; HttpOnly";
+      const stream = (chunks: Uint8Array[], last?: () => Promise<void>, fail = false) =>
+        new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const chunk = chunks.shift();
+            if (chunk) return controller.enqueue(chunk);
+            await last?.();
+            if (fail) controller.error(new Error("origin reset"));
+            else controller.close();
+          },
+        });
+      const ask = async (body: ReadableStream<Uint8Array>) => {
+        const response = await gate.fetch(
+          new Request("https://togetherweown.com/leaderboards/members"),
+          {
+            ORIGIN: {
+              fetch: async () => new Response(body, { headers: { "set-cookie": cookie } }),
+            },
+            BOT_DB: { connectionString: url.href },
+            DISCORD_GUILD_ID: "1",
+          } as never,
+        );
+        return {
+          gate: response.headers.get("x-leaderboard-gate"),
+          cookie: response.headers.get("set-cookie"),
+          bytes: new Uint8Array(await response.arrayBuffer()),
+        };
+      };
+      const board = [new Uint8Array([0xef, 0xbb, 0xbf, 0x3c]), new Uint8Array([0xff, 0x00, 0x80])];
+      try {
+        await bot.unsafe(`
+          create schema web_v1;
+          create table web_v1.contract_meta (guild_id text);
+          insert into web_v1.contract_meta values ('1');
+          create table member_leaderboard_opt_outs (member_id text)`);
+        const exact = await ask(stream(board.map((chunk) => chunk.slice())));
+        expect(exact).toMatchObject({ gate: "waiting", cookie });
+        expect([...exact.bytes]).toEqual([0xef, 0xbb, 0xbf, 0x3c, 0xff, 0x00, 0x80]);
+        const atLimit = await ask(stream([new Uint8Array(GATE_MAX_BODY_BYTES)]));
+        expect([atLimit.gate, atLimit.bytes.byteLength]).toEqual(["waiting", GATE_MAX_BODY_BYTES]);
+        for (const body of [
+          stream([new Uint8Array(GATE_MAX_BODY_BYTES), new Uint8Array(1)]),
+          stream(
+            board.map((chunk) => chunk.slice()),
+            undefined,
+            true,
+          ),
+        ]) {
+          expect(await ask(body)).toMatchObject({ gate: "withheld", cookie });
+        }
+        // 0511 commits while the last bytes are on their way: the check comes after them.
+        await bot.unsafe(`
+          begin;
+          alter table member_leaderboard_opt_outs rename to leaderboard_hides;
+          create view member_leaderboard_opt_outs as table leaderboard_hides`);
+        const late = await ask(
+          stream(
+            board.map((chunk) => chunk.slice()),
+            async () => void (await bot.unsafe("commit")),
+          ),
+        );
+        expect(late).toMatchObject({ gate: "withheld", cookie });
+      } finally {
+        await bot.end({ timeout: 1 });
+        await fixture.client.unsafe(`drop database ${name} with (force)`);
+      }
+    });
+
     it("ranks all-time Sparks after website opt-outs and membership checks without serializing IDs", async () => {
       const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const GUILD = "100000000000000001";
       const erased = "100000000000000109";
       try {
         await bot.sql`
@@ -352,6 +598,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
             season_id text, member_id text, rooms_sparked bigint
           )
         `;
+        await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+        await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
+        await bot.sql`create table web_v1.leaderboard_hide_revision (hides_revision bigint)`;
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (1)`;
+        await bot.sql`insert into web_v1.leaderboard_visibility values (${GUILD}, false)`;
         await bot.sql`
           insert into web_v1.voice_seeding_leaderboard values
             ('all', ${MEMBER.userId}, 5), ('all', ${SUBJECT.userId}, 5),
@@ -363,6 +614,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .values({ userId: MODERATOR.userId, leaderboardOptOut: true });
         const web = observeMemberReads(fixture.db);
         const board = observeMemberReads(bot.readDb() as unknown as typeof web);
+        await expect(readSparksRanking(web, board, GUILD)).rejects.toThrow(
+          "Leaderboard hides are unknown",
+        );
+        await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
         const response = await memberReadResponse(
           { method: "GET", route: "/leaderboards/members" },
           {
@@ -383,7 +638,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
                 activityParam: null,
                 setHeaders: () => {},
                 dbForFn: async () => web,
-                loadSparksRankingFn: () => readSparksRanking(web, board),
+                loadSparksRankingFn: () => readSparksRanking(web, board, GUILD),
               }),
             ),
         );
@@ -400,6 +655,240 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await fixture.db.select().from(memberDataAccessLogs)).toMatchObject([
           { subjectUserIds: [SUBJECT.userId, MODERATOR.userId, OUTSIDER.userId, erased] },
         ]);
+      } finally {
+        await bot.dispose();
+      }
+    });
+
+    it("retries or withholds on overlapping and repeated hide switches across Events and Sparks", async () => {
+      const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const GUILD = "100000000000000001";
+      try {
+        await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
+        await bot.sql`create table web_v1.leaderboard_hide_revision (hides_revision bigint)`;
+        await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+        await bot.sql`
+          create table web_v1.voice_seeding_leaderboard (
+            season_id text, member_id text, rooms_sparked bigint
+          )
+        `;
+        await bot.sql`insert into web_v1.leaderboard_visibility values (${GUILD}, true)`;
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (1)`;
+        await bot.sql`
+          insert into web_v1.voice_seeding_leaderboard values
+            ('all', ${SUBJECT.userId}, 10),
+            ('all', ${MODERATOR.userId}, 5)
+        `;
+        await fixture.client`
+          insert into rsvps (event_id, user_id, status)
+          select event_id, ${MODERATOR.userId}, status from rsvps
+          where user_id = ${SUBJECT.userId} limit 1`;
+
+        const rawUnsafe = bot.sql.unsafe.bind(bot.sql);
+        let onAfterHideRead: (() => Promise<void>) | undefined;
+        let onAfterSparksCandidates: (() => Promise<void>) | undefined;
+        let inHook = false;
+        bot.sql.unsafe = (async (...args: Parameters<typeof rawUnsafe>) => {
+          const res = await rawUnsafe(...args);
+          if (!inHook) {
+            const text = String(args[0] ?? "");
+            if (text.includes("leaderboard_hidden_members") && onAfterHideRead) {
+              const hook = onAfterHideRead;
+              onAfterHideRead = undefined;
+              inHook = true;
+              try {
+                await hook();
+              } finally {
+                inHook = false;
+              }
+            } else if (text.includes("voice_seeding_leaderboard") && onAfterSparksCandidates) {
+              const hook = onAfterSparksCandidates;
+              onAfterSparksCandidates = undefined;
+              inHook = true;
+              try {
+                await hook();
+              } finally {
+                inHook = false;
+              }
+            }
+          }
+          return res;
+        }) as typeof bot.sql.unsafe;
+        const hookingBot = bot.readDb();
+        const web = observeMemberReads(fixture.db);
+        const env = {
+          APP_URL: "https://next.example.test",
+          DISCORD_GUILD_ID: GUILD,
+          BOT_READS: hookingBot,
+        } as never;
+        const callBoard = async (opts: {
+          scope?: string | null;
+          board?: string | null;
+          viewer?: string;
+        }) => {
+          let vouched: string | undefined;
+          let cacheControl: string | undefined;
+          const response = await memberReadResponse(
+            { method: "GET", route: "/leaderboards/members" },
+            {
+              resource: "leaderboard",
+              action: "list",
+              route: "leaderboards.members",
+              viewer: opts.viewer ?? MODERATOR.userId,
+            },
+            (entry) => recordAccess(fixture.db, entry),
+            async () =>
+              Response.json(
+                await loadMembersBoardData({
+                  env,
+                  session: {
+                    status: "authenticated",
+                    userId: opts.viewer ?? MODERATOR.userId,
+                    member: true,
+                  },
+                  boardParam: opts.board ?? null,
+                  seasonParam: null,
+                  scopeParam: opts.scope ?? null,
+                  activityParam: null,
+                  setHeaders: (headers) => {
+                    vouched = headers["x-leaderboard-hides"];
+                    cacheControl = headers["cache-control"];
+                  },
+                  dbForFn: async () => web,
+                  loadSparksRankingFn:
+                    opts.board === "sparks"
+                      ? () =>
+                          readSparksRanking(
+                            web,
+                            memberReadDb(hookingBot as unknown as typeof web),
+                            GUILD,
+                          )
+                      : undefined,
+                }),
+              ),
+          );
+          if (response.status !== 200) {
+            expect(vouched).toBeUndefined();
+          } else {
+            expect(vouched).toBe("website+discord+analytics+support");
+          }
+          return { status: response.status, cacheControl, body: await response.text() };
+        };
+
+        // Fail closed when hides_revision is missing or null.
+        await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = null`;
+        expect((await callBoard({})).status).toBe(503);
+        await bot.sql`delete from web_v1.leaderboard_hide_revision`;
+        expect((await callBoard({})).status).toBe(503);
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (10)`;
+
+        // 1. Web -> Discord switch during pause after bot hide read (Events overall, relative, hidden viewer, Sparks).
+        for (const scenario of [
+          { scope: null, board: null, viewer: MODERATOR.userId, expectMod: true },
+          { scope: "relative", board: null, viewer: MODERATOR.userId, expectMod: true },
+          { scope: "relative", board: null, viewer: SUBJECT.userId, expectMod: false },
+          { scope: null, board: "sparks", viewer: MODERATOR.userId, expectMod: true },
+        ]) {
+          await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+          await fixture.db
+            .insert(profiles)
+            .values({ userId: SUBJECT.userId, leaderboardOptOut: true })
+            .onConflictDoUpdate({ target: profiles.userId, set: { leaderboardOptOut: true } });
+          let rev = 20;
+          await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${rev}`;
+          onAfterHideRead = async () => {
+            // Set Discord hide + bump revision, then clear Web hide before Web SQL runs.
+            rev += 1;
+            await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+            await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${rev}`;
+            await fixture.db
+              .update(profiles)
+              .set({ leaderboardOptOut: false })
+              .where(eq(profiles.userId, SUBJECT.userId));
+          };
+          const res = await callBoard(scenario);
+          expect(res.status).toBe(200);
+          expect(res.body).not.toContain(SUBJECT.username);
+          const names = JSON.parse(res.body).rows.map((r: { username: string }) => r.username);
+          expect(names).toEqual(scenario.expectMod ? [MODERATOR.username] : []);
+        }
+
+        // 2. Sparks pause after candidates read (Discord -> Web switch).
+        await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId}) on conflict do nothing`;
+        await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+        await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: false })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        onAfterSparksCandidates = async () => {
+          await fixture.db
+            .update(profiles)
+            .set({ leaderboardOptOut: true })
+            .where(eq(profiles.userId, SUBJECT.userId));
+          await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+          await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = 99`;
+        };
+        const sparksReverse = await callBoard({ board: "sparks" });
+        expect(sparksReverse.status).toBe(200);
+        expect(
+          JSON.parse(sparksReverse.body).rows.map((r: { username: string }) => r.username),
+        ).toEqual([MODERATOR.username]);
+
+        // 3. Repeated switches (Web -> Discord -> Web) during consecutive attempts.
+        await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: true })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        let revSeq = 100;
+        await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+        let switches = 0;
+        const switchOnce = async () => {
+          switches += 1;
+          revSeq += 1;
+          if (switches === 1) {
+            await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+            await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+            await fixture.db
+              .update(profiles)
+              .set({ leaderboardOptOut: false })
+              .where(eq(profiles.userId, SUBJECT.userId));
+            onAfterHideRead = switchOnce;
+          } else if (switches === 2) {
+            await fixture.db
+              .update(profiles)
+              .set({ leaderboardOptOut: true })
+              .where(eq(profiles.userId, SUBJECT.userId));
+            await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+            await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+          }
+        };
+        onAfterHideRead = switchOnce;
+        const repeated = await callBoard({});
+        expect(repeated.status).toBe(200);
+        expect(switches).toBe(2);
+        expect(JSON.parse(repeated.body).rows.map((r: { username: string }) => r.username)).toEqual(
+          [MODERATOR.username],
+        );
+
+        // 4. Continuous thrashing (>3 switches) fails closed with 503 and no proof header.
+        const thrash = async () => {
+          revSeq += 1;
+          await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+          onAfterHideRead = thrash;
+        };
+        onAfterHideRead = thrash;
+        const thrashed = await callBoard({});
+        expect(thrashed.status).toBe(503);
+        expect(thrashed.body).not.toContain(SUBJECT.username);
+        onAfterHideRead = undefined;
+        await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+        await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+        onAfterSparksCandidates = thrash;
+        const sparksThrashed = await callBoard({ board: "sparks" });
+        expect(sparksThrashed.status).toBe(503);
+        onAfterSparksCandidates = undefined;
       } finally {
         await bot.dispose();
       }
