@@ -190,19 +190,17 @@ describe("Kit member-board native UTC periods", () => {
   });
 
   it.each(["overall", "relative"] as const)(
-    "keeps %s ranking reads, audited release, viewer mark and row privacy unchanged",
+    "serves %s through one ranking read with an audited release and a private viewer mark",
     async (scope) => {
       freeze();
       const h = boardPeriodHarness(kit);
       const res = await h.request(`${PATH}?season=2024-Q3&scope=${scope}&activity=d%26d`);
       expect(res.status).toBe(200);
       const reads = h.statements.filter((s) => /from rsvps/i.test(s.sql));
-      expect(reads).toHaveLength(scope === "relative" ? 2 : 1);
-      for (const read of reads) {
-        expect(read.params).toContain("2024-07-01T00:00:00.000Z");
-        expect(read.params).toContain("2024-10-01T00:00:00.000Z");
-        expect(read.params).toContain("d&d");
-      }
+      expect(reads).toHaveLength(1);
+      expect(reads[0]!.params).toContain("2024-07-01T00:00:00.000Z");
+      expect(reads[0]!.params).toContain("2024-10-01T00:00:00.000Z");
+      expect(reads[0]!.params).toContain("d&d");
       const body = res.html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1];
       expect(body).toBeDefined();
       expect(body).toMatch(/<tr\b[^>]*aria-current="true"[^>]*>[\s\S]*?Fixture viewer/);
