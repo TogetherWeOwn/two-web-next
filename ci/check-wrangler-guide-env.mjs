@@ -146,20 +146,26 @@ function packageInvocation(tokens, start) {
     const consumeOptions = (valueOptions) => {
       while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
         const option = tokens[index].value;
-        const mode =
-          runner === "pnpm" ? /^(-c|--(?:no-)?shell-mode)(?:=(true|false))?$/.exec(option) : null;
-        if (mode) {
-          const next = tokens[index + 1]?.value;
-          const separate = mode[2] === undefined && (next === "true" || next === "false");
-          const enabled = (mode[2] ?? (separate ? next : "true")) === "true";
-          shellMode = mode[1] === "--no-shell-mode" ? !enabled : enabled;
-          index += separate ? 2 : 1;
-        } else {
-          index += valueOptions.has(option) ? 2 : 1;
+        if (valueOptions.has(option)) {
+          index += 2;
+          continue;
         }
+        index++;
+        if (runner !== "pnpm") continue;
+        const [name, inline] = option.split("=", 2);
+        const next = tokens[index]?.value;
+        const separate = inline === undefined && (next === "true" || next === "false");
+        if (separate) index++;
+        const enabled = (inline ?? (separate ? next : "true")) === "true";
+        if (name === "-c" || name === "--shell-mode") shellMode = enabled;
+        if (name === "--no-shell-mode") shellMode = !enabled;
       }
     };
     consumeOptions(PNPM_GLOBAL_VALUE_OPTIONS);
+    if (runner === "pnpm" && /^(?:recursive|multi|m)$/.test(tokens[index]?.value)) {
+      index++;
+      consumeOptions(PNPM_GLOBAL_VALUE_OPTIONS);
+    }
     const subcommand = tokens[index]?.value;
     if (subcommand !== "exec" && subcommand !== "dlx") return undefined;
     index++;
