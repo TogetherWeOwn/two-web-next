@@ -240,6 +240,12 @@ for an all-skipped or empty report and includes the reason for every skipped
 journey. Give any `test.skip` precondition for an empty fixture a reason string
 so the ledger can show it.
 
+Keep the Playwright JSON report intact. The staging ledger checks the selected
+run's status totals against `stats` and uses `config.projects`, spec IDs and
+project IDs to check each project's `repeatEach` limit. A filtered run can
+omit projects. If the ledger cannot verify the counts or identities, it
+retains the reported rows for diagnosis and exits 2 with `report_invalid_shape`.
+
 Ledger statuses map Playwright report statuses one to one. `expected`
 becomes `passed` with no reason. A flaky row preserves the
 first-attempt failure's bounded first-line reason, remains `flaky`, and does
