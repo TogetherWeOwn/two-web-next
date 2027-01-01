@@ -320,6 +320,23 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    "pnpm --shell-mode exec",
+    "pnpm -c exec",
+    "pnpm --shell-mode=true exec",
+    "pnpm dlx --package=wrangler --shell-mode",
+    "pnpm dlx -c --package wrangler --",
+    "corepack pnpm@10.20.0 --shell-mode exec",
+  ])("interprets shell scripts in %s", (prefix) => {
+    const audit = (script: string) =>
+      checkMarkdownText(`~~~bash\n${prefix} '${script}'\n~~~`, "guide.md");
+    const missing = audit("wrangler deploy");
+    expect(missing.commandsChecked).toBe(1);
+    expect(missing.errors).toHaveLength(1);
+    expect(audit("wrangler deploy --env staging")).toEqual({ commandsChecked: 1, errors: [] });
+    expect(audit("echo wrangler deploy")).toEqual({ commandsChecked: 0, errors: [] });
+  });
+
+  it.each([
     ["file argument", "bash example.sh <<'EOF'\nwrangler deploy\nEOF"],
     ["file redirection", "bash <<'EOF' < example.sh\nwrangler deploy\nEOF"],
     ["command argument", "bash -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
@@ -328,6 +345,15 @@ describe("wrangler guide env guard", () => {
     ["package-only quoted option", 'npx "--package" wrangler echo wrangler deploy'],
     ["package npm option before print", "npm exec --logs-dir ./logs -- echo wrangler deploy"],
     ["package pnpm option before print", "pnpm dlx --allow-build esbuild echo wrangler deploy"],
+    ["quoted pnpm executable without shell mode", "pnpm exec 'wrangler deploy'"],
+    [
+      "quoted pnpm executable with shell mode disabled",
+      "pnpm --shell-mode=false exec 'wrangler deploy'",
+    ],
+    [
+      "quoted pnpm dlx executable with shell mode negated",
+      "pnpm dlx --no-shell-mode 'wrangler deploy'",
+    ],
     ["npm package call printing only", "npx -p wrangler -c \"echo 'wrangler deploy'\""],
     ["npm exec call printing only", "npm exec -c \"echo 'wrangler deploy'\""],
     ["npm exec wrapped print", "npm exec --package=wrangler -- env CI=1 echo wrangler deploy"],

@@ -142,21 +142,39 @@ function packageInvocation(tokens, start) {
     .replace(/@[\w.^~+-]+$/, "");
   let index = start + 1;
   if (runner === "pnpm" || runner === "yarn") {
-    while (tokens[index]?.value.startsWith("-")) {
-      const option = tokens[index].value;
-      if (option === "--") break;
-      index += PNPM_GLOBAL_VALUE_OPTIONS.has(option) ? 2 : 1;
-    }
+    let shellMode = false;
+    const consumeOptions = (valueOptions) => {
+      while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
+        const option = tokens[index].value;
+        const mode =
+          runner === "pnpm" ? /^(-c|--(?:no-)?shell-mode)(?:=(true|false))?$/.exec(option) : null;
+        if (mode) {
+          const next = tokens[index + 1]?.value;
+          const separate = mode[2] === undefined && (next === "true" || next === "false");
+          const enabled = (mode[2] ?? (separate ? next : "true")) === "true";
+          shellMode = mode[1] === "--no-shell-mode" ? !enabled : enabled;
+          index += separate ? 2 : 1;
+        } else {
+          index += valueOptions.has(option) ? 2 : 1;
+        }
+      }
+    };
+    consumeOptions(PNPM_GLOBAL_VALUE_OPTIONS);
     const subcommand = tokens[index]?.value;
     if (subcommand !== "exec" && subcommand !== "dlx") return undefined;
     index++;
     if (subcommand === "dlx") {
-      const options = runner === "pnpm" ? PNPM_DLX_VALUE_OPTIONS : YARN_DLX_VALUE_OPTIONS;
-      while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
-        index += options.has(tokens[index].value) ? 2 : 1;
-      }
+      consumeOptions(runner === "pnpm" ? PNPM_DLX_VALUE_OPTIONS : YARN_DLX_VALUE_OPTIONS);
     }
     if (tokens[index]?.value === "--") index++;
+    if (shellMode)
+      return {
+        index,
+        script: tokens
+          .slice(index)
+          .map(({ scriptValue }) => scriptValue)
+          .join(" "),
+      };
     return { index };
   }
   if (runner === "npm" && tokens[index]?.value === "exec") index++;
