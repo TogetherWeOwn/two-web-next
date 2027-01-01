@@ -12,7 +12,12 @@ the landing page.
 
 | Asset | Measured raw / gzip | Ceiling raw / gzip |
 | --- | --- | --- |
-| `public/islands/deals-filter.js` | 3,642 / 1,715 | 4,096 / 2,048 |
+| `public/islands/deals-filter.js` | 4,094 / 1,991 | 4,096 / 2,048 |
 
 Ceilings are the first measured size (3,241 / 1,557) times 1.25, rounded up. They
-stayed the same when the script grew to offer a retry after a lost read.
+stayed the same when the script grew to offer a retry after a lost read, to put
+the scroll back after Back and Forward, and to keep that offset on the history
+entry across interrupted traversals and until `load` completes. The retry
+notice now also preserves the offset when both history entries were scrolled
+to the same position. The table uses the gzip size from
+`check-bundle-budget.mjs`.
