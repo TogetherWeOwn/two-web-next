@@ -79,7 +79,9 @@ export function assertHistory([versions, deployments], rotating, typedNames, typ
   if (rotating && versions.some((version) => rotation(version)?.id === typedId)) {
     throw new Error("a version with this update_id exists. Store the new values with a new one");
   }
-  const live = latestDeployment(deployments).versions.map((v) => v.version_id);
+  const live = latestDeployment(deployments)
+    .versions.filter(({ percentage }) => percentage !== 0)
+    .map(({ version_id }) => version_id);
   if (live.length === 0) throw new Error("the live version is not readable");
   // In a split, count from the older live version.
   const oldest = Math.min(...live.map((id) => versions.findIndex((version) => version.id === id)));
