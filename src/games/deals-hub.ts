@@ -6,10 +6,11 @@ import {
   CATALOG_OFFER_LIMIT,
   type CatalogDeal,
   catalogDb,
+  type DealsCursor,
   type DealStoreSlug,
   loadCatalogDealsPage,
 } from "./catalog";
-import { type GdaDealsRoute, gdaDeals, gdaReadClient } from "./gda-read";
+import { GDA_READ_TIMEOUT_MS, type GdaDealsRoute, gdaDeals, gdaReadClient } from "./gda-read";
 
 /**
  * The offers /deals shows, and every date that can change them. Hidden offers count: one that a
@@ -26,7 +27,7 @@ export async function readDealsHub(
 ): Promise<{ deals: CatalogDeal[]; expiring: Expiring[] }> {
   const quoteChanges: Expiring[] = [];
   let db: ReturnType<typeof catalogDb> | undefined;
-  const readPage = async (offset = 0) =>
+  const readPage = async (cursor?: DealsCursor) =>
     loadCatalogDealsPage(
       await (db ??= catalogDb(env)),
       undefined,
@@ -34,7 +35,7 @@ export async function readDealsHub(
       freeOnly,
       maxUsdCents,
       lowOnly,
-      offset,
+      cursor,
     );
   const visible = (deal: CatalogDeal, now: number) =>
     Date.parse(deal.validUntil) > now &&
@@ -50,23 +51,30 @@ export async function readDealsHub(
       const gda = withGda && gdaReadClient(env);
       if (!gda) return;
       return (async () => {
+        const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
         const refreshed: CatalogDeal[] = [];
         let visibleLows: CatalogDeal[] = [];
         let outcome: DealsReadOutcome = "local_only";
         let page = local;
         for (;;) {
-          const read = await gdaDeals(gda, page.deals, correlation.route, correlation.requestId);
+          const read = await gdaDeals(
+            gda,
+            page.deals,
+            correlation.route,
+            correlation.requestId,
+            deadline,
+          );
           refreshed.push(...read.deals);
           quoteChanges.push(...(read.quoteChanges ?? []));
           if (outcome === "local_only" || read.outcome === "upstream_fallback") {
             outcome = read.outcome;
           }
-          if (!lowOnly || page.nextOffset === null) break;
+          if (!lowOnly || !page.next || deadline - performance.now() < 1) break;
           // A newer quote can clear a low claim. Keep reading in catalog order until the page fills.
           const now = Date.now();
           visibleLows = [...visibleLows, ...read.deals].filter((deal) => visible(deal, now));
           if (visibleLows.length >= CATALOG_OFFER_LIMIT) break;
-          page = await readPage(page.nextOffset);
+          page = await readPage(page.next);
         }
         return { deals: { ...page, deals: refreshed }, outcome };
       })();

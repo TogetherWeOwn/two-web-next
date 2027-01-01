@@ -1341,9 +1341,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
-  it.each([undefined, "steam"] as const)(
-    "refills recorded lows after newer GDA quotes clear claims (store: %s)",
-    async (store) => {
+  it.each([
+    [undefined, false],
+    ["steam", false],
+    [undefined, true],
+    ["steam", true],
+  ] as const)(
+    "refills recorded lows after newer GDA quotes clear claims (store: %s, expiry between pages: %s)",
+    async (store, expireFirst) => {
+      const firstLow = expireFirst ? 101 : 102;
       const { client, db, dispose } = await createJobsFixture(process.env.DATABASE_URL!);
       onTestFinished(dispose);
       await client`
@@ -1367,6 +1373,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         }
         const ids = url.searchParams.get("ids")!.split(",");
         batches.push(ids);
+        if (expireFirst && batches.length === 1) {
+          // Place expiry strictly between the two SELECTs without relying on a sleep.
+          await client`update game_deals set valid_until = statement_timestamp()
+            where igdb_id = 9300200 and offer_key = '1'`;
+        }
         return Response.json({
           store: "steam",
           region: "us",
@@ -1377,12 +1388,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
               {
                 region: "us",
                 status: "priced",
-                checkedAt: Number(productId) <= 101 ? repricedAt : checkedAt,
+                checkedAt: Number(productId) < firstLow ? repricedAt : checkedAt,
                 price: {
                   currency: "USD",
                   exponent: 2,
                   initialMinor: 2499,
-                  finalMinor: Number(productId) <= 101 ? 1499 : 999,
+                  finalMinor: Number(productId) < firstLow ? 1499 : 999,
                 },
               },
             ],
@@ -1409,12 +1420,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(batches[0]).toHaveLength(100);
       expect(deals).toHaveLength(100);
       expect(deals.map(({ id }) => Number(id.slice(-12)))).toEqual(
-        Array.from({ length: 100 }, (_, index) => 102 + index),
+        Array.from({ length: 100 }, (_, index) => firstLow + index),
       );
       expect(deals.every(({ isHistoricalLow, amount }) => isHistoricalLow && amount === 9.99)).toBe(
         true,
       );
-      expect(batches.map(({ length }) => length)).toEqual([100, 100, 2]);
+      expect(batches.map(({ length }) => length)).toEqual(expireFirst ? [100, 100] : [100, 100, 2]);
       expect(expiring).toContainEqual(
         expect.objectContaining({
           validUntil: new Date(Date.parse(repricedAt) + 72 * 3_600_000).toISOString(),
