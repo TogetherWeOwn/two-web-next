@@ -128,15 +128,39 @@ describe("staging jobs handoff invariants", () => {
     expect(runbook).not.toMatch(/gh workflow (?:disable|enable)/);
   });
 
+  it("stops the pasted handoff block when the secret check refuses", () => {
+    const commands = read("docs/jobs-handoff.md").match(
+      /^node ci\/check-jobs-secrets\.mjs.*\nnpx --no-install wrangler deployments status.*$/m,
+    )?.[0];
+    expect(commands).toBeDefined();
+    for (const [result, output] of [
+      [0, "deployment status checked"],
+      [17, ""],
+    ] as const) {
+      const fixture = [
+        `node() { return ${result}; }`,
+        'npx() { printf "deployment status checked"; }',
+        commands,
+      ].join("\n");
+      const run = spawnSync("bash", ["--noprofile", "--norc", "-c", fixture], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH },
+      });
+      expect(run.status).toBe(result);
+      expect(run.stdout).toBe(output);
+    }
+  });
+
   it("holds staging still before the rollback and keeps the step-0 record", () => {
     const runbook = read("docs/jobs-handoff.md");
     const rollbackSection = runbook.split("## Rollback")[1]!.split("### First install")[0]!;
     expect(rollbackSection).toContain("Before anything else");
     expect(rollbackSection).toContain("coordinated-hold-required-before-any-handoff-mutation");
     expect(rollbackSection).toContain("rather than interrupting it mid-mutation");
-    expect(rollbackSection.indexOf("Ask everyone who can deploy staging to stop")).toBeLessThan(
-      rollbackSection.indexOf("only then start the wrangler commands"),
-    );
+    const hold = rollbackSection.indexOf("Ask everyone who can deploy staging to stop");
+    const resume = rollbackSection.indexOf("only then start the wrangler commands");
+    expect(hold).toBeGreaterThanOrEqual(0);
+    expect(hold).toBeLessThan(resume);
     expect(rollbackSection).not.toContain("re-recording the step-0 pointers");
     expect(rollbackSection).toContain("stays immutable");
     expect(rollbackSection).toContain("never overwrite");
