@@ -3,7 +3,7 @@ import { POLICY_MARKDOWN } from "../src/privacy-content";
 
 const lineStarting = (opening: string) =>
   POLICY_MARKDOWN.split("\n").find((line) => line.startsWith(opening));
-const gameListRetention = lineStarting("- Wishlist entries and saved game editions expire");
+const gameListRetention = lineStarting("- Wishlist entries and saved game editions");
 
 describe("privacy policy account game lists", () => {
   it("discloses the lists, saved editions, cookies, visibility and retention", () => {
@@ -26,9 +26,12 @@ describe("privacy policy account game lists", () => {
     expect(gameListRetention).toContain("Ignore entries have no inactivity expiry.");
   });
 
-  it("conditions game-list expiry on enabled cleanup and verified sign-in records", () => {
-    expect(gameListRetention?.split(". ")[0]).toContain(
-      "when automatic inactivity cleanup is enabled and sign-in records have been verified",
+  it("conditions game-list removal on enabled cleanup and all three 12-month rules", () => {
+    expect(gameListRetention?.split(". ")[0]).toBe(
+      "- Wishlist entries and saved game editions are eligible for automatic removal only when " +
+        "inactivity cleanup is enabled, you have gone more than 12 months without signing in, " +
+        "sign-in recording has been verified without interruption for more than 12 months, " +
+        "and the entry was saved more than 12 months ago",
     );
   });
 
