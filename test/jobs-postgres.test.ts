@@ -1341,6 +1341,87 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it.each([undefined, "steam"] as const)(
+    "refills recorded lows after newer GDA quotes clear claims (store: %s)",
+    async (store) => {
+      const { client, db, dispose } = await createJobsFixture(process.env.DATABASE_URL!);
+      onTestFinished(dispose);
+      await client`
+        insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
+        values (9300200, 'quote-refill', 'Quote Refill Fixture', true, now(), now() + interval '1 day')`;
+      await client`
+        insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url,
+          observed_at, valid_until, is_discounted, historical_low_cents, is_historical_low)
+        select lpad(n::text, 32, '0')::uuid, 9300200, 'steam', n::text, 'USD', 999,
+          'https://store.steampowered.com/app/' || n,
+          now() - interval '1 hour', now() + interval '4 days', true, 999, true
+        from generate_series(1, 202) n`;
+
+      const checkedAt = new Date(Date.now() - 60_000).toISOString();
+      const repricedAt = new Date(Date.parse(checkedAt) - 60_000).toISOString();
+      const batches: string[][] = [];
+      const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.href.split("?")[0] !== "https://gda.invalid/v1/prices/steam") {
+          throw new Error("Unexpected request in the GDA fixture");
+        }
+        const ids = url.searchParams.get("ids")!.split(",");
+        batches.push(ids);
+        return Response.json({
+          store: "steam",
+          region: "us",
+          items: ids.map((productId) => ({
+            store: "steam",
+            productId,
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt: Number(productId) <= 101 ? repricedAt : checkedAt,
+                price: {
+                  currency: "USD",
+                  exponent: 2,
+                  initialMinor: 2499,
+                  finalMinor: Number(productId) <= 101 ? 1499 : 999,
+                },
+              },
+            ],
+          })),
+        });
+      });
+      onTestFinished(() => fetcher.mockRestore());
+
+      const { deals, expiring } = await readDealsHub(
+        {
+          ...env,
+          ADMIN_DB: db,
+          GDA_ENABLED: "true",
+          GDA_API_URL: "https://gda.invalid",
+          GDA_API_KEY: "fixture",
+        },
+        { route: "/deals", requestId: undefined },
+        store,
+        new Request("https://example.test/deals?price=low"),
+        false,
+        true,
+      );
+      expect(batches[0]).toHaveLength(100);
+      expect(deals).toHaveLength(100);
+      expect(deals.map(({ id }) => Number(id.slice(-12)))).toEqual(
+        Array.from({ length: 100 }, (_, index) => 102 + index),
+      );
+      expect(deals.every(({ isHistoricalLow, amount }) => isHistoricalLow && amount === 9.99)).toBe(
+        true,
+      );
+      expect(batches.map(({ length }) => length)).toEqual([100, 100, 2]);
+      expect(expiring).toContainEqual(
+        expect.objectContaining({
+          validUntil: new Date(Date.parse(repricedAt) + 72 * 3_600_000).toISOString(),
+        }),
+      );
+    },
+  );
+
   it("caps a store page in title and offer ID order after filtering for verified deals", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;
