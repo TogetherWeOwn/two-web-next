@@ -452,7 +452,7 @@ test("CI runs the smoke checks and requires the Test job result", () => {
   const tests = workflow.split("\n  test:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
   assert.match(
     tests,
-    /name: Smoke and tier-0 tests\n\s+if: \$\{\{ matrix\.shard == 1 \}\}\n\s+run: make test-smoke test-tier0/,
+    /name: Smoke and tier-0 tests\n\s+if: \$\{\{ matrix\.shard == 1 \}\}\n\s+run: make test-smoke test-tier0$/m,
   );
   assert.doesNotMatch(tests, /^\s*continue-on-error:/m);
   const makefile = readFileSync(new URL("../Makefile", import.meta.url), "utf8");
@@ -485,6 +485,6 @@ test("CI runs the smoke checks and requires the Test job result", () => {
   assert.match(job, /RESULTS:\s*\$\{\{\s*toJSON\(needs\)\s*\}\}/);
   assert.match(
     job,
-    /jq -e[\s\S]*all\(to_entries\[\];[\s\S]*\.value\.result == "success"[\s\S]*\.value\.result == "skipped"/,
+    /jq -e[\s\S]*all\(to_entries\[\];[\s\S]*\.value\.result == "success"[\s\S]*\.value\.result == "skipped"[\s\S]*> \/dev\/null$/m,
   );
 });
