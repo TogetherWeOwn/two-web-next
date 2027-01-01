@@ -24,7 +24,7 @@ const VALUE_OPTIONS = new Set(
   ),
 );
 const SHELL_FENCE = /^(?:sh|bash|dash|zsh|ksh|shell|shell-session|console)?$/i;
-const SHELL_PREFIX = /^(?:\$|!|if|then|elif|else|while|until|do|[A-Za-z_][\w]*=.*)$/;
+const SHELL_PREFIX = /^(?:(?:\$|!|if|then|elif|else|while|until|do)$|[A-Za-z_]\w*=)/;
 const COMMAND_RUNNER = /^(?:npx|npm|pnpm|yarn|bun|bunx|node)$/;
 const SHELL_COMMAND = /^(?:sh|bash|dash|zsh|ksh)$/;
 const WRAPPER_OPTIONS = new Map([
@@ -48,6 +48,9 @@ const WRAPPER_OPTIONS = new Map([
 const DLX_VALUE_OPTIONS = new Set(
   "-p --package --allow-build --cpu --libc --os --use-node-version".split(" "),
 );
+const PNPM_GLOBAL_VALUE_OPTIONS = new Set(
+  "-C --dir -F --filter --filter-prod --reporter --loglevel".split(" "),
+);
 // npx keeps the following word with an option unless it is a switch or an inline value.
 // Include npm's Boolean configuration keys and aliases so adding a valued key needs no scanner change.
 const NPM_SWITCHES = new Set(
@@ -56,7 +59,7 @@ const NPM_SWITCHES = new Set(
     "engine-strict expect-results force foreground-scripts format-package-lock fund git-tag-version global global-style if-present ignore-extension ignore-scripts include-staged include-workspace-root include-attestations init-private install-links json",
     "legacy-bundling legacy-peer-deps link long offline omit-lockfile-registry-resolved optional package-lock package-lock-only allow-unused-patches ignore-patch-failures ignore-existing keep-edit-dir parseable allow-scripts-pending allow-scripts-pin",
     "prefer-dedupe prefer-offline prefer-online production progress provenance read-only rebuild-bundle save save-bundle save-dev save-exact save-optional save-peer save-prod packages-all sign-git-commit sign-git-tag strict-peer-deps strict-allow-scripts strict-npmrc",
-    "strict-ssl timing unicode update-notifier usage version versions workspaces workspaces-update yes always-spawn shell-auto-fallback quiet silent verbose help local no porcelain readonly desc iwr ws d dd ddd q s a f g l S B D E O P ? H h v y",
+    "strict-ssl shrinkwrap timing unicode update-notifier usage version versions workspaces workspaces-update yes always-spawn shell-auto-fallback quiet silent verbose help local no porcelain readonly desc iwr ws d dd ddd q s a f g l S B D E O P ? H h v y",
   ]
     .join(" ")
     .split(" "),
@@ -67,6 +70,22 @@ const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
 const nl = (s) => (s.match(/\n/g) ?? []).length;
+
+function splitEnvString(text) {
+  if (text === undefined || /[\\$]/.test(text)) return null;
+  const words = /[ \t\n]+|(?:'[^']*'|"[^"]*"|[^ \t\n'"])+/gy;
+  const tokens = [];
+  let end = 0;
+  for (let match; (match = words.exec(text)) !== null; ) {
+    const raw = match[0];
+    end = words.lastIndex;
+    if (/^\s+$/.test(raw)) continue;
+    if (raw.startsWith("#")) return tokens;
+    const value = raw.replace(/'([^']*)'|"([^"]*)"/g, (_, single, double) => single ?? double);
+    tokens.push({ raw, value, scriptValue: value });
+  }
+  return end === text.length ? tokens : null;
+}
 
 function commandStart(tokens, start = 0) {
   let index = start;
@@ -81,9 +100,19 @@ function commandStart(tokens, start = 0) {
     if (!WRAPPER_OPTIONS.has(wrapper)) return index;
     const options = WRAPPER_OPTIONS.get(wrapper).split(" ");
     index++;
-    while (tokens[index] && isOpt(tokens[index])) {
+    while (tokens[index]?.value.startsWith("-")) {
       const option = tokens[index].value;
       if (wrapper === "command" && /^-[pvV]*[vV][pvV]*$/.test(option)) return -1;
+      if (wrapper === "env" && /^(?:-S|--split-string(?:=|$))/.test(option)) {
+        const separate = option === "-S" || option === "--split-string";
+        const text = separate
+          ? tokens[index + 1]?.scriptValue
+          : tokens[index].scriptValue.replace(/^(?:-S|--split-string=)/, "");
+        const words = splitEnvString(text);
+        if (!words) return -1;
+        tokens.splice(index, separate ? 2 : 1, ...words);
+        continue;
+      }
       index += options.includes(option) ? 2 : 1;
       if (option === "--") break;
     }
@@ -106,7 +135,7 @@ function packageInvocation(tokens, start) {
     while (tokens[index]?.value.startsWith("-")) {
       const option = tokens[index].value;
       if (option === "--") break;
-      index += /^(?:-C|--dir|-F|--filter|--filter-prod)$/.test(option) ? 2 : 1;
+      index += PNPM_GLOBAL_VALUE_OPTIONS.has(option) ? 2 : 1;
     }
     const subcommand = tokens[index]?.value;
     if (subcommand !== "exec" && subcommand !== "dlx") return undefined;
@@ -114,7 +143,7 @@ function packageInvocation(tokens, start) {
     if (subcommand === "dlx") {
       while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
         const option = tokens[index].value;
-        index += DLX_VALUE_OPTIONS.has(option) ? 2 : 1;
+        index += DLX_VALUE_OPTIONS.has(option) || PNPM_GLOBAL_VALUE_OPTIONS.has(option) ? 2 : 1;
       }
     }
     if (tokens[index]?.value === "--") index++;
@@ -134,10 +163,18 @@ function packageInvocation(tokens, start) {
     }
     const key = option.value.replace(/^--?/, "");
     const next = tokens[index + 1]?.value;
+    const combinedSwitches =
+      /^-[a-zA-Z?]{2,}$/.test(option.value) &&
+      [...key].every((letter) => letter === "p" || NPM_SWITCHES.has(letter));
     const isSwitch =
-      key.startsWith("no-") || NPM_SWITCHES.has(key) || (runner === "npm" && key === "p");
+      key.startsWith("no-") ||
+      NPM_SWITCHES.has(key) ||
+      (runner === "npm" && key === "p") ||
+      combinedSwitches;
     const hasValue = next !== undefined && !next.startsWith("-") && !option.value.includes("=");
-    const hasBooleanValue = runner === "npm" && (next === "true" || next === "false");
+    const hasBooleanValue =
+      runner === "npm" &&
+      (next === "true" || next === "false" || (key === "color" && next === "always"));
     index += hasValue && (!isSwitch || hasBooleanValue) ? 2 : 1;
   }
   return { index };
@@ -291,8 +328,11 @@ function tokenizeSegments(text, startLine) {
     delimiterDoc = null,
     hereString = null,
     stdinDoc = null,
-    stdinString = null;
-  const flush = () => {
+    stdinString = null,
+    stdinRedirected = false,
+    stdoutRedirected = false,
+    pipedDoc = null;
+  const flush = (separator) => {
     const { index, script } = resolveInvocation(toks);
     const entry = toks[index];
     const command = entry?.value.split("/").at(-1);
@@ -308,21 +348,31 @@ function tokenizeSegments(text, startLine) {
       if (text && WRANGLER_WORD.test(text)) {
         segs.push(...tokenizeSegments(text, cmdLine));
       }
-      if (input.stdin && stdinDoc) stdinDoc.execute = true;
+      const doc = stdinRedirected ? stdinDoc : pipedDoc;
+      if (input.stdin && doc) doc.execute = true;
     } else if (entry && (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command))) {
       segs.push({ line: cmdLine, tokens: toks.slice(index) });
     }
+    pipedDoc =
+      (separator === "|" || separator === "|&") &&
+      command === "cat" &&
+      !stdoutRedirected &&
+      toks.slice(index + 1).every(({ value }) => value === "-")
+        ? stdinDoc
+        : null;
     toks = [];
     hereDocOperator = delimiterDoc = null;
     hereString = stdinDoc = stdinString = null;
     redirectWord = null;
     join = false;
+    stdinRedirected = stdoutRedirected = false;
   };
   const consumeHereDocs = () => {
     for (const { delimiter, stripTabs, expand, execute } of hereDocs) {
       const start = re.lastIndex;
       const firstLine = line;
       let closingLineStart = start;
+      let bodyEnd = text.length;
       let logicalLine = "";
       while (re.lastIndex < text.length) {
         const lineStart = re.lastIndex;
@@ -341,18 +391,19 @@ function tokenizeSegments(text, startLine) {
           logicalLine = "";
           continue;
         }
-        let body = text.slice(start, closingLineStart);
-        if (expand) {
-          const { segments, remainder } = expandCommandSubstitutions(body, firstLine);
-          segs.push(...segments);
-          // An expanding heredoc removes escapes before the child shell reads it.
-          body = remainder.replace(/\\(\n|[$`\\])/g, (_, escaped) =>
-            escaped === "\n" ? "" : escaped,
-          );
-        }
-        if (execute) segs.push(...tokenizeSegments(body, firstLine));
+        bodyEnd = closingLineStart;
         break;
       }
+      let body = text.slice(start, bodyEnd);
+      if (expand) {
+        const { segments, remainder } = expandCommandSubstitutions(body, firstLine);
+        segs.push(...segments);
+        // An expanding heredoc removes escapes before the child shell reads it.
+        body = remainder.replace(/\\(\n|[$`\\])/g, (_, escaped) =>
+          escaped === "\n" ? "" : escaped,
+        );
+      }
+      if (execute) segs.push(...tokenizeSegments(body, firstLine));
     }
     hereDocs.length = 0;
   };
@@ -376,7 +427,7 @@ function tokenizeSegments(text, startLine) {
       }
     }
     if (raw === "\n" || SEP_RE.test(raw)) {
-      flush();
+      flush(raw);
       if (raw === "\n") {
         line++;
         consumeHereDocs();
@@ -410,7 +461,11 @@ function tokenizeSegments(text, startLine) {
       redirectWord = /[<>]&[\d-]/.test(raw) ? null : "awaiting";
       delimiterDoc = null;
       hereString = null;
-      if (/^0?</.test(raw)) stdinDoc = stdinString = null;
+      if (/^0?</.test(raw)) {
+        stdinRedirected = true;
+        stdinDoc = stdinString = null;
+      }
+      if (/^(?:&>|1?>|1<)/.test(raw)) stdoutRedirected = true;
       if (/^0?<<<$/.test(raw)) hereString = stdinString = { text: "", started: false };
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;

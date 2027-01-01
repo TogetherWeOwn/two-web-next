@@ -56,7 +56,7 @@ a `persisted` flag. A promise that nothing awaits passes, such as
 
 ### What the Wrangler guide rule misses
 
-The guard reads shell or unlabeled fences and inline backticks. It checks executable command substitutions and shell scripts supplied through here-documents. A here-document sent to a command such as `cat` is data, though an unquoted delimiter still allows the parent shell to run command substitutions. Use a shell fence for deployment examples. Variable-hidden command names or subcommands, non-shell fences, indented Markdown code blocks, and HTML `<code>` or `<pre>` blocks are outside its coverage.
+The guard reads shell or unlabeled fences and inline backticks. It checks executable command substitutions and shell scripts supplied through here-documents, including a direct `cat` pipe into a shell on the same line. A here-document consumed as data can still run parent shell substitutions when its delimiter is unquoted. The guard recognizes literal `env -S` strings with ordinary quoting. Split strings containing backslash escapes or dollar expansions are outside its coverage. Use a shell fence for deployment examples. Variable-hidden command names or subcommands, non-shell fences, indented Markdown code blocks, and HTML `<code>` or `<pre>` blocks are outside its coverage.
 
 ## Patch coverage CLI
 
