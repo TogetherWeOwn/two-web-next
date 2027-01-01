@@ -2681,12 +2681,15 @@ checkout from the start of the build through both Worker deployments. A later
 build overwrites `web/.svelte-kit/cloudflare/` and
 `web/.svelte-kit/cloudflare-tmp/`.
 
-Install the locked dependencies and build the exact candidate from the
-repository root with `npm --prefix web run build`. Use
-`web/.svelte-kit/cloudflare/_worker.js` as the entry point and
+For acceptance, run `make deps` and `npm --prefix web run build` on the exact
+candidate commit in an environment without Cloudflare deploy credentials.
+Load those credentials only for the verified deploy step.
+
+Use `web/.svelte-kit/cloudflare/_worker.js` as the entry point and
 `web/.svelte-kit/cloudflare/` as the `ASSETS` directory in an isolated
 `ts-two-web-next-<key>-kit` Worker. Keep the adjacent
-`web/.svelte-kit/cloudflare-tmp/` directory in place for the entry point's imports.
+`web/.svelte-kit/cloudflare-tmp/` modules in place for the entry point's imports
+and bundling.
 Set IAD placement and `APP_URL` to the isolated edge Worker's origin. Omit
 route-family flags and data bindings. Deploy the bundled edge entry as
 `ts-two-web-next-<key>-edge`, set the same `APP_URL`, bind `ORIGIN` to the Kit
