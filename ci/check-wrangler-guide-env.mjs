@@ -46,6 +46,14 @@ const WRAPPER_OPTIONS = new Map([
   ["nice", "-n --adjustment"],
   ["nohup", ""],
 ]);
+// Only operand-free flags can precede a short option taking a separate value.
+// Once a value-taking flag appears, any remaining characters are its operand.
+const WRAPPER_FLAG_PREFIXES = new Map([
+  ["env", /^-[iv]+$/],
+  ["flock", /^-[sxunoF]+$/],
+  ["sudo", /^-[AbBEHikKnNPSs]+$/],
+  ["xargs", /^-[0oprtx]+$/],
+]);
 const PNPM_GLOBAL_VALUE_OPTIONS = new Set(
   "-C --dir -F --filter --filter-prod --reporter --loglevel --color --prefix --test-pattern --changed-files-ignore-pattern --workspace-packages".split(
     " ",
@@ -131,9 +139,10 @@ function commandStart(tokens, start = 0) {
         tokens.splice(index, separate ? 2 : 1, ...words);
         continue;
       }
-      const groupedFlockValue = wrapper === "flock" && /^-[sxunoF]+[wE]$/.test(option);
-      const groupedEnvValue = wrapper === "env" && /^-[iv]+[uCaP]$/.test(option);
-      index += options.includes(option) || groupedFlockValue || groupedEnvValue ? 2 : 1;
+      const groupedValue =
+        WRAPPER_FLAG_PREFIXES.get(wrapper)?.test(option.slice(0, -1)) &&
+        options.includes(`-${option.at(-1)}`);
+      index += options.includes(option) || groupedValue ? 2 : 1;
       if (option === "--") break;
     }
     if (wrapper === "env") {
@@ -305,7 +314,7 @@ function catCopiesStdin(args) {
 
 // A command substitution has its own quote boundaries inside double quotes.
 function doubleQuoteEnd(text, start) {
-  const specials = /\\[\s\S]|\$\(|`|"/g;
+  const specials = /\\[\s\S]|\$(?:\\\n)*\(|`|"/g;
   specials.lastIndex = start;
   for (let match; (match = specials.exec(text)) !== null; ) {
     const raw = match[0];
@@ -525,10 +534,10 @@ function commandSubstitutionEnd(text, start, opener, closing) {
 }
 
 // Quotes in expandable text are data until a substitution opens a shell.
-function expandCommandSubstitutions(text, line, input, heredoc = false) {
-  // Expanding heredocs join lines before expansion. Match the physical
+function expandCommandSubstitutions(text, line, input) {
+  // Double quotes and expanding heredocs join lines before expansion. Match the physical
   // opener so line numbers survive, consuming escaped pairs first.
-  const openers = heredoc ? /\\[\s\S]|\$(?:\\\n)*\(|`/g : /\\[\s\S]|\$\(|`/g;
+  const openers = /\\[\s\S]|\$(?:\\\n)*\(|`/g;
   const segments = [];
   let from = 0;
   let remainder = "";
@@ -721,7 +730,7 @@ function tokenizeSegments(
       let body = text.slice(start, bodyEnd);
       if (doc.stripTabs) body = body.replace(/^\t+/gm, "");
       if (expand) {
-        const { segments, remainder } = expandCommandSubstitutions(body, firstLine, input, true);
+        const { segments, remainder } = expandCommandSubstitutions(body, firstLine, input);
         segs.push(...segments);
         // An expanding heredoc removes escapes before the child shell reads it.
         body = remainder.replace(/\\(\n|[$`\\])/g, (_, escaped) =>
