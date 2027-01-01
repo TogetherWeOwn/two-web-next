@@ -7,9 +7,9 @@ const ORIGIN = "http://127.0.0.1:8787";
 const LONG = "/deals?price=";
 const SHORT = "/deals?price=free";
 
-function html(path) {
+function html(path, shortHeight) {
   const title = path === LONG ? "All deals" : "Free deals";
-  const height = path === LONG ? 5000 : 1800;
+  const height = path === LONG ? 5000 : shortHeight;
   return `<!doctype html><meta charset="utf-8"><title>${title}</title>
     <style>nav { position: sticky; top: 0; background: white; }</style>
     <main id="main">
@@ -23,7 +23,7 @@ function html(path) {
 let script;
 let browser;
 
-async function open(t, width) {
+async function open(t, width, shortHeight = 1800) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     serviceWorkers: "block",
@@ -47,7 +47,7 @@ async function open(t, width) {
       const respond = responses.shift();
       if (respond && !(await respond())) return route.abort("failed");
     }
-    return route.fulfill({ contentType: "text/html", body: html(path) });
+    return route.fulfill({ contentType: "text/html", body: html(path, shortHeight) });
   });
   return { page, responses, paths, documents: () => documents };
 }
@@ -150,6 +150,50 @@ describe("deals filter history in Chromium", {
         await expect(heading(page)).toHaveText("All deals");
         assert.equal(await offset(page), 900);
         await expect(heading(page)).toBeFocused();
+        assert.equal(await page.evaluate(() => history.state), null);
+        assert.deepEqual(paths.slice(firstRead), [LONG, LONG]);
+        assert.equal(documents(), 1);
+      });
+    }
+  }
+
+  for (const target of [900, 2500]) {
+    for (const direction of ["Back", "Forward"]) {
+      it(`restores ${target}px after wheel scrolling during a delayed, failed ${direction}`, async (t) => {
+        const { page, responses, paths, documents } = await open(t, 1280, 3500);
+        const back = direction === "Back";
+        await page.goto(ORIGIN + (back ? LONG : SHORT));
+        await scroll(page, target);
+        await page.getByRole("link", { name: back ? "Free" : "All", exact: true }).click();
+        await expect(heading(page)).toHaveText(back ? "Free deals" : "All deals");
+        await scroll(page, target);
+        if (!back) {
+          await page.goBack();
+          await expect(heading(page)).toHaveText("Free deals");
+          await expect.poll(() => offset(page)).toBe(target);
+        }
+
+        const release = Promise.withResolvers();
+        responses.push(() => release.promise);
+        const firstRead = paths.length;
+        try {
+          await (back ? page.goBack() : page.goForward());
+          const main = page.locator("main");
+          await expect(main).toHaveAttribute("aria-busy", "true");
+          // Wait for the history restoration frame before scrolling the outgoing list.
+          await expect.poll(() => main.evaluate((element) => element.style.minHeight)).toBe("");
+          assert.equal(await offset(page), target);
+          await page.mouse.move(320, 400);
+          await page.mouse.wheel(0, 400 - target);
+          await expect.poll(() => offset(page)).toBe(400);
+          await expect(heading(page)).toHaveText("Free deals");
+        } finally {
+          release.resolve(false);
+        }
+
+        await retry(page).click();
+        await expect(heading(page)).toHaveText("All deals");
+        assert.equal(await offset(page), target);
         assert.equal(await page.evaluate(() => history.state), null);
         assert.deepEqual(paths.slice(firstRead), [LONG, LONG]);
         assert.equal(documents(), 1);

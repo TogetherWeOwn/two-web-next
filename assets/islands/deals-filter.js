@@ -140,7 +140,7 @@
   function offerRetry(path, picked) {
     var link = doc.createElement("a");
     link.resume = !picked; // This link retries the current history entry.
-    // The browser may have restored the same offset before the notice moves it.
+    // Keep the current offset if no history position was captured before the notice.
     if (!picked && place === null) {
       place = scrollY;
       mark(place);
@@ -238,7 +238,8 @@
     frame(() => {
       if (pending !== request) return;
       if (request) {
-        if (place === null && scrollY !== from) {
+        // The destination may be at the same offset as the outgoing view.
+        if (place === null) {
           place = scrollY;
           mark(place);
         }
