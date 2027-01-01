@@ -1,14 +1,21 @@
 // route-inventory: GET /admin/join-attempts
 
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "./helpers/admin-app";
-import { JOIN_RETENTION_DAYS, joinFunnelStats } from "../src/admin/reads";
+import { JOIN_RETENTION_DAYS, joinFunnelStats, listJoinAttempts } from "../src/admin/reads";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
-import type { Db } from "../src/db/index";
+import { adminSchema, schema, type Db } from "../src/db/index";
+import { migrateJoin, recordAttempt } from "../src/join/service";
 import { clearAuditRows } from "./helpers/audit-rows";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import {
+  createMemberDataFixture,
+  testDatabaseUrl,
+  type MemberDataFixture,
+} from "./helpers/member-data-db";
 import { joinAttempts, users } from "../src/db/schema";
 import type { Env } from "../src/env";
 import {
@@ -16,6 +23,7 @@ import {
   hashToken,
   newSessionToken,
   type SessionStore,
+  type Sql,
 } from "../src/sessions";
 
 vi.mock("../src/admin/writeback", () => ({ dispatchWriteBack: vi.fn() }));
@@ -131,6 +139,57 @@ describe.skipIf(!process.env.DATABASE_URL)("admin reads (agent-testdb)", () => {
       .returning();
     return ev!;
   }
+
+  it("reads a fresh migrateJoin bootstrap with the viewer, before and after 1012", async () => {
+    const base = testDatabaseUrl(process.env.DATABASE_URL!);
+    const bootstrapSchema = `bootstrap_${fixture.schemaName}`.slice(0, 62);
+    await fixture.client.unsafe(`CREATE SCHEMA "${bootstrapSchema}"`);
+    const bootstrap = postgres(base.href, {
+      max: 1,
+      port: 5432,
+      connect_timeout: 5,
+      password: () => base.password,
+      connection: { search_path: bootstrapSchema },
+      onnotice: () => {},
+    });
+    try {
+      await migrateJoin(bootstrap as unknown as Sql);
+      await recordAttempt(bootstrap as unknown as Sql, {
+        outcome: "added",
+        source: "native",
+        requestId: "bootstrap-req",
+        discordId: modId,
+      });
+      const columns = await bootstrap<{ column_name: string }[]>`
+      select column_name from information_schema.columns
+      where table_schema = ${bootstrapSchema} and table_name = 'join_attempts'`;
+      expect(columns.map((c) => c.column_name)).not.toContain("legacy_id");
+      const bootstrapDb = drizzle(bootstrap, { schema: { ...schema, ...adminSchema } });
+      const before = await listJoinAttempts(bootstrapDb, {});
+      expect(before).toHaveLength(1);
+      expect(before[0]).toEqual({
+        id: expect.any(Number),
+        outcome: "added",
+        source: "native",
+        requestId: "bootstrap-req",
+        discordId: modId,
+        createdAt: expect.any(Date),
+      });
+      expect(await joinFunnelStats(bootstrapDb)).toEqual({ added: 1 });
+      await bootstrap.unsafe(
+        `ALTER TABLE "${bootstrapSchema}"."join_attempts" ADD COLUMN "legacy_id" text`,
+      );
+      await bootstrap.unsafe(
+        `ALTER TABLE "${bootstrapSchema}"."join_attempts" ADD CONSTRAINT "join_attempts_legacy_id_unique" UNIQUE("legacy_id")`,
+      );
+      const after = await listJoinAttempts(bootstrapDb, {});
+      expect(after).toHaveLength(1);
+      expect(after[0]).not.toHaveProperty("legacyId");
+    } finally {
+      await bootstrap.end({ timeout: 1 });
+      await fixture.client.unsafe(`DROP SCHEMA "${bootstrapSchema}" CASCADE`);
+    }
+  });
 
   it("roster: read-only list of member/status/answered, subjects access-logged", async () => {
     const ev = await seedEvent("published");

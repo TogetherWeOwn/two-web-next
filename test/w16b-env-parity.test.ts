@@ -6,6 +6,9 @@ import { robotsTagFor, SECURITY_HEADERS } from "../src/headers";
 import { buildRobots } from "../src/seo";
 import { STAGING_APP_URL } from "../src/qa";
 import type { Env } from "../src/env";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures();
 
 const PROD_APP_URL = "https://togetherweown.com";
 

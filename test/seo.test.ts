@@ -18,6 +18,9 @@ import {
   renderSitemap,
   shareImageUrl,
 } from "../src/seo";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures();
 
 const env: Env = {
   APP_URL: "https://next.example.test",
