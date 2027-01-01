@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import app from "./app";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
 import type { Env } from "../src/env";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures();
 
 const env: Env = {
   APP_URL: "https://next.example.test",
@@ -26,8 +29,10 @@ function directives(res: Response): Record<string, string> {
 
 describe("route CSP (local fixtures, no DB)", () => {
   it.each(["GET", "HEAD"])("%s join permits only the Discord widget path", async (method) => {
+    const background: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (work: Promise<unknown>) => background.push(work) };
     for (const path of ["/join", "/join?next=/events"]) {
-      const res = await app.request(path, { method }, env);
+      const res = await app.request(path, { method }, env, ctx);
       expect(res.status).toBe(200);
       const csp = directives(res);
       expect(csp["frame-src"]).toBe("https://discord.com/widget");
@@ -38,6 +43,7 @@ describe("route CSP (local fixtures, no DB)", () => {
       expect(csp["frame-ancestors"]).toBe("'none'");
       expect(res.headers.get("x-frame-options")).toBe("DENY");
       if (method === "GET") expect(await res.text()).toContain("https://discord.com/widget?id=");
+      await Promise.all(background.splice(0));
     }
   });
 
