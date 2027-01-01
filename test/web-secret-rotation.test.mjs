@@ -641,6 +641,34 @@ describe("the history of uploads", () => {
   const serve = (...ids) => [
     { created_on: "1", versions: ids.map((version_id) => ({ version_id })) },
   ];
+  const serveWithShares = (shares) => [
+    {
+      created_on: "1",
+      versions: Object.entries(shares).map(([version_id, percentage]) => ({
+        version_id,
+        percentage,
+      })),
+    },
+  ];
+
+  it.each(["old", "unlisted"])("ignores a zero-traffic entry for %s", (inactive) => {
+    const deployments = serveWithShares({ [inactive]: 0, failed: 100 });
+    expect(() => assertHistory([[upload("old"), failed], deployments], false)).not.toThrow();
+  });
+
+  it("still blocks an ordinary deploy when the older version serves traffic", () => {
+    const deployments = serveWithShares({ old: 5, failed: 95 });
+    expect(() => assertHistory([[upload("old"), failed], deployments], false)).toThrow(
+      "an earlier rotation of SESSION_SECRET is not live at 100%",
+    );
+  });
+
+  it("rejects a deployment with no version serving traffic", () => {
+    const deployments = serveWithShares({ failed: 0 });
+    expect(() => assertHistory([[failed], deployments], false)).toThrow(
+      "the live version is not readable",
+    );
+  });
 
   it.each([
     ["the live version is not listed", [upload("new")], serve("gone")],
