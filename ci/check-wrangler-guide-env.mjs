@@ -398,6 +398,8 @@ function commandSubstitutionEnd(text, start, opener, closing) {
   const pending = [];
   let delimiterDoc = null;
   const endings = compoundEnd.has(opener) ? [compoundEnd.get(opener)] : [];
+  // Recognize ;;, ;& and ;;& after line joining, keeping physical offsets.
+  const armEnd = /;(?:\\\n)*(?:;(?:(?:\\\n)*&)?|&)/y;
   const cases = opener === "case" ? [{ depth: 1, phase: "subject" }] : [];
   let commandPosition = true;
   let previousWord;
@@ -455,8 +457,9 @@ function commandSubstitutionEnd(text, start, opener, closing) {
         if (raw === "in") current.phase = "start";
         keyword = false;
       } else if (current.phase === "body") {
-        if (raw === ";" && /^[;&]/.test(text[tokens.lastIndex])) {
-          tokens.lastIndex += text.startsWith(";&", tokens.lastIndex) ? 2 : 1;
+        armEnd.lastIndex = match.index;
+        if (raw === ";" && armEnd.test(text)) {
+          tokens.lastIndex = armEnd.lastIndex;
           current.phase = "start";
           continue;
         }
@@ -522,13 +525,15 @@ function commandSubstitutionEnd(text, start, opener, closing) {
 }
 
 // Quotes in expandable text are data until a substitution opens a shell.
-function expandCommandSubstitutions(text, line, input) {
-  const openers = /\\[\s\S]|\$\(|`/g;
+function expandCommandSubstitutions(text, line, input, heredoc = false) {
+  // Expanding heredocs join lines before expansion. Match the physical
+  // opener so line numbers survive, consuming escaped pairs first.
+  const openers = heredoc ? /\\[\s\S]|\$(?:\\\n)*\(|`/g : /\\[\s\S]|\$\(|`/g;
   const segments = [];
   let from = 0;
   let remainder = "";
   for (let match; (match = openers.exec(text)) !== null; ) {
-    const opener = match[0];
+    const opener = match[0].startsWith("$") ? "$(" : match[0];
     if (opener.startsWith("\\")) continue;
     const start = openers.lastIndex;
     const end = commandSubstitutionEnd(text, start, opener);
@@ -716,7 +721,7 @@ function tokenizeSegments(
       let body = text.slice(start, bodyEnd);
       if (doc.stripTabs) body = body.replace(/^\t+/gm, "");
       if (expand) {
-        const { segments, remainder } = expandCommandSubstitutions(body, firstLine, input);
+        const { segments, remainder } = expandCommandSubstitutions(body, firstLine, input, true);
         segs.push(...segments);
         // An expanding heredoc removes escapes before the child shell reads it.
         body = remainder.replace(/\\(\n|[$`\\])/g, (_, escaped) =>
