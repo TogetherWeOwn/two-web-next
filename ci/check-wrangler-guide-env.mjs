@@ -69,6 +69,37 @@ const PNPM_DLX_VALUE_OPTIONS = new Set([
   "--os",
   "--use-node-version",
 ]);
+const PNPM_CLUSTER = /^-+[sdLrqhH?vflpgSDPEOwiCFc]+$/;
+const PNPM_OTHER_OPTIONS = [
+  "--parseable",
+  "--stream",
+  "--aggregate-output",
+  "--use-stderr",
+  "--ignore-workspace",
+  "--workspace-root",
+  "--include-workspace-root",
+  "--fail-if-no-match",
+  "--shell-mode",
+  "--recursive",
+  "--reverse",
+  "--reporter-hide-prefix",
+  "--report-summary",
+  "--resume-from",
+  "--workspace-concurrency",
+  "--sort",
+  "--bail",
+  "--unsafe-perm",
+];
+
+// nopt checks full names and shorthand clusters before unique long prefixes.
+function pnpmOption(option, values) {
+  if (option.includes("=") || PNPM_CLUSTER.test(option)) return option;
+  const prefix = option.replace(/^-+/, "--");
+  if (values.has(prefix)) return prefix;
+  const matches = [...values, ...PNPM_OTHER_OPTIONS].filter((key) => key.startsWith(prefix));
+  return matches.length === 1 ? matches[0] : option;
+}
+
 const YARN_DLX_VALUE_OPTIONS = new Set(["-p", "--package"]);
 // npx keeps the following word with an option unless it is a switch or an inline value.
 // Include npm's Boolean configuration keys and aliases so adding a valued key needs no scanner change.
@@ -173,7 +204,8 @@ function packageInvocation(tokens, start) {
     const consumeOptions = (valueOptions) => {
       if (terminated) return;
       while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
-        const option = tokens[index].value;
+        const raw = tokens[index].value;
+        const option = runner === "pnpm" ? pnpmOption(raw, valueOptions) : raw;
         // pnpm accepts bare --color as well as an explicit Boolean or "always".
         if (runner === "pnpm" && option === "--color") {
           index++;
@@ -189,7 +221,7 @@ function packageInvocation(tokens, start) {
         const [name, inline] = option.split("=", 2);
         // pnpm's nopt expands a cluster only if every letter is a shorthand.
         // Only the last flag can consume an explicit operand.
-        const cluster = /^-[sdLrqhH?vflpgSDPEOwiCFc]+$/.test(name);
+        const cluster = PNPM_CLUSTER.test(name);
         if (cluster && name.slice(1, -1).includes("c")) shellMode = true;
         if (cluster && /[CF]$/.test(name)) {
           if (inline === undefined) index++;
@@ -766,10 +798,13 @@ function tokenizeSegments(
             : sourcing
               ? { stdin: STDIN_PATHS.has(args[args[0]?.value === "--" ? 1 : 0]?.value) }
               : shellScriptInput(args);
-      if (input.stdin && stdin && !stdin.execute) {
-        // A later expansion can consume a here-document whose body is already available.
-        stdin.execute = true;
-        if (stdin.text) segs.push(...tokenizeSegments(stdin.text, stdin.firstLine ?? cmdLine));
+      if (input.stdin && stdin) {
+        // A group can forward several documents, including ones already read.
+        for (const source of Array.isArray(stdin) ? stdin : [stdin]) {
+          if (source.execute) continue;
+          source.execute = true;
+          if (source.text) segs.push(...tokenizeSegments(source.text, source.firstLine ?? cmdLine));
+        }
       } else if (input.text) {
         // A literal shell script may launch a child shell that reads the same stdin.
         segs.push(...tokenizeSegments(input.text, cmdLine, stdin, false, currentGroup));
@@ -777,21 +812,23 @@ function tokenizeSegments(
     } else if (entry && (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command))) {
       segs.push({ line: cmdLine, tokens: toks.slice(index) });
     }
-    const copiesInput =
-      currentGroup?.forwardsInput || (command === "cat" && catCopiesStdin(toks.slice(index + 1)));
+    const copiesInput = command === "cat" && catCopiesStdin(toks.slice(index + 1));
+    const output = currentGroup?.forwarded ?? (copiesInput ? stdin : null);
     if (separator === "|" || separator === "|&") {
-      if (!copiesInput || stdoutRedirected) stdin = null;
+      stdin = stdoutRedirected ? null : output;
     } else {
-      // The final pipeline stage may copy the group's own stdin to its caller.
-      // Redirecting stdout still drains stdin but does not forward it.
-      if (parentGroup && copiesInput && stdin && stdin === inheritedInput && !stdoutRedirected)
-        parentGroup.forwardsInput = true;
+      // Preserve the actual source: a group-local redirect replaces inherited stdin.
+      if (parentGroup && output && !stdoutRedirected) {
+        (parentGroup.forwarded ??= []).push(...(Array.isArray(output) ? output : [output]));
+      }
       // resolveInvocation has already consumed wrapper flags and their operands.
       // Their count does not affect whether the foreground cat drains stdin.
       const directCat =
         command === "cat" &&
         copiesInput &&
-        (index === 0 || ["command", "time", "!", "env"].includes(toks[0]?.value.split("/").at(-1)));
+        (index === 0 ||
+          /^[A-Za-z_]\w*\+?=/.test(toks[0]?.raw) ||
+          ["command", "time", "!", "env"].includes(toks[0]?.value.split("/").at(-1)));
       if (
         (currentGroup?.drained || directCat) &&
         stdin &&
