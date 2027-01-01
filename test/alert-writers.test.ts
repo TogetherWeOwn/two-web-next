@@ -197,7 +197,13 @@ case "$url" in
   https://togetherweown.com/leaderboards/discord-sync)
     answer="$(/usr/bin/curl -s "$CLOUDFLARE_API_BASE_URL/leaderboard-bot")"
     [ -n "$answer" ] || exit 22
-    printf '%s\\n' "$answer"
+    ver=""
+    for arg in "$@"; do
+      case "$arg" in
+        Cloudflare-Workers-Version-Overrides:*) ver="\${arg#*production=\\"}"; ver="\${ver%%\\"*}" ;;
+      esac
+    done
+    printf 'HTTP/2 200 \\r\\nX-Worker-Version-Id: %s\\r\\n\\r\\n%s\\n' "$ver" "$answer"
     exit 0;;
   https://togetherweown.com/*)
     printf 'HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n'

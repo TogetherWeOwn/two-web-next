@@ -82,8 +82,17 @@ export async function confirmedDiscordList(
 
 export async function discordSyncResponse(
   request: Request,
-  env: Pick<Env, "DATABASE_URL" | "DB" | "BOT_DATABASE_URL" | "BOT_DB" | "DISCORD_GUILD_ID">,
+  env: Pick<
+    Env,
+    | "DATABASE_URL"
+    | "DB"
+    | "BOT_DATABASE_URL"
+    | "BOT_DB"
+    | "DISCORD_GUILD_ID"
+    | "CF_VERSION_METADATA"
+  >,
 ): Promise<Response> {
+  const versionId = env.CF_VERSION_METADATA?.id?.trim();
   const answer = (list: string | null, status = 200, retryAfter?: number) =>
     Response.json(
       { list },
@@ -91,6 +100,7 @@ export async function discordSyncResponse(
         status,
         headers: {
           "cache-control": "no-store",
+          ...(versionId ? { "x-worker-version-id": versionId } : {}),
           ...(retryAfter !== undefined
             ? { "retry-after": String(retryAfter) }
             : status === 503

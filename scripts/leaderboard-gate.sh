@@ -106,12 +106,51 @@ verify() {
 # The app can answer this only from a bot view that needs the bot's migration 0511.
 # That migration also took the table older bots build their boards from, so it holds
 # whichever bot runs. An app without the route, which older ones are, answers 404.
+# Require the candidate's version ID on the same response so a fallback to the
+# previous live version while the override propagates cannot clear the gate.
 bot() {
-  local answer
-  answer="$(curl --silent --show-error --fail --max-time 10 \
+  local raw expected status_code="" version_count=0 version_value="" in_headers=1 line lower val
+  local body="" has_body=0
+  local re_status='^http/[0-9.]+[[:space:]]+([0-9]{3})([[:space:]]|$)'
+  expected="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  [ -n "$expected" ] || return 1
+  raw="$(curl --silent --show-error --fail --max-time 10 --include \
     --header "Cloudflare-Workers-Version-Overrides: two-web-next-production=\"$1\"" \
-    "$site/leaderboards/discord-sync")" || return $?
-  [[ "$answer" =~ ^\{\"list\":(null|\"[0-9TZ:.-]+\")\}$ ]]
+    "$site/leaderboards/discord-sync" | tr -d '\r')" || return $?
+  while IFS= read -r line; do
+    if [ "$in_headers" -eq 1 ]; then
+      if [ -z "$line" ]; then
+        if [[ "$status_code" == 1?? ]]; then
+          status_code=""
+          continue
+        fi
+        in_headers=0
+        continue
+      fi
+      lower="$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')"
+      if [[ "$lower" =~ $re_status ]]; then
+        status_code="${BASH_REMATCH[1]}"
+        version_count=0
+        version_value=""
+      elif [[ "$lower" == x-worker-version-id:* ]]; then
+        version_count=$((version_count + 1))
+        val="${lower#x-worker-version-id:}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
+        version_value="$val"
+      fi
+    else
+      if [ "$has_body" -eq 1 ]; then
+        body="${body}"$'\n'"${line}"
+      else
+        body="$line"
+        has_body=1
+      fi
+    fi
+  done <<<"$raw"
+  [ "$in_headers" -eq 0 ] || return 1
+  [ "$version_count" -eq 1 ] && [ "$version_value" = "$expected" ] || return 1
+  [[ "$body" =~ ^\{\"list\":(null|\"[0-9TZ:.-]+\")\}$ ]]
 }
 
 case "${1:-}" in
@@ -126,7 +165,7 @@ case "${1:-}" in
     ;;
   bot)
     version="${2:?$usage}"
-    require_tools curl
+    require_tools curl tr
     bot "$version"
     ;;
   *)

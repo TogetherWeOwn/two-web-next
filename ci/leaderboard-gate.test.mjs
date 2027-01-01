@@ -125,6 +125,9 @@ case "$*" in
     else printf 'HTTP/2 302 \\r\\nlocation: /auth/discord\\r\\n'; fi ;;
   *'Cloudflare-Workers-Version-Overrides: two-web-next-production="${NEW}"'*/leaderboards/discord-sync)
     tail -1 "$T/steps" | grep -q "${NEW}@" && [ "$BOT" != down ] || exit 22
+    if [ -n "\${BOT_HEADERS+x}" ]; then printf '%b' "$BOT_HEADERS"
+    elif [ -n "\${BOT_VERSION-${NEW}}" ]; then printf 'HTTP/2 200 \\r\\nX-Worker-Version-Id: %s\\r\\n\\r\\n' "\${BOT_VERSION-${NEW}}"
+    else printf 'HTTP/2 200 \\r\\n\\r\\n'; fi
     echo "\${BOT-{\\"list\\":null\\}}" ;;
 esac`,
   git: `echo ${COMMIT}`,
@@ -330,6 +333,30 @@ test("no visitor gets a version until it reads the bot's proof that its boards a
     assert.ok(stopped.gated);
   }
   assert.ok(run(t, deploy, { BOT: '{"list":"2026-12-20T09:00:00.000000Z"}' }).ok);
+});
+
+test("bot probe rejects fallback routing to an older version or missing/duplicate version headers", (t) => {
+  const valid = '{"list":"2026-12-20T09:00:00.000000Z"}';
+  for (const [label, extra] of [
+    ["previous live version answered", { BOT: valid, BOT_VERSION: OLD }],
+    ["missing version header", { BOT: valid, BOT_VERSION: "" }],
+    [
+      "duplicate conflicting version headers",
+      {
+        BOT: valid,
+        BOT_HEADERS: `HTTP/2 200 \\r\\nX-Worker-Version-Id: ${OLD}\\r\\nX-Worker-Version-Id: ${NEW}\\r\\n\\r\\n`,
+      },
+    ],
+  ]) {
+    const stopped = run(t, deploy, extra);
+    assert.equal(stopped.ok, false, label);
+    assert.deepEqual(
+      stopped.steps,
+      ["migrate gated", `${OLD}@100 ${NEW}@0  gated`, `rollback ${OLD} gated`],
+      label,
+    );
+    assert.ok(stopped.gated);
+  }
 });
 
 const systemTool = (name) =>

@@ -153,7 +153,10 @@ globalThis.fetch = async (url, { headers, method = "GET" }) => {
     `#!/bin/sh
 case "$*" in
   *--dump-header*) printf 'HTTP/2 503 \\r\\nCache-Control: private, no-store\\r\\nX-Leaderboard-Gate: withheld\\r\\n' ;;
-  */leaderboards/discord-sync*) printf '{"list":"2026-12-20T09:00:00.000000Z"}\\n' ;;
+  */leaderboards/discord-sync*)
+    ver="\${*#*production=\\"}"
+    ver="\${ver%%\\"*}"
+    printf 'HTTP/2 200 \\r\\nX-Worker-Version-Id: %s\\r\\n\\r\\n{"list":"2026-12-20T09:00:00.000000Z"}\\n' "$ver" ;;
 esac
 `,
   );

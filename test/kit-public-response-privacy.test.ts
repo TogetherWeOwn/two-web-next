@@ -659,9 +659,15 @@ describe("Kit public JSON API anonymous payloads", () => {
 
   it("GET /leaderboards/discord-sync vouches for nothing when a database is down", async () => {
     const urls = { DATABASE_URL: "postgres://unused", BOT_DATABASE_URL: "postgres://unused" };
-    const res = await app.request("/leaderboards/discord-sync", {}, { ...baseEnv(), ...urls });
+    const versionId = "22222222-2222-4222-8222-222222222222";
+    const res = await app.request(
+      "/leaderboards/discord-sync",
+      {},
+      { ...baseEnv(), ...urls, CF_VERSION_METADATA: { id: versionId } },
+    );
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-worker-version-id")).toBe(versionId);
     expect(await res.json()).toEqual({ list: null, request_id: expect.any(String) });
   });
 
