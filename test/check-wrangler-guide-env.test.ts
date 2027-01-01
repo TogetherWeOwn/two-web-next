@@ -212,6 +212,19 @@ describe("wrangler guide env guard", () => {
     ["substitution with a shell comment", 'echo "$(\n# 1) deploy\nwrangler deploy\n)"'],
     ["quoted Bash script from stdin", "bash <<'EOF'\nwrangler deploy\nEOF"],
     ["Bash script piped from cat", "cat <<'EOF' | bash\nwrangler deploy\nEOF"],
+    ["mixed cat stdin and file operands", "cat - /dev/null <<'EOF' | bash\nwrangler deploy\nEOF"],
+    ["mixed cat operands after --", "cat -- /dev/null - <<'EOF' | bash\nwrangler deploy\nEOF"],
+    ["Bash pipe with a no-op input duplication", "cat <<'EOF' | bash 0<&0\nwrangler deploy\nEOF"],
+    [
+      "Bash pipe with a separate duplication operand",
+      "cat <<'EOF' | bash <& \"0\"\nwrangler deploy\nEOF",
+    ],
+    ["Bash pipe read by its stdin filename", "cat <<'EOF' | bash /dev/stdin\nwrangler deploy\nEOF"],
+    [
+      "Bash pipe redirected through stdin",
+      "cat <<'EOF' | bash 0< /dev/'stdin'\nwrangler deploy\nEOF",
+    ],
+    ["cat pipe with a no-op output duplication", "cat <<'EOF' 1>&1 | bash\nwrangler deploy\nEOF"],
     [
       "Bash script piped from cat with its compatibility flag",
       "cat -u <<'EOF' | bash\nwrangler deploy\nEOF",
@@ -319,6 +332,19 @@ describe("wrangler guide env guard", () => {
     ],
     ["pipe closed on descriptor zero", "cat <<'EOF' | bash 0>&-\nwrangler deploy\nEOF"],
     ["cat filename after the option terminator", "cat -- -u <<'EOF' | bash\nwrangler deploy\nEOF"],
+    [
+      "cat file without an explicit stdin operand",
+      "cat /dev/null <<'EOF' | bash\nwrangler deploy\nEOF",
+    ],
+    ["cat formatting option with a stdin operand", "cat -n - <<'EOF' | bash\nwrangler deploy\nEOF"],
+    [
+      "pipe replaced by a separate duplication operand",
+      "cat <<'EOF' | bash <& 2\nwrangler deploy\nEOF",
+    ],
+    [
+      "stdin alias after genuine input replacement",
+      "cat <<'EOF' | bash <file </dev/stdin\nwrangler deploy\nEOF",
+    ],
     ["unterminated quoted data heredoc", "cat <<'EOF'\nwrangler deploy"],
     ["Corepack print", "corepack pnpm exec echo wrangler deploy"],
     ["Corepack package script arguments", "corepack pnpm run print wrangler deploy"],

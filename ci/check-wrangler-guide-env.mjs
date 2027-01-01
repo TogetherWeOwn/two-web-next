@@ -27,6 +27,7 @@ const SHELL_FENCE = /^(?:sh|bash|dash|zsh|ksh|shell|shell-session|console)?$/i;
 const SHELL_PREFIX = /^(?:(?:\$|!|if|then|elif|else|while|until|do)$|[A-Za-z_]\w*=)/;
 const COMMAND_RUNNER = /^(?:npx|npm|pnpm|yarn|bun|bunx|node)$/;
 const SHELL_COMMAND = /^(?:sh|bash|dash|zsh|ksh)$/;
+const STDIN_PATHS = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
 const WRAPPER_OPTIONS = new Map([
   [
     "sudo",
@@ -203,8 +204,13 @@ function shellScriptInput(args) {
   let stdin = false;
   for (let index = 0; index < args.length; index++) {
     const option = args[index].value;
-    if (option === "--" || option === "-") return { stdin: stdin || index === args.length - 1 };
-    if (!option.startsWith("-") && !option.startsWith("+")) return { stdin };
+    if (option === "--" || option === "-") {
+      const filename = args[index + 1]?.value;
+      return { stdin: stdin || filename === undefined || STDIN_PATHS.has(filename) };
+    }
+    if (!option.startsWith("-") && !option.startsWith("+")) {
+      return { stdin: stdin || STDIN_PATHS.has(option) };
+    }
     if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) return { text: args[index + 1]?.scriptValue };
     if (/^-[a-zA-Z]*s[a-zA-Z]*$/.test(option)) stdin = true;
     if (/^[-+][a-zA-Z]*[oO]$/.test(option) || /^(--rcfile|--init-file)$/.test(option)) index++;
@@ -214,13 +220,16 @@ function shellScriptInput(args) {
 
 function catCopiesStdin(args) {
   let endOfOptions = false;
+  let hasFile = false;
+  let hasStdin = false;
   for (const { value } of args) {
-    if (value === "-") continue;
-    if (endOfOptions) return false;
-    if (value === "--") endOfOptions = true;
-    else if (!/^-u+$/.test(value)) return false;
+    if (value === "-" || STDIN_PATHS.has(value)) hasStdin = true;
+    else if (!endOfOptions && value === "--") endOfOptions = true;
+    else if (!endOfOptions && value.startsWith("-")) {
+      if (!/^-u+$/.test(value)) return false;
+    } else hasFile = true;
   }
-  return true;
+  return hasStdin || !hasFile;
 }
 
 // A command substitution has its own quote boundaries inside double quotes.
@@ -344,6 +353,7 @@ function tokenizeSegments(text, startLine) {
     cmdLine = startLine,
     join = false,
     redirectWord = null,
+    redirection = null,
     hereDocOperator = null,
     delimiterDoc = null,
     hereString = null,
@@ -352,7 +362,25 @@ function tokenizeSegments(text, startLine) {
     stdinRedirected = false,
     stdoutRedirected = false,
     pipedDoc = null;
+  const finishRedirection = () => {
+    if (!redirection) return;
+    const { operator, operand } = redirection;
+    redirection = null;
+    const duplicate = /^(\d*)([<>])&(\d+)?$/.exec(operator);
+    if (duplicate) {
+      const descriptor = duplicate[1] || (duplicate[2] === "<" ? "0" : "1");
+      const source = duplicate[3] ?? operand;
+      if (/^\d+$/.test(source) && Number(descriptor) === Number(source)) return;
+    }
+    if (/^(?:0[<>]|<)/.test(operator)) {
+      if (/^0?<$/.test(operator) && STDIN_PATHS.has(operand)) return;
+      stdinRedirected = true;
+      stdinDoc = stdinString = null;
+    }
+    if (/^(?:&>|1?>|1<)/.test(operator)) stdoutRedirected = true;
+  };
   const flush = (separator) => {
+    finishRedirection();
     const { index, script } = resolveInvocation(toks);
     const entry = toks[index];
     const command = entry?.value.split("/").at(-1);
@@ -462,7 +490,10 @@ function tokenizeSegments(text, startLine) {
       join = false;
       delimiterDoc = null;
       if (hereString?.started) hereString = null;
-      if (redirectWord === "joined") redirectWord = null;
+      if (redirectWord === "joined") {
+        finishRedirection();
+        redirectWord = null;
+      }
       continue;
     }
     if (
@@ -477,15 +508,13 @@ function tokenizeSegments(text, startLine) {
       continue;
     }
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
+      finishRedirection();
       join = false;
       redirectWord = /[<>]&[\d-]/.test(raw) ? null : "awaiting";
       delimiterDoc = null;
       hereString = null;
-      if (/^(?:0[<>]|<)/.test(raw)) {
-        stdinRedirected = true;
-        stdinDoc = stdinString = null;
-      }
-      if (/^(?:&>|1?>|1<)/.test(raw)) stdoutRedirected = true;
+      redirection = { operator: raw, operand: "" };
+      if (!redirectWord || /^\d*(?:<<<|<<-?)$/.test(raw)) finishRedirection();
       if (/^0?<<<$/.test(raw)) hereString = stdinString = { text: "", started: false };
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
@@ -530,6 +559,7 @@ function tokenizeSegments(text, startLine) {
       continue;
     }
     if (redirectWord) {
+      if (redirection) redirection.operand += scriptValue;
       redirectWord = "joined";
       continue;
     }
