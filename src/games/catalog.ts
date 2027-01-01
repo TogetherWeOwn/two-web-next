@@ -23,6 +23,7 @@ export async function catalogDb(env: Env): Promise<Db> {
 }
 
 type CatalogGameOptions = {
+  includeCommunityCounts?: boolean;
   includeOffers?: boolean;
   countView?: boolean;
   includeSteamStore?: boolean;
@@ -45,6 +46,7 @@ export async function loadCatalogGame(
   slug: string,
   background: (work: Promise<unknown>) => void,
   {
+    includeCommunityCounts = true,
     includeOffers,
     countView,
     includeSteamStore = false,
@@ -72,7 +74,8 @@ export async function loadCatalogGame(
       ranks: ScopedRankRow[] | null;
     }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details, steam_app_id,
-      (details IS NULL OR stale_at <= ${catalogTime}) AS stale, ${communityCounts} AS community,
+      (details IS NULL OR stale_at <= ${catalogTime}) AS stale,
+      ${includeCommunityCounts ? communityCounts : sql`NULL`} AS community,
       ${steamPopularity} AS steam_popularity,
       ${includeOffers ? catalogOffers : sql`NULL`} AS offers,
       ${relatedGames} AS related,

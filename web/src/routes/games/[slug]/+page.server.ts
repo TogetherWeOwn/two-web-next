@@ -75,6 +75,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
           );
         },
         {
+          includeCommunityCounts: membersVisible,
           includeOffers: dealsEnabled,
           countView: isGet,
           enqueueHydration: isGet,

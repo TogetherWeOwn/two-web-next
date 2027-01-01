@@ -19,7 +19,11 @@ const eventRow = (key: string, startsAt: string, endsAt: string, title = `Night 
 ];
 
 type Handler = (sql: string) => Promise<{ rows: unknown[] }> | { rows: unknown[] };
-type Load = (args: unknown) => Promise<{ upcomingEvents: unknown[]; jsonLd: string }>;
+type Load = (args: unknown) => Promise<{
+  upcomingEvents: unknown[];
+  community: unknown;
+  jsonLd: string;
+}>;
 const queries: { sql: string; params: unknown[] }[] = [];
 let load: Load;
 let scratch = "";
@@ -37,13 +41,13 @@ function useDb(events: Handler, catalog: Handler = () => ({ rows: [game!.row] })
 
 const isEventsRead = ({ sql }: { sql: string }) => sql.includes('from "events"');
 
-async function runLoad() {
+async function runLoad(method = "GET") {
   const url = new URL(`https://next.example.test${game!.path}`);
   return load({
     params: { slug: "example-game" },
     url,
     locals: { requestId: "r1" },
-    request: new Request(url),
+    request: new Request(url, { method }),
     setHeaders: () => undefined,
   });
 }
@@ -112,6 +116,33 @@ beforeEach(() => {
 });
 
 describe("game page upcoming events read", () => {
+  it.each([
+    { method: "GET", linking: "false", countReads: 0, statements: 3 },
+    { method: "HEAD", linking: "false", countReads: 0, statements: 2 },
+    { method: "GET", linking: "true", countReads: 1, statements: 3 },
+    { method: "HEAD", linking: "true", countReads: 1, statements: 2 },
+  ])(
+    "$method with Steam linking $linking uses $countReads Community count subqueries across $statements statements",
+    async ({ method, linking, countReads, statements }) => {
+      shared().env.STEAM_LINKING_ENABLED = linking;
+      const community = { owned: 15 };
+      const readsCommunityCounts = (sql: string) =>
+        sql.includes("metric IN ('owned', 'played_this_month')");
+      useDb(
+        () => ({ rows: [] }),
+        (sql) => ({
+          rows: [{ ...game!.row, community: readsCommunityCounts(sql) ? community : null }],
+        }),
+      );
+
+      const data = await runLoad(method);
+
+      expect(data.community).toEqual(countReads ? community : null);
+      expect(queries).toHaveLength(statements);
+      expect(queries.filter(({ sql }) => readsCommunityCounts(sql))).toHaveLength(countReads);
+    },
+  );
+
   it("reads published public columns for the exact catalog name, soonest first, capped at three", async () => {
     useDb(() => ({ rows: [eventRow("e1", "2099-07-04T19:00:00Z", "2099-07-04T21:00:00Z")] }));
     const data = await runLoad();
