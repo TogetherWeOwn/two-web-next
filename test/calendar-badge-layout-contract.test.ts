@@ -134,6 +134,18 @@ describe("calendar status badge structural CSS contract", () => {
     ],
     ["overflow: hidden", ".events-page [data-cal-jump] .schedule-badge { overflow: hidden; }"],
     ["overflow: clip", ".events-page [data-cal-jump] .schedule-badge { overflow: clip; }"],
+    [
+      "two-value overflow",
+      ".events-page [data-cal-jump] .schedule-badge { overflow: visible hidden; max-height: 4px; }",
+    ],
+    [
+      "narrow mobile badge cap",
+      "@media (max-width: 780px) { .events-page [data-cal-jump] .schedule-badge { max-width: 40px; } }",
+    ],
+    [
+      "reduced mobile grid floor",
+      '@media (max-width: 780px) { .events-page [data-testid="events-calendar-grid"] { min-width: 30rem; } }',
+    ],
     ["overflow-x: hidden", ".events-page [data-cal-jump] { overflow-x: hidden; }"],
     ["text-overflow: ellipsis", ".events-page .schedule-badge { text-overflow: ellipsis; }"],
     [

@@ -38,7 +38,7 @@ async function open(
   width = 390,
   javaScriptEnabled = true,
   render?: ReturnType<typeof navigationRouteFixture>["request"],
-  { blockFonts = false, browser = defaultBrowser } = {},
+  { blockFonts = false, browser = defaultBrowser, calendarCssSuffix = "" } = {},
 ) {
   const fixture = navigationRouteFixture();
   const requests: { path: string; fragment: boolean; method: string }[] = [];
@@ -76,7 +76,10 @@ async function open(
       });
     }
     const style = kitCalendarStyles.get(url.pathname);
-    if (style !== undefined) return route.fulfill({ contentType: "text/css", body: style });
+    if (style !== undefined) {
+      const suffix = style.includes(".schedule-month-hint") ? calendarCssSuffix : "";
+      return route.fulfill({ contentType: "text/css", body: style + suffix });
+    }
     const file = resolve(publicRoot, `.${url.pathname}`);
     if (!file.startsWith(`${publicRoot}/`) || !existsSync(file))
       return route.fulfill({ status: 404, body: "" });
@@ -302,7 +305,7 @@ async function renderBadgeSchedule(path: string) {
   return fixture.render(path).finally(() => vi.useRealTimers());
 }
 
-async function assertCalendarGridBadges(page: Page, expectSingleLineLive: boolean) {
+async function inspectCalendarGridBadges(page: Page, expectSingleLineLive: boolean) {
   const badges = page.locator("[data-cal-jump] .schedule-badge");
   const texts = await badges.allTextContents();
   expect(texts).toHaveLength(8);
@@ -312,7 +315,7 @@ async function assertCalendarGridBadges(page: Page, expectSingleLineLive: boolea
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
-  const report = await badges.evaluateAll((nodes, requireSingleLine) => {
+  return badges.evaluateAll((nodes, requireSingleLine) => {
     const pageOverflows = document.documentElement.scrollWidth > window.innerWidth;
     const items = nodes.map((node) => {
       const badge = node as HTMLElement;
@@ -378,6 +381,10 @@ async function assertCalendarGridBadges(page: Page, expectSingleLineLive: boolea
     });
     return { pageOverflows, items };
   }, expectSingleLineLive);
+}
+
+async function assertCalendarGridBadges(page: Page, expectSingleLineLive: boolean) {
+  const report = await inspectCalendarGridBadges(page, expectSingleLineLive);
   expect(report.pageOverflows).toBe(false);
   for (const item of report.items) {
     expect(item).toEqual({
@@ -525,6 +532,77 @@ describe(`Kit: shipped schedule navigation in Chromium`, () => {
       clean(journey);
     });
   }
+
+  it.each([
+    ["14px font", ".events-page [data-cal-jump] .schedule-badge { font-size: 14px }"],
+    [
+      "40px mobile cap",
+      "@media (max-width: 780px) { .events-page [data-cal-jump] .schedule-badge { max-width: 40px } }",
+    ],
+    [
+      "30px mobile cap",
+      "@media (max-width: 780px) { .events-page [data-cal-jump] .schedule-badge { max-width: 30px } }",
+    ],
+    [
+      "two-value overflow",
+      ".events-page [data-cal-jump] .schedule-badge { overflow: visible hidden; max-height: 4px }",
+    ],
+  ])("badge geometry rejects clipping from %s", async (_label, rule) => {
+    const path = "/events?view=calendar&month=2099-05";
+    const response = await renderBadgeSchedule(path);
+    const journey = await open(path, 390, true, async () => response.clone(), {
+      calendarCssSuffix: `\n${rule}`,
+    });
+    const report = await inspectCalendarGridBadges(journey.page, false);
+    expect(report.pageOverflows).toBe(false);
+    expect(
+      report.items.every(
+        ({ badgeClipped, overflowWords }) => badgeClipped || overflowWords.length > 0,
+      ),
+    ).toBe(true);
+    clean(journey);
+  });
+
+  it.each(["ltr", "rtl"] as const)(
+    "%s: calendar scroll hint stays accurate through repeated scrolling and resizing",
+    async (direction) => {
+      const path = "/events?view=calendar&month=2099-05";
+      const response = await renderBadgeSchedule(path);
+      const journey = await open(path, 390, true, async () => response.clone());
+      const { page } = journey;
+      await page.evaluate((dir) => {
+        document.documentElement.dir = dir;
+      }, direction);
+      const scroll = page.getByTestId("events-calendar-scroll");
+      const hint = page.locator(".schedule-month-hint");
+      const visibleHints = new Set<string | null>();
+      for (const width of [390, 768, 800, 820, 834, 842, 843, 880, 1280, 820, 1280, 768]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        const max = await scroll.evaluate((node) => node.scrollWidth - node.clientWidth);
+        if (width <= 834) expect(max, `scroll range at ${width}px`).toBeGreaterThan(0);
+        if (width >= 880) expect(max, `scroll range at ${width}px`).toBe(0);
+        expect(await hint.isVisible(), `hint visibility at ${width}px`).toBe(max > 0);
+        if (max === 0) continue;
+        visibleHints.add(await hint.textContent());
+
+        const end = direction === "rtl" ? -max : max;
+        for (const left of [0, end, 0, end, 0]) {
+          const actual = await scroll.evaluate((node, target) => {
+            node.scrollTo({ left: target, behavior: "instant" });
+            return node.scrollLeft;
+          }, left);
+          // scrollWidth and clientWidth are rounded, while scrollLeft can be fractional.
+          expect(Math.abs(actual - left), `scroll endpoint at ${width}px`).toBeLessThanOrEqual(1);
+          expect(await hint.isVisible()).toBe(true);
+        }
+      }
+      expect([...visibleHints]).toEqual(["Scroll sideways to see the full calendar"]);
+      clean(journey);
+    },
+  );
 
   it.each([768, 820])(
     "%i: Tab reveals Sunday's calendar status badges clear of the fade",

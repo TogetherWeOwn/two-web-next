@@ -24,6 +24,13 @@ const FORBIDDEN_CLIP_VALUES = new Map([
   ["text-overflow", new Set(["ellipsis"])],
 ]);
 
+function clipsContent(prop, value) {
+  const values = FORBIDDEN_CLIP_VALUES.get(prop);
+  return prop === "overflow"
+    ? value.split(" ").some((part) => values.has(part))
+    : values?.has(value);
+}
+
 function stripComments(css) {
   let out = "";
   let quote = "";
@@ -298,6 +305,7 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
   const chipPadding = { left: 0, right: 0 };
   const badgePadding = { left: 9, right: 9 };
   const containerThresholds = [];
+  const conditionalGridFloors = [];
 
   for (const rule of rules) {
     const conditional = rule.atRules.length > 0;
@@ -308,9 +316,24 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
     for (const selector of rule.selectors) {
       const targetsBadge = selectorTargetsClass(selector, "schedule-badge");
       const targetsChip = selectorTargetsAttr(selector, "[data-cal-jump]");
+      const targetsGrid = isCalendarGridSelector(selector);
 
       for (const [prop, value] of rule.declarations) {
+        if (conditional && targetsGrid && (prop === "min-width" || prop === "min-inline-size")) {
+          conditionalGridFloors.push({ value, selector });
+        }
         if (targetsBadge) {
+          if (
+            isGridBadgeSelector(selector) &&
+            (prop === "max-width" || prop === "max-inline-size")
+          ) {
+            const cap = parseLengthPx(value);
+            if (cap !== null && cap < LONGEST_WORD_WITH_FALLBACK_PX) {
+              errors.push(
+                `${source}: "${selector}" sets "${prop}: ${value}", which can be narrower than a whole calendar badge word.`,
+              );
+            }
+          }
           if (FORBIDDEN_BADGE_WRAP.get(prop)?.has(value)) {
             errors.push(
               `${source}: "${selector}" sets "${prop}: ${value}", which splits badge words mid-word on narrow cells. Keep "overflow-wrap: normal" and "word-break: normal" on .events-page :is(.schedule-badge, .event-state).`,
@@ -321,7 +344,7 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
               `${source}: "${selector}" sets "white-space: ${value}", which overflows or clips multi-word badges in calendar cells. Remove it and rely on "overflow-wrap: normal" plus the grid min-width floor.`,
             );
           }
-          if (FORBIDDEN_CLIP_VALUES.get(prop)?.has(value)) {
+          if (clipsContent(prop, value)) {
             errors.push(
               `${source}: "${selector}" sets "${prop}: ${value}", which can clip live event badges. Remove clipping and size [data-testid="events-calendar-grid"] wide enough for whole words.`,
             );
@@ -333,7 +356,7 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
               `${source}: "${selector}" sets "white-space: ${value}", which overflows or clips calendar chips.`,
             );
           }
-          if (FORBIDDEN_CLIP_VALUES.get(prop)?.has(value)) {
+          if (clipsContent(prop, value)) {
             errors.push(
               `${source}: "${selector}" sets "${prop}: ${value}", which can clip calendar status badges.`,
             );
@@ -341,7 +364,7 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
         }
       }
 
-      if (containerMatch && isCalendarGridSelector(selector)) {
+      if (containerMatch && targetsGrid) {
         const px = parseLengthPx(containerMatch[1]);
         if (px !== null) containerThresholds.push(px);
       }
@@ -433,6 +456,14 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
       errors.push(
         `${source}: [data-testid="events-calendar-grid"] min-width (${minWidthRaw} = ${gridMinPx}px) leaves only ${chipContentPx.toFixed(1)}px inside each [data-cal-jump] content box, below the ${requiredChipContentPx.toFixed(1)}px needed for whole-word badges. Raise min-width to at least ${neededGridRem}rem (and match @container (width < ${neededGridRem}rem)).`,
       );
+    }
+    for (const { value, selector } of conditionalGridFloors) {
+      const px = parseLengthPx(value);
+      if (px !== null && px < gridMinPx) {
+        errors.push(
+          `${source}: "${selector}" lowers the calendar grid minimum to ${value} inside an at-rule. Keep the ${minWidthRaw} grid floor at every viewport width.`,
+        );
+      }
     }
     if (!containerThresholds.some((px) => Math.abs(px - gridMinPx) < 0.01)) {
       errors.push(
