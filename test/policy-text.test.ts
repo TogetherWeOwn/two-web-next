@@ -69,10 +69,10 @@ const documents = [
   {
     path: "/privacy",
     testId: "privacy-policy",
-    version: 19,
+    version: 20,
     updated: "December 27, 2026",
     // The approved file, with {date} where the publication date goes.
-    approved: "33d4c80bc6fc0b77d5cb605736c23e0dd090f3607cce796d09ae5ced222e64e5",
+    approved: "5d458e6eef18c20cd9ef24fde4fab3e4b6dce9e258eeaed840ac20f647470bc5",
     source: readFileSync(POLICY_FILE, "utf8"),
     sections: 10,
     legalLinks: [{ section: "10. Contact us", inside: "strong" }],
