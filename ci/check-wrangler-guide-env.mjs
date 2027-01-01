@@ -134,7 +134,8 @@ function packageInvocation(tokens, start) {
     }
     const key = option.value.replace(/^--?/, "");
     const next = tokens[index + 1]?.value;
-    const isSwitch = key.startsWith("no-") || NPM_SWITCHES.has(key) || (runner === "npm" && key === "p");
+    const isSwitch =
+      key.startsWith("no-") || NPM_SWITCHES.has(key) || (runner === "npm" && key === "p");
     const hasValue = next !== undefined && !next.startsWith("-") && !option.value.includes("=");
     const hasBooleanValue = runner === "npm" && (next === "true" || next === "false");
     index += hasValue && (!isSwitch || hasBooleanValue) ? 2 : 1;
