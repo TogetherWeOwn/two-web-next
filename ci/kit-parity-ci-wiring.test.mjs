@@ -458,8 +458,19 @@ test("CI runs the smoke checks and requires the Test job result", () => {
   const makefile = readFileSync(new URL("../Makefile", import.meta.url), "utf8");
   assert.match(makefile, /^test-smoke:\n\tnpm run test:smoke$/m);
   const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  const smoke = scripts["test:smoke"].split(" && ").at(-1).split(/\s+/);
+  const smokeScript = scripts["test:smoke"];
+  assert.doesNotMatch(
+    smokeScript,
+    /[|;<>]|(?:^|[^&])&(?:[^&]|$)/,
+    "test:smoke must not use shell operators that could swallow failures",
+  );
+  const smokeParts = smokeScript.split(" && ");
+  const smoke = smokeParts.at(-1).trim().split(/\s+/);
   assert.deepEqual(smoke.slice(0, 2), ["node", "--test"]);
+  assert.ok(
+    smoke.slice(2).every((arg) => /^(?:test|ci)\/[a-zA-Z0-9._/-]+\.mjs$/.test(arg)),
+    "test:smoke runner args must be plain .mjs suite paths so test exit status is propagated",
+  );
   for (const suite of [
     "ci/kit-event-detail-rollback.test.mjs",
     "ci/kit-parity-gates.test.mjs",
@@ -468,6 +479,12 @@ test("CI runs the smoke checks and requires the Test job result", () => {
     assert.ok(smoke.includes(suite), `test:smoke must run ${suite}`);
   }
   assert.match(job, /^    if: \$\{\{ always\(\) \}\}$/m);
+  assert.doesNotMatch(job, /^\s*continue-on-error:/m);
   assert.match(job, /    needs:\s*\[[^\]]*\btest,/);
   assert.match(job, /name: Require every job to pass/);
+  assert.match(job, /RESULTS:\s*\$\{\{\s*toJSON\(needs\)\s*\}\}/);
+  assert.match(
+    job,
+    /jq -e[\s\S]*all\(to_entries\[\];[\s\S]*\.value\.result == "success"[\s\S]*\.value\.result == "skipped"/,
+  );
 });
