@@ -336,7 +336,7 @@ describe("Kit pages", () => {
 });
 
 describe("policy pages show the text and the date, nothing about versions", () => {
-  const privacyHeading = "Privacy Policy Last updated: December 27, 2026";
+  const privacyHeading = "Privacy Policy Last updated: January 1, 2027";
   const termsHeading = "Terms of Use Last updated: December 23, 2026";
   const terms = async (path: string) => (await app.request(path, {}, env)).text();
   const expectPolicyPage = (visible: string, heading: string) => {
