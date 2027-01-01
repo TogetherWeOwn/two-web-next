@@ -289,6 +289,17 @@ describe("wrangler guide env guard", () => {
     expect(result.errors).toHaveLength(1);
   });
 
+  it.each(["(COMMAND)", "{ COMMAND; }", 'bash -c "COMMAND"'])(
+    "recognizes adjacent executable fragments in %s",
+    (wrapper) => {
+      const audit = (command: string) =>
+        checkMarkdownText(`~~~bash\n${wrapper.replace("COMMAND", command)}\n~~~`, "guide.md");
+      expect(audit("wran'gl'er deploy").errors).toHaveLength(1);
+      expect(audit("wran'gl'er deploy --env staging")).toEqual({ commandsChecked: 1, errors: [] });
+      expect(audit("echo wran'gl'er deploy")).toEqual({ commandsChecked: 0, errors: [] });
+    },
+  );
+
   it.each([
     "source /dev/stdin <<'EOF'\nCOMMAND\nEOF",
     ". /dev/fd/0 <<'EOF'\nCOMMAND\nEOF",
@@ -318,6 +329,15 @@ describe("wrangler guide env guard", () => {
     "( bash -s ) <<'D'\nCOMMAND\nD",
     "{ ( bash -s ); } <<< 'COMMAND'",
     "( echo ok; bash -s ) <<< 'COMMAND'",
+    "if (bash -s) <<'D'\nCOMMAND\nD\nthen echo ok; fi",
+    "! { bash -s; } <<'D'\nCOMMAND\nD",
+    "while ! (bash -s) <<< 'COMMAND'; do break; done",
+    "{ cat </dev/null; bash -s; } <<< 'COMMAND'",
+    "{ cat file; bash -s; } <<< 'COMMAND'",
+    "{ cat | bash -s; } <<< 'COMMAND'",
+    "{ false && cat; bash -s; } <<< 'COMMAND'",
+    "{ true || cat; bash -s; } <<< 'COMMAND'",
+    "{ cat & bash -s; } <<< 'COMMAND'",
     "coproc COMMAND",
     "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n$(bash -s)\nINNER",
     "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n`bash -s`\nINNER",
@@ -465,6 +485,8 @@ describe("wrangler guide env guard", () => {
     ["subshell file", "( bash -s </dev/null ) <<< 'wrangler deploy'"],
     ["subshell override", "cat <<< 'wrangler deploy' | (bash -s) <<< 'echo ok'"],
     ["grouped env operand", "env -vu wrangler echo deploy"],
+    ["group input exhausted", "{ cat >/dev/null; bash -s; } <<'D'\nwrangler deploy\nD"],
+    ["subshell input exhausted", "(cat; bash -s) <<< 'wrangler deploy'"],
     ["syntax check stdin", "bash -n -s <<'EOF'\nnpx -p wrangler wrangler deploy\nEOF"],
     ["syntax check grouped", "bash -ns <<< 'wrangler deploy'"],
     ["syntax check string", "bash -nc 'wrangler deploy'"],

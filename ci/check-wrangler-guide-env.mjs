@@ -4,7 +4,6 @@ import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WRANGLER_EXE = /(?:^|\/)wrangler(?:\.js)?(?:@[\w.^~+-]+)?$/;
-const WRANGLER_WORD = /\bwrangler(?:\.js)?(?:@[\w.^~+-]+)?\b/;
 const LITERAL_ENV = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const LITERAL_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*|<[A-Za-z0-9._-]+>)$/;
 // Keep an unknown expansion nonliteral when scanning an assembled child script.
@@ -503,7 +502,8 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
   let arithmeticDepth = 0;
-  let group = null,
+  let previousSeparator,
+    group = null,
     toks = [],
     line = startLine,
     cmdLine = startLine,
@@ -553,20 +553,30 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
         // A later expansion can consume a here-document whose body is already available.
         stdin.execute = true;
         if (stdin.text) segs.push(...tokenizeSegments(stdin.text, stdin.firstLine ?? cmdLine));
-      } else if (input.text && (stdin || WRANGLER_WORD.test(input.text))) {
+      } else if (input.text) {
         // A literal shell script may launch a child shell that reads the same stdin.
         segs.push(...tokenizeSegments(input.text, cmdLine, stdin));
       }
     } else if (entry && (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command))) {
       segs.push({ line: cmdLine, tokens: toks.slice(index) });
     }
+    const copiesInput = command === "cat" && catCopiesStdin(toks.slice(index + 1));
     if (separator === "|" || separator === "|&") {
-      if (command !== "cat" || stdoutRedirected || !catCopiesStdin(toks.slice(index + 1))) {
-        stdin = null;
-      }
+      if (!copiesInput || stdoutRedirected) stdin = null;
     } else {
+      // A foreground cat drains the shared input before the next sequential command.
+      if (
+        copiesInput &&
+        stdin === inheritedInput &&
+        index === 0 &&
+        previousSeparator !== "&&" &&
+        previousSeparator !== "||" &&
+        separator !== "&"
+      )
+        inheritedInput = null;
       stdin = inheritedInput;
     }
+    previousSeparator = separator;
     expansionInput = stdin;
     toks = [];
     hereDocOperator = delimiterDoc = null;
@@ -625,10 +635,10 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
     if (
       !arithmeticDepth &&
       !arithmetic &&
-      !toks.length &&
       !group &&
       ((raw === "(" && text[re.lastIndex] !== "(") ||
-        (raw === "{" && /\s/.test(text[re.lastIndex])))
+        (raw === "{" && /\s/.test(text[re.lastIndex]))) &&
+      toks.every((token) => SHELL_PREFIX.test(token.raw))
     ) {
       const end = commandSubstitutionEnd(text, re.lastIndex, raw);
       if (end !== -1) {
