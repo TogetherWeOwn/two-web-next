@@ -257,26 +257,26 @@ function resolveInvocation(tokens, start = 0) {
 function shellScriptInput(args) {
   let stdin = false;
   let noexec = false;
+  let commandString = false;
+  const script = (arg) => {
+    if (noexec) return {};
+    if (commandString) return { text: arg?.scriptValue };
+    return { stdin: stdin || !arg || STDIN_PATHS.has(arg.value) };
+  };
   for (let index = 0; index < args.length; index++) {
     const option = args[index].value;
-    if (option === "--" || option === "-") {
-      const filename = args[index + 1]?.value;
-      return { stdin: !noexec && (stdin || filename === undefined || STDIN_PATHS.has(filename)) };
-    }
-    if (!option.startsWith("-") && !option.startsWith("+")) {
-      return { stdin: !noexec && (stdin || STDIN_PATHS.has(option)) };
-    }
+    if (option === "--" || option === "-") return script(args[index + 1]);
+    if (!option.startsWith("-") && !option.startsWith("+")) return script(args[index]);
     if (/^[-+][a-zA-Z]*n[a-zA-Z]*$/.test(option)) noexec = option.startsWith("-");
     if (/^[-+][a-zA-Z]*o$/.test(option) && args[index + 1]?.value === "noexec") {
       noexec = option.startsWith("-");
     }
-    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) {
-      return noexec ? {} : { text: args[index + 1]?.scriptValue };
-    }
+    // Bash keeps parsing options after -c until the command string or --.
+    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) commandString = true;
     if (/^-[a-zA-Z]*s[a-zA-Z]*$/.test(option)) stdin = true;
     if (/^[-+][a-zA-Z]*[oO]$/.test(option) || /^(--rcfile|--init-file)$/.test(option)) index++;
   }
-  return { stdin: !noexec };
+  return script();
 }
 
 function catCopiesStdin(args) {
@@ -524,6 +524,8 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
   for (let m; (m = re.exec(text)) !== null; ) {
     let raw = m[0];
     let substituted = false;
+    // Redirect operands expand after earlier redirects. Ordinary arguments expand first.
+    const input = hereString ? hereString.input : redirection ? stdin : expansionInput;
     if (raw === '"') {
       const end = doubleQuoteEnd(text, re.lastIndex);
       if (end === -1) continue;
@@ -537,8 +539,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
         re.lastIndex = end + 1;
         raw = text.slice(m.index, re.lastIndex);
         substituted = !hereDocOperator && !delimiterDoc;
-        if (substituted)
-          segs.push(...tokenizeSegments(text.slice(start, end), line, expansionInput));
+        if (substituted) segs.push(...tokenizeSegments(text.slice(start, end), line, input));
       }
     }
     if (raw === "\n" || SEP_RE.test(raw)) {
@@ -582,9 +583,13 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
       hereString = null;
       // Redirects apply left to right. Expansion of this body sees the preceding input.
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = { raw, input: stdin };
+      const previousInput = stdin;
       redirection = { operator: raw, operand: "" };
       if (/^\d*(?:<<<|<<-?)$/.test(raw)) finishRedirection();
-      if (/^0?<<<$/.test(raw)) hereString = stdin = { text: "", started: false, execute: false };
+      if (/^\d*<<<$/.test(raw)) {
+        hereString = { text: "", started: false, execute: false, input: previousInput };
+        if (/^0?<<<$/.test(raw)) stdin = hereString;
+      }
       continue;
     }
     const val = substituted
@@ -616,11 +621,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     }
     let scriptValue = val;
     if (raw[0] === '"') {
-      const { segments, remainder } = expandCommandSubstitutions(
-        raw.slice(1, -1),
-        line,
-        expansionInput,
-      );
+      const { segments, remainder } = expandCommandSubstitutions(raw.slice(1, -1), line, input);
       segs.push(...segments);
       scriptValue = unquoteDouble(remainder);
     }
