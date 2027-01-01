@@ -290,6 +290,13 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    "source /dev/stdin <<'EOF'\nCOMMAND\nEOF",
+    ". /dev/fd/0 <<'EOF'\nCOMMAND\nEOF",
+    "bash -c 'source /dev/stdin' <<'EOF'\nCOMMAND\nEOF",
+    "cat <<'EOF' | . /dev/stdin\nCOMMAND\nEOF",
+    "echo \"$(cat <<'EOF'\n1) deploy\nEOF\nCOMMAND\n)\"",
+    "echo $(cat <<-E'OF'\n\t(\n\tEOF\nCOMMAND\n)",
+    'echo "$(cat <<A <<B\n)\nA\n( (\nB\nCOMMAND\n)"',
     "coproc COMMAND",
     "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n$(bash -s)\nINNER",
     "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n`bash -s`\nINNER",
@@ -429,6 +436,8 @@ describe("wrangler guide env guard", () => {
     ["here-string after file", "cat <<< 'wrangler deploy' | cat </dev/null <<< \"$(bash -s)\""],
     ["syntax check after command flag", "bash -c -n 'wrangler deploy'"],
     ["command arguments", "bash -c -- 'echo ok' 'wrangler deploy'"],
+    ["source file", "source other.sh /dev/stdin <<'EOF'\nwrangler deploy\nEOF"],
+    ["data in substitution", "echo \"$(cat <<'EOF'\n)\nwrangler deploy\nEOF\n)\""],
     ["syntax check stdin", "bash -n -s <<'EOF'\nnpx -p wrangler wrangler deploy\nEOF"],
     ["syntax check grouped", "bash -ns <<< 'wrangler deploy'"],
     ["syntax check string", "bash -nc 'wrangler deploy'"],

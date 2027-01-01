@@ -308,6 +308,34 @@ function doubleQuoteEnd(text, start) {
   return -1;
 }
 
+// Both the boundary scan and the command scan must skip the same heredoc data.
+function skipHereDoc(text, re, { delimiter, stripTabs, expand }) {
+  const start = re.lastIndex;
+  let closingLineStart = start;
+  let bodyEnd = text.length;
+  let logicalLine = "";
+  while (re.lastIndex < text.length) {
+    const lineStart = re.lastIndex;
+    const newline = text.indexOf("\n", lineStart);
+    const value = text.slice(lineStart, newline < 0 ? text.length : newline);
+    re.lastIndex = newline < 0 ? text.length : newline + 1;
+    const trailingEscapes = /\\+$/.exec(value)?.[0].length ?? 0;
+    if (expand && newline >= 0 && trailingEscapes % 2 === 1) {
+      logicalLine += value.slice(0, -1);
+      continue;
+    }
+    logicalLine += value;
+    if ((stripTabs ? logicalLine.replace(/^\t+/, "") : logicalLine) !== delimiter) {
+      closingLineStart = re.lastIndex;
+      logicalLine = "";
+      continue;
+    }
+    bodyEnd = closingLineStart;
+    break;
+  }
+  return bodyEnd;
+}
+
 function commandSubstitutionEnd(text, start, opener) {
   if (opener === "`") {
     const tokens = /\\[\s\S]|`/g;
@@ -318,9 +346,39 @@ function commandSubstitutionEnd(text, start, opener) {
   }
   const tokens = new RegExp(TOK_RE.source, "g");
   tokens.lastIndex = start;
+  const pending = [];
+  let delimiterDoc = null;
   let depth = 1;
   for (let match; (match = tokens.exec(text)) !== null; ) {
-    const raw = match[0];
+    let raw = match[0];
+    if (raw === "\n") {
+      for (const doc of pending) skipHereDoc(text, tokens, doc);
+      pending.length = 0;
+      delimiterDoc = null;
+      continue;
+    }
+    if (/^\d*<<-?$/.test(raw)) {
+      delimiterDoc = { delimiter: "", stripTabs: raw.endsWith("-"), expand: true };
+      pending.push(delimiterDoc);
+      continue;
+    }
+    if (delimiterDoc) {
+      if (/^[ \t]+$/.test(raw) && !delimiterDoc.started) continue;
+      if (/^[ \t]+$/.test(raw) || SEP_RE.test(raw) || REDIR_RE.test(raw)) {
+        delimiterDoc = null;
+      } else {
+        if (raw === '"') {
+          const end = doubleQuoteEnd(text, tokens.lastIndex);
+          if (end === -1) return -1;
+          tokens.lastIndex = end + 1;
+          raw = text.slice(match.index, tokens.lastIndex);
+        }
+        delimiterDoc.started = true;
+        delimiterDoc.delimiter += unquoteWord(raw);
+        delimiterDoc.expand &&= !/['"\\]/.test(raw);
+        continue;
+      }
+    }
     if (raw.startsWith("#") && (match.index === start || /[\s;|&()]/.test(text[match.index - 1]))) {
       const newline = text.indexOf("\n", tokens.lastIndex);
       tokens.lastIndex = newline < 0 ? text.length : newline;
@@ -407,6 +465,14 @@ function extractSpans(text) {
   return spans;
 }
 
+function unquoteWord(raw) {
+  return raw[0] === "'"
+    ? raw.slice(1, -1)
+    : raw[0] === '"'
+      ? unquoteDouble(raw.slice(1, -1))
+      : raw.replace(/\\(.)/g, "$1");
+}
+
 function tokenizeSegments(text, startLine, inheritedInput = null) {
   const segs = [],
     re = new RegExp(TOK_RE.source, "g");
@@ -444,14 +510,17 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     const { index, script } = resolveInvocation(toks);
     const entry = toks[index];
     const command = entry?.value.split("/").at(-1);
-    if (script !== undefined || command === "eval" || SHELL_COMMAND.test(command)) {
+    const sourcing = entry?.value === "source" || entry?.value === ".";
+    if (script !== undefined || command === "eval" || sourcing || SHELL_COMMAND.test(command)) {
       const args = toks.slice(index + 1);
       const input =
         script !== undefined
           ? { text: script }
           : command === "eval"
             ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
-            : shellScriptInput(args);
+            : sourcing
+              ? { stdin: STDIN_PATHS.has(args[args[0]?.value === "--" ? 1 : 0]?.value) }
+              : shellScriptInput(args);
       if (input.stdin && stdin && !stdin.execute) {
         // A later expansion can consume a here-document whose body is already available.
         stdin.execute = true;
@@ -480,32 +549,11 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
   };
   const consumeHereDocs = () => {
     for (const doc of hereDocs) {
-      const { delimiter, stripTabs, expand, input } = doc;
+      const { expand, input } = doc;
       const start = re.lastIndex;
       const firstLine = line;
-      let closingLineStart = start;
-      let bodyEnd = text.length;
-      let logicalLine = "";
-      while (re.lastIndex < text.length) {
-        const lineStart = re.lastIndex;
-        const newline = text.indexOf("\n", lineStart);
-        const value = text.slice(lineStart, newline < 0 ? text.length : newline);
-        re.lastIndex = newline < 0 ? text.length : newline + 1;
-        if (newline >= 0) line++;
-        const trailingEscapes = /\\+$/.exec(value)?.[0].length ?? 0;
-        if (expand && newline >= 0 && trailingEscapes % 2 === 1) {
-          logicalLine += value.slice(0, -1);
-          continue;
-        }
-        logicalLine += value;
-        if ((stripTabs ? logicalLine.replace(/^\t+/, "") : logicalLine) !== delimiter) {
-          closingLineStart = re.lastIndex;
-          logicalLine = "";
-          continue;
-        }
-        bodyEnd = closingLineStart;
-        break;
-      }
+      const bodyEnd = skipHereDoc(text, re, doc);
+      line += nl(text.slice(start, re.lastIndex));
       let body = text.slice(start, bodyEnd);
       if (expand) {
         const { segments, remainder } = expandCommandSubstitutions(body, firstLine, input);
@@ -592,13 +640,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
       }
       continue;
     }
-    const val = substituted
-      ? SHELL_EXPANSION
-      : raw[0] === "'"
-        ? raw.slice(1, -1)
-        : raw[0] === '"'
-          ? unquoteDouble(raw.slice(1, -1))
-          : raw.replace(/\\(.)/g, "$1");
+    const val = substituted ? SHELL_EXPANSION : unquoteWord(raw);
     if (hereDocOperator) {
       delimiterDoc = {
         delimiter: "",
