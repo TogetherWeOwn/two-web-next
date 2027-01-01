@@ -268,11 +268,14 @@ function packageInvocation(tokens, start) {
     const next = tokens[index + 1]?.value;
     const combinedSwitches =
       /^-[a-zA-Z?]{2,}$/.test(option.value) &&
-      [...key].every((letter) => letter === "p" || NPM_SWITCHES.has(letter));
+      [...key].every(
+        (letter) =>
+          letter === "p" || (runner === "npm" && letter === "n") || NPM_SWITCHES.has(letter),
+      );
     const isSwitch =
       key.startsWith("no-") ||
       NPM_SWITCHES.has(key) ||
-      (runner === "npm" && key === "p") ||
+      (runner === "npm" && (key === "p" || key === "n")) ||
       combinedSwitches;
     const hasValue = next !== undefined && !next.startsWith("-") && !option.value.includes("=");
     const hasBooleanValue =
@@ -395,8 +398,19 @@ function isGroupPrefix(raw, previous) {
   );
 }
 
-// Join unquoted keyword fragments without changing offsets in the source.
+// Join unquoted operators and keyword fragments without changing source offsets.
 function logicalWord(text, tokens, raw) {
+  if (REDIR_RE.test(raw)) {
+    // A continuation can split any part of <<-, <<< or a two-character redirect.
+    while (tokens.lastIndex < text.length) {
+      while (text.startsWith("\\\n", tokens.lastIndex)) tokens.lastIndex += 2;
+      const next = text[tokens.lastIndex];
+      if (!next || !REDIR_RE.test(raw + next)) break;
+      raw += next;
+      tokens.lastIndex++;
+    }
+    return raw;
+  }
   if (raw === "{" || raw === "}") {
     while (text.startsWith("\\\n", tokens.lastIndex)) tokens.lastIndex += 2;
     return raw;
@@ -863,6 +877,8 @@ function tokenizeSegments(
       continue;
     }
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
+      // Descriptor numbers are decimal. Normalize only after counting physical lines.
+      raw = raw.replace(/^0+(?=\d)/, "");
       finishRedirection();
       join = false;
       redirectWord = "awaiting";
