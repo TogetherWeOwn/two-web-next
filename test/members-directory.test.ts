@@ -1,4 +1,5 @@
 import { asc } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import { profiles, users } from "../src/db/schema";
@@ -177,21 +178,15 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
     expect(audited).toEqual([shown.members.map((row) => row.id)]);
   });
 
-  it("names nobody whom the bot hides, and logs nobody it left out", async ({ onTestFinished }) => {
-    const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
-    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-    onTestFinished(async () => {
-      vi.useRealTimers();
-      await bot.dispose();
-    });
+  const directoryVisitor = () => {
     const sessions = createMemorySessionStore();
     let earlier = 0;
-    const visit = async (query = "") => {
+    return async (bot: object, query = "") => {
       const headers = { cookie: await cookieFor(sessions, MEMBER), accept: "text/html" };
       const bindings = {
         ...env,
         ADMIN_DB: fixture.db,
-        BOT_READS: bot.readDb(),
+        BOT_READS: bot,
         SESSION_STORE: sessions,
       };
       const response = await site.request(`/members${query}`, { headers }, bindings);
@@ -203,32 +198,113 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
       earlier = rows.length;
       return {
         status: response.status,
+        cacheControl: response.headers.get("cache-control"),
         html: await response.text(),
         logged: log.flatMap(({ subjectUserIds }) => subjectUserIds),
       };
     };
+  };
+
+  it("names nobody whom the bot hides, and logs nobody it left out", async ({ onTestFinished }) => {
+    const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    onTestFinished(async () => {
+      vi.useRealTimers();
+      await bot.dispose();
+    });
+    const visit = directoryVisitor();
+    const reads = bot.readDb();
     await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
-    await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+    await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text primary key)`;
+    await bot.sql`create table web_v1.leaderboard_hide_revision (hides_revision bigint not null)`;
+    await bot.sql`insert into web_v1.leaderboard_hide_revision values (1)`;
     await bot.sql`insert into web_v1.leaderboard_visibility values (${env.DISCORD_GUILD_ID}, true)`;
 
     // Twenty people stay visible, so hidden ones must not fill a second page.
     for (let n = 10; n < 7 + DIRECTORY_PAGE_SIZE; n++) await add(n, `Same name ${n}`);
     await add(40, "Avery hides", { days: 1 });
     await add(41, "zz hides");
-    const before = await visit();
+    const before = await visit(reads);
     expect(before.html).toContain("Avery hides");
     expect(before.html).toContain("Next page");
 
-    await bot.sql`insert into web_v1.leaderboard_hidden_members values (${id(40)}), (${id(41)})`;
+    const hide = () =>
+      bot.sql`insert into web_v1.leaderboard_hidden_members values (${id(40)}), (${id(41)})
+        on conflict do nothing`;
+    await hide();
+    await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = 2`;
+    await hide();
     for (const query of ["", "?page=2", "?q=hides", "?q=a"]) {
-      const { status, html, logged } = await visit(query);
+      const { status, html, logged } = await visit(reads, query);
       expect(status, query).toBe(200);
       for (const text of ["Avery hides", "zz hides", id(40), id(41)])
         expect(html, query).not.toContain(text);
       for (const hidden of [id(40), id(41)]) expect(logged, query).not.toContain(hidden);
     }
-    const first = await visit();
+    const first = await visit(reads);
     expect(first.html).not.toContain("Next page");
     expect(first.logged).toHaveLength(DIRECTORY_PAGE_SIZE);
   });
+
+  it.each(["changes", "is unavailable"])(
+    "refuses a pending result when confirmation %s and accepts the next fresh read",
+    async (confirmation) => {
+      const visit = directoryVisitor();
+      let markConfirmationStarted!: () => void;
+      const confirmationStarted = new Promise<void>((resolve) => {
+        markConfirmationStarted = resolve;
+      });
+      let resumeConfirmation!: () => void;
+      const confirmationResumed = new Promise<void>((resolve) => {
+        resumeConfirmation = resolve;
+      });
+      const row = { guild_id: env.DISCORD_GUILD_ID };
+      const before = drizzle(async (statement) => {
+        if (statement.includes("hidden.member_id")) {
+          return { rows: [{ ...row, hides_revision: "1", member_id: null }] };
+        }
+        markConfirmationStarted();
+        await confirmationResumed;
+        if (confirmation === "is unavailable") throw new Error("Synthetic connection loss");
+        return { rows: [{ ...row, hides_revision: "2" }] };
+      });
+
+      const pending = visit(before, "?q=Avery");
+      try {
+        expect(
+          await Promise.race([
+            confirmationStarted.then(() => "confirming"),
+            pending.then(() => "response released"),
+          ]),
+        ).toBe("confirming");
+      } finally {
+        resumeConfirmation();
+      }
+      const refused = await pending;
+      expect(refused.status).toBe(503);
+      expect(refused.cacheControl).toBe("private, no-store");
+      expect(refused.html).not.toContain("Avery");
+      expect(refused.logged).toEqual([]);
+
+      const after = drizzle(async (statement) => ({
+        rows: [
+          {
+            ...row,
+            hides_revision: "2",
+            ...(statement.includes("hidden.member_id") ? { member_id: id(2) } : {}),
+          },
+        ],
+      }));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const hidden = await visit(after, "?q=Avery");
+        expect(hidden.status).toBe(200);
+        expect(hidden.html).not.toContain(`href="/members/${id(2)}"`);
+        expect(hidden.logged).toEqual([]);
+      }
+      const visible = await visit(after, "?q=rowan");
+      expect(visible.status).toBe(200);
+      expect(visible.html).toContain(`href="/members/${id(1)}"`);
+      expect(visible.logged).toEqual([id(1)]);
+    },
+  );
 });

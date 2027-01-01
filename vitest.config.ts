@@ -20,7 +20,6 @@ export default defineConfig({
       "test/version-check.test.mjs",
       "test/smoke-ordinary-traffic-identity-acceptance.test.mjs",
       "test/smoke-public-api-acceptance.test.mjs",
-      "test/promotion-smoke-identity-acceptance.test.mjs",
     ],
     fileParallelism: parallelCi,
     maxWorkers: parallelCi ? 2 : undefined,
@@ -34,6 +33,7 @@ export default defineConfig({
       "./test/global-kit-app.ts",
     ],
     setupFiles: [
+      "./test/setup-network.ts",
       "./test/setup-ci-vitest-postgres.ts",
       "./test/setup-discord-events-cache.ts",
       "./test/setup-site-pages.ts",

@@ -39,7 +39,6 @@ export type RankedMember = { userId: string; username: string; count: number };
 export type BoardRow = RankedMember & { rank: number };
 
 type AggregateRow = { user_id: string; username: string; count: number | string };
-type RankRow = { user_id: string; rank: number | string };
 type WindowRow = AggregateRow & { rank: number | string };
 
 async function loadRelativeWindow(
@@ -50,41 +49,16 @@ async function loadRelativeWindow(
   viewerId: string,
 ): Promise<BoardRow[]> {
   const neighbor = sql.raw(String(RELATIVE_NEIGHBORS));
-  const rankRows = (await keyedMemberRead(() =>
-    db.execute(sql`
-      select ranked.user_id as user_id, ranked.rank as rank
-      from (
-        select grouped.user_id as user_id,
-          row_number() over (order by grouped.count desc, grouped.user_id asc)::int as rank
-        from (
-          select rsvps.user_id as user_id, count(*)::int as count
-          from rsvps
-          inner join events on events.id = rsvps.event_id
-          inner join users on users.id = rsvps.user_id
-          left join profiles on profiles.user_id = rsvps.user_id
-          where rsvps.status = 'going'
-            and events.status in ('published', 'past')
-            and users.member = true
-            and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false)
-            ${hiddenFilter}
-            ${dateFilter}
-            ${gameFilter}
-          group by rsvps.user_id
-        ) grouped
-      ) ranked
-      where ranked.user_id = ${viewerId}
-    `),
-  )) as unknown as RankRow[];
-  const viewerRank = Number(rankRows[0]?.rank);
-  if (!Number.isSafeInteger(viewerRank) || viewerRank <= 0) return [];
+  // Use one snapshot for the viewer's rank and the visible rows around it.
   const rows = (await keyedMemberRead(() =>
     db.execute(sql`
-      select ranked.user_id as user_id, ranked.username as username, ranked.count as count, ranked.rank as rank
+      select ranked.user_id, ranked.username, ranked.count, ranked.rank
       from (
-        select grouped.user_id as user_id, grouped.username as username, grouped.count as count,
-          row_number() over (order by grouped.count desc, grouped.user_id asc)::int as rank
+        select grouped.*,
+          max(grouped.rank) filter (where grouped.user_id = ${viewerId}) over () as viewer_rank
         from (
-          select rsvps.user_id as user_id, users.username as username, count(*)::int as count
+          select rsvps.user_id as user_id, users.username as username, count(*)::int as count,
+            row_number() over (order by count(*) desc, rsvps.user_id asc)::int as rank
           from rsvps
           inner join events on events.id = rsvps.event_id
           inner join users on users.id = rsvps.user_id
@@ -99,7 +73,7 @@ async function loadRelativeWindow(
           group by rsvps.user_id, users.username
         ) grouped
       ) ranked
-      where ranked.rank between ${viewerRank} - ${neighbor} and ${viewerRank} + ${neighbor}
+      where ranked.rank between ranked.viewer_rank - ${neighbor} and ranked.viewer_rank + ${neighbor}
       order by ranked.rank asc
     `),
   )) as unknown as WindowRow[];

@@ -76,8 +76,9 @@ describe.skipIf(!url)("canonical multi-day month reads (disposable DB)", () => {
   });
 
   it("preserves visibility and finite-window defenses before applying the row cap", async () => {
-    for (const status of ["draft", "cancelled", "past"])
+    for (const status of ["draft", "past"])
       await seed(status, "2027-01-20T12:00Z", "2027-02-05T12:00Z", status);
+    await seed("cancelled-visible", "2027-02-10T12:00Z", "2027-02-10T14:00Z", "cancelled");
     await seed("negative-infinite-start", "-infinity", "2027-02-05T12:00Z");
     await seed("positive-infinite-start", "infinity", "infinity");
     await fixture.client`
@@ -86,6 +87,7 @@ describe.skipIf(!url)("canonical multi-day month reads (disposable DB)", () => {
         'infinity'::timestamptz, 'published' from generate_series(1, 205) as n`;
     await seed("finite-visible", "2027-02-15T12:00Z", "2027-02-15T14:00Z");
     expect((await listUpcomingForMonth(db, "2027-02", NOW)).map((row) => row.eventKey)).toEqual([
+      "cancelled-visible",
       "finite-visible",
     ]);
   });

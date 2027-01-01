@@ -10,10 +10,12 @@ import { GATE_MAX_BODY_BYTES } from "../src/leaderboards/gate";
 import { activityLog, boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
 import { createMemorySessionStore } from "../src/sessions";
-import { games } from "../src/db/catalog-schema";
+import { gameDeals, games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
 import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import {
+  accountRetention,
+  accountRetentionStart,
   gameReviewReports,
   gameReviews,
   memberAlertEmails,
@@ -34,16 +36,20 @@ import { loadMemberRanking } from "../src/leaderboards/members";
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
+import { copyGuestGames, guestGameKey } from "../src/games/guest-games";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
+import { deliverPriceAlerts } from "../src/games/alert-send";
 import { stopPriceAlerts } from "../src/games/alert-stop";
+import type { GdaClient } from "../src/games/gda";
 import { ownerGamesFor } from "../src/games/owner-games";
 import { gameReviewStore, reviewSection } from "../src/games/reviews";
 import { PRUNE_DELETE_BATCH_SIZE } from "../src/jobs/constants";
 import { pruneModelTables } from "../src/jobs/cron";
-import { pgPruneStores } from "../src/jobs/postgres";
+import { type AddressExpiryDecisions, pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
 import { seedAlertEmails } from "./helpers/alert-emails";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
   createMemberDataFixture,
@@ -356,9 +362,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("hides a member the bot hides from event rows, ranks and counts for both scopes", async () => {
       const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
-      const GUILD = "326474832151838730";
+      const GUILD = "100000000000000001";
       try {
         await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
+        await bot.sql`create table web_v1.leaderboard_hide_revision (hides_revision bigint)`;
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (1)`;
         await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
         await fixture.client`
           insert into rsvps (event_id, user_id, status)
@@ -370,7 +378,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           DISCORD_GUILD_ID: GUILD,
           BOT_READS: bot.readDb(),
         } as never;
-        const board = async (scopeParam: string | null) => {
+        const board = async (scopeParam: string | null, viewer = MODERATOR.userId) => {
           let vouched: string | undefined;
           const response = await memberReadResponse(
             { method: "GET", route: "/leaderboards/members" },
@@ -378,14 +386,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
               resource: "leaderboard",
               action: "list",
               route: "leaderboards.members",
-              viewer: MODERATOR.userId,
+              viewer,
             },
             (entry) => recordAccess(fixture.db, entry),
             async () =>
               Response.json(
                 await loadMembersBoardData({
                   env,
-                  session: { status: "authenticated", userId: MODERATOR.userId, member: true },
+                  session: { status: "authenticated", userId: viewer, member: true },
                   seasonParam: null,
                   scopeParam,
                   activityParam: null,
@@ -400,9 +408,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
           );
           return { status: response.status, body: await response.text() };
         };
-        const rows = async (scope: string | null) =>
-          JSON.parse((await board(scope)).body).rows.map(
-            (row: { rank: number; username: string }) => [row.rank, row.username],
+        const rows = async (scope: string | null, viewer = MODERATOR.userId) =>
+          JSON.parse((await board(scope, viewer)).body).rows.map(
+            (row: { rank: number; username: string; count: number }) => [
+              row.rank,
+              row.username,
+              row.count,
+            ],
           );
 
         expect((await board(null)).status).toBe(503);
@@ -413,17 +425,46 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await board(null)).status).toBe(503);
         await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
         const both = [
-          [1, SUBJECT.username],
-          [2, MODERATOR.username],
+          [1, SUBJECT.username, 1],
+          [2, MODERATOR.username, 1],
         ];
         expect(await rows(null)).toEqual(both);
         expect(await rows("relative")).toEqual(both);
 
         await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
         for (const scope of [null, "relative"]) {
-          expect(await rows(scope)).toEqual([[1, MODERATOR.username]]);
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
           expect((await board(scope)).body).not.toContain(SUBJECT.userId);
         }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        // Overlapping bot hide and website opt-out: clearing either alone keeps the member hidden.
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: true })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        await bot.sql`delete from web_v1.leaderboard_hidden_members where member_id = ${SUBJECT.userId}`;
+        for (const scope of [null, "relative"]) {
+          expect(await rows(scope)).toEqual([[1, MODERATOR.username, 1]]);
+          expect((await board(scope)).body).not.toContain(SUBJECT.userId);
+        }
+        expect(await rows("relative", SUBJECT.userId)).toEqual([]);
+        expect((await board("relative", SUBJECT.userId)).body).not.toContain(SUBJECT.userId);
+
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: false })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        expect(await rows(null)).toEqual(both);
+        expect(await rows("relative", SUBJECT.userId)).toEqual(both);
       } finally {
         await bot.dispose();
       }
@@ -549,6 +590,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     it("ranks all-time Sparks after website opt-outs and membership checks without serializing IDs", async () => {
       const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const GUILD = "100000000000000001";
       const erased = "100000000000000109";
       try {
         await bot.sql`
@@ -558,7 +600,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         `;
         await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
         await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
-        await bot.sql`insert into web_v1.leaderboard_visibility values ('326474832151838730', false)`;
+        await bot.sql`create table web_v1.leaderboard_hide_revision (hides_revision bigint)`;
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (1)`;
+        await bot.sql`insert into web_v1.leaderboard_visibility values (${GUILD}, false)`;
         await bot.sql`
           insert into web_v1.voice_seeding_leaderboard values
             ('all', ${MEMBER.userId}, 5), ('all', ${SUBJECT.userId}, 5),
@@ -570,7 +614,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .values({ userId: MODERATOR.userId, leaderboardOptOut: true });
         const web = observeMemberReads(fixture.db);
         const board = observeMemberReads(bot.readDb() as unknown as typeof web);
-        await expect(readSparksRanking(web, board, "326474832151838730")).rejects.toThrow(
+        await expect(readSparksRanking(web, board, GUILD)).rejects.toThrow(
           "Leaderboard hides are unknown",
         );
         await bot.sql`update web_v1.leaderboard_visibility set support_hides_confirmed = true`;
@@ -594,7 +638,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
                 activityParam: null,
                 setHeaders: () => {},
                 dbForFn: async () => web,
-                loadSparksRankingFn: () => readSparksRanking(web, board, "326474832151838730"),
+                loadSparksRankingFn: () => readSparksRanking(web, board, GUILD),
               }),
             ),
         );
@@ -615,9 +659,245 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await bot.dispose();
       }
     });
+
+    it("retries or withholds on overlapping and repeated hide switches across Events and Sparks", async () => {
+      const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const GUILD = "100000000000000001";
+      try {
+        await bot.sql`create table web_v1.leaderboard_visibility (guild_id text, support_hides_confirmed boolean)`;
+        await bot.sql`create table web_v1.leaderboard_hide_revision (hides_revision bigint)`;
+        await bot.sql`create table web_v1.leaderboard_hidden_members (member_id text)`;
+        await bot.sql`
+          create table web_v1.voice_seeding_leaderboard (
+            season_id text, member_id text, rooms_sparked bigint
+          )
+        `;
+        await bot.sql`insert into web_v1.leaderboard_visibility values (${GUILD}, true)`;
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (1)`;
+        await bot.sql`
+          insert into web_v1.voice_seeding_leaderboard values
+            ('all', ${SUBJECT.userId}, 10),
+            ('all', ${MODERATOR.userId}, 5)
+        `;
+        await fixture.client`
+          insert into rsvps (event_id, user_id, status)
+          select event_id, ${MODERATOR.userId}, status from rsvps
+          where user_id = ${SUBJECT.userId} limit 1`;
+
+        const rawUnsafe = bot.sql.unsafe.bind(bot.sql);
+        let onAfterHideRead: (() => Promise<void>) | undefined;
+        let onAfterSparksCandidates: (() => Promise<void>) | undefined;
+        let inHook = false;
+        bot.sql.unsafe = (async (...args: Parameters<typeof rawUnsafe>) => {
+          const res = await rawUnsafe(...args);
+          if (!inHook) {
+            const text = String(args[0] ?? "");
+            if (text.includes("leaderboard_hidden_members") && onAfterHideRead) {
+              const hook = onAfterHideRead;
+              onAfterHideRead = undefined;
+              inHook = true;
+              try {
+                await hook();
+              } finally {
+                inHook = false;
+              }
+            } else if (text.includes("voice_seeding_leaderboard") && onAfterSparksCandidates) {
+              const hook = onAfterSparksCandidates;
+              onAfterSparksCandidates = undefined;
+              inHook = true;
+              try {
+                await hook();
+              } finally {
+                inHook = false;
+              }
+            }
+          }
+          return res;
+        }) as typeof bot.sql.unsafe;
+        const hookingBot = bot.readDb();
+        const web = observeMemberReads(fixture.db);
+        const env = {
+          APP_URL: "https://next.example.test",
+          DISCORD_GUILD_ID: GUILD,
+          BOT_READS: hookingBot,
+        } as never;
+        const callBoard = async (opts: {
+          scope?: string | null;
+          board?: string | null;
+          viewer?: string;
+        }) => {
+          let vouched: string | undefined;
+          let cacheControl: string | undefined;
+          const response = await memberReadResponse(
+            { method: "GET", route: "/leaderboards/members" },
+            {
+              resource: "leaderboard",
+              action: "list",
+              route: "leaderboards.members",
+              viewer: opts.viewer ?? MODERATOR.userId,
+            },
+            (entry) => recordAccess(fixture.db, entry),
+            async () =>
+              Response.json(
+                await loadMembersBoardData({
+                  env,
+                  session: {
+                    status: "authenticated",
+                    userId: opts.viewer ?? MODERATOR.userId,
+                    member: true,
+                  },
+                  boardParam: opts.board ?? null,
+                  seasonParam: null,
+                  scopeParam: opts.scope ?? null,
+                  activityParam: null,
+                  setHeaders: (headers) => {
+                    vouched = headers["x-leaderboard-hides"];
+                    cacheControl = headers["cache-control"];
+                  },
+                  dbForFn: async () => web,
+                  loadSparksRankingFn:
+                    opts.board === "sparks"
+                      ? () =>
+                          readSparksRanking(
+                            web,
+                            memberReadDb(hookingBot as unknown as typeof web),
+                            GUILD,
+                          )
+                      : undefined,
+                }),
+              ),
+          );
+          if (response.status !== 200) {
+            expect(vouched).toBeUndefined();
+          } else {
+            expect(vouched).toBe("website+discord+analytics+support");
+          }
+          return { status: response.status, cacheControl, body: await response.text() };
+        };
+
+        // Fail closed when hides_revision is missing or null.
+        await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = null`;
+        expect((await callBoard({})).status).toBe(503);
+        await bot.sql`delete from web_v1.leaderboard_hide_revision`;
+        expect((await callBoard({})).status).toBe(503);
+        await bot.sql`insert into web_v1.leaderboard_hide_revision values (10)`;
+
+        // 1. Web -> Discord switch during pause after bot hide read (Events overall, relative, hidden viewer, Sparks).
+        for (const scenario of [
+          { scope: null, board: null, viewer: MODERATOR.userId, expectMod: true },
+          { scope: "relative", board: null, viewer: MODERATOR.userId, expectMod: true },
+          { scope: "relative", board: null, viewer: SUBJECT.userId, expectMod: false },
+          { scope: null, board: "sparks", viewer: MODERATOR.userId, expectMod: true },
+        ]) {
+          await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+          await fixture.db
+            .insert(profiles)
+            .values({ userId: SUBJECT.userId, leaderboardOptOut: true })
+            .onConflictDoUpdate({ target: profiles.userId, set: { leaderboardOptOut: true } });
+          let rev = 20;
+          await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${rev}`;
+          onAfterHideRead = async () => {
+            // Set Discord hide + bump revision, then clear Web hide before Web SQL runs.
+            rev += 1;
+            await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+            await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${rev}`;
+            await fixture.db
+              .update(profiles)
+              .set({ leaderboardOptOut: false })
+              .where(eq(profiles.userId, SUBJECT.userId));
+          };
+          const res = await callBoard(scenario);
+          expect(res.status).toBe(200);
+          expect(res.body).not.toContain(SUBJECT.username);
+          const names = JSON.parse(res.body).rows.map((r: { username: string }) => r.username);
+          expect(names).toEqual(scenario.expectMod ? [MODERATOR.username] : []);
+        }
+
+        // 2. Sparks pause after candidates read (Discord -> Web switch).
+        await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId}) on conflict do nothing`;
+        await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+        await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: false })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        onAfterSparksCandidates = async () => {
+          await fixture.db
+            .update(profiles)
+            .set({ leaderboardOptOut: true })
+            .where(eq(profiles.userId, SUBJECT.userId));
+          await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+          await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = 99`;
+        };
+        const sparksReverse = await callBoard({ board: "sparks" });
+        expect(sparksReverse.status).toBe(200);
+        expect(
+          JSON.parse(sparksReverse.body).rows.map((r: { username: string }) => r.username),
+        ).toEqual([MODERATOR.username]);
+
+        // 3. Repeated switches (Web -> Discord -> Web) during consecutive attempts.
+        await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+        await fixture.db
+          .update(profiles)
+          .set({ leaderboardOptOut: true })
+          .where(eq(profiles.userId, SUBJECT.userId));
+        let revSeq = 100;
+        await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+        let switches = 0;
+        const switchOnce = async () => {
+          switches += 1;
+          revSeq += 1;
+          if (switches === 1) {
+            await bot.sql`insert into web_v1.leaderboard_hidden_members values (${SUBJECT.userId})`;
+            await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+            await fixture.db
+              .update(profiles)
+              .set({ leaderboardOptOut: false })
+              .where(eq(profiles.userId, SUBJECT.userId));
+            onAfterHideRead = switchOnce;
+          } else if (switches === 2) {
+            await fixture.db
+              .update(profiles)
+              .set({ leaderboardOptOut: true })
+              .where(eq(profiles.userId, SUBJECT.userId));
+            await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+            await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+          }
+        };
+        onAfterHideRead = switchOnce;
+        const repeated = await callBoard({});
+        expect(repeated.status).toBe(200);
+        expect(switches).toBe(2);
+        expect(JSON.parse(repeated.body).rows.map((r: { username: string }) => r.username)).toEqual(
+          [MODERATOR.username],
+        );
+
+        // 4. Continuous thrashing (>3 switches) fails closed with 503 and no proof header.
+        const thrash = async () => {
+          revSeq += 1;
+          await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+          onAfterHideRead = thrash;
+        };
+        onAfterHideRead = thrash;
+        const thrashed = await callBoard({});
+        expect(thrashed.status).toBe(503);
+        expect(thrashed.body).not.toContain(SUBJECT.username);
+        onAfterHideRead = undefined;
+        await bot.sql`delete from web_v1.leaderboard_hidden_members`;
+        await bot.sql`update web_v1.leaderboard_hide_revision set hides_revision = ${revSeq}`;
+        onAfterSparksCandidates = thrash;
+        const sparksThrashed = await callBoard({ board: "sparks" });
+        expect(sparksThrashed.status).toBe(503);
+        onAfterSparksCandidates = undefined;
+      } finally {
+        await bot.dispose();
+      }
+    });
     describe("account game lists", () => {
       const fetchedAt = new Date("2026-12-01T00:00:00Z");
       const staleAt = new Date("2026-12-08T00:00:00Z");
+      const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const checkedAt = minutesAgo(120);
       const published = (igdbId: number, slug: string, steamAppId?: number) => ({
         igdbId,
         slug,
@@ -668,7 +948,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(me)).toEqual({
           wishlist: [entry(1, "alpha")],
           ignored: [entry(2, "beta")],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],
@@ -682,7 +962,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(me)).toEqual({
           wishlist: [],
           ignored: [entry(1, "alpha")],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],
@@ -690,7 +970,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(SUBJECT.userId)).toEqual({
           wishlist: [],
           ignored: [],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],
@@ -811,6 +1091,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           igdbId,
           steamAppId,
           cents,
+          checkedAt,
         });
         expect(await delivery.dueMembers([quote(1001)], 50)).toEqual([]);
         expect(await delivery.dueMembers([quote(1000, 1, "570")], 50)).toEqual([]);
@@ -877,17 +1158,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await tx`select 1 from games where igdb_id = 1 for no key update`;
             expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
           });
-          const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
-          const failed = delivery.deliver(me, [quote(999)], async (fired) => {
-            await other`select pg_terminate_backend(${backend!.pid})`;
-            return fired;
-          });
-          await expect(failed).rejects.toThrow("Price alert store query failed");
+          const cut = async (
+            rest: (fired: Fired[], current: () => Promise<Fired[]>) => unknown,
+          ) => {
+            const [mine] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+            return delivery.deliver(me, [quote(999)], async (fired, current) => {
+              await other`select pg_terminate_backend(${mine!.pid}, 2000)`;
+              await rest(fired, current);
+              return fired;
+            });
+          };
+          // The connection dies before the message: the alert waits for the next run.
+          const unsent = cut((_fired, current) => current());
+          await expect(unsent).rejects.toThrow("Price alert store query failed");
           expect((await lists.read(me)).alerts.alpha).toEqual(discord);
-          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
+          // It dies after the message: the alert is used up all the same.
+          expect(await cut(() => {})).toBe(1);
           expect((await lists.read(me)).alerts.alpha).toBeUndefined();
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          // An alert saved again during that send is a new one.
           await lists.setAlert(me, "alpha", discord);
+          const again = () => other`update member_game_lists set alert_set_at = clock_timestamp()
+            where member_id = ${me} and igdb_id = 1`;
+          expect(await cut(again)).toBe(0);
+          expect((await lists.read(me)).alerts.alpha).toEqual(discord);
           const used = await delivery.deliver(me, quotes, async (fired, current) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
             await other`update member_game_lists set alert_below_cents = 1500,
@@ -923,6 +1217,116 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await delivery.dueGames(40)).toEqual([]);
       });
 
+      it("keeps an alert off after list moves an older Worker queued behind its save", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const older = postgres(url.href, {
+          max: 3,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        // The list move as Workers before migration 1050 write it, without the alert columns.
+        const move = (list: string) =>
+          older.begin(async (tx) => {
+            await tx`select 1 from users where id = ${me} for no key update`;
+            await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 1, ${list})
+              on conflict (member_id, igdb_id) do update set list = excluded.list, added_at = case
+                when member_game_lists.list = excluded.list then member_game_lists.added_at
+                else now() end`;
+          });
+        const send = vi.fn(async (fired: Fired[]) => fired);
+        const deliver = () =>
+          alertDeliveryStore(fixture.db).deliver(
+            me,
+            [{ igdbId: 1, steamAppId: "440", cents: 900, checkedAt }],
+            send,
+          );
+        await lists.set(me, 1, "wishlist");
+        try {
+          const queued: Promise<unknown>[] = [];
+          await older.begin(async (tx) => {
+            const writes = [
+              () => lists.setAlert(me, "alpha", alert),
+              () => move("ignored"),
+              () => move("wishlist"),
+            ];
+            await tx`select 1 from users where id = ${me} for no key update`;
+            for (const [index, write] of writes.entries()) {
+              queued.push(write());
+              await vi.waitFor(async () => {
+                const waiting = await tx`select 1 from pg_locks where not granted
+                  and (relation = 'users'::regclass or pg_backend_pid() = any(pg_blocking_pids(pid)))`;
+                expect(waiting.length).toBe(index + 1);
+              });
+            }
+          });
+          await Promise.all(queued);
+        } finally {
+          await older.end();
+        }
+        expect((await lists.read(me)).wishlist).toHaveLength(1);
+        expect((await lists.read(me)).alerts).toEqual({});
+        expect(await deliver()).toBe(0);
+        expect(send).not.toHaveBeenCalled();
+        expect(await lists.setAlert(me, "alpha", alert)).toBe(true);
+        expect(await deliver()).toBe(1);
+        expect(send).toHaveBeenCalledOnce();
+      });
+
+      it("keeps the copied list date only while an alert has a channel on", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const both = { belowCents: 1000, email: true, discord: true };
+        const email = { ...both, discord: false };
+        const discord = { ...both, email: false };
+        const deliver = (channel: "discord" | "email") =>
+          alertDeliveryStore(fixture.db, channel).deliver(
+            me,
+            [{ igdbId: 1, steamAppId: "440", cents: 900, checkedAt }],
+            async (fired) => fired,
+          );
+        const ends: [string, typeof both, () => Promise<unknown>, typeof both | null][] = [
+          ["same list again", both, () => lists.set(me, 1, "wishlist"), both],
+          ["Discord sent first", both, () => deliver("discord"), email],
+          ["email sent first", both, () => deliver("email"), discord],
+          [
+            "address withdrawn",
+            both,
+            () => alertEmailStore(fixture.db).stop({ memberId: me }),
+            discord,
+          ],
+          ["list move", both, () => lists.set(me, 1, "ignored"), null],
+          ["cancelled", both, () => lists.setAlert(me, "alpha", null), null],
+          ["stop link", both, () => stopPriceAlerts(fixture.db, me), null],
+          ["last Discord sent", discord, () => deliver("discord"), null],
+          ["last email sent", email, () => deliver("email"), null],
+          [
+            "email-only address withdrawn",
+            email,
+            () => alertEmailStore(fixture.db).stop({ memberId: me }),
+            null,
+          ],
+        ];
+        for (const [name, alert, end, left] of ends) {
+          await alertEmailStore(fixture.db).stop({ memberId: me });
+          await confirmFixtureEmail(me);
+          await lists.set(me, 1, "wishlist");
+          expect(await lists.setAlert(me, "alpha", alert), name).toBe(true);
+          await end();
+          const [row] = await fixture.db
+            .select()
+            .from(memberGameLists)
+            .where(and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 1)));
+          expect(row!.alertAddedAt, name).toEqual(left && row!.addedAt);
+          expect((await lists.read(me)).alerts, name).toEqual(left ? { alpha: left } : {});
+        }
+      });
+
       it("confirms a live address once, scopes withdrawal and cascades erasure", async () => {
         const db = fixture.db;
         const email = alertEmailStore(db);
@@ -944,7 +1348,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
         expect(await email.request(memberId, "first@example.test")).toEqual(first);
         expect(await email.status(memberId)).toBe("pending");
-        const price = [{ igdbId: 1, steamAppId: "440", cents: 100 }];
+        const price = [{ igdbId: 1, steamAppId: "440", cents: 100, checkedAt }];
         const mail = alertDeliveryStore(db, "email");
         const send = vi.fn(async (fired: Fired[]) => fired);
         expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(false);
@@ -1026,8 +1430,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
         const otherDb = drizzle(other) as unknown as typeof fixture.db;
         const quotes = [
-          { igdbId: 1, steamAppId: "440", cents: 999 },
-          { igdbId: 900_002, steamAppId: "730", cents: 999 },
+          { igdbId: 1, steamAppId: "440", cents: 999, checkedAt },
+          { igdbId: 900_002, steamAppId: "730", cents: 999, checkedAt },
         ];
         try {
           await setAll();
@@ -1056,6 +1460,208 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
       });
 
+      it("keeps an alert whose quote our own newer Steam check has overtaken, even mid-send", async () => {
+        const lists = accountGameLists(fixture.db);
+        const delivery = alertDeliveryStore(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const quotes = [{ igdbId: 1, steamAppId: "440", cents: 900, checkedAt }];
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const other = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        const steamCheck = (cents: number, observedAt: string, currency = "USD") =>
+          other`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', ${currency}, ${cents},
+              'https://store.steampowered.com/app/440', ${observedAt}, now() + interval '10 minutes')
+            on conflict (store_key, offer_key, currency) do update
+            set price_minor = excluded.price_minor, observed_at = excluded.observed_at`;
+        const shown: number[][] = [];
+        const deliver = (during = async (): Promise<unknown> => null) =>
+          delivery.deliver(me, quotes, async (_fired, current) => {
+            await during();
+            const live = await current();
+            shown.push(live.map((f) => f.priceCents));
+            return live;
+          });
+        const before = minutesAgo(180);
+        const after = minutesAgo(20);
+        const later = minutesAgo(10);
+        await lists.set(me, 1, "wishlist");
+        await lists.setAlert(me, "alpha", alert);
+        try {
+          await steamCheck(3999, after);
+          expect(await delivery.dueMembers(quotes, 5)).toEqual([]);
+          expect(await deliver()).toBe(0);
+          await steamCheck(3999, before);
+          await steamCheck(3999, after, "EUR");
+          expect(await deliver(() => steamCheck(3999, after))).toBeNull();
+          expect(shown).toEqual([[]]);
+          expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+          await steamCheck(950, later);
+          expect(await deliver()).toBe(1);
+          expect(shown).toEqual([[], [950]]);
+          expect((await lists.read(me)).alerts).toEqual({});
+        } finally {
+          await other.end();
+          await fixture.db.delete(gameDeals);
+        }
+      });
+
+      it.each(["expired", "paused"])(
+        "keeps both alerts when a Steam offer is %s",
+        async (state) => {
+          const { db, client } = fixture;
+          const lists = accountGameLists(db);
+          const me = MEMBER.userId;
+          const alert = { belowCents: 1000, discord: true, email: true };
+          const quote = { igdbId: 1, steamAppId: "440", cents: 3999, checkedAt };
+          const sale = { ...quote, cents: 820, checkedAt: minutesAgo(1) };
+          await confirmFixtureEmail(me);
+          await lists.set(me, 1, "wishlist");
+          await lists.setAlert(me, "alpha", alert);
+          try {
+            const observedAt = minutesAgo(state === "expired" ? 40 : 20);
+            await client`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', 'USD', 899, 'https://store.steampowered.com/app/440',
+              ${observedAt}, ${observedAt}::timestamptz + interval '30 minutes')`;
+            if (state === "paused")
+              await client`update store_affiliate_configs set enabled = false where store_key = 'steam'`;
+            const send = vi.fn(async (fired: Fired[]) => fired);
+            const channels = [alertDeliveryStore(db), alertDeliveryStore(db, "email")];
+            for (const channel of channels) {
+              expect(await channel.deliver(me, [quote], send)).toBe(0);
+              expect(await channel.dueMembers([quote], 5)).toEqual([]);
+            }
+            expect(send).not.toHaveBeenCalled();
+            expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+            for (const channel of channels) expect(await channel.deliver(me, [sale], send)).toBe(1);
+            expect(send.mock.calls.map(([fired]) => fired[0]?.priceCents)).toEqual([820, 820]);
+            expect((await lists.read(me)).alerts).toEqual({});
+          } finally {
+            await client`update store_affiliate_configs set enabled = true where store_key = 'steam'`;
+            await db.delete(gameDeals);
+          }
+        },
+      );
+
+      it("sends an alert once a game is free, which Game Data API lists without a price", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const listed = { region: "us", status: "no_price", price: null };
+        const gda = {
+          steamPrices: async () => ({ ok: true, data: { store: "steam", prices: [listed] } }),
+        } as unknown as GdaClient;
+        const posted: (string | null)[] = [];
+        const run = () =>
+          deliverPriceAlerts({
+            store: alertDeliveryStore(fixture.db),
+            gda,
+            dm: async () => async (content) => {
+              const text = await content();
+              posted.push(text);
+              return text === null ? "skip" : "sent";
+            },
+            stopUrl: async () => "https://togetherweown.com/alerts/stop?t=stop",
+            now: Date.now(),
+          });
+        const steamCheck = (priceMinor: number, validUntil: Date) =>
+          fixture.db.insert(gameDeals).values({
+            igdbId: 1,
+            storeKey: "steam",
+            offerKey: "440",
+            currency: "USD",
+            priceMinor,
+            productUrl: "https://store.steampowered.com/app/440",
+            observedAt: new Date(validUntil.getTime() - 30 * 60_000),
+            validUntil,
+          });
+        const current = new Date(Date.now() + 20 * 60_000);
+        vi.spyOn(console, "info").mockImplementation(() => {});
+        await lists.set(me, 1, "wishlist");
+        await lists.setAlert(me, "alpha", alert);
+        try {
+          for (const [cents, until] of [
+            [0, new Date(Date.now() - 60_000)],
+            [900, current],
+          ] as const) {
+            await steamCheck(cents, until);
+            expect(await run()).toMatchObject({ games: 1, priced: 0, members: 0 });
+            await fixture.db.delete(gameDeals);
+          }
+          expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+          await steamCheck(0, current);
+          expect(await run()).toMatchObject({ priced: 0, members: 1, sent: 1, fired: 1 });
+          expect(posted).toEqual([expect.stringMatching(/^- ALPHA: \$0\.00 on Steam /)]);
+          expect((await lists.read(me)).alerts).toEqual({});
+        } finally {
+          await fixture.db.delete(gameDeals);
+        }
+      });
+
+      it("keeps a free-game alert when its zero offer expires during delivery", async () => {
+        const { db, client } = fixture;
+        const lists = accountGameLists(db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: false, discord: true };
+        const gda = {
+          steamPrices: async (appId: string) => ({
+            ok: true,
+            data: {
+              store: "steam",
+              prices: [
+                appId === "440"
+                  ? { region: "us", status: "no_price", price: null }
+                  : {
+                      region: "us",
+                      status: "priced",
+                      checkedAt: minutesAgo(1),
+                      price: { currency: "USD", exponent: 2, initialMinor: 1500, finalMinor: 500 },
+                    },
+              ],
+            },
+          }),
+        } as unknown as GdaClient;
+        const posted: (string | null)[] = [];
+        vi.spyOn(console, "info").mockImplementation(() => {});
+        await client`update games set steam_app_id = 570 where igdb_id = 2`;
+        await lists.set(me, 1, "wishlist");
+        await lists.set(me, 2, "wishlist");
+        await lists.setAlert(me, "alpha", alert);
+        await lists.setAlert(me, "beta", alert);
+        try {
+          await client`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor,
+              product_url, observed_at, valid_until)
+            values (1, 'steam', '440', 'USD', 0, 'https://store.steampowered.com/app/440',
+              clock_timestamp() - interval '30 minutes', clock_timestamp() + interval '200 milliseconds')`;
+          const tally = await deliverPriceAlerts({
+            store: alertDeliveryStore(db),
+            gda,
+            dm: async () => async (content) => {
+              await new Promise((resolve) => setTimeout(resolve, 350));
+              const text = await content();
+              posted.push(text);
+              return text === null ? "skip" : "sent";
+            },
+            stopUrl: async () => "https://togetherweown.com/alerts/stop?t=stop",
+            now: Date.now(),
+          });
+          expect(tally).toMatchObject({ games: 2, priced: 1, members: 1, sent: 1, fired: 1 });
+          expect(posted).toEqual([expect.stringMatching(/^- BETA: \$5\.00 on Steam /)]);
+          expect(posted[0]).not.toContain("ALPHA");
+          expect((await lists.read(me)).alerts).toEqual({ alpha: alert });
+        } finally {
+          await db.delete(gameDeals);
+        }
+      });
+
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {
         const store = accountGameLists(fixture.db);
         const me = MEMBER.userId;
@@ -1066,15 +1672,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { memberId: me, appId: 440, playtimeMinutes: 90 },
           { memberId: me, appId: 570, playtimeMinutes: 10 },
         ]);
-        expect((await store.read(me)).owned).toEqual([entry(1, "alpha")]);
-        expect((await store.read(OUTSIDER.userId)).owned).toEqual([]);
+        expect((await store.read(me)).owned).toEqual({
+          complete: true,
+          games: [entry(1, "alpha")],
+        });
+        expect((await store.read(OUTSIDER.userId)).owned).toEqual({ complete: true, games: [] });
         await fixture.db
           .insert(memberSteamLinks)
           .values({ memberId: SUBJECT.userId, steamId64: "76561197960265730", syncOptIn: false });
         await fixture.db
           .insert(memberSteamGames)
           .values({ memberId: SUBJECT.userId, appId: 440, playtimeMinutes: 5 });
-        expect((await store.read(SUBJECT.userId)).owned).toEqual([]);
+        expect((await store.read(SUBJECT.userId)).owned).toEqual({ complete: true, games: [] });
       });
 
       it("caps new rows per account but still moves an existing entry", async () => {
@@ -1143,7 +1752,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.read(me)).toEqual({
           wishlist: [],
           ignored: [entry(2, "beta")],
-          owned: [],
+          owned: { complete: true, games: [] },
           hidden: [],
           alerts: {},
           unpriced: [],
@@ -1191,6 +1800,164 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
         expect(await pending).toBe(false);
         expect((await store.read(me)).wishlist).toEqual([entry(1, "alpha")]);
+      });
+
+      it("copies only absent chosen games, even when the member chooses between read and write", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 999, email: true, discord: false };
+        await confirmFixtureEmail(me);
+        await fixture.db
+          .insert(games)
+          .values([published(900_100, "gamma"), published(900_101, "delta")]);
+        const standard = {
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          state: "missing",
+          price: null,
+          checkedAt: null,
+        } as const;
+        expect(await store.saveEdition(me, 2, standard)).toBe(true);
+        const guest = (slug: string, productId: string) => ({
+          store: "steam",
+          productId,
+          region: "us",
+          slug,
+          name: slug.toUpperCase(),
+          edition: "Deluxe",
+          platform: "PC",
+        });
+        const browser = [
+          guest("alpha", "1"),
+          guest("beta", "2"),
+          guest("gamma", "3"),
+          guest("delta", "4"),
+          guest("delta", "5"),
+        ];
+        const chosen = new Set(browser.map(guestGameKey));
+        // The member's own choices land after the copy read their lists and before it writes.
+        const account = {
+          ...store,
+          find: async (slug: string) => {
+            if (slug === "alpha") {
+              expect(await store.set(me, 1, "wishlist")).toBe(true);
+              expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+            }
+            if (slug === "beta") expect(await store.set(me, 2, "ignored")).toBe(true);
+            return store.find(slug);
+          },
+        };
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const holder = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        const rows = () =>
+          fixture.db
+            .select()
+            .from(memberGameLists)
+            .where(eq(memberGameLists.memberId, me))
+            .orderBy(memberGameLists.igdbId);
+        let pending: ReturnType<typeof copyGuestGames> | undefined;
+        try {
+          // A concurrent Ignore holds the member's lock while the copy tries to add gamma.
+          await holder.begin(async (tx) => {
+            await tx`select id from users where id = ${me} for no key update`;
+            await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 900100, 'ignored')`;
+            pending = copyGuestGames(account, me, browser, chosen);
+            pending.catch(() => {});
+            for (let i = 0; ; i++) {
+              const [row] = await tx<{ blocked: boolean }[]>`
+                select pg_backend_pid() = any(pg_blocking_pids(${backend!.pid})) as blocked`;
+              if (row?.blocked) break;
+              if (i > 200) throw new Error("the copy never waited on the member's ignore");
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+          });
+        } finally {
+          await holder.end({ timeout: 5 });
+        }
+        const result = await pending!;
+        const after = await rows();
+        expect(after.map(({ igdbId, list }) => [igdbId, list])).toEqual([
+          [1, "wishlist"],
+          [2, "ignored"],
+          [900_100, "ignored"],
+          [900_101, "wishlist"],
+        ]);
+        expect((await store.read(me)).alerts).toEqual({ alpha: alert });
+        expect(result).toEqual({ copied: ["delta"], kept: ["alpha", "beta", "gamma"], failed: [] });
+        expect(await store.readEditions(me)).toMatchObject([{ slug: "beta", productId: "41" }]);
+
+        expect(await copyGuestGames(store, me, browser, chosen)).toEqual({
+          copied: [],
+          kept: [],
+          failed: [],
+        });
+        expect(await rows()).toEqual(after);
+
+        expect(await store.set(me, 900_100, "wishlist")).toBe(true);
+        expect((await store.read(me)).wishlist.map((g) => g.slug).sort()).toEqual([
+          "alpha",
+          "delta",
+          "gamma",
+        ]);
+      });
+
+      it("refuses a copy past the account capacity and keeps every existing row", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const filler = Array.from({ length: MAX_ACCOUNT_GAME_LIST_ROWS }, (_, i) => 900_000 + i);
+        await fixture.db.insert(games).values(filler.map((id) => published(id, `filler-${id}`)));
+        await fixture.db
+          .insert(memberGameLists)
+          .values(filler.map((igdbId) => ({ memberId: me, igdbId, list: "ignored" as const })));
+        const beta = {
+          store: "steam",
+          productId: "2",
+          region: "us",
+          slug: "beta",
+          name: "BETA",
+          edition: null,
+          platform: null,
+        };
+        expect(await copyGuestGames(store, me, [beta], new Set([guestGameKey(beta)]))).toEqual({
+          copied: [],
+          kept: [],
+          failed: ["beta"],
+        });
+        expect(await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me))).toBe(
+          MAX_ACCOUNT_GAME_LIST_ROWS,
+        );
+        expect(await store.set(me, 900_000, "wishlist")).toBe(true);
+      });
+
+      it("clears delisted entries only when the copy adds a game", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        await fixture.db.insert(memberGameLists).values([
+          { memberId: me, igdbId: 5, list: "wishlist" },
+          { memberId: me, igdbId: 1, list: "ignored" },
+        ]);
+        const delisted = () =>
+          fixture.db.$count(
+            memberGameLists,
+            and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 5)),
+          );
+        expect(await store.add(me, 1)).toBe("kept");
+        expect(await store.add(me, 3)).toBe("refused");
+        expect(await delisted()).toBe(1);
+        expect(await store.add(me, 2)).toBe("added");
+        expect(await delisted()).toBe(0);
+        expect((await store.read(me)).ignored).toEqual([entry(1, "alpha")]);
       });
 
       it("cascades erasure and catalog removal", async () => {
@@ -1275,6 +2042,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       beforeEach(async () => {
         await pool.reset();
+        await pool.db.delete(accountRetention);
+        await pool.db.delete(accountRetentionStart);
         await seed(pool.db);
         const fetchedAt = new Date("2026-12-01T00:00:00Z");
         const staleAt = new Date("2026-12-08T00:00:00Z");
@@ -1496,6 +2265,129 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
       });
 
+      it("waits for a legacy session's first edition save before establishing the start", async () => {
+        const start = readFileSync(
+          new URL("../docs/operations/account-retention-start.sql", import.meta.url),
+          "utf8",
+        );
+        await pruneClient`insert into web_sessions (token_hash, user_id, username, member, expires_at)
+          values ('legacy', ${MEMBER.userId}, 'Synthetic', true, now() + interval '1 hour')`;
+        await pruneClient.unsafe(start);
+        expect(await pool.db.$count(accountRetentionStart)).toBe(0);
+        const saved = await accountGameLists(pool.db).saveEdition(MEMBER.userId, GAME, {
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          state: "missing",
+          price: null,
+          checkedAt: null,
+        });
+        expect(saved).toBe(true);
+        await pruneClient.unsafe(start);
+        expect(await pool.db.$count(accountRetention)).toBe(0);
+        await pruneClient`update web_sessions set created_at = now() - interval '25 hours' where token_hash = 'legacy'`;
+        await pruneClient.unsafe(start);
+        await pruneClient.unsafe(start);
+        expect(await pgPruneStores(pruneClient).sessions.sweepExpired(new Date())).toBe(1);
+        expect(
+          await pruneClient`select 1 from account_retention r cross join account_retention_start t
+          where r.user_id = ${MEMBER.userId} and r.protected_at = t.started_at`,
+        ).toHaveLength(1);
+      });
+
+      it("starts inactivity once, after all issuers are ready, and fails closed on gaps", async () => {
+        const start = readFileSync(
+          new URL("../docs/operations/account-retention-start.sql", import.meta.url),
+          "utf8",
+        );
+        const stores = pgPruneStores(pruneClient, { accountRetention: true });
+        const anniversary = Date.parse("2024-06-01T00:00:00Z");
+        const prune = (offset: number) => pruneModelTables(stores, new Date(anniversary + offset));
+        const none = { memberGameLists: 0, memberAlertEmails: 0 };
+        const old = new Date("2020-01-01Z");
+        await pool.db.insert(memberGameEditions).values({
+          memberId: MEMBER.userId,
+          igdbId: GAME,
+          store: "steam",
+          productId: "1",
+          region: "us",
+          addedAt: old,
+        });
+        await pool.db.insert(memberGameLists).values({
+          memberId: SUBJECT.userId,
+          igdbId: GAME,
+          list: "wishlist",
+          addedAt: old,
+        });
+        await seedAlertEmails(pruneClient, {
+          confirmed: [{ memberId: SUBJECT.userId, confirmedAt: old, expiresAt: old }],
+          unconfirmed: [{ memberId: MEMBER.userId, expiresAt: "2100-01-01" }],
+        });
+        await pool.db.insert(accountRetention).values({ userId: SUBJECT.userId, protectedAt: old });
+        await expect(prune(1)).resolves.toMatchObject(none);
+        await pruneClient`alter table account_retention_start alter column started_at
+          set default '2023-06-01 00:00:00Z'`;
+        await expect(
+          pruneClient.begin(async (tx) => {
+            await tx.unsafe(start);
+            throw new Error("interrupted");
+          }),
+        ).rejects.toThrow("interrupted");
+        expect(await pool.db.$count(accountRetentionStart)).toBe(0);
+        expect(await pool.db.$count(accountRetention)).toBe(1);
+        await pruneClient.unsafe(start);
+        await pruneClient`alter table account_retention_start alter column started_at
+          set default statement_timestamp()`;
+        await pruneClient.unsafe(start);
+        expect(await pool.db.$count(accountRetention)).toBe(2);
+        await expect(prune(-1)).resolves.toMatchObject(none);
+        await expect(prune(0)).resolves.toMatchObject(none);
+        await pool.db.delete(accountRetention).where(eq(accountRetention.userId, SUBJECT.userId));
+        await expect(prune(1)).resolves.toMatchObject({ memberGameLists: 1, memberAlertEmails: 0 });
+        expect(await pool.db.$count(memberGameEditions)).toBe(0);
+        expect(await pool.db.$count(memberGameLists)).toBe(1);
+        await pool.db.update(accountRetentionStart).set({ interruptedAt: new Date() });
+        await pool.db.insert(accountRetention).values({ userId: SUBJECT.userId, protectedAt: old });
+        await pruneClient.unsafe(start);
+        await expect(prune(1)).resolves.toMatchObject(none);
+        expect(await pool.db.$count(memberAlertEmails)).toBe(2);
+      });
+
+      it("keeps older editions through the verified start's twelve-month anniversary", async () => {
+        const old = new Date("2020-01-01T00:00:00Z");
+        const startedAt = new Date("2023-06-01T00:00:00Z");
+        const anniversary = Date.parse("2024-06-01T00:00:00Z");
+        const edition = {
+          igdbId: GAME,
+          store: "steam",
+          productId: "41",
+          region: "us",
+          edition: "Standard",
+          platform: "PC",
+          addedAt: old,
+        };
+        const protectedEdition = { ...edition, memberId: SUBJECT.userId };
+        await pool.db
+          .insert(memberGameEditions)
+          .values([{ ...edition, memberId: MEMBER.userId }, protectedEdition]);
+        await pool.db.insert(accountRetentionStart).values({ startedAt });
+        await pool.db.insert(accountRetention).values([
+          { userId: MEMBER.userId, protectedAt: old },
+          { userId: SUBJECT.userId, protectedAt: new Date("2024-05-01T00:00:00Z") },
+        ]);
+        const stores = pgPruneStores(pruneClient, { accountRetention: true });
+        const prune = (offset: number) => pruneModelTables(stores, new Date(anniversary + offset));
+        for (const offset of [-1, 0]) {
+          await expect(prune(offset)).resolves.toMatchObject({ memberGameLists: 0 });
+          expect(await pool.db.$count(memberGameEditions)).toBe(2);
+        }
+        await expect(prune(1)).resolves.toMatchObject({ memberGameLists: 1 });
+        await expect(prune(1)).resolves.toMatchObject({ memberGameLists: 0 });
+        expect(await pool.db.select().from(memberGameEditions)).toEqual([protectedEdition]);
+      });
+
       it("prunes inactive wishlists, editions and stale alerts after twelve UTC calendar months", async () => {
         const now = new Date("2024-02-29T04:00:00Z");
         const edge = new Date("2023-02-28T04:00:00Z");
@@ -1505,15 +2397,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alertEmail: true,
           alertDiscord: true,
           alertSetAt: old,
+          alertAddedAt: new Date(0),
         };
         const row = { igdbId: GAME, addedAt: new Date(0), list: "wishlist" as const };
-        await pool.db.update(users).set({ updatedAt: old });
-        await pool.db.update(users).set({ updatedAt: edge }).where(eq(users.id, MODERATOR.userId));
-        await pool.db.update(users).set({ updatedAt: now }).where(eq(users.id, SUBJECT.userId));
+        // An older Worker ended this alert and left its copied list date.
+        const leftover = {
+          ...row,
+          igdbId: OTHER_GAME,
+          list: "ignored",
+          alertAddedAt: new Date(0),
+        } as const;
         const staleRoster = "100000000000000105";
-        await pool.db
-          .insert(users)
-          .values({ id: staleRoster, username: "stale-roster", updatedAt: old });
+        await pool.db.insert(users).values({ id: staleRoster, username: "stale-roster" });
+        await pool.db.insert(accountRetentionStart).values({ startedAt: old });
+        await pool.db.insert(accountRetention).values([
+          { userId: MEMBER.userId, protectedAt: old },
+          { userId: MODERATOR.userId, protectedAt: edge },
+          { userId: SUBJECT.userId, protectedAt: now },
+          { userId: OUTSIDER.userId, protectedAt: old },
+          { userId: staleRoster, protectedAt: old },
+        ]);
         await pruneClient`insert into web_sessions (token_hash, user_id, username, member, created_at, expires_at)
           values ('retention-fixture', ${staleRoster}, 'stale-roster', true, ${now},
             ${new Date(now.getTime() + 60_000)})`;
@@ -1522,6 +2425,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { ...row, ...alert, memberId: MODERATOR.userId },
           { ...row, ...alert, memberId: SUBJECT.userId },
           { ...row, ...alert, list: "ignored", memberId: OUTSIDER.userId },
+          { ...leftover, memberId: OUTSIDER.userId },
           { ...row, ...alert, memberId: staleRoster },
         ]);
         const edition = {
@@ -1542,16 +2446,25 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await pruneModelTables(pgPruneStores(pruneClient), now)).not.toHaveProperty(
           "memberGameLists",
         );
-        expect(await pool.db.$count(memberGameLists)).toBe(5);
+        expect(await pool.db.$count(memberGameLists)).toBe(6);
         expect(await pool.db.$count(memberGameEditions)).toBe(5);
         const confirmed = (memberId: string) => ({ memberId, confirmedAt: old, expiresAt: edge });
         await seedAlertEmails(pruneClient, {
           confirmed: [confirmed(MEMBER.userId), ...protectedOwners.map(confirmed)],
           unconfirmed: [{ memberId: OUTSIDER.userId, expiresAt: edge }],
         });
-        const stores = pgPruneStores(pruneClient, { accountRetention: true });
+        const cleanupOff = pgPruneStores(pruneClient, {
+          addressExpiry: async () => ({ ...granted, stopped: true }),
+        });
+        await expect(pruneModelTables(cleanupOff, now)).resolves.toMatchObject({
+          memberAlertEmails: 0,
+        });
+        const stores = pgPruneStores(pruneClient, {
+          accountRetention: true,
+          addressExpiry: async () => granted,
+        });
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({
-          memberGameLists: 3,
+          memberGameLists: 4,
           memberAlertEmails: 2,
         });
         const editions = await pool.db.select().from(memberGameEditions);
@@ -1571,7 +2484,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           [MODERATOR.userId, SUBJECT.userId, staleRoster].sort(),
         );
         const kept = await pool.db.select().from(memberGameLists).orderBy(memberGameLists.memberId);
-        expect(kept).toHaveLength(4);
+        expect(kept).toHaveLength(5);
+        const forgotten = kept.filter((r) => r.memberId === OUTSIDER.userId);
+        expect(forgotten.map((r) => r.alertAddedAt)).toEqual([null, null]);
         expect(kept).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ memberId: MODERATOR.userId, ...alert }),
@@ -1589,17 +2504,54 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         await expect(pruneModelTables(stores, now)).resolves.toMatchObject({ memberGameLists: 0 });
 
-        await pool.db.update(users).set({ updatedAt: new Date() });
+        await pool.db.update(accountRetention).set({ protectedAt: new Date() });
         await expect(stores.memberGameLists!.pruneOlderThan(new Date("2100-01-01"))).resolves.toBe(
           0,
         );
         await pruneClient`delete from web_sessions where token_hash = 'retention-fixture'`;
       });
 
+      it("rolls back a blocked edition prune within the login budget and retries cleanly", async () => {
+        const old = new Date("2020-01-01Z");
+        await pool.db.insert(accountRetentionStart).values({ startedAt: old });
+        await pool.db.insert(accountRetention).values([
+          { userId: MEMBER.userId, protectedAt: old },
+          { userId: SUBJECT.userId, protectedAt: old },
+        ]);
+        await pool.db.insert(memberGameLists).values({
+          memberId: SUBJECT.userId,
+          igdbId: GAME,
+          list: "wishlist",
+          addedAt: old,
+        });
+        await pruneClient`insert into member_game_editions
+          (member_id, igdb_id, store, product_id, region, added_at)
+          values (${MEMBER.userId}, ${GAME}, 'steam', '1', 'us', ${old})`;
+        const store = pgPruneStores(pruneClient, { accountRetention: true }).memberGameLists!;
+        const prune = () => store.pruneOlderThan(new Date("2023-01-01Z"));
+        await pool.client.begin(async (tx) => {
+          await tx`select 1 from member_game_editions for update`;
+          await expect(prune()).rejects.toMatchObject({ code: "55P03" });
+          expect(await pool.db.$count(memberGameLists)).toBe(1);
+        });
+        await pool.db
+          .update(accountRetention)
+          .set({ protectedAt: new Date() })
+          .where(eq(accountRetention.userId, SUBJECT.userId));
+        expect(await prune()).toBe(1);
+        expect(await pool.db.$count(memberGameEditions)).toBe(0);
+        expect(await pool.db.$count(memberGameLists)).toBe(1);
+        expect(await prune()).toBe(0);
+      });
+
       it("shares the batch limit with saved editions even for a member without a wishlist", async () => {
         const cutoff = new Date("2023-02-28T04:00:00Z");
         const old = new Date(cutoff.getTime() - 1);
-        await pool.db.update(users).set({ updatedAt: old });
+        await pool.db.insert(accountRetentionStart).values({ startedAt: old });
+        await pool.db.insert(accountRetention).values([
+          { userId: MEMBER.userId, protectedAt: old },
+          { userId: SUBJECT.userId, protectedAt: old },
+        ]);
         await pool.db.insert(memberGameLists).values({
           memberId: SUBJECT.userId,
           igdbId: GAME,
@@ -1618,6 +2570,167 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.pruneOlderThan(cutoff)).toBe(1);
         expect(await pool.db.$count(memberGameEditions)).toBe(0);
         expect(await store.pruneOlderThan(cutoff)).toBe(0);
+      });
+
+      const granted: AddressExpiryDecisions = {
+        stopped: false,
+        firstRun: "granted",
+        recurringGranted: false,
+      };
+      // The prune compares expiry with the database clock, so ages are measured on it too.
+      const databaseNow = async () => {
+        const [row] = await pruneClient`
+          select floor(extract(epoch from clock_timestamp()) * 1000)::float8 as ms`;
+        return Number(row!.ms);
+      };
+
+      describe.each([true, false])("with account retention %s", (accountRetention) => {
+        it.each<[string, unknown, boolean]>([
+          ["without a decision reader", undefined, false],
+          ["before the first grant", { ...granted, firstRun: "not-granted" }, false],
+          ["under the first grant", granted, true],
+          [
+            "under a first grant with no recurring decision",
+            { stopped: false, firstRun: "granted" },
+            false,
+          ],
+          [
+            "under a first grant with a null recurring decision",
+            { ...granted, recurringGranted: null },
+            false,
+          ],
+          [
+            "under a first grant with a text recurring decision",
+            { ...granted, recurringGranted: "false" },
+            false,
+          ],
+          [
+            "under a first grant with a numeric recurring decision",
+            { ...granted, recurringGranted: 0 },
+            false,
+          ],
+          [
+            "under a first grant that also claims the recurring grant",
+            { ...granted, recurringGranted: true },
+            false,
+          ],
+          ["under a stopped first grant", { ...granted, stopped: true }, false],
+          ["after the verified first run", { ...granted, firstRun: "verified" }, false],
+          [
+            "under the recurring grant",
+            { stopped: false, firstRun: "verified", recurringGranted: true },
+            true,
+          ],
+          [
+            "under a text recurring grant",
+            { stopped: false, firstRun: "verified", recurringGranted: "true" },
+            false,
+          ],
+          [
+            "under a stopped recurring grant",
+            { stopped: true, firstRun: "verified", recurringGranted: true },
+            false,
+          ],
+          [
+            "under a recurring grant without a first run",
+            { stopped: false, firstRun: "not-granted", recurringGranted: true },
+            false,
+          ],
+        ])("expires unconfirmed addresses only when granted: %s", async (_, decisions, deletes) => {
+          const now = await databaseNow();
+          const aged = (memberId: string, hours: number) => ({
+            memberId,
+            expiresAt: new Date(now + (168 - hours) * 3_600_000),
+          });
+          await seedAlertEmails(pruneClient, {
+            confirmed: [{ ...aged(OUTSIDER.userId, 720), confirmedAt: new Date(now) }],
+            unconfirmed: [
+              aged(MEMBER.userId, 167),
+              aged(MODERATOR.userId, 168),
+              aged(SUBJECT.userId, 169),
+            ],
+          });
+          const stores = pgPruneStores(pruneClient, {
+            accountRetention,
+            ...(decisions !== undefined && {
+              addressExpiry: async () => decisions as AddressExpiryDecisions,
+            }),
+          });
+          const { memberAlertEmails: deleted = 0 } = await pruneModelTables(
+            stores,
+            new Date("2100-01-01"),
+          );
+          expect(deleted).toBe(deletes ? 2 : 0);
+          const kept = await pool.db
+            .select({ memberId: memberAlertEmails.memberId })
+            .from(memberAlertEmails);
+          expect(kept.map(({ memberId }) => memberId).sort()).toEqual(
+            [
+              MEMBER.userId,
+              OUTSIDER.userId,
+              ...(deletes ? [] : [MODERATOR.userId, SUBJECT.userId]),
+            ].sort(),
+          );
+        });
+      });
+
+      it("offers withdrawal after retention keeps an expired address with the relay unbound", async ({
+        onTestFinished,
+      }) => {
+        const memberId = MEMBER.userId;
+        const expiresAt = new Date(0);
+        await seedAlertEmails(pruneClient, {
+          confirmed: [{ memberId: SUBJECT.userId, confirmedAt: new Date(), expiresAt }],
+          unconfirmed: [{ memberId, expiresAt }],
+        });
+        await pruneModelTables(pgPruneStores(pruneClient, { accountRetention: true }), new Date());
+        const flags = {
+          ...env,
+          ADMIN_DB: pool.db,
+          ACCOUNT_GAME_LISTS_ENABLED: "true",
+          ACCOUNT_GAME_RETENTION_ENABLED: "true",
+          ACCOUNT_PRICE_ALERTS_ENABLED: "true",
+          IGDB_GAMES_ENABLED: "true",
+          STEAM_LINKING_ENABLED: "true",
+        };
+        const view = await createKitSsrRenderer("web/src/lib/AccountGameLists.svelte");
+        onTestFinished(view.cleanup);
+        const profile = async () => {
+          const games = await ownerGamesFor(flags, memberId, new URL("/profile", env.APP_URL));
+          return view.renderPage({}, games!);
+        };
+        const html = await profile();
+        expect(html).toContain("Turn off email price alerts");
+        expect(html).toContain('name="email" value="off"');
+        expect(html).not.toContain("Waiting for email confirmation");
+        expect(html).not.toContain('type="email"');
+        expect(html).not.toContain(`${memberId}@example.test`);
+        expect(await alertEmailStore(pool.db).stop({ memberId })).toBe(true);
+        expect(await profile()).not.toContain("Turn off email price alerts");
+      });
+
+      it("rereads the address decisions before every batch and keeps the rest on a stop", async () => {
+        await pruneClient`insert into users (id, username)
+          select 'backlog-' || n, 'backlog' from generate_series(0, ${PRUNE_DELETE_BATCH_SIZE}::int) n`;
+        const expiresAt = new Date(await databaseNow());
+        const backlog = (n: number) => ({ memberId: `backlog-${n}`, expiresAt });
+        await seedAlertEmails(pruneClient, {
+          confirmed: [{ memberId: MEMBER.userId, confirmedAt: expiresAt, expiresAt }],
+          unconfirmed: [
+            backlog(0),
+            ...Array.from({ length: PRUNE_DELETE_BATCH_SIZE }, (_, n) => backlog(n + 1)),
+          ],
+        });
+        let stopped = false;
+        const { memberAlertEmails: store } = pgPruneStores(pruneClient, {
+          addressExpiry: async () => ({ ...granted, stopped }),
+        });
+        if (!store) throw new Error("Missing address store");
+        expect(await store.pruneOlderThan(new Date())).toBe(PRUNE_DELETE_BATCH_SIZE);
+        stopped = true;
+        expect(await store.pruneOlderThan(new Date())).toBe(0);
+        const kept = await pool.db.select().from(memberAlertEmails);
+        expect(kept.map(({ confirmedAt }) => confirmedAt !== null).sort()).toEqual([false, true]);
       });
 
       it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {

@@ -69,9 +69,10 @@ const documents = [
   {
     path: "/privacy",
     testId: "privacy-policy",
-    version: 18,
+    version: 20,
+    updated: "January 1, 2027",
     // The approved file, with {date} where the publication date goes.
-    approved: "3b06cfe872c5c4f96a18205e9815103d189a7131e7bd5fe2fbf5b4333d7d7349",
+    approved: "1e9b988c542f0a4400cd2c4fbef4fe8be3dd77f7328d780cef09fc008fce518a",
     source: readFileSync(POLICY_FILE, "utf8"),
     sections: 10,
     legalLinks: [{ section: "10. Contact us", inside: "strong" }],
@@ -80,6 +81,7 @@ const documents = [
     path: "/terms",
     testId: "terms-of-use",
     version: 3,
+    updated: TERMS_UPDATED,
     approved: "2d367ebcd3597dc1b1765765dc960b78d140c6f37350f504cb91c5dedc9c2810",
     source: readFileSync("content/terms-of-use.md", "utf8")
       .replace(TERMS_MARKER, "")
@@ -104,7 +106,7 @@ describe.each(documents)("$path", (document) => {
   };
 
   it("keeps the approved text, with only the date filled in", () => {
-    const template = source.replace(`Last updated: ${TERMS_UPDATED}`, "Last updated: {date}");
+    const template = source.replace(`Last updated: ${document.updated}`, "Last updated: {date}");
     expect(createHash("sha256").update(template).digest("hex")).toBe(approved);
   });
 

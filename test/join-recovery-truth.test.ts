@@ -6,6 +6,9 @@ import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures();
 
 const env: Env = {
   APP_URL: "https://next.example.test",

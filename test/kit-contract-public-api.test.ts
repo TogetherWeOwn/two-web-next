@@ -183,7 +183,12 @@ describe("mounted public API: namespace boundary controls", () => {
     const fetch = vi.fn(
       async () => new Response(status === 200 ? "asset-canary" : null, { status }),
     );
-    const res = await request("/api/publicity", "GET", {}, { ...env, ASSETS: { fetch } } as Env);
+    const bindings = { ...env, ASSETS: { fetch } } as Env;
+    const miss = await request("/api/publicity", "GET", {}, bindings);
+    expect(miss.status).toBe(404);
+    expect(miss.headers.get("content-type")).toContain("text/html");
+    expect(fetch).not.toHaveBeenCalled();
+    const res = await request("/styles.css", "GET", {}, bindings);
     expect(res.status).toBe(status);
     expect(fetch).toHaveBeenCalledOnce();
     if (status === 200) expect(await res.text()).toContain("asset-canary");

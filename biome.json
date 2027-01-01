@@ -44,7 +44,8 @@
         "noSparseArray": "error"
       },
       "nursery": {
-        "noFloatingPromises": "error"
+        "noFloatingPromises": "error",
+        "useExhaustiveSwitchCases": "error"
       }
     }
   },
@@ -52,6 +53,10 @@
     "enabled": false
   },
   "overrides": [
+    {
+      "includes": ["src/**"],
+      "plugins": ["./ci/biome/no-frozen-sql-clock.grit"]
+    },
     {
       "includes": ["test/**"],
       "plugins": ["./ci/biome/no-default-test-database.grit"]
@@ -179,15 +184,6 @@
     {
       "includes": ["test/fixtures/bot-site-contract-v2.json"],
       "formatter": { "enabled": false }
-    },
-    {
-      "includes": [
-        "test/import-audit.test.ts",
-        "test/import-events-rsvps.test.ts",
-        "test/import-events-target-separation.test.ts",
-        "test/import-backfill-portable.test.ts"
-      ],
-      "formatter": { "lineWidth": 140 }
     },
     {
       "includes": ["web/src/**/*.svelte"],

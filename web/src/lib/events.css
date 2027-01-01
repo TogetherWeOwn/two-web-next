@@ -291,6 +291,9 @@ section.events-page {
   font: var(--two-font-size-label) / 1.4 var(--two-font-data);
   text-decoration: none;
 }
+.events-page .schedule-actions > .ember-tag {
+  grid-column: 4;
+}
 .events-page .schedule-actions > a:hover {
   border-color: var(--two-color-ember);
   text-decoration: underline;
@@ -304,7 +307,7 @@ section.events-page {
   color: var(--two-color-text-secondary);
   font: 11px / 1.4 var(--two-font-data);
 }
-.events-page .schedule-badge + p {
+.events-page .schedule-badge + p:not(.schedule-text) {
   margin-left: 8px;
 }
 .events-page .schedule-info :is(h3, h4) .schedule-badge {
@@ -477,7 +480,7 @@ section.events-page {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  .events-page .schedule-actions > a {
+  .events-page .schedule-actions > :is(a, .ember-tag) {
     grid-column: auto;
     justify-self: start;
   }

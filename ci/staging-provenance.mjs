@@ -191,31 +191,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         sha === context.sha &&
         (await deploySmokeWasScoped(context.event.workflow_run, context.repository));
       appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\ndeploy_smoke_scoped=${smokeScoped}\n`);
-    } else if (command === "preflight" && isSha(expected) && !phase) {
-      const eventName = process.env.GITHUB_EVENT_NAME;
-      if (eventName !== "workflow_run" && eventName !== "workflow_dispatch") {
-        throw new Error("Invalid staging qualification trigger");
-      }
-      const mainSha = process.env.MAIN_SHA;
-      if (eventName === "workflow_run" && !isSha(mainSha)) {
-        throw new Error("Invalid main SHA for staging qualification");
-      }
-      const supersedingMainSha =
-        eventName === "workflow_run" && mainSha !== expected ? mainSha : "";
-      const identity =
-        eventName === "workflow_run" && !supersedingMainSha
-          ? await readStagingIdentity().catch(() => {
-              console.warn(
-                "::warning::Staging identity unavailable in preflight. Continuing with qualification checks.",
-              );
-              return null;
-            })
-          : null;
-      const supersedingSha = identity && identity.sha !== expected ? identity.sha : "";
-      appendFileSync(
-        process.env.GITHUB_OUTPUT,
-        `superseded=${Boolean(supersedingMainSha || supersedingSha)}\nsuperseding_sha=${supersedingSha}\nsuperseding_main_sha=${supersedingMainSha}\n`,
-      );
     } else if (
       command === "observe" &&
       ["before", "after"].includes(phase) &&

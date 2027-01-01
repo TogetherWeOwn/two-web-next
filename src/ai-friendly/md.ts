@@ -30,7 +30,8 @@ export const MARKDOWN_MIME = "text/markdown; charset=utf-8";
 
 export const STATIC_MD_CACHE = "public, max-age=3600";
 
-export const FEED_MD_CACHE = "public, max-age=300";
+export const FEED_MD_MAX_AGE = 300;
+export const FEED_MD_CACHE = `public, max-age=${FEED_MD_MAX_AGE}`;
 
 export interface MdEvent {
   eventKey: string;

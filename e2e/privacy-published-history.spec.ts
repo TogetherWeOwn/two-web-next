@@ -88,12 +88,10 @@ for (const viewport of [
       await expect(
         page.getByRole("heading", { level: 1, name: "Privacy Policy", exact: true }),
       ).toBeVisible();
-      await expect(
-        page.getByText("Last updated: December 23, 2026", { exact: true }),
-      ).toBeVisible();
+      await expect(page.getByText("Last updated: January 1, 2027", { exact: true })).toBeVisible();
       await expect(page.locator('meta[name="two-policy-version"]')).toHaveAttribute(
         "content",
-        "18",
+        "20",
       );
       await expect(page.locator("main")).not.toContainText(/\bversions?\b|What changes/i);
       await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);

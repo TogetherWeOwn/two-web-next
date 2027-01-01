@@ -33,6 +33,10 @@
 // route-inventory: GET /discord
 // route-inventory: GET /login
 // route-inventory: GET /community
+import {
+  DISCORD_SYNC_BURST,
+  __resetDiscordSyncRateLimitForTests,
+} from "../src/leaderboards/discord-sync";
 import { PLANNER_CANONICAL } from "../src/seo-json-ld";
 import {
   OPEN_LOBBY_EXAMPLE,
@@ -655,10 +659,56 @@ describe("Kit public JSON API anonymous payloads", () => {
 
   it("GET /leaderboards/discord-sync vouches for nothing when a database is down", async () => {
     const urls = { DATABASE_URL: "postgres://unused", BOT_DATABASE_URL: "postgres://unused" };
-    const res = await app.request("/leaderboards/discord-sync", {}, { ...baseEnv(), ...urls });
+    const versionId = "22222222-2222-4222-8222-222222222222";
+    const res = await app.request(
+      "/leaderboards/discord-sync",
+      {},
+      { ...baseEnv(), ...urls, CF_VERSION_METADATA: { id: versionId } },
+    );
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-worker-version-id")).toBe(versionId);
     expect(await res.json()).toEqual({ list: null, request_id: expect.any(String) });
+  });
+
+  it("GET /leaderboards/discord-sync rate-limits a client burst before opening databases", async () => {
+    const urls = { DATABASE_URL: undefined, BOT_DATABASE_URL: undefined };
+    const env = { ...baseEnv(), ...urls };
+    const floodHeaders = { "cf-connecting-ip": "198.51.100.77" };
+    __resetDiscordSyncRateLimitForTests();
+    try {
+      for (let i = 0; i < DISCORD_SYNC_BURST; i++) {
+        const res = await app.request("/leaderboards/discord-sync", { headers: floodHeaders }, env);
+        expect(res.status).toBe(503);
+      }
+      const limited = await app.request(
+        "/leaderboards/discord-sync",
+        { headers: floodHeaders },
+        env,
+      );
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get("cache-control")).toBe("no-store");
+      expect(Number(limited.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+      expect(await limited.json()).toEqual({ list: null, request_id: expect.any(String) });
+
+      const limitedHead = await app.request(
+        "/leaderboards/discord-sync",
+        { method: "HEAD", headers: floodHeaders },
+        env,
+      );
+      expect(limitedHead.status).toBe(429);
+      expect(Number(limitedHead.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+      expect(await limitedHead.text()).toBe("");
+
+      const other = await app.request(
+        "/leaderboards/discord-sync",
+        { headers: { "cf-connecting-ip": "198.51.100.78" } },
+        env,
+      );
+      expect(other.status).toBe(503);
+    } finally {
+      __resetDiscordSyncRateLimitForTests();
+    }
   });
 });
 

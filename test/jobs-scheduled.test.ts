@@ -150,13 +150,14 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
       ).length;
     const pages = () =>
       errors.mock.calls.map(([line]) => (JSON.parse(String(line)) as { job: string }).job);
+    const SYNTHETIC_GUILD_ID = "100000000000000001";
     let dispatched = 0;
     const env = {
       ...envFor(async () => void dispatched++),
       BOT_ENDPOINT_URL: "https://bot.example.test",
       BOT_KEY_ID: "web-jobs",
       BOT_SHARED_SECRET: "fixture-secret",
-      DISCORD_GUILD_ID: "326474832151838730",
+      DISCORD_GUILD_ID: SYNTHETIC_GUILD_ID,
     } as JobsEnv;
     try {
       state.keys = ["first"];
@@ -181,7 +182,7 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
       ]);
       expect(bodies[0]).toMatchObject({
         action: "leaderboard_hides.sync",
-        guild_id: "326474832151838730",
+        guild_id: SYNTHETIC_GUILD_ID,
         as_of: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
       });
       expect(String(bodies[4]!.as_of) > String(bodies[0]!.as_of)).toBe(true);
@@ -218,7 +219,7 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled worker (test Postgres)", (
 
   it("prune uses the reserved pool and creates sessions before the first web request", async () => {
     await sql`insert into join_attempts (outcome, source, request_id, created_at)
-      values ('added', 'site', 'expired', now() - interval '91 days')`;
+      values ('added', 'site', 'expired', now() - interval '14 months')`;
     const send = vi.fn(async (_body: unknown) => {});
     await handleScheduled(controller(PRUNE_CRON), envFor(send));
     expect(await sql`select id from join_attempts`).toHaveLength(0);

@@ -56,7 +56,7 @@ export async function refreshDueSteamStoreExtras(
         WHERE allowlisted AND steam_app_id BETWEEN 1 AND 4294967295
       ) app
       LEFT JOIN game_steam_store_details cached USING (app_id)
-      WHERE cached.refresh_after IS NULL OR cached.refresh_after <= now()
+      WHERE cached.refresh_after IS NULL OR cached.refresh_after <= statement_timestamp()
       ORDER BY cached.refresh_after NULLS FIRST, app.app_id
       LIMIT ${STORE_APPS_PER_RUN}`;
     summary.due = due.length;

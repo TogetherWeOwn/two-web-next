@@ -20,7 +20,7 @@ import {
 import { queueExceptionClass, sanitizeQueueScope } from "./queue-error";
 import { SYNC_RETRY_PERSISTENCE_REASON, SyncRetryPersistenceError } from "./types";
 import { projectSyncRetryDiagnostic, type SyncRetryDiagnostic } from "./sync-retry-diagnostic";
-import { handleSyncEvent, uniqueKey, type Outcome } from "./sync-event";
+import { handleSyncEvent, settleSyncFailure, uniqueKey, type Outcome } from "./sync-event";
 import type { BotClient, EventStore, QueueLedger, QueueMessage, UniqueLock } from "./types";
 
 const LEDGER_TIMEOUT_MS = 2000;
@@ -165,7 +165,7 @@ export async function consume(
     const key = body.kind === "sync-event" ? uniqueKey(body.eventKey) : null;
     const ledgerWarn = (what: string) => (e: unknown) =>
       console.warn(`queue ledger ${what} failed`, { exception: queueExceptionClass(e) });
-    const bounded = (what: string, op: Promise<unknown>) => {
+    const bounded = <T>(what: string, op: Promise<T>) => {
       let t: ReturnType<typeof setTimeout>;
       const timeout = new Promise<void>((r) => {
         t = setTimeout(() => {
@@ -194,24 +194,24 @@ export async function consume(
         timeout,
       ]).finally(() => clearTimeout(t));
     };
-    const settleAttempt = async () => {
+    const settleAttempt = async (reason: string) => {
       if (body.kind !== "sync-event") return true;
       try {
         let t: ReturnType<typeof setTimeout>;
         const timeout = new Promise<never>((_, reject) => {
           t = setTimeout(() => reject(new Error("timed out")), LEDGER_TIMEOUT_MS);
         });
-        await Promise.race([deps.events.failSync(body.idempotencyKey), timeout]).finally(() =>
-          clearTimeout(t),
-        );
+        // A commit after the deadline must still carry the refusal for redelivery.
+        const settlement = settleSyncFailure(deps.events, body.idempotencyKey, reason);
+        await Promise.race([settlement, timeout]).finally(() => clearTimeout(t));
         return true;
       } catch (e) {
         console.error("sync attempt settlement failed", { exception: queueExceptionClass(e) });
         return false;
       }
     };
-    const failAttempt = async () => {
-      if (await settleAttempt()) return true;
+    const failAttempt = async (reason: string) => {
+      if (await settleAttempt(reason)) return true;
       if (jobId) await bounded("released", deps.ledger.released(jobId, deps.now?.() ?? new Date()));
       m.retry();
       return false;
@@ -267,6 +267,19 @@ export async function consume(
     };
     let outcome: Outcome;
     let terminalLedgerSettled = false;
+
+    const reportFailure = async (reason: string, context: QueueAttempt) => {
+      if (jobId && !terminalLedgerSettled) {
+        const failureStatus = await bounded(
+          "failed",
+          deps.ledger.failed(jobId, body.kind, key, reason),
+        );
+        // The ledger is best effort. Only a confirmed duplicate can suppress the alert.
+        if (failureStatus === "duplicate") return;
+      }
+      alertFailing(body.kind, m.attempts, reason, context, syncRetry);
+    };
+
     try {
       if (body.kind === "alert-probe") {
         if (deps.probeEnabled) throw new AlertProbeError(body.probeId);
@@ -376,21 +389,10 @@ export async function consume(
         console.error("job threw", body.kind, { exception: queueExceptionClass(e) });
         // Laravel only fires Queue::failing once the job is out of tries; a redeliverable throw is not a failure yet.
         if (m.attempts >= JOBS[body.kind].tries) {
-          alertFailing(
-            body.kind,
-            m.attempts,
-            queueExceptionClass(e),
-            {
-              probeId: e instanceof AlertProbeError ? e.probeId : undefined,
-              ...attempt,
-            },
-            syncRetry,
-          );
-          if (jobId)
-            await bounded(
-              "failed",
-              deps.ledger.failed(jobId, body.kind, key, queueExceptionClass(e)),
-            );
+          await reportFailure(queueExceptionClass(e), {
+            probeId: e instanceof AlertProbeError ? e.probeId : undefined,
+            ...attempt,
+          });
           if (body.kind === "sync-event") await releaseLock(uniqueKey(body.eventKey));
           m.ack();
         } else {
@@ -416,7 +418,7 @@ export async function consume(
     if ("failed" in outcome) {
       if (body.kind === "sync-event" && outcome.definitive) {
         if (typeof outcome.intentRedeliveryBackoffSeconds === "number") {
-          if (!(await settleAttempt())) {
+          if (!(await settleAttempt(outcome.failed))) {
             if (m.attempts > SYNC_EVENT.tries) {
               console.error("job failed", body.kind, TERMINAL_SETTLEMENT_UNAVAILABLE);
               alertFailing(
@@ -438,13 +440,11 @@ export async function consume(
         } else {
           const noted = await noteTerminalIntent(body.idempotencyKey, outcome.failed);
           if (!noted) await reopenTerminalClaim(body.eventKey);
-          if (!(await failAttempt())) continue;
+          if (!(await failAttempt(outcome.failed))) continue;
         }
       }
       console.error("job failed", body.kind, outcome.failed);
-      alertFailing(body.kind, m.attempts, outcome.failed, attempt, syncRetry);
-      if (jobId && !terminalLedgerSettled)
-        await bounded("failed", deps.ledger.failed(jobId, body.kind, key, outcome.failed));
+      await reportFailure(outcome.failed, attempt);
     } else if (jobId && !terminalLedgerSettled) {
       await bounded("dequeued", deps.ledger.dequeued(jobId));
     }

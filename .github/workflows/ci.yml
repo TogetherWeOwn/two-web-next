@@ -162,7 +162,11 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: make test-smoke test-tier0
 
-  # Production deploys on every merge, so a migration must be rollback-safe: expand now,
+      - name: Journey ledger receipt tests
+        if: ${{ matrix.shard == 1 }}
+        run: node --test e2e/staging/journey-ledger.test.mjs e2e/staging/journey-receipt.test.mjs
+
+  # A deploy ships everything on main, so a migration must be rollback-safe: expand now,
   # contract in a later release (.github/scripts/check-migration-safety.cjs). Depth 2
   # brings the base commit: a pull request checks out its merge commit, and a push to
   # main is the squash commit.

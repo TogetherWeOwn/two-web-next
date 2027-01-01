@@ -8,6 +8,7 @@ import {
   installPerRequestStatementBound,
 } from "../db/connection";
 import type { Env } from "../env";
+import { requestClientKey } from "../throttle";
 
 export const KIT_DISCORD_SYNC_ROUTE = {
   method: "GET",
@@ -15,6 +16,32 @@ export const KIT_DISCORD_SYNC_ROUTE = {
   enabled: true,
   reads: "public",
 } as const;
+
+export const DISCORD_SYNC_BURST = 60;
+const SYNC_REFILL_MS = 500; // 2 req/s (120/min) sustained per client IP per isolate
+const SYNC_CAPACITY_MS = DISCORD_SYNC_BURST * SYNC_REFILL_MS;
+const SYNC_MAX_CLIENTS = 1024;
+const syncClients = new Map<string, { creditMs: number; at: number }>();
+
+function takeSyncSlot(client: string, now = Date.now()): number {
+  const prior = syncClients.get(client);
+  const creditMs = prior
+    ? Math.min(SYNC_CAPACITY_MS, prior.creditMs + Math.max(0, now - prior.at))
+    : SYNC_CAPACITY_MS;
+  syncClients.delete(client);
+  if (syncClients.size >= SYNC_MAX_CLIENTS)
+    syncClients.delete(syncClients.keys().next().value as string);
+  const allowed = creditMs >= SYNC_REFILL_MS;
+  syncClients.set(client, {
+    creditMs: allowed ? creditMs - SYNC_REFILL_MS : creditMs,
+    at: now,
+  });
+  return allowed ? 0 : Math.max(1, Math.ceil((SYNC_REFILL_MS - creditMs) / 1000));
+}
+
+export function __resetDiscordSyncRateLimitForTests(): void {
+  syncClients.clear();
+}
 
 /** The members who hide from leaderboards here, as the bot accepts them. */
 export const savedHides = (sql: postgres.TransactionSql) => sql`
@@ -54,19 +81,36 @@ export async function confirmedDiscordList(
 }
 
 export async function discordSyncResponse(
-  env: Pick<Env, "DATABASE_URL" | "DB" | "BOT_DATABASE_URL" | "BOT_DB" | "DISCORD_GUILD_ID">,
+  request: Request,
+  env: Pick<
+    Env,
+    | "DATABASE_URL"
+    | "DB"
+    | "BOT_DATABASE_URL"
+    | "BOT_DB"
+    | "DISCORD_GUILD_ID"
+    | "CF_VERSION_METADATA"
+  >,
 ): Promise<Response> {
-  const answer = (list: string | null, status = 200) =>
+  const versionId = env.CF_VERSION_METADATA?.id?.trim();
+  const answer = (list: string | null, status = 200, retryAfter?: number) =>
     Response.json(
       { list },
       {
         status,
         headers: {
           "cache-control": "no-store",
-          ...(status === 503 && { "retry-after": "60" }),
+          ...(versionId ? { "x-worker-version-id": versionId } : {}),
+          ...(retryAfter !== undefined
+            ? { "retry-after": String(retryAfter) }
+            : status === 503
+              ? { "retry-after": "60" }
+              : {}),
         },
       },
     );
+  const retryAfter = takeSyncSlot(requestClientKey(request.headers));
+  if (retryAfter > 0) return answer(null, 429, retryAfter);
   const urls = [databaseUrl(env), botDatabaseUrl(env)];
   if (!urls[0] || !urls[1]) return answer(null, 503);
   const clients: postgres.Sql[] = [];

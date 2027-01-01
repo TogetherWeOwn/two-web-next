@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import * as homeCopy from "../src/home-copy.ts";
 import { createKitSsrRenderer, svelteServerBundle } from "./helpers/kit-ssr-render.ts";
@@ -1176,7 +1177,7 @@ test("past events accepts rendered Archive but rejects rendered Upcoming with ar
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bundle = join(dir, "events.mjs");
   await svelteServerBundle("web/src/lib/server/render-events-html.ts", bundle);
-  const { renderEventsDocument } = await import(bundle);
+  const { renderEventsDocument } = await import(pathToFileURL(bundle).href);
   const upcoming = await renderEventsDocument({
     state: { view: "list", month: "2026-10", q: "", past: false, page: 1, game: "" },
     totalPages: 1,

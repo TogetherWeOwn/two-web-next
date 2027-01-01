@@ -21,6 +21,7 @@ export type NonSensitiveRead =
   | "affiliate-programs"
   | "join-funnel"
   | "leaderboard-hides"
+  | "leaderboard-hides-revision"
   | "going-counts"
   | "roster-count"
   | "directory-count"

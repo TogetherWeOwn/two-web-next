@@ -3,7 +3,7 @@ import type { KitEventDetailModel } from "../../../src/events/kit-detail";
 import { kitOpenSeat } from "../../../src/events/kit-seat-actions";
 import { renderGoingCount } from "../../../src/islands/contracts-going-count";
 
-let { model }: { model: KitEventDetailModel } = $props();
+let { model, liveGuestCount }: { model: KitEventDetailModel; liveGuestCount?: boolean } = $props();
 const ended = $derived(model.isEnded);
 const timeInBlock = $derived(Boolean(model.isOngoing && model.timeDatetime));
 const endInBlock = $derived(timeInBlock && Boolean(model.endsAt));
@@ -16,6 +16,7 @@ const goingCount = $derived(
     showSpotsLeft:
       model.status !== "past" && model.status !== "cancelled" && model.rsvpClosed !== "past",
     refreshSeat,
+    liveGuestCount,
     signedUp: ended,
     announcement: null,
   }),
@@ -46,7 +47,13 @@ const goingCount = $derived(
   {#if model.status !== "draft" && !model.isOngoing}
     <div hidden>
       <dt>Time from now</dt>
-      <dd class="event-device-timezone" data-event-time-from-now data-starts-at={model.timeDatetime} data-ends-at={model.endsAt}>
+      <dd
+        class="event-device-timezone"
+        data-event-time-from-now
+        data-starts-at={model.timeDatetime}
+        data-ends-at={model.endsAt}
+        data-cancelled={model.status === "cancelled" ? "true" : undefined}
+      >
         <button type="button" hidden data-testid="event-time-from-now-button">Show time from now</button>
         <p role="status" aria-live="polite" data-testid="event-time-from-now-status"></p>
       </dd>

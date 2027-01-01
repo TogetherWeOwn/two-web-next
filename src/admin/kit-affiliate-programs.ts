@@ -30,7 +30,8 @@ export const KIT_AFFILIATE_PROGRAM_ROUTES = [
     reads: "public",
     dynamic: {
       id: "/admin/affiliate-programs/[store]",
-      matches: (path: string) => literalStorePath.test(path),
+      encoding: "decoded",
+      matches: (decoded: string) => literalStorePath.test(decoded),
     },
   },
 ] as const;

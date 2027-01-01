@@ -13,7 +13,7 @@ contracts and goldens describe the original migration baseline.
 | --- | --- | --- |
 | `GET /` | `web/src/routes/+page.svelte` (`csr=false`, shared `src/home-copy` + readers, no island) | member/list (`home`; viewer's own RSVPs only) |
 | `GET /events/past` | `web/src/routes/events/past/+page.svelte` (`csr=false`, shared `/islands/past-events.js`) | public |
-| `GET /events` | `web/src/routes/events/+server.ts` (server-only `CalendarScreen.svelte` in the shared document shell, no client entry, shared `/islands/events-calendar.js`). Kit handles `GET /events.json` and `POST /events` by default. | public |
+| `GET /events` | `web/src/routes/events/+server.ts` (server-only `CalendarScreen.svelte` in the shared document shell, no client entry, shared `/islands/events-calendar.js`). Kit handles `GET /events.json` and `POST /events` by default. | public schedule; signed-in members in list view also read their own RSVPs for persisted upcoming events |
 | `GET /about` | `web/src/routes/about/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/about-content.ts`) | public |
 | `GET /privacy` | `web/src/routes/privacy/+page.svelte` (`csr=false`, shared `POLICY_MARKDOWN`/`POLICY_VERSION` source, no island) | public |
 | `GET /rules` | `web/src/routes/rules/+page.svelte` (`csr=false`, shared `ContentLeaf.svelte`, `src/rules-content.ts`) | public |
@@ -91,6 +91,39 @@ until the account is removed.
 The migration used the following sequence. Check individual reports for
 execution evidence. The current [CI workflow](../.github/workflows/ci.yml)
 runs type checks and builds without scheduling the full browser sequence.
+
+The retired `.github/workflows/e2e.yml` has no workflow callers. Its
+`browser-smoke` visual ordering and generated-baseline guard, and the old
+`check` job's Kit benchmark and parity selftest steps, have no current
+workflow steps to assert. The `test` job runs `make test-smoke test-tier0`
+on shard 1. Its `test:smoke` command runs the Kit event-detail rollback,
+parity gate and CI wiring tests. The required `check` job aggregates the
+job results. The gate tests expect the three login journeys and nine
+other uncovered routes to remain visible until coverage changes.
+
+Six test files still reference the missing `.github/workflows/e2e.yml` file.
+Those assertions can fail when run separately. None of these readers
+starts the retired workflow, and this repair leaves their checks in place.
+
+| Test file | Command that includes it |
+| --- | --- |
+| `ci/kit-visual-accept.test.mjs` | `npm run kit-parity:test` |
+| `ci/kit-client-ratchet.test.mjs` | `npm run kit-client-ratchet:selftest` |
+| `ci/check-auth-perf.test.mjs` | `node --test ci/check-auth-perf.test.mjs` |
+| `ci/coverage-command.test.mjs` | `node --test ci/coverage-command.test.mjs` |
+| `e2e/qa-login-budget.test.mjs` | `npm run e2e:safety` |
+| `e2e/safety.test.mjs` | `npm run e2e:safety` |
+
+Use `git grep -nE 'e2e\.yml|^[[:space:]]*"e2e",?$' -- .github/workflows '*.test.*'`
+to find literal filenames and the standalone workflow name. The coverage
+command test appends `.yml` to each name in its cache test. It currently
+fails earlier when loading the missing `kit-browser-fixture.yml`.
+
+The browser parity helpers still read `KIT_PARITY_FIXTURE_MEMBER_BOARD`
+and `KIT_PARITY_FIXTURE_EVENT_DETAIL` from the loopback worker. The wiring
+suite checks those flags separately from shipped route ownership.
+
+The benchmark and Playwright runner commands below remain available.
 
 1. Kit workspace install + `svelte-check` (shell basics)
 2. `node ci/kit-preview-e2e.mjs` (Kit archive SSR with synthetic rows,
@@ -275,6 +308,9 @@ need the original renderer.
   re-records before comparing. `node ci/parity/compare.mjs --baseline <golden>
   --config <wrangler config>` records any other Worker and compares it.
 
+The last column records who served each group when the goldens were captured.
+SvelteKit serves every group now.
+
 | Route group | Goldens | Owner at the original comparison |
 | --- | --- | --- |
 | Public pages (`/`, `/about`, `/faq`, `/rules`, `/privacy`, `/join`, `/community`, `/discord`, `/login`, `/members`, `/hotzones*`, `/events`, `/events/past`) | `routes/*.json`, `kit/hotzones_*.json` | Hono (Kit for enabled manifest entries on preview/staging only) |
@@ -295,8 +331,8 @@ need the original renderer.
 
 `ci/parity/compare.mjs` reads this table. A row approves one field of one
 vector (`*` globs the vector key; field `*` approves every field). Each row
-needs a reason; a row that matches nothing is reported. Hono-vs-Hono runs
-take no exceptions.
+needs a reason; a row that matches nothing is reported. Repeat recordings of
+one build take no exceptions.
 
 <!-- route-parity-exceptions:start -->
 | Vector (`file#vector id`) | Field | Reason |
@@ -319,7 +355,7 @@ XFS qualification (the `xfs-qualification.yml` workflow, [removed with the old s
 It retains both recordings, config/output hashes, the comparison and logs. Fixture admission failures and unapproved drift fail the run.
 For apex HTML served by the Kit Worker, the comparison requires the two Cloudflare beacon paths in `script-src` alongside the original Hono policy. It compares all other directives and headers against the recorded baseline.
 
-Kit-only `/_app` assets have separate status, validator, cookie and header checks. `public/` files are edge-served on Kit. Their reads must match Hono byte for byte (raw body digest) and header for header, without a request id, Worker route or Tail label. Other methods must return the asset layer's 405 with the reviewed security headers. The separate fatal proof does not fault-inject the all-off configuration.
+Kit-only `/_app` assets have separate status, validator, cookie and header checks. `public/` files are edge-served on Kit. Their reads had to match the Hono baseline byte for byte (raw body digest) and header for header, without a request id, Worker route or Tail label. Other methods must return the asset layer's 405 with the reviewed security headers. The separate fatal proof does not fault-inject the all-off configuration.
 
 After a passing replay, the same job uses locked Wrangler 4.164.0 with `versions upload --dry-run --no-bundle`. A private scratch config points `main` and `base_dir` at byte-verified copies of just `_worker.js` and `kit-adapter.js`, with one literal `ESModule` rule for the latter. The asset path resolves to the original installed directory, with the reviewed asset controls, bindings and all-off flags from the checked-in production config.
 
@@ -329,22 +365,30 @@ After a passing replay, the same job uses locked Wrangler 4.164.0 with `versions
 
 Two modes, one assertion set per parity route:
 
-- **Unit mode** (default, CI): hermetic — no database, no browser, no
+- **Unit mode** (default): hermetic — no database, no browser, no
   network, no secrets. It validates the shipped manifest, proves every
   assertion helper passes on a good fixture AND fails on planted mutants
   (no-main, no-skip-link, no-canonical, signed-in chrome, bare CSRF text,
   secret leak, wrong renderer marker: a gate that cannot fail on a planted
   break proves nothing), checks the readiness probe, distinguishes the
   member-chrome fragment from guest chrome, and ledgers the login journeys
-  (member RSVP, moderator admin, profile edit) from the manifest: Hono-owned
-  routes ledger as skipped WITH reasons — loud and countable until their
-  routes migrate. The route-coverage catch-all considers any path listed in
+  (member RSVP, moderator admin, profile edit) from the manifest: routes the
+  manifest disables ledger as skipped WITH reasons, loud and countable. The
+  route-coverage catch-all considers any path listed in
   `PARITY_ROUTES` covered; that declaration is not proof of an executed
-  browser journey. The heavyweight SSR
-  byte-comparison stays in `ci/kit-preview-e2e.mjs`, which runs right before.
+  browser journey. A declared parity route resolves its marker from its exact
+  ownership entry. The numeric join-attempt fixture names its parameterized
+  entry explicitly. The Node tests pin the shipped methods and paths, including
+  the legacy administrator redirects as distinct entries. The current
+  manifest includes shipped reads for which this gate has no journey,
+  so the standalone command exits 1 and reports
+  those gaps. Game Picker is owned by the hook's `KIT_PUBLIC_TOOLS_FAMILY`
+  and has an explicit Kit marker expectation in preview mode. The
+  heavyweight SSR byte-comparison is in `ci/kit-preview-e2e.mjs`.
 - **Preview mode** (`KIT_PREVIEW_URL` + `HONO_PREVIEW_URL`): fetches each
-  `PARITY_ROUTES` entry from both deployed Workers and applies the same
-  helpers to both (Kit: manifest-derived marker, Hono: always null),
+  `PARITY_ROUTES` entry from both Workers and applies the same helpers to
+  both (Kit: manifest-derived marker, `HONO_PREVIEW_URL`: always null, so
+  that side passes only against a build from before the page migration),
   plus a framework-tolerant section comparison on the archive paths only
   (`ci/kit-section-contract.mjs`, same treatment as `kit-preview-e2e.mjs`:
   hydration markers, boolean attributes and `>` escaping are
@@ -354,7 +398,7 @@ Two modes, one assertion set per parity route:
   proves their structural contracts instead of equal bytes.
 
 Per route the helpers assert: exact status, `content-type: text/html`, the
-renderer marker matching the manifest (Hono side: always null), exactly one
+renderer marker matching the manifest (`HONO_PREVIEW_URL`: always null), exactly one
 `<main>`, skip link `href="#main"`, `aria-label="Primary"` nav, one
 canonical link (archive/landing contracts; the recovery contract instead
 asserts no canonical divergence — transient outcome pages ship none on
@@ -524,8 +568,7 @@ to 256B — the repository rule in `ci/budgets/README.md`):
 - Worker entry `_worker.js` (read from the built
   `web/.svelte-kit/cloudflare/` output): exact raw/gzip ceilings.
 - Server JS total (`web/.svelte-kit/output/server`, sourcemaps excluded):
-  totals plus a file-count cap — dominated today by the Hono catch-all
-  bundle, which is exactly what should shrink as routes go native.
+  totals plus a file-count cap.
 - Client `_app/immutable` JS/CSS: totals plus file-count caps (hashed
   filenames would churn per-file ceilings).
 - New chunks are counted; overages warn with measurements; incomplete inventory fails (exit 2). Raising a
@@ -579,7 +622,7 @@ synthetic RSVP and moderator event-write journey. The journey verifies renderer
 selection, body and role refusal, persisted waitlist rank and scoped withdrawal,
 the native form response, and the moderator lifecycle on disposable Postgres.
 The live rollout ledger derives its login journey entries from
-`ROUTE_MANIFEST` and records Hono-owned routes as
+`ROUTE_MANIFEST` and records routes the manifest disables as
 `skipped: <route> not Kit-native` with reason strings — loud, countable,
 never quiet green, and never a `test.skip` call (the floor forbids new
 skips). The uncovered-route catch-all considers a route covered when its

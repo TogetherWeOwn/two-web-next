@@ -106,7 +106,7 @@ provideSite(() => ({ dealsLinked: false, viewer: data.session }));
 <Home {data} />`;
 }
 
-export async function assertHomeEvidence(page, state) {
+async function assertHomeEvidence(page, state) {
   if (!Object.hasOwn(states, state)) throw new Error(`Unknown home evidence state: ${state}`);
   const count = (id) => page.getByTestId(id).count();
   const session = states[state].session;

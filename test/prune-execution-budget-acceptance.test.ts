@@ -19,6 +19,9 @@ vi.mock("postgres", async () => {
 
 const DB = process.env.DATABASE_URL;
 const DAY = 86_400_000;
+// No table here keeps a row this long (the longest period is 25 months), so the scheduled pass
+// deletes it whatever the date. Rows from V12_EFFECTIVE_AT on outlive the old 90 days.
+const PAST_RETENTION = 800 * DAY;
 const CEILING_MS = 8_000;
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const BASE_SETTINGS = { statement: "21s", lock: "19s" };
@@ -78,7 +81,7 @@ async function settings(client: postgres.Sql | postgres.TransactionSql): Promise
 function deleteBatch(stores: PruneStores, key: TableKey, now: Date) {
   if (key === "sessions") return stores.sessions.sweepExpired(now);
   if (key === "jobUniqueLocks") return stores.jobUniqueLocks!.sweepExpired(now);
-  return stores[key].pruneOlderThan(new Date(now.getTime() - 90 * DAY));
+  return stores[key].pruneOlderThan(new Date(now.getTime() - PAST_RETENTION));
 }
 
 function errorCode(result: Outcome<unknown> | undefined) {
@@ -124,8 +127,8 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
   }
 
   async function seed() {
-    const old = new Date(now.getTime() - 91 * DAY);
-    const edge = new Date(now.getTime() - 90 * DAY);
+    const old = new Date(now.getTime() - PAST_RETENTION - DAY);
+    const edge = new Date(now.getTime() - PAST_RETENTION);
     const fresh = new Date(now.getTime() - DAY);
     const expired = new Date(now.getTime() - 60_000);
     const live = new Date(now.getTime() + DAY);
@@ -466,14 +469,14 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
       boards: await count("board_view_logs"),
       sessions: await count("web_sessions"),
     };
-    expect(committed).toEqual({ joins: 2, boards: 2, sessions: 1 });
+    expect(committed).toEqual({ joins: 1, boards: 1, sessions: 1 });
     expect(counts).toEqual({
-      agentEventAudits: 1,
-      accessLog: 1,
-      joinAttempts: 1,
-      idempotencyKeys: 1,
+      agentEventAudits: 2,
+      accessLog: 2,
+      joinAttempts: 2,
+      idempotencyKeys: 2,
       searchLog: 0,
-      boardViews: 1,
+      boardViews: 2,
       sessions: 1,
       jobUniqueLocks: 1,
     });
@@ -490,7 +493,7 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
 
     expect(await count("event_search_logs")).toBe(3);
     const retry = await pruneModelTables(pgPruneStores(sweeper), now, { reportCap: () => {} });
-    expect(retry.searchLog).toBe(1);
+    expect(retry.searchLog).toBe(2);
     expect(retry.boardViews).toBe(0);
   });
 
@@ -548,7 +551,7 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
     expect(settledBeforeCleanup, "slow DELETE never cancelled itself").toBe(true);
     expect(work.state.result).toEqual({ ok: true, value: true });
     expect(counts?.searchLog).toBe(0);
-    expect(counts?.boardViews).toBe(1);
+    expect(counts?.boardViews).toBe(2);
     expect(failures).toHaveLength(1);
     expect(failures[0]!.map((item) => item.table)).toEqual(["searchLog"]);
     expect((failures[0]![0]!.error as { code: string }).code).toBe("57014");
@@ -556,7 +559,7 @@ describe.skipIf(!DB)("scheduled retention execution budgets (test Postgres, acce
       await count("event_search_logs"),
       "the first 1000 deletes of the failed drain must roll back too",
     ).toBe(1002);
-    expect(await count("board_view_logs")).toBe(2);
+    expect(await count("board_view_logs")).toBe(1);
     expect(await settings(sweeper)).toEqual(BASE_SETTINGS);
     const retry = await pruneModelTables(pgPruneStores(sweeper), now, { reportCap: () => {} });
     expect(retry.searchLog).toBe(1001);

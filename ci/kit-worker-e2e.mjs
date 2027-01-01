@@ -38,7 +38,7 @@ import {
   withWorkerCleanup,
 } from "./fixtures/kit-worker-lifecycle.mjs";
 import { startLoopbackWorker, tail } from "./kit-worker-loopback.mjs";
-import { expectedMarkerFor, kitHomeHeadingText } from "./kit-parity-gates.mjs";
+import { expectedMarkerFor, kitHomeHeadingText, readShippedManifest } from "./kit-parity-gates.mjs";
 import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import { FIXTURE_SECRETS } from "./parity/fixture.mjs";
 
@@ -506,8 +506,7 @@ export default agentEventsFixtureWorker(inner, ${JSON.stringify(agentProbePath)}
     console.log("PASS source-evidence loopback Workers stopped");
   }
 
-  const manifest = await readFile(join(repo, "src/route-ownership.ts"), "utf8");
-  const homeMarker = expectedMarkerFor(manifest, "/");
+  const homeMarker = expectedMarkerFor(readShippedManifest(), "/");
   const home = await fetch(`${origin}/`);
   const homeHtml = await home.text();
   assert.equal(home.status, 200, "guest home GET renders");
