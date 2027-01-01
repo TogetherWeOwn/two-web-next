@@ -3,6 +3,9 @@ import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
+const testDatabaseDoc = "operations/00_development.md";
+const testDatabaseHeading = "Test database";
+const testDatabaseLink = `${testDatabaseDoc}#test-database`;
 const health = runbook
   .split("## Read `/up` without mistaking liveness for readiness")[1]!
   .split("## Neon / Hyperdrive outage behavior")[0]!;
@@ -36,8 +39,8 @@ function contractViolations(doc: string): string[] {
   if (!/never the shared\s+`two_web_next`/.test(doc)) {
     violations.push("missing refusal of the shared two_web_next database for full verification");
   }
-  if (!/README\.md#database-and-migrations/.test(doc)) {
-    violations.push("missing link to the canonical README database setup");
+  if (!doc.includes(`(${testDatabaseLink})`)) {
+    violations.push("missing link to the development runbook's test database setup");
   }
   if (!/Fixture-only `npm run check:offline` is limited evidence/.test(doc)) {
     violations.push("missing fixture-only check:offline limited-evidence distinction");
@@ -162,13 +165,25 @@ describe("runbook diagnostic and homepage contract", () => {
 
   it("directs full database verification to a fresh run-owned database, not the shared one", () => {
     expect(contractViolations(runbook)).toEqual([]);
-    expect(runbook).toContain("README.md#database-and-migrations");
     expect(runbook).toMatch(/fresh, run-owned[\s\S]*`two_web_next_tog<[^`]+>`/);
     expect(runbook).toMatch(/never the shared\s+`two_web_next`/);
     expect(runbook).toMatch(/Fixture-only `npm run check:offline` is limited evidence/);
     expect(runbook).toMatch(/focused isolated-schema tests remain\s+allowed/);
     expect(runbook).toContain("PGDATABASE=two_web_next");
   });
+
+  it.each(["schema; follow", "database nor a live service; follow"])(
+    "links the test database setup after %s",
+    (passage) => {
+      const paragraph = runbook.slice(runbook.indexOf(passage)).split("\n\n")[0];
+      expect(paragraph).toContain(`(${testDatabaseLink})`);
+      const destination = readFileSync(
+        new URL(`../docs/${testDatabaseDoc}`, import.meta.url),
+        "utf8",
+      );
+      expect(destination.split("\n")).toContain(`## ${testDatabaseHeading}`);
+    },
+  );
 
   it("rejects a synthetic restoration of the shared-database full-suite instruction", () => {
     const staleSafety =
@@ -185,7 +200,7 @@ describe("runbook diagnostic and homepage contract", () => {
       "Full database verification uses a fresh, run-owned disposable " +
       "database (`two_web_next_tog<digits>`) on `agent-testdb` with the migrated " +
       "schema; follow the canonical setup in " +
-      "[README Database and migrations](../README.md#database-and-migrations). " +
+      `[Test database setup](${testDatabaseLink}). ` +
       "Full database verification must use a fresh, run-owned `two_web_next_tog<digits>` " +
       "database on `agent-testdb` with the migrated schema, never the shared " +
       "`two_web_next` database nor a live service. " +

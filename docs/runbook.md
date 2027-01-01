@@ -97,7 +97,7 @@ are not incident entries; read those sections directly when that work is authori
   databases. Full database verification uses a fresh, run-owned disposable
   database (`two_web_next_tog<digits>`) on `agent-testdb` with the migrated
   schema; follow the canonical setup in
-  [README Database and migrations](../README.md#database-and-migrations).
+  [Test database setup](operations/00_development.md#test-database).
   Fixture-only `npm run check:offline` and focused isolated-schema tests remain
   allowed without the full database; CI uses its disposable Postgres service.
   Do not send synthetic writes or authenticated smoke actions to live services
@@ -156,7 +156,7 @@ script sends them to its final cutover command, not the earlier Vitest command.
 Full database verification must use a fresh, run-owned `two_web_next_tog<digits>`
 database on `agent-testdb` with the migrated schema, never the shared
 `two_web_next` database nor a live service; follow the canonical setup in
-[README Database and migrations](../README.md#database-and-migrations).
+[Test database setup](operations/00_development.md#test-database).
 Fixture-only `npm run check:offline` is limited evidence, not database
 acceptance, and focused isolated-schema tests remain allowed. Required CI runs
 the complete suite on its disposable Postgres service.
@@ -2674,9 +2674,12 @@ CSP and robots policy with a fresh request ID and `Cache-Control: private, no-st
 It bypasses cookies, authorization, GPC, conditional and range requests,
 prefetches, and URLs or representations outside the exact HTML GET.
 
-For acceptance, build the candidate with `about_edge_build=true` (the
-`xfs-qualification.yml` workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)). Deploy the artifact's `kit/_worker.js` with
-`assets/` as `ASSETS` in an isolated `ts-two-web-next-<key>-kit` Worker.
+For isolated acceptance, install the locked dependencies and build the exact
+candidate from the repository root with `npm --prefix web run build`. Use
+`web/.svelte-kit/cloudflare/_worker.js` as the entry point and
+`web/.svelte-kit/cloudflare/` as the `ASSETS` directory in an isolated
+`ts-two-web-next-<key>-kit` Worker. Keep the adjacent
+`web/.svelte-kit/cloudflare-tmp/` directory in place for the entry point's imports.
 Set IAD placement and `APP_URL` to the isolated edge Worker's origin. Omit
 route-family flags and data bindings. Deploy the bundled edge entry as
 `ts-two-web-next-<key>-edge`, set the same `APP_URL`, bind `ORIGIN` to the Kit
