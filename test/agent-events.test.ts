@@ -812,6 +812,7 @@ describe("outer shield buckets, 429 correlation, sampled/bounded audits, and pru
       expect(f.hits.map((h) => h.bucket)).toEqual([credHash]);
     }
 
+    const rand = vi.spyOn(Math, "random").mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
     const bf = makeFakeAgentDb();
     const hitB = (ip: string) =>
       handleAgentEvent(bf.sql, agentCfg({ routePerMinute: 2 }), mk("create"), null, ip);
@@ -838,7 +839,6 @@ describe("outer shield buckets, 429 correlation, sampled/bounded audits, and pru
 
     __resetShieldRefusalCountersForTests();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const rand = vi.spyOn(Math, "random").mockReturnValue(SHIELD_REFUSAL_AUDIT_RATE);
     const obs = observeFakeDb(makeFakeAgentDb());
     const sCfg = agentCfg({ routePerMinute: 1, lockWaitMs: 37.8 });
     const hit = (cred: string | null, ip: string) =>

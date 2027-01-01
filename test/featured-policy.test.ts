@@ -22,6 +22,9 @@ import { createMemorySessionStore, type SessionStore } from "../src/sessions";
 import app from "./app";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures({ scheduledEvents: true });
 
 const root = new NodeURL("../", import.meta.url);
 const read = (path: string) => readFileSync(new NodeURL(path, root), "utf8");

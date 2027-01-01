@@ -44,6 +44,19 @@ async function assertReleaseSource({ github, context, releaseChannel }) {
   await assertCommitOnDefaultBranch({ github, context, sha: context.sha });
 }
 
+async function resolveRunDate({ github, context }) {
+  const { data: run } = await github.rest.actions.getWorkflowRun({
+    ...context.repo,
+    run_id: context.runId,
+  });
+  const timestamp = run.created_at;
+  const utc = new Date(timestamp);
+  if (!Number.isFinite(utc.getTime()) || utc.toISOString().replace(".000Z", "Z") !== timestamp) {
+    throw new Error("GitHub did not provide a valid workflow run creation timestamp.");
+  }
+  return timestamp.slice(0, 10).replaceAll("-", "");
+}
+
 const isNightlyTag = (tag) => NIGHTLY_TAG.test(tag);
 
 const RELEASES_QUERY = `
@@ -129,4 +142,5 @@ module.exports = {
   isNightlyTag,
   shouldReleaseNightly,
   resolveLatestNightlyCommit,
+  resolveRunDate,
 };

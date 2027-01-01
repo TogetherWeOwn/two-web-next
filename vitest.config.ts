@@ -33,6 +33,7 @@ export default defineConfig({
       "./test/global-kit-app.ts",
     ],
     setupFiles: [
+      "./test/setup-network.ts",
       "./test/setup-ci-vitest-postgres.ts",
       "./test/setup-discord-events-cache.ts",
       "./test/setup-site-pages.ts",

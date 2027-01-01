@@ -123,8 +123,8 @@ describe("md builders (pure, DB-free)", () => {
 
   it("privacy serves the policy source with its version, never member data", () => {
     const body = mdPrivacy(APP_URL);
-    expect(body).toContain("\n<!-- two-policy-version: 19 -->\n");
-    expect(body).toContain("Last updated: December 27, 2026\n\n## 1. Who we are");
+    expect(body).toContain("\n<!-- two-policy-version: 20 -->\n");
+    expect(body).toContain("Last updated: January 1, 2027\n\n## 1. Who we are");
     expect(body).toContain("TWO Gaming LLC in Texas, USA, decides how we use your information.");
     expect(body).toContain(`${APP_URL}/privacy`);
     for (const leak of ["@example.com", "user_id", "discord_event_id", "web_session"])
@@ -352,7 +352,7 @@ describe("static .md routes (DB-free)", () => {
     [
       "/privacy.md",
       [
-        "Last updated: December 27, 2026",
+        "Last updated: January 1, 2027",
         "legal@two.gg",
         "our network status page",
         "## 8. Deleting your data",

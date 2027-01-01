@@ -2,7 +2,6 @@ import postgres from "postgres";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createMemberDataFixture, testDatabaseUrl } from "./helpers/member-data-db";
 import { createJobsFixture } from "./helpers/jobs-db";
-import { createUsersProfilesFixture } from "./helpers/import-users-profiles-db";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -65,14 +64,14 @@ it.each([
     "postgres://agent_test@agent-testdb/postgres?options=-csearch_path=public",
   ],
   [
-    "import schema override query",
+    "search path override query",
     "postgres://agent_test@agent-testdb/two_web_next?search_path=public",
   ],
   [
-    "import startup options override",
+    "startup options override",
     "postgres://agent_test@agent-testdb/two_web_next?options=-csearch_path=public",
   ],
-  ["import timezone override", "postgres://agent_test@agent-testdb/two_web_next?timezone=UTC"],
+  ["timezone override", "postgres://agent_test@agent-testdb/two_web_next?timezone=UTC"],
   ["fragment", "postgres://agent_test@agent-testdb/postgres#public"],
   ["wrong protocol", "https://agent_test@agent-testdb/postgres"],
   ["malformed URL", "not-a-url"],
@@ -84,7 +83,6 @@ it.each([
     expect(() => testDatabaseUrl(raw, {})).toThrow("refusing before connecting");
     await expect(createMemberDataFixture(raw)).rejects.toThrow("refusing before connecting");
     await expect(createJobsFixture(raw)).rejects.toThrow("refusing before connecting");
-    await expect(createUsersProfilesFixture(raw)).rejects.toThrow("refusing before connecting");
     expect(postgres).not.toHaveBeenCalled();
     try {
       testDatabaseUrl(raw, {});
@@ -102,29 +100,6 @@ it("pins the empty test password and port instead of inheriting libpq credential
   try {
     await expect(
       createMemberDataFixture("postgres://agent_test@agent-testdb/postgres"),
-    ).rejects.toThrow("unexpected DB connection");
-    const options = vi.mocked(postgres).mock.calls[0]![1]!;
-    expect(options.port).toBe(5432);
-    expect(typeof options.password).toBe("function");
-    expect((options.password as () => string)()).toBe("");
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
-
-it("refuses an unsafe import database before constructing a driver", async () => {
-  await expect(
-    createUsersProfilesFixture("postgres://agent_test@agent-testdb/production"),
-  ).rejects.toThrow("refusing before connecting");
-  expect(postgres).not.toHaveBeenCalled();
-});
-
-it("pins import fixture credentials and port instead of inheriting libpq settings", async () => {
-  vi.stubEnv("PGPASSWORD", "sentinel-inherited-password");
-  vi.stubEnv("PGPORT", "5433");
-  try {
-    await expect(
-      createUsersProfilesFixture("postgres://agent_test@agent-testdb/two_web_next"),
     ).rejects.toThrow("unexpected DB connection");
     const options = vi.mocked(postgres).mock.calls[0]![1]!;
     expect(options.port).toBe(5432);
