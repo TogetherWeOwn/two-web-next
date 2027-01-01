@@ -209,11 +209,43 @@ function collectTests(suites, out, addDiagnostic, maxJourneys, parents = []) {
           addDiagnostic("report_too_large");
           return;
         }
-        out.push({ file, title, test, path });
+        out.push({ file, title, test, path, specId: spec.id });
       }
     }
     collectTests(collection(suite, "suites", addDiagnostic), out, addDiagnostic, maxJourneys, path);
   }
+}
+
+function inconsistentReport({ stats, config }, rows, counts) {
+  // Playwright's stats describe the selected run, even for grep, shards and project filters.
+  if (
+    stats !== undefined &&
+    (stats?.expected !== counts.passed ||
+      stats?.skipped !== counts.skipped ||
+      stats?.flaky !== counts.flaky ||
+      stats?.unexpected !== counts.failed - counts.flaky)
+  ) {
+    return true;
+  }
+
+  // A repeated row can mask a missing one without changing any headline count.
+  if (!Array.isArray(config?.projects)) return false;
+  const limits = new Map();
+  for (const project of config.projects) {
+    if (Number.isSafeInteger(project?.repeatEach)) limits.set(project.id, project.repeatEach);
+  }
+  const seen = new Map();
+  for (const { specId, test } of rows) {
+    const { projectId } = test;
+    if (typeof specId !== "string" || typeof projectId !== "string" || !limits.has(projectId)) {
+      continue;
+    }
+    const key = JSON.stringify([specId, projectId]);
+    const count = (seen.get(key) ?? 0) + 1;
+    if (count > limits.get(projectId)) return true;
+    seen.set(key, count);
+  }
+  return false;
 }
 
 function safeProvenance(provenance = {}) {
@@ -320,6 +352,16 @@ export function summarizeJourneys(
     skipped: journeys.filter((j) => j.status === "skipped").length,
     flaky: journeys.filter((j) => j.status === "flaky").length,
   };
+
+  if (
+    reportKind === "staging" &&
+    !boundError &&
+    isRecord(report) &&
+    !diagnosticCounts.has("report_too_large") &&
+    inconsistentReport(report, flat, counts)
+  ) {
+    addDiagnostic("report_invalid_shape");
+  }
 
   const diagnostics = [...diagnosticCounts]
     .sort(([a], [b]) => a.localeCompare(b))
