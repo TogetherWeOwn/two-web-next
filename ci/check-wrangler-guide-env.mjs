@@ -399,12 +399,12 @@ function isGroupPrefix(raw, previous) {
 // Join unquoted operators and keyword fragments without changing source offsets.
 function logicalWord(text, tokens, raw) {
   if (/^\d/.test(raw) && /[<>]/.test(raw)) raw = raw.replace(/\\\n/g, "");
-  if (REDIR_RE.test(raw)) {
-    // A continuation can split any part of <<-, <<< or a two-character redirect.
+  if (REDIR_RE.test(raw) || raw === "&" || raw === "|") {
+    // Join redirects, conditionals and pipelines before tracking stdin ownership.
     while (tokens.lastIndex < text.length) {
       while (text.startsWith("\\\n", tokens.lastIndex)) tokens.lastIndex += 2;
       const next = text[tokens.lastIndex];
-      if (!next || !REDIR_RE.test(raw + next)) break;
+      if (!next || !(REDIR_RE.test(raw + next) || SEP_RE.test(raw + next))) break;
       raw += next;
       tokens.lastIndex++;
     }
