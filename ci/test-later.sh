@@ -20,13 +20,17 @@ is_intentional_real_clock() {
 }
 
 list_affected() {
-  local base="${1:-HEAD^1}" raw line
+  local base="${1:-HEAD^1}" raw line changed
   git rev-parse --verify "${base}^{commit}" >/dev/null
-  if [ -z "$(git diff --name-only --diff-filter=d "$base" HEAD -- src test bin tail web/src lib drizzle assets public ci)" ]; then
-    echo "test-later: no source or test changed against $base." >&2
+  changed="$(git diff --name-only "$base" HEAD)"
+  if [ -z "$changed" ]; then
+    echo "test-later: no files changed against $base." >&2
     return 0
   fi
   raw="$(npx --no-install vitest list --filesOnly --changed "$base" --passWithNoTests)"
+  if grep -qx 'ci/test-later.sh' <<<"$changed"; then
+    raw="${raw}"$'\n'"test/test-later-contract.test.ts"
+  fi
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     [ -f "$line" ] || continue
@@ -35,7 +39,7 @@ list_affected() {
       continue
     fi
     printf '%s\n' "$line"
-  done <<<"$raw"
+  done <<<"$raw" | sort -u
 }
 
 run_affected() {

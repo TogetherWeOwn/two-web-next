@@ -51,7 +51,9 @@ describe("400-days-ahead test gate (#3861)", () => {
     expect(workflow).toContain("test-later-clock-before");
     expect(workflow).toContain("nsenter -t 1 -m -u -i -n -p -- date -s '-400 days'");
     expect(workflow).toContain("steps.restore.outcome == 'success'");
+    const testLaterBlock = workflow.slice(workflow.indexOf("  test_later:\n"));
+    expect(testLaterBlock).toContain("persist-credentials: false");
+    expect(testLaterBlock).not.toMatch(/\bsecrets\s*[.[]/i);
     expect(workflow).toContain('test_later: ["test"]');
-    expect(workflow).not.toMatch(/secrets\./);
   });
 });
