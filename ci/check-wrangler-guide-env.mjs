@@ -256,20 +256,27 @@ function resolveInvocation(tokens, start = 0) {
 
 function shellScriptInput(args) {
   let stdin = false;
+  let noexec = false;
   for (let index = 0; index < args.length; index++) {
     const option = args[index].value;
     if (option === "--" || option === "-") {
       const filename = args[index + 1]?.value;
-      return { stdin: stdin || filename === undefined || STDIN_PATHS.has(filename) };
+      return { stdin: !noexec && (stdin || filename === undefined || STDIN_PATHS.has(filename)) };
     }
     if (!option.startsWith("-") && !option.startsWith("+")) {
-      return { stdin: stdin || STDIN_PATHS.has(option) };
+      return { stdin: !noexec && (stdin || STDIN_PATHS.has(option)) };
     }
-    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) return { text: args[index + 1]?.scriptValue };
+    if (/^[-+][a-zA-Z]*n[a-zA-Z]*$/.test(option)) noexec = option.startsWith("-");
+    if (/^[-+][a-zA-Z]*o$/.test(option) && args[index + 1]?.value === "noexec") {
+      noexec = option.startsWith("-");
+    }
+    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(option)) {
+      return noexec ? {} : { text: args[index + 1]?.scriptValue };
+    }
     if (/^-[a-zA-Z]*s[a-zA-Z]*$/.test(option)) stdin = true;
     if (/^[-+][a-zA-Z]*[oO]$/.test(option) || /^(--rcfile|--init-file)$/.test(option)) index++;
   }
-  return { stdin: true };
+  return { stdin: !noexec };
 }
 
 function catCopiesStdin(args) {
@@ -446,9 +453,9 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
             ? { text: args.map(({ scriptValue }) => scriptValue).join(" ") }
             : shellScriptInput(args);
       if (input.stdin && stdin && !stdin.execute) {
-        // Here-documents are read after the command line, here-strings are ready now.
+        // A later expansion can consume a here-document whose body is already available.
         stdin.execute = true;
-        if (stdin.text) segs.push(...tokenizeSegments(stdin.text, cmdLine));
+        if (stdin.text) segs.push(...tokenizeSegments(stdin.text, stdin.firstLine ?? cmdLine));
       } else if (input.text && (stdin || WRANGLER_WORD.test(input.text))) {
         // A literal shell script may launch a child shell that reads the same stdin.
         segs.push(...tokenizeSegments(input.text, cmdLine, stdin));
@@ -472,7 +479,8 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     stdoutRedirected = false;
   };
   const consumeHereDocs = () => {
-    for (const { delimiter, stripTabs, expand, execute, input } of hereDocs) {
+    for (const doc of hereDocs) {
+      const { delimiter, stripTabs, expand, input } = doc;
       const start = re.lastIndex;
       const firstLine = line;
       let closingLineStart = start;
@@ -507,7 +515,9 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
           escaped === "\n" ? "" : escaped,
         );
       }
-      if (execute) segs.push(...tokenizeSegments(body, firstLine));
+      doc.text = body;
+      doc.firstLine = firstLine;
+      if (doc.execute) segs.push(...tokenizeSegments(body, firstLine));
     }
     hereDocs.length = 0;
   };
@@ -570,10 +580,11 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
       redirectWord = "awaiting";
       delimiterDoc = null;
       hereString = null;
+      // Redirects apply left to right. Expansion of this body sees the preceding input.
+      if (/^\d*<<-?$/.test(raw)) hereDocOperator = { raw, input: stdin };
       redirection = { operator: raw, operand: "" };
       if (/^\d*(?:<<<|<<-?)$/.test(raw)) finishRedirection();
       if (/^0?<<<$/.test(raw)) hereString = stdin = { text: "", started: false, execute: false };
-      if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;
     }
     const val = substituted
@@ -586,13 +597,13 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     if (hereDocOperator) {
       delimiterDoc = {
         delimiter: "",
-        stripTabs: hereDocOperator.endsWith("-"),
+        stripTabs: hereDocOperator.raw.endsWith("-"),
         expand: true,
-        input: expansionInput,
+        input: hereDocOperator.input,
         execute: false,
       };
       hereDocs.push(delimiterDoc);
-      if (/^0?<<-?$/.test(hereDocOperator)) stdin = delimiterDoc;
+      if (/^0?<<-?$/.test(hereDocOperator.raw)) stdin = delimiterDoc;
       hereDocOperator = null;
     }
     if (delimiterDoc) {

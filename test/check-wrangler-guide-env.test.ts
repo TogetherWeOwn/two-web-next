@@ -291,6 +291,12 @@ describe("wrangler guide env guard", () => {
 
   it.each([
     "coproc COMMAND",
+    "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n$(bash -s)\nINNER",
+    "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n`bash -s`\nINNER",
+    "cat <<'OUT' <<INNER\nCOMMAND\nOUT\n$(bash -s)\nINNER",
+    "cat <<< 'COMMAND' <<INNER\n$(bash -s)\nINNER",
+    "bash -n +n -s <<'EOF'\nCOMMAND\nEOF",
+    "bash -o noexec +o noexec -c 'COMMAND'",
     "bash -c 'cat <<INNER\n$(bash -s)\nINNER' <<'OUTER'\nCOMMAND\nOUTER",
     "bash -c 'echo \"$(bash -s)\"' <<'EOF'\nCOMMAND\nEOF",
     "bash -c 'echo \"`bash -s`\"' <<'EOF'\nCOMMAND\nEOF",
@@ -411,6 +417,22 @@ describe("wrangler guide env guard", () => {
     ["substitution replacement pipe", "bash -c 'v=$(echo ok | bash -s)' <<< 'wrangler deploy'"],
     ["redirect after expansion", "echo \"$(bash -s)\" <<'EOF'\nwrangler deploy\nEOF"],
     ["redirect before expansion", "echo <<'EOF' \"$(bash -s)\"\nwrangler deploy\nEOF"],
+    ["syntax check stdin", "bash -n -s <<'EOF'\nnpx -p wrangler wrangler deploy\nEOF"],
+    ["syntax check grouped", "bash -ns <<< 'wrangler deploy'"],
+    ["syntax check string", "bash -nc 'wrangler deploy'"],
+    ["syntax check named", "bash -o noexec -s <<< 'wrangler deploy'"],
+    [
+      "replaced before expansion",
+      "bash -c 'cat <<< \"echo ok\" <<INNER\n$(bash -s)\nINNER' <<< 'wrangler deploy'",
+    ],
+    [
+      "file before expansion",
+      "bash -c 'cat </dev/null <<INNER\n$(bash -s)\nINNER' <<< 'wrangler deploy'",
+    ],
+    [
+      "quoted second delimiter",
+      "cat <<'OUT' | cat <<'INNER'\nwrangler deploy\nOUT\n$(bash -s)\nINNER",
+    ],
     ["flock data consumer", "flock /tmp/l -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
     ["inner file redirect", "bash -c 'bash -s <input' <<'EOF'\nwrangler deploy\nEOF"],
     ["inner pipe overrides input", "bash -c 'echo ok | bash -s' <<< 'wrangler deploy'"],
