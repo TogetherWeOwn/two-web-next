@@ -1,4 +1,4 @@
-import { alertRequestError } from "./alerts";
+import { alertRequestError, exceptionClass } from "./alerts";
 import type { Db } from "./db/index";
 import type { Env, HeaderSession } from "./env";
 import {
@@ -21,10 +21,14 @@ import {
   type CalendarPageInput,
   type CalendarPageModel,
 } from "./events/page-models.server";
+import { getMemberHomeRsvps } from "./events/member-home-rsvps";
+import { isTransient } from "./events/pages-calendar-row";
 import { fetchPublicReadGuard } from "./events/routes-shared";
 import type { DiscordEventsSource } from "./events/discord-transients-types";
 import { catalogBuildEnabled } from "./games/routes";
 import { inviteDestination } from "./invite";
+import { isOwnRsvpStatus, type OwnRsvpStatus } from "./islands/contracts";
+import { safeRequestId } from "./request-log";
 import type { JoinResult } from "./return-journey";
 import { canonicalUrl } from "./seo";
 
@@ -35,6 +39,7 @@ export type KitEventsGuard = (
 ) => Promise<Response | null>;
 
 export interface KitEventsSession {
+  userId: string;
   username: string;
   member: boolean;
   moderator: boolean;
@@ -238,7 +243,31 @@ export interface KitEventsLoadData extends CalendarPageModel {
   canonical: string;
   loginReturnTo: string;
   joinResult: JoinResult | null;
+  /** The member's own answers by event key. Absent when nobody asked or the read failed. */
+  ownRsvps?: ReadonlyMap<string, OwnRsvpStatus>;
   queryTooLong: false;
+}
+
+/** The schedule still serves without these, so a failed read hides the RSVP column. */
+async function ownRsvpsFor(
+  db: Db,
+  userId: string,
+  rows: CalendarPageModel["upcoming"],
+  requestId: string | undefined,
+): Promise<KitEventsLoadData["ownRsvps"]> {
+  try {
+    const keys = rows.flatMap((row) => (isTransient(row) ? [] : [row.eventKey]));
+    const answers = await getMemberHomeRsvps(db, userId, keys);
+    const own = new Map<string, OwnRsvpStatus>();
+    for (const [key, { status }] of answers) if (isOwnRsvpStatus(status)) own.set(key, status);
+    return own;
+  } catch (err) {
+    console.warn("Own RSVPs unavailable; serving the schedule without them.", {
+      request_id: safeRequestId(requestId),
+      exception: exceptionClass(err),
+    });
+    return undefined;
+  }
 }
 
 export async function loadEventsPage(
@@ -314,6 +343,11 @@ export async function loadEventsPage(
     reportEventsLoadFailure(err, setHeaders, vary, requestId, method);
   }
 
+  const ownRsvps =
+    session?.member && model.state.view === "list"
+      ? await ownRsvpsFor(db, session.userId, model.upcoming, requestId)
+      : undefined;
+
   if (joinResult && method === "GET") deleteJoinCookie();
 
   const cacheControl =
@@ -337,6 +371,7 @@ export async function loadEventsPage(
     canonical: canonicalUrl(env.APP_URL, "/events"),
     loginReturnTo: url.pathname + url.search,
     joinResult,
+    ownRsvps,
     queryTooLong: false,
   };
 }

@@ -64,11 +64,14 @@ export async function replayAnswer(
     );
     return {
       status: 409,
-      body: ingressDenial(
-        "idempotency_conflict",
-        "This idempotency key was already used with a different payload. A key identifies one operation.",
-        requestId,
-      ),
+      body: {
+        ...ingressDenial(
+          "idempotency_conflict",
+          "The stored response for this request could not be decoded.",
+          requestId,
+        ),
+        next: "Read the existing event to check its current state.",
+      },
     };
   }
   await audit(sql, grant, op, replay.event_key, key, dig, requestId, "replayed", null);

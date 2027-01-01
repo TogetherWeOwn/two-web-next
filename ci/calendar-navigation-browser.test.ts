@@ -3,6 +3,7 @@ import { extname, resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
+import { registerCalendarBackSearch } from "../test/helpers/calendar-back-search";
 import {
   GAME_ORIGIN,
   gameRecoveryFixture,
@@ -393,6 +394,8 @@ async function assertCalendarGridBadges(page: Page, expectSingleLineLive: boolea
 }
 
 describe(`Kit: shipped schedule navigation in Chromium`, () => {
+  registerCalendarBackSearch(open);
+
   for (const width of [1280, 390]) {
     it(`${width}: calendar status badges keep whole words within their cells`, async () => {
       const path = "/events?view=calendar&month=2099-05";

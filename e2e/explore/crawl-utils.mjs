@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { STAGING_ORIGIN } from "../../ci/operator-constants.mjs";
 
 export const EXPLORE_ORIGIN = STAGING_ORIGIN;
@@ -34,29 +33,4 @@ export function landedOffOrigin(pageUrl, origin = EXPLORE_ORIGIN) {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   return url.origin !== origin;
-}
-
-export function findingId({ kind, path, viewport, detail }) {
-  return createHash("sha256")
-    .update(`${kind}\n${path}\n${viewport}\n${String(detail).replace(/\d{4,}/g, "N")}`)
-    .digest("hex")
-    .slice(0, 16);
-}
-
-export function severityFor(kind, detail = "") {
-  if (kind === "status" && /^5\d\d/.test(String(detail))) return "high";
-  if (kind === "pageerror") return "high";
-  if (kind === "axe" && /critical/.test(String(detail))) return "high";
-  if (["status", "subresource", "broken-image", "write-attempt", "overflow", "axe"].includes(kind))
-    return "medium";
-  return "low";
-}
-
-export function mdCell(value, max = 120) {
-  return String(value)
-    .slice(0, max)
-    .replace(/[\r\n]+/g, " ")
-    .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|")
-    .replace(/`/g, "\\`");
 }

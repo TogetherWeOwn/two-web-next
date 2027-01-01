@@ -4,8 +4,8 @@ import type { RequestHandler } from "./$types";
 
 export const trailingSlash = "ignore";
 
-const respond: RequestHandler = async ({ request }) => {
-  const response = await fetchOpsOverrides(request, env);
+const respond: RequestHandler = async ({ request, locals }) => {
+  const response = await fetchOpsOverrides(request, env, locals.requestId);
   if (!response) throw new Error("operator adapter did not handle admitted method");
   return response;
 };

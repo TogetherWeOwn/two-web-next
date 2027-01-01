@@ -35,6 +35,9 @@ const RIGHTS_EXTENSIONS = {
       "UPDATE(alert_set_at)",
     ],
   },
+  "drizzle/1061_alert-added-at.sql": {
+    "public.member_game_lists": ["UPDATE(alert_added_at)"],
+  },
   "drizzle/1052_store-affiliate-methods.sql": {
     "public.store_affiliate_configs": [
       "INSERT",
@@ -54,6 +57,8 @@ const RIGHTS_EXTENSIONS = {
 };
 
 export const TABLE_RIGHTS = Object.freeze({
+  "public.account_retention": ["DELETE", "INSERT", "SELECT", "UPDATE(protected_at)"],
+  "public.account_retention_start": ["SELECT"],
   "public.users": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.profiles": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_link_requests": ["DELETE", "INSERT", "SELECT", "UPDATE"],

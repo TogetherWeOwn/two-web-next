@@ -43,7 +43,7 @@ const noDbEnv = {
 } as unknown as Env;
 
 describe("/privacy versioned policy page (N1)", () => {
-  it("renders v18 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
+  it("renders v20 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
     const res = await app.request("/privacy", {}, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -51,11 +51,11 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
-    expect(html).toContain('<meta name="two-policy-version" content="18"/>');
+    expect(html).toContain('<meta name="two-policy-version" content="20"/>');
     expect(html).toContain('<h1 id="privacy-heading">Privacy Policy</h1>');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain(
-      '<p class="policy-date">Last updated: December 23, 2026</p>\n<nav class="policy-contents" aria-label="Contents">',
+      '<p class="policy-date">Last updated: January 1, 2027</p>\n<nav class="policy-contents" aria-label="Contents">',
     );
     expect(html).toContain("If you use <code>/privacy opt-out</code> and name a legal right");
     expect(html).toContain("our network status page and the sign-in page at webmail.two.gg");
@@ -83,7 +83,8 @@ describe("/privacy versioned policy page (N1)", () => {
         "/home/",
       ])
         expect(body, `${path}: ${leak}`).not.toContain(leak);
-      expect(body, path).toContain("Last updated: December 23, 2026");
+      const date = path.startsWith("/privacy") ? "January 1, 2027" : "December 23, 2026";
+      expect(body, path).toContain(`Last updated: ${date}`);
     }
   });
 
@@ -107,18 +108,19 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins Version 18 to its content file and retains v1 through v17", () => {
-    expect(POLICY_VERSION).toBe(18);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v18.md");
+  it("pins Version 20 to its content file and retains v1 through v19", () => {
+    expect(POLICY_VERSION).toBe(20);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v20.md");
     expect(
-      POLICY_MARKDOWN.startsWith("# Privacy Policy\n\nLast updated: December 23, 2026\n\n## 1. "),
+      POLICY_MARKDOWN.startsWith("# Privacy Policy\n\nLast updated: January 1, 2027\n\n## 1. "),
     ).toBe(true);
-    for (let version = 1; version < 18; version++)
+    for (let version = 1; version < 20; version++)
       expect(existsSync(resolve(root, `content/privacy-policy-v${version}.md`))).toBe(true);
   });
 
-  it("takes effect on the same date as the Terms", () => {
-    expect(POLICY_MARKDOWN).toContain(`Last updated: ${TERMS_UPDATED}\n`);
+  it("keeps the publication dates of the Privacy Policy and Terms separate", () => {
+    expect(POLICY_MARKDOWN).toContain("Last updated: January 1, 2027\n");
+    expect(TERMS_UPDATED).toBe("December 23, 2026");
   });
 
   it("drops the legacy-stack claims", () => {

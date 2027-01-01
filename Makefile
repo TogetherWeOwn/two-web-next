@@ -40,6 +40,8 @@ test-unit:
 
 test-smoke:
 	npm run test:smoke
+	npm run test:deploy-checks
+	npm run test:cutover-evidence
 
 test-tier0:
 	npm run test:tier0

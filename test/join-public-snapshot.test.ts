@@ -11,7 +11,10 @@ import {
   type DiscordWidgetSnapshot,
 } from "../src/discord-widget";
 import type { Env } from "../src/env";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
+
+useDiscordFixtures();
 
 const GUILD = "326474832151838730";
 const AGGREGATE_KEYS = ["channels", "inviteUrl", "name", "presenceCount"];

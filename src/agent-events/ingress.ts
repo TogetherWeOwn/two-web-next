@@ -379,9 +379,8 @@ async function processAgentEvent(
       }
       return { status: out.status, body: out.body, writeBack: out.writeBack };
     });
-    if ("writeBack" in committed && committed.writeBack)
-      await effects.writeBack?.(committed.writeBack);
     if (
+      !replaying &&
       (op === "create" || op === "update" || op === "publish" || op === "cancel") &&
       (committed.status === 200 || committed.status === 201)
     ) {
@@ -389,6 +388,8 @@ async function processAgentEvent(
       retireApiPublicEventCache();
       await retireHomeGuestCache();
     }
+    if ("writeBack" in committed && committed.writeBack)
+      await effects.writeBack?.(committed.writeBack);
     return { status: committed.status, body: committed.body };
   } catch (err) {
     if (isIngressBusy(err)) {

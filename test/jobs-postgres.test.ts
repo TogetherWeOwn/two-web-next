@@ -1,6 +1,11 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
 import { SQL, type SQLWrapper, sql as query } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import * as adminSchema from "../src/db/admin-schema";
+import { databaseOptions, installPerRequestStatementBound } from "../src/db/connection";
+import * as schema from "../src/db/schema";
+import { listGameUpcoming } from "../src/events/reads";
 import {
   GAMES_INDEX_PAGE_SIZE,
   GAMES_RANK_SORTS,
@@ -12,6 +17,7 @@ import { accountGameLists } from "../src/games/account-lists";
 import { GAMES_PRESETS, type GamesFilters } from "../src/games/browse-filters";
 import {
   type CardOffer,
+  type DealStoreSlug,
   gameCardOffers,
   listPublishedGameThemes,
   loadCatalogDeals,
@@ -31,6 +37,7 @@ import { handleIgdbScheduled } from "../src/games/igdb-job";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliate";
 import { recordStorePrices } from "../src/games/deal-prices";
+import { readDealsHub } from "../src/games/deals-hub";
 import { discoveryDealCards } from "../src/games/gda-read";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
 import { type SteamPopularity, steamPopularity } from "../src/games/worldwide-popularity";
@@ -38,7 +45,7 @@ import app from "./helpers/site-app";
 import { createMemorySessionStore } from "../src/sessions";
 import { steamStore } from "../src/steam/store";
 import type postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { pgReconciliationReads } from "../src/admin/reconciliation-reads";
 import {
   reconciliationService,
@@ -213,22 +220,24 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await tx.execute(query`insert into games (igdb_id, slug, allowlisted, steam_app_id)
         values (9000022, 'steam-trend-gaps', true, 9000022)`);
       await tx.execute(query`insert into game_steam_apps (app_id) values (9000022)`);
-      await tx.execute(query`insert into game_steam_player_samples values
-        (9000022, now() - interval '7 days', 100),
-        (9000022, now() - interval '25 hours', 0)`);
-      const readTrend = () =>
+      // Build the samples in the read so the seven-day boundary is exact to the microsecond.
+      const readTrend = (insideByMicros: number) =>
         tx.execute<{
           popularity: SteamPopularity;
           today: string;
           zero_day: string;
           inside_cutoff_day: string;
         }>(query`
+        with game_steam_player_samples(app_id, observed_at, players) as (values
+          (9000022, statement_timestamp() - interval '7 days' + ${insideByMicros} * interval '1 microsecond', 100),
+          (9000022, statement_timestamp() - interval '25 hours', 0)
+        )
         select ${steamPopularity} as popularity,
-          now()::date::text as today,
-          (now() - interval '25 hours')::date::text as zero_day,
-          (now() - interval '7 days' + interval '1 microsecond')::date::text as inside_cutoff_day
+          statement_timestamp()::date::text as today,
+          (statement_timestamp() - interval '25 hours')::date::text as zero_day,
+          (statement_timestamp() - interval '7 days' + interval '1 microsecond')::date::text as inside_cutoff_day
         from games game where igdb_id = 9000022`);
-      const [row] = await readTrend();
+      const [row] = await readTrend(0);
       if (!row) throw new Error("Steam popularity fixture missing");
       const trend = Array.from({ length: 7 }, (_, index) => {
         const day = new Date(row.today);
@@ -238,13 +247,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       });
       expect(row.popularity.players).toMatchObject({ peak7d: 0, peak30d: 100, trend });
 
-      await tx.execute(query`update game_steam_player_samples
-        set observed_at = observed_at + interval '1 microsecond'
-        where app_id = 9000022 and players = 100`);
-      const [inside] = await readTrend();
+      const [inside] = await readTrend(1);
       expect(inside?.popularity.players).toMatchObject({ peak7d: 100, peak30d: 100 });
       expect(inside?.popularity.players?.trend[0]).toEqual({
-        date: row.inside_cutoff_day,
+        date: inside!.inside_cutoff_day,
         peak: 100,
       });
 
@@ -252,6 +258,105 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await tx.execute(query`delete from game_steam_apps where app_id = 9000022`);
     });
   });
+
+  async function openGamePage() {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    onTestFinished(() => isolated.dispose());
+    const { default: postgres } = await import("postgres");
+    const statements: string[] = [];
+    const client = installPerRequestStatementBound(
+      postgres(testDatabaseUrl(process.env.DATABASE_URL!).href, {
+        ...databaseOptions,
+        connection: { search_path: isolated.schemaName },
+        debug: (_connection, text) => statements.push(text.trim().split(/\s/, 1)[0]!.toLowerCase()),
+      }),
+      { groupReads: true },
+    );
+    onTestFinished(() => client.end({ timeout: 1 }));
+    await isolated.client`insert into games
+      (igdb_id, slug, allowlisted, name, steam_app_id, fetched_at, stale_at, details)
+      values (9000023, 'one-transaction', true, 'One Transaction', 9000023, now(),
+        now() + interval '1 day', '{}')`;
+    await isolated.client`insert into game_steam_apps (app_id) values (9000023)`;
+    await isolated.client`insert into game_steam_player_samples values (9000023, now(), 12)`;
+    const db = drizzle(client, { schema }) as unknown as JobsFixture["db"];
+    return { writer: isolated.client, db, statements };
+  }
+
+  it("reads a game and its upcoming events in one transaction", async () => {
+    const { db, statements } = await openGamePage();
+    const [upcoming, game] = await Promise.all([
+      listGameUpcoming(db, "one-transaction"),
+      loadCatalogGame(db, "one-transaction", vi.fn(), { includeOffers: true }),
+    ]);
+    expect(upcoming).toEqual([]);
+    expect(game).toMatchObject({
+      name: "One Transaction",
+      steamPopularity: { players: { latest: 12 } },
+    });
+    expect(statements).toEqual(["begin", "set", "select", "select", "commit"]);
+  });
+
+  it.each(["refresh", "expiry"])(
+    "uses catalog time after a price %s during the events read",
+    async (change) => {
+      const { writer, db } = await openGamePage();
+      await writer`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (9000023, 'steam', '9000023', 'USD', 1499, 'https://store.steampowered.com/app/9000023',
+          now(), now() + interval '1 hour')`;
+
+      const background: Promise<unknown>[] = [];
+      const { pending } = await writer.begin(async (tx) => {
+        await tx`lock table events in access exclusive mode`;
+        const pending = Promise.all([
+          listGameUpcoming(db, "one-transaction"),
+          loadCatalogGame(db, "one-transaction", (job) => background.push(job), {
+            includeOffers: true,
+            rankScope: "global",
+          }),
+        ]);
+        // Commit between the two reads without relying on a sleep.
+        const blocked = () =>
+          tx`select 1 from pg_locks where relation = 'events'::regclass and not granted`;
+        await expect.poll(blocked).toHaveLength(1);
+        if (change === "refresh") {
+          await tx`update game_deals set price_minor = 999, observed_at = statement_timestamp()
+            where igdb_id = 9000023`;
+          await tx`insert into game_steam_player_samples values (9000023, statement_timestamp(), 42)`;
+        } else {
+          await tx`update game_deals set valid_until = statement_timestamp() where igdb_id = 9000023`;
+          await tx`update games set fetched_at = statement_timestamp() - interval '24 hours',
+            stale_at = statement_timestamp() where igdb_id = 9000023`;
+          await tx`update game_steam_apps set review_total = 101, review_positive = 95,
+            reviews_fetched_at = statement_timestamp() - interval '24 hours' where app_id = 9000023`;
+          await tx`insert into game_member_stats
+            (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until) values
+            (9000023, 'community', 'owned', 15, 9000023, now(), statement_timestamp()),
+            (9000023, 'global', 'rank_steam_most_played', 3, 9000023, now(), statement_timestamp())`;
+        }
+        return { pending };
+      });
+      const [, game] = await pending;
+      await Promise.all(background);
+      if (change === "refresh") {
+        expect(game).toMatchObject({
+          deals: [{ amount: 9.99 }],
+          steamPopularity: { players: { latest: 42 } },
+        });
+      } else {
+        expect.soft(game).toMatchObject({
+          deals: [],
+          steamPopularity: { reviews: null },
+          community: null,
+          ranks: { global: [] },
+        });
+        expect(await writer`select igdb_id from igdb_sync_queue where igdb_id = 9000023`).toEqual([
+          { igdb_id: 9000023 },
+        ]);
+      }
+    },
+  );
 
   it("ranks the catalog from public sources and caches each chart for a day", async () => {
     const capsule = (path: string) => ({
@@ -1118,6 +1223,217 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("filters Deals hub and merchant candidates before the offer limits", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const { client } = isolated;
+    try {
+      await client`
+        insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at) values
+          (9300100, 'filter-early', 'A Filter Fixture', true, now(), now() + interval '1 day'),
+          (9300101, 'filter-late', 'Z Filter Fixture', true, now(), now() + interval '1 day')`;
+      await client`
+        insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url,
+          observed_at, valid_until, is_discounted, historical_low_cents, is_historical_low)
+        select lpad(n::text, 32, '0')::uuid, 9300100, 'steam', n::text, 'USD', 1999,
+          'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true, 999, false
+        from generate_series(1, 1000) n
+        union all
+        select lpad(n::text, 32, '0')::uuid, 9300101, store, n::text, currency, price,
+          case when store = 'steam' then 'https://store.steampowered.com/app/1'
+            else 'https://www.humblebundle.com/store/example-game' end,
+          now() + observed * interval '1 minute', now() + expiry * interval '1 minute',
+          discounted, case when low then price else null end, low
+        from (values
+          (1001, 'steam', 'USD', 29, true, true, -1, 60),
+          (1002, 'steam', 'USD', 30, true, true, -1, 60),
+          (1003, 'steam', 'EUR',  0, false, true, -1, 60),
+          (1004, 'steam', 'USD',  0, false, false, -1, 60),
+          (1005, 'humble-bundle', 'USD', 0, false, true, -1, 60),
+          (1006, 'humble-bundle', 'USD', 29, true, false, -1, 60),
+          (1007, 'steam', 'USD',  0, false, true, -60, -1),
+          (1008, 'steam', 'USD',  0, false, true, 1, 60),
+          (1009, 'steam', 'USD', 29, false, true, -1, 60)
+        ) as offers(n, store, currency, price, discounted, low, observed, expiry)`;
+      await client`analyze game_deals`;
+      await client`analyze games`;
+
+      const logQuery = vi.fn<(statement: string, params: unknown[]) => void>();
+      const db = drizzle(client, { schema: { ...schema, ...adminSchema }, logger: { logQuery } });
+      const bindings = { ...env, ADMIN_DB: db, GDA_ENABLED: "false" };
+      async function measure({
+        store,
+        free = false,
+        low = false,
+        max,
+      }: {
+        store?: DealStoreSlug;
+        free?: boolean;
+        low?: boolean;
+        max?: number;
+      } = {}) {
+        logQuery.mockClear();
+        const { deals } = await readDealsHub(
+          bindings,
+          { route: "/deals", requestId: undefined },
+          store,
+          undefined,
+          free,
+          low,
+          max,
+        );
+        expect(logQuery).toHaveBeenCalledTimes(1);
+        const [statement, params] = logQuery.mock.calls[0]!;
+        const [row] = await client.unsafe<{ "QUERY PLAN": [{ Plan: HubPlanNode }] }[]>(
+          `EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ${statement}`,
+          params as postgres.ParameterOrJSON<never>[],
+        );
+        const plan = row!["QUERY PLAN"][0].Plan;
+        return {
+          ids: deals.map(({ id }) => Number(id.slice(-12))),
+          rows: plan["Actual Rows"],
+          windowRows: windowInputRows(plan),
+        };
+      }
+
+      const firstIds = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+      expect(await measure()).toEqual({
+        ids: [1005, 1, 1006, ...firstIds(98).slice(1)],
+        rows: 100,
+        windowRows: 102,
+      });
+      expect(await measure({ store: "steam" })).toEqual({
+        ids: firstIds(100),
+        rows: 100,
+        windowRows: undefined,
+      });
+      expect.soft(await measure({ low: true })).toEqual({
+        ids: [1005, 1001, 1002, 1003],
+        rows: 4,
+        windowRows: 4,
+      });
+      expect.soft(await measure({ store: "steam", low: true })).toEqual({
+        ids: [1001, 1002, 1003],
+        rows: 3,
+        windowRows: undefined,
+      });
+      expect(await measure({ free: true })).toEqual({
+        ids: [1005, 1003, 1004],
+        rows: 3,
+        windowRows: 3,
+      });
+      expect(await measure({ store: "steam", free: true })).toEqual({
+        ids: [1003, 1004],
+        rows: 2,
+        windowRows: undefined,
+      });
+      expect(await measure({ max: 29 })).toEqual({
+        ids: [1005, 1001, 1006, 1004],
+        rows: 4,
+        windowRows: 4,
+      });
+      expect.soft(await measure({ low: true, max: 29 })).toEqual({
+        ids: [1005, 1001],
+        rows: 2,
+        windowRows: 2,
+      });
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it.each([
+    [undefined, false],
+    ["steam", false],
+    [undefined, true],
+    ["steam", true],
+  ] as const)(
+    "refills recorded lows after newer GDA quotes clear claims (store: %s, expiry between pages: %s)",
+    async (store, expireFirst) => {
+      const firstLow = expireFirst ? 101 : 102;
+      const { client, db, dispose } = await createJobsFixture(process.env.DATABASE_URL!);
+      onTestFinished(dispose);
+      await client`
+        insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
+        values (9300200, 'quote-refill', 'Quote Refill Fixture', true, now(), now() + interval '1 day')`;
+      await client`
+        insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url,
+          observed_at, valid_until, is_discounted, historical_low_cents, is_historical_low)
+        select lpad(n::text, 32, '0')::uuid, 9300200, 'steam', n::text, 'USD', 999,
+          'https://store.steampowered.com/app/' || n,
+          now() - interval '1 hour', now() + interval '4 days', true, 999, true
+        from generate_series(1, 202) n`;
+
+      const checkedAt = new Date(Date.now() - 60_000).toISOString();
+      const repricedAt = new Date(Date.parse(checkedAt) - 60_000).toISOString();
+      const batches: string[][] = [];
+      const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.href.split("?")[0] !== "https://gda.invalid/v1/prices/steam") {
+          throw new Error("Unexpected request in the GDA fixture");
+        }
+        const ids = url.searchParams.get("ids")!.split(",");
+        batches.push(ids);
+        if (expireFirst && batches.length === 1) {
+          // Place expiry strictly between the two SELECTs without relying on a sleep.
+          await client`update game_deals set valid_until = statement_timestamp()
+            where igdb_id = 9300200 and offer_key = '1'`;
+        }
+        return Response.json({
+          store: "steam",
+          region: "us",
+          items: ids.map((productId) => ({
+            store: "steam",
+            productId,
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt: Number(productId) < firstLow ? repricedAt : checkedAt,
+                price: {
+                  currency: "USD",
+                  exponent: 2,
+                  initialMinor: 2499,
+                  finalMinor: Number(productId) < firstLow ? 1499 : 999,
+                },
+              },
+            ],
+          })),
+        });
+      });
+      onTestFinished(() => fetcher.mockRestore());
+
+      const bindings = {
+        ...env,
+        ADMIN_DB: db,
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.invalid",
+        GDA_API_KEY: "fixture",
+      };
+      const { deals, expiring } = await readDealsHub(
+        bindings,
+        { route: "/deals", requestId: undefined },
+        store,
+        new Request("https://example.test/deals?price=low"),
+        false,
+        true,
+      );
+      expect(batches[0]).toHaveLength(100);
+      expect(deals).toHaveLength(100);
+      expect(deals.map(({ id }) => Number(id.slice(-12)))).toEqual(
+        Array.from({ length: 100 }, (_, index) => firstLow + index),
+      );
+      expect(deals.every(({ isHistoricalLow, amount }) => isHistoricalLow && amount === 9.99)).toBe(
+        true,
+      );
+      expect(batches.map(({ length }) => length)).toEqual(expireFirst ? [100, 100] : [100, 100, 2]);
+      expect(expiring).toContainEqual(
+        expect.objectContaining({
+          validUntil: new Date(Date.parse(repricedAt) + 72 * 3_600_000).toISOString(),
+        }),
+      );
+    },
+  );
+
   it("caps a store page in title and offer ID order after filtering for verified deals", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;
@@ -1912,12 +2228,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     try {
       await isolated.db.transaction(async (db) => {
         await db.execute(query`truncate games, game_steam_apps cascade`);
-        await db.execute(query`insert into game_steam_apps (app_id, review_total, review_positive, reviews_fetched_at)
+        // Keep the two boundary reviews at the same age on every browse request.
+        await db.execute(query`create temporary view game_steam_apps
+          (app_id, review_total, review_positive, reviews_fetched_at) as
           values (1, 2000000000, 1599999999, now()),
-            (2, 2000000000, 1600000000, now() - interval '24 hours' + interval '1 microsecond'),
+            (2, 2000000000, 1600000000, statement_timestamp() - interval '24 hours' + interval '1 microsecond'),
             (3, 2000000000, 1600000001, now()),
             (4, 1, 1, now()), (5, 1, 0, now()), (6, 0, 0, now()),
-            (7, 1, 1, now() - interval '24 hours'),
+            (7, 1, 1, statement_timestamp() - interval '24 hours'),
             (8, 1, 1, now() - interval '25 hours'),
             (9, 1, 1, null), (10, null, null, now()), (11, 1, null, now())`);
         await db.execute(query`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id)

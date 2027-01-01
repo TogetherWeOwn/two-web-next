@@ -166,6 +166,11 @@ it("grants an origin TTL only to the edge fill and never past the soonest offer 
   expect(dealsEdgeTtlSeconds([at(3600), at(25.9)], now)).toBe(24);
   expect(dealsEdgeTtlSeconds([at(3600), at(1.5)], now)).toBe(0);
   expect(dealsEdgeTtlSeconds([{ validUntil: "not a date" }], now)).toBe(0);
+  const claim = (seconds: number) => ({ ...at(3600), discountUntil: at(seconds).validUntil });
+  expect(dealsEdgeTtlSeconds([at(3600), claim(25.9)], now)).toBe(24);
+  expect(dealsEdgeTtlSeconds([claim(1.5)], now)).toBe(0);
+  expect(dealsEdgeTtlSeconds([claim(3600)], now)).toBe(60);
+  expect(dealsEdgeTtlSeconds([{ ...claim(3600), ...at(25.9) }], now)).toBe(24);
 
   const fill = (target: string, headers: HeadersInit = {}) =>
     new Request(target, { headers: { [DEALS_EDGE_FILL]: "1", ...headers } });
@@ -175,4 +180,23 @@ it("grants an origin TTL only to the edge fill and never past the soonest offer 
   expect(dealsEdgeDocumentTtl(new Request(url), APP_URL, farFuture)).toBeNull();
   expect(dealsEdgeDocumentTtl(fill(`${url}?price=free`), APP_URL, farFuture)).toBeNull();
   expect(isDealsEdgeRequest(new Request(`${APP_URL}/deals-other`), APP_URL)).toBe(false);
+});
+
+it("catches a rejecting body.cancel on an ineligible cached hit without rejecting waitUntil", async () => {
+  const { fetch, match } = fixture();
+  let canceled = false;
+  const badHit = new Response(
+    new ReadableStream({
+      cancel() {
+        canceled = true;
+        return Promise.reject(new Error("synthetic cancel failure"));
+      },
+    }),
+    { headers: { ...policy, [DEALS_EDGE_DOCUMENT]: "0" } },
+  );
+  match.mockResolvedValueOnce(badHit);
+  const response = await fetch();
+  expect(canceled).toBe(true);
+  expect(response.headers.get("x-two-deals-cache")).toBe("MISS");
+  expect(await response.text()).toBe(document);
 });

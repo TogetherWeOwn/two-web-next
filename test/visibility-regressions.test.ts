@@ -94,6 +94,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "robots.txt/+server.ts",
     "rules.md/+server.ts",
     "rules/+page.server.ts",
+    "saved-games/+server.ts",
     "sitemap.xml/+server.ts",
     "sitemap_index.xml/+server.ts",
     "terms.md/+server.ts",
@@ -316,8 +317,12 @@ async function signedSessionCookie(
   return header.split(";")[0] ?? "";
 }
 
-async function bundleKitModule<T>(scratch: string, name: string, entryRel: string): Promise<T> {
-  const outfile = join(scratch, `${name}.mjs`);
+const bundleDirs: string[] = [];
+
+async function bundleKitModule<T>(entryRel: string): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "visibility-regressions-"));
+  bundleDirs.push(dir);
+  const outfile = join(dir, "bundle.mjs");
   const webLibRoot = resolve("web/src/lib");
   await build({
     entryPoints: [resolve(entryRel)],
@@ -417,7 +422,6 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
   return (await import(pathToFileURL(outfile).href)) as T;
 }
 
-let scratch = "";
 let hooksMod: KitHooksModule;
 let profileLoad: KitLoadFn;
 let memberPageLoad: KitLoadFn;
@@ -427,38 +431,15 @@ let eventDetailJsonGet: KitRequestHandler;
 let queuePreviewGet: KitRequestHandler;
 
 beforeAll(async () => {
-  scratch = await mkdtemp(join(tmpdir(), "visibility-regressions-"));
   const [hooks, profile, memberPage, memberEndpoint, eventDetail, eventJson, queuePreview] =
     await Promise.all([
-      bundleKitModule<KitHooksModule>(scratch, "hooks", "web/src/hooks.server.ts"),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "profile",
-        "web/src/routes/profile/+page.server.ts",
-      ),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "member-page",
-        "web/src/routes/members/[user]/+page.server.ts",
-      ),
-      bundleKitModule<{ PATCH: KitRequestHandler }>(
-        scratch,
-        "member-patch",
-        "web/src/routes/members/[user]/+server.ts",
-      ),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "event-detail",
-        "web/src/routes/e/[key]/+page.server.ts",
-      ),
+      bundleKitModule<KitHooksModule>("web/src/hooks.server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/profile/+page.server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/members/[user]/+page.server.ts"),
+      bundleKitModule<{ PATCH: KitRequestHandler }>("web/src/routes/members/[user]/+server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/e/[key]/+page.server.ts"),
+      bundleKitModule<{ GET: KitRequestHandler }>("web/src/routes/events/[key]/+server.ts"),
       bundleKitModule<{ GET: KitRequestHandler }>(
-        scratch,
-        "event-json",
-        "web/src/routes/events/[key]/+server.ts",
-      ),
-      bundleKitModule<{ GET: KitRequestHandler }>(
-        scratch,
-        "queue-preview",
         "web/src/routes/admin/queue/failed/[id]/preview/+server.ts",
       ),
     ]);
@@ -473,10 +454,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete globalState[ENV_KEY];
-  if (scratch) await rm(scratch, { recursive: true, force: true });
+  await Promise.all(bundleDirs.map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 describe("Kit server-route visibility completeness (M03: #1647/#3520)", () => {
+  it("resolves relative asset URLs from a file-backed bundle", async () => {
+    const { asset } = await bundleKitModule<{ asset: URL }>(
+      "test/fixtures/visibility-module-url.ts",
+    );
+    expect(asset.protocol).toBe("file:");
+  });
+
   it("classifies every Kit server route file bidirectionally with zero unclassified routes", () => {
     const routesRoot = resolve("web/src/routes");
     const actual = listKitServerFiles(routesRoot, routesRoot);

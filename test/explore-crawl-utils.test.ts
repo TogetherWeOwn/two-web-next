@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  crawlablePath,
-  EXPLORE_ORIGIN,
-  findingId,
-  landedOffOrigin,
-  mdCell,
-  severityFor,
-} from "../e2e/explore/crawl-utils.mjs";
+import { crawlablePath, EXPLORE_ORIGIN, landedOffOrigin } from "../e2e/explore/crawl-utils.mjs";
 
 const from = `${EXPLORE_ORIGIN}/events`;
 
@@ -49,30 +42,5 @@ describe("e2e/explore/crawl-utils.mjs", () => {
     expect(landedOffOrigin("about:blank")).toBe(false);
     expect(landedOffOrigin("chrome-error://chromewebdata/")).toBe(false);
     expect(landedOffOrigin("not a url")).toBe(false);
-  });
-
-  it("gives stable ids across volatile numbers and distinct ids per viewport", () => {
-    const a = findingId({ kind: "console", path: "/", viewport: "mobile", detail: "err at 12345" });
-    const b = findingId({ kind: "console", path: "/", viewport: "mobile", detail: "err at 67890" });
-    const c = findingId({
-      kind: "console",
-      path: "/",
-      viewport: "desktop",
-      detail: "err at 12345",
-    });
-    expect(a).toBe(b);
-    expect(a).not.toBe(c);
-  });
-
-  it("rates 5xx and page errors high, 404 medium, console low", () => {
-    expect(severityFor("status", "503")).toBe("high");
-    expect(severityFor("pageerror")).toBe("high");
-    expect(severityFor("status", "404")).toBe("medium");
-    expect(severityFor("console")).toBe("low");
-  });
-
-  it("escapes backslash before pipe and backtick in Markdown cells and flattens newlines", () => {
-    expect(mdCell("a\\|b`c\nd")).toBe("a\\\\\\|b\\`c d");
-    expect(mdCell("x".repeat(200))).toHaveLength(120);
   });
 });

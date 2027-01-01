@@ -1,0 +1,455 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { checkMarkdownText, checkWranglerGuideEnv } from "../ci/check-wrangler-guide-env.mjs";
+
+const repoRoot = resolve(import.meta.dirname, "..");
+const scriptPath = resolve(repoRoot, "ci/check-wrangler-guide-env.mjs");
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "wrangler-guide-env-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function replaceOnce(text: string, target: string, replacement: string): string {
+  const first = text.indexOf(target);
+  expect(first, `missing target: ${target}`).toBeGreaterThanOrEqual(0);
+  expect(text.indexOf(target, first + 1), `ambiguous target: ${target}`).toBe(-1);
+  return text.slice(0, first) + replacement + text.slice(first + target.length);
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("wrangler guide env guard", () => {
+  it("passes cleanly on repository docs", () => {
+    const result = checkWranglerGuideEnv(repoRoot);
+    expect(result.errors).toEqual([]);
+    expect(result.filesChecked).toBeGreaterThan(0);
+    expect(result.commandsChecked).toBeGreaterThan(0);
+  });
+
+  const removalSites: Array<{
+    name: string;
+    file: string;
+    target: string;
+    replacement: string;
+  }> = [
+    {
+      name: "1. runbook-alerts Tail deploy (#3838)",
+      file: "docs/runbook-alerts.md",
+      target: '`npx wrangler deploy --config tail/wrangler.jsonc --env=""`',
+      replacement: "`npx wrangler deploy --config tail/wrangler.jsonc`",
+    },
+    {
+      name: "2. runbook-alerts Tail secret put (#3838)",
+      file: "docs/runbook-alerts.md",
+      target:
+        '`npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc --env=""`',
+      replacement: "`npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`",
+    },
+    {
+      name: "3. runbook staging triggers deploy fallback (#3838)",
+      file: "docs/runbook.md",
+      target: '`npx --no-install wrangler triggers deploy --env=""`',
+      replacement: "`npx --no-install wrangler triggers deploy`",
+    },
+    {
+      name: "4. config ALERT_STOP_SECRET staging web (#3775)",
+      file: "docs/config.md",
+      target:
+        '`wrangler secret put ALERT_STOP_SECRET --config web/wrangler.staging.jsonc --env=""`',
+      replacement: "`wrangler secret put ALERT_STOP_SECRET --config web/wrangler.staging.jsonc`",
+    },
+    {
+      name: "5. config SESSION_SECRET (#3775)",
+      file: "docs/config.md",
+      target: '`wrangler secret put SESSION_SECRET --config web/wrangler.staging.jsonc --env=""`',
+      replacement: "`wrangler secret put SESSION_SECRET --config web/wrangler.staging.jsonc`",
+    },
+    {
+      name: "6. config <NAME> (#3775)",
+      file: "docs/config.md",
+      target: '`wrangler secret put <NAME> --config web/wrangler.staging.jsonc --env=""`',
+      replacement: "`wrangler secret put <NAME> --config web/wrangler.staging.jsonc`",
+    },
+    {
+      name: "7. jobs-handoff wrapped secret put (#3775)",
+      file: "docs/jobs-handoff.md",
+      target: '`wrangler secret put --config\nwrangler.jobs.jsonc --env=""`',
+      replacement: "`wrangler secret put --config\nwrangler.jobs.jsonc`",
+    },
+    {
+      name: "8. jobs-handoff staging web triggers (#3775)",
+      file: "docs/jobs-handoff.md",
+      target:
+        'npx --no-install wrangler triggers deploy --config web/wrangler.staging.jsonc --env=""',
+      replacement: "npx --no-install wrangler triggers deploy --config web/wrangler.staging.jsonc",
+    },
+    {
+      name: "9. jobs-handoff staging jobs status (#3775)",
+      file: "docs/jobs-handoff.md",
+      target: 'wrangler deployments status --env="" --name two-web-jobs',
+      replacement: "wrangler deployments status",
+    },
+    {
+      name: "10. runbook-alerts staging tail deploy (#3775)",
+      file: "docs/runbook-alerts.md",
+      target: '`npx wrangler deploy --config tail/wrangler.jsonc --env=""`',
+      replacement: "`npx wrangler deploy --config tail/wrangler.jsonc`",
+    },
+  ];
+
+  it.each(removalSites)("refuses removal at $name", ({ file, target, replacement }) => {
+    const original = readFileSync(resolve(repoRoot, file), "utf8");
+    expect(checkMarkdownText(original, file).errors).toEqual([]);
+    const mutated = replaceOnce(original, target, replacement);
+    expect(checkMarkdownText(mutated, file).errors).toHaveLength(1);
+  });
+
+  const refusedCases: Array<[string, string]> = [
+    [
+      "staging web without a target",
+      '`npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$DEPLOY_SHA"`',
+    ],
+    [
+      "staging jobs without a target",
+      '`npx wrangler deploy --config wrangler.jobs.jsonc --tag "$DEPLOY_SHA"`',
+    ],
+    [
+      "staging web without a tag or target",
+      "`npx wrangler deploy --config web/wrangler.staging.jsonc`",
+    ],
+    [
+      "finding 1: --dry-run false",
+      "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run false`",
+    ],
+    ["no --dry-run exemption", "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run`"],
+    [
+      "no --dry-run=true exemption",
+      "`npx wrangler deploy --config tail/wrangler.jsonc --dry-run=true`",
+    ],
+    ["no --help exemption", "`npx wrangler deploy --config tail/wrangler.jsonc --help`"],
+    ["no --version exemption", "`npx wrangler deploy --config tail/wrangler.jsonc --version`"],
+    [
+      "finding 2: cd web && secret put",
+      "`cd web && npx wrangler secret put SESSION_SECRET --config wrangler.staging.jsonc`",
+    ],
+    ["finding 3: triggers deploy --cwd src", "`npx wrangler triggers deploy --cwd src`"],
+    [
+      "finding 4: if ! triggers deploy",
+      "`if ! npx --no-install wrangler triggers deploy; then echo failed; fi`",
+    ],
+    [
+      "finding 5: version-qualified wrangler@4.161.0",
+      "`npx wrangler@4.161.0 deploy --config tail/wrangler.jsonc`",
+    ],
+    [
+      "finding 6: tail with --config and no worker name",
+      "`npx wrangler tail --config tail/wrangler.jsonc --format json`",
+    ],
+    ["finding 6: tail with no worker name", "`npx wrangler tail --format json`"],
+    [
+      "premise 1: bash -c single-quoted wrangler",
+      "```sh\nbash -c 'npx wrangler deploy --config tail/wrangler.jsonc'\n```",
+    ],
+    [
+      "premise 2: eval double-quoted wrangler",
+      '```sh\neval "npx wrangler deploy --config tail/wrangler.jsonc"\n```',
+    ],
+    [
+      "premise 3: sudo -E wrapper",
+      "```sh\nsudo -E npx wrangler deploy --config tail/wrangler.jsonc\n```",
+    ],
+    [
+      "premise 4: xargs pipeline",
+      "```sh\necho x | xargs npx wrangler secret put X --config tail/wrangler.jsonc\n```",
+    ],
+    [
+      "premise 5: node wrangler.js",
+      "```sh\nnode node_modules/wrangler/bin/wrangler.js deploy --config tail/wrangler.jsonc\n```",
+    ],
+    [
+      "premise 6: cd $PWD/web",
+      '```sh\ncd "$PWD/web" && npx wrangler deploy --config wrangler.staging.jsonc\n```',
+    ],
+    [
+      "premise 7: config in variable",
+      '```sh\nC=tail/wrangler.jsonc; npx wrangler deploy --config "$C"\n```',
+    ],
+    [
+      "--name does not exempt deploy",
+      "`npx wrangler deploy --config web/wrangler.staging.jsonc --name two-web-next`",
+    ],
+    [
+      "--name does not exempt triggers deploy",
+      "`npx wrangler triggers deploy --name two-web-next`",
+    ],
+    [
+      "--name does not exempt versions upload",
+      "`npx wrangler versions upload --config wrangler.jsonc --name two-web-next`",
+    ],
+    [
+      "flag in prose outside backticks",
+      'Run `wrangler secret put FOO --config wrangler.jobs.jsonc` plus `--env=""`.',
+    ],
+    ["flag in shell comment", '```sh\nnpx wrangler deploy --config wrangler.jsonc # --env=""\n```'],
+    [
+      "flag inside quoted option value",
+      '```sh\nnpx wrangler deploy --config wrangler.jsonc --message "--env=production"\n```',
+    ],
+    ["flag after --", '```sh\nnpx wrangler deploy --config wrangler.jsonc -- --env=""\n```'],
+    [
+      "flag in another command via &&",
+      '`npx wrangler deploy --config wrangler.jsonc && echo --env=""`',
+    ],
+    [
+      "flag in another command via ;",
+      '```sh\nnpx wrangler deploy --config wrangler.jsonc; echo --env=""\n```',
+    ],
+    [
+      "flag in another command via ||",
+      '```sh\nnpx wrangler deploy --config wrangler.jsonc || echo --env=""\n```',
+    ],
+    [
+      "flag in another command via |",
+      '```sh\nnpx wrangler deploy --config wrangler.jsonc | cat --env=""\n```',
+    ],
+    [
+      "flag on adjacent fenced line",
+      '```sh\nnpx wrangler deploy --config wrangler.jsonc\n--env=""\n```',
+    ],
+    ["invalid -eproduction", "`npx wrangler deploy --config wrangler.jsonc -eproduction`"],
+    ['invalid -e""', '`npx wrangler deploy --config wrangler.jsonc -e""`'],
+    ["invalid -e=", "`npx wrangler deploy --config wrangler.jsonc -e=`"],
+    ['invalid -e=""', '`npx wrangler deploy --config wrangler.jsonc -e=""`'],
+    ["bare --env without value", "`npx wrangler deploy --config wrangler.jsonc --env`"],
+    [
+      "--env followed by another flag",
+      "`npx wrangler deploy --config wrangler.jsonc --env --tag sha`",
+    ],
+    ["bare --name followed by flag", "`npx wrangler rollback abc --name --yes`"],
+    ["fenced bare wrangler deploy", "```sh\nwrangler deploy\n```"],
+    ["inline qualified npx wrangler rollback", "`npx wrangler rollback`"],
+    [
+      "command substitution",
+      "```sh\nout=$(npx wrangler deployments status --config wrangler.jobs.jsonc)\n```",
+    ],
+    [
+      "backtick substitution",
+      "```sh\nout=`npx wrangler versions list --config wrangler.jobs.jsonc`\n```",
+    ],
+    ["wrapped inline command", "Run `npx wrangler secret put\nFOO --config wrangler.jobs.jsonc`."],
+    [
+      "backslash continuation",
+      "```sh\nnpx wrangler deploy \\\n  --config tail/wrangler.jsonc\n```",
+    ],
+    ["double backtick span", "``npx wrangler deploy --config web/wrangler.staging.jsonc``"],
+    [
+      "blockquote fence",
+      "> ```sh\n> npx wrangler secret put TOKEN --config tail/wrangler.jsonc\n> ```",
+    ],
+    ["delete without env or name", "`npx wrangler delete --config wrangler.jobs.jsonc`"],
+    ["deployments view without env or name", "`npx wrangler deployments view dep-1`"],
+    ["versions view without env or name", "`npx wrangler versions view v-1`"],
+    ["versions deploy without env or name", "`npx wrangler versions deploy v-1@100`"],
+    ["versions secret put without env or name", "`npx wrangler versions secret put K`"],
+    ["secret delete without env or name", "`npx wrangler secret delete K`"],
+    ["secret bulk without env or name", "`npx wrangler secret bulk secrets.json`"],
+    ["secret list without env or name", "`npx wrangler secret list`"],
+    ["rollback without env or name", "`npx wrangler rollback abc123`"],
+    [
+      "list-item fenced block with blank line",
+      "- ```sh\n  echo setup\n\n  npx wrangler deploy --config tail/wrangler.jsonc\n  ```",
+    ],
+    [
+      "ordered list-item fenced block",
+      "1. ```sh\n   echo setup\n\n   npx wrangler deploy --config tail/wrangler.jsonc\n   ```",
+    ],
+    [
+      "blockquote list-item fenced block",
+      "> - ```sh\n>   echo setup\n>\n>   npx wrangler deploy --config tail/wrangler.jsonc\n>   ```",
+    ],
+    [
+      "list-item tilde fence",
+      "* ~~~sh\n  echo setup\n\n  npx wrangler deploy --config tail/wrangler.jsonc\n  ~~~",
+    ],
+    [
+      'quoted "wrangler" executable',
+      '```sh\nnpx "wrangler" deploy --config tail/wrangler.jsonc\n```',
+    ],
+    [
+      "single-quoted 'wrangler' executable",
+      "```sh\nnpx 'wrangler' deploy --config tail/wrangler.jsonc\n```",
+    ],
+    [
+      "backslash-escaped wrangler executable",
+      "```sh\nnpx \\wrangler deploy --config tail/wrangler.jsonc\n```",
+    ],
+    [
+      "quoted path to wrangler.js",
+      '```sh\n"$PWD/node_modules/wrangler/bin/wrangler.js" deploy --config tail/wrangler.jsonc\n```',
+    ],
+    [
+      'dynamic --env "$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env "$TARGET"\n```',
+    ],
+    [
+      'dynamic --env="$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env="$TARGET"\n```',
+    ],
+    [
+      'dynamic -e "$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc -e "$TARGET"\n```',
+    ],
+    [
+      'dynamic -e="$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc -e="$TARGET"\n```',
+    ],
+    [
+      "dynamic --env=${TARGET}",
+      "```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=${TARGET}\n```",
+    ],
+    [
+      'dynamic --env="$(cmd)"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env="$(echo staging)"\n```',
+    ],
+    [
+      "dynamic --env=$(cmd)",
+      "```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=$(echo staging)\n```",
+    ],
+    [
+      "dynamic --env=`cmd`",
+      "```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=`echo staging`\n```",
+    ],
+    [
+      'dynamic --env=""$(cmd)',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env=""$(echo staging)\n```',
+    ],
+    [
+      'literal --env="" overridden by dynamic --env "$TARGET"',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc --env="" --env "$TARGET"\n```',
+    ],
+    [
+      'dynamic --name "$WORKER" on rollback',
+      '```sh\nnpx wrangler rollback abc123 --name "$WORKER"\n```',
+    ],
+    [
+      'dynamic --name="$WORKER" on secret put',
+      '```sh\nnpx wrangler secret put KEY --name="$WORKER"\n```',
+    ],
+    ["dynamic positional worker on tail", '```sh\nnpx wrangler tail "$WORKER" --format json\n```'],
+    ['dynamic --env "$TARGET" on tail', '```sh\nnpx wrangler tail --env "$TARGET"\n```'],
+    [
+      'quoted option "--env=" refused as non-plain form',
+      '```sh\nnpx wrangler deploy --config tail/wrangler.jsonc "--env="\n```',
+    ],
+    [
+      "command substitution inside --message caught",
+      '```sh\nnpx wrangler versions upload --env="" --message "$(npx wrangler deploy --config tail/wrangler.jsonc)"\n```',
+    ],
+  ];
+
+  it.each(refusedCases)("refuses %s", (_, markdown) => {
+    const result = checkMarkdownText(markdown, "guide.md");
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatch(/^guide\.md:\d+: /);
+  });
+
+  const validCases: Array<[string, string]> = [
+    ['--env=""', '`npx wrangler deploy --config wrangler.jsonc --env=""`'],
+    ["--env=''", "`npx wrangler deploy --config wrangler.jsonc --env=''`"],
+    ["--env=", "`npx wrangler deploy --config wrangler.jsonc --env=`"],
+    ['--env ""', '`npx wrangler deploy --config wrangler.jsonc --env ""`'],
+    ["--env ''", "`npx wrangler deploy --config wrangler.jsonc --env ''`"],
+    ["--env production", "`npx wrangler deploy --config wrangler.jsonc --env production`"],
+    ['-e ""', '`npx wrangler deploy --config wrangler.jsonc -e ""`'],
+    ["-e ''", "`npx wrangler deploy --config wrangler.jsonc -e ''`"],
+    ["-e production", "`npx wrangler deploy --config wrangler.jsonc -e production`"],
+    ["-e=production", "`npx wrangler deploy --config wrangler.jsonc -e=production`"],
+    ["--env before subcommand", '`npx wrangler --env="" deploy --config wrangler.jsonc`'],
+    ["rollback with --name", "`npx wrangler rollback <ver> --name two-web-next-production --yes`"],
+    ["delete with --name=", "`npx wrangler delete --name=two-web-jobs-preview`"],
+    ["deployments status with --name", "`npx wrangler deployments status --name two-web-next`"],
+    ["deployments list with --name", "`npx wrangler deployments list --name two-web-next --json`"],
+    ["deployments view with --name", "`npx wrangler deployments view dep-1 --name two-web-next`"],
+    ["versions list with --name", "`npx wrangler versions list --name two-web-next`"],
+    ["versions view with --name", "`npx wrangler versions view v-1 --name two-web-next`"],
+    ["versions deploy with --name", "`npx wrangler versions deploy v-1@100 --name two-web-next`"],
+    ["secret put with --name", "`npx wrangler secret put K --name two-web-next`"],
+    ["versions secret put with --name", "`npx wrangler versions secret put K --name two-web-next`"],
+    [
+      "tail with positional worker and quoted separators",
+      '`npx wrangler tail two-web-next-alerts --search \'"delivery":"ops.alert.;|&\'`',
+    ],
+    ["bare prose wrangler deploy", "Use `wrangler deploy` after review."],
+    ["bare prose wrangler secret put", "Set with `wrangler secret put`."],
+    ["bare prose wrangler triggers deploy", "Avoid `wrangler triggers deploy` on prod."],
+    ["bare prose wrangler rollback", "Run `wrangler rollback` for code only."],
+    ["bare prose wrangler tail", "Stream logs with `wrangler tail`."],
+    ["non-worker subcommand whoami", "`npx wrangler whoami`"],
+    ["non-worker subcommand queues", "`npx wrangler queues info two-sync-event`"],
+    ["non-worker subcommand dev", "`npx wrangler dev --local`"],
+    ["commented fenced command", "```sh\n# wrangler deploy --config tail/wrangler.jsonc\n```"],
+    ["config filename mention", "Edit `wrangler.jsonc` carefully."],
+    [
+      'list-item fenced block with --env=""',
+      '- ```sh\n  echo setup\n\n  npx wrangler deploy --config tail/wrangler.jsonc --env=""\n  ```',
+    ],
+    [
+      'backtick command substitution with valid --env=""',
+      '```sh\nout=`npx wrangler deployments status --config wrangler.jobs.jsonc --env=""`\n```',
+    ],
+    [
+      'command substitution $() with valid --env=""',
+      '```sh\nout=$(npx wrangler deployments status --config wrangler.jobs.jsonc --env="")\n```',
+    ],
+    [
+      "rollback with placeholder --name <worker>",
+      "`npx wrangler rollback <previous-id> --name <worker>`",
+    ],
+    [
+      'quoted "wrangler" with literal --env=""',
+      '```sh\nnpx "wrangler" deploy --config tail/wrangler.jsonc --env=""\n```',
+    ],
+  ];
+
+  it.each(validCases)("allows %s", (_, markdown) => {
+    expect(checkMarkdownText(markdown, "guide.md").errors).toEqual([]);
+  });
+
+  it("exits 0 on clean input, 1 on violation, and 2 on invalid args", () => {
+    const root = makeTempDir();
+    const okFile = join(root, "docs/ok.md");
+    const badFile = join(root, "docs/bad.md");
+    mkdirSync(dirname(okFile), { recursive: true });
+    writeFileSync(okFile, '`npx wrangler deploy --config tail/wrangler.jsonc --env=""`\n');
+    writeFileSync(badFile, "`npx wrangler deploy --config tail/wrangler.jsonc`\n");
+
+    const ok = spawnSync(process.execPath, [scriptPath, "--root", root, okFile], {
+      cwd: dirname(root),
+      encoding: "utf8",
+    });
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toMatch(/^wrangler-guide-env: ok \(1 files, 1 commands\)/);
+
+    const bad = spawnSync(process.execPath, [scriptPath, "--root", root, badFile], {
+      cwd: join(root, "docs"),
+      encoding: "utf8",
+    });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toMatch(/^wrangler-guide-env: docs\/bad\.md:1:/);
+
+    const invalid = spawnSync(process.execPath, [scriptPath, "--bad-flag"], { encoding: "utf8" });
+    expect(invalid.status).toBe(2);
+    expect(invalid.stderr).toMatch(/^wrangler-guide-env: error:/);
+  });
+});

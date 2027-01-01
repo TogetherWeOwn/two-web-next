@@ -5,10 +5,13 @@ import { parse } from "@babel/parser";
 import traverse from "@babel/traverse";
 import type { Identifier } from "@babel/types";
 import { describe, expect, it } from "vitest";
+import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import {
   JOURNEY_TTL_SECONDS as JOIN_JOURNEY_TTL_SECONDS,
   STATE_TTL_SECONDS as JOIN_STATE_TTL_SECONDS,
 } from "../src/join/route-shared";
+import { accountGameListsEnabled } from "../src/games/account-list-route";
+import { GUEST_GAMES_TTL_SECONDS } from "../src/games/guest-games-route";
 import { THROTTLE_COUNTER_RETENTION_MINUTES } from "../src/join/service";
 import { MEMBER_ACCESS_LOG_RETENTION_DAYS } from "../src/jobs/constants";
 import {
@@ -96,7 +99,21 @@ function sourceFiles(dir: string): string[] {
 type Claim = { label: string; anchor: string; phrase: string; pin: string };
 
 const COOKIES = "Secure cookies protect sign-in";
+const GAME_LIST_EXPIRY =
+  "Wishlist entries and saved game editions are eligible for automatic removal";
 const CLAIMS: Claim[] = [
+  {
+    label: "Saved edition browser cookie",
+    anchor: "Each saved edition uses a signed cookie",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86_400} days`,
+    pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
+  },
+  {
+    label: "Game list inactivity",
+    anchor: GAME_LIST_EXPIRY,
+    phrase: `you have gone more than ${ACCOUNT_GAME_RETENTION_MONTHS} months without signing in`,
+    pin: "ACCOUNT_GAME_RETENTION_MONTHS, src/jobs/retention.ts",
+  },
   {
     label: "Rate-limit counters",
     anchor: "Counters used to limit requests",
@@ -135,6 +152,12 @@ const CLAIMS: Claim[] = [
     anchor: "of join attempts, raw presence",
     phrase: `${JOIN_ATTEMPT_RETENTION_MONTHS} months of join attempts`,
     pin: "JOIN_ATTEMPT_RETENTION_MONTHS, src/jobs/retention.ts",
+  },
+  {
+    label: "Latest sign-in date",
+    anchor: "We keep the date of your latest sign-in",
+    phrase: `${ACCOUNT_GAME_RETENTION_MONTHS} months without a sign-in`,
+    pin: "ACCOUNT_GAME_RETENTION_MONTHS, src/jobs/retention.ts",
   },
   {
     label: "Price alerts",
@@ -190,6 +213,7 @@ const PINNED_COOKIE_LIFETIMES = [
   "STATE_TTL_SECONDS",
   "JOURNEY_TTL_SECONDS",
   "WRITE_RECOVERY_TTL_SECONDS",
+  "GUEST_GAMES_TTL_SECONDS",
 ];
 
 function cookieCalls(text: string): string[] {
@@ -212,6 +236,7 @@ const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route-shared.ts"],
   JOURNEY_TTL_SECONDS: ["src/join/route-shared.ts", "src/return-journey.ts"],
   WRITE_RECOVERY_TTL_SECONDS: ["src/write-recovery.tsx"],
+  GUEST_GAMES_TTL_SECONDS: ["src/games/guest-games-route.ts"],
 };
 
 type ImportEntry = { local: string; imported: string; source: string };
@@ -482,6 +507,19 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     expect(offenders, "every cookie lifetime in src must be one of the pinned constants").toEqual(
       [],
     );
+  });
+
+  it("keeps saved-edition cookies off in production until the policy states their lifetime", () => {
+    const { vars } = readWranglerConfig(read("web/wrangler.production.jsonc"));
+    // The file cannot show IGDB_GAMES_ENABLED: ci/production-kit-config.mjs leaves it to the live
+    // Worker. Assume it is on, or this guard never fires.
+    const enabled = (flags: Record<string, string>) =>
+      accountGameListsEnabled({ ...vars, ...flags, IGDB_GAMES_ENABLED: "true" });
+    const activation = { STEAM_LINKING_ENABLED: "true", ACCOUNT_GAME_LISTS_ENABLED: "true" };
+    expect(enabled(activation), "these two flags turn it on").toBe(true);
+
+    const stated = mentions(POLICY_MARKDOWN, `${GUEST_GAMES_TTL_SECONDS / 86_400} days`);
+    expect(enabled({}) && !stated, "state the 365 days in the policy first").toBe(false);
   });
 
   it.each([

@@ -59,6 +59,7 @@ import { KIT_STEAM_ROUTES, steamLinkingOrigin } from "../../src/steam/routes";
 import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAccountGameListFamily } from "../../src/games/account-list-route";
+import { kitGuestGamesFamily } from "../../src/games/guest-games-route";
 import { kitAlertStopFamily } from "../../src/games/alert-stop";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, KIT_AUTH_ROUTES } from "#lib/server/auth.ts";
@@ -109,6 +110,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       KIT_PUBLIC_TOOLS_FAMILY,
       kitSteamSyncFamily(env),
       kitAccountGameListFamily(env),
+      kitGuestGamesFamily(env),
       kitAlertStopFamily(env),
       {
         flag: "true",
@@ -230,6 +232,10 @@ const serveLive: Handle = async ({ event, resolve }) =>
 const serveVisitor = sequence(admitCapture, serveLive, observeResponse, dispatchWithSecurity);
 
 export const handle: Handle = ({ event, resolve }) => {
+  const request = event.platform?.assetMiss;
+  if (request && !event.isSubRequest) {
+    return serveVisitor({ event: { ...event, request, url: new URL(request.url) }, resolve });
+  }
   const site = pendingSitePage(event.request);
   if (!site) return serveVisitor({ event, resolve });
   Object.assign(event.locals, site.locals, { sitePage: site.page });

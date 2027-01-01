@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,9 +16,25 @@ import { fileURLToPath } from "node:url";
 import { runGate } from "../../ci/check-staging-journeys.mjs";
 import { formatLedgerMarkdown, summarizeJourneys } from "./journey-ledger.mjs";
 
-function reportWith(specs) {
+function reportWith(specs, config = {}) {
+  const stats = { expected: 0, skipped: 0, unexpected: 0, flaky: 0 };
+  const projects = new Map([["chromium", { id: "chromium", name: "chromium", repeatEach: 1 }]]);
+  for (const [index, spec] of specs.entries()) {
+    spec.id ??= String(index);
+    if (!Array.isArray(spec.tests)) continue;
+    for (const test of spec.tests) {
+      if (test) {
+        test.projectId ??= test.projectName ?? "default";
+        projects.set(test.projectId, { id: test.projectId, name: test.projectName, repeatEach: 1 });
+      }
+      const status = test?.status;
+      stats[Object.hasOwn(stats, status) ? status : "unexpected"]++;
+    }
+  }
   return {
     suites: [{ title: "e2e/staging/auth.spec.ts", file: "e2e/staging/auth.spec.ts", specs }],
+    config: { ...config, projects: [...projects.values()] },
+    stats,
   };
 }
 
@@ -190,12 +214,14 @@ test("unexpected flaky fails closed and is not counted as a clean pass", () => {
 });
 
 test("nested suites are still collected for expected journeys", () => {
+  const input = reportWith([passingSpec()]);
   const summary = summarizeJourneys({
+    ...input,
     suites: [
       {
         title: "outer",
         specs: [],
-        suites: [{ title: "inner", specs: [passingSpec()] }],
+        suites: [{ title: "inner", specs: input.suites[0].specs }],
       },
     ],
   });
@@ -517,25 +543,6 @@ test("a backslash before a pipe stays one escaped cell", () => {
   assert.equal((row ?? "").split(/(?<!\\)\|/).length, 6);
 });
 
-test("the always-run ledger upload ships only derived files, never the raw report", () => {
-  const workflow = readFileSync(
-    new URL("../../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
-  );
-  const step = workflow
-    .split(/\n {6}- name: /)
-    .find((s) => s.startsWith("Journey ledger artifact"));
-  assert.ok(step, "Journey ledger artifact step exists");
-  assert.doesNotMatch(step, /if: always\(\)/);
-  assert.match(
-    step,
-    /if: \$\{\{ !cancelled\(\) && \(steps\.scrub\.outcome == 'skipped' \|\| steps\.scrub\.outputs\.swept == 'true'\) \}\}/,
-  );
-  assert.doesNotMatch(step, /staging-journeys\.json/);
-  assert.match(step, /staging-journey-ledger\.json/);
-  assert.match(step, /staging-journey-ledger\.md/);
-});
-
 function statusSpec(title, status) {
   return {
     title,
@@ -832,76 +839,6 @@ test("gate removes whole URLs and host cookie values on every diagnostic path an
   }
 });
 
-test("both artifact uploads have exactly the derived ledger and identity paths", () => {
-  const workflow = readFileSync(
-    new URL("../../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
-  );
-  const uploads = workflow
-    .split(/\n {6}- name: /)
-    .filter((step) => step.includes("uses: actions/upload-artifact@"));
-  const ledgers = uploads.filter((step) => step.includes("staging-journey-ledger.json"));
-  assert.equal(ledgers.length, 2);
-  for (const step of ledgers) {
-    const pathBlock = step.match(/\n {10}path: \|\n([\s\S]*?)(?=\n {0,10}\S|$)/)?.[1];
-    assert.ok(pathBlock, "upload must use an explicit path list");
-    assert.deepEqual(
-      pathBlock
-        .split("\n")
-        .map((path) => path.trim())
-        .filter(Boolean),
-      [
-        "test-results/staging-journey-ledger.json",
-        "test-results/staging-journey-ledger.md",
-        "staging-identity/critical.before.json",
-        "staging-identity/critical.after.json",
-      ],
-      "no raw directories, extra files or globs may be uploaded",
-    );
-  }
-  const passive = uploads.filter((step) => !step.includes("staging-journey-ledger.json"));
-  assert.equal(passive.length, 1, "only the passive ledger upload stands beside the pair");
-  assert.match(passive[0], /^Staging passive ledger artifact\n/);
-  assert.match(passive[0], /\n {10}path: passive\/\n/);
-  assert.match(passive[0], /\n {10}if-no-files-found: warn\n/);
-  assert.doesNotMatch(passive[0], /secrets\./);
-});
-
-test("flaky evidence uploads only via the scrubbed failure path, never raw before scrub", () => {
-  const workflow = readFileSync(
-    new URL("../../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
-  );
-  const steps = workflow.split(/\n {6}- name: /);
-  const scrub = steps.find((s) => s.startsWith("Scrub QA token from failure artifacts"));
-  assert.ok(scrub, "scrub step exists");
-  assert.match(scrub, /if: failure\(\)/, "scrub runs when the gate fails (flaky exits 1)");
-  const failure = steps.find((s) =>
-    s.startsWith("Failure traces and report (sanitized ledger only)"),
-  );
-  assert.ok(failure, "failure upload step exists");
-  assert.match(
-    failure,
-    /if: failure\(\) && steps\.scrub\.outputs\.swept == 'true'/,
-    "failure upload waits for a swept tree",
-  );
-  assert.match(failure, /staging-journey-ledger\.json/);
-  assert.match(failure, /staging-journey-ledger\.md/);
-  assert.doesNotMatch(failure, /staging-journeys\.json|playwright-report\/|trace\.zip|\.html/i);
-  const gateStep = steps.find((s) => s.startsWith("Journey ledger (pass/skip/fail accounting)"));
-  assert.ok(gateStep, "journey ledger gate exists");
-  assert.match(gateStep, /QA_AUTH_TOKEN: \$\{\{ secrets\.QA_AUTH_TOKEN \}\}/);
-  const ledgerStep = steps.find((s) => s.startsWith("Journey ledger artifact"));
-  assert.ok(ledgerStep, "ledger artifact step exists");
-  assert.match(ledgerStep, /staging-journey-ledger\.json/);
-  assert.match(ledgerStep, /staging-journey-ledger\.md/);
-  assert.doesNotMatch(
-    ledgerStep,
-    /staging-journeys\.json|playwright-report\/|test-results\/$|trace\.zip|\.html/i,
-    "ledger artifact never ships raw reports, traces, or HTML",
-  );
-});
-
 test("expected, failed, skipped and unknown keep explicit reasons and exit codes", () => {
   const failedSpec = {
     title: "failed journey",
@@ -956,7 +893,7 @@ test("gate exit 2 on unreadable, empty and all-skipped reports", () => {
   }
   for (const [label, report] of [
     ["empty-object", {}],
-    ["empty-suites", { suites: [] }],
+    ["empty-suites", { ...reportWith([]), suites: [] }],
   ]) {
     const paths = gateScratch(`journey-gate-empty-${label}-`);
     writeReport(paths.reportPath, report);
@@ -966,7 +903,8 @@ test("gate exit 2 on unreadable, empty and all-skipped reports", () => {
     const ledger = JSON.parse(readFileSync(paths.ledgerJsonPath, "utf8"));
     assert.equal(ledger.verdict, "empty");
     assert.match(readFileSync(paths.ledgerMdPath, "utf8"), /LOUD EMPTY/);
-    assert.match(streams.err, /LOUD ALL-SKIPPED/);
+    if (label === "empty-object") assertDiagnostic(ledger, "report_invalid_shape");
+    else assert.match(streams.err, /LOUD ALL-SKIPPED/);
   }
   {
     const paths = gateScratch("journey-gate-all-skipped-");
@@ -1102,11 +1040,20 @@ function diagnosticRun(
     env = {},
     help = false,
     splitOutputs = false,
+    defaultPaths = false,
+    stepSummary,
     reportName,
   } = {},
 ) {
   const paths = gateScratch("journey-diagnostic-acceptance-");
   t.after(() => rmSync(paths.dir, { recursive: true, force: true }));
+  if (defaultPaths) {
+    const output = join(paths.dir, "test-results");
+    mkdirSync(output);
+    paths.reportPath = join(output, "staging-journeys.json");
+    paths.ledgerJsonPath = join(output, "staging-journey-ledger.json");
+    paths.ledgerMdPath = join(output, "staging-journey-ledger.md");
+  }
   if (reportName) paths.reportPath = join(paths.dir, reportName);
   if (splitOutputs) {
     paths.ledgerJsonPath = join(paths.dir, "json", "ledger.json");
@@ -1114,6 +1061,7 @@ function diagnosticRun(
   }
   if (directory) mkdirSync(paths.reportPath);
   else if (!missing) writeFileSync(paths.reportPath, raw ?? JSON.stringify(report));
+  if (stepSummary !== undefined) writeFileSync(paths.stepSummaryPath, stepSummary);
   const fencePath = join(paths.dir, "effect-fence.cjs");
   const effectsPath = join(paths.dir, "unexpected-effects.txt");
   writeFileSync(
@@ -1134,16 +1082,18 @@ require('node:net').Socket.prototype.connect = deny;
 require('node:module').syncBuiltinESMExports();
 `,
   );
-  const args = help
-    ? ["--help"]
-    : [
-        "--report",
-        paths.reportPath,
-        "--out-json",
-        paths.ledgerJsonPath,
-        "--out-md",
-        paths.ledgerMdPath,
-      ];
+  const args = [];
+  if (help) args.push("--help");
+  else if (!defaultPaths) {
+    args.push(
+      "--report",
+      paths.reportPath,
+      "--out-json",
+      paths.ledgerJsonPath,
+      "--out-md",
+      paths.ledgerMdPath,
+    );
+  }
   const child = spawnSync(process.execPath, ["--require", fencePath, diagnosticCli, ...args], {
     cwd: paths.dir,
     encoding: "utf8",
@@ -1193,6 +1143,91 @@ function diagnosticReceipt(run) {
   );
   return { ledger, json, markdown, step };
 }
+
+test("CLI defaults write only derived ledger files beside the original report", (t) => {
+  const raw = JSON.stringify({
+    ...reportWith([passingSpec()], { fixture: "raw-report-canary" }),
+  });
+  const run = diagnosticRun(t, {
+    raw,
+    defaultPaths: true,
+    env: { GITHUB_STEP_SUMMARY: undefined },
+  });
+  assert.equal(run.status, 0);
+  assert.deepEqual(readdirSync(run.paths.dir).sort(), ["effect-fence.cjs", "test-results"]);
+  assert.deepEqual(readdirSync(join(run.paths.dir, "test-results")).sort(), [
+    "staging-journey-ledger.json",
+    "staging-journey-ledger.md",
+    "staging-journeys.json",
+  ]);
+  assert.equal(readFileSync(run.paths.reportPath, "utf8"), raw);
+  const json = readFileSync(run.paths.ledgerJsonPath, "utf8");
+  const markdown = readFileSync(run.paths.ledgerMdPath, "utf8");
+  assert.equal(JSON.parse(json).verdict, "pass");
+  assert.match(markdown, /Verdict: \*\*pass\*\*/);
+  assert.doesNotMatch([json, markdown, run.stdout, run.stderr].join("\n"), /raw-report-canary/);
+});
+
+test("CLI explicit paths emit exactly two receipts and append the optional step summary", (t) => {
+  const stepSummary = "Previous step\n";
+  const run = diagnosticRun(t, {
+    report: reportWith([passingSpec()]),
+    splitOutputs: true,
+    stepSummary,
+  });
+  assert.equal(run.status, 0);
+  const { ledger, markdown, step } = diagnosticReceipt(run);
+  assert.equal(ledger.verdict, "pass");
+  assert.equal(step, `${stepSummary}\n${markdown}`);
+  assert.deepEqual(readdirSync(run.paths.dir, { recursive: true }).sort(), [
+    "effect-fence.cjs",
+    "json",
+    join("json", "ledger.json"),
+    "markdown",
+    join("markdown", "ledger.md"),
+    "staging-journeys.json",
+    "step-summary.md",
+  ]);
+});
+
+test("CLI flaky receipts and diagnostics withhold raw failure evidence", (t) => {
+  const flaky = flakySpec(
+    "flaky journey",
+    `First timeout: ${diagnosticCanary}\nraw-call-log-canary`,
+  );
+  const attempt = flaky.tests[0].results[0];
+  attempt.error.stack = "raw-stack-canary";
+  attempt.attachments = [
+    { name: "trace", path: "raw-trace-canary.zip" },
+    { name: "report", path: "raw-html-canary.html" },
+  ];
+  const raw = JSON.stringify(reportWith([flaky]));
+  const run = diagnosticRun(t, { raw });
+  assert.equal(run.status, 1);
+  assert.deepEqual(readdirSync(run.paths.dir).sort(), [
+    "effect-fence.cjs",
+    "staging-journey-ledger.json",
+    "staging-journey-ledger.md",
+    "staging-journeys.json",
+    "step-summary.md",
+  ]);
+  assert.equal(readFileSync(run.paths.reportPath, "utf8"), raw);
+  const { ledger, json, markdown, step } = diagnosticReceipt(run);
+  assert.equal(ledger.verdict, "fail");
+  assert.deepEqual(ledger.counts, { total: 1, passed: 0, failed: 1, skipped: 0, flaky: 1 });
+  assert.equal(ledger.journeys[0].status, "flaky");
+  assert.equal(ledger.journeys[0].reason, "First timeout: [redacted token]");
+  for (const output of [json, markdown, step, run.stdout]) {
+    assert.match(output, /First timeout: \[redacted token\]/);
+  }
+  for (const output of [json, markdown, step, run.stdout, run.stderr]) {
+    assert.doesNotMatch(
+      output,
+      /fixture-diagnostic-canary|raw-(?:call-log|stack|trace|html)-canary/,
+      "raw failure evidence must stay in the input report",
+    );
+  }
+});
 
 for (const [label, specs, verdict, exit, counts] of [
   ["clean", [passingSpec()], "pass", 0, diagnosticCounts],
@@ -1439,9 +1474,8 @@ test("diagnostic acceptance: global errors emit only safe fields, never raw repo
   };
   const run = diagnosticRun(t, {
     report: {
-      ...reportWith([passingSpec()]),
+      ...reportWith([passingSpec()], { private: "fixture-config-canary" }),
       errors: [rawError],
-      config: { private: "fixture-config-canary" },
     },
   });
   assert.equal(run.status, 1);
