@@ -20,8 +20,9 @@ const version = (n) => `${String(n).padStart(8, "0")}-1111-4111-8111-11111111111
 const PREV = version(1);
 const NEW = version(2);
 const VALUE = "synthetic-session-secret-0123456789";
-const updateId = (msAgo = 0) =>
-  new Date(Date.now() - msAgo).toISOString().replace(/[-:]|\.\d+/g, "");
+// Read once, so two IDs never become equal because the tests between them took long.
+const LOADED = Date.now();
+const updateId = (msAgo = 0) => new Date(LOADED - msAgo).toISOString().replace(/[-:]|\.\d+/g, "");
 const ID = updateId(60_000);
 const LATER_ID = updateId();
 const stored = (secrets, id = ID) => JSON.stringify({ UPDATE_ID: id, ...secrets });
@@ -659,6 +660,34 @@ describe("the history of uploads", () => {
   const serve = (...ids) => [
     { created_on: "1", versions: ids.map((version_id) => ({ version_id })) },
   ];
+  const serveWithShares = (shares) => [
+    {
+      created_on: "1",
+      versions: Object.entries(shares).map(([version_id, percentage]) => ({
+        version_id,
+        percentage,
+      })),
+    },
+  ];
+
+  it.each(["old", "unlisted"])("ignores a zero-traffic entry for %s", (inactive) => {
+    const deployments = serveWithShares({ [inactive]: 0, failed: 100 });
+    expect(() => assertHistory([[upload("old"), failed], deployments], false)).not.toThrow();
+  });
+
+  it("still blocks an ordinary deploy when the older version serves traffic", () => {
+    const deployments = serveWithShares({ old: 5, failed: 95 });
+    expect(() => assertHistory([[upload("old"), failed], deployments], false)).toThrow(
+      "an earlier rotation of SESSION_SECRET is not live at 100%",
+    );
+  });
+
+  it("rejects a deployment with no version serving traffic", () => {
+    const deployments = serveWithShares({ failed: 0 });
+    expect(() => assertHistory([[failed], deployments], false)).toThrow(
+      "the live version is not readable",
+    );
+  });
 
   it.each([
     ["the live version is not listed", [upload("new")], serve("gone")],

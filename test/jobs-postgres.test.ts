@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { SQL, type SQLWrapper, sql as query } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
+import * as adminSchema from "../src/db/admin-schema";
 import { databaseOptions, installPerRequestStatementBound } from "../src/db/connection";
 import * as schema from "../src/db/schema";
 import { listGameUpcoming } from "../src/events/reads";
@@ -16,6 +17,7 @@ import { accountGameLists } from "../src/games/account-lists";
 import { GAMES_PRESETS, type GamesFilters } from "../src/games/browse-filters";
 import {
   type CardOffer,
+  type DealStoreSlug,
   gameCardOffers,
   listPublishedGameThemes,
   loadCatalogDeals,
@@ -35,6 +37,7 @@ import { handleIgdbScheduled } from "../src/games/igdb-job";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliate";
 import { recordStorePrices } from "../src/games/deal-prices";
+import { readDealsHub } from "../src/games/deals-hub";
 import { discoveryDealCards } from "../src/games/gda-read";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
 import { type SteamPopularity, steamPopularity } from "../src/games/worldwide-popularity";
@@ -1219,6 +1222,217 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await isolated.dispose();
     }
   });
+
+  it("filters Deals hub and merchant candidates before the offer limits", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const { client } = isolated;
+    try {
+      await client`
+        insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at) values
+          (9300100, 'filter-early', 'A Filter Fixture', true, now(), now() + interval '1 day'),
+          (9300101, 'filter-late', 'Z Filter Fixture', true, now(), now() + interval '1 day')`;
+      await client`
+        insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url,
+          observed_at, valid_until, is_discounted, historical_low_cents, is_historical_low)
+        select lpad(n::text, 32, '0')::uuid, 9300100, 'steam', n::text, 'USD', 1999,
+          'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true, 999, false
+        from generate_series(1, 1000) n
+        union all
+        select lpad(n::text, 32, '0')::uuid, 9300101, store, n::text, currency, price,
+          case when store = 'steam' then 'https://store.steampowered.com/app/1'
+            else 'https://www.humblebundle.com/store/example-game' end,
+          now() + observed * interval '1 minute', now() + expiry * interval '1 minute',
+          discounted, case when low then price else null end, low
+        from (values
+          (1001, 'steam', 'USD', 29, true, true, -1, 60),
+          (1002, 'steam', 'USD', 30, true, true, -1, 60),
+          (1003, 'steam', 'EUR',  0, false, true, -1, 60),
+          (1004, 'steam', 'USD',  0, false, false, -1, 60),
+          (1005, 'humble-bundle', 'USD', 0, false, true, -1, 60),
+          (1006, 'humble-bundle', 'USD', 29, true, false, -1, 60),
+          (1007, 'steam', 'USD',  0, false, true, -60, -1),
+          (1008, 'steam', 'USD',  0, false, true, 1, 60),
+          (1009, 'steam', 'USD', 29, false, true, -1, 60)
+        ) as offers(n, store, currency, price, discounted, low, observed, expiry)`;
+      await client`analyze game_deals`;
+      await client`analyze games`;
+
+      const logQuery = vi.fn<(statement: string, params: unknown[]) => void>();
+      const db = drizzle(client, { schema: { ...schema, ...adminSchema }, logger: { logQuery } });
+      const bindings = { ...env, ADMIN_DB: db, GDA_ENABLED: "false" };
+      async function measure({
+        store,
+        free = false,
+        low = false,
+        max,
+      }: {
+        store?: DealStoreSlug;
+        free?: boolean;
+        low?: boolean;
+        max?: number;
+      } = {}) {
+        logQuery.mockClear();
+        const { deals } = await readDealsHub(
+          bindings,
+          { route: "/deals", requestId: undefined },
+          store,
+          undefined,
+          free,
+          low,
+          max,
+        );
+        expect(logQuery).toHaveBeenCalledTimes(1);
+        const [statement, params] = logQuery.mock.calls[0]!;
+        const [row] = await client.unsafe<{ "QUERY PLAN": [{ Plan: HubPlanNode }] }[]>(
+          `EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ${statement}`,
+          params as postgres.ParameterOrJSON<never>[],
+        );
+        const plan = row!["QUERY PLAN"][0].Plan;
+        return {
+          ids: deals.map(({ id }) => Number(id.slice(-12))),
+          rows: plan["Actual Rows"],
+          windowRows: windowInputRows(plan),
+        };
+      }
+
+      const firstIds = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+      expect(await measure()).toEqual({
+        ids: [1005, 1, 1006, ...firstIds(98).slice(1)],
+        rows: 100,
+        windowRows: 102,
+      });
+      expect(await measure({ store: "steam" })).toEqual({
+        ids: firstIds(100),
+        rows: 100,
+        windowRows: undefined,
+      });
+      expect.soft(await measure({ low: true })).toEqual({
+        ids: [1005, 1001, 1002, 1003],
+        rows: 4,
+        windowRows: 4,
+      });
+      expect.soft(await measure({ store: "steam", low: true })).toEqual({
+        ids: [1001, 1002, 1003],
+        rows: 3,
+        windowRows: undefined,
+      });
+      expect(await measure({ free: true })).toEqual({
+        ids: [1005, 1003, 1004],
+        rows: 3,
+        windowRows: 3,
+      });
+      expect(await measure({ store: "steam", free: true })).toEqual({
+        ids: [1003, 1004],
+        rows: 2,
+        windowRows: undefined,
+      });
+      expect(await measure({ max: 29 })).toEqual({
+        ids: [1005, 1001, 1006, 1004],
+        rows: 4,
+        windowRows: 4,
+      });
+      expect.soft(await measure({ low: true, max: 29 })).toEqual({
+        ids: [1005, 1001],
+        rows: 2,
+        windowRows: 2,
+      });
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it.each([
+    [undefined, false],
+    ["steam", false],
+    [undefined, true],
+    ["steam", true],
+  ] as const)(
+    "refills recorded lows after newer GDA quotes clear claims (store: %s, expiry between pages: %s)",
+    async (store, expireFirst) => {
+      const firstLow = expireFirst ? 101 : 102;
+      const { client, db, dispose } = await createJobsFixture(process.env.DATABASE_URL!);
+      onTestFinished(dispose);
+      await client`
+        insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
+        values (9300200, 'quote-refill', 'Quote Refill Fixture', true, now(), now() + interval '1 day')`;
+      await client`
+        insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url,
+          observed_at, valid_until, is_discounted, historical_low_cents, is_historical_low)
+        select lpad(n::text, 32, '0')::uuid, 9300200, 'steam', n::text, 'USD', 999,
+          'https://store.steampowered.com/app/' || n,
+          now() - interval '1 hour', now() + interval '4 days', true, 999, true
+        from generate_series(1, 202) n`;
+
+      const checkedAt = new Date(Date.now() - 60_000).toISOString();
+      const repricedAt = new Date(Date.parse(checkedAt) - 60_000).toISOString();
+      const batches: string[][] = [];
+      const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.href.split("?")[0] !== "https://gda.invalid/v1/prices/steam") {
+          throw new Error("Unexpected request in the GDA fixture");
+        }
+        const ids = url.searchParams.get("ids")!.split(",");
+        batches.push(ids);
+        if (expireFirst && batches.length === 1) {
+          // Place expiry strictly between the two SELECTs without relying on a sleep.
+          await client`update game_deals set valid_until = statement_timestamp()
+            where igdb_id = 9300200 and offer_key = '1'`;
+        }
+        return Response.json({
+          store: "steam",
+          region: "us",
+          items: ids.map((productId) => ({
+            store: "steam",
+            productId,
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt: Number(productId) < firstLow ? repricedAt : checkedAt,
+                price: {
+                  currency: "USD",
+                  exponent: 2,
+                  initialMinor: 2499,
+                  finalMinor: Number(productId) < firstLow ? 1499 : 999,
+                },
+              },
+            ],
+          })),
+        });
+      });
+      onTestFinished(() => fetcher.mockRestore());
+
+      const bindings = {
+        ...env,
+        ADMIN_DB: db,
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.invalid",
+        GDA_API_KEY: "fixture",
+      };
+      const { deals, expiring } = await readDealsHub(
+        bindings,
+        { route: "/deals", requestId: undefined },
+        store,
+        new Request("https://example.test/deals?price=low"),
+        false,
+        true,
+      );
+      expect(batches[0]).toHaveLength(100);
+      expect(deals).toHaveLength(100);
+      expect(deals.map(({ id }) => Number(id.slice(-12)))).toEqual(
+        Array.from({ length: 100 }, (_, index) => firstLow + index),
+      );
+      expect(deals.every(({ isHistoricalLow, amount }) => isHistoricalLow && amount === 9.99)).toBe(
+        true,
+      );
+      expect(batches.map(({ length }) => length)).toEqual(expireFirst ? [100, 100] : [100, 100, 2]);
+      expect(expiring).toContainEqual(
+        expect.objectContaining({
+          validUntil: new Date(Date.parse(repricedAt) + 72 * 3_600_000).toISOString(),
+        }),
+      );
+    },
+  );
 
   it("caps a store page in title and offer ID order after filtering for verified deals", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);

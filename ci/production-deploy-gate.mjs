@@ -12,7 +12,7 @@ import {
   PROMOTION_SOAK_MS,
   stagingRunsSinceCommit,
 } from "./resolve-promotion-sha.mjs";
-import { requireSuccessfulCi, requireSuccessfulMainPushCi } from "./staging-deploy-gate.mjs";
+import { requireSuccessfulCi } from "./staging-deploy-gate.mjs";
 import { validateStagingIdentityPair } from "./staging-provenance.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 import { readResponseJson } from "../lib/response-body.mjs";
@@ -68,7 +68,9 @@ export function assertProductionHold(env, { nowMs = Date.now() } = {}) {
     );
   }
   const holdMs = Date.parse(raw);
-  if (!Number.isFinite(holdMs)) {
+  // Date.parse can roll an impossible date into the next month and treat the hold as expired.
+  const day = raw.slice(0, 10);
+  if (!Number.isFinite(holdMs) || new Date(day).toISOString().slice(0, 10) !== day) {
     throw new Error(
       "PRODUCTION_HOLD_UNTIL is not a valid UTC timestamp; clear it to resume promotion",
     );
@@ -1387,28 +1389,6 @@ export async function checkProductionGate(env, fetchEnvironment = fetch, options
   }
   const autoApprove = autoApproveEnabled(env);
   assertProductionProtection(await readProductionEnvironment(response), { autoApprove });
-  if (rollback && options.beforeScriptsCheckout) {
-    const sha = env.DEPLOY_SHA;
-    const requireAncestor = (base, head, refusal) =>
-      checkPromotionAncestry(
-        { ...env, INPUT_SHA: "", LIVE_SHA: base, DEPLOY_SHA: head },
-        { fetchImpl: fetchEnvironment, refusal },
-      );
-    await requireAncestor(
-      sha,
-      env.GITHUB_SHA,
-      "Rollback scripts ref is not an ancestor of the protected main dispatch",
-    );
-    await requireAncestor(
-      "77de045d40bcf597dce813ce62b8de69029b2412",
-      sha,
-      "Rollback scripts ref predates the supported rollback tooling (#1991)",
-    );
-    return requireSuccessfulMainPushCi(
-      { repository: env.GITHUB_REPOSITORY, sha },
-      { token: env.GITHUB_TOKEN, fetchImpl: fetchCi },
-    );
-  }
   checkoutSha ??= currentCheckoutSha();
   const ci = await requireSuccessfulCi(
     {
@@ -1434,28 +1414,6 @@ export async function checkProductionGate(env, fetchEnvironment = fetch, options
     { token: env.GITHUB_TOKEN, fetchImpl: fetchCi, allowManual: explicitSelection(env, ci.sha) },
   );
   return { ...ci, autoApprove, staging };
-}
-
-async function resolveManualRollbackScripts(env, fetchImpl = fetch) {
-  if (
-    env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
-    env.GITHUB_REF !== "refs/heads/main" ||
-    env.GITHUB_REF_PROTECTED !== "true"
-  ) {
-    throw new Error("Manual production rollback requires workflow_dispatch on protected main");
-  }
-  if (!/^[0-9a-f]{40}$/.test(env.DEPLOY_SHA ?? "")) {
-    throw new Error("Manual production rollback ref must be a full lowercase 40-hex SHA");
-  }
-  if (currentCheckoutSha() !== env.GITHUB_SHA) {
-    throw new Error("Manual production rollback requires the exact dispatcher checkout");
-  }
-  assertRollbackVersionId(env.ROLLBACK_VERSION_ID);
-  assertRollbackVersionId(env.EXPECTED_CURRENT_VERSION_ID, "expected_current_version_id");
-  if (env.ROLLBACK_VERSION_ID === env.EXPECTED_CURRENT_VERSION_ID) {
-    throw new Error("Rollback version_id and expected_current_version_id must differ");
-  }
-  return checkProductionGate(env, fetchImpl, { rollback: true, beforeScriptsCheckout: true });
 }
 
 export async function checkRollbackGate(env, fetchImpl = fetch, options = {}) {
@@ -1495,30 +1453,38 @@ export async function checkRollbackGate(env, fetchImpl = fetch, options = {}) {
 }
 
 export const PRODUCTION_DEPLOY_GATE_USAGE =
-  "Usage: node ci/production-deploy-gate.mjs [--credentials | --version-id | --rollback | --manual-rollback | --staging-soak | --fetch-passive-ledgers <dir> | --regression | --already-live | --check-ancestry | --check-migrations | --ordinary-renderer | --kit-candidate | --help]\nWith no flag, runs the full production gate.";
+  "Usage: node ci/production-deploy-gate.mjs <mode>\nModes: --credentials | --version-id | --staging-soak | --fetch-passive-ledgers <dir> | --regression | --already-live | --check-ancestry | --check-migrations | --ordinary-renderer | --kit-candidate | --help";
+
+function usageError() {
+  console.error(PRODUCTION_DEPLOY_GATE_USAGE);
+  process.exitCode = 2;
+}
 
 async function runCli() {
+  const args = process.argv.slice(2);
+  const [mode, dir] = args;
+  if (mode === "--fetch-passive-ledgers") {
+    if (args.length !== 2 || !dir || dir.startsWith("-")) return usageError();
+  } else if (args.length > 1) {
+    return usageError();
+  }
+  if (args.length === 0 || mode === "--rollback") {
+    console.error(
+      "Production deploy and rollback CLI gates are retired. Use the production release or recovery workflow.",
+    );
+    return usageError();
+  }
+
   try {
-    if (process.argv[2] === "--help") {
+    if (mode === "--help") {
       console.log(PRODUCTION_DEPLOY_GATE_USAGE);
-    } else if (process.argv[2] === "--credentials") {
+    } else if (mode === "--credentials") {
       assertProductionCredentials(process.env);
       console.log("Production-only Cloudflare credentials are present");
-    } else if (process.argv[2] === "--version-id") {
+    } else if (mode === "--version-id") {
       assertRollbackVersionId(process.env.ROLLBACK_VERSION_ID);
       console.log("Rollback version_id is a valid Worker Version ID");
-    } else if (process.argv[2] === "--manual-rollback") {
-      const evidence = await resolveManualRollbackScripts(process.env);
-      appendFileSync(process.env.GITHUB_OUTPUT, `sha=${evidence.sha}\n`);
-      console.log(
-        `Manual production rollback scripts ${evidence.sha} passed ancestry and CI: run ${evidence.runId}, attempt ${evidence.runAttempt}`,
-      );
-    } else if (process.argv[2] === "--rollback") {
-      const evidence = await checkRollbackGate(process.env);
-      console.log(
-        `${process.env.ROLLBACK_ENVIRONMENT} rollback request and exact-SHA CI checks passed: scripts ${evidence.sha}, full CI run ${evidence.runId}, attempt ${evidence.runAttempt}`,
-      );
-    } else if (process.argv[2] === "--staging-soak") {
+    } else if (mode === "--staging-soak") {
       const receipt = await verifyAllocationSoak(process.env);
       const { sample, workerVersion: serving } = receipt;
       const path = join(process.env.RUNNER_TEMP, "staging-soak.json");
@@ -1532,9 +1498,7 @@ async function runCli() {
           `requests=${sample.requests}\nerrors=${sample.errors}\ne2e_run_id=${receipt.e2e.runId}\nsoak_attempt=${process.env.GITHUB_RUN_ATTEMPT}\n`,
         );
       }
-    } else if (process.argv[2] === "--fetch-passive-ledgers") {
-      const dir = process.argv[3];
-      if (!dir) throw new Error("--fetch-passive-ledgers needs a target directory");
+    } else if (mode === "--fetch-passive-ledgers") {
       const result = await fetchPassiveLedgers({
         repository: process.env.GITHUB_REPOSITORY,
         sha: (process.env.DEPLOY_SHA ?? "").trim(),
@@ -1545,12 +1509,12 @@ async function runCli() {
       console.log(
         `Fetched the candidate's staging passive ledgers from e2e-staging run ${result.runId} (artifact ${result.artifactId})`,
       );
-    } else if (process.argv[2] === "--regression") {
+    } else if (mode === "--regression") {
       const result = await checkRegression(process.env);
       console.log(
         `No regression against production: ${result.passedOnProduction}/${result.checks} checks pass on production and all pass on the candidate; staging error rate ${result.stagingRate.toFixed(4)} over ${result.staging.requests} requests (${result.verdict}), limit ${result.limit.toFixed(4)} from production ${result.productionRate.toFixed(4)} over ${result.production.requests}`,
       );
-    } else if (process.argv[2] === "--already-live") {
+    } else if (mode === "--already-live") {
       const deploySha = (process.env.DEPLOY_SHA ?? "").replace(/\s+/g, "").toLowerCase();
       if (!/^[0-9a-f]{40}$/.test(deploySha)) {
         throw new Error("DEPLOY_SHA must be a full 40-hex commit (resolved by the preflight job)");
@@ -1576,14 +1540,14 @@ async function runCli() {
           `already_live=${already ? "true" : "false"}\nlive_sha=${live ?? ""}\n`,
         );
       }
-    } else if (process.argv[2] === "--check-ancestry") {
+    } else if (mode === "--check-ancestry") {
       const result = await checkPromotionAncestry(process.env);
       console.log(
         result === "explicit"
           ? "Explicit dispatch SHA selected; existing recovery authorization and promotion gates still required"
           : `Default promotion ancestry: ${result}`,
       );
-    } else if (process.argv[2] === "--check-migrations") {
+    } else if (mode === "--check-migrations") {
       const deploySha = (process.env.DEPLOY_SHA ?? "").replace(/\s+/g, "").toLowerCase();
       if (!/^[0-9a-f]{40}$/.test(deploySha)) {
         throw new Error("DEPLOY_SHA must be a full 40-hex commit (resolved by the preflight job)");
@@ -1676,28 +1640,18 @@ async function runCli() {
           console.log(`No pending production migrations (${deploySha} vs live ${liveSha})`);
         }
       }
-    } else if (process.argv[2] === "--ordinary-renderer") {
+    } else if (mode === "--ordinary-renderer") {
       await assertOrdinaryProductionRenderer();
       console.log("Production homepage passed the ordinary Hono renderer check");
-    } else if (process.argv[2] === "--kit-candidate") {
+    } else if (mode === "--kit-candidate") {
       assertKitProductionCandidate(
         readFileSync("wrangler.jsonc", "utf8"),
         readFileSync("web/wrangler.production.jsonc", "utf8"),
         resolve("."),
       );
       console.log("Inert Kit production candidate config matches root env.production");
-    } else if (typeof process.argv[2] === "string" && process.argv[2].startsWith("-")) {
-      console.error(PRODUCTION_DEPLOY_GATE_USAGE);
-      process.exitCode = 2;
     } else {
-      const evidence = await checkProductionGate(process.env);
-      assertProductionTarget(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
-      const approval = evidence.autoApprove
-        ? `automated approval (staging ${evidence.staging.map((e) => `${e.workflow} run ${e.runId}`).join(", ")})`
-        : "review protection";
-      console.log(
-        `Production dispatch, enable flag, ${approval}, target and exact-SHA CI checks passed: ${evidence.sha}, full CI run ${evidence.runId}, attempt ${evidence.runAttempt}`,
-      );
+      usageError();
     }
   } catch (error) {
     console.error(`::error::${error.message}`);

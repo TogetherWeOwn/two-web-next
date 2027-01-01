@@ -9,6 +9,9 @@ import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import app from "./app";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures({ scheduledEvents: true });
 
 const APP_URL = "https://next.example.test";
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";

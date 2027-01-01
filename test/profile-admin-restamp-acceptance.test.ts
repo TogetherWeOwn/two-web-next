@@ -18,6 +18,9 @@ import {
 import app from "./app";
 import { mergeCookies } from "./fixtures/session-recovery";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures({ unavailableMemberLookup: true });
 
 const SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://app.example.test";

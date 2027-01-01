@@ -35,6 +35,7 @@ import { endpointFailure, negotiatedPageRefusal, opsCrossOriginResponse } from "
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
+import { isPublicAssetPath } from "./public-assets";
 import { KIT_CSP_REPORTS_ROUTE } from "./kit-csp-reports-fetch";
 import type { KitHomePanels } from "./kit-home-panels";
 import type { KitLocals } from "./kit-session";
@@ -935,7 +936,11 @@ async function dispatchUnmatched(event: HookEventLike, deps: HookDispatchDeps): 
   };
   const serve = async () => {
     if (target.route) return fetchKitEventWrite(request, env, kitRequestId(event.locals));
-    if (env.ASSETS && (request.method === "GET" || request.method === "HEAD")) {
+    if (
+      env.ASSETS &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      isPublicAssetPath(new URL(request.url).pathname)
+    ) {
       const asset = await env.ASSETS.fetch(request);
       if (asset.status !== 404) return new Response(asset.body, asset);
     }

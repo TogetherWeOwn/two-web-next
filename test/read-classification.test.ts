@@ -26,10 +26,21 @@ const SEEDING_ROW =
   "select member_id, rooms_sparked_season, current_streak_days, is_founding_regular from web_v1.member_voice_seeding where member_id = $1 and season_id = $2 limit 1";
 const SELF_POSITION =
   "select event_id, user_id, position from ( select event_id, user_id, row_number() over (partition by event_id order by created_at, coalesce(legacy_id, id), id)::int as position from rsvps where event_id in ($1, $2) and status = 'waitlisted' ) line where user_id = $3";
-const RELATIVE_RANK_READ =
-  "select ranked.user_id as user_id, ranked.rank as rank from ( select grouped.user_id as user_id, row_number() over (order by grouped.count desc, grouped.user_id asc)::int as rank from ( select rsvps.user_id as user_id, count(*)::int as count from rsvps inner join events on events.id = rsvps.event_id inner join users on users.id = rsvps.user_id left join profiles on profiles.user_id = rsvps.user_id where rsvps.status = 'going' and events.status in ('published', 'past') and users.member = true and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false) and rsvps.user_id <> all(string_to_array($1, ',')) and events.starts_at >= $2 and events.starts_at < $3 and lower(trim(events.game)) = $4 group by rsvps.user_id ) grouped ) ranked where ranked.user_id = $5";
-const RELATIVE_WINDOW_READ =
-  "select ranked.user_id as user_id, ranked.username as username, ranked.count as count, ranked.rank as rank from ( select grouped.user_id as user_id, grouped.username as username, grouped.count as count, row_number() over (order by grouped.count desc, grouped.user_id asc)::int as rank from ( select rsvps.user_id as user_id, users.username as username, count(*)::int as count from rsvps inner join events on events.id = rsvps.event_id inner join users on users.id = rsvps.user_id left join profiles on profiles.user_id = rsvps.user_id where rsvps.status = 'going' and events.status in ('published', 'past') and users.member = true and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false) and rsvps.user_id <> all(string_to_array($1, ',')) and events.starts_at >= $2 and events.starts_at < $3 and lower(trim(events.game)) = $4 group by rsvps.user_id, users.username ) grouped ) ranked where ranked.rank between $5 - 5 and $6 + 5 order by ranked.rank asc";
+const RELATIVE_WINDOW_READ = `
+  select ranked.user_id, ranked.username, ranked.count, ranked.rank from (
+    select grouped.*, max(grouped.rank) filter (where grouped.user_id = $1) over () as viewer_rank from (
+      select rsvps.user_id as user_id, users.username as username, count(*)::int as count,
+        row_number() over (order by count(*) desc, rsvps.user_id asc)::int as rank
+      from rsvps inner join events on events.id = rsvps.event_id
+      inner join users on users.id = rsvps.user_id left join profiles on profiles.user_id = rsvps.user_id
+      where rsvps.status = 'going' and events.status in ('published', 'past') and users.member = true
+        and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false)
+        and rsvps.user_id <> all(string_to_array($2, ','))
+        and events.starts_at >= $3 and events.starts_at < $4 and lower(trim(events.game)) = $5
+      group by rsvps.user_id, users.username
+    ) grouped
+  ) ranked where ranked.rank between ranked.viewer_rank - 5 and ranked.viewer_rank + 5
+  order by ranked.rank asc`;
 const FEATURED_EDIT_READ = `select "id", "legacy_id", "title", "body", "url", "image_url", "image_alt", "is_published", "position", "starts_at", "ends_at", "created_by", "created_at", "updated_at", CASE WHEN isfinite("starts_at") THEN to_char("starts_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || CASE WHEN EXTRACT(YEAR FROM "starts_at" AT TIME ZONE 'UTC') < 0 THEN ' BC' ELSE '' END ELSE "starts_at"::text END, CASE WHEN isfinite("ends_at") THEN to_char("ends_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || CASE WHEN EXTRACT(YEAR FROM "ends_at" AT TIME ZONE 'UTC') < 0 THEN ' BC' ELSE '' END ELSE "ends_at"::text END from "featured_contents" where "featured_contents"."id" = $1`;
 
 const eventFields = (...names: Array<keyof typeof events>): SelectedField[] =>
@@ -239,16 +250,13 @@ describe("rawMemberOwner", () => {
     expect(rawMemberOwner(`  ${MEMBER_ROW.replaceAll(" ", "  \n ")}  `)).toBe("member_id");
   });
 
-  it("returns user_id for the relative-board rank and window shapes", () => {
-    expect(rawMemberOwner(RELATIVE_RANK_READ)).toBe("user_id");
+  it("returns user_id for the relative-board window with and without filters", () => {
     expect(rawMemberOwner(RELATIVE_WINDOW_READ)).toBe("user_id");
-    const bare = (s: string) =>
-      s.replace(
-        " and events.starts_at >= $2 and events.starts_at < $3 and lower(trim(events.game)) = $4",
-        "",
-      );
-    expect(rawMemberOwner(bare(RELATIVE_RANK_READ))).toBe("user_id");
-    expect(rawMemberOwner(bare(RELATIVE_WINDOW_READ))).toBe("user_id");
+    const bare = RELATIVE_WINDOW_READ.replace(
+      "and events.starts_at >= $3 and events.starts_at < $4 and lower(trim(events.game)) = $5",
+      "",
+    );
+    expect(rawMemberOwner(bare)).toBe("user_id");
   });
 
   it("returns undefined for anything else, including near-misses", () => {
@@ -259,7 +267,15 @@ describe("rawMemberOwner", () => {
     expect(
       rawMemberOwner(RELATIVE_WINDOW_READ.replace("order by ranked.rank asc", "")),
     ).toBeUndefined();
-    expect(rawMemberOwner(`with grouped as (${RELATIVE_RANK_READ})`)).toBeUndefined();
+    expect(
+      rawMemberOwner(
+        RELATIVE_WINDOW_READ.replace(
+          "and (profiles.leaderboard_opt_out is null or profiles.leaderboard_opt_out = false)",
+          "",
+        ),
+      ),
+    ).toBeUndefined();
+    expect(rawMemberOwner(`with grouped as (${RELATIVE_WINDOW_READ})`)).toBeUndefined();
     expect(rawMemberOwner("")).toBeUndefined();
   });
 });
