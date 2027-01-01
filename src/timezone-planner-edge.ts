@@ -1,4 +1,4 @@
-import { selectRequestId } from "./http/request-log";
+import { durationSince, logHttpRequest, selectRequestId } from "./http/request-log";
 import { releaseFields, type VersionMetadata } from "./release-tag";
 import {
   defaultPlannerDate,
@@ -56,9 +56,11 @@ export async function renderPlannerWithEdgeCache(
   open: () => Promise<Pick<Cache, "match" | "put">> = () => caches.open("timezone-planner"),
   now = Date.now,
 ): Promise<Response> {
-  const version = releaseFields(metadata).worker_version_id;
+  const release = releaseFields(metadata);
+  const version = release.worker_version_id;
   if (!version) return render();
 
+  const started = performance.now();
   const date = defaultPlannerDate(now());
   const key = new Request(`${request.url}?__two_planner_edge=${version}.${date}`);
   let cache: Pick<Cache, "match" | "put">;
@@ -79,7 +81,8 @@ export async function renderPlannerWithEdgeCache(
   ) {
     const response = new Response(hit.body, hit);
     for (const name of RESPONSE_METADATA) response.headers.delete(name);
-    response.headers.set("x-request-id", selectRequestId(request.headers.get("cf-ray")));
+    const requestId = selectRequestId(request.headers.get("cf-ray"));
+    response.headers.set("x-request-id", requestId);
     response.headers.set("x-two-planner-cache", "hit");
     const freshThrough = observed + PLANNER_FRESH_SECONDS * 1000;
     response.headers.set(
@@ -87,6 +90,18 @@ export async function renderPlannerWithEdgeCache(
       defaultPlannerDate(freshThrough) === date ? PRIVATE : "private, no-store",
     );
     response.headers.set("vary", PLANNER_VARY);
+    logHttpRequest(
+      request,
+      {
+        request_id: requestId,
+        route: PLANNER_PATH,
+        status: response.status,
+        duration_ms: durationSince(started),
+        error_class: null,
+        ...release,
+      },
+      { planner_cache: "hit" },
+    );
     return response;
   }
   if (hit?.body) waitUntil(hit.body.cancel().catch(() => undefined));
