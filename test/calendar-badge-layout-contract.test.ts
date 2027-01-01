@@ -218,6 +218,14 @@ describe("calendar status badge structural CSS contract", () => {
     expect(
       checkEventsBadgeCss(importantWidthOverride, "important-width-override").join("\n"),
     ).toMatch(/font-relative width floor/);
+
+    for (const spaced of ["width: 100% ! important;", "width: 100% !/**/important;"]) {
+      const override = eventsCss.replace(
+        "width: max(100%, 7 * (9ch + 44px));",
+        `${spaced}\n  inline-size: max(100%, 7 * (9ch + 44px));`,
+      );
+      expect(checkEventsBadgeCss(override, spaced).join("\n")).toMatch(/font-relative width floor/);
+    }
   });
 
   it("keeps passing when unrelated styling, comments, or formatting change", () => {

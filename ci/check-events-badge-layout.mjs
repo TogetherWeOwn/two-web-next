@@ -127,9 +127,9 @@ function parseDeclarations(body) {
     if (colon === -1) continue;
     const prop = trimmed.slice(0, colon).trim().toLowerCase();
     const rawValue = trimmed.slice(colon + 1);
-    const important = /!important\s*$/i.test(rawValue);
+    const important = /!\s*important\s*$/i.test(rawValue);
     const value = rawValue
-      .replace(/!important\s*$/i, "")
+      .replace(/!\s*important\s*$/i, "")
       .trim()
       .replace(/\s+/g, " ")
       .toLowerCase();
