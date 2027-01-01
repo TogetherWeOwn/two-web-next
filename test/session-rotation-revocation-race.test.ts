@@ -291,8 +291,54 @@ describe.skipIf(!url)("postgres rotation eligibility", () => {
       );
       const [resA, resB] = await Promise.all([press(cookieA!), press(cookieB!)]);
       expect([resA.status, resB.status]).toEqual([303, 303]);
+      const locations = [resA.headers.get("location"), resB.headers.get("location")];
+      expect(locations).toContain("/");
+      for (const loc of locations) {
+        expect(["/", "/?n=signout_incomplete"]).toContain(loc);
+      }
       for (const h of hashes) expect(await store.get(h)).toBeNull();
     }
+
+    // When both requests pass store.get() before either sweep commits, both redirect strictly to "/".
+    const tokens = [newSessionToken(), newSessionToken(), newSessionToken()];
+    const hashes = await Promise.all(tokens.map(hashToken));
+    for (const h of hashes) await store.create(session(h));
+    const [cookieA, cookieB] = await Promise.all(
+      tokens
+        .slice(0, 2)
+        .map(
+          async (t) =>
+            (await signedCookieHeader(SESSION_COOKIE, t, env.SESSION_SECRET)).split(";")[0]!,
+        ),
+    );
+    let arrived = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const synchronizedStore: SessionStore = {
+      ...bounded,
+      async get(hash) {
+        const found = await bounded.get(hash);
+        if (++arrived === 2) release();
+        await gate;
+        return found;
+      },
+    };
+    const pressSync = (cookie: string) =>
+      signOut(
+        new Request("https://next.example.test/logout/everywhere", {
+          method: "POST",
+          headers: { cookie, accept: "application/json" },
+        }),
+        env,
+        async () => synchronizedStore,
+        "/logout/everywhere",
+      );
+    const [syncA, syncB] = await Promise.all([pressSync(cookieA!), pressSync(cookieB!)]);
+    expect([syncA.status, syncB.status]).toEqual([303, 303]);
+    expect([syncA.headers.get("location"), syncB.headers.get("location")]).toEqual(["/", "/"]);
+    for (const h of hashes) expect(await store.get(h)).toBeNull();
   }, 15_000);
 
   it("does not deadlock with a page load that rotates an already rotated session", async () => {
