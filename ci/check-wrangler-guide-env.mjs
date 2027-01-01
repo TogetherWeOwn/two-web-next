@@ -449,9 +449,12 @@ function commandSubstitutionEnd(text, start, opener, closing) {
   let previousWord;
   let braces = opener === "{" ? 1 : 0;
   let depth = 1;
-  let arithmeticDepth = text[start] === "(" ? 1 : 0;
+  // Only $( has consumed the first parenthesis of a possible $(( expansion.
+  // For if((...)) and similar conditions the loop sees both parentheses.
+  let arithmeticDepth = opener === "$(" && text[start] === "(" ? 1 : 0;
   for (let match; (match = tokens.exec(text)) !== null; ) {
     let raw = logicalWord(text, tokens, match[0]);
+    if (raw === "\\\n") continue;
     if (raw === "\n") {
       commandPosition = true;
       previousWord = undefined;
@@ -482,7 +485,6 @@ function commandSubstitutionEnd(text, start, opener, closing) {
         continue;
       }
     }
-    if (raw === "\\\n") continue;
     if (/^[ \t]+$/.test(raw)) continue;
     if (raw.startsWith("#") && (match.index === start || /[\s;|&()]/.test(text[match.index - 1]))) {
       const newline = text.indexOf("\n", tokens.lastIndex);
