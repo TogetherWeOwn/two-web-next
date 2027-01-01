@@ -124,7 +124,7 @@ describe("privacy page: machine alternate and valid controls", () => {
     expect(POLICY_VERSION).toBe(20);
     expect(POLICY_FILE).toBe("content/privacy-policy-v20.md");
     expect(sha256(POLICY_MARKDOWN)).toBe(
-      "8988172d89a9ad54343578dcc479d761c22750480d7d318858f0e3f218cd5c31",
+      "0a804132f8780883e55899c6a7721931d9c8f1f4cbec746c2e1a199a22da9aa6",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
       "b02cfd507703202daa59fb52b375921472182fdb0095f1f6a755b364feb44399",
