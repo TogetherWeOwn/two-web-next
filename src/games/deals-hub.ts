@@ -1,9 +1,16 @@
 import type { Expiring } from "../deals-edge-policy";
 import type { Env } from "../env";
-import { observeDealsRead } from "../http/request-observation";
+import { type DealsReadOutcome, observeDealsRead } from "../http/request-observation";
 import { canonicalUrl } from "../seo";
-import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
-import { type GdaDealsRoute, gdaDeals, gdaReadClient } from "./gda-read";
+import {
+  CATALOG_OFFER_LIMIT,
+  type CatalogDeal,
+  catalogDb,
+  type DealsCursor,
+  type DealStoreSlug,
+  loadCatalogDealsPage,
+} from "./catalog";
+import { GDA_READ_TIMEOUT_MS, type GdaDealsRoute, gdaDeals, gdaReadClient } from "./gda-read";
 
 /**
  * The offers /deals shows, and every date that can change them. Hidden offers count: one that a
@@ -18,29 +25,64 @@ export async function readDealsHub(
   lowOnly = false,
   maxUsdCents?: number,
 ): Promise<{ deals: CatalogDeal[]; expiring: Expiring[] }> {
-  let quoteChanges: Expiring[] = [];
-  const deals = await observeDealsRead(
+  const quoteChanges: Expiring[] = [];
+  let db: ReturnType<typeof catalogDb> | undefined;
+  const readPage = async (cursor?: DealsCursor) =>
+    loadCatalogDealsPage(
+      await (db ??= catalogDb(env)),
+      undefined,
+      store,
+      freeOnly,
+      maxUsdCents,
+      lowOnly,
+      cursor,
+    );
+  const visible = (deal: CatalogDeal, now: number) =>
+    Date.parse(deal.validUntil) > now &&
+    (!freeOnly || deal.amount === 0) &&
+    (!lowOnly || deal.isHistoricalLow);
+
+  const { deals } = await observeDealsRead(
     request,
-    async () => loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly, maxUsdCents),
+    () => readPage(),
     (local) => {
       // The budget applies to locally verified prices. A later refresh could change the price.
       const withGda = maxUsdCents === undefined && (!request || request.method === "GET");
       const gda = withGda && gdaReadClient(env);
       if (!gda) return;
-      return gdaDeals(gda, local, correlation.route, correlation.requestId).then((read) => {
-        quoteChanges = read.quoteChanges ?? [];
-        return read;
-      });
+      return (async () => {
+        const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
+        const refreshed: CatalogDeal[] = [];
+        let visibleLows: CatalogDeal[] = [];
+        let outcome: DealsReadOutcome = "local_only";
+        let page = local;
+        for (;;) {
+          const read = await gdaDeals(
+            gda,
+            page.deals,
+            correlation.route,
+            correlation.requestId,
+            deadline,
+          );
+          refreshed.push(...read.deals);
+          quoteChanges.push(...(read.quoteChanges ?? []));
+          if (outcome === "local_only" || read.outcome === "upstream_fallback") {
+            outcome = read.outcome;
+          }
+          if (!lowOnly || !page.next || deadline - performance.now() < 1) break;
+          // A newer quote can clear a low claim. Keep reading in catalog order until the page fills.
+          const now = Date.now();
+          visibleLows = [...visibleLows, ...read.deals].filter((deal) => visible(deal, now));
+          if (visibleLows.length >= CATALOG_OFFER_LIMIT) break;
+          page = await readPage(page.next);
+        }
+        return { deals: { ...page, deals: refreshed }, outcome };
+      })();
     },
   );
   const now = Date.now();
   return {
-    deals: deals.filter(
-      (deal) =>
-        Date.parse(deal.validUntil) > now &&
-        (!freeOnly || deal.amount === 0) &&
-        (!lowOnly || deal.isHistoricalLow),
-    ),
+    deals: deals.filter((deal) => visible(deal, now)).slice(0, CATALOG_OFFER_LIMIT),
     expiring: [...deals, ...quoteChanges],
   };
 }
