@@ -24,7 +24,7 @@ const VALUE_OPTIONS = new Set(
   ),
 );
 const SHELL_FENCE = /^(?:sh|bash|dash|zsh|ksh|shell|shell-session|console)?$/i;
-const SHELL_PREFIX = /^(?:(?:\$|!|if|then|elif|else|while|until|do)$|[A-Za-z_]\w*=)/;
+const SHELL_PREFIX = /^(?:(?:\$|!|if|then|elif|else|while|until|do)$|[A-Za-z_]\w*\+?=)/;
 const COMMAND_RUNNER = /^(?:npx|npm|pnpm|yarn|bun|bunx|node)$/;
 const SHELL_COMMAND = /^(?:sh|bash|dash|zsh|ksh)$/;
 const STDIN_PATHS = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
@@ -75,9 +75,9 @@ const NPM_SWITCHES = new Set(
     .split(" "),
 );
 const TOK_RE =
-  /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
+  /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
-const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])$/;
+const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&|<&|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
 const nl = (s) => (s.match(/\n/g) ?? []).length;
 
@@ -226,7 +226,7 @@ function catCopiesStdin(args) {
     if (value === "-" || STDIN_PATHS.has(value)) hasStdin = true;
     else if (!endOfOptions && value === "--") endOfOptions = true;
     else if (!endOfOptions && value.startsWith("-")) {
-      if (!/^-u+$/.test(value)) return false;
+      if (value !== "--squeeze-blank" && !/^-[su]+$/.test(value)) return false;
     } else hasFile = true;
   }
   return hasStdin || !hasFile;
@@ -366,11 +366,10 @@ function tokenizeSegments(text, startLine) {
     if (!redirection) return;
     const { operator, operand } = redirection;
     redirection = null;
-    const duplicate = /^(\d*)([<>])&(\d+)?$/.exec(operator);
+    const duplicate = /^(\d*)([<>])&$/.exec(operator);
     if (duplicate) {
       const descriptor = duplicate[1] || (duplicate[2] === "<" ? "0" : "1");
-      const source = duplicate[3] ?? operand;
-      if (/^\d+$/.test(source) && Number(descriptor) === Number(source)) return;
+      if (/^\d+$/.test(operand) && Number(descriptor) === Number(operand)) return;
     }
     if (/^(?:0[<>]|<)/.test(operator)) {
       if (/^0?<$/.test(operator) && STDIN_PATHS.has(operand)) return;
@@ -510,11 +509,11 @@ function tokenizeSegments(text, startLine) {
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
       finishRedirection();
       join = false;
-      redirectWord = /[<>]&[\d-]/.test(raw) ? null : "awaiting";
+      redirectWord = "awaiting";
       delimiterDoc = null;
       hereString = null;
       redirection = { operator: raw, operand: "" };
-      if (!redirectWord || /^\d*(?:<<<|<<-?)$/.test(raw)) finishRedirection();
+      if (/^\d*(?:<<<|<<-?)$/.test(raw)) finishRedirection();
       if (/^0?<<<$/.test(raw)) hereString = stdinString = { text: "", started: false };
       if (/^\d*<<-?$/.test(raw)) hereDocOperator = raw;
       continue;

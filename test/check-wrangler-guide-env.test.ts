@@ -185,6 +185,7 @@ describe("wrangler guide env guard", () => {
     ["env with a wholly quoted assignment", 'env "CI=1" wrangler deploy'],
     ["quoted env option", 'env "-u" FOO wrangler deploy'],
     ["quoted shell assignment value", 'C="tail with spaces" npx wrangler deploy'],
+    ["quoted shell append assignment", 'C+="tail" npx wrangler deploy'],
     ["env short split-string option", "env -S 'wrangler deploy'"],
     ["env long split-string option", "env --split-string='wrangler deploy'"],
     ["env split string followed by command arguments", "env -S wrangler deploy"],
@@ -216,6 +217,14 @@ describe("wrangler guide env guard", () => {
     ["mixed cat operands after --", "cat -- /dev/null - <<'EOF' | bash\nwrangler deploy\nEOF"],
     ["Bash pipe with a no-op input duplication", "cat <<'EOF' | bash 0<&0\nwrangler deploy\nEOF"],
     [
+      "Bash pipe with an attached joined descriptor operand",
+      "cat <<'EOF' | bash 0<&0''\nwrangler deploy\nEOF",
+    ],
+    [
+      "Bash pipe with an attached double-quoted suffix",
+      "cat <<'EOF' | bash 0<&0\"\"\nwrangler deploy\nEOF",
+    ],
+    [
       "Bash pipe with a separate duplication operand",
       "cat <<'EOF' | bash <& \"0\"\nwrangler deploy\nEOF",
     ],
@@ -225,6 +234,18 @@ describe("wrangler guide env guard", () => {
       "cat <<'EOF' | bash 0< /dev/'stdin'\nwrangler deploy\nEOF",
     ],
     ["cat pipe with a no-op output duplication", "cat <<'EOF' 1>&1 | bash\nwrangler deploy\nEOF"],
+    [
+      "cat pipe with an attached joined descriptor operand",
+      "cat <<'EOF' 1>&1'' | bash\nwrangler deploy\nEOF",
+    ],
+    [
+      "cat squeezes blank lines in a heredoc script",
+      "cat -s - /dev/null <<'EOF' | bash\n\n\nwrangler deploy\nEOF",
+    ],
+    [
+      "cat uses the long blank-line squeeze option",
+      "cat --squeeze-blank - <<'EOF' | bash\nwrangler deploy\nEOF",
+    ],
     [
       "Bash script piped from cat with its compatibility flag",
       "cat -u <<'EOF' | bash\nwrangler deploy\nEOF",
@@ -340,6 +361,14 @@ describe("wrangler guide env guard", () => {
     [
       "pipe replaced by a separate duplication operand",
       "cat <<'EOF' | bash <& 2\nwrangler deploy\nEOF",
+    ],
+    [
+      "pipe replaced by an attached joined descriptor operand",
+      "cat <<'EOF' | bash 0<&0'2'\nwrangler deploy\nEOF",
+    ],
+    [
+      "pipe closed by an attached joined descriptor operand",
+      "cat <<'EOF' | bash 0<&-''\nwrangler deploy\nEOF",
     ],
     [
       "stdin alias after genuine input replacement",
