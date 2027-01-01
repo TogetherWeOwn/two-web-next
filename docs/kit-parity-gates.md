@@ -98,8 +98,10 @@ The retired `.github/workflows/e2e.yml` has no workflow callers. Its
 `browser-smoke` visual ordering and generated-baseline guard, and the old
 `check` job's Kit benchmark and parity selftest steps, have no current
 workflow steps to assert. The `test` job runs `make test-smoke test-tier0`
-on shard 1, including the Kit event-detail rollback tests through
-`test:smoke`. The required `check` job aggregates the job results.
+on shard 1. Its `test:smoke` command runs the Kit event-detail rollback,
+parity gate and CI wiring tests. The required `check` job aggregates the
+job results. The gate tests expect the three login journeys and nine
+other uncovered routes to remain visible until coverage changes.
 The benchmark and Playwright runner commands below remain available.
 
 1. Kit workspace install + `svelte-check` (shell basics)

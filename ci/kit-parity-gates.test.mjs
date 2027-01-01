@@ -353,7 +353,9 @@ test("unit gate reports the shipped routes without a parity journey (no network)
   assert.equal(code, 1, output);
   assert.match(output, /\[passed\] unit: good fixture passes/);
   const expectedGaps = [
-    ...LOGIN_JOURNEYS.map(({ name }) => name),
+    "member RSVP going/withdraw (/e/:key)",
+    "moderator publish/cancel (/admin/events)",
+    "member profile edit (/profile)",
     ...[
       "/privacy",
       "/rules",

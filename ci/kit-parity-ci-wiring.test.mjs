@@ -450,10 +450,15 @@ test("CI runs the smoke checks and requires the Test job result", () => {
   const makefile = readFileSync(new URL("../Makefile", import.meta.url), "utf8");
   assert.match(makefile, /^test-smoke:\n\tnpm run test:smoke$/m);
   const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.match(
-    scripts["test:smoke"],
-    /\bnode --test .*\bci\/kit-event-detail-rollback\.test\.mjs\b/,
-  );
+  const smoke = scripts["test:smoke"].split(" && ").at(-1).split(/\s+/);
+  assert.deepEqual(smoke.slice(0, 2), ["node", "--test"]);
+  for (const suite of [
+    "ci/kit-event-detail-rollback.test.mjs",
+    "ci/kit-parity-gates.test.mjs",
+    "ci/kit-parity-ci-wiring.test.mjs",
+  ]) {
+    assert.ok(smoke.includes(suite), `test:smoke must run ${suite}`);
+  }
   assert.match(job, /^    if: \$\{\{ always\(\) \}\}$/m);
   assert.match(job, /    needs:\s*\[[^\]]*\btest,/);
   assert.match(job, /name: Require every job to pass/);
