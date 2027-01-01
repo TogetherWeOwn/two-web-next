@@ -364,7 +364,25 @@ function isGroupPrefix(raw, previous) {
   );
 }
 
-function commandSubstitutionEnd(text, start, opener) {
+// Join unquoted keyword fragments without changing offsets in the source.
+function logicalWord(text, tokens, raw) {
+  if (!/^[a-zA-Z-]+$/.test(raw)) return raw;
+  while (text.startsWith("\\\n", tokens.lastIndex)) {
+    const before = tokens.lastIndex;
+    do tokens.lastIndex += 2;
+    while (text.startsWith("\\\n", tokens.lastIndex));
+    const next = tokens.lastIndex;
+    const fragment = tokens.exec(text);
+    if (!fragment || fragment.index !== next || !/^[a-zA-Z-]+$/.test(fragment[0])) {
+      tokens.lastIndex = before;
+      break;
+    }
+    raw += fragment[0];
+  }
+  return raw;
+}
+
+function commandSubstitutionEnd(text, start, opener, closing) {
   if (opener === "`") {
     const tokens = /\\[\s\S]|`/g;
     tokens.lastIndex = start;
@@ -384,7 +402,7 @@ function commandSubstitutionEnd(text, start, opener) {
   let depth = 1;
   let arithmeticDepth = text[start] === "(" ? 1 : 0;
   for (let match; (match = tokens.exec(text)) !== null; ) {
-    let raw = match[0];
+    let raw = logicalWord(text, tokens, match[0]);
     if (raw === "\n") {
       commandPosition = true;
       previousWord = undefined;
@@ -421,7 +439,10 @@ function commandSubstitutionEnd(text, start, opener) {
       if (commandPosition && raw === "esac") caseDepths.pop();
       if (commandPosition && raw === endings.at(-1)) {
         endings.pop();
-        if (!endings.length) return match.index;
+        if (!endings.length) {
+          closing.end = tokens.lastIndex;
+          return match.index;
+        }
       } else if (endings.length && commandPosition && compoundEnd.has(raw)) {
         endings.push(compoundEnd.get(raw));
       }
@@ -664,7 +685,8 @@ function tokenizeSegments(
     hereDocs.length = 0;
   };
   for (let m; (m = re.exec(text)) !== null; ) {
-    let raw = m[0];
+    let raw = logicalWord(text, re, m[0]);
+    if (raw !== m[0]) line += nl(text.slice(m.index, re.lastIndex));
     let substituted = false;
     // Redirect operands expand after earlier redirects. Ordinary arguments expand first.
     const input = hereString ? hereString.input : redirection ? stdin : expansionInput;
@@ -696,12 +718,14 @@ function tokenizeSegments(
         ((raw === "{" || compoundEnd.has(raw)) && /\s/.test(text[re.lastIndex]))) &&
       toks.every(({ raw }, i) => isGroupPrefix(raw, toks[i - 1]?.raw))
     ) {
-      const end = commandSubstitutionEnd(text, re.lastIndex, raw);
+      const closing = {};
+      const end = commandSubstitutionEnd(text, re.lastIndex, raw, closing);
       if (end !== -1) {
         group = { text: text.slice(re.lastIndex, end), conditional: compoundEnd.has(raw) };
         cmdLine = line;
         line += nl(group.text);
-        re.lastIndex = end + (compoundEnd.get(raw)?.length ?? 1);
+        re.lastIndex = closing.end ?? end + 1;
+        line += nl(text.slice(end, re.lastIndex));
         continue;
       }
     }
