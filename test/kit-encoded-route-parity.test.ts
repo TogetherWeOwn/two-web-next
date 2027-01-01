@@ -759,6 +759,13 @@ const PARITY_CASES: readonly ParityCase[] = [
     checkCrossOrigin: true,
   },
   {
+    id: "/members",
+    method: "GET",
+    plain: "/members",
+    encoded: "/%6dembers",
+    expectedStatus: 302,
+  },
+  {
     id: "/members/[user]",
     method: "GET",
     plain: `/members/${SUBJECT.userId}`,
