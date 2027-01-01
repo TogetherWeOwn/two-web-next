@@ -23,6 +23,18 @@ function canonicalProp(prop) {
   return PROP_ALIASES.get(prop) ?? prop;
 }
 
+function setDecl(map, prop, value, important) {
+  const key = canonicalProp(prop);
+  const prev = map.get(key);
+  if (!prev || important || !prev.important) {
+    map.set(key, { value, important });
+  }
+}
+
+function getDecl(map, prop) {
+  return map.get(prop)?.value;
+}
+
 const FORBIDDEN_BADGE_WRAP = new Map([
   ["overflow-wrap", new Set(["anywhere", "break-word"])],
   ["word-wrap", new Set(["anywhere", "break-word"])],
@@ -114,13 +126,14 @@ function parseDeclarations(body) {
     const colon = trimmed.indexOf(":");
     if (colon === -1) continue;
     const prop = trimmed.slice(0, colon).trim().toLowerCase();
-    const value = trimmed
-      .slice(colon + 1)
+    const rawValue = trimmed.slice(colon + 1);
+    const important = /!important\s*$/i.test(rawValue);
+    const value = rawValue
       .replace(/!important\s*$/i, "")
       .trim()
       .replace(/\s+/g, " ")
       .toLowerCase();
-    declarations.push([prop, value]);
+    declarations.push([prop, value, important]);
   }
   return declarations;
 }
@@ -519,19 +532,21 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
       if (conditional) continue;
 
       if (isBaseBadgeSelector(selector)) {
-        for (const [prop, value] of rule.declarations) {
-          baseBadge.set(canonicalProp(prop), value);
+        for (const [prop, value, important] of rule.declarations) {
+          setDecl(baseBadge, prop, value, important);
           applyHorizontalPadding(badgePadding, prop, value);
         }
       }
       if (isGridBadgeSelector(selector)) {
-        for (const [prop, value] of rule.declarations) {
-          gridBadge.set(canonicalProp(prop), value);
+        for (const [prop, value, important] of rule.declarations) {
+          setDecl(gridBadge, prop, value, important);
           applyHorizontalPadding(badgePadding, prop, value);
         }
       }
       if (isCalendarGridSelector(selector)) {
-        for (const [prop, value] of rule.declarations) calendarGrid.set(canonicalProp(prop), value);
+        for (const [prop, value, important] of rule.declarations) {
+          setDecl(calendarGrid, prop, value, important);
+        }
       }
       if (selectorTargetsCell(selector)) {
         for (const [prop, value] of rule.declarations) {
@@ -546,42 +561,42 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
     }
   }
 
-  const baseWrap = baseBadge.get("overflow-wrap") ?? baseBadge.get("word-wrap");
+  const baseWrap = getDecl(baseBadge, "overflow-wrap");
   if (baseWrap !== "normal") {
     errors.push(
       `${source}: unconditional .events-page :is(.schedule-badge, .event-state) rule must declare "overflow-wrap: normal" so badges never inherit "overflow-wrap: anywhere" from .schedule-row or [data-cal-jump].`,
     );
   }
-  if (baseBadge.get("word-break") !== "normal") {
+  if (getDecl(baseBadge, "word-break") !== "normal") {
     errors.push(
       `${source}: unconditional .events-page :is(.schedule-badge, .event-state) rule must declare "word-break: normal" so badge words stay whole at every viewport width.`,
     );
   }
 
-  if (gridBadge.get("display") !== "block") {
+  if (getDecl(gridBadge, "display") !== "block") {
     errors.push(
       `${source}: unconditional .events-page [data-cal-jump] .schedule-badge rule must declare "display: block".`,
     );
   }
-  if (gridBadge.get("width") !== "fit-content") {
+  if (getDecl(gridBadge, "width") !== "fit-content") {
     errors.push(
       `${source}: unconditional .events-page [data-cal-jump] .schedule-badge rule must declare "width: fit-content".`,
     );
   }
-  const gridBadgeMaxWidth = gridBadge.get("max-width") ?? gridBadge.get("max-inline-size");
+  const gridBadgeMaxWidth = getDecl(gridBadge, "max-width");
   if (gridBadgeMaxWidth !== "100%") {
     errors.push(
       `${source}: unconditional .events-page [data-cal-jump] .schedule-badge rule must declare "max-width: 100%" so multi-word badges wrap inside [data-cal-jump] instead of overflowing.`,
     );
   }
 
-  if (calendarGrid.get("table-layout") !== "fixed") {
+  if (getDecl(calendarGrid, "table-layout") !== "fixed") {
     errors.push(
       `${source}: unconditional .events-page [data-testid="events-calendar-grid"] rule must declare "table-layout: fixed".`,
     );
   }
 
-  const minWidthRaw = calendarGrid.get("min-width") ?? calendarGrid.get("min-inline-size");
+  const minWidthRaw = getDecl(calendarGrid, "min-width");
   const gridMinPx = minWidthRaw ? parseLengthPx(minWidthRaw) : null;
   if (gridMinPx === null) {
     errors.push(
@@ -620,7 +635,7 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
 
     const requiredChromePx =
       tdPadX + CELL_BORDER_PX + chipPadX + CHIP_BORDER_PX + badgePadX + BADGE_BORDER_PX;
-    const widthRaw = calendarGrid.get("width") ?? calendarGrid.get("inline-size");
+    const widthRaw = getDecl(calendarGrid, "width");
     const gridFontFloor = widthRaw ? parseMaxFontColumnFloor(widthRaw) : null;
     if (!gridFontFloor) {
       errors.push(

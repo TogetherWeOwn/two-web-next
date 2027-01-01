@@ -210,6 +210,14 @@ describe("calendar status badge structural CSS contract", () => {
     expect(checkEventsBadgeCss(laterMinInlineSize, "min-inline-size").join("\n")).toMatch(
       /min-width \(30rem/,
     );
+
+    const importantWidthOverride = eventsCss.replace(
+      "width: max(100%, 7 * (9ch + 44px));",
+      "width: 100% !important;\n  inline-size: max(100%, 7 * (9ch + 44px));",
+    );
+    expect(
+      checkEventsBadgeCss(importantWidthOverride, "important-width-override").join("\n"),
+    ).toMatch(/font-relative width floor/);
   });
 
   it("keeps passing when unrelated styling, comments, or formatting change", () => {
