@@ -8,7 +8,7 @@ import { factsFor, type LiveFeed } from "../src/discord-live/feed";
 import { LIVE_ISLAND } from "../src/discord-live/page";
 import { prepareKitHomePanels } from "../src/kit-home-panels";
 import { memberReadResponse } from "../src/member-reads";
-import { botFeed, FRIEND, liveEnv, ME, STRANGER } from "./fixtures/discord-live";
+import { botFeed, FRIEND, GUILD, liveEnv, ME, STRANGER } from "./fixtures/discord-live";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -104,7 +104,7 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
         if (hidden == null) return { rows: [] };
         if (statement.includes("hidden.member_id")) {
           botRevReads = 0;
-          const base = { guild_id: liveEnv(() => null).DISCORD_GUILD_ID, hides_revision: "1" };
+          const base = { guild_id: GUILD, hides_revision: "1" };
           return {
             rows:
               hidden.length === 0
@@ -116,7 +116,7 @@ describe.skipIf(!process.env.DATABASE_URL)("people in voice on a page", () => {
         return {
           rows: [
             {
-              guild_id: liveEnv(() => null).DISCORD_GUILD_ID,
+              guild_id: GUILD,
               hides_revision: picture.driftDuringRead && botRevReads >= 1 ? "2" : "1",
             },
           ],

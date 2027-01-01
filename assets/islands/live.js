@@ -108,9 +108,9 @@ async function refresh(rev) {
           document.dispatchEvent(
             new CustomEvent("going-count-updated", { detail: { eventKey: dataset.eventKey, row } }),
           );
-      }
+        confirmedAt = now();
+      } else clearNames();
       shownRev = target;
-      confirmedAt = now();
       setAge(latest?.dataset.liveAge);
       showAge();
     }

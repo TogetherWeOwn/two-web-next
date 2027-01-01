@@ -16,11 +16,12 @@ afterEach(() => {
 });
 
 /** An open page with one live part, whose site and socket the test controls. */
-function openPage(path: string, shown: Answer) {
+function openPage(path: string, shown: Answer, { withLiveRev = true } = {}) {
   const site = {
     answer: { ...shown } as Answer | Failure,
     reads: 0,
     waiting: undefined as Promise<void> | undefined,
+    withLiveRev,
   };
   const loadedAt = performance.now();
   const sockets: { message?: (event: { data: string }) => void; disconnect?: () => void }[] = [];
@@ -91,7 +92,13 @@ function openPage(path: string, shown: Answer) {
       DOMParser: class {
         parseFromString = (text: string) => ({
           querySelector: (selector: string) =>
-            selector === "[data-live-rev]" ? feed("any") : part(JSON.parse(text)),
+            selector === "[data-live-rev]"
+              ? site.withLiveRev
+                ? feed("any")
+                : null
+              : site.withLiveRev
+                ? part(JSON.parse(text))
+                : null,
         });
       },
       WebSocket: class {
@@ -198,18 +205,34 @@ describe.each(["/", "/e/night"])("names on an open page at %s", (path) => {
   it("leave within 42 seconds when repeated overtaken responses keep fetching", async () => {
     const { shown, site, hear } = openPage(path, { names: ["ana"], count: 1 });
     site.answer = { names: [], count: 2 };
-    for (let i = 2; i <= 14; i++) {
+    const gate = () => {
       let release!: () => void;
       site.waiting = new Promise((resolve) => {
         release = resolve;
       });
+      return release;
+    };
+    let release = gate();
+    hear("r2");
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 3; i <= 16; i++) {
+      const prev = release;
+      release = gate();
       hear(`r${i}`);
-      await vi.advanceTimersByTimeAsync(0);
-      hear(`r${i + 1}`);
-      release();
+      prev();
       await vi.advanceTimersByTimeAsync(3_000);
     }
     expect(shown.names).toEqual([]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("leave while keeping counts when live data is switched off", async () => {
+    const { shown, site, hear } = openPage(path, { names: ["ana"], count: 3 });
+    site.withLiveRev = false;
+    hear("r2");
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(shown).toEqual({ names: [], count: 3 });
   });
 
   it("leave within 40 seconds when the page hears nothing and cannot read", async () => {
