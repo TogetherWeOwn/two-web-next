@@ -85,15 +85,11 @@ steps against `togetherweown.com`, `www`, or
   validate the host/attachment inventory and procedure before use. The
   staging legacy origin answered 522 for `next.*`; that is not proof that
   the production legacy origin is ready ([runbook](runbook.md#before-the-production-flip)).
-- **Import re-run is not a general undo.** Corrected same-key upserts can
-  repair values only where the importer update rules permit; identical
-  rows are no-ops and destination IDs are preserved. Wrong identities or
-  keys, extra rows and lost overwritten state need separately approved
-  backup/repair recovery under writer holds. Re-running does not delete
-  rows absent from the source, and newer destination users may be retained.
-  See [import-users-profiles.md](import-users-profiles.md) and
-  [import-events-rsvps.md](import-events-rsvps.md). Never perform ad hoc
-  row deletion or reconstruct/delete ledger rows by hand.
+- **Data recovery:** the [legacy import is retired](runbook.md#final-import-and-reconcile).
+  Wrong identities or keys, extra rows and lost overwritten state need
+  [separately approved backup/repair recovery](db-migrations.md#rollback)
+  under writer holds. Never perform ad hoc row deletion or reconstruct/delete
+  ledger rows by hand.
 - **Queue containment is environment-specific.** The runbook's commands
   target staging queues `two-sync-event` and `two-internal-action` only.
   A production incident must hold the relevant producers/writers and
@@ -123,9 +119,10 @@ schedules and adds or updates its reviewed queue consumers (it does not remove
 consumers dropped from config); manual trigger reconciliation in the
 [runbook](runbook.md#production-trigger-reconciliation-manual-domain-safe) is
 only for remaining drift.
-Before any traffic-bearing deployment, legacy writes must be paused, the
-import destination quiescent, and migration/import verification complete under
-those holds. A route-free or consumer-free preparation path would need a
+For the historical cutover, before any traffic-bearing deployment,
+legacy writes must be paused, the import destination quiescent, and
+migration/import verification complete under those holds.
+A route-free or consumer-free preparation path would need a
 separately reviewed implementation; this document does not supply one.
 
 The evidence column states what actually ran; the result table below
@@ -255,17 +252,15 @@ is stated and nothing is claimed.
 | 1 | Production schema migration | not run | No harmful migration exists on staging to repair. Compatibility only: no `drizzle`, `migrations.lock`, `ci/db-migrate.mjs` or `wrangler.jsonc` difference between N and N+1; `/up` `db:ok`, 0 pending on both. PITR is not drilled (irreversible; owner-reserved approval consolidated by the CEO) |
 | 2 | Production Worker deploy | pass (staging code-version rollback only) | `wrangler rollback` N+1 → N → N+1 on `two-web-next`, 100% each time, deployments `a58f67e3` and `77c4c9b9` the only additions, final state `2e803af9`@100; smoke 17/17 before, on N, and after. The production path is the `rollback-production` workflow, which this drill does not run |
 | 3 | DNS flip | pass (staging flip/restoration 2026-10-03 18:25 only; production reverse not tested) | Flip to legacy and back, marker returned at +3.2 s, stable at +14.7 s, zone clean. Caveat: the staging legacy origin answered 522, so the production legacy origin must be proven first ([runbook](runbook.md#before-the-production-flip)) |
-| 4 | Member-data import | not run | The dry run fails closed until a staging-safe snapshot is provisioned (follow-up below). Idempotent re-run is covered by `test/import-*.test.ts` only |
+| 4 | Member-data import | not run | The dry run failed closed because a staging-safe snapshot was absent. The [retired import suites](https://github.com/TogetherWeOwn/two-web-next/tree/6f0273f9d66ca5ffcc4fa826e5deaa93d78aa6c6/test) covered idempotent re-run at the archived revision |
 | 5 | Queue traffic | not run | The runbook marks `pause-delivery` as incident-only and `resume-delivery` as unsafe on today's stubs. Read-only `wrangler queues info` on `two-sync-event` and `two-internal-action` showed one producer and one consumer (`worker:two-web-next`) each |
 | 6 | 48h watch | not run | Applies after a real flip; the production rollback pointer is step 2 |
 
 ## Follow-ups
 
-- Importer dry-run: dispatched on 2026-10-03 and failed closed in 29 s
-  by design, because `LEGACY_STAGING_SNAPSHOT_DATABASE_URL` is not
-  provisioned on the staging environment. Re-dispatch once a
-  staging-safe snapshot is in place; never substitute production or
-  test databases.
+- The archived importer dry run failed closed in 29 s on 2026-10-03 because
+  `LEGACY_STAGING_SNAPSHOT_DATABASE_URL` was absent from staging. The
+  [legacy import is retired](runbook.md#final-import-and-reconcile).
 - Legacy edge: the staging legacy origin answered 522 for `next.*`
   during the DNS rehearsal. Confirm that the production legacy origin
   answers the apex before the flip (runbook, "Before the production

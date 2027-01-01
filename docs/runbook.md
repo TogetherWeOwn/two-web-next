@@ -33,8 +33,8 @@ to legacy requires the [recovery map](cutover-rollback.md#staging-dns-restoratio
 a validated incident procedure and the [standing legacy-origin precondition](#before-the-production-flip).
 The staging rollback and DNS flip-back rehearsal is covered here. It is the kept pre-live rehearsal record. See
 [Staging rehearsal](#staging-rehearsal-worker-rollback-and-dns-flip-back).
-[Final import and reconcile](#final-import-and-reconcile) is the kept
-historical record of the gated import, not a live procedure.
+[Final import and reconcile](#final-import-and-reconcile) points to the
+historical record of the retired import.
 [Before the production flip](#before-the-production-flip) retains the cutover
 context and the standing precondition for DNS recovery to legacy. The
 inaugural [48h post-flip watch](#48h-post-flip-watch) ran 2026-10-10 00:52 UTC
@@ -683,9 +683,31 @@ migration holds the shared window for the migration step only.
 
 ### Timezone planner edge cache
 
-No workflow attaches or detaches this route. #3527 removed
+The planner gateway route is detached in production. #3527 retired
 `deploy-timezone-planner-edge.yml`. The gateway code and
 `edge/wrangler.timezone-planner.jsonc` remain.
+
+The staged cache is scoped to clean anonymous HTTPS GETs for the exact
+`/tools/timezone-planner` document URL. Requests with a query string, cookies,
+or authorization bypass it. Shareable responses live for up to 300 seconds in
+the Cloudflare data center that stored them. Entries are keyed by Worker
+version ID and the default Saturday date in America/Chicago. A new version
+or the start of Sunday in America/Chicago selects a new key even if an old
+entry is still within its TTL. A hit is private in the browser for up to
+300 seconds and uses `private, no-store` when that window would cross the
+date rollover.
+
+The cached response emits the usual `http.request` record with route
+`/tools/timezone-planner` and `planner_cache: "hit"`. Its request ID matches
+the response's `x-request-id`. Misses and bypasses emit their request record
+through SvelteKit.
+
+Count hit records to measure observed cache hits. To calculate a classified
+hit rate, use responses carrying an explicit `x-two-planner-cache` hit or miss
+marker. Count each visitor request once and exclude bypasses, revalidations
+and responses without a classification. A request record without
+`planner_cache` does not identify a miss. An origin retry can emit two
+observations, sometimes with different request IDs.
 
 ### Neon web schema migrations (separate operator action)
 
@@ -1594,52 +1616,12 @@ Notes from the 2026-10-02 run:
 
 ## Final import and reconcile
 
-Historical cutover record: this was cutover plan step 2, the final legacy
-import with the reconcile report. It required paused legacy writes and a
-quiescent import destination. The [archived freeze note](cutover-freeze.md)
-is a withdrawn proposal, not evidence that its proposed freeze was applied;
-the actual cutover receipts remain on the cutover card in the team tracker.
-Do not run this as a live procedure; the importer commands below are kept
-as the cutover record. Both
-snapshots in this section were production mutations through the authorized
-operator procedure; the steps below name only environment variable **names**,
-never values. Credentials stay in the environment, never on argv.
-
-Ordered commands (one shared fixed cutoff for every importer and the
-verifier; the importers derive it from the same retention window):
-
-```bash
-# 1. Snapshot order: users/profiles, events/RSVPs, content/funnel, audit.
-node bin/import/users-profiles.mjs --apply
-node bin/import/events-rsvps.mjs --apply
-node bin/import/content-funnel.mjs --apply
-node bin/import/audit.mjs --apply   # add --enable-grants only after admission review
-# 2. Reconcile what the importers wrote.
-node bin/import/verify.mjs --cutoff <ISO-UTC> --json verification.json --markdown verification.md
-```
-
-Connections come only from `LEGACY_DATABASE_URL` and `DATABASE_URL`. The
-content/funnel and audit importers also read `LEGACY_DATABASE_SCHEMA` and
-`DATABASE_SCHEMA` when the legacy snapshot and the Next schema differ.
-`--dry-run` previews with no writes; `--apply` is the only write mode.
-
-Exit codes:
-
-| Exit | Meaning | Operator action |
-| --- | --- | --- |
-| 0 | Complete match for the configured projection | Proceeded to the next cutover step |
-| 1 | Data diff or incomplete mapping | Stop. Triage by named key (`missingKeys`, `extraKeys`, `mismatchKeys`, `mappingGaps`); repair with a same-key importer re-run where the update rules permit, or with separately approved backup/repair recovery |
-| 2 | Configuration, connection, query or output error | Stop. Fix the tool invocation or environment, then re-run |
-
-Caveat: once traffic starts, rows created natively on Next appear outside
-the imported set (`legacy_id IS NOT NULL` on the Next side), never as
-extras. Stop rule: a re-run is not an undo — it repairs same-key values
-only where the importer update rules permit
-([cutover-rollback.md row 4](cutover-rollback.md#production-cutover-capability--reverse-map)).
-Wrong identities or keys, extra rows and lost overwritten state need
-separately approved backup/repair recovery under writer holds. The
-counts-only `verification.json` / `verification.md` were archived with the
-cutover evidence; the reports carry keys and counts, never row values.
+The legacy import and verifier are retired. The tools and historical recipes
+are archived at
+[6f0273f9d66ca5ffcc4fa826e5deaa93d78aa6c6](https://github.com/TogetherWeOwn/two-web-next/commit/6f0273f9d66ca5ffcc4fa826e5deaa93d78aa6c6).
+Historical reconciliation receipts remain with the cutover evidence.
+Follow [schema and data recovery](db-migrations.md#rollback) for current
+incidents.
 
 ### Before the production flip
 

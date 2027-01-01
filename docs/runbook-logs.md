@@ -1,11 +1,20 @@
 # Request correlation in Workers Logs
 
-The Worker emits one single-line JSON `http.request` record for each request.
-The SvelteKit hook writes it (`observeHttpRequest` in
-`src/http/request-observation.ts`). It includes requests for unknown paths. It runs outside the security headers and the routes, so
+Visitor requests that reach the SvelteKit observation hook emit a single-line
+JSON `http.request` record, including requests for unknown paths.
+`observeHttpRequest` in `src/http/request-observation.ts` runs outside the security headers and the routes, so
 redirects, denials, 404s, handled 500s and downstream response replacements
 have the same log/header contract. The record carries the registered route and
 the request ID sent in the response.
+
+Earlier handlers can return directly, including the Discord live handler at
+`/api/discord-live/v1`.
+
+When the timezone planner edge cache is attached, its hit path writes the
+record in `src/timezone-planner-edge.ts` with `route: "/tools/timezone-planner"`
+and `planner_cache: "hit"`. The SvelteKit hook records requests that reach the
+renderer. If a planner render returns 404 or 5xx and the gateway retries
+through the origin, the two renders can emit two records for one visitor request.
 
 ```json
 {"event":"http.request","request_id":"0123456789abcdef-LHR","method":"GET","route":"/e/:key","status":200,"duration_ms":12.34,"colo":"LHR","error_class":null,"build_sha":"0123456789abcdef0123456789abcdef01234567","release":"0123456789abcdef0123456789abcdef01234567"}
@@ -1155,9 +1164,14 @@ when a later probe confirms the widget down (non-2xx) or the fetch throws.
 
 ## Privacy and boundaries
 
-Request logs allowlist only `event`, `request_id`, `method`, `route`, `status`,
+Every request record has `event`, `request_id`, `method`, `route`, `status`,
 `duration_ms`, `colo`, `error_class`, `build_sha` and `release`. The last two
-are the parsed 40-hex deploy commit or `null` — never the raw version tag.
+are the parsed 40-hex deploy commit or `null`. A valid Worker version UUID
+appears as `worker_version_id`. Planner edge hits add `planner_cache: "hit"`.
+The SvelteKit hook can also add sanitized `stack` frames and the applicable
+route observations `calendar_phase_ms`, `game_detail_phase_ms`,
+`sponsored_deal_outcome`, `igdb_image`, `deals_read`, `hotzones_read`,
+`past_archive_read` and `games_browse`.
 They never include headers, cookies, tokens, bodies,
 query strings, IPs, resolved URL paths or Discord IDs. Error alerts include the
 exception class, not its message or stack (which may contain SQL bindings or
