@@ -14,7 +14,8 @@ import { type SteamPopularity, steamPopularityAt } from "./worldwide-popularity"
 
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
-const CATALOG_OFFER_LIMIT = sql.raw("100");
+export const CATALOG_OFFER_LIMIT = 100;
+const offerLimit = sql.raw(String(CATALOG_OFFER_LIMIT));
 
 export async function catalogDb(env: Env): Promise<Db> {
   const db = await dbFor({ env });
@@ -217,6 +218,7 @@ function offerQuery(
     at = sql`statement_timestamp()`,
     order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
     fields = offerColumns,
+    offset = 0,
   } = {},
 ) {
   return sql`
@@ -224,26 +226,28 @@ function offerQuery(
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE ${publishedOfferGame} AND ${liveOfferAt(at)} AND ${filter}
     ORDER BY ${order}
-    LIMIT ${CATALOG_OFFER_LIMIT}`;
+    LIMIT ${offerLimit}${offset ? sql` OFFSET ${offset}` : sql.empty()}`;
 }
 
 const catalogOffers = sql`(SELECT json_agg(offer)
   FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`, { at: catalogTime })}) offer)`;
 
-function hubOfferQuery(filter: ReturnType<typeof sql>) {
+function hubOfferQuery(filter: SQL, offset: number, at: SQL, fields: SQL) {
+  // Each store can contribute every row through the end of the requested hub page.
+  const storeLimit = offset ? sql`${offset + CATALOG_OFFER_LIMIT}` : offerLimit;
   return sql`
     SELECT offer.*
     FROM store_affiliate_configs s
     CROSS JOIN LATERAL (
-      SELECT ${offerColumns}
+      SELECT ${fields}
       FROM game_deals d JOIN games g USING (igdb_id)
-      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOfferAt(sql`statement_timestamp()`)} AND ${filter}
+      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOfferAt(at)} AND ${filter}
       ORDER BY ${storeOfferOrder}
-      LIMIT ${CATALOG_OFFER_LIMIT}
+      LIMIT ${storeLimit}
     ) offer
     WHERE ${liveStore}
     ORDER BY row_number() OVER (PARTITION BY offer."storeKey" ORDER BY offer.game, offer.id), offer."storeKey"
-    LIMIT ${CATALOG_OFFER_LIMIT}`;
+    LIMIT ${offerLimit}${offset ? sql` OFFSET ${offset}` : sql.empty()}`;
 }
 
 export function gameCardOffers(gameId: ReturnType<typeof sql>) {
@@ -303,8 +307,59 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-function storeDealsQuery(storeKey: ReturnType<typeof sql>, deals = saleOffer) {
-  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, { order: storeOfferOrder });
+function storeDealsQuery(
+  storeKey: SQL,
+  deals = saleOffer,
+  options: Parameters<typeof offerQuery>[1] = {},
+) {
+  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, {
+    ...options,
+    order: storeOfferOrder,
+  });
+}
+
+export type DealsCursor = { offset: number; at: string };
+
+export async function loadCatalogDealsPage(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+  maxUsdCents?: number,
+  lowOnly = false,
+  cursor?: DealsCursor,
+) {
+  if (maxUsdCents !== undefined && (slug !== undefined || store !== undefined)) {
+    throw new TypeError("A USD price ceiling requires an all-store deals query");
+  }
+  const price = freeOnly ? sql`d.price_minor = 0` : saleOffer;
+  const deals = lowOnly ? sql`${price} AND d.is_historical_low` : price;
+  // Keep the first statement's cutoff (including PostgreSQL microseconds) so expiry
+  // between quote batches cannot move an unseen offer ahead of the offset.
+  const offset = cursor?.offset ?? 0;
+  const at = cursor ? sql`${cursor.at}::timestamptz` : catalogTime;
+  const fields = sql`${offerColumns}, ${at}::text AS "pageAt"`;
+  const options = { at, fields, offset };
+  const query = slug
+    ? offerQuery(sql`g.slug = ${slug}`, options)
+    : store
+      ? storeDealsQuery(sql`${DEAL_STORES[store].key}`, deals, options)
+      : hubOfferQuery(
+          maxUsdCents === undefined
+            ? deals
+            : sql`${deals} AND d.currency = 'USD' AND d.price_minor <= ${maxUsdCents}`,
+          offset,
+          at,
+          fields,
+        );
+  const rows = await db.execute<Offer & { pageAt: string }>(query);
+  return {
+    deals: rows.flatMap(renderOffer),
+    next:
+      rows.length === CATALOG_OFFER_LIMIT
+        ? { offset: offset + CATALOG_OFFER_LIMIT, at: rows[0]!.pageAt }
+        : null,
+  };
 }
 
 export async function loadCatalogDeals(
@@ -313,21 +368,10 @@ export async function loadCatalogDeals(
   store?: DealStoreSlug,
   freeOnly = false,
   maxUsdCents?: number,
+  lowOnly = false,
 ) {
-  if (maxUsdCents !== undefined && (slug !== undefined || store !== undefined)) {
-    throw new TypeError("A USD price ceiling requires an all-store deals query");
-  }
-  const deals = freeOnly ? sql`d.price_minor = 0` : saleOffer;
-  const query = slug
-    ? offerQuery(sql`g.slug = ${slug}`)
-    : store
-      ? storeDealsQuery(sql`${DEAL_STORES[store].key}`, deals)
-      : hubOfferQuery(
-          maxUsdCents === undefined
-            ? deals
-            : sql`${deals} AND d.currency = 'USD' AND d.price_minor <= ${maxUsdCents}`,
-        );
-  return (await db.execute<Offer>(query)).flatMap(renderOffer);
+  const page = await loadCatalogDealsPage(db, slug, store, freeOnly, maxUsdCents, lowOnly);
+  return page.deals;
 }
 
 /**
